@@ -1,6 +1,7 @@
 //! The tracker configuration against the real `tracker_nvdcf_perf.yml` and the error cases.
 
 use gpu_track::config::{ConfigError, MatcherType, TrackerConfig, VisualTrackerType};
+use gpu_track::kalman::EstimatorKind;
 use gpu_track::lifecycle::LifecycleError;
 
 const REAL: &str = concat!(
@@ -198,28 +199,82 @@ fn a_value_of_the_wrong_type_or_range_is_refused() {
 
 #[test]
 fn options_the_tracker_does_not_implement_are_refused_not_ignored() {
-    assert!(matches!(
-        err("StateEstimator:\n  stateEstimatorType: 2\n"),
-        ConfigError::Unsupported { .. }
-    ));
-    assert!(matches!(
-        err("StateEstimator:\n  stateEstimatorType: 0\n"),
-        ConfigError::Unsupported { .. }
-    ));
-    assert!(matches!(
-        err("StateEstimator:\n  useAspectRatio: 1\n"),
-        ConfigError::Unsupported { .. }
-    ));
-    assert!(matches!(
-        err("StateEstimator:\n  noiseWeightVar4Loc: 0.05\n"),
-        ConfigError::Unsupported { .. }
-    ));
+    // 0 is DUMMY and 3 is SIMPLE_LOC (no shipped sample uses it): neither is implemented.
+    for kind in ["0", "3"] {
+        assert!(matches!(
+            err(&format!("StateEstimator:\n  stateEstimatorType: {kind}\n")),
+            ConfigError::Unsupported { .. }
+        ));
+    }
     assert!(matches!(
         err("DataAssociator:\n  dataAssociatorType: 1\n"),
         ConfigError::Unsupported { .. }
     ));
     // The documented "unset" value of the noise weights is fine.
     assert!(TrackerConfig::parse("StateEstimator:\n  noiseWeightVar4Loc: -0.1\n").is_ok());
+}
+
+fn estimator(body: &str) -> Result<TrackerConfig, ConfigError> {
+    TrackerConfig::parse(&format!("StateEstimator:\n{body}"))
+}
+
+#[test]
+fn the_regular_estimator_and_the_aspect_ratio_state_parse() {
+    let c = TrackerConfig::parse("").unwrap();
+    assert_eq!(c.noise_params().kind, EstimatorKind::Simple);
+    assert_eq!(c.noise_params().height, None);
+    let c = estimator("  stateEstimatorType: 2\n").unwrap();
+    assert_eq!(c.noise_params().kind, EstimatorKind::Regular);
+    let c = estimator(
+        "  useAspectRatio: 1\n  stateEstimatorType: 2\n  noiseWeightVar4Loc: 0.05\n  noiseWeightVar4Vel: 0.00625\n",
+    )
+    .unwrap();
+    let n = c.noise_params();
+    assert_eq!(n.kind, EstimatorKind::RegularAspect);
+    let h = n.height.unwrap();
+    close64(h.loc, 0.05);
+    close64(h.vel, 0.00625);
+}
+
+#[test]
+fn height_proportional_noise_parses_with_either_estimator_and_needs_both_weights() {
+    let c = estimator("  noiseWeightVar4Loc: 0.1\n  noiseWeightVar4Vel: 0.01\n").unwrap();
+    assert_eq!(c.noise_params().kind, EstimatorKind::Simple);
+    assert!(c.noise_params().height.is_some());
+    // One weight alone, or one set and one unset, is refused.
+    for body in [
+        "  noiseWeightVar4Loc: 0.1\n",
+        "  noiseWeightVar4Vel: 0.01\n",
+        "  noiseWeightVar4Loc: 0.1\n  noiseWeightVar4Vel: -0.1\n",
+    ] {
+        assert!(
+            matches!(estimator(body), Err(ConfigError::Unsupported { .. })),
+            "{body}"
+        );
+    }
+    // Zero would mean no noise at all.
+    assert!(matches!(
+        estimator("  noiseWeightVar4Loc: 0\n"),
+        Err(ConfigError::BadValue { .. })
+    ));
+}
+
+#[test]
+fn the_aspect_ratio_needs_the_regular_estimator_and_the_height_weights() {
+    // The simple estimator has no aspect-ratio state.
+    assert!(matches!(
+        estimator(
+            "  useAspectRatio: 1\n  noiseWeightVar4Loc: 0.05\n  noiseWeightVar4Vel: 0.00625\n"
+        ),
+        Err(ConfigError::Unsupported { .. })
+    ));
+    // The ratio is a pure number: pixel variances do not fit it.
+    assert!(matches!(
+        estimator("  stateEstimatorType: 2\n  useAspectRatio: 1\n"),
+        Err(ConfigError::Unsupported { .. })
+    ));
+    // Off is fine.
+    assert!(estimator("  useAspectRatio: 0\n").is_ok());
 }
 
 #[test]
