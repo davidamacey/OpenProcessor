@@ -1,5 +1,5 @@
 //! The linear layer on cuBLASLt: `dst = src * weight^T (+ dst) + bias` over the tokens of a view,
-//! one product per image so that an image's bits do not depend on the batch it travels in.
+//! one product over the batch where its bits cannot change, else one per image.
 //!
 //! cudakit's `Matmul` is a row-major `m x k` by `k x n` product with a fused epilogue and strides
 //! between rows (cudakit 0.3.0, `matmul` module docs; <https://docs.rs/cudakit/0.3.0>). A `PyTorch`
@@ -25,25 +25,45 @@
 //!
 //! Batch invariance (plan section 9.2, BI-1): the algorithm is part of the plan, chosen once per
 //! product key by cuBLASLt's first heuristic result, and the key here is the geometry of one
-//! image (`rows`, `n`, `k`, the two row strides), never the batch. A batch is `batch` launches of
-//! that one plan on the images' own slices, so an image alone and the same image in a batch run
-//! the same kernel on the same bytes. The plans are built when a shape is first seen
-//! (`MatmulCache` without tuning: the heuristic's first algorithm, which needs no stream work and
-//! so is safe during a graph capture once the shape has been seen; cudakit's `MatmulCache`
-//! docs). Persisting the algorithms (`gpu_runtime::PlanStore`) is wired by the engine, which may
-//! `insert` plans into [`Linear::plans`].
+//! image (`rows`, `n`, `k`, the two row strides), never the batch. The plans are built when a shape
+//! is first seen (`MatmulCache` without tuning: the heuristic's first algorithm, which needs no
+//! stream work and so is safe during a graph capture once the shape has been seen; cudakit's
+//! `MatmulCache` docs). Persisting the algorithms (`gpu_runtime::PlanStore`) is wired by the
+//! engine, which may `insert` plans into [`Linear::plans`].
+//!
+//! One launch over the batch (plan 12, card F2): when the images' rows follow each other
+//! ([`images_are_contiguous`]) and the per-image algorithm does not split the reduction axis
+//! ([`fold_refusal`]), a batch is one product of `batch * rows` rows run with that same algorithm
+//! (`cublasLtMatmulAlgoCheck` through cudakit's `matmul_plan_with` refuses one that cannot take
+//! it). Each output element is then summed inside one tile in K order whatever the row count,
+//! so an image alone and the same image in a batch still run the same arithmetic on the same
+//! bytes; `tests/gpu/linear.rs` compares the bytes against the per-image launches for every
+//! linear shape of the product's models. A batch that cannot fold (a gap between images, a
+//! split-K algorithm, a refused check) runs `batch` launches of the per-image plan, and the
+//! reason is logged once per product.
+//!
+//! Docs read: cudakit 0.3.0 `matmul` (`Matmul`, `MatmulCache`, `matmul_plan_with`,
+//! `matmul_algo_config`, `AlgoConfig`); cuBLAS 13.10 `cublasLtMatmulAlgoCheck` and
+//! `cublasLtMatmulAlgoConfigAttributes_t` (`CUBLASLT_ALGO_CONFIG_SPLITK_NUM`, `cublasLt.h` of the
+//! CUDA 13.5 toolkit; the header has no stream-K attribute, so a stream-K algorithm is caught
+//! only by the byte test); cuBLAS 13 section 2.1.4 (reproducibility is per toolkit version and
+//! architecture, not across row counts).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub use cudakit::Math;
 use cudakit::cudarc::driver::{CudaView, CudaViewMut};
 use cudakit::{
-    Epilogue, Error, Gpu, Library, Matmul, MatmulCache, MatmulElement, Operands, Output, Scale,
+    Epilogue, Error, Gpu, Library, Matmul, MatmulAlgo, MatmulCache, MatmulElement, MatmulPlan,
+    Operands, Output, Scale,
 };
 use gpu_runtime::gated;
 
 use super::attn::{Operand, Target};
 use super::conv::{check_holds, view_len};
 use super::launch::{Element, Precision, unsupported};
-use crate::shape::LinearShape;
+use crate::shape::{Layout, LinearShape};
 
 /// The views of a linear launch, in `T` (`f32`, or `u16` FP16 bits).
 #[derive(Debug)]
@@ -69,6 +89,39 @@ pub fn product(shape: &LinearShape, src_pix: usize, dst_pix: usize, math: Math) 
         .with_strides(Some(src_pix), None, Some(dst_pix))
 }
 
+/// Whether the `batch` images of a launch form one matrix: each image's rows follow the last
+/// image's rows at the same row stride, for the source and for the destination
+/// (`layout.img == rows * layout.pix`). Then image `i`'s first row is row `i * rows` of one
+/// `batch * rows` matrix with the same row stride, and one product covers the batch.
+#[must_use]
+pub fn images_are_contiguous(shape: &LinearShape, src: Layout, dst: Layout) -> bool {
+    src.img == shape.rows * src.pix && dst.img == shape.rows * dst.pix
+}
+
+/// `per_image` run over `batch` images as one product: the rows of the images stacked, every
+/// other part of the key (the row strides, the epilogue, the operand types) unchanged.
+#[must_use]
+pub fn folded_product(per_image: &Matmul, batch: usize) -> Matmul {
+    Matmul::new(
+        per_image.m * batch,
+        per_image.n,
+        per_image.k,
+        per_image.operands,
+    )
+    .transposed(per_image.a_transposed, per_image.b_transposed)
+    .with_output(per_image.output)
+    .with_epilogue(per_image.epilogue)
+    .with_strides(per_image.a_stride, per_image.b_stride, per_image.c_stride)
+}
+
+/// Why a per-image algorithm may not be run over the stacked rows, or `None` when it may: only an
+/// algorithm that does not split the reduction axis (`CUBLASLT_ALGO_CONFIG_SPLITK_NUM` of 1) sums
+/// each output element inside one tile in K order, whatever the row count.
+#[must_use]
+pub fn fold_refusal(split_k: i64) -> Option<&'static str> {
+    (split_k != 1).then_some("the algorithm splits the reduction axis")
+}
+
 /// [`product`] for operands of `T`: FP16 operands, output and bias with FP32 accumulation for
 /// `u16`, `math` for `f32`.
 fn product_of<T: Element>(
@@ -90,6 +143,15 @@ fn product_of<T: Element>(
 pub struct Linear {
     plans: MatmulCache,
     math: Math,
+    folded: Mutex<HashMap<Matmul, Folded>>,
+}
+
+/// What a batched product key resolved to: the per-image algorithm it was resolved for, and the
+/// plan that runs it over the stacked rows, or `None` when the images keep their own launches.
+#[derive(Debug)]
+struct Folded {
+    algo: MatmulAlgo,
+    plan: Result<Arc<MatmulPlan>, String>,
 }
 
 impl Linear {
@@ -105,7 +167,21 @@ impl Linear {
         Ok(Self {
             plans: MatmulCache::new(None),
             math,
+            folded: Mutex::default(),
         })
+    }
+
+    /// How many batched products run as one launch over the batch, and why each of the others
+    /// keeps a launch per image: what a test or a log line asks to know.
+    #[must_use]
+    pub fn folds(&self) -> (usize, Vec<String>) {
+        let folded = self.folded.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = folded
+            .values()
+            .filter_map(|f| f.plan.as_ref().err().cloned())
+            .collect();
+        let count = folded.values().filter(|f| f.plan.is_ok()).count();
+        (count, kept)
     }
 
     /// The precision the products multiply at.
@@ -120,7 +196,57 @@ impl Linear {
         &self.plans
     }
 
-    /// Queues the products of `shape`, one per image, on `gpu`'s stream.
+    /// The plan that runs `per_image`'s algorithm over `batch` images' stacked rows, or `None`
+    /// when the images keep their own launches (the reason is logged once per product).
+    ///
+    /// The algorithm is the per-image plan's, never a choice for the larger product, so the
+    /// tile, stages and reduction scheme are the ones an image alone runs; with no split-K each
+    /// output element is summed inside one tile in K order and the bytes do not depend on how
+    /// many rows travel with it (cuBLAS 13 docs, `cublasLtMatmulAlgoConfigAttributes_t`;
+    /// `tests/gpu/linear.rs` proves it per shape on a card).
+    fn folded_plan(
+        &self,
+        gpu: &Gpu,
+        per_image: &MatmulPlan,
+        batch: usize,
+    ) -> Result<Option<Arc<MatmulPlan>>, Error> {
+        let spec = folded_product(&per_image.spec(), batch);
+        let algo = per_image.algo();
+        let mut folded = self.folded.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = folded.get(&spec)
+            && known.algo == algo
+        {
+            return Ok(known.plan.as_ref().ok().cloned());
+        }
+        let plan = match Self::fold_plan(gpu, &spec, algo) {
+            Ok(plan) => Ok(Arc::new(plan)),
+            Err(FoldError::Refused(why)) => {
+                tracing::info!(?spec, %why, "linear: the images of a batch keep one launch each");
+                Err(why)
+            }
+            Err(FoldError::Device(error)) => return Err(error),
+        };
+        let usable = plan.as_ref().ok().cloned();
+        folded.insert(spec, Folded { algo, plan });
+        Ok(usable)
+    }
+
+    fn fold_plan(gpu: &Gpu, spec: &Matmul, algo: MatmulAlgo) -> Result<MatmulPlan, FoldError> {
+        let config = gpu.matmul_algo_config(algo)?;
+        if let Some(why) = fold_refusal(config.split_k) {
+            return Err(FoldError::Refused(format!("{why} ({config})")));
+        }
+        // `cublasLtMatmulAlgoCheck` through cudakit: an algorithm that cannot take the larger
+        // product is refused here, not at launch.
+        match gpu.matmul_plan_with(*spec, algo) {
+            Ok(plan) => Ok(plan),
+            Err(Error::Unsupported { reason, .. }) => Err(FoldError::Refused(reason)),
+            Err(error) => Err(FoldError::Device(error)),
+        }
+    }
+
+    /// Queues the products of `shape` on `gpu`'s stream: one over the whole batch when its images
+    /// fold (module docs), else one per image.
     ///
     /// # Errors
     ///
@@ -158,6 +284,23 @@ impl Linear {
         } else {
             Scale::OVERWRITE
         };
+        if batch > 1
+            && images_are_contiguous(shape, src, dst)
+            && let Some(folded) = self.folded_plan(gpu, &plan, batch)?
+        {
+            let (a_len, c_len) = (
+                (batch * rows - 1) * src.pix + k,
+                (batch * rows - 1) * dst.pix + n,
+            );
+            let a = ops
+                .src
+                .data
+                .try_slice(0..a_len)
+                .ok_or_else(|| unsupported(context, "the input rows out of range"))?;
+            let mut c = slice_mut(ops.dst.data, 0, c_len)
+                .ok_or_else(|| unsupported(context, "the output rows out of range"))?;
+            return gpu.matmul_bias(&folded, scale, &a, &weight, &bias, &mut c);
+        }
         let (a_len, c_len) = ((rows - 1) * src.pix + k, (rows - 1) * dst.pix + n);
         for image in 0..batch {
             let (a_at, c_at) = (image * src.img, image * dst.img);
@@ -171,6 +314,20 @@ impl Linear {
             gpu.matmul_bias(&plan, scale, &a, &weight, &bias, &mut c)?;
         }
         Ok(())
+    }
+}
+
+/// Why a batched plan was not built.
+enum FoldError {
+    /// The algorithm may not run the stacked rows: the images keep their launches.
+    Refused(String),
+    /// cuBLASLt or the driver failed: the launch fails.
+    Device(Error),
+}
+
+impl From<Error> for FoldError {
+    fn from(error: Error) -> Self {
+        Self::Device(error)
     }
 }
 

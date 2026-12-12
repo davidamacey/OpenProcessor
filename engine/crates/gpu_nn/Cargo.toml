@@ -24,6 +24,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 libm.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 gpu_kernels_ptx_sm75 = { path = "../gpu_kernels_ptx_sm75", optional = true }
 gpu_kernels_ptx_sm80 = { path = "../gpu_kernels_ptx_sm80", optional = true }
 gpu_kernels_ptx_sm120 = { path = "../gpu_kernels_ptx_sm120", optional = true }
