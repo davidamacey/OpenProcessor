@@ -71,9 +71,12 @@ pub const DERIVATIVE_JPEG: &str = "derivative_jpeg";
 pub const SIGNALS: &str = "signals";
 /// The `region` branch: each given box's cut and resample, and the detector calls over them.
 pub const REGION: &str = "region";
+/// The `pose` branch: the letterbox of the whole photo for the key-point model, its call and its
+/// settle.
+pub const POSE: &str = "pose";
 
 /// Every stage this engine records, in the contract's order.
-pub const ALL: [&str; 27] = [
+pub const ALL: [&str; 28] = [
     QUEUE,
     BUDGET,
     DECODE,
@@ -101,6 +104,7 @@ pub const ALL: [&str; 27] = [
     DERIVATIVE_JPEG,
     SIGNALS,
     REGION,
+    POSE,
 ];
 
 /// What a stage belongs to in a cost table: the plan branch whose work it is, `always` for the
@@ -109,7 +113,7 @@ pub const ALL: [&str; 27] = [
 /// (a test pins the two). `crop_copy` and `crop_jpeg` are also the stages of a request's own
 /// crop cuts, counted under `detect` with the detection crops; `blur` is the detection boxes'
 /// sharpness.
-pub const STAGE_BRANCH: [(&str, &str); 27] = [
+pub const STAGE_BRANCH: [(&str, &str); 28] = [
     (QUEUE, "always"),
     (BUDGET, "always"),
     (DECODE, "always"),
@@ -137,11 +141,12 @@ pub const STAGE_BRANCH: [(&str, &str); 27] = [
     (DERIVATIVE_JPEG, "derivatives"),
     (SIGNALS, "signals"),
     (REGION, "region"),
+    (POSE, "pose"),
 ];
 
 /// The kernel stages whose end waits for the stream under `OP_FRAME_ENGINE_STAGE_SYNC`
 /// (`stage_metrics.ASYNC_STAGES`, the ones of the branches built here).
-pub const SYNCED: [&str; 10] = [
+pub const SYNCED: [&str; 11] = [
     LETTERBOX,
     EMBED_FRAME,
     EMBED_CROPS,
@@ -152,6 +157,7 @@ pub const SYNCED: [&str; 10] = [
     OCR_PREP,
     OCR_CROPS,
     REGION,
+    POSE,
 ];
 
 /// One photo's seconds per stage, published to the metrics when dropped.

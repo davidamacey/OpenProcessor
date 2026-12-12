@@ -451,7 +451,8 @@ fn asked(spec: &SuppressionSpec) -> CallSuppression {
 }
 
 /// What `plan` asks each detector's suppression to use, by the owner of the detector's calls: the
-/// main detector (`detect`), each later one ([`detect::later_owner`]) and the region detector.
+/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector and the
+/// pose model (`pose`).
 /// A detector the plan asks nothing of is not listed.
 pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     let mut out = Vec::new();
@@ -469,6 +470,9 @@ pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
         .and_then(|d| d.suppression.as_ref())
     {
         out.push(("region", asked(s)));
+    }
+    if let Some(s) = plan.pose.as_ref().and_then(|p| p.suppression.as_ref()) {
+        out.push(("pose", asked(s)));
     }
     out
 }
@@ -513,6 +517,31 @@ mod tests {
                 ),
             ],
             "the later detector that asks nothing is not listed"
+        );
+    }
+
+    #[test]
+    fn the_pose_models_suppression_is_asked_of_its_own_calls() {
+        let plan = parse_plan(
+            br#"{"version": 1, "branches": ["detect", "pose"],
+                 "detector": {"model": "det", "input_size": 640, "letterbox_fill": 114},
+                 "pose": {"model": "pose", "input_size": 640, "letterbox_fill": 114,
+                          "suppression": {"conf": 0.3, "max_det": 20}}}"#,
+            false,
+            false,
+        )
+        .expect("a plan");
+        assert_eq!(
+            asked_by(&plan),
+            [(
+                "pose",
+                CallSuppression {
+                    conf: Some(0.3),
+                    max_det: Some(20),
+                    ..CallSuppression::NONE
+                }
+            )],
+            "the detector that asks nothing is not listed"
         );
     }
 

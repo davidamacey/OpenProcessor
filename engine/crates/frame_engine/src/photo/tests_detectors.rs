@@ -392,7 +392,7 @@ fn the_cut_holds_every_answering_detectors_rectangles_and_only_the_mains_classes
             Ok(found(640, &[(CUP, 0.6, 3.0)])),
         ],
     };
-    let cut = crate::photo::cut::Cut::detected(&detected, (1000, 750));
+    let cut = crate::photo::cut::Cut::detected(&detected, None, (1000, 750));
     assert_eq!(cut.rects.len(), 4);
     assert_eq!(
         cut.sources,

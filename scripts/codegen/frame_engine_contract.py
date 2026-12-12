@@ -46,6 +46,7 @@ SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
 MODELS_DIR = Path(__file__).resolve().parents[2] / 'models'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
+    'src/domain/frame_engine_derived.py',
     'src/domain/frame_engine_detectors.py',
     'src/domain/frame_engine_suppression.py',
     'src/domain/derived_keys.py',
@@ -106,6 +107,10 @@ SHAPES: dict[str, list[int]] = {
     'thumbhash': [-1],
     'quality_sums': [1, 5],
     'colour_counts': [2, 12],
+    'pose_boxes': [-1, 4],
+    'pose_keypoints': [-1, -1],
+    'pose_scores': [-1],
+    'pose_classes': [-1],
 }
 
 #: ``ModelInfer`` checks in the order the engine's front (``engine/crates/frame_engine/src/front/mod.rs``) runs them; the first that fails
@@ -262,7 +267,7 @@ STAGES: list[str] = [
     'queue', 'budget', 'decode', 'letterbox', 'detect', 'embed_frame', 'embed_crops',
     'embed_pe_frame', 'embed_pe_crops', 'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
     'face_blur', 'ocr_prep', 'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode',
-    'derivative_render', 'derivative_jpeg', 'signals', 'region',
+    'derivative_render', 'derivative_jpeg', 'signals', 'region', 'pose',
 ]  # fmt: skip
 
 #: What each stage belongs to in a cost table: the plan branch whose work it is, ``always`` for the
@@ -282,7 +287,7 @@ STAGE_BRANCH: dict[str, str] = {
     'ocr_prep': 'ocr', 'ocr_detect': 'ocr', 'ocr_boxes': 'ocr', 'ocr_crops': 'ocr',
     'ocr_rec': 'ocr', 'ocr_decode': 'ocr',
     'derivative_render': 'derivatives', 'derivative_jpeg': 'derivatives',
-    'signals': 'signals', 'region': 'region',
+    'signals': 'signals', 'region': 'region', 'pose': 'pose',
 }  # fmt: skip
 
 #: Every series of the engine's metrics endpoint (``engine/crates/frame_engine/src/metrics.rs``):

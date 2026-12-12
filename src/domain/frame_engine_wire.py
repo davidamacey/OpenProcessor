@@ -37,14 +37,27 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
-from src.domain import derived_keys, frame_engine_line_reader as reader_spec
+from src.domain import frame_engine_line_reader as reader_spec
 from src.domain.decode_route import GPU
 from src.domain.frame_engine_branch_status import (
     BranchState,
     decode_branch_status,
     encode_branch_status,
 )
-from src.domain.frame_engine_detectors import MAX_DETECTORS, ExtraDetectorSpec, RegionDetectorSpec
+from src.domain.frame_engine_derived import (
+    DEFAULT_RENDITION_QUALITY,
+    RENDITION_FORMATS,
+    RENDITION_SIDE_RANGE,
+    CutSpec,
+    DerivedSpec,
+    RenditionSpec,
+)
+from src.domain.frame_engine_detectors import (
+    MAX_DETECTORS,
+    ExtraDetectorSpec,
+    PoseSpec,
+    RegionDetectorSpec,
+)
 from src.domain.frame_engine_faces import MAX_FACE_REGIONS, FaceSpec, Region, face_regions
 from src.domain.frame_engine_suppression import parse_suppression
 from src.domain.image_geometry import CROP_FILL
@@ -123,6 +136,17 @@ QUALITY_SUMS = 'quality_sums'
 #: basic colours in :data:`src.domain.colours.PALETTE` order and then unnamed; row 0 is the whole picture,
 #: row 1 its centre box. The reader keeps up to three colours (``pick_colours``).
 COLOUR_COUNTS = 'colour_counts'
+#: FP32 ``[n, 4]`` of the branch ``pose``: each person box as ``x1, y1, x2, y2``, normalized to the
+#: displayed photo (after orientation), each value clamped to 0 to 1.
+POSE_BOXES = 'pose_boxes'
+#: FP32 ``[n, K * 3]`` of the branch ``pose``: the ``K`` key points of each box in the model's order
+#: (``K`` is the model's ``kpt_shape[0]``), as ``x, y, visibility`` triples; ``x`` and ``y`` are
+#: normalized to the displayed photo and clamped to 0 to 1, visibility is the model's, 0 to 1.
+POSE_KEYPOINTS = 'pose_keypoints'
+#: FP32 ``[n]`` of the branch ``pose``: each box's score.
+POSE_SCORES = 'pose_scores'
+#: INT32 ``[n]`` of the branch ``pose``: each box's class id in the pose model's own classes.
+POSE_CLASSES = 'pose_classes'
 
 INPUT_DATATYPES: Mapping[str, str] = {
     IMAGE: 'BYTES',
@@ -172,6 +196,10 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     THUMBHASH: 'BYTES',
     QUALITY_SUMS: 'INT64',
     COLOUR_COUNTS: 'INT64',
+    POSE_BOXES: 'FP32',
+    POSE_KEYPOINTS: 'FP32',
+    POSE_SCORES: 'FP32',
+    POSE_CLASSES: 'INT32',
 }
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
@@ -202,13 +230,21 @@ DECODED_GPU = GPU
 DECODED_NONE = 'none'
 
 EngineBranch = Literal[
-    'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region', 'signals'
+    'detect',
+    'pose',
+    'embed_frame',
+    'embed_crops',
+    'faces',
+    'face_embed',
+    'ocr',
+    'region',
+    'signals',
 ]
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = BRANCHES
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr', 'region',
-     'signals'}
+    {'detect', 'pose', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr',
+     'region', 'signals'}
 )  # fmt: skip
 DERIVATIVES = 'derivatives'
 
@@ -226,6 +262,10 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
         DET_LETTERBOX,
         DETECTOR_ERRORS,
     ),
+    # the pose model's boxes of the whole photo; with ``embed_crops`` or ``crops: inline`` the
+    # crop list is the detector's boxes and then these, in this order (``crop_embeddings`` and
+    # ``crop_jpegs`` rows follow it)
+    'pose': (POSE_BOXES, POSE_KEYPOINTS, POSE_SCORES, POSE_CLASSES),
     'embed_frame': (WHOLE_EMBEDDING,),
     'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
     # boxes [n, 4] and landmarks [n, 10] (five x, y) in source pixels of the oriented frame, best
@@ -301,97 +341,9 @@ _TOP_FIELDS = frozenset(
         DERIVATIVES,
         'more_detectors',
         'region_detector',
+        'pose',
     }
 )
-
-
-RENDITION_FORMATS = ('jpeg',)
-RENDITION_SIDE_RANGE = (16, 4096)
-DEFAULT_RENDITION_QUALITY = 85
-
-
-@dataclass(frozen=True)
-class RenditionSpec:
-    """One stored rendition: the long side fits ``side`` (Pillow ``thumbnail``, never enlarged)."""
-
-    name: str
-    side: int
-    quality: int = DEFAULT_RENDITION_QUALITY
-    format: str = RENDITION_FORMATS[0]
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            'name': self.name,
-            'side': self.side,
-            'quality': self.quality,
-            'format': self.format,
-        }
-
-
-@dataclass(frozen=True)
-class CutSpec:
-    """One crop of the ``derived`` input's ``cuts``: a normalised box (``x1, y1, x2, y2``, each 0
-    to 1) with the three numbers of its file name (:func:`src.domain.derived_keys.variant`)."""
-
-    box: tuple[float, float, float, float]
-    pad: float = 0.0
-    min_side: int = 0
-    max_side: int = 0
-
-    def __post_init__(self) -> None:
-        derived_keys.check_cut(self.pad, self.min_side, self.max_side)
-        x1, y1, x2, y2 = self.box
-        if not all(0 <= v <= 1 for v in self.box) or x1 >= x2 or y1 >= y2:
-            raise ValueError(f'a cut box is normalized with x1 < x2 and y1 < y2, got {self.box!r}')
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            'box': list(self.box),
-            'max_side': self.max_side,
-            'min_side': self.min_side,
-            'pad': float(self.pad),
-        }
-
-    @property
-    def name(self) -> str:
-        return derived_keys.crop_name(self.box, self.pad, self.min_side, self.max_side)
-
-
-@dataclass(frozen=True)
-class DerivedSpec:
-    """The ``derived`` input: which derived files of one photo the engine writes to the store.
-
-    ``crops`` writes the plain crop of each detected object, ``cuts`` one variant crop each, and
-    ``renditions`` the named thumbnails (:data:`src.domain.derived_keys.RENDITIONS`) in the JPEG settings
-    of ``jpeg_class`` (:data:`src.domain.derived_keys.JPEG_CLASSES`: a photo's, or a video poster's).
-    """
-
-    project_key: int
-    image_id: str
-    crops: bool = False
-    cuts: tuple[CutSpec, ...] = ()
-    renditions: tuple[str, ...] = ()
-    jpeg_class: str = derived_keys.PHOTO_JPEG
-
-    def __post_init__(self) -> None:
-        derived_keys.derived_dir(self.project_key)
-        derived_keys.check_image_id(self.image_id)
-        for name in self.renditions:
-            derived_keys.rendition(name)
-        derived_keys.check_jpeg_class(self.jpeg_class)
-
-    def to_json(self) -> str:
-        return json.dumps(
-            {
-                'crops': self.crops,
-                'cuts': [c.to_json() for c in self.cuts],
-                'dir': derived_keys.derived_dir(self.project_key),
-                'image_id': self.image_id,
-                'jpeg_class': self.jpeg_class,
-                'renditions': list(self.renditions),
-            },
-            sort_keys=True,
-        )
 
 
 class EnginePlanError(ValueError):
@@ -482,6 +434,7 @@ class EnginePlan:
     #: The detectors after the main one, in answer order (1 to ``MAX_DETECTORS - 1``, or none).
     more_detectors: tuple[ExtraDetectorSpec, ...] = ()
     region_detector: RegionDetectorSpec | None = None
+    pose: PoseSpec | None = None
 
     def runs(self, branch: str) -> bool:
         return branch in self.branches
@@ -548,6 +501,8 @@ class EnginePlan:
             body['more_detectors'] = [e.to_json() for e in self.more_detectors]
         if self.region_detector is not None:
             body['region_detector'] = self.region_detector.to_json()
+        if self.pose is not None:
+            body['pose'] = self.pose.to_json()
         return json.dumps(body, sort_keys=True)
 
 
@@ -683,6 +638,16 @@ def _region_detector(raw: Any) -> RegionDetectorSpec:
     floor_at = f'{where}.confidence_floor'
     floor = _float(_need(r, 'confidence_floor', floor_at), floor_at, 0.0, 1.0)
     return RegionDetectorSpec(model, size, fill, floor, _suppression(r, where))
+
+
+_POSE_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'suppression'})
+
+
+def _pose(raw: Any) -> PoseSpec:
+    where = 'pose'
+    p = _obj(raw, where, _POSE_FIELDS)
+    model, size, fill = _detector_fields(p, where)
+    return PoseSpec(model, size, fill, _suppression(p, where))
 
 
 def _embed(raw: Any) -> EmbedSpec:
@@ -839,6 +804,8 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     runs = plan.runs
     if has_boxes and runs('detect'):
         raise EnginePlanError('boxes_with_detect')
+    if has_boxes and runs('pose'):
+        raise EnginePlanError('boxes_with_detect', 'pose')
     if runs('region') and not has_boxes:
         raise EnginePlanError('region_detector_needs_boxes')
     if has_boxes and not (runs('embed_crops') or runs('region') or plan.crops == 'inline'):
@@ -857,6 +824,7 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     _check_settings(plan, 'embed_frame', plan.embed, field='embed')
     _check_settings(plan, 'embed_crops', plan.crop_embed, field='crop_embed')
     _check_settings(plan, 'region', plan.region_detector, field='region_detector')
+    _check_settings(plan, 'pose', plan.pose)
     _check_detectors(plan)
     if plan.embed_classes is not None and (not runs('embed_crops') or has_boxes):
         raise EnginePlanError('bad_field', 'embed_classes')
@@ -937,6 +905,7 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
         region_detector=(
             _region_detector(body['region_detector']) if 'region_detector' in body else None
         ),
+        pose=_pose(body['pose']) if 'pose' in body else None,
     )
     _check_dependencies(plan, has_boxes=has_boxes)
     return plan
@@ -985,6 +954,7 @@ __all__ = [
     'ExtraDetectorSpec',
     'FaceSpec',
     'OcrSpec',
+    'PoseSpec',
     'RegionDetectorSpec',
     'RenditionSpec',
     'decode_branch_status',

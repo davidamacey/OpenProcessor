@@ -527,7 +527,7 @@ async fn metadata_is_the_contracts_tensors_and_an_unknown_model_is_not_found() {
                 .collect()
         )
     );
-    assert_eq!(answer.outputs.len(), 39);
+    assert_eq!(answer.outputs.len(), 43);
     let status = front
         .model_metadata(Request::new(ModelMetadataRequest {
             name: "x".into(),

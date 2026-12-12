@@ -903,6 +903,102 @@
     },
     {
       "derived_work": false,
+      "has_boxes": false,
+      "id": "pose_alone",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "pose_beside_detect",
+      "parsed": {
+        "branches": [
+          "detect",
+          "pose"
+        ],
+        "crops": "none",
+        "detector": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "det"
+        },
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"detect\", \"pose\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "pose_beside_detect_with_embedded_crops",
+      "parsed": {
+        "branches": [
+          "detect",
+          "pose",
+          "embed_crops"
+        ],
+        "crop_embed": {
+          "batch": 32,
+          "crop_recipe": "letterbox",
+          "fill": 128,
+          "model": "pe_crop",
+          "size": 224
+        },
+        "crops": "inline",
+        "detector": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "det"
+        },
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"detect\", \"pose\", \"embed_crops\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "pose_with_its_own_suppression",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model",
+          "suppression": {
+            "conf": 0.5,
+            "max_det": 10
+          }
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0.5, \"max_det\": 10}}}"
+    },
+    {
+      "derived_work": false,
       "has_boxes": true,
       "id": "region_alone_with_boxes",
       "parsed": {
@@ -1886,6 +1982,110 @@
       "id": "boxes_with_detect",
       "message": "boxes_with_detect",
       "plan": "{\"version\": 1, \"branches\": [\"detect\", \"embed_frame\", \"embed_crops\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"inline\", \"embed\": {\"model\": \"pe\", \"size\": 336}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "boxes_with_detect",
+      "has_boxes": true,
+      "id": "boxes_with_pose",
+      "message": "boxes_with_detect: pose",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "boxes_with_detect",
+      "has_boxes": true,
+      "id": "boxes_with_pose_and_crops",
+      "message": "boxes_with_detect: pose",
+      "plan": "{\"version\": 1, \"branches\": [\"embed_frame\", \"embed_crops\", \"pose\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"embed\": {\"model\": \"pe\", \"size\": 336}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "pose_without_its_settings",
+      "message": "missing_field: pose",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\"}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "pose_settings_without_the_branch",
+      "message": "bad_field: pose",
+      "plan": "{\"version\": 1, \"branches\": [\"embed_frame\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"embed\": {\"model\": \"pe\", \"size\": 336}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "pose_model_missing",
+      "message": "missing_field: pose.model",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"input_size\": 640, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "pose_input_size_missing",
+      "message": "missing_field: pose.input_size",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "pose_letterbox_fill_missing",
+      "message": "missing_field: pose.letterbox_fill",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "unknown_field",
+      "has_boxes": false,
+      "id": "pose_unknown_field",
+      "message": "unknown_field: pose.confidence_floor",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"confidence_floor\": 0.2}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "unknown_field",
+      "has_boxes": false,
+      "id": "pose_retired_output",
+      "message": "unknown_field: pose.output",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"output\": \"raw\"}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "pose_not_an_object",
+      "message": "bad_field: pose",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": \"pose_model\"}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "pose_size_over_range",
+      "message": "bad_field: pose.input_size",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 4097, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "pose_fill_over_range",
+      "message": "bad_field: pose.letterbox_fill",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 256}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_dependency",
+      "has_boxes": false,
+      "id": "pose_crops_without_a_detector",
+      "message": "missing_dependency: detect",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\", \"embed_crops\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
     },
     {
       "derived_work": false,
@@ -3866,6 +4066,110 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "range_pose_input_size_lo",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 32,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 32, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "range_pose_input_size_below",
+      "message": "bad_field: pose.input_size",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 31, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "range_pose_input_size_hi",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 4096,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 4096, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "range_pose_input_size_above",
+      "message": "bad_field: pose.input_size",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 4097, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "range_pose_fill_lo",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 0,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 0}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "range_pose_fill_below",
+      "message": "bad_field: pose.letterbox_fill",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": -1}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "range_pose_fill_hi",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 255,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 255}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "range_pose_fill_above",
+      "message": "bad_field: pose.letterbox_fill",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 256}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "range_faces_score_min_lo",
       "parsed": {
         "branches": [
@@ -5477,6 +5781,279 @@
       "plan": "{\"version\": 1, \"branches\": [\"region\"], \"crops\": \"none\", \"region_detector\": {\"model\": \"det_region\", \"input_size\": 320, \"letterbox_fill\": 114, \"confidence_floor\": 0.3, \"suppression\": null}}"
     },
     {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_pose_full",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model",
+          "suppression": {
+            "agnostic": false,
+            "conf": 0.4,
+            "iou": 0.5,
+            "max_det": 100
+          }
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0.4, \"iou\": 0.5, \"agnostic\": false, \"max_det\": 100}}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_pose_empty",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {}}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_pose_conf_only",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model",
+          "suppression": {
+            "conf": 0.9
+          }
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0.9}}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_pose_integers_for_the_fractions",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model",
+          "suppression": {
+            "conf": 0.0,
+            "iou": 1.0
+          }
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0, \"iou\": 1}}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_pose_bounds",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model",
+          "suppression": {
+            "conf": 1.0,
+            "iou": 0.0,
+            "max_det": 300
+          }
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 1.0, \"iou\": 0.0, \"max_det\": 300}}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_pose_one_row",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "none",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model",
+          "suppression": {
+            "max_det": 1
+          }
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": 1}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_conf_above_one",
+      "message": "bad_field: pose.suppression.conf",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 1.5}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_conf_below_zero",
+      "message": "bad_field: pose.suppression.conf",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": -0.1}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_conf_a_bool",
+      "message": "bad_field: pose.suppression.conf",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": true}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_conf_a_string",
+      "message": "bad_field: pose.suppression.conf",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": \"0.5\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_conf_null",
+      "message": "bad_field: pose.suppression.conf",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"conf\": null}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_iou_above_one",
+      "message": "bad_field: pose.suppression.iou",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"iou\": 1.01}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_iou_below_zero",
+      "message": "bad_field: pose.suppression.iou",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"iou\": -1}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_agnostic_an_integer",
+      "message": "bad_field: pose.suppression.agnostic",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"agnostic\": 1}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_agnostic_a_string",
+      "message": "bad_field: pose.suppression.agnostic",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"agnostic\": \"yes\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_agnostic_null",
+      "message": "bad_field: pose.suppression.agnostic",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"agnostic\": null}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_max_det_zero",
+      "message": "bad_field: pose.suppression.max_det",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": 0}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_max_det_over_the_rows",
+      "message": "bad_field: pose.suppression.max_det",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": 301}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_max_det_a_float",
+      "message": "bad_field: pose.suppression.max_det",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": 1.5}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_max_det_a_bool",
+      "message": "bad_field: pose.suppression.max_det",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": true}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_max_det_a_string",
+      "message": "bad_field: pose.suppression.max_det",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": \"5\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "unknown_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_unknown_field",
+      "message": "unknown_field: pose.suppression.nms",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"nms\": 0.5}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_not_an_object",
+      "message": "bad_field: pose.suppression",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": [0.5]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "suppression_pose_refused_null",
+      "message": "bad_field: pose.suppression",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": null}}"
+    },
+    {
       "derived_work": true,
       "has_boxes": false,
       "id": "no_branch_with_derived_work",
@@ -5691,6 +6268,7 @@
   "generated_by": "scripts/codegen/export_api_contracts.py",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/frame_engine_derived.py",
     "src/domain/frame_engine_detectors.py",
     "src/domain/frame_engine_suppression.py",
     "src/domain/derived_keys.py",

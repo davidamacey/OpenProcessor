@@ -79,7 +79,7 @@ use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
 mod detectors;
-use detectors::{Found, detect_tensor, given_blur_tensor, region_tensor};
+use detectors::{Found, detect_tensor, given_blur_tensor, pose_tensor, region_tensor};
 
 const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
@@ -345,6 +345,7 @@ fn tensor(
         .or_else(|| given.and_then(|rects| given_blur_tensor(name, rects, frame)))
         .or_else(|| face_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
+        .or_else(|| pose_tensor(name))
     {
         return t;
     }

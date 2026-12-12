@@ -12,13 +12,14 @@
 //!    by waiting, and answers `over_budget` (permanent), not the retryable `gpu_memory`.
 //! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
 //!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, then an overload.
-//! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, `embed_frame`,
-//!    the face detector's passes, the text detector's input), except those of the branches the
+//! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose model's
+//!    letterbox, `embed_frame`, the face detector's passes, the text detector's input), except those of the branches the
 //!    plan makes late (`late`), then one job on a decode lane: nvJPEG and the orientation (or the
 //!    host decode and its upload), the size check, the colour step's gather, the fills and
 //!    resamples into those slices, one wait for the lane's stream. Every round-1 call goes out.
-//! 4. Settle: the detector's boxes as frame rectangles, or the request's stored boxes in their
-//!    place (`cut`); the faces (anchor decode and NMS) and the text boxes (the DB post-process),
+//! 4. Settle: the detector's boxes as frame rectangles, then the pose model's rows (the four
+//!    `pose_*` tensors, its boxes joining the crop list after the detector's), or the request's
+//!    stored boxes in their place (`cut`); the faces (anchor decode and NMS) and the text boxes (the DB post-process),
 //!    both on the finish pool, unless they are late.
 //! 5. The late round: each late branch's condition against the detector's classes; those that
 //!    hold write their round-1 inputs from the frame by launch jobs and send their calls.
@@ -201,6 +202,7 @@ fn unsupported(plan: &EnginePlan) -> BTreeMap<String, BranchState> {
 )]
 struct Runs {
     detect: bool,
+    pose: bool,
     region: bool,
     embed_frame: bool,
     embed_crops: bool,
@@ -216,6 +218,7 @@ impl Runs {
     fn of(plan: &EnginePlan, derived: Option<&DerivedRequest>) -> Self {
         Self {
             detect: plan.runs("detect") && plan.detector.is_some(),
+            pose: plan.runs("pose") && plan.pose.is_some(),
             region: plan.runs("region") && plan.region_detector.is_some(),
             embed_frame: plan.runs("embed_frame") && plan.embed.is_some(),
             embed_crops: plan.runs("embed_crops") && plan.crop_embed.is_some(),
@@ -238,6 +241,9 @@ impl Runs {
         }
         if let (true, Some(r)) = (self.region, &plan.region_detector) {
             out.push(r.input_size);
+        }
+        if let (true, Some(p)) = (self.pose, &plan.pose) {
+            out.push(p.input_size);
         }
         if let (true, Some(e)) = (self.embed_frame, &plan.embed) {
             out.push(e.size);
@@ -301,6 +307,7 @@ impl Answers {
         for name in BUILT {
             let built = match name {
                 "detect" => runs.detect,
+                "pose" => runs.pose,
                 "embed_frame" => runs.embed_frame,
                 "embed_crops" => runs.embed_crops,
                 "faces" => runs.faces,

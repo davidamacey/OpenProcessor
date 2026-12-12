@@ -735,7 +735,7 @@ mod tests {
         let m = Metrics::new();
         m.publish_stages(contract().stages.iter().map(|stage| (stage.as_str(), 0.5)));
         let text = m.render();
-        assert_eq!(contract().stages.len(), 27);
+        assert_eq!(contract().stages.len(), 28);
         for stage in &contract().stages {
             assert!(
                 text.contains(&format!(

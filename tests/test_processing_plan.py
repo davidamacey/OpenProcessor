@@ -220,3 +220,20 @@ class TestProperties:
         assert set(ALLOWED) == set(ROUTES)
         for allowed in ALLOWED.values():
             assert allowed <= set(BRANCHES)
+
+
+class TestPoseBranch:
+    def test_pose_is_a_branch_after_the_detector_that_both_ingest_routes_allow(self) -> None:
+        assert BRANCHES.index('pose') == BRANCHES.index('detect') + 1
+        assert 'pose' in ALLOWED['library_ingest']
+        assert 'pose' in ALLOWED['curation_ingest']
+
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
+    def test_the_analyze_routes_refuse_it_naming_the_branch(self, route: RouteKey) -> None:
+        err = _reason(route, 'pose')
+        assert (err.reason, err.branch) == ('branch_not_supported', 'pose')
+
+    @pytest.mark.parametrize('route', ['library_ingest', 'curation_ingest'])
+    def test_an_ingest_route_runs_it_alone_or_beside_the_detector(self, route: RouteKey) -> None:
+        assert _plan(route, 'pose').branches == ('pose',)
+        assert _plan(route, 'pose', 'detect').branches == ('detect', 'pose')

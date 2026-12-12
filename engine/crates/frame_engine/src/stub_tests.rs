@@ -7,6 +7,7 @@ use crate::pipeline::RequestState;
 use crate::wire::parse_plan;
 
 const FRAME: &str = r#"{"version": 1, "branches": ["detect", "embed_frame"], "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}}"#;
+const WITH_POSE: &str = r#"{"version": 1, "branches": ["detect", "pose"], "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "pose": {"model": "p", "input_size": 640, "letterbox_fill": 114}}"#;
 const INGEST: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"], "crops": "inline", "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}, "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
 
 fn photo(image: &[u8], plan: &str, boxes: Option<Vec<[f64; 4]>>) -> Photo {
@@ -23,7 +24,7 @@ fn photo(image: &[u8], plan: &str, boxes: Option<Vec<[f64; 4]>>) -> Photo {
 #[tokio::test]
 async fn a_plain_photo_gets_every_tensor_of_its_plan_with_the_contracts_types() {
     let stub = StubPipeline::new(None);
-    for plan in [FRAME, INGEST] {
+    for plan in [FRAME, INGEST, WITH_POSE] {
         let p = photo(b"\xff\xd8x", plan, None);
         let expected = p.plan.expected_outputs();
         let answer = stub.process(p).await.expect("answer");

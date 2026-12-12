@@ -36,7 +36,7 @@ pub const PIXEL_UNIT: [(&str, Mapping); 7] = [
 ];
 
 /// Tensors with no unit, or normalised to something that does not change with the frame.
-pub const UNIT_FREE: [&str; 23] = [
+pub const UNIT_FREE: [&str; 27] = [
     "frame",
     "det_scores",
     "det_classes",
@@ -60,6 +60,10 @@ pub const UNIT_FREE: [&str; 23] = [
     "region_counts",
     "quality_sums",
     "colour_counts",
+    "pose_boxes",
+    "pose_keypoints",
+    "pose_scores",
+    "pose_classes",
 ];
 
 /// Outputs that are bytes, whatever the frame.

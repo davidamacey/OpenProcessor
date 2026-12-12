@@ -1,7 +1,7 @@
 """The detector settings objects of the frame engine plan after the main detector: the later
-detectors of ``more_detectors`` and the detector of the branch ``region``
-(:mod:`src.domain.frame_engine_wire` parses them and checks the rules between them). Pure
-dataclasses, standard library only.
+detectors of ``more_detectors``, the detector of the branch ``region`` and the key-point model of
+the branch ``pose`` (:mod:`src.domain.frame_engine_wire` parses them and checks the rules between
+them). Pure dataclasses, standard library only.
 """
 
 from __future__ import annotations
@@ -57,6 +57,27 @@ class RegionDetectorSpec:
             'input_size': self.input_size,
             'letterbox_fill': self.letterbox_fill,
             'confidence_floor': self.confidence_floor,
+        }
+        if not self.suppression.is_empty:
+            body['suppression'] = self.suppression.to_json()
+        return body
+
+
+@dataclass(frozen=True)
+class PoseSpec:
+    """The key-point model of the branch ``pose``: its own letterbox of the whole photo, rows of a
+    box, a score, a class and the key points of that box."""
+
+    model: str
+    input_size: int
+    letterbox_fill: int
+    suppression: SuppressionSettings = field(default_factory=SuppressionSettings)
+
+    def to_json(self) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            'model': self.model,
+            'input_size': self.input_size,
+            'letterbox_fill': self.letterbox_fill,
         }
         if not self.suppression.is_empty:
             body['suppression'] = self.suppression.to_json()

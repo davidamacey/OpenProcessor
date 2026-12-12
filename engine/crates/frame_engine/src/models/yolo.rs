@@ -1,12 +1,16 @@
-//! The YOLO detectors (YOLO11, YOLO26, the plate detector) as a family of the in-process path
-//! (card P2.4): wiring only, behind the existing [`gpu_runtime::ModelBuilder`] trait.
+//! The YOLO detectors (YOLO11, YOLO26, the plate detector) and the pose models of both families as a
+//! family of the in-process path (card P2.4): wiring only, behind the existing
+//! [`gpu_runtime::ModelBuilder`] trait.
 //!
-//! [`YoloBuilder`] reads a converted model's manifest, checks its architecture is a detector
-//! (`yolors::arch::Spec`) and lowers it at the manifest's input size, for the memory plan of the
-//! session's arena. The wired session is [`yolors::exec::DeviceSession`]: the card runs the
-//! network and its decode and NMS, and [`YoloForward`] gives the answer as the model server's
-//! `output0`, `[rows, 300, 6]` rows of `[x1, y1, x2, y2, score, class]` in input pixels, zero padded,
-//! which is what `branches::detect` reads.
+//! [`YoloBuilder`] reads a converted model's manifest, checks its architecture is a detector or a
+//! pose network (`yolors::arch::Spec`; a segmentation, oriented-box or classification network is
+//! refused) and lowers it at the manifest's input size, for the memory plan of the session's arena.
+//! The wired session is [`yolors::exec::DeviceSession`]: the card runs the network and its decode
+//! and NMS, and [`YoloForward`] gives the answer as the model server's `output0`, `[rows, 300, 6]`
+//! rows of `[x1, y1, x2, y2, score, class]` in input pixels, zero padded, which is what
+//! `branches::detect` reads. A pose model's rows carry the key points after the six values,
+//! `[rows, 300, 6 + 3 * K]` with `x, y, visibility` per key point in input pixels, which is what
+//! `branches::pose` reads; the detect branch refuses rows of that width.
 
 use gpu_frame::CallSuppression;
 use gpu_nn::net::Program;
@@ -35,9 +39,57 @@ pub enum YoloError {
     /// The manifest or its spec is not a network this build knows, or it cannot be lowered.
     #[error("yolo manifest: {0}")]
     Spec(#[from] SpecError),
-    /// The network is not a box detector (the families of this model name serve boxes).
-    #[error("{0:?} is not a box detector")]
+    /// The network is neither a box detector nor a pose network (the families of this model name
+    /// serve boxes, and boxes with key points).
+    #[error("{0:?} is not a box detector or a pose network")]
     Task(Task),
+    /// A pose network whose key points are not `x, y, visibility`: the engine answers triples.
+    #[error("a pose network's key points are x, y and visibility; this one has {0} values each")]
+    KeypointValues(usize),
+}
+
+/// What the rows of a model's answer hold after the six values of a box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    /// Boxes only: `[x1, y1, x2, y2, score, class]`.
+    Boxes,
+    /// Boxes with `keypoints` key points of `x, y, visibility` each.
+    Pose {
+        /// The model's `kpt_shape[0]`.
+        keypoints: usize,
+    },
+}
+
+/// Values per key point of a pose answer.
+pub const KEYPOINT_VALUES: usize = 3;
+
+impl RowKind {
+    /// What the rows of `spec`'s answers at `hw` hold.
+    ///
+    /// # Errors
+    ///
+    /// [`YoloError::Task`] for a network that is neither a detector nor a pose network;
+    /// [`YoloError::KeypointValues`] for key points that are not `x, y, visibility`.
+    pub fn of(spec: &Spec, hw: (usize, usize)) -> Result<Self, YoloError> {
+        let shape = AnswerShape::of(spec, hw);
+        match shape.task {
+            Task::Detect => Ok(Self::Boxes),
+            Task::Pose if shape.kpt_dims == KEYPOINT_VALUES => Ok(Self::Pose {
+                keypoints: shape.extra / KEYPOINT_VALUES,
+            }),
+            Task::Pose => Err(YoloError::KeypointValues(shape.kpt_dims)),
+            other => Err(YoloError::Task(other)),
+        }
+    }
+
+    /// Values in one row of the answer.
+    #[must_use]
+    pub fn row_width(self) -> usize {
+        match self {
+            Self::Boxes => 6,
+            Self::Pose { keypoints } => 6 + KEYPOINT_VALUES * keypoints,
+        }
+    }
 }
 
 /// The memory plan of one detector's session at the precision it serves: the one arena the session
@@ -45,9 +97,16 @@ pub enum YoloError {
 pub struct YoloPlan {
     programs: Vec<((usize, usize), Program)>,
     precision: Precision,
+    kind: RowKind,
 }
 
 impl YoloPlan {
+    /// What the rows of the model's answers hold.
+    #[must_use]
+    pub fn kind(&self) -> RowKind {
+        self.kind
+    }
+
     /// The input shapes the session serves, `(height, width)`, in the order they were given.
     #[must_use]
     pub fn shapes(&self) -> Vec<(usize, usize)> {
@@ -76,7 +135,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     /// # Errors
     ///
     /// [`YoloError::Spec`] when the manifest is not a YOLO network this build takes;
-    /// [`YoloError::Task`] when it is not a box detector.
+    /// [`YoloError::Task`] when it is neither a box detector nor a pose network.
     pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, YoloError> {
         Self::with_precision(manifest, wiring, Precision::Fp32)
     }
@@ -102,7 +161,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     /// # Errors
     ///
     /// [`YoloError::Spec`] when the manifest has no input size or `spec` cannot be lowered;
-    /// [`YoloError::Task`] when it is not a box detector.
+    /// [`YoloError::Task`] when it is neither a box detector nor a pose network.
     pub fn with_spec(
         manifest: &Manifest,
         spec: &Spec,
@@ -133,7 +192,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     /// # Errors
     ///
     /// [`YoloError::Spec`] when a shape cannot be lowered or none was given; [`YoloError::Task`]
-    /// when the network is not a box detector.
+    /// when the network is neither a box detector nor a pose network.
     pub fn with_shapes(
         spec: &Spec,
         wiring: Wiring<D>,
@@ -143,10 +202,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
         let first = *shapes.first().ok_or_else(|| {
             SpecError::Manifest("a detector is served at at least one shape".into())
         })?;
-        let task = AnswerShape::of(spec, first).task;
-        if task != Task::Detect {
-            return Err(YoloError::Task(task));
-        }
+        let kind = RowKind::of(spec, first)?;
         let programs = shapes
             .iter()
             .map(|&hw| Ok((hw, lower(spec, hw)?.program)))
@@ -155,6 +211,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
             YoloPlan {
                 programs,
                 precision,
+                kind,
             },
             wiring,
         ))
@@ -241,15 +298,22 @@ fn narrowed(mut answer: Answer, ask: &CallSuppression) -> Answer {
     answer
 }
 
-/// The forward pass of a detector: calls batched into one run, answered as `output0`.
+/// The forward pass of a detector or a pose model: calls batched into one run, answered as
+/// `output0`.
 pub struct YoloForward<R: DetectRun> {
     run: R,
+    kind: RowKind,
 }
 
 impl<R: DetectRun> YoloForward<R> {
-    /// The forward pass over `run`.
+    /// The forward pass over the box detector `run`.
     pub fn new(run: R) -> Self {
-        Self { run }
+        Self::of(run, RowKind::Boxes)
+    }
+
+    /// The forward pass over `run`, whose rows are of `kind`.
+    pub fn of(run: R, kind: RowKind) -> Self {
+        Self { run, kind }
     }
 
     /// The setting of the batch `jobs` make: their asks, each over the model's own for its images.
@@ -334,16 +398,72 @@ impl<R: DetectRun> Forward for YoloForward<R> {
         let mut at = 0;
         rows.iter()
             .map(|&n| {
-                let values = pack(&answers[at..at + n])?;
+                let values = pack_kind(&answers[at..at + n], self.kind)?;
                 at += n;
                 Ok(vec![fp32(
                     OUTPUT,
-                    vec![dim(n), dim(OUTPUT_ROWS), 6],
+                    vec![dim(n), dim(OUTPUT_ROWS), dim(self.kind.row_width())],
                     &values,
                 )])
             })
             .collect()
     }
+}
+
+/// The rows of `answers` as the server's `output0` of a model whose rows are of `kind`.
+fn pack_kind(answers: &[Answer], kind: RowKind) -> Result<Vec<f32>, Fault> {
+    match kind {
+        RowKind::Boxes => pack(answers),
+        RowKind::Pose { keypoints } => pack_posed(answers, keypoints),
+    }
+}
+
+/// The rows of a pose model's `answers` as the server's `output0`: `[x1, y1, x2, y2, score, class]`
+/// and then `x, y, visibility` of each of the `keypoints` key points per detection, best first,
+/// then zeros up to [`OUTPUT_ROWS`] per image.
+///
+/// # Errors
+///
+/// [`Fault::Failed`] for an answer that is not a pose model's, has more rows than the output holds,
+/// or has a detection with another number of key points or a key point with no visibility.
+pub fn pack_posed(answers: &[Answer], keypoints: usize) -> Result<Vec<f32>, Fault> {
+    let width = RowKind::Pose { keypoints }.row_width();
+    let mut out = vec![0.0; answers.len() * OUTPUT_ROWS * width];
+    for (image, answer) in answers.iter().enumerate() {
+        let poses = answer
+            .posed()
+            .ok_or_else(|| Fault::Failed("a pose model gave another task's answer".into()))?;
+        if poses.rows.len() > OUTPUT_ROWS {
+            return Err(Fault::Failed(format!(
+                "{} detections for an output of {OUTPUT_ROWS} rows",
+                poses.rows.len()
+            )));
+        }
+        let base = image * OUTPUT_ROWS * width;
+        for (k, p) in poses.rows.iter().enumerate() {
+            if p.keypoints.len() != keypoints {
+                return Err(Fault::Failed(format!(
+                    "a detection has {} key points, the model's rows hold {keypoints}",
+                    p.keypoints.len()
+                )));
+            }
+            let row = &mut out[base + k * width..base + (k + 1) * width];
+            row[..4].copy_from_slice(&p.detection.bbox);
+            row[4] = p.detection.score;
+            row[5] = p.detection.class as f32;
+            for (point, cell) in p
+                .keypoints
+                .iter()
+                .zip(row[6..].as_chunks_mut::<KEYPOINT_VALUES>().0)
+            {
+                let visible = point
+                    .visible
+                    .ok_or_else(|| Fault::Failed("a key point has no visibility".into()))?;
+                cell.copy_from_slice(&[point.x, point.y, visible]);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The rows of `answers` as the server's `output0`: `[x1, y1, x2, y2, score, class]` per detection,
@@ -376,427 +496,5 @@ pub fn pack(answers: &[Answer]) -> Result<Vec<f32>, Fault> {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::models::job::InferJob;
-    use yolors::arch::Template;
-    use yolors::{Detection, Detections};
-
-    use super::*;
-    use crate::models::wired::test_support::wiring;
-
-    /// The tiny detector whose convolutions all have a tensor-core form.
-    fn fp16_capable() -> (Manifest, Spec) {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../yolors/tests/fixtures/tiny_detect_w8");
-        let manifest = Manifest::read(&dir).expect("the fixture's model.json");
-        let template = Template::builtin("yolo26", Task::Detect)
-            .expect("the yolo26 template")
-            .with_scale("t", [0.33, 0.25, 256.0]);
-        let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
-        (manifest, spec)
-    }
-
-    #[test]
-    fn the_lease_of_a_detector_is_the_largest_plan_of_the_precision_it_serves() {
-        let (manifest, spec) = fp16_capable();
-        let program = lower(&spec, manifest.input_hw().expect("a size"))
-            .expect("lowers")
-            .program;
-        // the planners' own figures, not the session's shape function
-        let largest = |precision| {
-            (1..=4)
-                .map(|b| {
-                    yolors::plan::arena(&program, b, precision)
-                        .expect("a plan")
-                        .total_bytes
-                })
-                .max()
-                .expect("a size")
-        };
-        let lease = |precision| {
-            YoloBuilder::with_spec_at(&manifest, &spec, wiring(4), precision)
-                .expect("a detector")
-                .session_bytes()
-                .expect("a plan")
-        };
-        assert_eq!(lease(Precision::Fp32), largest(Precision::Fp32));
-        assert_eq!(lease(Precision::Fp16), largest(Precision::Fp16));
-        assert!(lease(Precision::Fp16) < lease(Precision::Fp32));
-    }
-
-    #[test]
-    fn the_lease_of_a_shape_set_is_the_largest_plan_over_every_shape_at_the_sessions_precision() {
-        let (manifest, spec) = fp16_capable();
-        let side = manifest.input_hw().expect("a size").0;
-        let shapes = [(side, side), (side, side + 32), (side + 32, side)];
-        let programs: Vec<Program> = shapes
-            .iter()
-            .map(|&hw| lower(&spec, hw).expect("lowers").program)
-            .collect();
-        for precision in [Precision::Fp32, Precision::Fp16] {
-            // the planners' own figures, not the session's shape function
-            let largest = programs
-                .iter()
-                .flat_map(|p| (1..=4).map(move |b| yolors::plan::arena(p, b, precision)))
-                .map(|a| a.expect("a plan").total_bytes)
-                .max()
-                .expect("a size");
-            let set = YoloBuilder::with_shapes(&spec, wiring(4), precision, &shapes)
-                .expect("a set")
-                .session_bytes()
-                .expect("a plan");
-            assert_eq!(set, largest, "{precision:?}");
-            let square = YoloBuilder::with_shapes(&spec, wiring(4), precision, &shapes[..1])
-                .expect("one shape")
-                .session_bytes()
-                .expect("a plan");
-            assert!(square < set, "a rectangle needs more than the square here");
-        }
-        assert_eq!(
-            YoloBuilder::with_shapes(&spec, wiring(4), Precision::Fp32, &shapes)
-                .expect("a set")
-                .plan()
-                .shapes(),
-            shapes
-        );
-        assert!(YoloBuilder::with_shapes(&spec, wiring(4), Precision::Fp32, &[]).is_err());
-    }
-
-    /// A session that records the shape each run was asked for.
-    /// The shape and batch of each run.
-    type Seen = std::sync::Arc<std::sync::Mutex<Vec<((usize, usize), usize)>>>;
-
-    struct Recording(Seen);
-
-    impl DetectRun for Recording {
-        fn suppression_defaults(
-            &mut self,
-            _hw: (usize, usize),
-        ) -> Result<Option<SuppressParams>, Fault> {
-            Ok(None)
-        }
-
-        fn detect(
-            &mut self,
-            hw: (usize, usize),
-            batch: usize,
-            _parts: &[DeviceSource],
-            _suppression: Option<&[SuppressParams]>,
-        ) -> Result<Vec<Answer>, Fault> {
-            self.0.lock().expect("lock").push((hw, batch));
-            Ok(vec![answer(&[]); batch])
-        }
-    }
-
-    fn call(id: u64, shape: &[i64]) -> InferJob {
-        crate::models::wired::test_support::job_of(id, shape, 0x1000 * id)
-    }
-
-    #[test]
-    fn a_call_runs_at_its_own_shape_whatever_other_calls_ran_before_it() {
-        let seen = Seen::default();
-        let mut forward = YoloForward::new(Recording(std::sync::Arc::clone(&seen)));
-        let wide = call(1, &[2, 3, 384, 640]);
-        let tall = call(2, &[1, 3, 640, 384]);
-        let square = call(3, &[3, 3, 640, 640]);
-        let wide_again = call(4, &[1, 3, 384, 640]);
-        for job in [&wide, &tall, &square, &wide_again, &tall] {
-            forward.forward(&[job]).expect("a call");
-        }
-        assert_eq!(
-            *seen.lock().expect("lock"),
-            [
-                ((384, 640), 2),
-                ((640, 384), 1),
-                ((640, 640), 3),
-                ((384, 640), 1),
-                ((640, 384), 1)
-            ]
-        );
-        // two calls of one shape share a run; two shapes in one batch are refused, not run at one
-        seen.lock().expect("lock").clear();
-        forward.forward(&[&wide, &wide_again]).expect("one shape");
-        assert_eq!(*seen.lock().expect("lock"), [((384, 640), 3)]);
-        let refused = forward.forward(&[&wide, &tall]);
-        assert!(matches!(refused, Err(Fault::Failed(m)) if m.contains("two input shapes")));
-        assert_eq!(seen.lock().expect("lock").len(), 1, "nothing ran");
-    }
-
-    fn answer(rows: &[([f32; 4], f32, u32)]) -> Answer {
-        Answer::Detections(Detections {
-            rows: rows
-                .iter()
-                .map(|&(bbox, score, class)| Detection { bbox, score, class })
-                .collect(),
-        })
-    }
-
-    #[test]
-    fn detections_are_packed_as_the_servers_padded_rows() {
-        let packed = pack(&[
-            answer(&[
-                ([1.0, 2.0, 3.0, 4.0], 0.9, 7),
-                ([5.0, 6.0, 7.0, 8.0], 0.5, 2),
-            ]),
-            answer(&[]),
-        ])
-        .expect("packs");
-        assert_eq!(packed.len(), 2 * OUTPUT_ROWS * 6);
-        assert_eq!(
-            &packed[..12],
-            &[1.0, 2.0, 3.0, 4.0, 0.9, 7.0, 5.0, 6.0, 7.0, 8.0, 0.5, 2.0]
-        );
-        assert!(packed[12..].iter().all(|v| *v == 0.0), "zero padding");
-        // and the branch's own filter (a row without a score is padding) reads them back
-        let first = &packed[..OUTPUT_ROWS * 6];
-        let back = yolors::Detections::from_rows(
-            &first
-                .chunks(6)
-                .filter(|r| r[4] > 0.0)
-                .flatten()
-                .copied()
-                .collect::<Vec<_>>(),
-        );
-        assert_eq!(back.rows.len(), 2);
-        assert_eq!(back.rows[1].class, 2);
-    }
-
-    #[test]
-    fn more_rows_than_the_output_holds_or_another_task_is_refused() {
-        let many = answer(&vec![([0.0; 4], 1.0, 0); OUTPUT_ROWS + 1]);
-        assert!(pack(&[many]).is_err());
-        let other = Answer::Classes(yolors::Classification::from_padded(&[0.5, 0.5], 2));
-        assert!(pack(&[other]).is_err());
-    }
-
-    /// What a session with suppression of its own was asked to run with, per run; or the rows an
-    /// end-to-end head gives (best first) when it has none.
-    struct Settable {
-        own: Option<SuppressParams>,
-        seen: std::sync::Arc<std::sync::Mutex<Vec<Option<Vec<SuppressParams>>>>>,
-    }
-
-    impl DetectRun for Settable {
-        fn suppression_defaults(
-            &mut self,
-            _hw: (usize, usize),
-        ) -> Result<Option<SuppressParams>, Fault> {
-            Ok(self.own)
-        }
-
-        fn detect(
-            &mut self,
-            _hw: (usize, usize),
-            batch: usize,
-            _parts: &[DeviceSource],
-            suppression: Option<&[SuppressParams]>,
-        ) -> Result<Vec<Answer>, Fault> {
-            self.seen
-                .lock()
-                .expect("lock")
-                .push(suppression.map(<[SuppressParams]>::to_vec));
-            let rows = [([0.0; 4], 0.9, 1), ([1.0; 4], 0.5, 1), ([2.0; 4], 0.2, 1)];
-            Ok(vec![answer(&rows); batch])
-        }
-    }
-
-    fn own() -> SuppressParams {
-        SuppressParams {
-            rule: Suppress {
-                conf: 0.25,
-                iou: 0.7,
-                agnostic: false,
-            },
-            max_det: 300,
-        }
-    }
-
-    fn asking(mut job: InferJob, ask: CallSuppression) -> InferJob {
-        job.suppression = ask;
-        job
-    }
-
-    fn settable(own: Option<SuppressParams>) -> (YoloForward<Settable>, Seen2) {
-        let seen = Seen2::default();
-        let run = Settable {
-            own,
-            seen: std::sync::Arc::clone(&seen),
-        };
-        (YoloForward::new(run), seen)
-    }
-
-    type Seen2 = std::sync::Arc<std::sync::Mutex<Vec<Option<Vec<SuppressParams>>>>>;
-
-    #[test]
-    fn a_call_that_asks_nothing_leaves_the_models_own_settings() {
-        let (mut forward, seen) = settable(Some(own()));
-        forward.forward(&[&call(1, &[2, 3, 64, 64])]).expect("runs");
-        assert_eq!(*seen.lock().expect("lock"), [None]);
-    }
-
-    #[test]
-    fn each_image_of_a_batch_gets_its_own_calls_values_over_the_models_own() {
-        let (mut forward, seen) = settable(Some(own()));
-        let strict = asking(
-            call(1, &[2, 3, 64, 64]),
-            CallSuppression {
-                iou: Some(0.3),
-                agnostic: Some(true),
-                ..CallSuppression::NONE
-            },
-        );
-        let plain = call(2, &[1, 3, 64, 64]);
-        let capped = asking(
-            call(3, &[1, 3, 64, 64]),
-            CallSuppression {
-                conf: Some(0.6),
-                max_det: Some(5),
-                ..CallSuppression::NONE
-            },
-        );
-        forward.forward(&[&strict, &plain, &capped]).expect("runs");
-        let rule = |conf, iou, agnostic| Suppress {
-            conf,
-            iou,
-            agnostic,
-        };
-        let rows = seen.lock().expect("lock")[0].clone().expect("rows given");
-        assert_eq!(
-            rows,
-            [
-                SuppressParams {
-                    rule: rule(0.25, 0.3, true),
-                    max_det: 300
-                },
-                SuppressParams {
-                    rule: rule(0.25, 0.3, true),
-                    max_det: 300
-                },
-                own(),
-                SuppressParams {
-                    rule: rule(0.6, 0.7, false),
-                    max_det: 5
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_value_out_of_bounds_is_refused_naming_it_and_runs_nothing() {
-        let (mut forward, seen) = settable(Some(own()));
-        let bad = asking(
-            call(1, &[1, 3, 64, 64]),
-            CallSuppression {
-                iou: Some(1.5),
-                ..CallSuppression::NONE
-            },
-        );
-        let refused = forward.forward(&[&bad]);
-        assert!(
-            matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.contains("iou 1.5")),
-            "{refused:?}"
-        );
-        assert!(seen.lock().expect("lock").is_empty(), "nothing ran");
-    }
-
-    #[test]
-    fn one_calls_bad_value_names_that_call_and_the_others_run_without_it() {
-        let (mut forward, seen) = settable(Some(own()));
-        let good = asking(
-            call(1, &[1, 3, 64, 64]),
-            CallSuppression {
-                iou: Some(0.4),
-                ..CallSuppression::NONE
-            },
-        );
-        let bad = asking(
-            call(2, &[2, 3, 64, 64]),
-            CallSuppression {
-                conf: Some(1.5),
-                ..CallSuppression::NONE
-            },
-        );
-        let plain = call(3, &[1, 3, 64, 64]);
-        let refused = forward.forward(&[&good, &bad, &plain]);
-        assert!(
-            matches!(&refused, Err(Fault::Refused { job: 1, message }) if message.contains("conf 1.5")),
-            "the second call is the one named: {refused:?}"
-        );
-        assert!(
-            seen.lock().expect("lock").is_empty(),
-            "nothing ran for the refused unit"
-        );
-        // the runtime runs the unit again without the refused call
-        forward.forward(&[&good, &plain]).expect("the others run");
-        let rows = seen.lock().expect("lock")[0].clone().expect("rows given");
-        assert_eq!(rows.len(), 2, "one row per image of the two calls left");
-    }
-
-    fn scores(outputs: &[Outputs]) -> Vec<f32> {
-        let out = &outputs[0][0];
-        out.data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .skip(4)
-            .step_by(6)
-            .take(3)
-            .collect()
-    }
-
-    #[test]
-    fn an_end_to_end_head_takes_a_floor_and_a_row_limit_on_its_rows() {
-        let (mut forward, _) = settable(None);
-        let floor = asking(
-            call(1, &[1, 3, 64, 64]),
-            CallSuppression {
-                conf: Some(0.2),
-                ..CallSuppression::NONE
-            },
-        );
-        // strictly above the floor: 0.2 is out
-        assert_eq!(
-            scores(&forward.forward(&[&floor]).expect("runs")),
-            [0.9, 0.5, 0.0]
-        );
-        let limit = asking(
-            call(2, &[1, 3, 64, 64]),
-            CallSuppression {
-                max_det: Some(1),
-                ..CallSuppression::NONE
-            },
-        );
-        assert_eq!(
-            scores(&forward.forward(&[&limit]).expect("runs")),
-            [0.9, 0.0, 0.0]
-        );
-    }
-
-    #[test]
-    fn an_end_to_end_head_refuses_iou_and_agnostic_naming_the_field() {
-        let (mut forward, _) = settable(None);
-        for (ask, field) in [
-            (
-                CallSuppression {
-                    iou: Some(0.5),
-                    ..CallSuppression::NONE
-                },
-                "iou",
-            ),
-            (
-                CallSuppression {
-                    agnostic: Some(true),
-                    ..CallSuppression::NONE
-                },
-                "agnostic",
-            ),
-        ] {
-            let refused = forward.forward(&[&asking(call(1, &[1, 3, 64, 64]), ask)]);
-            assert!(
-                matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.contains(&format!("{field} is refused"))),
-                "{field}: {refused:?}"
-            );
-        }
-    }
-}
+#[path = "yolo_tests.rs"]
+mod tests;

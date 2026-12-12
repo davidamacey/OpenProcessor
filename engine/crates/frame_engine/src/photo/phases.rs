@@ -22,6 +22,7 @@ use crate::branches::faces::DetCall;
 use crate::branches::faces::scrfd::Faces;
 use crate::branches::ocr::Settled;
 use crate::branches::ocr::ctc::CtcDecoder;
+use crate::branches::pose::Posed;
 use crate::pipeline::Photo;
 use crate::wire::EnginePlan;
 
@@ -82,7 +83,10 @@ impl<D: Device> Work<'_, D> {
     ) -> Result<Later, Stop> {
         let plan = &photo.plan;
         let early = |b: &str| !late.contains(&b);
-        let cut = self.settle_cut(photo, runs, &round1, &sent).await?;
+        let pose = self.settle_pose(&round1, &sent).await?;
+        let cut = self
+            .settle_cut(photo, runs, &round1, &sent, pose.as_ref())
+            .await?;
         self.note_plain_boxes(photo, cut.as_ref());
         let settled = self
             .settle_conditional(plan, &mut round1.faces, &sent, early)
@@ -126,14 +130,15 @@ impl<D: Device> Work<'_, D> {
         })
     }
 
-    /// The rectangles round 2 cuts: the request's stored boxes, or the detector's settle. With
-    /// none, the crop vectors stop (`dependency_failed`).
+    /// The rectangles round 2 cuts: the request's stored boxes, or the detector's settle followed by
+    /// the pose model's boxes. With none, the crop vectors stop (`dependency_failed`).
     async fn settle_cut(
         &mut self,
         photo: &Photo,
         runs: &Runs,
         round1: &Round1<'_, D::Input>,
         sent: &[(&'static str, CallId)],
+        pose: Option<&Posed>,
     ) -> Result<Option<Cut>, Stop> {
         let cut = match &photo.boxes {
             Some(boxes) => Some(Cut::stored(
@@ -144,7 +149,7 @@ impl<D: Device> Work<'_, D> {
             None => self
                 .settle_detect(&photo.plan, round1, sent)
                 .await?
-                .map(|d| Cut::detected(&d, self.size)),
+                .map(|d| Cut::detected(&d, pose.map(|p| &p.detections), self.size)),
         };
         if cut.is_none() && runs.embed_crops {
             self.stop_crops_without_boxes();

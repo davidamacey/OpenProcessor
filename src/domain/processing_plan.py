@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 Branch = Literal[
     'detect',
+    'pose',
     'embed_frame',
     'embed_crops',
     'faces',
@@ -65,10 +66,20 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
     # A library stores faces, text and quality signals. Duplicate groups are made after ingest by their
     # own run: ``near_duplicates`` is a stage of the processing choice, not a branch of the plan.
     'library_ingest': frozenset(
-        {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region', 'signals'}
+        {
+            'detect',
+            'pose',
+            'embed_frame',
+            'embed_crops',
+            'faces',
+            'face_embed',
+            'ocr',
+            'region',
+            'signals',
+        }
     ),
     # A workspace has no store for faces, text or quality signals: asking for them is a 422.
-    'curation_ingest': frozenset({'detect', 'embed_frame', 'embed_crops', 'region'}),
+    'curation_ingest': frozenset({'detect', 'pose', 'embed_frame', 'embed_crops', 'region'}),
 }
 
 # What a request without a plan returns today (design section 3.4). The ingest routes of projects

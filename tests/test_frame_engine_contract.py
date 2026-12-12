@@ -370,6 +370,26 @@ def test_the_encoder_wait_is_split_by_branch_and_the_region_branch_has_a_stage()
     assert PROTOCOL['stage_branch']['region'] == 'region'
 
 
+def test_the_pose_branch_has_a_stage_and_four_outputs_the_engine_front_serves() -> None:
+    assert PROTOCOL['stage_branch']['pose'] == 'pose'
+    assert PROTOCOL['stages'][-1] == 'pose'
+    assert 'pose' in PROTOCOL['branches']
+    assert 'pose' in PROTOCOL['built_branches']
+    outputs = {o['name']: o for o in PROTOCOL['outputs']}
+    assert PROTOCOL['branch_outputs']['pose'] == [
+        'pose_boxes',
+        'pose_keypoints',
+        'pose_scores',
+        'pose_classes',
+    ]
+    assert [outputs[n]['datatype'] for n in PROTOCOL['branch_outputs']['pose']] == [
+        'FP32',
+        'FP32',
+        'FP32',
+        'INT32',
+    ]
+
+
 def test_the_per_plan_series_are_counters_split_by_plan_only() -> None:
     families = {m['name']: m for m in PROTOCOL['metrics']}
     for name in ('op_frame_engine_plan_photos', 'op_frame_engine_plan_seconds'):

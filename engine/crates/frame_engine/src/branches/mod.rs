@@ -4,7 +4,8 @@
 //! (`photo.rs`) schedules them and the device runs their kernels.
 //!
 //! Built: `detect`, `embed_frame` and `embed_crops` with `crops: inline` (N0), `faces` and
-//! `face_embed` (N1b), `ocr` and the renditions (`derivatives`, N1c), `signals` (the quality sums); every other branch the protocol knows answers `unsupported_branch`.
+//! `face_embed` (N1b), `ocr` and the renditions (`derivatives`, N1c), `signals` (the quality sums), `pose` (a key-point
+//! model run on the whole photo, plan 13 section 4.6); every other branch the protocol knows answers `unsupported_branch`.
 
 pub mod area;
 pub mod colour_names;
@@ -14,14 +15,16 @@ pub mod detect;
 pub mod embed;
 pub mod faces;
 pub mod ocr;
+pub mod pose;
 pub mod region;
 pub mod signals;
 
 use gpu_frame::OutputTensor;
 
 /// The branches this engine builds, each a `branch_status` entry.
-pub const BUILT: [&str; 9] = [
+pub const BUILT: [&str; 10] = [
     "detect",
+    "pose",
     "embed_frame",
     "embed_crops",
     "faces",

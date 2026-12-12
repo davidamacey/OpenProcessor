@@ -13,7 +13,7 @@ use gpu_frame::{CancelToken, JobHandle};
 use super::calls::{Answer, CallId, PhotoCalls};
 use super::clock::{
     BLUR, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE_CROPS, EMBED_PE_FRAME,
-    LETTERBOX, StageClock,
+    LETTERBOX, POSE, StageClock,
 };
 use super::cut::Cut;
 use super::derived_flow::DerivedWork;
@@ -22,7 +22,7 @@ use super::late::LateCall;
 use super::phases::call_of;
 use super::{Answers, Runs, Stop, engine, job_failed, settle_job_time};
 use crate::branches::crops::CropJpeg;
-use crate::branches::{InputSpec, detect, embed, faces};
+use crate::branches::{InputSpec, detect, embed, faces, pose};
 use crate::fault::GpuFault;
 use crate::pipeline::{RequestState, Tensor};
 use crate::wire::EnginePlan;
@@ -44,6 +44,8 @@ pub(super) struct Round1<'p, I> {
     pub writes: Vec<Write<I>>,
     pub calls: Vec<Round1Call<'p>>,
     pub canvas: Option<detect::Canvas>,
+    /// The pose model's canvas, when the plan runs `pose`.
+    pub pose: Option<detect::Canvas>,
     /// The later detectors' canvases in plan order; one whose letterbox cannot be made is the text
     /// of its failure and sends no call.
     pub more: Vec<Result<detect::Canvas, String>>,
@@ -98,6 +100,7 @@ impl<D: Device> Work<'_, D> {
             writes: Vec::new(),
             calls: Vec::new(),
             canvas: None,
+            pose: None,
             more: Vec::new(),
             faces: Vec::new(),
             late: Vec::new(),
@@ -119,6 +122,22 @@ impl<D: Device> Work<'_, D> {
                     Err(e) => round.more.push(Err(format!("letterbox: {e}"))),
                 }
             }
+        }
+        if let (true, Some(spec)) = (runs.pose, &plan.pose) {
+            let c = pose::canvas(spec.input_size, spec.letterbox_fill, w, h).map_err(engine)?;
+            entries.push(LateCall {
+                call: (
+                    "pose",
+                    POSE,
+                    spec.model.as_str(),
+                    c.input.clone(),
+                    &[pose::OUTPUT],
+                ),
+                fill: Some(c.fill),
+                resamples: vec![c.resample],
+                stage: POSE,
+            });
+            round.pose = Some(c);
         }
         if let (true, Some(spec)) = (runs.embed_frame, &plan.embed) {
             let (input, r) = embed::frame_square(spec, w, h).map_err(engine)?;
@@ -255,6 +274,38 @@ impl<D: Device> Work<'_, D> {
             .out
             .extend(detect::outputs(&found.main, &found.later));
         Ok(Some(found))
+    }
+
+    /// Settle: the pose model's answer as the four `pose_*` tensors and its rows for the crop
+    /// list. A call the model server rejects, or an answer that is not a pose model's, ends the
+    /// branch `model_error`; the photo goes on.
+    pub async fn settle_pose(
+        &mut self,
+        round1: &Round1<'_, D::Input>,
+        sent: &[(&'static str, CallId)],
+    ) -> Result<Option<pose::Posed>, Stop> {
+        let (Some(id), Some(c)) = (call_of(sent, "pose"), round1.pose.as_ref()) else {
+            return Ok(None);
+        };
+        let (w, h) = self.size;
+        let settled = match self.calls.result(self.clock, id).await? {
+            Answer::Outputs(out) => self
+                .clock
+                .time(POSE, || pose::settle(&out, &c.letterbox, w, h)),
+            Answer::Rejected(why) => Err(format!("model call failed: {why}")),
+        };
+        match settled {
+            Ok(found) => {
+                self.answers.out.extend(pose::outputs(&found, w, h));
+                Ok(Some(found))
+            }
+            Err(why) => {
+                tracing::warn!("pose: {why}");
+                self.answers
+                    .stop(&mut self.calls, "pose", BranchState::Error(MODEL_ERROR));
+                Ok(None)
+            }
+        }
     }
 
     /// One later detector's answer.
