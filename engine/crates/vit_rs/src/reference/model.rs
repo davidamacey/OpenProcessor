@@ -34,11 +34,11 @@ pub enum ReferenceError {
     /// A tensor is missing.
     #[error(transparent)]
     Load(#[from] LoadError),
-    /// The image is not `3 * size * size` bytes.
-    #[error("an image of side {size} has {want} bytes, got {got}")]
+    /// The image is not `3 * height * width` bytes.
+    #[error("an image of {hw:?} (height, width) has {want} bytes, got {got}")]
     Image {
-        /// The side.
-        size: usize,
+        /// The `(height, width)`.
+        hw: (usize, usize),
         /// Bytes expected.
         want: usize,
         /// Bytes given.
@@ -46,7 +46,8 @@ pub enum ReferenceError {
     },
 }
 
-/// One image (planar `uint8`, `[3][size][size]`) through the model at the bucket of side `size`.
+/// One image (planar `uint8`, `[3][height][width]`) through the model at the bucket `hw`,
+/// `(height, width)`.
 ///
 /// # Errors
 ///
@@ -55,14 +56,15 @@ pub enum ReferenceError {
 pub fn forward(
     spec: &PeSpec,
     ckpt: &Checkpoint,
-    size: usize,
+    hw: (usize, usize),
     image: &[u8],
 ) -> Result<Stages, ReferenceError> {
-    let bucket = spec.bucket(size)?;
-    if image.len() != 3 * size * size {
+    let bucket = spec.bucket(hw)?;
+    let want = 3 * hw.0 * hw.1;
+    if image.len() != want {
         return Err(ReferenceError::Image {
-            size,
-            want: 3 * size * size,
+            hw,
+            want,
             got: image.len(),
         });
     }
@@ -79,15 +81,16 @@ pub fn forward(
             eps,
         ))
     };
-    let mut x = patch_tokens(spec, ckpt, size, image)?;
+    let mut x = patch_tokens(spec, ckpt, hw, image)?;
     let pretrain = spec.grid(spec.pretrain_image_size).unwrap_or(0);
     let positions = ckpt.get("positional_embedding")?;
-    let patch_pos = interpolate_grid(&positions[w..], pretrain, bucket.grid, w);
+    let grid = (bucket.grid_h, bucket.grid_w);
+    let patch_pos = interpolate_grid(&positions[w..], pretrain, grid, w);
     let table: Vec<f32> = positions[..w].iter().chain(&patch_pos).copied().collect();
     x = add(&x, &table);
     let embedded = norm(&x, "ln_pre")?;
     x.clone_from(&embedded);
-    let (cos, sin) = rope_tables_interleaved(spec.head_dim(), bucket.grid, spec.rope_theta);
+    let (cos, sin) = rope_tables_interleaved(spec.head_dim(), grid, spec.rope_theta);
     let mut blocks = Vec::with_capacity(spec.layers);
     for i in 0..spec.layers {
         let block = format!("transformer.resblocks.{i}");
@@ -120,18 +123,17 @@ pub fn forward(
 fn patch_tokens(
     spec: &PeSpec,
     ckpt: &Checkpoint,
-    size: usize,
+    (height, width): (usize, usize),
     image: &[u8],
 ) -> Result<Vec<f32>, LoadError> {
     let (w, p) = (spec.width, spec.patch_size);
-    let g = size / p;
     let conv = ckpt.get("conv1.weight")?;
     let pixel = |c: usize, y: usize, x: usize| -> f32 {
-        (f32::from(image[(c * size + y) * size + x]) / 255.0 - 0.5) / 0.5
+        (f32::from(image[(c * height + y) * width + x]) / 255.0 - 0.5) / 0.5
     };
     let mut out = ckpt.get("class_embedding")?.to_vec();
-    for gy in 0..g {
-        for gx in 0..g {
+    for gy in 0..height / p {
+        for gx in 0..width / p {
             for o in 0..w {
                 let mut acc = 0.0f64;
                 for c in 0..3 {

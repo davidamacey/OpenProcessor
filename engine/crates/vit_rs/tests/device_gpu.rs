@@ -97,11 +97,11 @@ fn the_device_embeddings_are_the_host_embeddings_at_both_buckets() {
     let mut device = session(&card, 2);
     for size in BUCKETS {
         let batch = images(&g, size).concat();
-        let host = HostSession::new(&spec, &ckpt, size, Stop::Embedding)
+        let host = HostSession::new(&spec, &ckpt, (size, size), Stop::Embedding)
             .expect("a host session")
             .run(2, &batch)
             .expect("host run");
-        let got = device.run(size, 2, &batch).expect("device run");
+        let got = device.run((size, size), 2, &batch).expect("device run");
         let per = got.len() / 2;
         for i in 0..2 {
             let (d, h) = (&got[i * per..(i + 1) * per], &host[i * per..(i + 1) * per]);
@@ -120,8 +120,10 @@ fn an_image_alone_or_in_a_batch_gives_the_same_bits_on_the_device() {
     let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     for size in BUCKETS {
         let images = images(&g, size);
-        let together = device.run(size, 2, &images.concat()).expect("a batch");
-        let alone = device.run(size, 1, &images[1]).expect("one image");
+        let together = device
+            .run((size, size), 2, &images.concat())
+            .expect("a batch");
+        let alone = device.run((size, size), 1, &images[1]).expect("one image");
         let per = together.len() / 2;
         assert_eq!(bits(&together[per..]), bits(&alone), "{size} px");
     }
@@ -137,18 +139,18 @@ fn tf32_products_hold_the_stored_vector_bar_and_batch_invariance() {
     for size in BUCKETS {
         let images = images(&g, size);
         let batch = images.concat();
-        let host = HostSession::new(&spec, &ckpt, size, Stop::Embedding)
+        let host = HostSession::new(&spec, &ckpt, (size, size), Stop::Embedding)
             .expect("a host session")
             .run(2, &batch)
             .expect("host run");
-        let got = device.run(size, 2, &batch).expect("device run");
+        let got = device.run((size, size), 2, &batch).expect("device run");
         let per = got.len() / 2;
         for i in 0..2 {
             // Plan section 9.3: stored vectors min cosine 0.999 against the FP32 reference.
             let c = cosine(&got[i * per..(i + 1) * per], &host[i * per..(i + 1) * per]);
             assert!(c >= 0.999, "{size} px image {i}: TF32 cosine {c}");
         }
-        let alone = device.run(size, 1, &images[1]).expect("one image");
+        let alone = device.run((size, size), 1, &images[1]).expect("one image");
         assert_eq!(bits(&got[per..]), bits(&alone), "{size} px TF32");
     }
 }
@@ -157,9 +159,9 @@ fn tf32_products_hold_the_stored_vector_bar_and_batch_invariance() {
 fn a_session_refuses_a_size_or_batch_it_was_not_built_for() {
     let Some(card) = card() else { return };
     let mut device = session(&card, 1);
-    assert_eq!(device.buckets(), BUCKETS.to_vec());
-    assert!(device.run(28, 1, &[0; 3 * 28 * 28]).is_err());
-    assert!(device.run(24, 0, &[]).is_err());
-    assert!(device.run(24, 2, &vec![0; 2 * 3 * 24 * 24]).is_err());
-    assert!(device.run(24, 1, &[0; 5]).is_err());
+    assert_eq!(device.buckets(), BUCKETS.map(|s| (s, s)).to_vec());
+    assert!(device.run((28, 28), 1, &[0; 3 * 28 * 28]).is_err());
+    assert!(device.run((24, 24), 0, &[]).is_err());
+    assert!(device.run((24, 24), 2, &vec![0; 2 * 3 * 24 * 24]).is_err());
+    assert!(device.run((24, 24), 1, &[0; 5]).is_err());
 }

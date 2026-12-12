@@ -13,7 +13,7 @@ use vit_rs::reference::{Stages, forward};
 use vit_rs::weights::Checkpoint;
 
 fn session(spec: &PeSpec, ckpt: &Checkpoint, size: usize, stop: Stop) -> HostSession {
-    HostSession::new(spec, ckpt, size, stop).expect("a session")
+    HostSession::new(spec, ckpt, (size, size), stop).expect("a session")
 }
 
 #[test]
@@ -27,9 +27,9 @@ fn every_stage_of_the_lowered_program_matches_the_reference_in_both_buckets() {
         let batch: Vec<u8> = images.concat();
         let stages: Vec<_> = images
             .iter()
-            .map(|image| forward(&spec, &ckpt, size, image).expect("a reference pass"))
+            .map(|image| forward(&spec, &ckpt, (size, size), image).expect("a reference pass"))
             .collect();
-        let tokens = spec.bucket(size).expect("a bucket").tokens;
+        let tokens = spec.bucket((size, size)).expect("a bucket").tokens;
         let per_image =
             |pick: fn(&Stages) -> Vec<f32>| -> Vec<Vec<f32>> { stages.iter().map(pick).collect() };
         let cases = [
@@ -77,10 +77,20 @@ fn an_image_alone_or_in_a_batch_gives_the_same_bits() {
 #[test]
 fn the_two_buckets_have_their_own_shapes_and_share_one_set_of_tensors() {
     let (_, spec, _) = tiny();
-    let big = lower(&spec, 32, Stop::Embedding).expect("32 px");
-    let small = lower(&spec, 24, Stop::Embedding).expect("24 px");
-    assert_eq!((big.bucket.grid, big.bucket.tokens), (8, 65));
-    assert_eq!((small.bucket.grid, small.bucket.tokens), (6, 37));
+    let big = lower(&spec, (32, 32), Stop::Embedding).expect("32 px");
+    let small = lower(&spec, (24, 24), Stop::Embedding).expect("24 px");
+    assert_eq!(
+        (big.bucket.grid_h, big.bucket.grid_w, big.bucket.tokens),
+        (8, 8, 65)
+    );
+    assert_eq!(
+        (
+            small.bucket.grid_h,
+            small.bucket.grid_w,
+            small.bucket.tokens
+        ),
+        (6, 6, 37)
+    );
     assert_eq!(big.program.input, ProgramInput::Planes { hw: (32, 32) });
     assert_eq!(small.program.input, ProgramInput::Planes { hw: (24, 24) });
     // The same steps over fewer tokens; only the position and rotary tables differ in size.
@@ -104,7 +114,7 @@ fn the_two_buckets_have_their_own_shapes_and_share_one_set_of_tensors() {
 #[test]
 fn the_memory_plan_reuses_buffers_across_blocks() {
     let (_, spec, _) = tiny();
-    let lowered = lower(&spec, 32, Stop::Embedding).expect("a lowering");
+    let lowered = lower(&spec, (32, 32), Stop::Embedding).expect("a lowering");
     let arena = plan::arena(&lowered.program, 2).expect("a plan");
     let sum: u64 = (0..lowered.program.buffers.len())
         .map(|i| {
@@ -124,9 +134,9 @@ fn the_memory_plan_reuses_buffers_across_blocks() {
 fn a_size_that_is_not_a_bucket_and_an_empty_batch_are_refused() {
     let (_, spec, ckpt) = tiny();
     assert!(matches!(
-        HostSession::new(&spec, &ckpt, 28, Stop::Embedding),
+        HostSession::new(&spec, &ckpt, (28, 28), Stop::Embedding),
         Err(RunError::Spec(vit_rs::SpecError::UnsupportedBucket {
-            size: 28,
+            hw: (28, 28),
             ..
         }))
     ));

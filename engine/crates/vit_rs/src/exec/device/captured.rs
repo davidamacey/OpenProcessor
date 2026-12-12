@@ -160,10 +160,6 @@ impl CapturedSet {
             )
     }
 
-    pub(crate) fn keys(&self) -> Vec<usize> {
-        self.residents.iter().map(|r| r.key).collect()
-    }
-
     pub(crate) fn program(&self, key: usize) -> Option<&Program> {
         self.residents
             .iter()

@@ -48,13 +48,14 @@ impl RowsRun for Counted<vit_rs::exec::DeviceSession> {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, Fault> {
-        let size = match trailing {
-            [3, h, w] if h == w => usize::try_from(*h).unwrap_or(0),
-            other => return Err(Fault::Failed(format!("a PE input of shape {other:?}"))),
-        };
+        let hw = match trailing {
+            [3, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
+            _ => None,
+        }
+        .ok_or_else(|| Fault::Failed(format!("a PE input of shape {trailing:?}")))?;
         let out = self
             .session
-            .run_from_device_at(size, batch, parts)
+            .run_from_device_at(hw, batch, parts)
             .map_err(|e| fault(&e))?;
         self.reruns.record(out.fell_back, out.reran);
         Ok(out.rows)

@@ -5,7 +5,7 @@
 //! is a [`SpecError`], never a silent default (a model without a class token, with another
 //! pooling head or with layer scale would run as something else).
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use gpu_nn::kernels::attn::MAX_HEAD_DIM;
 
@@ -50,19 +50,43 @@ pub struct PeSpec {
     pub pool_type: String,
     /// The layer-scale initial value; `null` when the blocks have none.
     pub ls_init_value: Option<f64>,
-    /// The input sizes this model is built for: the shape buckets.
-    pub buckets: Vec<usize>,
+    /// The input sizes this model is built for, `(height, width)` in pixels: the shape buckets. The
+    /// manifest writes a square bucket as its side and a rectangle as `[height, width]`.
+    #[serde(deserialize_with = "bucket_shapes")]
+    pub buckets: Vec<(usize, usize)>,
 }
 
-/// One shape bucket: a square input and its token grid.
+/// One shape bucket: an input of `height` by `width` pixels and its token grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bucket {
-    /// The input side in pixels.
-    pub size: usize,
-    /// The patch grid side, `size / patch_size`.
-    pub grid: usize,
+    /// The input height in pixels.
+    pub height: usize,
+    /// The input width in pixels.
+    pub width: usize,
+    /// The patch grid's rows, `height / patch_size`.
+    pub grid_h: usize,
+    /// The patch grid's columns, `width / patch_size`.
+    pub grid_w: usize,
     /// Tokens: the grid's patches and the class token.
     pub tokens: usize,
+}
+
+/// A bucket as the manifest writes it: a number (a square) or `[height, width]`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BucketForm {
+    Square(usize),
+    Rectangle([usize; 2]),
+}
+
+fn bucket_shapes<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<(usize, usize)>, D::Error> {
+    Ok(Vec::<BucketForm>::deserialize(de)?
+        .into_iter()
+        .map(|form| match form {
+            BucketForm::Square(side) => (side, side),
+            BucketForm::Rectangle(hw) => hw.into(),
+        })
+        .collect())
 }
 
 impl PeSpec {
@@ -125,7 +149,7 @@ impl PeSpec {
         if self.mlp_width() == 0 || self.pool_mlp_width() == 0 {
             return bad("an MLP with no hidden units".to_owned());
         }
-        if self.buckets.is_empty() || self.buckets.iter().any(|b| self.grid(*b).is_none()) {
+        if self.buckets.is_empty() || self.buckets.iter().any(|&hw| self.grid_of(hw).is_none()) {
             return bad(format!(
                 "buckets {:?} are not multiples of the patch size {}",
                 self.buckets, self.patch_size
@@ -165,20 +189,29 @@ impl PeSpec {
         (size > 0 && size.is_multiple_of(self.patch_size)).then(|| size / self.patch_size)
     }
 
-    /// The bucket of a square input of `size`.
+    /// The patch grid `(rows, columns)` of an input of `(height, width)`, or `None` when a side is
+    /// not a whole number of patches.
+    #[must_use]
+    pub fn grid_of(&self, (height, width): (usize, usize)) -> Option<(usize, usize)> {
+        Some((self.grid(height)?, self.grid(width)?))
+    }
+
+    /// The bucket of an input of `(height, width)`.
     ///
     /// # Errors
     ///
-    /// [`SpecError::UnsupportedBucket`] when the manifest does not list `size`.
-    pub fn bucket(&self, size: usize) -> Result<Bucket, SpecError> {
-        match self.grid(size) {
-            Some(grid) if self.buckets.contains(&size) => Ok(Bucket {
-                size,
-                grid,
-                tokens: grid * grid + 1,
+    /// [`SpecError::UnsupportedBucket`] when the manifest does not list `hw`.
+    pub fn bucket(&self, hw: (usize, usize)) -> Result<Bucket, SpecError> {
+        match self.grid_of(hw) {
+            Some((grid_h, grid_w)) if self.buckets.contains(&hw) => Ok(Bucket {
+                height: hw.0,
+                width: hw.1,
+                grid_h,
+                grid_w,
+                tokens: grid_h * grid_w + 1,
             }),
             _ => Err(SpecError::UnsupportedBucket {
-                size,
+                hw,
                 buckets: self.buckets.clone(),
             }),
         }

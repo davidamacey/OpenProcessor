@@ -184,7 +184,7 @@ fn an_image_of_the_wrong_size_is_refused() {
     };
     assert!(matches!(
         mobileclip::forward(&spec, &ckpt, &[0u8; 10]),
-        Err(ReferenceError::Image { size: 96, .. })
+        Err(ReferenceError::Image { hw: (96, 96), .. })
     ));
 }
 

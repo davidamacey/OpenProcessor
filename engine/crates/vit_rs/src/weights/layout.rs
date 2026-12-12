@@ -36,15 +36,25 @@ pub fn build(
             interpolate_grid(
                 &ckpt.get("positional_embedding")?[w..],
                 grid,
-                bucket.grid,
+                (bucket.grid_h, bucket.grid_w),
                 w,
             )
         }
         WeightSource::RopeCos => {
-            rope_tables_half_split(spec.head_dim(), bucket.grid, spec.rope_theta).0
+            rope_tables_half_split(
+                spec.head_dim(),
+                (bucket.grid_h, bucket.grid_w),
+                spec.rope_theta,
+            )
+            .0
         }
         WeightSource::RopeSin => {
-            rope_tables_half_split(spec.head_dim(), bucket.grid, spec.rope_theta).1
+            rope_tables_half_split(
+                spec.head_dim(),
+                (bucket.grid_h, bucket.grid_w),
+                spec.rope_theta,
+            )
+            .1
         }
         WeightSource::QkvWeight(name) => permute_qk(ckpt.get(name)?, spec, w),
         WeightSource::QkvBias(name) => permute_qk(ckpt.get(name)?, spec, 1),
