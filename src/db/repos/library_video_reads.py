@@ -50,7 +50,7 @@ _VIDEO = (
     'v.video_key, v.photo_key, ph.image_id, ph.source_identifier, v.path, v.source_state, v.size_bytes, v.duration_s, v.start_utc, '
     'v.end_utc, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
     "v.width, v.height, v.rotation_deg, v.start_offset_s, v.frame_rate, v.storyboard, v.capture ->> 'taken_local' AS taken_local, "
-    'ph.content_sha256, ph.imohash'
+    'ph.content_sha256, ph.imohash, v.analysed_choice, v.analysed_stages, v.sample_every_s'
 )
 _FACTS = ', '.join(f'v.{name}' for name in FACT_COLUMNS)
 _TRACK = 't.track_key, t.track_id, t.source_kind, t.file_name, t.n_points, t.policy_applied, t.start_utc, t.end_utc'

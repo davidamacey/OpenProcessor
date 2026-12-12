@@ -74,6 +74,7 @@ from src.services.library.video.recheck import (
     start_outdated_storyboards,
 )
 from src.services.library.video.register import UNREADABLE
+from src.services.library.video.reopen import reopen_choice_refusals
 from src.services.library.video.uploads import is_video
 from src.services.rejections import rejection
 from src.tasks.runtime.context import JobResult
@@ -564,7 +565,8 @@ async def check_library(
         return deadline.reached() or ctx.cancelled()
 
     await requeue_refusable(ctx, project, should_stop=stop)
-    await requeue_outdated(ctx, project, project_key, should_stop=stop)
+    await requeue_outdated(ctx, project, should_stop=stop)
+    await reopen_choice_refusals(ctx, project, should_stop=stop)
     await start_outdated_storyboards(ctx, project, should_stop=stop)
     await start_motion_read(ctx, project)
     await _check_content(ctx, client, project, share, deadline, tally, unmounted)

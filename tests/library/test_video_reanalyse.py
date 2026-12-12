@@ -1,7 +1,7 @@
-"""Analysing videos again (``services/library/video/reanalyse.py`` and ``reset_for_analysis``): the videos go back
-to the start with their confirmed faces' frames kept, their ledger rows ``pending``, and the first one's job
-starts. The reads and writes are replaced by recorders (no database); the real statements are in
-``tests/library/test_video_window_store_db.py`` and the plan tests."""
+"""Analysing videos again (``services/library/video/reanalyse.py`` and ``video_frames.reset_for_analysis``): the route
+flags the chosen videos and sets their ledger rows ``pending`` and deletes nothing; the reset runs in the first window
+of the new run, with the confirmed faces' frames kept. The reads and writes are replaced by recorders (no database);
+the real statements are in ``tests/library/test_video_window_store_db.py`` and the plan tests."""
 
 from __future__ import annotations
 
@@ -14,10 +14,13 @@ from typing import Any
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import video_dispatch_reads as reads, video_frames
-from src.domain.embedding_spaces import Target
+from src.db.repos import video_frames
+from src.db.repos.video_reanalysis_reads import VideoChoiceRow
+from src.domain.video_choice import VideoFacts, resolve_video_choice, stored_video_choice
 from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_video import VideoAnalyseRequest
 from src.services.library.video import reanalyse
+from src.services.library.video.analyse_choice import ChoiceInputs
 
 
 PROJECT = uuid.uuid4()
@@ -43,7 +46,7 @@ class _Session:
             sql.split(' WHERE ')[0].split(' FROM ')[0] + ' ' + sql.split(' FROM ')[-1].split()[0]
         )
         if sql.startswith('SELECT video_frame_key'):
-            return _Rows([(k,) for k in self._droppable])
+            return _Rows([(k, f'stills/{k}.jpg') for k in self._droppable])
         if sql.startswith('SELECT face_key'):
             return _Rows([(k,) for k in self._faces])
         return _Rows([])
@@ -74,7 +77,7 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
             video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
         )
     )
-    assert dropped == 2
+    assert (dropped.frames, dropped.still_keys) == (2, ['stills/11.jpg', 'stills/12.jpg'])
     assert deleted == [('video_frame', [11, 12]), ('face', [91])]
     assert [entry.split()[0] for entry in log] == ['SELECT', 'SELECT', 'DELETE', 'DELETE', 'UPDATE']
     assert log[-1].startswith('UPDATE library_videos')
@@ -107,24 +110,25 @@ def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
 
 def test_a_reset_of_nothing_writes_nothing() -> None:
     log: list[str] = []
-    assert (
-        asyncio.run(
-            video_frames.reset_for_analysis(_Session(log, [], []), 7, [], None)  # type: ignore[arg-type]
-        )
-        == 0
+    reset = asyncio.run(
+        video_frames.reset_for_analysis(_Session(log, [], []), 7, [], None)  # type: ignore[arg-type]
     )
+    assert (reset.frames, reset.still_keys) == (0, [])
     assert log == []
 
 
 @pytest.fixture
 def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     seen: dict[str, Any] = {
-        'reset': [],
+        'flagged': [],
+        'requested': [],
         'ledger': [],
         'forgotten': [],
         'jobs': [],
         'live': set(),
-        'videos': [],
+        'rows': [],
+        'keys_asked': [],
+        'resets': 0,
     }
 
     @contextlib.asynccontextmanager
@@ -139,30 +143,34 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return object()
 
     async def resolve(_s: Any, _scope: Any, _selection: Any) -> Any:
-        yield SimpleNamespace(photo_keys=[v.photo_key for v in seen['videos']])
+        yield SimpleNamespace(photo_keys=[r.photo_key for r in seen['rows']])
 
-    async def videos_among(*_a: Any) -> list[reads.VideoRef]:
-        return list(seen['videos'])
+    async def choices_of(_s: Any, _p: Any, keys: Any) -> list[Any]:
+        seen['keys_asked'].append(list(keys))
+        return list(seen['rows'])
+
+    async def missing(_s: Any, _p: Any, stage: str, after: int, limit: int) -> list[Any]:
+        seen['missing'] = (stage, after, limit)
+        return list(seen['rows'])
 
     async def live_images(*_a: Any) -> set[str]:
         return set(seen['live'])
 
-    async def primary_spaces(*_a: Any) -> dict[Target, Any]:
-        return {Target.VIDEO_FRAME: SPACE_FRAME, Target.FACE: SPACE_FACE}
+    async def flag(_s: Any, keys: Any) -> None:
+        seen['flagged'].append(list(keys))
 
-    async def reset(_s: Any, _lock: int, photos: Any, spaces: Any) -> int:
-        seen['reset'].append(list(photos))
-        return 0
+    async def requested(_s: Any, keys: Any, choice: Any) -> None:
+        seen['requested'].append((list(keys), choice))
+
+    async def inputs(_s: Any, _p: Any) -> ChoiceInputs:
+        return seen.get('inputs') or INPUTS
 
     async def analyser(_s: Any) -> int:
         return 4
 
     async def ledger(_s: Any, _p: Any, entries: Any) -> int:
-        seen['ledger'] += [(e.photo_key, e.kind, e.state) for e in entries]
+        seen['ledger'] += [(e.photo_key, e.kind, e.state, e.reason) for e in entries]
         return len(entries)
-
-    async def detector(_s: Any, _spec: Any) -> int:
-        return 5
 
     async def forget(_s: Any, _p: Any, keys: Any, kind: str) -> int:
         seen['forgotten'].append((list(keys), kind))
@@ -172,6 +180,10 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         seen['jobs'].append((kind, kw['params']))
         return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=77)))
 
+    async def reset(*_a: Any, **_k: Any) -> Any:
+        seen['resets'] += 1
+        return video_frames.Reset(0, [])
+
     class Factory:
         def __call__(self) -> Any:
             return session()
@@ -180,72 +192,107 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(reanalyse, 'project_tx', project_tx)
     monkeypatch.setattr(reanalyse.photo_acts, 'selection_scope', selection_scope)
     monkeypatch.setattr(reanalyse.query, 'resolve_selection', resolve)
-    monkeypatch.setattr(reanalyse.reads, 'videos_among', videos_among)
-    monkeypatch.setattr(reanalyse.reads, 'live_images', live_images)
-    monkeypatch.setattr(reanalyse, 'primary_spaces', primary_spaces)
-    monkeypatch.setattr(reanalyse, 'reset_for_analysis', reset)
+    monkeypatch.setattr(reanalyse.choice_reads, 'choices_of', choices_of)
+    monkeypatch.setattr(reanalyse.choice_reads, 'videos_missing_stage', missing)
+    monkeypatch.setattr(reanalyse, 'live_images', live_images)
+    monkeypatch.setattr(reanalyse.video_frames, 'flag_for_reanalysis', flag)
+    monkeypatch.setattr(reanalyse.video_frames, 'set_requested_choice', requested)
+    monkeypatch.setattr(reanalyse.video_frames, 'reset_for_analysis', reset)
+    monkeypatch.setattr(reanalyse.choice_rules, 'choice_inputs', inputs)
     monkeypatch.setattr(reanalyse, 'video_analyser', analyser)
     monkeypatch.setattr(reanalyse, 'record_ledger', ledger)
-    monkeypatch.setattr(reanalyse, 'face_detector_analyser', detector)
     monkeypatch.setattr(reanalyse, 'forget_ledger', forget)
     monkeypatch.setattr(reanalyse, 'start_job', start_job)
-    monkeypatch.setattr(
-        reanalyse, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(lock_key=9))
-    )
     return seen
 
 
-def _ref(n: int) -> reads.VideoRef:
-    return reads.VideoRef(n, uuid.UUID(int=n))
+DEFAULT = 'yolo26_small_trt'
+FACTS = VideoFacts(
+    DEFAULT,
+    {DEFAULT: ('person', 'car'), 'plate_det': ('plate',)},
+    frozenset(),
+    pose_installed=False,
+    segmenter_configured=False,
+)
+INPUTS = ChoiceInputs(
+    stored_video_choice(None, library_faces=False, faces_allowed=False), False, FACTS
+)
 
 
-def _selection() -> Any:
-    return SimpleNamespace()
+def _row(n: int, **kw: Any) -> VideoChoiceRow:
+    base: dict[str, Any] = {
+        'photo_key': n,
+        'image_id': uuid.UUID(int=n),
+        'requested_choice': None,
+        'analysed_choice': None,
+        'analysed_stages': None,
+        'sample_every_s': None,
+        'analysed_to_s': None,
+        'reanalyse_from_zero': False,
+    }
+    return VideoChoiceRow(**{**base, **kw})
+
+
+def _analysed(n: int, **kw: Any) -> VideoChoiceRow:
+    return _row(n, analysed_stages=['detect', 'embed_frame', 'ocr'], analysed_to_s=90.0, **kw)
+
+
+def _selection() -> VideoAnalyseRequest:
+    return VideoAnalyseRequest(selection={'image_ids': ['a' * 32]})
 
 
 @pytest.mark.asyncio
-async def test_the_chosen_videos_are_reset_set_pending_and_the_first_is_started(
+async def test_the_chosen_videos_are_flagged_set_pending_and_nothing_is_dropped(
     started: dict[str, Any],
 ) -> None:
-    started['videos'] = [_ref(3), _ref(4)]
+    started['rows'] = [_row(3), _row(4)]
     ref = await reanalyse.start(PROJECT, _selection())
-    assert started['reset'] == [[3, 4]]
+    assert started['flagged'] == [[3, 4]]
+    assert started['resets'] == 0, (
+        'the first window of the new run drops what is stored, not the route'
+    )
     assert sorted(started['ledger']) == [
-        (3, 'face_detector', 'pending'),
-        (3, 'video_analysis', 'pending'),
-        (4, 'face_detector', 'pending'),
-        (4, 'video_analysis', 'pending'),
+        (3, 'video_analysis', 'pending', None),
+        (4, 'video_analysis', 'pending', None),
     ]
-    assert started['forgotten'] == [([3, 4], 'face_grouping')]
     assert started['jobs'] == [
         ('library_video_analyse', {'image_id': to_wire(uuid.UUID(int=3)), 'priority': 'fresh'})
     ]
-    assert (ref.kind, ref.id) == ('library_video_analyse', str(uuid.UUID(int=77)))
+    assert (ref.kind, ref.id, ref.videos, ref.skipped) == (
+        'library_video_analyse',
+        str(uuid.UUID(int=77)),
+        2,
+        [],
+    )
 
 
 @pytest.mark.asyncio
 async def test_a_video_being_analysed_now_is_left_alone(started: dict[str, Any]) -> None:
-    started['videos'] = [_ref(3), _ref(4)]
+    started['rows'] = [_row(3), _row(4)]
     started['live'] = {to_wire(uuid.UUID(int=3))}
     await reanalyse.start(PROJECT, _selection())
-    assert started['reset'] == [[4]]
+    assert started['flagged'] == [[4]]
 
 
 @pytest.mark.asyncio
-async def test_no_video_to_analyse_is_a_refusal(started: dict[str, Any]) -> None:
+async def test_ids_that_resolve_to_no_video_of_the_project_open_nothing(
+    started: dict[str, Any],
+) -> None:
+    """Another project's image ids resolve to no key under this project's scope: nothing is read or flagged."""
     with pytest.raises(RequestRejectedError) as raised:
         await reanalyse.start(PROJECT, _selection())
     assert raised.value.status_code == 422
     assert raised.value.detail['error'] == 'no_video_to_analyse'
     assert raised.value.detail['message'] == 'The selection holds no video.'
-    assert started['reset'] == []
+    assert started['flagged'] == []
+    assert started['jobs'] == []
 
 
 @pytest.mark.asyncio
 async def test_videos_that_all_have_a_live_analysis_say_they_are_already_waiting(
     started: dict[str, Any],
 ) -> None:
-    started['videos'] = [_ref(3), _ref(4)]
+    started['rows'] = [_row(3), _row(4)]
     started['live'] = {to_wire(uuid.UUID(int=3)), to_wire(uuid.UUID(int=4))}
     with pytest.raises(RequestRejectedError) as raised:
         await reanalyse.start(PROJECT, _selection())
@@ -254,14 +301,14 @@ async def test_videos_that_all_have_a_live_analysis_say_they_are_already_waiting
         'error': 'videos_already_queued',
         'message': '2 videos are already waiting for analysis or being analyzed.',
     }
-    assert started['reset'] == []
+    assert started['flagged'] == []
 
 
 @pytest.mark.asyncio
 async def test_one_video_with_a_live_analysis_is_named_in_the_singular(
     started: dict[str, Any],
 ) -> None:
-    started['videos'] = [_ref(3)]
+    started['rows'] = [_row(3)]
     started['live'] = {to_wire(uuid.UUID(int=3))}
     with pytest.raises(RequestRejectedError) as raised:
         await reanalyse.start(PROJECT, _selection())
@@ -275,7 +322,155 @@ async def test_a_selection_of_more_than_the_limit_is_refused(
     started: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(reanalyse, 'MAX_VIDEOS', 2)
-    started['videos'] = [_ref(1), _ref(2), _ref(3)]
+    started['rows'] = [_row(1), _row(2), _row(3)]
     with pytest.raises(RequestRejectedError):
         await reanalyse.start(PROJECT, _selection())
-    assert started['reset'] == []
+    assert started['flagged'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_choice_on_the_route_is_stored_as_each_videos_own_choice(
+    started: dict[str, Any],
+) -> None:
+    started['rows'] = [_analysed(3)]
+    body = VideoAnalyseRequest(
+        selection={'image_ids': ['a' * 32]},
+        choice={
+            'stages': {
+                'detect': False,
+                'faces': False,
+                'embed_frame': False,
+                'ocr': True,
+                'pose': False,
+                'open_vocab': False,
+            }
+        },
+    )
+    await reanalyse.start(PROJECT, body)
+    ((keys, document),) = started['requested']
+    assert keys == [3]
+    assert document['stages']['ocr'] is True
+    assert document['stages']['detect'] is False
+
+
+@pytest.mark.asyncio
+async def test_the_library_default_clears_the_videos_own_choice(started: dict[str, Any]) -> None:
+    started['rows'] = [_analysed(3, requested_choice={'preset': 'full'})]
+    body = VideoAnalyseRequest(
+        selection={'image_ids': ['a' * 32]}, choice={'library_default': True}
+    )
+    await reanalyse.start(PROJECT, body)
+    assert started['requested'] == [([3], None)]
+
+
+@pytest.mark.asyncio
+async def test_an_ask_that_replaces_the_detector_is_a_409_with_the_losses_unless_confirmed(
+    started: dict[str, Any],
+) -> None:
+    started['rows'] = [_analysed(3), _analysed(4)]
+    ask = {'preset': 'full', 'detector': 'plate_det', 'classes': ['plate']}
+    with pytest.raises(RequestRejectedError) as raised:
+        await reanalyse.start(
+            PROJECT,
+            VideoAnalyseRequest(selection={'image_ids': ['a' * 32]}, choice=ask),
+        )
+    assert raised.value.status_code == 409
+    assert raised.value.detail['error'] == 'reanalysis_drops_outputs'
+    (loss,) = raised.value.detail['losses']
+    assert (loss['kind'], loss['stage'], loss['videos']) == ('detector_replaced', 'detect', 2)
+    assert 'Objects' in loss['sentence'] or 'objects' in loss['sentence']
+    assert started['flagged'] == []
+    confirmed = VideoAnalyseRequest(
+        selection={'image_ids': ['a' * 32]},
+        choice=ask,
+        confirm_losses=True,
+    )
+    answer = await reanalyse.start(PROJECT, confirmed)
+    assert started['flagged'] == [[3, 4]]
+    assert answer.videos == 2
+
+
+@pytest.mark.asyncio
+async def test_ocr_asked_after_a_full_analysis_runs_the_union_so_nothing_is_lost(
+    started: dict[str, Any],
+) -> None:
+    started['rows'] = [_analysed(3)]
+    ask = {
+        'stages': {
+            'detect': False,
+            'faces': False,
+            'embed_frame': False,
+            'ocr': True,
+            'pose': False,
+            'open_vocab': False,
+        }
+    }
+    answer = await reanalyse.start(
+        PROJECT,
+        VideoAnalyseRequest(selection={'image_ids': ['a' * 32]}, choice=ask),
+    )
+    assert answer.skipped == []
+    assert started['flagged'] == [[3]]
+
+
+@pytest.mark.asyncio
+async def test_a_preview_writes_nothing_and_serves_the_losses(started: dict[str, Any]) -> None:
+    started['rows'] = [_analysed(3)]
+    ask = {'preset': 'full', 'detector': 'plate_det'}
+    body = VideoAnalyseRequest(selection={'image_ids': ['a' * 32]}, choice=ask)
+    shown = await reanalyse.preview(PROJECT, body)
+    assert shown.videos == 0, 'unconfirmed: nothing would open'
+    assert [(row.kind, row.videos) for row in shown.losses] == [('detector_replaced', 1)]
+    assert started['flagged'] == []
+    assert started['ledger'] == []
+    assert started['jobs'] == []
+    assert started['requested'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_backfill_opens_the_videos_without_a_loss_and_records_the_others_as_skipped(
+    started: dict[str, Any],
+) -> None:
+    library = resolve_video_choice(
+        preset='full', detector='plate_det', classes=['plate'], faces_allowed=False, facts=FACTS
+    )
+    started['inputs'] = ChoiceInputs(library, False, FACTS)
+    started['rows'] = [
+        _row(
+            3, analysed_stages=['embed_frame', 'ocr'], analysed_to_s=90.0
+        ),  # nothing stored to replace
+        _analysed(4),  # stored the default detector: the library's would replace it
+    ]
+    answer = await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='detect'))
+    assert started['missing'] == ('detect', 0, reanalyse.MAX_VIDEOS + 1)
+    assert started['flagged'] == [[3]]
+    assert (4, 'video_reanalysis', 'skipped', 'would_drop_outputs') in started['ledger']
+    assert [(row.kind, row.videos) for row in answer.skipped] == [('detector_replaced', 1)]
+    assert answer.videos == 1
+
+
+@pytest.mark.asyncio
+async def test_a_backfill_where_every_video_would_lose_something_records_them_and_answers_409(
+    started: dict[str, Any],
+) -> None:
+    library = resolve_video_choice(
+        preset='full', detector='plate_det', faces_allowed=False, facts=FACTS
+    )
+    started['inputs'] = ChoiceInputs(library, False, FACTS)
+    started['rows'] = [_analysed(4)]
+    with pytest.raises(RequestRejectedError) as raised:
+        await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='detect'))
+    assert raised.value.status_code == 409
+    assert (4, 'video_reanalysis', 'skipped', 'would_drop_outputs') in started['ledger']
+    assert started['flagged'] == []
+
+
+def test_a_request_names_exactly_one_target_and_a_backfill_takes_no_choice() -> None:
+    with pytest.raises(ValueError, match='exactly one'):
+        VideoAnalyseRequest()
+    with pytest.raises(ValueError, match='exactly one'):
+        VideoAnalyseRequest(selection={'image_ids': ['a' * 32]}, missing_stage='ocr')
+    with pytest.raises(ValueError, match='no choice'):
+        VideoAnalyseRequest(missing_stage='ocr', choice={'library_default': True})
+    with pytest.raises(ValueError, match='no choice'):
+        VideoAnalyseRequest(missing_stage='ocr', confirm_losses=True)

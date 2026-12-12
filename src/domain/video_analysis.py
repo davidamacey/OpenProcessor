@@ -43,6 +43,16 @@ STORYBOARD_SHEET_TILES: Final = STORYBOARD_SHEET_COLUMNS * STORYBOARD_SHEET_ROWS
 #: made earlier for a portrait video is made again.
 STORYBOARD_VERSION: Final = '4'
 
+#: The ledger refusals of a video's analysis that a later night may re-open (the frozen list of migration 0075's
+#: partial index ``ix_analysis_ledger_reopen``; a test pins the two equal).
+REOPEN_REASONS: Final = (
+    'video_choice_invalid',
+    'model_missing',
+    'video_engine_lacks_tasks',
+    'video_tasks_rejected',
+    'would_drop_outputs',
+)
+
 #: A window: at most this much media time and this many sampled frames per engine call (section 6).
 WINDOW_MAX_S: Final = 60.0
 WINDOW_MAX_FRAMES: Final = 64

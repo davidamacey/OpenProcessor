@@ -694,9 +694,8 @@ async def _finish(monkeypatch: pytest.MonkeyPatch, *, faces: bool) -> list[Any]:
         monkeypatch.setattr(analyse_ports, name, analyser)
     monkeypatch.setattr(analyse_ports.repo, 'finish_video', no_finish)
     monkeypatch.setattr(analyse_ports, 'record_ledger', record)
-    monkeypatch.setattr(analyse_ports, 'faces_on', lambda _values: faces)
     db = analyse_ports._Db(ctx, PROJECT, IMAGE, 1, 1, object())  # type: ignore[arg-type]
-    await db.finish_video(42, None, None, 'gpu')
+    await db.finish_video(42, None, None, 'gpu', faces=faces)
     return ctx.ledger
 
 
@@ -745,9 +744,32 @@ async def test_an_engine_that_runs_a_fixed_set_is_sent_no_task_statement() -> No
 
 
 @pytest.mark.asyncio
-async def test_a_model_the_engine_does_not_hold_is_waited_on_not_failed_as_rejected() -> None:
-    # until the job loads models itself, the default two are all it asks for: an idle unload between
-    # the engine's status and the call is a retry, not a failed video
+async def test_a_detector_the_engine_does_not_list_ready_is_loaded_before_the_stream() -> None:
+    w = world(Script(THREE_WINDOWS))
+    w.engine.set_status(TASKS_V2)  # lists no model
+    await run(w)
+    assert w.engine.loaded == [video_object_model()]
+    assert len(w.engine.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_detector_that_is_ready_is_not_loaded_again() -> None:
+    w = world(Script(THREE_WINDOWS))
+    w.engine.set_status(
+        pb.EngineStatus(
+            ready=True,
+            slots_total=16,
+            slots_free=3,
+            tasks_version=2,
+            models=[pb.ModelStatus(name=video_object_model(), engine_built=True)],
+        )
+    )
+    await run(w)
+    assert w.engine.loaded == []
+
+
+@pytest.mark.asyncio
+async def test_an_idle_unload_between_status_and_call_loads_the_model_and_asks_once_more() -> None:
     gone = client.VideoEngineModelNotLoadedError('model_not_loaded: yolo26_small_trt')
     w = world(Script((), gone), Script(THREE_WINDOWS))
     w.engine.set_status(TASKS_V2)
@@ -755,7 +777,41 @@ async def test_a_model_the_engine_does_not_hold_is_waited_on_not_failed_as_rejec
     assert isinstance(result, JobResult)
     assert w.db.ledger == ('done', None)
     assert len(w.engine.requests) == 2
-    assert w.sleeps, 'the retry waits out its backoff'
+    assert (
+        w.engine.loaded == [video_object_model()] * 2
+    )  # before the first stream, and after the unload
+
+
+@pytest.mark.asyncio
+async def test_a_second_model_not_loaded_refuses_the_video_as_rejected_tasks() -> None:
+    gone = client.VideoEngineModelNotLoadedError('model_not_loaded: yolo26_small_trt')
+    w = world(Script((), gone), Script((), gone))
+    w.engine.set_status(TASKS_V2)
+    result = await run(w)
+    assert w.db.ledger == ('failed', 'video_tasks_rejected')
+    assert isinstance(result, JobResult)
+    assert result.result is not None
+    assert result.result['refused'] == 'video_tasks_rejected'
+    assert w.refused_follow_ups_made == 0, 'a refusal of the tasks never read the file'
+    assert w.db.windows == 0
+
+
+@pytest.mark.asyncio
+async def test_a_refused_task_statement_is_a_refusal_not_a_failed_job() -> None:
+    refused = client.VideoEngineTasksRejectedError(
+        'too_many_detectors: yolo11_x would be detector 9'
+    )
+    w = world(Script((), refused))
+    w.engine.set_status(TASKS_V2)
+    await run(w)
+    assert w.db.ledger == ('failed', 'video_tasks_rejected')
+
+
+@pytest.mark.asyncio
+async def test_any_other_refusal_of_the_request_still_fails_the_job() -> None:
+    w = world(Script((), client.VideoEngineRejectedError('start_s is past the end')))
+    with pytest.raises(JobFailedError):
+        await run(w)
 
 
 def test_the_default_object_model_is_the_one_the_rust_engine_defaults_to(

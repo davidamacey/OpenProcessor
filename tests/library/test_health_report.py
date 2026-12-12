@@ -120,7 +120,8 @@ class Recorder:
         self.unseen: list[tuple[str, str]] = []
         self.paths: list[tuple[str, list[str]]] = []
         self.requeue_runs = 0
-        self.outdated_runs: list[tuple[Any, int]] = []
+        self.outdated_runs: list[Any] = []
+        self.reopen_runs: list[Any] = []
         self.storyboard_runs: list[Any] = []
         self.motion_starts: list[Any] = []
         self.known: set[str] = set()
@@ -210,8 +211,12 @@ class Recorder:
             self.requeue_runs += 1
             return 0
 
-        async def outdated(_ctx: Any, project: Any, lock_key: int, *, should_stop: Any) -> int:
-            self.outdated_runs.append((project, lock_key))
+        async def outdated(_ctx: Any, project: Any, *, should_stop: Any) -> int:
+            self.outdated_runs.append(project)
+            return 0
+
+        async def reopen(_ctx: Any, project: Any, *, should_stop: Any) -> int:
+            self.reopen_runs.append(project)
             return 0
 
         async def motion(_ctx: Any, project: Any) -> bool:
@@ -224,6 +229,7 @@ class Recorder:
 
         monkeypatch.setattr(hr, 'requeue_refusable', requeue)
         monkeypatch.setattr(hr, 'requeue_outdated', outdated)
+        monkeypatch.setattr(hr, 'reopen_choice_refusals', reopen)
         monkeypatch.setattr(hr, 'start_outdated_storyboards', storyboards)
         monkeypatch.setattr(hr, 'start_motion_read', motion)
 
@@ -471,7 +477,10 @@ async def test_the_run_takes_only_its_share_of_the_photos(monkeypatch: pytest.Mo
     # analysis method made again, starts the storyboards analysed videos lack, and starts the read of the motion
     # photos
     assert rec.requeue_runs == 1
-    assert rec.outdated_runs == [(PROJECT, 7)]
+    assert rec.outdated_runs == [PROJECT]
+    assert rec.reopen_runs == [PROJECT], (
+        'the nightly check opens the refused videos whose cause is gone'
+    )
     assert rec.storyboard_runs == [PROJECT]
     assert rec.motion_starts == [PROJECT]
 

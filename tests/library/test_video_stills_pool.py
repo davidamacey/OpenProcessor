@@ -13,6 +13,7 @@ import pytest
 
 from src.app.resources import AppResources
 from src.clients import frame_engine
+from src.domain.video_choice import stored_video_choice
 from src.services import engine_inference
 from src.services.core_encoder import install_encoder
 from src.services.library.settings import LibraryValues
@@ -34,6 +35,7 @@ def _no_app_pool(monkeypatch: pytest.MonkeyPatch) -> None:
 def _analyser(pool: _Pool) -> StillAnalyser:
     return StillAnalyser(
         LibraryValues(),
+        stored_video_choice(None, library_faces=True, faces_allowed=True),
         pool=pool,  # type: ignore[arg-type]
         video_image_id=uuid.UUID(int=1),
         photo_key=7,
@@ -99,6 +101,7 @@ async def test_the_poster_is_sent_through_the_pool_it_was_given(
         project_key=1,
         image_id=uuid.UUID(int=1),
         encoder=install_encoder(),
+        embed=True,
     )
 
     assert answer is None

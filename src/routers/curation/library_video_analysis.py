@@ -2,7 +2,9 @@
 
 Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md`` section 11):
 
-- ``POST {L}/videos/analyse``                 re-analyze the chosen videos (``JobRefWire``)
+- ``POST {L}/videos/analyse``                 re-analyze the chosen videos with the tasks asked (``VideoAnalyseRequest`` in,
+  ``VideoAnalyseStarted`` out)
+- ``POST {L}/videos/analyse/preview``         what that would do, nothing written (``VideoAnalysePreview``)
 - ``GET  {L}/videos/{image_id}/captions/{caption_id}.vtt``  one caption track as WebVTT
 - ``POST {L}/videos/{image_id}/transcript/refresh``  read a transcript again, or send a failed one again (``JobRefWire``)
 - ``GET  {L}/videos/{image_id}/moments``      ``VideoMoments``
@@ -22,7 +24,7 @@ and checks the locked folder where it resolves the video (``INTERFACE.md`` fact 
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Query, Request, Response
 
@@ -31,6 +33,7 @@ from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.core.store_response import store_response
 from src.db.session import async_session_factory, project_tx
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._library_ids import missing, wire_uuid
@@ -39,12 +42,14 @@ from src.routers.curation._search_params import (
     require_search_enabled,
     search_executor,
 )
-from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_organise import LibrarySelection
+from src.schemas.curation.config_common import ApiErrorResponse, JobRefWire
 from src.schemas.curation.library_video import (
     MotionPlayback,
     PlaybackQuery,
     PlaybackRequest,
+    VideoAnalysePreview,
+    VideoAnalyseRequest,
+    VideoAnalyseStarted,
     VideoDetail,
 )
 from src.schemas.curation.library_video_analysis import (
@@ -76,19 +81,46 @@ TAG = 'Library video analysis'
 LIBRARY = [Depends(require_library)]
 
 
+_ANALYSE_ERRORS: dict[int | str, dict[str, Any]] = {
+    409: {'model': ApiErrorResponse},
+    422: {'model': ApiErrorResponse},
+}
+
+
 @router.post(
     '/library/videos/analyse',
-    response_model=JobRefWire,
+    response_model=VideoAnalyseStarted,
     status_code=202,
     tags=[TAG],
+    responses=_ANALYSE_ERRORS,
     dependencies=LIBRARY,
 )
-async def analyse_videos(body: LibrarySelection, _job_key: JobStartKey = None) -> JobRefWire:
-    """Analyze the chosen videos again: their analysis starts over (a frame with a face a person confirmed is
-    kept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video
-    whose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is
-    already waiting or being analyzed (it says how many), or there are more than 1,000."""
+async def analyse_videos(
+    body: VideoAnalyseRequest, _job_key: JobStartKey = None
+) -> VideoAnalyseStarted:
+    """Analyze videos again with the tasks asked for: the selection's (`selection`), or the library's analyzed videos
+    that lack a stage (`missing_stage`, the backfill a Processing write offers). A `choice` is kept as each video's
+    own (`{library_default: true}` clears it). Nothing stored is dropped when this answers: the new run drops the old
+    results when its first window is stored, and every run keeps the stages already stored. The answer is the first
+    video's job. 422 when the selection has no video, every chosen video is already waiting or being analyzed (it says
+    how many), there are more than 1,000, or the choice breaks the rules (`processing_invalid`); 409
+    `reanalysis_drops_outputs` (with the losses) while a run would replace or drop stored results and
+    `confirm_losses` is false, and for a backfill whose every video would."""
     return await reanalyse.start(current_project_id(), body)
+
+
+@router.post(
+    '/library/videos/analyse/preview',
+    response_model=VideoAnalysePreview,
+    tags=[TAG],
+    responses=_ANALYSE_ERRORS,
+    openapi_extra=READ_ONLY_POST,
+    dependencies=LIBRARY,
+)
+async def preview_analyse_videos(body: VideoAnalyseRequest) -> VideoAnalysePreview:
+    """What `POST .../videos/analyse` would do with this body, nothing written: how many videos it would open and the
+    stored results a run would still replace or drop. Same 422s."""
+    return await reanalyse.preview(current_project_id(), body)
 
 
 @router.get(

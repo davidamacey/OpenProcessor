@@ -74,3 +74,10 @@ def test_a_span_is_at_least_the_videos_own_step_and_frames_join_within_one_and_a
     assert shown_span(12.0, 40.0, 10.0) == (12.0, 40.0)
     assert gap_s(SAMPLE_EVERY_S) == 3.0
     assert gap_s(10.0) == 15.0
+
+
+def test_the_reopen_reasons_are_the_frozen_list_of_migration_0075() -> None:
+    from src.db.migrations.schema_0075 import changes
+    from src.domain.video_analysis import REOPEN_REASONS
+
+    assert tuple(changes.REOPEN_REASONS) == REOPEN_REASONS

@@ -13,7 +13,9 @@ from jobs_fakes import FakeJobContext
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_dispatch_reads as reads, video_prepare_reads as prepare_reads
+from src.db.repos.video_reanalysis_reads import VideoChoiceRow
 from src.domain import prepare_retry as retry
+from src.domain.stage_choice import ChoiceError
 from src.domain.video_analysis import (
     ANALYSIS_VERSION,
     MAX_DURATION_S,
@@ -21,8 +23,11 @@ from src.domain.video_analysis import (
     STORYBOARD_VERSION,
     refusal_from_facts,
 )
+from src.domain.video_choice import VideoFacts, stored_video_choice
 from src.domain.video_codec import facts_of_row
+from src.services.curation.processing_store import StoredChoiceInvalidError
 from src.services.library.video import recheck
+from src.services.library.video.analyse_choice import ChoiceInputs
 
 
 @pytest.mark.parametrize(
@@ -97,22 +102,55 @@ def _refs(*keys: int) -> list[reads.VideoRef]:
     return [reads.VideoRef(k, uuid.UUID(int=k)) for k in keys]
 
 
+DEFAULT = 'yolo26_small_trt'
+FACTS = VideoFacts(
+    DEFAULT, {DEFAULT: ('person',)}, frozenset(), pose_installed=False, segmenter_configured=False
+)
+
+
+def _choice_row(key: int, **kw: Any) -> VideoChoiceRow:
+    base: dict[str, Any] = {
+        'photo_key': key,
+        'image_id': uuid.UUID(int=key),
+        'requested_choice': None,
+        'analysed_choice': None,
+        'analysed_stages': ['detect', 'embed_frame', 'ocr'],
+        'sample_every_s': None,
+        'analysed_to_s': 90.0,
+        'reanalyse_from_zero': False,
+    }
+    return VideoChoiceRow(**{**base, **kw})
+
+
 @pytest.fixture
-def reset(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
-    """The videos reset in each transaction; the pages the statement is asked for are in ``asked``."""
-    sent: list[list[int]] = []
+def opened(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[list[int]]]:
+    """The videos flagged and the videos recorded as skipped, per transaction."""
+    seen: dict[str, list[list[int]]] = {'flagged': [], 'skipped': []}
 
-    async def reset_to_pending(_s: Any, _p: Any, lock_key: int, videos: Any) -> None:
-        assert lock_key == 9
-        sent.append([v.photo_key for v in videos])
+    async def inputs(_s: Any, _p: Any) -> ChoiceInputs:
+        return ChoiceInputs(
+            stored_video_choice(None, library_faces=False, faces_allowed=False), False, FACTS
+        )
 
-    monkeypatch.setattr(recheck, 'reset_to_pending', reset_to_pending)
-    return sent
+    async def choices_of(_s: Any, _p: Any, keys: Any) -> list[VideoChoiceRow]:
+        return [_choice_row(k) for k in keys]
+
+    async def flag(_s: Any, _p: Any, keys: Any) -> None:
+        seen['flagged'].append(list(keys))
+
+    async def skip(_s: Any, _p: Any, keys: Any) -> None:
+        seen['skipped'].append(list(keys))
+
+    monkeypatch.setattr(recheck, 'choice_inputs', inputs)
+    monkeypatch.setattr(recheck, 'choices_of', choices_of)
+    monkeypatch.setattr(recheck, 'flag_for_analysis', flag)
+    monkeypatch.setattr(recheck, 'record_skipped', skip)
+    return seen
 
 
 @pytest.mark.asyncio
-async def test_videos_an_older_method_analysed_are_sent_back_to_the_start_a_page_at_a_time(
-    monkeypatch: pytest.MonkeyPatch, reset: list[list[int]]
+async def test_videos_an_older_method_analysed_are_flagged_to_start_again_a_page_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, opened: dict[str, list[list[int]]]
 ) -> None:
     pages = {0: _refs(5, 9), 9: _refs(12), 12: []}
     asked: list[tuple[str, int, int]] = []
@@ -123,18 +161,19 @@ async def test_videos_an_older_method_analysed_are_sent_back_to_the_start_a_page
 
     monkeypatch.setattr(recheck, 'outdated_videos', page)
     ctx = FakeJobContext()
-    assert await recheck.requeue_outdated(ctx, ctx.project_id, 9, should_stop=lambda: False) == 3
+    assert await recheck.requeue_outdated(ctx, ctx.project_id, should_stop=lambda: False) == 3
     assert asked == [
         (ANALYSIS_VERSION, 0, 20),
         (ANALYSIS_VERSION, 9, 20),
         (ANALYSIS_VERSION, 12, 20),
     ]
-    assert reset == [[5, 9], [12]]
+    assert opened['flagged'] == [[5, 9], [12]]
+    assert opened['skipped'] == [[], []]
 
 
 @pytest.mark.asyncio
-async def test_a_night_opens_no_more_than_its_share_so_the_videos_stay_searchable(
-    monkeypatch: pytest.MonkeyPatch, reset: list[list[int]]
+async def test_a_night_looks_at_no_more_than_its_share_so_the_videos_stay_searchable(
+    monkeypatch: pytest.MonkeyPatch, opened: dict[str, list[list[int]]]
 ) -> None:
     monkeypatch.setattr(recheck, 'OUTDATED_PER_NIGHT', 5)
     monkeypatch.setattr(recheck, 'OUTDATED_PAGE', 2)
@@ -146,22 +185,60 @@ async def test_a_night_opens_no_more_than_its_share_so_the_videos_stay_searchabl
 
     monkeypatch.setattr(recheck, 'outdated_videos', page)
     ctx = FakeJobContext()
-    assert await recheck.requeue_outdated(ctx, ctx.project_id, 9, should_stop=lambda: False) == 5
+    assert await recheck.requeue_outdated(ctx, ctx.project_id, should_stop=lambda: False) == 5
     assert after_seen == [2, 2, 1]
-    assert reset == [[1, 2], [3, 4], [5]]
+    assert opened['flagged'] == [[1, 2], [3, 4], [5]]
+
+
+@pytest.mark.asyncio
+async def test_an_outdated_video_whose_new_run_would_drop_outputs_is_skipped_and_still_counts(
+    monkeypatch: pytest.MonkeyPatch, opened: dict[str, list[list[int]]]
+) -> None:
+    async def choices_of(_s: Any, _p: Any, keys: Any) -> list[VideoChoiceRow]:
+        # video 6 stored faces and the library has them off: a re-run would drop them
+        return [
+            _choice_row(k, analysed_stages=['detect', 'faces', 'ocr'] if k == 6 else None)
+            for k in keys
+        ]
+
+    async def page(_s: Any, _p: Any, _v: str, after: int, _n: int) -> list[reads.VideoRef]:
+        return _refs(5, 6) if after == 0 else []
+
+    monkeypatch.setattr(recheck, 'choices_of', choices_of)
+    monkeypatch.setattr(recheck, 'outdated_videos', page)
+    ctx = FakeJobContext()
+    assert await recheck.requeue_outdated(ctx, ctx.project_id, should_stop=lambda: False) == 2
+    assert opened['flagged'] == [[5]]
+    assert opened['skipped'] == [[6]]
 
 
 @pytest.mark.asyncio
 async def test_a_run_past_its_limit_opens_no_older_analysis(
-    monkeypatch: pytest.MonkeyPatch, reset: list[list[int]]
+    monkeypatch: pytest.MonkeyPatch, opened: dict[str, list[list[int]]]
 ) -> None:
     async def page(*_a: Any) -> list[reads.VideoRef]:
         raise AssertionError('read after the limit')
 
     monkeypatch.setattr(recheck, 'outdated_videos', page)
     ctx = FakeJobContext()
-    assert await recheck.requeue_outdated(ctx, ctx.project_id, 9, should_stop=lambda: True) == 0
-    assert reset == []
+    assert await recheck.requeue_outdated(ctx, ctx.project_id, should_stop=lambda: True) == 0
+    assert opened['flagged'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_library_choice_that_cannot_be_read_opens_nothing_tonight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken(_s: Any, _p: Any) -> ChoiceInputs:
+        raise StoredChoiceInvalidError(ChoiceError('stored_malformed'), 3)
+
+    async def page(*_a: Any) -> list[reads.VideoRef]:
+        raise AssertionError('read although the choice cannot be read')
+
+    monkeypatch.setattr(recheck, 'choice_inputs', broken)
+    monkeypatch.setattr(recheck, 'outdated_videos', page)
+    ctx = FakeJobContext()
+    assert await recheck.requeue_outdated(ctx, ctx.project_id, should_stop=lambda: False) == 0
 
 
 def test_the_outdated_statement_lists_analysed_videos_of_another_method_by_key() -> None:
@@ -170,6 +247,10 @@ def test_the_outdated_statement_lists_analysed_videos_of_another_method_by_key()
     assert 'v.analysis_version IS DISTINCT FROM :version' in sql
     assert 'v.photo_key > :after' in sql
     assert 's.trashed_at IS NULL' in sql
+    assert 'NOT v.reanalyse_from_zero' in sql, 'a flagged video is not opened twice'
+    assert "l.kind = 'video_reanalysis'" in sql, (
+        'a video an earlier night skipped is not scanned again'
+    )
     assert 'ORDER BY v.photo_key LIMIT :n' in sql
 
 

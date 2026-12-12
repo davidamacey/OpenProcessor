@@ -273,7 +273,7 @@ ph_video() {
     [[ "$(jqb '.total')" == 1 ]] || fail "the library lists $(jqb '.total') videos after one clip"
     id="$(jqb '.videos[0].image_id')"
     ev "clip registered as video ${id}"
-    api_json POST "${lib_api}/library/videos/analyse" "$(jq -nc --arg i "$id" '{image_ids:[$i]}')"
+    api_json POST "${lib_api}/library/videos/analyse" "$(jq -nc --arg i "$id" '{selection:{image_ids:[$i]}}')"
     expect 202
     _video_analysed() {
         api GET "${lib_api}/library/videos/${id}"

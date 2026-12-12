@@ -10,9 +10,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.domain import processing_words as words
+from src.domain import processing_words as words, video_words
 from src.domain.display_names import model_display_name
-from src.domain.video_choice import SAMPLE_INTERVALS_S, VIDEO, VIDEO_STAGES, unrunnable
+from src.domain.video_choice import (
+    SAMPLE_INTERVALS_S,
+    VIDEO,
+    VIDEO_STAGES,
+    engine_tasks,
+    is_fixed_set,
+    unrunnable,
+)
 from src.schemas.curation.processing import (
     DetectorOption,
     VideoChoiceView,
@@ -20,13 +27,18 @@ from src.schemas.curation.processing import (
     VideoPresetOption,
     VideoStageRow,
     VideoStages,
+    VideoWaiting,
 )
 from src.services.curation.stage_rows import feature_effects, preset_options, stage_rows
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from src.clients.video_engine import ReplicaStatus
     from src.domain.processing_choice import ProcessingStage
     from src.domain.video_choice import VideoChoice, VideoFacts, VideoStage
+    from src.schemas.curation.processing import VideoBackfillStep
 
 
 def video_stage_set(stages: frozenset[VideoStage]) -> VideoStages:
@@ -47,6 +59,29 @@ def not_followed(
     ]
 
 
+def engine_notes(
+    choice: VideoChoice, facts: VideoFacts, replicas: Sequence[ReplicaStatus]
+) -> dict[VideoStage, str]:
+    """The note of each stage that is on when no answering engine runs the whole set the choice states (an engine
+    that runs a fixed set runs only the default detector on every class): the videos wait for one. Read from the
+    replicas' ``Status``."""
+    stated = not is_fixed_set(
+        engine_tasks(choice, default_detector=facts.default_detector), facts.default_detector
+    )
+    if any(r.runs_tasks(stated=stated) for r in replicas):
+        return {}
+    return {stage: words.VIDEO_ENGINE_NOTE for stage in VIDEO_STAGES if stage in choice.stages}
+
+
+def waiting_rows(counts: Mapping[str, int]) -> list[VideoWaiting]:
+    """The videos refused, by reason, most first."""
+    return [
+        VideoWaiting(reason=reason, sentence=video_words.waiting_words(reason, n), videos=n)
+        for reason, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        if n > 0
+    ]
+
+
 def build_video_view(
     choice: VideoChoice,
     facts: VideoFacts,
@@ -55,9 +90,13 @@ def build_video_view(
     faces_allowed: bool,
     faces_off_sentence: str | None,
     photo_stages: frozenset[ProcessingStage] | None,
+    backfill: Sequence[VideoBackfillStep] = (),
+    waiting: Mapping[str, int] | None = None,
+    replicas: Sequence[ReplicaStatus] = (),
 ) -> VideoChoiceView:
     """The view of ``choice``: one row per stage, one option per preset, one effect per feature, the detectors and
-    intervals a person may pick. ``faces_off_sentence`` says why faces are
+    intervals a person may pick, the videos waiting on a refusal (``waiting``) and, per stage, a note when no engine in
+    ``replicas`` runs the set. ``backfill`` is the steps a write offers. ``faces_off_sentence`` says why faces are
     off (the library's setting or the server's) while ``faces_allowed`` is false."""
     reasons: dict[VideoStage, str] = {
         stage: (
@@ -69,6 +108,7 @@ def build_video_view(
             facts, detector=choice.detector, faces_allowed=faces_allowed
         ).items()
     }
+    notes = engine_notes(choice, facts, replicas)
     return VideoChoiceView(
         preset=choice.preset,
         stages=video_stage_set(choice.stages),
@@ -77,7 +117,10 @@ def build_video_view(
         sample_every_s=choice.sample_every_s,
         keep_stills=choice.keep_stills,
         revision=revision,
-        stage_rows=stage_rows(VIDEO, words.VIDEO, choice.stages, VideoStageRow, reasons=reasons),
+        stage_rows=[
+            row.model_copy(update={'engine_note': notes.get(row.stage)})
+            for row in stage_rows(VIDEO, words.VIDEO, choice.stages, VideoStageRow, reasons=reasons)
+        ],
         presets=preset_options(
             VIDEO,
             words.VIDEO,
@@ -98,4 +141,6 @@ def build_video_view(
         ],
         intervals=list(SAMPLE_INTERVALS_S),
         not_followed=not_followed(photo_stages, choice.stages),
+        waiting=waiting_rows(waiting or {}),
+        backfill=list(backfill),
     )

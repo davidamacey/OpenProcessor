@@ -11,8 +11,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.app.resources import get_video_engine
+from src.db.repos.video_reanalysis_reads import waiting_by_reason
 from src.db.session import project_tx
 from src.services.curation import processing_store, video_processing_facts
+from src.services.curation.processing_backfill import video_backfill_steps
 from src.services.curation.processing_view_video import build_video_view
 from src.services.library.people.face_switch import off_sentence
 from src.services.library.settings import row_values
@@ -20,13 +23,20 @@ from src.services.library.settings import row_values
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.clients.video_engine import ReplicaStatus
     from src.db.repos.settings import SettingsRow
     from src.domain.processing_choice import ProcessingStage
-    from src.domain.video_choice import VideoChoice
-    from src.schemas.curation.processing import VideoChoiceBody, VideoChoiceUpdate, VideoChoiceView
+    from src.domain.video_choice import VideoChoice, VideoStage
+    from src.schemas.curation.processing import (
+        VideoBackfillStep,
+        VideoChoiceBody,
+        VideoChoiceUpdate,
+        VideoChoiceView,
+    )
 
 
 async def _photo_stages(
@@ -41,11 +51,23 @@ async def _photo_stages(
         return None
 
 
+async def engine_statuses() -> Sequence[ReplicaStatus]:
+    """Every video engine's ``Status`` (sequential, each bounded by the client's timeout): what the page reads to say
+    whether an engine runs the choice."""
+    return await get_video_engine().statuses()
+
+
+async def _waiting(session: AsyncSession, project_id: uuid.UUID) -> dict[str, int]:
+    async with project_tx(session, project_id):
+        return await waiting_by_reason(session, project_id)
+
+
 async def _view(
     session: AsyncSession,
     project_id: uuid.UUID,
     choice: VideoChoice,
     row: SettingsRow | None,
+    backfill: Sequence[VideoBackfillStep] = (),
 ) -> VideoChoiceView:
     facts = await video_processing_facts.gather()
     return build_video_view(
@@ -55,6 +77,9 @@ async def _view(
         faces_allowed=processing_store.video_faces_allowed(row),
         faces_off_sentence=off_sentence(row_values(row)),
         photo_stages=await _photo_stages(session, project_id),
+        backfill=backfill,
+        waiting=await _waiting(session, project_id),
+        replicas=await engine_statuses(),
     )
 
 
@@ -84,14 +109,22 @@ async def preview(
 async def put(
     session: AsyncSession, project_id: uuid.UUID, body: VideoChoiceUpdate
 ) -> VideoChoiceView:
-    """Replace the choice. The answer's ``backfill`` is empty until the analyze route takes a choice.
+    """Replace the choice. The answer's ``backfill`` has a step for each stage the write turned on, compared with the
+    choice stored before it (a write that repairs a broken stored choice has none to compare with, so no step).
 
     Raises:
         ChoiceError: the proposal breaks the rules (nothing is written).
         RequestRejectedError: 409 ``revision_conflict`` for a stale ``expected_revision``.
     """
+    try:
+        before: frozenset[VideoStage] | None = (
+            await processing_store.read_video(session, project_id)
+        ).choice.stages
+    except processing_store.StoredChoiceInvalidError:
+        before = None
     facts = await video_processing_facts.gather()
     stored = await processing_store.write_video(
         session, project_id, body, facts, expected_revision=body.expected_revision
     )
-    return await _view(session, project_id, stored.choice, stored.row)
+    steps = [] if before is None else video_backfill_steps(stored.choice.stages - before)
+    return await _view(session, project_id, stored.choice, stored.row, steps)

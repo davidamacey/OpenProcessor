@@ -16,6 +16,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
+from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
+from src.clients.video_engine import ReplicaStatus
 from src.domain.video_choice import VideoFacts, stored_video_form
 
 
@@ -72,6 +74,15 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
         return FACTS
 
     monkeypatch.setattr(processing_video.video_processing_facts, 'gather', facts)
+
+    async def answering_engine() -> list[ReplicaStatus]:
+        return [ReplicaStatus('video-engine-0:50051', pb.EngineStatus(ready=True, tasks_version=2))]
+
+    async def nobody_waits(_session: Any, _project: Any) -> dict[str, int]:
+        return {}
+
+    monkeypatch.setattr(processing_video, 'engine_statuses', answering_engine)
+    monkeypatch.setattr(processing_video, 'waiting_by_reason', nobody_waits)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     return repo
 
@@ -348,14 +359,73 @@ class TestPut:
         }
         assert library.get(URL).json()['classes'] == ['plate']
 
-    def test_turning_stages_on_serves_no_backfill_step_until_the_analyze_route_takes_one(
+    def test_turning_stages_on_serves_a_step_for_each_stage_the_write_turned_on(
         self, library: TestClient, fake: FakeSettings
     ) -> None:
-        # a step would carry `{missing_stage}`, which POST .../videos/analyse rejects today: nothing is served
+        # CUSTOM_DOC has embed_frame and ocr on and detect off; `full` turns detect on
         fake.seed(video_processing=CUSTOM_DOC, revision=2)
         body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
         assert _on(body) >= {'detect', 'embed_frame', 'ocr'}
+        assert [(s['stage'], s['action'], s['request']) for s in body['backfill']] == [
+            ('detect', 'videos_reanalyse', {'missing_stage': 'detect'})
+        ]
+
+    def test_every_served_backfill_request_is_a_body_the_analyze_route_takes(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        from src.schemas.curation.library_video import VideoAnalyseRequest
+
+        fake.seed(
+            video_processing={
+                **CUSTOM_DOC,
+                'stages': {**CUSTOM_DOC['stages'], 'embed_frame': False, 'ocr': False},
+            },
+            revision=2,
+        )
+        body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
+        assert {s['stage'] for s in body['backfill']} >= {'detect', 'embed_frame', 'ocr'}
+        for step in body['backfill']:
+            parsed = VideoAnalyseRequest.model_validate(step['request'])
+            assert parsed.missing_stage == step['stage']
+            assert parsed.selection is None
+
+    def test_a_write_that_turns_nothing_on_serves_no_step(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(video_processing=CUSTOM_DOC, revision=2)
+        body = library.put(URL, json={'preset': 'find_in_videos', 'expected_revision': 2}).json()
         assert body['backfill'] == []
+
+    def test_a_stage_turned_on_while_no_engine_runs_the_set_says_videos_will_wait(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.services.curation import processing_video
+
+        async def none_answer() -> list[Any]:
+            return []
+
+        monkeypatch.setattr(processing_video, 'engine_statuses', none_answer)
+        rows = {r['stage']: r for r in library.get(URL).json()['stage_rows']}
+        assert (
+            rows['detect']['engine_note'] == 'No video engine here can run this; videos will wait.'
+        )
+        assert rows['pose']['engine_note'] is None, 'a stage that is off carries no note'
+
+    def test_the_videos_refused_are_counted_by_reason(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.services.curation import processing_video
+
+        async def counts(_s: Any, _p: Any) -> dict[str, int]:
+            return {'would_drop_outputs': 1, 'model_missing': 3}
+
+        monkeypatch.setattr(processing_video, 'waiting_by_reason', counts)
+        waiting = library.get(URL).json()['waiting']
+        assert [(w['reason'], w['videos']) for w in waiting] == [
+            ('model_missing', 3),
+            ('would_drop_outputs', 1),
+        ]
+        assert waiting[0]['sentence'].startswith('3 videos wait.')
 
     def test_the_photo_backfill_step_knows_no_video_action(self) -> None:
         from src.schemas.curation.processing import BackfillStep, VideoBackfillStep

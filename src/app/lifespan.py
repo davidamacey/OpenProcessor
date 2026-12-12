@@ -113,6 +113,11 @@ async def _start_pools() -> None:
 
     AppResources.frame_engine_pool = await open_pool(pool_size=channels, max_concurrent=inflight)
 
+    from src.clients.video_engine import VideoEngineClient
+    from src.config.video_engine import VideoEngineSettings
+
+    AppResources.video_engine = VideoEngineClient(VideoEngineSettings.from_env().urls)
+
 
 async def _report_stored_face_data() -> None:
     """Faces off: say at startup whether face data is still stored (counts only)."""
@@ -291,6 +296,9 @@ async def _close_triton_pool() -> None:
     engine, AppResources.frame_engine_pool = AppResources.frame_engine_pool, None
     if engine is not None:
         await engine.close()
+    video, AppResources.video_engine = AppResources.video_engine, None
+    if video is not None:
+        await video.close()
 
 
 def _shutdown_shared_executor() -> None:

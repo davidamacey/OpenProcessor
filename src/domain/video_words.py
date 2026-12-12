@@ -44,7 +44,34 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'video_too_large': 'The pictures of this video are too large to analyze.',
     'video_corrupt': 'Too much of this video is damaged to analyze it.',
     'video_engine_failed': 'The analysis stopped this video three times, so it was set aside.',
+    'video_choice_invalid': 'The tasks chosen for this video are not valid, so it was not analyzed.',
+    'model_missing': 'A model this video needs is not installed, so it was not analyzed.',
+    'video_engine_lacks_tasks': 'No video engine here can run the tasks chosen for this video, so it waits.',
+    'video_tasks_rejected': 'The video engine refused the tasks chosen for this video, so it waits.',
+    'would_drop_outputs': 'Analyzing this video again would remove results already stored, so it waits.',
 }
+
+LOSS_WORDS: Final[dict[str, str]] = {
+    'stage_not_runnable': 'This server can no longer run {stage}, so {videos} would lose what it found.',
+    'faces_off': 'Faces are off, so {videos} would lose the faces already found.',
+    'detector_replaced': 'Another object detector would replace the objects already found in {videos}.',
+    'classes_narrowed': 'Fewer object classes would be kept, so {videos} would lose the objects already found.',
+}
+
+
+def loss_words(kind: str, stage_label: str, videos: int) -> str:
+    """The sentence of a loss a re-analysis would cause: ``videos`` is how many videos it touches."""
+    noun = '1 video' if videos == 1 else f'{videos} videos'
+    return LOSS_WORDS[kind].format(stage=stage_label.lower(), videos=noun)
+
+
+def waiting_words(reason: str, videos: int) -> str:
+    """What the Processing page says about the videos refused for ``reason`` (a re-openable refusal)."""
+    noun = '1 video waits' if videos == 1 else f'{videos} videos wait'
+    return f'{noun}. {REFUSAL_WORDS.get(reason, reason)}'
+
+
+UNRECORDED_WORDS: Final = 'Analyzed before choices were recorded.'
 
 MOMENT_WHY_WORDS: Final[dict[str, str]] = {
     'picture': 'What is in the picture matches.',

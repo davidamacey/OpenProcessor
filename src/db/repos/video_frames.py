@@ -17,12 +17,13 @@ engine's numbers (the engine counts from 1 per request).
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from sqlalchemy import ARRAY, BigInteger, bindparam, delete, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, delete, text
 from sqlalchemy.types import REAL
 
 from src.db.models.boxes import TextLine
@@ -70,12 +71,21 @@ class VideoJobFacts:
     analysed_to_s: float | None
     analysed_at: Any
     trashed: bool
+    requested_choice: Any
+    """The choice the video asked for (``None``: it follows the library's)."""
+    analysed_choice: Any
+    analysed_stages: list[str] | None
+    sample_every_s: float | None
+    """What the run's first window stored: the choice, the stages and the step its frames were made with."""
+    reanalyse_from_zero: bool
+    """The next run starts at 0 s and drops what an earlier one stored with its first window."""
 
 
 _FACTS = text(
     'SELECT ph.photo_key, v.video_key, ph.image_id, ph.width, ph.height, v.size_bytes, v.path, v.source_state, v.duration_s, '
     'v.frame_rate, COALESCE(v.rotation_deg, 0) AS rotation_deg, v.analysed_to_s, v.analysed_at, '
-    '(ps.trashed_at IS NOT NULL) AS trashed '
+    '(ps.trashed_at IS NOT NULL) AS trashed, v.requested_choice, v.analysed_choice, v.analysed_stages, '
+    'v.sample_every_s, v.reanalyse_from_zero '
     'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
     'JOIN photo_state ps ON ps.photo_key = ph.photo_key '
     'WHERE ph.project_id = :project AND ph.image_id = :image_id'
@@ -159,10 +169,23 @@ class TrackWrite:
 
 
 @dataclass(frozen=True)
+class RunStart:
+    """What the first window of a run stores beside the window: what the run is made with, and whether it first
+    drops what an earlier analysis stored (a video flagged ``reanalyse_from_zero``)."""
+
+    reset: bool
+    choice: Mapping[str, Any]
+    stages: Sequence[str]
+    sample_every_s: float
+
+
+@dataclass(frozen=True)
 class WindowWrite:
     frames: Sequence[FrameWrite]
     tracks: Sequence[TrackWrite]
     analysed_to_s: float
+    start: RunStart | None = None
+    """Set on the first window of a run only: its transaction holds the reset and the run's record."""
 
 
 @dataclass(frozen=True)
@@ -282,12 +305,18 @@ async def store_window(
     spaces: WindowSpaces,
     *,
     text_analyser: int,
-) -> int:
-    """Write one window in the caller's transaction; the frames it holds.
+) -> list[str]:
+    """Write one window in the caller's transaction; the store keys of the still files the run's reset dropped
+    (the caller deletes them after the commit; empty for any window but the first of a reset run).
 
+    The first window of a run (``window.start``) first drops what an earlier analysis stored, in the same
+    transaction as the new window, so a refusal or a failure before this commit leaves the video as it was.
     A window with no frame still writes its tracks and moves the resume point: the engine closes a window
     at its time limit whether or not it took a still.
     """
+    dropped: list[str] = []
+    if window.start is not None:
+        dropped = await begin_run(session, lock_key, photo_key, window.start, spaces)
     keys: dict[float, int] = {}
     if window.frames:
         keys = await _store_frames(session, project, photo_key, window.frames)
@@ -325,7 +354,7 @@ async def store_window(
         key=('photo_key', 'track_no'),
     )
     await session.execute(_RESUME, {'to_s': window.analysed_to_s, 'photo': photo_key})
-    return len(window.frames)
+    return dropped
 
 
 @dataclass(frozen=True)
@@ -337,7 +366,8 @@ class PosterWrite:
     thumbhash: bytes | None
     aspect: float
     grid_key: str | None
-    vector: Sequence[float]
+    vector: Sequence[float] | None
+    """The whole-frame vector; ``None`` while the video's choice has ``embed_frame`` off."""
     sharpness: float | None
     exposure: float | None
     colours: Sequence[ColourHit] | None
@@ -402,7 +432,7 @@ async def finish_video(
         await upsert_results(session, project, writes)
         if poster.sharpness is not None:
             await replace_colours(session, project, {photo_key: poster.colours or ()})
-        if frame_space is not None:
+        if frame_space is not None and poster.vector is not None:
             await replace_vectors(
                 session, project, lock_key, frame_space, [VectorRow(photo_key, poster.vector)]
             )
@@ -419,7 +449,7 @@ async def finish_video(
 
 
 _DROPPABLE = text(
-    'SELECT video_frame_key FROM video_frames WHERE photo_key = ANY(:photos) AND NOT EXISTS ('
+    'SELECT video_frame_key, still_key FROM video_frames WHERE photo_key = ANY(:photos) AND NOT EXISTS ('
     'SELECT 1 FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
     "WHERE f.video_frame_key = video_frames.video_frame_key AND fs.person_state = 'confirmed')"
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
@@ -436,6 +466,30 @@ _REWIND = text(
     'UPDATE library_videos SET analysed_at = NULL, analysed_to_s = NULL, poster_t_s = NULL '
     'WHERE photo_key = ANY(:photos)'
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+_RECORD_RUN = text(
+    'UPDATE library_videos SET analysed_choice = CAST(:choice AS jsonb), analysed_stages = :stages, '
+    'sample_every_s = :step, reanalyse_from_zero = false WHERE photo_key = :photo'
+).bindparams(bindparam('stages', type_=ARRAY(Text())))
+_FLAG = text(
+    'UPDATE library_videos SET reanalyse_from_zero = true WHERE photo_key = ANY(:photos)'
+).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+_SET_REQUESTED = text(
+    'UPDATE library_videos SET requested_choice = CAST(:choice AS jsonb) WHERE photo_key = ANY(:photos)'
+).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+_SURVIVOR_NUMBERS = text(
+    'SELECT COALESCE(max(f.track_no), 0) AS base, COALESCE(max(v.segment_no), -1) + 1 AS segment '
+    'FROM video_frames v LEFT JOIN faces f ON f.video_frame_key = v.video_frame_key AND f.track_no IS NOT NULL '
+    'WHERE v.photo_key = :photo AND EXISTS (SELECT 1 FROM faces c JOIN face_state fs ON fs.face_key = c.face_key '
+    "WHERE c.video_frame_key = v.video_frame_key AND fs.person_state = 'confirmed')"
+)
+
+
+@dataclass(frozen=True)
+class Reset:
+    """What :func:`reset_for_analysis` dropped: the frames, and the store keys of their still files."""
+
+    frames: int
+    still_keys: list[str]
 
 
 async def reset_for_analysis(
@@ -443,18 +497,19 @@ async def reset_for_analysis(
     lock_key: int,
     photos: Sequence[int],
     spaces: WindowSpaces,
-) -> int:
-    """Send videos back to the start of their analysis; the frames dropped.
+) -> Reset:
+    """Send videos back to the start of their analysis; what was dropped.
 
     Every frame of the videos goes with its faces, text lines and vectors, and their object tracks, except a
     frame that holds a face a person confirmed (their decision stays, and the new analysis writes its frame
-    again in place). The resume point and the analysed time are cleared; the caller sets the ledger rows
-    ``pending``. One statement per table, by key set.
+    again in place). The resume point and the analysed time are cleared; the caller sets the ledger rows.
+    One statement per table, by key set.
     """
     if not photos:
-        return 0
+        return Reset(0, [])
     keys = sorted(set(photos))
-    frames = [r[0] for r in await session.execute(_DROPPABLE, {'photos': keys})]
+    found = list(await session.execute(_DROPPABLE, {'photos': keys}))
+    frames = [r[0] for r in found]
     if frames:
         faces = [r[0] for r in await session.execute(_FACES_OF, {'frames': frames})]
         await session.execute(_DROP_FRAMES, {'frames': frames})
@@ -463,7 +518,57 @@ async def reset_for_analysis(
             await delete_vectors(session, lock_key, [spaces.face], faces)
     await session.execute(_DROP_TRACKS, {'photos': keys})
     await session.execute(_REWIND, {'photos': keys})
-    return len(frames)
+    return Reset(len(frames), [r[1] for r in found if r[1] is not None])
+
+
+async def begin_run(
+    session: AsyncSession,
+    lock_key: int,
+    photo_key: int,
+    start: RunStart,
+    spaces: WindowSpaces,
+) -> list[str]:
+    """The first window's share of a run: drop what an earlier analysis stored (when the video is flagged) and
+    record what this run is made with, clearing the flag. The still keys dropped are returned."""
+    dropped: list[str] = []
+    if start.reset:
+        dropped = (await reset_for_analysis(session, lock_key, [photo_key], spaces)).still_keys
+    await session.execute(
+        _RECORD_RUN,
+        {
+            'choice': json.dumps(start.choice),
+            'stages': list(start.stages),
+            'step': start.sample_every_s,
+            'photo': photo_key,
+        },
+    )
+    return dropped
+
+
+async def flag_for_reanalysis(session: AsyncSession, photos: Sequence[int]) -> None:
+    """Mark videos so their next analysis starts from zero. Nothing stored is dropped now: the first window of
+    that run drops it, in its own transaction."""
+    if photos:
+        await session.execute(_FLAG, {'photos': sorted(set(photos))})
+
+
+async def set_requested_choice(
+    session: AsyncSession, photos: Sequence[int], choice: Mapping[str, Any] | None
+) -> None:
+    """Replace the choice each of ``photos`` asked for (``None``: they follow the library's again)."""
+    if photos:
+        document = None if choice is None else json.dumps(choice)
+        await session.execute(_SET_REQUESTED, {'photos': sorted(set(photos)), 'choice': document})
+
+
+async def run_numbers(session: AsyncSession, photo_key: int, *, from_zero: bool) -> tuple[int, int]:
+    """``(track base, next segment)`` a run numbers its tracks and scene segments from. A run that starts from
+    zero numbers after what survives its reset (the frames that hold a face a person confirmed), not after what
+    the reset drops."""
+    if not from_zero:
+        return await track_base(session, photo_key), await next_segment(session, photo_key)
+    row = (await session.execute(_SURVIVOR_NUMBERS, {'photo': photo_key})).one()
+    return int(row.base), int(row.segment)
 
 
 async def primary_spaces(session: AsyncSession, project: uuid.UUID) -> dict[Target, SpaceRow]:

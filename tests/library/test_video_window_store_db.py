@@ -2,7 +2,7 @@
 MobileCLIP library.
 
 Run: ``.venv/bin/python -m pytest tests/library/test_video_window_store_db.py -m db -q --no-cov``; passes when
-every test passes. What is proved: a window stored twice holds every frame once; the frames' vectors land in
+every test passes. What is proved (plan 13 VC6 adds the flag, the first window's reset and the isolation of the choice reads): a window stored twice holds every frame once; the frames' vectors land in
 the library's video-frame space (a different width and model per encoder); a face keeps its frame and its
 track, has a vector in the face space and no ``face_state`` row; the track base is the highest of the three
 numberings and the next window's tracks start above it.
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,17 +20,21 @@ from db._library_people_seed import PeopleWorld, new_people_world
 
 from src.config.settings import TritonModelConfig
 from src.db import vector_ddl
+from src.db.repos import video_frames
 from src.db.repos.analysers import face_detector_analyser, photo_text_analyser
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.video_frames import (
     FaceWrite,
     FrameWrite,
+    RunStart,
     TrackWrite,
     WindowSpaces,
     WindowWrite,
+    flag_for_reanalysis,
     store_window,
     track_base,
 )
+from src.db.repos.video_reanalysis_reads import choices_of
 from src.domain.embedding_spaces import Role, Target
 from src.services import engine_inference
 from src.services.projects.store import run_repo
@@ -98,8 +103,8 @@ class Lab:
         tracks = [TrackWrite(base + 9, 'car', 0.0, 2.0, 1.0, [0.1, 0.1, 0.5, 0.5], 0.9, 3)]
         return WindowWrite(frames, tracks, max(times) + 1.0)
 
-    def store(self, window: WindowWrite) -> int:
-        async def put(session: Any) -> int:
+    def store(self, window: WindowWrite) -> list[str]:
+        async def put(session: Any) -> list[str]:
             face = await face_detector_analyser(
                 session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
             )
@@ -123,6 +128,7 @@ class Lab:
                 ],
                 window.tracks,
                 window.analysed_to_s,
+                window.start,
             )
             assert self.w.record.lock_key is not None
             return await store_window(
@@ -155,8 +161,8 @@ def lab(request: pytest.FixtureRequest, pg: Any, bound_async_engine: Any, monkey
 
 def test_a_window_stored_twice_holds_every_frame_once(lab: Lab) -> None:
     window = lab.window([0.0, 1.0, 2.0])
-    assert lab.store(window) == 3
-    assert lab.store(window) == 3
+    assert lab.store(window) == []
+    assert lab.store(window) == []
     assert lab.count('video_frames') == 3
     assert lab.count('video_object_tracks') == 1
     assert lab.w.sql(
@@ -195,3 +201,83 @@ def test_the_track_base_is_the_highest_of_the_three_numberings(lab: Lab) -> None
     assert lab.w.run(base) == 9
     lab.store(lab.window([2.0, 3.0], base=9))  # the next window offsets the engine's numbers by 9
     assert lab.w.run(base) == 18
+
+
+def _start(*, reset: bool) -> RunStart:
+    return RunStart(
+        reset=reset,
+        choice={'preset': 'custom', 'models': {'object': None}},
+        stages=['embed_frame', 'ocr'],
+        sample_every_s=5.0,
+    )
+
+
+def _video_row(lab: Lab) -> tuple[Any, ...]:
+    return lab.w.sql(
+        'SELECT analysed_choice, analysed_stages, sample_every_s, reanalyse_from_zero, analysed_to_s '
+        'FROM library_videos WHERE photo_key = %s',
+        lab.video,
+    )[0]
+
+
+def test_flagging_a_video_drops_nothing_and_the_first_window_of_the_new_run_drops_the_old_in_its_own_transaction(
+    lab: Lab,
+) -> None:
+    """Pending the wave run: a flagged video keeps its frames, tracks and vectors until the first window of the
+    run is stored; that window's transaction deletes them and writes the new window and the record together."""
+
+    async def flag(session: Any) -> None:
+        await flag_for_reanalysis(session, [lab.video])
+
+    window = replace(
+        lab.window([0.0, 1.0, 2.0]),
+        frames=[
+            replace(f, still_key=f'stills/old_{f.t_s}.jpg')
+            for f in lab.window([0.0, 1.0, 2.0]).frames
+        ],
+    )
+    lab.store(window)
+    lab.w.run(flag)
+    assert (lab.count('video_frames'), lab.count('video_object_tracks')) == (3, 1)
+    assert _video_row(lab)[3] is True
+
+    first = replace(lab.window([4.0]), start=_start(reset=True))
+    dropped = lab.store(first)
+    assert sorted(dropped) == ['stills/old_0.0.jpg', 'stills/old_1.0.jpg', 'stills/old_2.0.jpg']
+    assert lab.count('video_frames') == 1
+    choice, stages, step, flagged, _to = _video_row(lab)
+    assert (stages, step, flagged) == (['embed_frame', 'ocr'], 5.0, False)
+    assert choice['models'] == {'object': None}
+    assert lab.vectors_in(lab.frame_space) == 1, 'the dropped frames took their vectors with them'
+
+
+def test_a_first_window_that_fails_leaves_the_old_outputs_and_the_flag(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab.store(lab.window([0.0, 1.0]))
+    lab.w.run(lambda session: flag_for_reanalysis(session, [lab.video]))
+
+    async def boom(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError('the window failed after its reset')
+
+    monkeypatch.setattr(video_frames, 'replace_vectors', boom)
+    with pytest.raises(RuntimeError, match='after its reset'):
+        lab.store(replace(lab.window([4.0]), start=_start(reset=True)))
+    assert lab.count('video_frames') == 2
+    assert _video_row(lab)[3] is True
+
+
+def test_a_resumed_run_stores_no_start(lab: Lab) -> None:
+    lab.store(replace(lab.window([0.0]), start=_start(reset=False)))
+    lab.store(lab.window([2.0], base=9))
+    assert lab.count('video_frames') == 2
+    assert _video_row(lab)[1] == ['embed_frame', 'ocr']
+
+
+def test_the_videos_of_another_project_are_not_read_or_flagged(lab: Lab) -> None:
+    other = uuid.uuid4()
+
+    async def read(session: Any) -> list[Any]:
+        return await choices_of(session, other, [lab.video])
+
+    assert lab.w.run(read) == []

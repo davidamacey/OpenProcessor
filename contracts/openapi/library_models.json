@@ -1756,6 +1756,80 @@
         "title": "Albums",
         "type": "object"
       },
+      "AnalysedWith": {
+        "additionalProperties": false,
+        "description": "What the stored analysis of a video ran.",
+        "examples": [
+          {
+            "detector": "yolo26_small_trt",
+            "differs_from_library": false,
+            "keep_stills": false,
+            "note": null,
+            "sample_every_s": 2.0,
+            "stages": [
+              "Objects",
+              "Text in pictures"
+            ]
+          }
+        ],
+        "properties": {
+          "detector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object model that ran; null when objects did not.",
+            "title": "Detector"
+          },
+          "differs_from_library": {
+            "description": "Whether the library's video choice now asks for something else (or cannot be read).",
+            "title": "Differs From Library",
+            "type": "boolean"
+          },
+          "keep_stills": {
+            "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence when what ran is not known exactly (analyzed before choices were recorded).",
+            "title": "Note"
+          },
+          "sample_every_s": {
+            "title": "Sample Every S",
+            "type": "number"
+          },
+          "stages": {
+            "description": "The served labels of the tasks that ran.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stages",
+          "detector",
+          "sample_every_s",
+          "keep_stills",
+          "differs_from_library",
+          "note"
+        ],
+        "title": "AnalysedWith",
+        "type": "object"
+      },
       "AnnotationSet": {
         "additionalProperties": false,
         "examples": [
@@ -17829,6 +17903,27 @@
           "help"
         ],
         "title": "LevelWord",
+        "type": "object"
+      },
+      "LibraryDefault": {
+        "additionalProperties": false,
+        "description": "The choice that clears a video's own: it follows the library's video choice again.",
+        "examples": [
+          {
+            "library_default": true
+          }
+        ],
+        "properties": {
+          "library_default": {
+            "const": true,
+            "title": "Library Default",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "library_default"
+        ],
+        "title": "LibraryDefault",
         "type": "object"
       },
       "LibraryEncoder": {
@@ -51040,6 +51135,188 @@
         "title": "VideoAlong",
         "type": "object"
       },
+      "VideoAnalysePreview": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/analyse/preview``: what the request would do, nothing written.",
+        "examples": [
+          {
+            "losses": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "videos": 12
+          }
+        ],
+        "properties": {
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
+          "videos": {
+            "description": "How many videos would be opened.",
+            "minimum": 0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "videos",
+          "losses"
+        ],
+        "title": "VideoAnalysePreview",
+        "type": "object"
+      },
+      "VideoAnalyseRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/analyse``: which videos to analyze again and with what. Exactly one of `selection` (the\nvideos a person picked) and `missing_stage` (the library's analyzed videos that follow its choice and lack\nthat stage: the backfill a Processing write offers).",
+        "examples": [
+          {
+            "confirm_losses": false,
+            "selection": {
+              "image_ids": [
+                "3fa85f6457174562b3fc2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoChoiceBody"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryDefault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The tasks for these videos, stored as each video's own choice; `{library_default: true}` clears it; null keeps what each video has. Not with `missing_stage`.",
+            "title": "Choice"
+          },
+          "confirm_losses": {
+            "default": false,
+            "description": "Go on although the run would replace or drop stored results (the 409 lists them). Not with `missing_stage`: an automatic pass never confirms.",
+            "title": "Confirm Losses",
+            "type": "boolean"
+          },
+          "missing_stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "detect",
+                  "faces",
+                  "embed_frame",
+                  "ocr",
+                  "pose",
+                  "open_vocab"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Missing Stage"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibrarySelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "VideoAnalyseRequest",
+        "type": "object"
+      },
+      "VideoAnalyseStarted": {
+        "additionalProperties": false,
+        "description": "The answer of a re-analysis: the job of the first video, how many were opened, and the videos left alone\nbecause a run would drop stored results (an automatic pass records them and never confirms).",
+        "examples": [
+          {
+            "id": "3f2b8c1e-5d6a-4e0b-9c7d-1a2b3c4d5e6f",
+            "kind": "library_video_analyse",
+            "kind_label": "Video analysis",
+            "label": "Video analysis",
+            "skipped": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "started_at": null,
+            "videos": 12
+          }
+        ],
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Started At"
+          },
+          "videos": {
+            "minimum": 1,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "kind_label",
+          "id",
+          "label",
+          "videos"
+        ],
+        "title": "VideoAnalyseStarted",
+        "type": "object"
+      },
       "VideoAnalysis": {
         "additionalProperties": false,
         "description": "Where the analysis of one video stands, in words.",
@@ -51119,7 +51396,12 @@
                   "video_too_long",
                   "video_too_large",
                   "video_corrupt",
-                  "video_engine_failed"
+                  "video_engine_failed",
+                  "video_choice_invalid",
+                  "model_missing",
+                  "video_engine_lacks_tasks",
+                  "video_tasks_rejected",
+                  "would_drop_outputs"
                 ],
                 "type": "string"
               },
@@ -51229,6 +51511,82 @@
         "title": "VideoBacklog",
         "type": "object"
       },
+      "VideoChoiceBody": {
+        "additionalProperties": false,
+        "description": "A video choice to preview or store: exactly one of a named preset and a whole stage set, and what the\ndetector, the classes and the stills are.",
+        "properties": {
+          "classes": {
+            "description": "Class names of the detector to keep; empty: every class. This narrows what is stored, not what the detector runs. Ignored while `detect` is off.",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Classes",
+            "type": "array"
+          },
+          "detector": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The object model of `detect`; null: the server default. Ignored while `detect` is off.",
+            "title": "Detector"
+          },
+          "keep_stills": {
+            "default": false,
+            "description": "Keep boxed stills of the videos for labeling.",
+            "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "find_in_videos",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A named preset. `custom` is not a set to pick: send `stages` instead.",
+            "title": "Preset"
+          },
+          "sample_every_s": {
+            "default": 2.0,
+            "description": "Seconds between the sampled frames; one of the served `intervals`.",
+            "title": "Sample Every S",
+            "type": "number"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+          }
+        },
+        "title": "VideoChoiceBody",
+        "type": "object"
+      },
       "VideoClipRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/videos/{image_id}/clip``: save a copy of the trim or of the highlight.",
@@ -51335,6 +51693,17 @@
         "additionalProperties": false,
         "examples": [
           {
+            "analysed_with": {
+              "detector": "yolo26_small_trt",
+              "differs_from_library": false,
+              "keep_stills": false,
+              "note": null,
+              "sample_every_s": 2.0,
+              "stages": [
+                "Objects",
+                "Text in pictures"
+              ]
+            },
             "analysis": {
               "analysed_at": null,
               "eta_words": "About 2 minutes left.",
@@ -51431,6 +51800,18 @@
           }
         ],
         "properties": {
+          "analysed_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysedWith"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the stored analysis ran; null until the video is analyzed."
+          },
           "analysis": {
             "anyOf": [
               {
@@ -51697,7 +52078,8 @@
           "objects",
           "transcript",
           "trim",
-          "highlight"
+          "highlight",
+          "analysed_with"
         ],
         "title": "VideoDetail",
         "type": "object"
@@ -52266,6 +52648,59 @@
         "title": "VideoPersonSpan",
         "type": "object"
       },
+      "VideoReanalysisLoss": {
+        "additionalProperties": false,
+        "description": "Stored results a re-analysis would replace or drop, and how many videos it touches.",
+        "examples": [
+          {
+            "kind": "detector_replaced",
+            "sentence": "Another object detector would replace the objects already found in 3 videos.",
+            "stage": "detect",
+            "videos": 3
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "stage_not_runnable",
+              "faces_off",
+              "detector_replaced",
+              "classes_narrowed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "detect",
+              "faces",
+              "embed_frame",
+              "ocr",
+              "pose",
+              "open_vocab"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "videos": {
+            "minimum": 1,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "stage",
+          "sentence",
+          "videos"
+        ],
+        "title": "VideoReanalysisLoss",
+        "type": "object"
+      },
       "VideoRow": {
         "additionalProperties": false,
         "examples": [
@@ -52334,6 +52769,46 @@
           "has_track"
         ],
         "title": "VideoRow",
+        "type": "object"
+      },
+      "VideoStages": {
+        "additionalProperties": false,
+        "description": "Whether each video stage runs. Every field is required: a stage set is written whole.",
+        "properties": {
+          "detect": {
+            "title": "Detect",
+            "type": "boolean"
+          },
+          "embed_frame": {
+            "title": "Embed Frame",
+            "type": "boolean"
+          },
+          "faces": {
+            "title": "Faces",
+            "type": "boolean"
+          },
+          "ocr": {
+            "title": "Ocr",
+            "type": "boolean"
+          },
+          "open_vocab": {
+            "title": "Open Vocab",
+            "type": "boolean"
+          },
+          "pose": {
+            "title": "Pose",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detect",
+          "faces",
+          "embed_frame",
+          "ocr",
+          "pose",
+          "open_vocab"
+        ],
+        "title": "VideoStages",
         "type": "object"
       },
       "VideoTrack": {

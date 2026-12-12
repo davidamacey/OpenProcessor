@@ -13,7 +13,9 @@ from jobs_fakes import FakeJobContext
 
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
-from src.db.repos.video_frames import VideoJobFacts, WindowWrite, frame_time
+from src.db.repos.video_frames import RunStart, VideoJobFacts, WindowWrite, frame_time
+from src.domain.video_choice import VideoFacts, stored_video_choice
+from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, plan_for
 from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.analyse_stills import PosterResult, StillAnalysis, StillFailure
 
@@ -22,6 +24,14 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 
 IMAGE_ID = uuid.UUID(int=0xABC)
+DEFAULT_DETECTOR = 'yolo26_small_trt'
+FACTS = VideoFacts(
+    DEFAULT_DETECTOR,
+    {DEFAULT_DETECTOR: ('person', 'traffic light')},
+    frozenset(),
+    pose_installed=False,
+    segmenter_configured=False,
+)
 PHOTO = 7
 
 
@@ -30,7 +40,8 @@ def facts(**kw: Any) -> VideoJobFacts:
         'photo_key': PHOTO, 'video_key': 3, 'image_id': IMAGE_ID, 'width': 1920, 'height': 1080,
         'size_bytes': 10_000, 'path': 'store/projects/1/a.mp4', 'source_state': 'present',
         'duration_s': 90.0, 'frame_rate': 30.0, 'rotation_deg': 0, 'analysed_to_s': None,
-        'analysed_at': None, 'trashed': False,
+        'analysed_at': None, 'trashed': False, 'requested_choice': None, 'analysed_choice': None,
+        'analysed_stages': None, 'sample_every_s': None, 'reanalyse_from_zero': False,
     }  # fmt: skip
     return VideoJobFacts(**{**base, **kw})
 
@@ -147,17 +158,47 @@ class FakeDb:
         self.copy_requests = 0
         self.copy_ready_after_request = False
         self.copy_failed = False
+        self.inputs = ChoiceInputs(
+            stored_video_choice(None, library_faces=True, faces_allowed=True), True, FACTS
+        )
+        self.resumes: list[bool] = []
+        self.starts: list[RunStart | None] = []
+        self.resets = 0
+        self.faces_finished: bool | None = None
 
     async def facts(self) -> VideoJobFacts | None:
         return self.video
 
-    async def resume(self, photo_key: int) -> tuple[int, int]:
+    async def choice_inputs(self) -> ChoiceInputs:
+        return self.inputs
+
+    async def resume(self, photo_key: int, *, from_zero: bool) -> tuple[int, int]:
+        self.resumes.append(from_zero)
+        if from_zero:
+            return 0, 0
         numbers = list(self.tracks) + [f.track_no for _, f in self.faces if f.track_no]
         segments = [f.segment_no for f in self.frames.values()]
         return max(numbers, default=0), max(segments, default=-1) + 1
 
-    async def write_window(self, photo_key: int, write: WindowWrite) -> None:
+    async def write_window(self, photo_key: int, write: WindowWrite) -> list[str]:
         self.windows += 1
+        dropped: list[str] = []
+        self.starts.append(write.start)
+        if write.start is not None:
+            video = self.video.__dict__
+            self.video = facts(
+                **{
+                    **video,
+                    'analysed_choice': dict(write.start.choice),
+                    'analysed_stages': list(write.start.stages),
+                    'sample_every_s': write.start.sample_every_s,
+                    'reanalyse_from_zero': False,
+                }
+            )
+            if write.start.reset:
+                dropped = [f.still_key for f in self.frames.values() if f.still_key]
+                self.frames, self.faces, self.tracks = {}, [], {}
+                self.resets += 1
         for frame in write.frames:
             self.frames[frame_time(frame.t_s)] = frame
             self.faces = [(t, f) for t, f in self.faces if t != frame_time(frame.t_s)]
@@ -170,6 +211,7 @@ class FakeDb:
                 'analysed_to_s': max(self.video.analysed_to_s or 0.0, write.analysed_to_s),
             }
         )
+        return dropped
 
     async def refuse(self, photo_key: int, code: str) -> None:
         self.ledger = ('failed', code)
@@ -188,9 +230,16 @@ class FakeDb:
         return 'ready' if self.copy_ready else 'preparing'
 
     async def finish_video(
-        self, photo_key: int, poster_t_s: float | None, poster: PosterResult | None, route: str
+        self,
+        photo_key: int,
+        poster_t_s: float | None,
+        poster: PosterResult | None,
+        route: str,
+        *,
+        faces: bool,
     ) -> None:
         self.finished = (poster_t_s, poster, route)
+        self.faces_finished = faces
         self.ledger = ('done', None)
 
 
@@ -226,6 +275,7 @@ def analysis(
     quality: float = 1.0,
     faces: Sequence[tuple[float, float, float, float]] = (),
     vector: Sequence[float] | None = None,
+    no_vector: bool = False,
 ) -> StillAnalysis:
     from src.db.repos.video_frames import FaceWrite
 
@@ -236,7 +286,7 @@ def analysis(
         for i, b in enumerate(faces)
     ]
     return StillAnalysis(
-        vector=vector or [1.0, 0.0],
+        vector=None if no_vector else vector or [1.0, 0.0],
         quality=quality,
         faces=rows,
         face_boxes=list(faces),
@@ -256,6 +306,15 @@ class World:
     follow_ups_made: int = 0
     refused_follow_ups_made: int = 0
     paths: list[str] = field(default_factory=list)
+    plan: RunChoice | None = None
+
+    def run_plan(self) -> RunChoice:
+        """The tasks of the run: the one a test set, else what the video's facts and the library's choice resolve to."""
+        if self.plan is not None:
+            return self.plan
+        resolved = plan_for(self.db.inputs, self.db.video)
+        assert isinstance(resolved, RunChoice), resolved
+        return resolved
 
     def ports(self) -> Ports:
         async def analyse_still(jpeg: bytes, t_s: float) -> StillAnalysis | StillFailure:
@@ -292,7 +351,7 @@ class World:
             class_names=class_names,
             media_path=media_path,
             still_key=lambda t_s: f'stills/{t_s:06.1f}.jpg',
-            face_analysis=True,
+            plan=self.run_plan(),
             sleep=sleep,
         )
 

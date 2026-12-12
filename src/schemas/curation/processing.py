@@ -323,7 +323,13 @@ class VideoChoiceUpdate(VideoChoiceBody):
 
 
 class VideoStageRow(StageRowOf[VideoStage]):
-    pass
+    engine_note: str | None = Field(
+        default=None,
+        description=(
+            'Set when this stage is on and no answering video engine runs the whole set, so videos will wait; '
+            'null otherwise. Only video rows carry it.'
+        ),
+    )
 
 
 class VideoPresetOption(PresetOptionOf[VideoPresetName, VideoStages]):
@@ -343,6 +349,16 @@ class VideoBackfillStep(BackfillStepOf[VideoStage]):
     request: VideoBackfillRequest = Field(
         description='The body to `POST .../library/videos/analyse`.'
     )
+
+
+class VideoWaiting(_Wire):
+    """Videos left waiting because their analysis was refused, and why."""
+
+    reason: str = Field(
+        description='The refusal code (`model_missing`, `would_drop_outputs`, ...).'
+    )
+    sentence: str
+    videos: int = Field(ge=1)
 
 
 class DetectorOption(_Wire):
@@ -376,10 +392,15 @@ class VideoChoiceView(_Wire):
     not_followed: list[str] = Field(
         description='Sentences about video tasks that run although the photo task of the same name is off.'
     )
+    waiting: list[VideoWaiting] = Field(
+        default_factory=list,
+        description='Videos refused, by reason: each is opened again when its cause is gone.',
+    )
     backfill: list[VideoBackfillStep] = Field(
         default_factory=list,
         description=(
-            'Filled only in the answer of a write, once the analyze route takes a choice: one step for '
-            'each stage the write turned on, to run over the videos analyzed while it was off. Empty now.'
+            'Filled only in the answer of a write: one step for each stage the write turned on, to run '
+            '(`POST .../library/videos/analyse` with its `request`) over the videos analyzed while it was off. '
+            'Empty on a read and on a preview.'
         ),
     )

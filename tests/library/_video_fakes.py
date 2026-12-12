@@ -61,6 +61,9 @@ def video_row(**over: Any) -> dict[str, Any]:
         'taken_local': '2023-10-10T14:00:00',
         'content_sha256': bytes.fromhex('ab12' * 16),
         'imohash': bytes.fromhex('cd34' * 8),
+        'analysed_choice': None,
+        'analysed_stages': None,
+        'sample_every_s': None,
     }
     return {**row, **over}
 

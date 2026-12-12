@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from src.clients.model_pool import AsyncModelPool
+from src.clients.video_engine import VideoEngineClient
 
 
 class AppResources:
@@ -15,6 +16,9 @@ class AppResources:
     async_triton_pool: AsyncModelPool | None = None
     #: A pool on the frame engine's address (src/clients/frame_engine.py).
     frame_engine_pool: AsyncModelPool | None = None
+    #: Channels to the video engines (OP_VIDEO_ENGINE_URLS), for the one bounded ``Status`` call of the Processing
+    #: page; the analysis job opens its own client for its event loop.
+    video_engine: VideoEngineClient | None = None
     project_registry_poll_task: asyncio.Task[None] | None = None
     ops_metrics_task: asyncio.Task[None] | None = None
     config_store_poll_task: asyncio.Task[None] | None = None
@@ -65,6 +69,13 @@ def get_frame_engine_pool() -> AsyncModelPool:
     if AppResources.frame_engine_pool is None:
         raise RuntimeError('frame engine pool not initialized. Call during lifespan.')
     return AppResources.frame_engine_pool
+
+
+def get_video_engine() -> VideoEngineClient:
+    """The client of the video engines (``Status`` only: the Processing page asks whether they run a choice)."""
+    if AppResources.video_engine is None:
+        raise RuntimeError('video engine client not initialized. Call during lifespan.')
+    return AppResources.video_engine
 
 
 @contextmanager

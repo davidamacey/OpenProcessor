@@ -8,15 +8,17 @@ Probe members follow W3C Media Capabilities (``VideoConfiguration``, ``TransferF
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from src.domain.video_words import TRANSCRIPT_STATE_WORDS
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     CountedPage,
     LibraryResponse,
+    LibrarySelection,
     LibraryWire,
     PageQuery,
     collect_wire_models,
@@ -34,6 +36,7 @@ from src.schemas.curation.library_video_analysis import (
     VideoTranscript,
     VideoTrim,
 )
+from src.schemas.curation.processing import VideoChoiceBody, VideoStage
 
 
 ProbeKey = Literal['original', 'remux', 'transcode']
@@ -114,6 +117,118 @@ class ProbeType(LibraryResponse):
     )
 
 
+# --- what ran on a video, and how it is analyzed again -------------------------------
+
+
+class AnalysedWith(LibraryResponse):
+    """What the stored analysis of a video ran."""
+
+    model_config = example(
+        stages=['Objects', 'Text in pictures'],
+        detector='yolo26_small_trt',
+        sample_every_s=2.0,
+        keep_stills=False,
+        differs_from_library=False,
+        note=None,
+    )
+
+    stages: list[str] = Field(description='The served labels of the tasks that ran.')
+    detector: str | None = Field(
+        description='The object model that ran; null when objects did not.'
+    )
+    sample_every_s: float
+    keep_stills: bool
+    differs_from_library: bool = Field(
+        description="Whether the library's video choice now asks for something else (or cannot be read)."
+    )
+    note: str | None = Field(
+        description='A sentence when what ran is not known exactly (analyzed before choices were recorded).'
+    )
+
+
+class LibraryDefault(LibraryWire):
+    """The choice that clears a video's own: it follows the library's video choice again."""
+
+    model_config = example(library_default=True)
+
+    library_default: Literal[True]
+
+
+class VideoAnalyseRequest(LibraryWire):
+    """``POST {L}/videos/analyse``: which videos to analyze again and with what. Exactly one of `selection` (the
+    videos a person picked) and `missing_stage` (the library's analyzed videos that follow its choice and lack
+    that stage: the backfill a Processing write offers)."""
+
+    model_config = example(selection=sample(LibrarySelection), confirm_losses=False)
+
+    selection: LibrarySelection | None = None
+    missing_stage: VideoStage | None = None
+    choice: VideoChoiceBody | LibraryDefault | None = Field(
+        default=None,
+        description="The tasks for these videos, stored as each video's own choice; `{library_default: true}` "
+        'clears it; null keeps what each video has. Not with `missing_stage`.',
+    )
+    confirm_losses: bool = Field(
+        default=False,
+        description='Go on although the run would replace or drop stored results (the 409 lists them). Not with '
+        '`missing_stage`: an automatic pass never confirms.',
+    )
+
+    @model_validator(mode='after')
+    def _one_target(self) -> Self:
+        if (self.selection is None) == (self.missing_stage is None):
+            raise ValueError('give exactly one of selection and missing_stage')
+        if self.missing_stage is not None and (self.choice is not None or self.confirm_losses):
+            raise ValueError('missing_stage takes no choice and no confirm_losses')
+        return self
+
+
+class VideoReanalysisLoss(LibraryResponse):
+    """Stored results a re-analysis would replace or drop, and how many videos it touches."""
+
+    model_config = example(
+        kind='detector_replaced',
+        stage='detect',
+        sentence='Another object detector would replace the objects already found in 3 videos.',
+        videos=3,
+    )
+
+    kind: Literal['stage_not_runnable', 'faces_off', 'detector_replaced', 'classes_narrowed']
+    stage: VideoStage
+    sentence: str
+    videos: int = Field(ge=1)
+
+
+class VideoAnalyseStarted(JobRefWire):
+    """The answer of a re-analysis: the job of the first video, how many were opened, and the videos left alone
+    because a run would drop stored results (an automatic pass records them and never confirms)."""
+
+    model_config = ConfigDict(
+        extra='forbid',
+        json_schema_extra=example(
+            kind='library_video_analyse',
+            kind_label='Video analysis',
+            id='3f2b8c1e-5d6a-4e0b-9c7d-1a2b3c4d5e6f',
+            label='Video analysis',
+            started_at=None,
+            videos=12,
+            skipped=[sample(VideoReanalysisLoss)],
+        )['json_schema_extra'],
+    )
+
+    videos: int = Field(ge=1)
+    skipped: list[VideoReanalysisLoss] = Field(default_factory=list)
+
+
+class VideoAnalysePreview(LibraryResponse):
+    """``POST {L}/videos/analyse/preview``: what the request would do, nothing written."""
+
+    model_config = example(videos=12, losses=[sample(VideoReanalysisLoss)])
+
+    videos: int = Field(ge=0, description='How many videos would be opened.')
+    losses: list[VideoReanalysisLoss]
+
+
 # --- the video ----------------------------------------------------------------------
 
 
@@ -144,6 +259,7 @@ class VideoDetail(LibraryResponse):
         transcript=sample(VideoTranscript),
         trim=sample(VideoTrim),
         highlight=sample(VideoHighlight),
+        analysed_with=sample(AnalysedWith),
     )
 
     image_id: str
@@ -205,6 +321,9 @@ class VideoDetail(LibraryResponse):
     )
     highlight: VideoHighlight | None = Field(
         default=None, description='The best span of the video; null until chosen.'
+    )
+    analysed_with: AnalysedWith | None = Field(
+        default=None, description='What the stored analysis ran; null until the video is analyzed.'
     )
 
 

@@ -50,7 +50,7 @@ def sample_engines(gpus: str, samples: int = DMON_SAMPLES) -> subprocess.Popen[s
 
 def reanalyse_under_sampling(ctx: Ctx) -> dict[str, Any]:
     a = ctx.args
-    body = {'image_ids': list(a.reanalyse_videos)}
+    body = {'selection': {'image_ids': list(a.reanalyse_videos)}}
     path = ctx.api.project_path(a.project, '/library/videos/analyse')
     sampler = sample_engines(a.gpus)
     reply = ctx.api.send(

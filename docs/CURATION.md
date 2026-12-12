@@ -420,8 +420,16 @@ A video in a codec the graphics card cannot decode is first copied to a form it 
 beside the prepared versions, never played; one made by an older recipe is made again once, a copy the engine refuses
 is not made again until the recipe changes) and then analyzed. An engine that is down is waited for (1, 5 and 15
 minutes). The video's page, its tile and the jobs page say where each video stands; the analysis of the chosen
-videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
-you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
+videos can be started again with `POST /curation/projects/{project}/library/videos/analyse`: the body is
+`{"selection": {...}}` or `{"missing_stage": "ocr"}` (the library's analyzed videos that lack that stage), and an optional
+`choice` (a preset or a stage set, a detector, classes and an interval, or `{"library_default": true}`) is kept as each
+video's own choice. Every run keeps the stages a video already has; what it would still replace or drop (another
+detector, fewer classes, a stage this server cannot run now) is listed by `POST .../videos/analyse/preview`, and the
+route answers `409 reanalysis_drops_outputs` until `confirm_losses` is true. Nothing stored is dropped when the route
+answers: the new run drops the old results when its first window is stored, so a refused or failed start leaves the
+video as it was (a frame with a face you confirmed is kept). A video the server cannot run the choice for (an invalid
+choice, a model not installed, no engine that runs the tasks) is refused with its reason and opened again by the
+nightly check once the cause is gone. `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
 lists the engines. While no engine answers the tick's `Status` call, the video's page and tile say that analysis is
 not running on this server and point to the video engine's install steps (INSTALLATION.md, "Video analysis"),
 instead of "Waiting to be analyzed".

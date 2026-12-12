@@ -18,14 +18,23 @@ from src.db.repos import (
     video_trim_reads,
 )
 from src.db.session import project_tx
-from src.domain import video_words
+from src.domain import processing_words, video_words
 from src.domain.derived_keys import cache_key
+from src.domain.stage_choice import ChoiceError
 from src.domain.video_analysis import WINDOW_MAX_S, analysis_state, windows_of
+from src.domain.video_choice import VIDEO_STAGES, analysed_video_choice
 from src.domain.video_codec import ProbeSpec, codec_label, display_size, facts_of_row, probe_specs
 from src.domain.video_track_time import iso_utc
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
+from src.schemas.curation.library_video import (
+    AnalysedWith,
+    ProbeAudio,
+    ProbeType,
+    ProbeVideo,
+    VideoDetail,
+)
 from src.schemas.curation.library_video_analysis import VideoAnalysis
+from src.services.curation import processing_store
 from src.services.curation.image_facts import stored_file_name, thumbnail_url
 from src.services.library.photo_detail import stored_folder
 from src.services.library.query import library_scope
@@ -106,6 +115,44 @@ def _poster_url(
     )
 
 
+async def analysed_with(
+    session: AsyncSession, project_id: uuid.UUID, video: Mapping[str, Any]
+) -> AnalysedWith | None:
+    """What the stored analysis of the video ran, or ``None`` for a video not analyzed yet (or whose record
+    cannot be read). A video analyzed before choices were recorded says so."""
+    if video['analysed_stages'] is None:
+        return None
+    try:
+        ran = analysed_video_choice(
+            video['analysed_stages'],
+            video['analysed_choice'],
+            video['sample_every_s'],
+            faces_allowed=True,
+        )
+    except ChoiceError:
+        return None
+    recorded = video['analysed_choice'] is not None
+    try:
+        library = (await processing_store.read_video_in_tx(session, project_id)).choice
+        differs = (library.stages, library.detector, library.classes, library.sample_every_s) != (
+            ran.stages,
+            ran.detector,
+            ran.classes,
+            ran.sample_every_s,
+        )
+    except processing_store.StoredChoiceInvalidError:
+        differs = True  # the library's choice cannot be read, so the two cannot be shown to match
+    models = (video['analysed_choice'] or {}).get('models') or {}
+    return AnalysedWith(
+        stages=[processing_words.VIDEO.stage_labels[s] for s in VIDEO_STAGES if s in ran.stages],
+        detector=models.get('object') if recorded else None,
+        sample_every_s=ran.sample_every_s,
+        keep_stills=ran.keep_stills,
+        differs_from_library=differs,
+        note=None if recorded else video_words.UNRECORDED_WORDS,
+    )
+
+
 async def read_video_detail(
     session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, transcode_on: bool
 ) -> VideoDetail | None:
@@ -152,6 +199,7 @@ async def read_video_detail(
         transcript=transcript,
         trim=trim_wire(await video_trim_reads.trim_of(session, project_id, video['photo_key'])),
         highlight=await highlights.highlight_view(session, project_id, scope, video['photo_key']),
+        analysed_with=await analysed_with(session, project_id, video),
     )
     named = await with_speakers(session, video['photo_key'], detail.captions)
     return detail.model_copy(update={'captions': named})

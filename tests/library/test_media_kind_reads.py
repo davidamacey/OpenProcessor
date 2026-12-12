@@ -230,6 +230,15 @@ _put(
     'TILES_SQL',
 )
 _put(
+    _repo('video_reanalysis_reads'),
+    'video_aware',
+    'L-VI2, plan 13 VC6: the re-analysis reads the videos only (the library_videos row is the table each statement starts from '
+    'or joins by its unique photo key); the photos row gives the public id',
+    '_CHOICES_OF',
+    '_MISSING_STAGE',
+    '_REOPEN',
+)
+_put(
     _repo('video_dispatch_reads'),
     'video_aware',
     'L-VI2: the analysis work lists and counts read the videos only (the media kind of the state row or the '

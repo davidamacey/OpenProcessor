@@ -9,6 +9,7 @@ the models of the inactive embedding family load on demand on every install.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -110,7 +111,13 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
         async def __aexit__(self, *_a: object) -> None:
             return None
 
-    async def open_ports(*_a: Any, **_k: Any) -> object:
+    async def open_db(*_a: Any, **_k: Any) -> tuple[object, Any]:
+        return object(), SimpleNamespace(trashed=False)
+
+    async def resolve_run(*_a: Any, **_k: Any) -> object:
+        return object()
+
+    def open_ports(*_a: Any, **_k: Any) -> object:
         return object()
 
     async def analyse(*_a: Any, **_k: Any) -> str:
@@ -118,6 +125,8 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
         return 'done'
 
     monkeypatch.setattr(analyse_run, 'bound_job_project', lambda _ctx: _Bound())
+    monkeypatch.setattr(analyse_run, 'open_db', open_db)
+    monkeypatch.setattr(analyse_run, 'resolve_run', resolve_run)
     monkeypatch.setattr(analyse_run, 'open_ports', open_ports)
     monkeypatch.setattr(analyse_run, 'analyse', analyse)
 
@@ -143,11 +152,11 @@ async def test_the_video_job_asks_for_the_triton_pool_without_on_demand_too(
         async def __aexit__(self, *_a: object) -> None:
             return None
 
-    async def open_ports(*_a: Any, **_k: Any) -> None:
+    async def open_db(*_a: Any, **_k: Any) -> None:
         return None
 
     monkeypatch.setattr(analyse_run, 'bound_job_project', lambda _ctx: _Bound())
-    monkeypatch.setattr(analyse_run, 'open_ports', open_ports)
+    monkeypatch.setattr(analyse_run, 'open_db', open_db)
 
     await analyse_run.run_job(ctx)  # type: ignore[arg-type]
 

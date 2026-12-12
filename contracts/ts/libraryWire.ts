@@ -226,6 +226,15 @@ export interface Albums {
   albums: Album[];
 }
 
+export interface AnalysedWith {
+  stages: string[];
+  detector: string | null;
+  sample_every_s: number;
+  keep_stills: boolean;
+  differs_from_library: boolean;
+  note: string | null;
+}
+
 export interface AnnotationSet {
   favourite: boolean | null;
   pick: string | null;
@@ -1995,6 +2004,10 @@ export interface LevelWord {
   value: string;
   label: string;
   help: string;
+}
+
+export interface LibraryDefault {
+  library_default: boolean;
 }
 
 export interface LibraryEncoder {
@@ -5551,6 +5564,28 @@ export interface VideoAlong {
   offset_s: number;
 }
 
+export interface VideoAnalysePreview {
+  videos: number;
+  losses: VideoReanalysisLoss[];
+}
+
+export interface VideoAnalyseRequest {
+  selection: LibrarySelection | null;
+  missing_stage: string | null;
+  choice: VideoChoiceBody | LibraryDefault | null;
+  confirm_losses: boolean;
+}
+
+export interface VideoAnalyseStarted {
+  kind: string;
+  kind_label: string;
+  id: string;
+  label: string;
+  started_at: string | null;
+  videos: number;
+  skipped: VideoReanalysisLoss[];
+}
+
 export interface VideoAnalysis {
   state: string;
   words: string;
@@ -5568,6 +5603,15 @@ export interface VideoBacklog {
   videos_total: number;
   eta_s: number | null;
   words: string;
+}
+
+export interface VideoChoiceBody {
+  preset: string | null;
+  stages: VideoStages | null;
+  detector: string | null;
+  classes: string[];
+  sample_every_s: number;
+  keep_stills: boolean;
 }
 
 export interface VideoClipRequest {
@@ -5608,6 +5652,7 @@ export interface VideoDetail {
   transcript: VideoTranscript;
   trim: VideoTrim | null;
   highlight: VideoHighlight | null;
+  analysed_with: AnalysedWith | null;
 }
 
 export interface VideoFaceTrack {
@@ -5682,6 +5727,13 @@ export interface VideoPersonSpan {
   words: string;
 }
 
+export interface VideoReanalysisLoss {
+  kind: string;
+  stage: string;
+  sentence: string;
+  videos: number;
+}
+
 export interface VideoRow {
   image_id: string;
   file_name: string;
@@ -5689,6 +5741,15 @@ export interface VideoRow {
   duration_s: number | null;
   codec: string | null;
   has_track: boolean;
+}
+
+export interface VideoStages {
+  detect: boolean;
+  faces: boolean;
+  embed_frame: boolean;
+  ocr: boolean;
+  pose: boolean;
+  open_vocab: boolean;
 }
 
 export interface VideoTrack {

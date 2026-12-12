@@ -208,19 +208,37 @@ async def test_load_model_names_the_model_and_says_whether_the_engine_loaded_it(
         (
             StatusCode.FAILED_PRECONDITION,
             'too_many_detectors: yolo11_extra would be detector 9',
-            client.VideoEngineRejectedError,
+            client.VideoEngineTasksRejectedError,
             False,
         ),
         (
             StatusCode.INVALID_ARGUMENT,
             'object_model_not_detect: seg is a segment model, not a detector',
+            client.VideoEngineTasksRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
+            'the request does not state its tasks: tasks_version must be 2',
+            client.VideoEngineTasksRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
+            'object_model_missing: run_objects needs an object_model',
+            client.VideoEngineTasksRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
+            'start_s is past the end of the video',
             client.VideoEngineRejectedError,
             False,
         ),
     ],
 )
 @pytest.mark.asyncio
-async def test_a_model_the_engine_does_not_hold_is_its_own_error_and_other_refusals_stay_final(
+async def test_a_model_the_engine_does_not_hold_is_its_own_error_a_refused_task_statement_is_too_and_other_refusals_stay_final(
     tmp_path: Path,
     code: StatusCode,
     detail: str,
