@@ -152,7 +152,7 @@ pub fn settle(
 }
 
 /// The detections of `rows` (`box`, score, class), each box mapped to a frame rectangle.
-fn detections_of(
+pub(super) fn detections_of(
     lb: &Letterbox,
     w: u32,
     h: u32,

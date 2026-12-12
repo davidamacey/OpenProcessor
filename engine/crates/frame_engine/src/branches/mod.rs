@@ -14,6 +14,7 @@ pub mod detect;
 pub mod embed;
 pub mod faces;
 pub mod ocr;
+pub mod pose;
 pub mod region;
 pub mod signals;
 
