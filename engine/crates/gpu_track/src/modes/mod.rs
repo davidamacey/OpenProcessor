@@ -2,6 +2,7 @@
 //! ([`crate::kalman`], [`crate::lifecycle`], [`crate::appearance`], [`crate::ids`], [`crate::lap`])
 //! (plan 14 section 4.5):
 //!
+//! - [`deepsort`]: the `NvDeepSORT`-equivalent, the cascade with a Mahalanobis gate and an appearance term;
 //! - [`bytetrack`]: `ByteTrack`, two passes (confident then weak detections) and optimal assignment;
 //! - [`botsort`]: `BoT-SORT`, `ByteTrack`'s passes with a fused overlap and appearance cost.
 //!
@@ -13,6 +14,7 @@ mod two_stage;
 
 pub mod botsort;
 pub mod bytetrack;
+pub mod deepsort;
 
 use crate::appearance::{AppearanceError, Feature};
 use crate::lap::LapError;
@@ -43,7 +45,7 @@ pub enum ModeError {
     UnexpectedFeature,
 }
 
-/// A mode that takes one appearance feature per detection ([`botsort::BotSort`]).
+/// A mode that takes one appearance feature per detection ([`deepsort::DeepSort`], [`botsort::BotSort`]).
 pub trait FeatureTracker {
     /// One frame on which only some detectors ran: `ran` says, per class, whether a detector of that
     /// class ran. A target of a class none ran on is handled as on a skipped frame (nothing is
