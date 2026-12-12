@@ -266,6 +266,12 @@ def _valid() -> list[tuple[str, str, bool]]:
             False,
         ),
         ('pose_alone', _plan(**_pose(POSE)), False),
+        ('pose_alone_with_inline_crops', _plan(**{**_pose(POSE), 'crops': 'inline'}), False),
+        (
+            'pose_alone_with_embedded_crops',
+            _plan(branches=['pose', 'embed_crops'], detector=None, embed=None, pose=POSE),
+            False,
+        ),
         ('pose_beside_detect', _plan(branches=['detect', 'pose'], crops='none', pose=POSE), False),
         (
             'pose_beside_detect_with_embedded_crops',
@@ -740,8 +746,19 @@ def _faults() -> list[tuple[str, str, bool]]:
         ('pose_size_over_range', _plan(**_pose({**POSE, 'input_size': 4097})), False),
         ('pose_fill_over_range', _plan(**_pose({**POSE, 'letterbox_fill': 256})), False),
         (
-            'pose_crops_without_a_detector',
-            _plan(branches=['pose', 'embed_crops'], detector=None, pose=POSE),
+            'pose_crop_classes_without_a_detector',
+            _plan(
+                branches=['pose', 'embed_crops'],
+                detector=None,
+                embed=None,
+                pose=POSE,
+                embed_classes=[0],
+            ),
+            False,
+        ),
+        (
+            'pose_condition_without_a_detector',
+            _plan(**{**_pose(POSE), 'crops': 'inline', 'if_detected': {'ocr': [0]}}),
             False,
         ),
         ('boxes_unused', _plan(branches=['embed_frame'], detector=None, crops='none'), True),

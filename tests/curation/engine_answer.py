@@ -96,7 +96,10 @@ def engine_answer(
     if detections is None:
         detections = np.array([[*DEFAULT_BOX, det_class]], np.float32)
     detections = np.asarray(detections, np.float32).reshape(-1, 6)
-    n_detected = detections.shape[0] if box_count is None else box_count
+    # a plan with no detector (the pose model's crop list alone) has no detections to cut
+    n_detected = (
+        box_count if box_count is not None else detections.shape[0] if plan.runs('detect') else 0
+    )
     people = list(poses if poses is not None else [DEFAULT_POSE]) if plan.runs('pose') else []
     n = n_detected + len(people)
     classes = detections[:, 5].astype(np.int32) if box_count is None else None

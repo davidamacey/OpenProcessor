@@ -810,7 +810,8 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
         raise EnginePlanError('region_detector_needs_boxes')
     if has_boxes and not (runs('embed_crops') or runs('region') or plan.crops == 'inline'):
         raise EnginePlanError('unused_boxes')
-    rects = runs('detect') or has_boxes
+    # The crop list: the detector's boxes, the pose model's boxes after them, or the given boxes.
+    rects = runs('detect') or runs('pose') or has_boxes
     if runs('embed_crops') and not rects:
         raise EnginePlanError('missing_dependency', 'detect')
     if plan.crops == 'inline' and not rects:
@@ -826,7 +827,9 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     _check_settings(plan, 'region', plan.region_detector, field='region_detector')
     _check_settings(plan, 'pose', plan.pose)
     _check_detectors(plan)
-    if plan.embed_classes is not None and (not runs('embed_crops') or has_boxes):
+    if plan.embed_classes is not None and (
+        not runs('embed_crops') or has_boxes or not runs('detect')
+    ):
         raise EnginePlanError('bad_field', 'embed_classes')
     for name in plan.if_detected:
         if name not in CONDITIONAL or not runs(name):

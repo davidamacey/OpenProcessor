@@ -9,6 +9,9 @@ use crate::geometry::letterbox_geometry;
 const POSE_ONLY: &str = r#"{"version": 1, "branches": ["pose"], "pose": {"model": "pose", "input_size": 640, "letterbox_fill": 114}}"#;
 const DETECT_AND_POSE: &str = r#"{"version": 1, "branches": ["detect", "pose", "embed_crops"], "crops": "inline", "detector": {"model": "det", "input_size": 640, "letterbox_fill": 114}, "pose": {"model": "pose", "input_size": 640, "letterbox_fill": 114}, "crop_embed": {"model": "pe_crop", "size": 224, "batch": 32}}"#;
 
+const POSE_CROPS: &str = r#"{"version": 1, "branches": ["pose", "embed_crops"], "crops": "inline", "pose": {"model": "pose", "input_size": 640, "letterbox_fill": 114}, "crop_embed": {"model": "pe_crop", "size": 224, "batch": 32}}"#;
+const POSE_CROPS_ONLY_JPEGS: &str = r#"{"version": 1, "branches": ["pose"], "crops": "inline", "pose": {"model": "pose", "input_size": 640, "letterbox_fill": 114}}"#;
+
 /// Key points per person of the fake pose model.
 const K: usize = 2;
 
@@ -292,5 +295,96 @@ async fn no_person_is_an_ok_branch_with_empty_tensors() {
         shape(output(&answer, "pose_keypoints").expect("points")),
         [0, 6]
     );
+    assert_released(&b).await;
+}
+
+fn cut_rects(b: &Bed) -> Vec<[i64; 4]> {
+    b.fake
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Crop(r) => Some(r),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_pose_only_plan_cuts_crops_and_their_vectors_from_the_pose_boxes() {
+    let b = bed();
+    script_pose(&b, pose_output(1000, 750, &[ALICE, BOB]));
+    let answer = b.flow.process(photo(POSE_CROPS)).await.expect("answer");
+    assert_eq!(answer.status, "ok");
+    assert!(answer.branches.values().all(|s| *s == BranchState::Ok));
+    assert_eq!(answer.branches.len(), 2);
+    assert!(output(&answer, "det_boxes").is_none());
+    assert_eq!(shape(output(&answer, "pose_boxes").expect("pose")), [2, 4]);
+    assert_eq!(
+        shape(output(&answer, "crop_embeddings").expect("vectors")),
+        [2, 8]
+    );
+    assert_eq!(shape(output(&answer, "crop_jpegs").expect("jpegs")), [2]);
+    assert_eq!(
+        shape(output(&answer, "blur_sums").expect("blur")),
+        [3, 3],
+        "the frame and each person"
+    );
+    assert_eq!(
+        cut_rects(&b),
+        [[200, 150, 500, 450], [600, 100, 800, 700]],
+        "the crops are the pose boxes, in the answer's order"
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_pose_only_plan_with_crops_but_no_vectors_still_cuts_the_jpegs_and_the_blur() {
+    let b = bed();
+    script_pose(&b, pose_output(1000, 750, &[ALICE]));
+    let answer = b
+        .flow
+        .process(photo(POSE_CROPS_ONLY_JPEGS))
+        .await
+        .expect("answer");
+    assert_eq!(answer.branches["pose"], BranchState::Ok);
+    assert!(output(&answer, "crop_embeddings").is_none());
+    assert_eq!(shape(output(&answer, "crop_jpegs").expect("jpegs")), [1]);
+    assert_eq!(shape(output(&answer, "blur_sums").expect("blur")), [2, 3]);
+    assert_eq!(cut_rects(&b), [[200, 150, 500, 450]]);
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_pose_only_plan_with_no_one_found_answers_empty_crop_rows() {
+    let b = bed();
+    script_pose(&b, pose_output(1000, 750, &[]));
+    let answer = b.flow.process(photo(POSE_CROPS)).await.expect("answer");
+    assert!(answer.branches.values().all(|s| *s == BranchState::Ok));
+    assert_eq!(shape(output(&answer, "crop_jpegs").expect("jpegs")), [0]);
+    assert_eq!(shape(output(&answer, "blur_sums").expect("blur")), [1, 3]);
+    assert!(cut_rects(&b).is_empty());
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_rejected_pose_call_ends_the_crop_vectors_of_a_pose_only_plan_dependency_failed() {
+    let b = bed();
+    b.fake.set(|s| {
+        s.fail.insert(
+            "pose".into(),
+            CallError::Model {
+                code: "Internal".into(),
+                message: "boom".into(),
+            },
+        );
+    });
+    let answer = b.flow.process(photo(POSE_CROPS)).await.expect("answer");
+    assert_eq!(answer.branches["pose"], BranchState::Error(MODEL_ERROR));
+    assert_eq!(
+        answer.branches["embed_crops"],
+        BranchState::Error(DEPENDENCY_FAILED)
+    );
+    assert!(output(&answer, "crop_embeddings").is_none());
+    assert!(output(&answer, "crop_jpegs").is_none());
     assert_released(&b).await;
 }

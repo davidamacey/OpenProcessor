@@ -7,8 +7,8 @@ pose side of :mod:`~src.services.curation.ingest_detector_items`: it turns those
 
 * The box origin is the pose model, an analyser of the kind ``detector`` whose configuration is the plan's spec
   (:class:`PoseOrigin`). It is no entry of the project's ingest profile, so a re-detect never replaces a pose
-  item, and a pose item beside a detector's item of the same person is a second item with its own id (the id of a
-  later detector holds the detector, ``detector_crop_id``).
+  item. A pose box that pairs by overlap with an existing item joins it as one more detection (below); a pose box
+  with no partner is an item of its own (its id holds the detector, ``detector_crop_id``).
 * The class is the pose model's own label, by NAME (``person``): the item is an unlabeled proposal named like the
   label, which the ingest's class resolution by name turns into the registry class of that name, a machine label
   that is never validated. No class index is carried over.
