@@ -26,6 +26,24 @@ A video that matches a search shows the frame where the words were found, with i
 the video page every matching moment is listed with its frame; press one to jump there. A video with no
 scrubbing previews yet shows its poster instead of a frame.
 
+## Analyze again with
+
+A video is analyzed with the tasks the library's video choice names (see
+[Processing](./processing.mdx)). To analyze one video or a selection again with other tasks:
+
+1. Open the video and press **Analyze videos again with...**, or select videos in the library and choose
+   **Analyze videos again with...** in **More**. A selection of more than 5,000 photos comes as
+   several parts and is refused here; choose fewer.
+2. Pick **Library default** (the video follows the library's choice again) or **Choose tasks** and set
+   the tasks, detector, still interval and keep stills as on the Processing page. The dialog says how
+   many videos it would analyze.
+3. Press **Analyze**. When the new run would replace or drop results already stored, such as objects
+   found by another detector, a second step lists each of them in the server's words. Nothing is sent
+   until you press **Replace and analyze**; **Change the choice** returns to the tasks.
+
+The video page shows **Analyzed with** under the player: the tasks that ran, the detector, the still
+interval, and a note when the library's video choice now asks for something else.
+
 ## Limits
 
 - A route needs the video's start time to have a time zone, so its GPS points can be matched to its moments;
