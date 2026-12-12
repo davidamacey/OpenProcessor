@@ -108,6 +108,30 @@ pub(super) fn given_blur_tensor(
     blur_tensor(detect::blur_rects_given(rects, frame.0, frame.1), frame)
 }
 
+/// The answers of the branch `pose`: the stub finds no one, so every tensor has no row (the
+/// key-point tensor is as wide as COCO's 17 points of three values).
+pub(super) fn pose_tensor(name: &str) -> Option<Tensor> {
+    Some(match name {
+        "pose_boxes" => Tensor::Fp32 {
+            shape: vec![0, 4],
+            data: Vec::new(),
+        },
+        "pose_keypoints" => Tensor::Fp32 {
+            shape: vec![0, 51],
+            data: Vec::new(),
+        },
+        "pose_scores" => Tensor::Fp32 {
+            shape: vec![0],
+            data: Vec::new(),
+        },
+        "pose_classes" => Tensor::Int32 {
+            shape: vec![0],
+            data: Vec::new(),
+        },
+        _ => return None,
+    })
+}
+
 /// The answers of the branch `region`: one box inside each given box, the same for every one.
 pub(super) fn region_tensor(name: &str, given: usize) -> Option<Tensor> {
     let n = i64::try_from(given).ok()?;

@@ -21,8 +21,8 @@ pub use self::branches::{
 };
 pub use self::error::AnswerError;
 pub use self::outputs::{
-    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, QualitySums, Regions,
-    TextLines, expected_outputs,
+    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Poses, QualitySums,
+    Regions, TextLines, expected_outputs,
 };
 pub use self::tensor::Matrix;
 use self::tensor::Outputs;
@@ -59,6 +59,8 @@ pub struct Answer {
     pub face_embeddings: Option<FaceEmbeddings>,
     /// `ocr`: one row per text line.
     pub text: Option<TextLines>,
+    /// `pose`: the people the key-point model found, with their key points.
+    pub poses: Option<Poses>,
     /// `region`: the boxes found inside each given box.
     pub regions: Option<Regions>,
     /// `signals`: the five sums of the photo's quality picture.
@@ -119,6 +121,7 @@ impl Answer {
             faces: None,
             face_embeddings: None,
             text: None,
+            poses: None,
             regions: None,
             quality: None,
             derivative_jpegs: None,

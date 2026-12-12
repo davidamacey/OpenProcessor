@@ -150,6 +150,33 @@ fn hex_bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
+fn check_poses(answer: &Answer, expected: &Value) {
+    let Some(p) = &answer.poses else {
+        assert!(bytes_of(expected, "pose_boxes").is_none());
+        return;
+    };
+    let boxes: Vec<f32> = p.boxes.iter().flatten().copied().collect();
+    assert_eq!(le_f32(&boxes), bytes_of(expected, "pose_boxes").unwrap());
+    check_shape(expected, "pose_boxes", &[p.boxes.len(), 4]);
+    assert_eq!(
+        le_f32(&p.keypoints.data),
+        bytes_of(expected, "pose_keypoints").unwrap()
+    );
+    check_shape(
+        expected,
+        "pose_keypoints",
+        &[p.keypoints.rows, p.keypoints.dim],
+    );
+    assert_eq!(
+        le_f32(&p.scores),
+        bytes_of(expected, "pose_scores").unwrap()
+    );
+    assert_eq!(
+        le_i32(&p.classes),
+        bytes_of(expected, "pose_classes").unwrap()
+    );
+}
+
 fn check_regions(answer: &Answer, expected: &Value) {
     let Some(r) = &answer.regions else {
         assert!(bytes_of(expected, "region_boxes").is_none());
@@ -332,6 +359,7 @@ fn every_python_answer_reads_the_same_in_rust() {
         check_vectors(&answer, expected);
         check_faces_and_text(&answer, expected);
         check_regions(&answer, expected);
+        check_poses(&answer, expected);
     }
 }
 

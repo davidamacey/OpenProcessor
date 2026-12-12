@@ -61,6 +61,8 @@ impl<'de> Deserialize<'de> for ProtocolVersion {
 pub enum Branch {
     /// The detector.
     Detect,
+    /// The key-point model run on the whole photo.
+    Pose,
     /// The whole-frame vector.
     EmbedFrame,
     /// One vector per box.
@@ -79,8 +81,9 @@ pub enum Branch {
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Detect,
+        Self::Pose,
         Self::EmbedFrame,
         Self::EmbedCrops,
         Self::Faces,
@@ -95,6 +98,7 @@ impl Branch {
     pub fn name(self) -> &'static str {
         match self {
             Self::Detect => "detect",
+            Self::Pose => "pose",
             Self::EmbedFrame => "embed_frame",
             Self::EmbedCrops => "embed_crops",
             Self::Faces => "faces",
@@ -137,6 +141,21 @@ pub struct RegionDetectorSpec {
     /// A box is kept when its score is at least this.
     pub confidence_floor: f64,
     /// What the call asks the detector's suppression to use; `None` is the model's own.
+    #[serde(default, skip_serializing_if = "spec::suppression_absent")]
+    pub suppression: Option<SuppressionSpec>,
+}
+
+/// The key-point model the branch `pose` runs on the whole photo (`PoseSpec`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoseSpec {
+    /// The model server's name of the pose model.
+    pub model: String,
+    /// The square the frame is letterboxed into.
+    pub input_size: u32,
+    /// The grey of the letterbox's pad.
+    pub letterbox_fill: u8,
+    /// What the call asks the model's suppression to use; `None` is the model's own.
     #[serde(default, skip_serializing_if = "spec::suppression_absent")]
     pub suppression: Option<SuppressionSpec>,
 }
@@ -197,6 +216,9 @@ pub struct EnginePlan {
     /// The region detector, when `region` runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region_detector: Option<RegionDetectorSpec>,
+    /// The pose model, when `pose` runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose: Option<PoseSpec>,
 }
 
 impl EnginePlan {

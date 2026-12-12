@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use op_engine_client::{
     Branch, CropVectors, CropsMode, DecodeRoute, DetectorSpec, EncoderModels, EngineClient,
     EngineError, EnginePlan, ExtraDetectorSpec, FaceSpec, IngestPlan, MODEL, OcrSpec, PhotoStatus,
-    ProbeOutcome, QualitySums, RegionDetectorSpec, RenditionSpec,
+    PoseSpec, ProbeOutcome, QualitySums, RegionDetectorSpec, RenditionSpec,
 };
 use tonic::Code;
 
@@ -414,6 +414,28 @@ async fn the_branch_region_answers_one_detection_inside_each_given_box() {
     assert_eq!(regions.counts, [1, 1]);
     assert_eq!(regions.boxes.len(), 2);
     assert_eq!((regions.scores.len(), regions.classes.len()), (2, 2));
+}
+
+#[tokio::test]
+async fn the_branch_pose_answers_typed_tensors_the_stub_finds_nobody_in() {
+    let stub = Stub::start(None, 8).await;
+    let (client, _) = client(&stub);
+    let plan = EnginePlan {
+        branches: BTreeSet::from([Branch::Detect, Branch::Pose]),
+        detector: Some(detector()),
+        pose: Some(PoseSpec {
+            model: "pose_model".into(),
+            input_size: 640,
+            letterbox_fill: 114,
+            suppression: None,
+        }),
+        ..EnginePlan::default()
+    };
+    let answer = client.process(PHOTO, &plan, None).await.unwrap();
+    assert!(answer.ok());
+    let poses = answer.poses.unwrap();
+    assert!(poses.boxes.is_empty() && poses.scores.is_empty() && poses.classes.is_empty());
+    assert_eq!((poses.keypoints.rows, poses.keypoints.dim), (0, 51));
 }
 
 #[tokio::test]

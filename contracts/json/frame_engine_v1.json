@@ -51,6 +51,12 @@
       "ocr_det_scores",
       "ocr_overflow"
     ],
+    "pose": [
+      "pose_boxes",
+      "pose_keypoints",
+      "pose_scores",
+      "pose_classes"
+    ],
     "region": [
       "region_boxes",
       "region_scores",
@@ -69,6 +75,7 @@
   ],
   "branches": [
     "detect",
+    "pose",
     "embed_frame",
     "embed_crops",
     "faces",
@@ -85,6 +92,7 @@
     "face_embed",
     "faces",
     "ocr",
+    "pose",
     "region",
     "signals"
   ],
@@ -666,6 +674,36 @@
         2,
         12
       ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "pose_boxes",
+      "shape": [
+        -1,
+        4
+      ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "pose_keypoints",
+      "shape": [
+        -1,
+        -1
+      ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "pose_scores",
+      "shape": [
+        -1
+      ]
+    },
+    {
+      "datatype": "INT32",
+      "name": "pose_classes",
+      "shape": [
+        -1
+      ]
     }
   ],
   "outputs_filter": {
@@ -855,6 +893,7 @@
   "size_output": "size",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/frame_engine_derived.py",
     "src/domain/frame_engine_detectors.py",
     "src/domain/frame_engine_suppression.py",
     "src/domain/derived_keys.py",
@@ -892,6 +931,7 @@
     "ocr_detect": "ocr",
     "ocr_prep": "ocr",
     "ocr_rec": "ocr",
+    "pose": "pose",
     "queue": "always",
     "region": "region",
     "signals": "signals"
@@ -923,7 +963,8 @@
     "derivative_render",
     "derivative_jpeg",
     "signals",
-    "region"
+    "region",
+    "pose"
   ],
   "tensor_check_order": [
     {

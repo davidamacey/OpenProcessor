@@ -17,9 +17,11 @@ use serde::Serialize;
 use super::contract::contract;
 use super::json::{Json, parse};
 
+mod detectors;
 mod line_reader;
 mod suppression;
 
+pub use self::detectors::{DetectorSpec, ExtraDetectorSpec, PoseSpec, RegionDetectorSpec};
 pub use self::line_reader::LineReaderSpec;
 pub use self::suppression::SuppressionSpec;
 
@@ -45,7 +47,8 @@ pub mod fault {
     pub const MISSING_DEPENDENCY: &str = "missing_dependency";
     /// `if_detected` names a branch that is not conditional or not in the plan.
     pub const CONDITION_ON_UNCONDITIONAL: &str = "condition_on_unconditional";
-    /// The request carries `boxes` and the plan also runs `detect`.
+    /// The request carries `boxes` and the plan also runs `detect` (or `pose`, which finds the
+    /// boxes of its own: the detail names it).
     pub const BOXES_WITH_DETECT: &str = "boxes_with_detect";
     /// The request carries `boxes` and the plan has no crop work to use them.
     pub const UNUSED_BOXES: &str = "unused_boxes";
@@ -87,54 +90,6 @@ impl fmt::Display for PlanError {
 impl std::error::Error for PlanError {}
 
 type Parsed<T> = Result<T, PlanError>;
-
-/// The detector model and its network input.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct DetectorSpec {
-    /// Detector model name on the model server.
-    pub model: String,
-    /// Side of the square network input, pixels.
-    pub input_size: u32,
-    /// Letterbox padding value, 0 to 255.
-    pub letterbox_fill: u32,
-    /// What the call asks the detector's suppression to use; absent is the model's own.
-    #[serde(skip_serializing_if = "suppression::absent")]
-    pub suppression: Option<SuppressionSpec>,
-}
-
-/// A detector after the main one: its own letterbox. Its rows are boxes ready to use, decoded as the
-/// main detector's.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ExtraDetectorSpec {
-    /// Detector model name on the model server; served once in a plan.
-    pub model: String,
-    /// Side of the square network input, pixels.
-    pub input_size: u32,
-    /// Letterbox padding value, 0 to 255.
-    pub letterbox_fill: u32,
-    /// What the call asks the detector's suppression to use; absent is the model's own.
-    #[serde(skip_serializing_if = "suppression::absent")]
-    pub suppression: Option<SuppressionSpec>,
-    /// That detector's class ids that get a crop vector; `None` means every box it keeps.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub embed_classes: Option<BTreeSet<u32>>,
-}
-
-/// The detector the branch `region` runs inside each of the request's `boxes`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RegionDetectorSpec {
-    /// Detector model name on the model server.
-    pub model: String,
-    /// Side of the square network input, pixels.
-    pub input_size: u32,
-    /// Letterbox padding value, 0 to 255.
-    pub letterbox_fill: u32,
-    /// A box is kept when its score is at least this, 0 to 1.
-    pub confidence_floor: f64,
-    /// What the call asks the detector's suppression to use; absent is the model's own.
-    #[serde(skip_serializing_if = "suppression::absent")]
-    pub suppression: Option<SuppressionSpec>,
-}
 
 /// The whole-frame embedding model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -291,6 +246,9 @@ pub struct EnginePlan {
     /// Region detector settings; present when `region` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region_detector: Option<RegionDetectorSpec>,
+    /// Pose model settings; present when `pose` runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pose: Option<PoseSpec>,
 }
 
 impl EnginePlan {
@@ -386,113 +344,6 @@ fn string(raw: &Json, name: &str, choices: Option<&[String]>) -> Parsed<String> 
 /// is a value, and fails its check).
 fn or<'a>(object: Object<'a>, key: &str, default: &'a Json) -> &'a Json {
     get(object, key).unwrap_or(default)
-}
-
-fn detector(raw: &Json) -> Parsed<DetectorSpec> {
-    let d = as_object(
-        raw,
-        "detector",
-        &["model", "input_size", "letterbox_fill", "suppression"],
-    )?;
-    Ok(DetectorSpec {
-        model: string(need(d, "model", "detector.model")?, "detector.model", None)?,
-        input_size: int(
-            need(d, "input_size", "detector.input_size")?,
-            "detector.input_size",
-            32,
-            4096,
-        )?,
-        letterbox_fill: int(
-            need(d, "letterbox_fill", "detector.letterbox_fill")?,
-            "detector.letterbox_fill",
-            0,
-            255,
-        )?,
-        suppression: suppression::parse(d, "detector")?,
-    })
-}
-
-const EXTRA_FIELDS: [&str; 5] = [
-    "model",
-    "input_size",
-    "letterbox_fill",
-    "embed_classes",
-    "suppression",
-];
-const REGION_FIELDS: [&str; 5] = [
-    "model",
-    "input_size",
-    "letterbox_fill",
-    "confidence_floor",
-    "suppression",
-];
-
-/// The three fields a later detector and the region detector share, checked in the order written.
-fn detector_fields(d: Object<'_>, at: &str) -> Parsed<(String, u32, u32)> {
-    let name = |field: &str| format!("{at}.{field}");
-    Ok((
-        string(need(d, "model", &name("model"))?, &name("model"), None)?,
-        int(
-            need(d, "input_size", &name("input_size"))?,
-            &name("input_size"),
-            32,
-            4096,
-        )?,
-        int(
-            need(d, "letterbox_fill", &name("letterbox_fill"))?,
-            &name("letterbox_fill"),
-            0,
-            255,
-        )?,
-    ))
-}
-
-fn more_detectors(raw: &Json) -> Parsed<Vec<ExtraDetectorSpec>> {
-    let Json::List(items) = raw else {
-        return Err(bad("more_detectors"));
-    };
-    if items.is_empty() {
-        return Err(bad("more_detectors"));
-    }
-    let cap = usize::try_from(contract().plan.max_detectors).unwrap_or(usize::MAX);
-    if items.len() >= cap {
-        return Err(PlanError::new(fault::TOO_MANY_DETECTORS, "more_detectors"));
-    }
-    items
-        .iter()
-        .enumerate()
-        .map(|(i, entry)| {
-            let at = format!("more_detectors[{i}]");
-            let e = as_object(entry, &at, &EXTRA_FIELDS)?;
-            let (model, input_size, letterbox_fill) = detector_fields(e, &at)?;
-            let classes = get(e, "embed_classes").filter(|v| **v != Json::Null);
-            Ok(ExtraDetectorSpec {
-                model,
-                input_size,
-                letterbox_fill,
-                suppression: suppression::parse(e, &at)?,
-                embed_classes: classes
-                    .map(|raw| {
-                        class_ids(raw, &format!("{at}.embed_classes"))
-                            .map(|ids| ids.into_iter().collect())
-                    })
-                    .transpose()?,
-            })
-        })
-        .collect()
-}
-
-fn region_detector(raw: &Json) -> Parsed<RegionDetectorSpec> {
-    let r = as_object(raw, "region_detector", &REGION_FIELDS)?;
-    let (model, input_size, letterbox_fill) = detector_fields(r, "region_detector")?;
-    let floor = "region_detector.confidence_floor";
-    Ok(RegionDetectorSpec {
-        model,
-        input_size,
-        letterbox_fill,
-        confidence_floor: float(need(r, "confidence_floor", floor)?, floor, 0.0, 1.0)?,
-        suppression: suppression::parse(r, "region_detector")?,
-    })
 }
 
 fn embed(raw: &Json) -> Parsed<EmbedSpec> {
@@ -845,6 +696,9 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     if has_boxes && runs("detect") {
         return Err(PlanError::new(fault::BOXES_WITH_DETECT, ""));
     }
+    if has_boxes && runs("pose") {
+        return Err(PlanError::new(fault::BOXES_WITH_DETECT, "pose"));
+    }
     if runs("region") && !has_boxes {
         return Err(PlanError::new(fault::REGION_DETECTOR_NEEDS_BOXES, ""));
     }
@@ -871,6 +725,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
         plan.region_detector.is_some(),
         "region_detector",
     )?;
+    check_settings(plan, "pose", plan.pose.is_some(), "pose")?;
     check_detectors(plan)?;
     if plan.embed_classes.is_some() && (!runs("embed_crops") || has_boxes) {
         return Err(bad("embed_classes"));
@@ -886,7 +741,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     Ok(())
 }
 
-const TOP_FIELDS: [&str; 13] = [
+const TOP_FIELDS: [&str; 14] = [
     "version",
     "branches",
     "detector",
@@ -900,6 +755,7 @@ const TOP_FIELDS: [&str; 13] = [
     "derivatives",
     "more_detectors",
     "region_detector",
+    "pose",
 ];
 
 /// The plan in `text` exactly as written, or the fault. `has_boxes` says whether the request
@@ -952,7 +808,7 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
         } else {
             Crops::None
         },
-        detector: get(body, "detector").map(detector).transpose()?,
+        detector: get(body, "detector").map(detectors::detector).transpose()?,
         embed: get(body, "embed").map(embed).transpose()?,
         crop_embed: get(body, "crop_embed").map(crop_embed).transpose()?,
         embed_classes: raw_classes
@@ -966,12 +822,13 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
         ocr: get(body, "ocr").map(ocr).transpose()?,
         derivatives: renditions(rendition_list)?,
         more_detectors: get(body, "more_detectors")
-            .map(more_detectors)
+            .map(detectors::more_detectors)
             .transpose()?
             .unwrap_or_default(),
         region_detector: get(body, "region_detector")
-            .map(region_detector)
+            .map(detectors::region_detector)
             .transpose()?,
+        pose: get(body, "pose").map(detectors::pose).transpose()?,
     };
     check_dependencies(&plan, has_boxes)?;
     Ok(plan)

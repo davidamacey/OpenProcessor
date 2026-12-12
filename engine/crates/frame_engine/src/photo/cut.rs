@@ -7,7 +7,7 @@
 //! also gets the blur sums of the frame and of each given box.
 
 use super::{Stop, engine};
-use crate::branches::detect::{self, Detected};
+use crate::branches::detect::{self, Detected, Detections};
 use crate::geometry::stored_box_rects;
 
 /// The blur sums' rectangles (`detect::blur_rects`): the summed ones, and each detection's
@@ -35,11 +35,13 @@ pub struct Cut {
 
 impl Cut {
     /// The rectangles of every detector that answered, the main detector's first, then each later
-    /// one's in plan order (the order of `det_boxes`), with their classes, sources and blur
-    /// rectangles.
-    pub fn detected(found: &Detected, (w, h): (u32, u32)) -> Self {
-        let parts = found.parts();
-        let detections: Vec<&detect::Detections> = parts.iter().map(|(_, d)| *d).collect();
+    /// one's in plan order (the order of `det_boxes`), then the pose model's when the plan runs
+    /// `pose` (a source of its own, after the later detectors: it has no `embed_classes`, so every
+    /// box it keeps gets a crop vector), with their classes, sources and blur rectangles.
+    pub fn detected(found: &Detected, pose: Option<&Detections>, (w, h): (u32, u32)) -> Self {
+        let mut parts = found.parts();
+        parts.extend(pose.map(|d| (found.later.len() + 1, d)));
+        let detections: Vec<&Detections> = parts.iter().map(|(_, d)| *d).collect();
         Self {
             rects: detections.iter().flat_map(|d| d.rects.clone()).collect(),
             classes: Some(detections.iter().flat_map(|d| d.classes.clone()).collect()),

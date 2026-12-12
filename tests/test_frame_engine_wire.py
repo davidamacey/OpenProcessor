@@ -709,3 +709,65 @@ def test_blur_sums_answer_the_given_boxes_of_a_plan_that_cuts_crops_from_them(
 def test_a_plan_with_detect_names_blur_sums_once() -> None:
     plan = wire.parse_plan(_plan(), has_boxes=False)
     assert wire.expected_outputs(plan).count('blur_sums') == 1
+
+
+POSE = {'model': 'yolo26_small_pose', 'input_size': 640, 'letterbox_fill': 114}
+POSE_OUTPUTS = ('pose_boxes', 'pose_keypoints', 'pose_scores', 'pose_classes')
+
+
+def test_a_pose_plan_parses_round_trips_and_answers_the_pose_tensors_after_the_detector_s() -> None:
+    plan = wire.parse_plan(_plan(branches=['detect', 'pose'], crops='none', pose=POSE),
+                           has_boxes=False)  # fmt: skip
+    assert plan.branches == ('detect', 'pose')
+    assert plan.pose == wire.PoseSpec('yolo26_small_pose', 640, 114)
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    assert wire.expected_outputs(plan)[-4:] == POSE_OUTPUTS
+    assert 'pose' in wire.BUILT_BRANCHES
+    assert wire.OUTPUT_DATATYPES['pose_boxes'] == 'FP32'
+    assert wire.OUTPUT_DATATYPES['pose_keypoints'] == 'FP32'
+    assert wire.OUTPUT_DATATYPES['pose_scores'] == 'FP32'
+    assert wire.OUTPUT_DATATYPES['pose_classes'] == 'INT32'
+
+
+def test_a_pose_plan_alone_needs_no_detector_and_keeps_its_suppression() -> None:
+    suppression = {'conf': 0.4, 'max_det': 20}
+    plan = wire.parse_plan(
+        _plan(branches=['pose'], detector=None, crops='none',
+              pose={**POSE, 'suppression': suppression}),
+        has_boxes=False,
+    )  # fmt: skip
+    assert plan.pose is not None
+    assert plan.pose.suppression.conf == 0.4
+    assert wire.expected_outputs(plan) == POSE_OUTPUTS
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+
+
+def test_the_crop_list_of_a_plan_with_pose_is_still_cut_from_the_detector() -> None:
+    plan = wire.parse_plan(_plan(branches=['detect', 'pose', 'embed_crops'], pose=POSE,
+                                 embed=None), has_boxes=False)  # fmt: skip
+    names = wire.expected_outputs(plan)
+    assert names.index('pose_boxes') < names.index('crop_embeddings')
+    assert names.count('blur_sums') == 1
+
+
+@pytest.mark.parametrize(
+    ('over', 'has_boxes', 'fault', 'detail'),
+    [
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none'}, False, 'missing_field', 'pose'),
+        ({'branches': ['detect'], 'crops': 'none', 'pose': POSE}, False, 'bad_field', 'pose'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': 'm'}, False, 'bad_field', 'pose'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {**POSE, 'output': 'raw'}}, False, 'unknown_field', 'pose.output'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {'model': 'm', 'input_size': 640}}, False, 'missing_field', 'pose.letterbox_fill'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {**POSE, 'input_size': 31}}, False, 'bad_field', 'pose.input_size'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {**POSE, 'letterbox_fill': 256}}, False, 'bad_field', 'pose.letterbox_fill'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {**POSE, 'suppression': {'conf': 2}}}, False, 'bad_field', 'pose.suppression.conf'),
+        ({'branches': ['embed_frame', 'embed_crops', 'pose'], 'detector': None, 'crops': 'none', 'pose': POSE}, True, 'boxes_with_detect', 'pose'),
+        ({'branches': ['pose', 'embed_crops'], 'detector': None, 'crops': 'none', 'pose': POSE}, False, 'missing_dependency', 'detect'),
+    ],
+)  # fmt: skip
+def test_the_pose_branch_rules(
+    over: dict[str, Any], has_boxes: bool, fault: str, detail: str
+) -> None:
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(_plan(**over), has_boxes=has_boxes)
+    assert (caught.value.fault, caught.value.detail) == (fault, detail)

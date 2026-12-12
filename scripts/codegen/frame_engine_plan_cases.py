@@ -25,6 +25,8 @@ REGION = {
     'letterbox_fill': 114,
     'confidence_floor': 0.3,
 }
+#: The key-point model of the branch ``pose``: its own letterbox of the whole photo.
+POSE = {'model': 'pose_model', 'input_size': 640, 'letterbox_fill': 114}
 EMBED = {'model': 'pe', 'size': 336}
 CROP_EMBED = {'model': 'pe_crop', 'size': 224, 'batch': 32}
 FACES = {
@@ -263,6 +265,18 @@ def _valid() -> list[tuple[str, str, bool]]:
             _plan(branches=['detect'], crops='none', more_detectors=[EXTRA]),
             False,
         ),
+        ('pose_alone', _plan(**_pose(POSE)), False),
+        ('pose_beside_detect', _plan(branches=['detect', 'pose'], crops='none', pose=POSE), False),
+        (
+            'pose_beside_detect_with_embedded_crops',
+            _plan(branches=['detect', 'pose', 'embed_crops'], embed=None, pose=POSE),
+            False,
+        ),
+        (
+            'pose_with_its_own_suppression',
+            _plan(**_pose({**POSE, 'suppression': {'conf': 0.5, 'max_det': 10}})),
+            False,
+        ),
         ('region_alone_with_boxes', _plan(**region_only), True),
         (
             'region_with_embedded_crops_and_frame',
@@ -288,6 +302,10 @@ def _valid() -> list[tuple[str, str, bool]]:
 
 def _more(settings: Any) -> dict[str, Any]:
     return {'more_detectors': settings}
+
+
+def _pose(settings: Any) -> dict[str, Any]:
+    return {'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': settings}
 
 
 def _region(settings: Any) -> dict[str, Any]:
@@ -699,6 +717,33 @@ def _faults() -> list[tuple[str, str, bool]]:
             True,
         ),
         ('boxes_with_detect', _plan(), True),
+        ('boxes_with_pose', _plan(**_pose(POSE)), True),
+        (
+            'boxes_with_pose_and_crops',
+            _plan(branches=['embed_frame', 'embed_crops', 'pose'], detector=None, pose=POSE),
+            True,
+        ),
+        (
+            'pose_without_its_settings',
+            _plan(branches=['pose'], detector=None, crops='none'),
+            False,
+        ),
+        (
+            'pose_settings_without_the_branch',
+            _plan(branches=['embed_frame'], detector=None, crops='none', pose=POSE),
+            False,
+        ),
+        *_missing_field_cases('pose', POSE, _pose, False),
+        ('pose_unknown_field', _plan(**_pose({**POSE, 'confidence_floor': 0.2})), False),
+        ('pose_retired_output', _plan(**_pose({**POSE, 'output': 'raw'})), False),
+        ('pose_not_an_object', _plan(**_pose('pose_model')), False),
+        ('pose_size_over_range', _plan(**_pose({**POSE, 'input_size': 4097})), False),
+        ('pose_fill_over_range', _plan(**_pose({**POSE, 'letterbox_fill': 256})), False),
+        (
+            'pose_crops_without_a_detector',
+            _plan(branches=['pose', 'embed_crops'], detector=None, pose=POSE),
+            False,
+        ),
         ('boxes_unused', _plan(branches=['embed_frame'], detector=None, crops='none'), True),
         (
             'detect_missing_for_crops_with_no_boxes',
@@ -729,6 +774,7 @@ def _boundaries() -> list[tuple[str, str, bool]]:
     classes = _plan(embed_classes=[0])
     extra = _plan(more_detectors=[{**EXTRA, 'embed_classes': [0]}])
     region = _plan(branches=['region'], detector=None, crops='none', region_detector=REGION)
+    pose = _plan(**_pose(POSE))
     conditional = _plan(
         branches=['detect', 'ocr'], embed=None, crops='none', ocr=OCR, if_detected={'ocr': [2]}
     )
@@ -759,6 +805,8 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('more_class_id', extra, ('more_detectors', 0, 'embed_classes', 0), 0, 1_000_000),
         ('region_input_size', region, ('region_detector', 'input_size'), 32, 4096),
         ('region_fill', region, ('region_detector', 'letterbox_fill'), 0, 255),
+        ('pose_input_size', pose, ('pose', 'input_size'), 32, 4096),
+        ('pose_fill', pose, ('pose', 'letterbox_fill'), 0, 255),
     ]
     floats: list[tuple[str, str, tuple[str | int, ...], float, float]] = [
         ('faces_score_min', faces, ('faces', 'score_min'), 0.0, 1.0),
@@ -917,6 +965,8 @@ def _suppression_plan(site: str, value: Any) -> tuple[str, bool]:
         return _plan(detector={**DETECTOR, 'suppression': value}), False
     if site == 'more_detectors':
         return _plan(more_detectors=[{**EXTRA, 'suppression': value}]), False
+    if site == 'pose':
+        return _plan(**_pose({**POSE, 'suppression': value})), False
     return _plan(**_region({**REGION, 'suppression': value})), True
 
 
@@ -954,7 +1004,7 @@ _SUPPRESSION_REFUSED: dict[str, Any] = {
 
 def _suppression_cases() -> list[tuple[str, str, bool]]:
     cases: list[tuple[str, str, bool]] = []
-    for site in ('detector', 'more_detectors', 'region_detector'):
+    for site in ('detector', 'more_detectors', 'region_detector', 'pose'):
         for name, value in _SUPPRESSION_VALID.items():
             text, has_boxes = _suppression_plan(site, value)
             cases.append((f'suppression_{site}_{name}', text, has_boxes))

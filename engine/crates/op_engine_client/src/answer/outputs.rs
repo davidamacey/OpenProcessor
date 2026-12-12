@@ -72,6 +72,20 @@ pub struct Regions {
     pub counts: Vec<i32>,
 }
 
+/// `pose`: a key-point model's people, normalised to the oriented photo (each value 0 to 1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Poses {
+    /// `x1, y1, x2, y2` per person.
+    pub boxes: Vec<[f32; 4]>,
+    /// The key points of each person in the model's order: `x, y, visibility` per point, so a row
+    /// is `3 * K` wide (`K` is the model's `kpt_shape[0]`).
+    pub keypoints: Matrix,
+    /// One score per person.
+    pub scores: Vec<f32>,
+    /// One class id per person, in the pose model's own classes.
+    pub classes: Vec<i32>,
+}
+
 /// `signals`: the five integers of the photo's quality picture, at a long edge of at most 1024 px,
 /// and the pixels of that picture in each of the eleven basic colours and unnamed, counted for the
 /// whole picture and for its centre box.
@@ -147,6 +161,12 @@ const DETECT: [&str; 8] = [
     "det_letterbox",
     "detector_errors",
 ];
+const POSE: [&str; 4] = [
+    "pose_boxes",
+    "pose_keypoints",
+    "pose_scores",
+    "pose_classes",
+];
 const REGION: [&str; 4] = [
     "region_boxes",
     "region_scores",
@@ -191,6 +211,7 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
     for branch in &plan.branches {
         names.extend(match branch {
             Branch::Detect => DETECT.as_slice(),
+            Branch::Pose => POSE.as_slice(),
             Branch::EmbedFrame => EMBED_FRAME.as_slice(),
             Branch::EmbedCrops => EMBED_CROPS.as_slice(),
             Branch::Faces => FACES.as_slice(),
@@ -280,6 +301,32 @@ fn read_detections(t: &Outputs<'_>) -> Result<Detections, AnswerError> {
         letterboxes,
         errors,
         blur_sums: t.rows::<i64, 3>("blur_sums")?,
+    })
+}
+
+fn read_poses(t: &Outputs<'_>) -> Result<Poses, AnswerError> {
+    let boxes = t.rows::<f32, 4>("pose_boxes")?;
+    let keypoints = t.matrix("pose_keypoints")?;
+    let scores = t.list::<f32>("pose_scores")?;
+    let classes = t.list::<i32>("pose_classes")?;
+    same_length(
+        "pose_scores",
+        &[boxes.len(), keypoints.rows, scores.len(), classes.len()],
+    )?;
+    if keypoints.dim % 3 != 0 {
+        return Err(AnswerError::Shape {
+            name: "pose_keypoints",
+            detail: format!(
+                "rows of {} values are not x, y, visibility triples",
+                keypoints.dim
+            ),
+        });
+    }
+    Ok(Poses {
+        boxes,
+        keypoints,
+        scores,
+        classes,
     })
 }
 
@@ -388,6 +435,9 @@ pub(super) fn read_into(
     if plan.runs(Branch::Detect) {
         answer.detections = group(t, &DETECT, || read_detections(t))?;
     }
+    if plan.runs(Branch::Pose) {
+        answer.poses = group(t, &POSE, || read_poses(t))?;
+    }
     if plan.runs(Branch::EmbedFrame) {
         answer.whole_embedding = group(t, &EMBED_FRAME, || t.list::<f32>("whole_embedding"))?;
     }
@@ -440,6 +490,7 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             answer.detections.is_some(),
             DETECT[0],
         ),
+        (plan.runs(Branch::Pose), answer.poses.is_some(), POSE[0]),
         (
             plan.runs(Branch::EmbedFrame),
             answer.whole_embedding.is_some(),

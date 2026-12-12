@@ -406,7 +406,8 @@ class TestEnginePlan:
 
     def test_the_full_library_runs_every_branch_of_a_library_ingest(self) -> None:
         choice = resolve_choice('library', preset='full', faces_enabled=True)
-        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region'}
+        # ``pose`` is an engine branch with no stage of the choice yet (plan 13, VC5)
+        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region', 'pose'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
         for stages in (set(), {'previews'}):
