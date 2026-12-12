@@ -1,6 +1,6 @@
-//! The PE image encoder, the plate reader and the OCR networks capture their graphs on a kernel
-//! runtime of their own (card F3 of plan 12), and unloading and reloading them leaves no runtime
-//! behind. Every test is `#[ignore]`d: it needs a card.
+//! The PE image encoder, the MobileCLIP image tower, the plate reader and the OCR networks capture
+//! their graphs on a kernel runtime of their own (card F3 of plan 12), and unloading and reloading
+//! them leaves no runtime behind. Every test is `#[ignore]`d: it needs a card.
 //!
 //! Each family is loaded by [`CudaSessions`] (the path a model load takes) at FP32 and at FP16 on
 //! the committed tiny fixtures. A load captures graphs; a session dropped and loaded again captures
@@ -151,6 +151,30 @@ fn the_pe_encoder_captures_on_a_runtime_of_its_own_and_unloads_clean() {
         };
         cycles(sessions, &format!("pe {label}"), || {
             sessions.pe(&ctx, &at, &manifest).expect("the PE loads")
+        });
+    });
+}
+
+#[test]
+#[ignore = "needs a card"]
+fn the_mobileclip_image_tower_captures_on_a_runtime_of_its_own_and_unloads_clean() {
+    each_precision(|card, sessions, label| {
+        let dir = fixture("vit_rs", "tiny_mci");
+        let manifest = vit_rs::manifest::Manifest::read(&dir).expect("model.json");
+        let at = Folder {
+            dir,
+            max_batch: MAX_BATCH,
+        };
+        let id = ModelId::new(&format!("clip-image-{label}"));
+        let ctx = LoadContext {
+            id: &id,
+            weights: &card.weights,
+            device: &card.dev,
+        };
+        cycles(sessions, &format!("clip image {label}"), || {
+            sessions
+                .clip_image(&ctx, &at, &manifest)
+                .expect("the image tower loads")
         });
     });
 }
