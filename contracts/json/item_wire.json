@@ -75,6 +75,7 @@
     "open_vocab_set",
     "open_vocab_revision",
     "mask_polygon",
+    "keypoints",
     "probe_pred_class",
     "probe_pred_class_id",
     "probe_pred_entropy",
@@ -1111,6 +1112,24 @@
         },
         "title": "Item Text Lines",
         "type": "array"
+      },
+      "keypoints": {
+        "anyOf": [
+          {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Keypoints"
       },
       "label_locked": {
         "default": false,

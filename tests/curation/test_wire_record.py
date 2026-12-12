@@ -168,7 +168,7 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
         text_lines=(TextLineRecord(2, 0, 'hello', None, [0, 0, 1, 1], None, None, 0.8, 0.3, None),),
         detections=(
             DetectionRecord(
-                1, [0, 0, 1, 1], 'car', 3, 0.8, 'Car', None, 0.5, None, None, None, None
+                1, [0, 0, 1, 1], 'car', 3, 0.8, 'Car', None, 0.5, None, None, None, None, None
             ),
         ),
     )

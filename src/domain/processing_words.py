@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
     'detect': 'Find objects',
+    'pose': 'Poses',
+    'open_vocab': 'Prompts (SAM 3)',
     'region': 'Region boxes',
     'embed_crops': 'Object vectors',
     'embed_frame': 'Whole-photo vectors',
@@ -33,6 +35,8 @@ STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
 }
 STAGE_DESCRIPTIONS: Final[Mapping[ProcessingStage, str]] = {
     'detect': 'An object detector finds the cars, people and products in each new photo.',
+    'pose': 'Key points of the people in each new photo are found, and each person becomes an item.',
+    'open_vocab': 'Your active prompt set is run on each new photo to find and outline objects.',
     'region': 'Boxes are proposed in new photos when a region profile is active.',
     'embed_crops': 'Each detected object gets a vector, which clusters and AI labeling use.',
     'embed_frame': 'Each new photo gets one vector, which search by meaning uses.',
@@ -56,7 +60,7 @@ PRESET_LABELS: Final[Mapping[PresetName, str]] = {
 PRESET_DESCRIPTIONS: Final[Mapping[PresetName, str]] = {
     'detect_and_label': 'Find the objects and label them in your own classes. Nothing else is made.',
     'detect_cluster_label': 'Find the objects, group them in clusters and label them cluster by cluster.',
-    'full': 'Every stage this project can run, except large previews.',
+    'full': 'Every stage this project can run, except poses, prompts and large previews.',
     'like_immich': (
         'The work Immich does when a photo is added: whole-photo vectors, faces, text, '
         'duplicates and large previews. No object detection.'
@@ -75,6 +79,8 @@ FEATURE_LABELS: Final[Mapping[str, str]] = {
     'clusters': 'Clusters',
     'assist_loop': 'AI labeling by cluster',
     'plates': 'Plate reading',
+    'poses': 'Poses',
+    'prompt_objects': 'Objects found by prompts',
 }
 FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'search_by_meaning': 'Search by meaning finds no new photos: whole-photo vectors are off.',
@@ -87,6 +93,8 @@ FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'clusters': 'New objects are not placed in clusters.',
     'assist_loop': 'AI labeling by cluster has no clusters to work on.',
     'plates': 'Plate reading finds nothing in new photos: object detection is off.',
+    'poses': 'Poses are not found in new photos.',
+    'prompt_objects': 'Your prompt set is not run on new photos.',
 }
 
 # What a refused choice says; ``{stage}`` is the label of the stage at fault.
@@ -114,6 +122,8 @@ ALWAYS_LABELS: Final[Mapping[AlwaysKey, str]] = {
 # What a stage turned on offers for the photos stored while it was off (one button each; previews have none).
 BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'detect': 'Find objects in the photos stored before.',
+    'pose': 'Find poses in the photos stored while poses were off or by an import.',
+    'open_vocab': 'Run your prompt set on the photos stored while prompts were off.',
     'region': 'Propose region boxes for the objects stored before.',
     'embed_crops': 'Make vectors for the objects stored without one.',
     'embed_frame': 'Make whole-photo vectors for the photos stored without one.',

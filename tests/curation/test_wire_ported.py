@@ -307,6 +307,27 @@ def test_an_ordinary_item_has_the_open_vocabulary_keys_with_null_values() -> Non
     assert wired['mask_polygon'] is None
 
 
+def test_a_pose_item_serves_its_key_points_as_triples() -> None:
+    flat = [0.4, 0.3, 0.9, 0.6, 0.45, 0.2]
+    record = _record(detections=(_detection(keypoints=flat, class_name='person'),))
+    wired = serialize_record(record, api_prefix='')
+    assert wired['keypoints'] == [[0.4, 0.3, 0.9], [0.6, 0.45, 0.2]]
+    assert ItemDoc.model_validate(wired).keypoints == [[0.4, 0.3, 0.9], [0.6, 0.45, 0.2]]
+
+
+def test_an_item_with_no_key_points_has_the_key_with_a_null_value() -> None:
+    assert serialize_record(_record(detections=(_detection(),)), api_prefix='')['keypoints'] is None
+
+
+def test_the_key_points_of_the_pose_detection_are_served_beside_the_detectors_own() -> None:
+    """A person the detector and the pose model both found is one item with two detections."""
+    flat = [0.1, 0.1, 1.0]
+    record = _record(
+        detections=(_detection(analyser_id=1), _detection(analyser_id=2, keypoints=flat))
+    )
+    assert serialize_record(record, api_prefix='')['keypoints'] == [[0.1, 0.1, 1.0]]
+
+
 # -- the assist block -------------------------------------------------------------------------
 
 

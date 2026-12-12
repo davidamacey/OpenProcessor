@@ -16913,6 +16913,18 @@
             "default": null,
             "title": "Has Location"
           },
+          "has_pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Pose"
+          },
           "image_ids": {
             "items": {
               "type": "string"

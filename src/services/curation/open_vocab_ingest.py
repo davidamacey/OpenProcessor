@@ -1,9 +1,11 @@
-"""The ingest-time opt-in of the full-image pass (``run_on_ingest``, off by default).
+"""The ingest-time full-image pass: the processing choice's stage ``open_vocab`` (off in every preset).
 
 Never inline in the ingest request: a segmenter call takes seconds per target. After the ingest
-response is built, newly created photos of an active set with ``run_on_ingest`` get the ledger entry
-``open_vocab`` in state ``pending`` (the durable record) and the project's ``open_vocab_drain`` job
-is started. The job is exclusive per project: a start while one is queued or running is answered
+response is built, newly created photos of a project whose choice runs ``open_vocab`` and that has an
+active set get the ledger entry ``open_vocab`` in state ``pending`` (the durable record) and the
+project's ``open_vocab_drain`` job is started. With the stage off the same photos get the entry
+``skipped`` for ``stage_off``, which the reprocess selector ``open_vocab_status: ["not_run"]`` finds
+again once a person turns the stage on. The job is exclusive per project: a start while one is queued or running is answered
 "already pending" and adds nothing, because the job takes every ``pending`` photo of the project,
 and rescans until none is left that it has not tried. A photo the drain does not reach (segmenter
 down) stays ``pending`` for the next drain, which the periodic sweep starts, or for a
@@ -27,6 +29,7 @@ from src.db.repos.analysers import (
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.repos.rerun_reads import photos_in_ledger_states
 from src.db.session import async_session_factory, project_tx
+from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.services.curation.open_vocab_run import open_vocab_origin
 from src.services.curation.reprocess_models import ReprocessScopeResult
 from src.services.curation.reprocess_open_vocab import OpenVocabPass, current_active_set
@@ -63,8 +66,10 @@ async def start_drain() -> bool:
     return True
 
 
-async def _mark_pending(image_ids: list[str], origin: OpenVocabOrigin) -> None:
-    """Write the ``open_vocab`` ledger entry of each photo as ``pending``: the photos' keys in one
+async def _mark(
+    image_ids: list[str], origin: OpenVocabOrigin, state: str, reason: str | None = None
+) -> None:
+    """Write the ``open_vocab`` ledger entry of each photo in ``state``: the photos' keys in one
     statement, the entries in one upsert."""
     project = current_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
@@ -79,7 +84,7 @@ async def _mark_pending(image_ids: list[str], origin: OpenVocabOrigin) -> None:
         await record_ledger(
             session,
             project,
-            [LedgerEntry(key, 'open_vocab', analyser, 'pending') for key in keys.values()],
+            [LedgerEntry(key, 'open_vocab', analyser, state, reason) for key in keys.values()],
         )
 
 
@@ -94,11 +99,16 @@ async def _own_unqueued(image_ids: Sequence[str], run_id: str) -> list[str]:
 
 
 async def schedule_open_vocab_after_ingest(
-    image_ids: list[str], *, resent: Sequence[str] = (), run_id: str | None = None
+    image_ids: list[str],
+    *,
+    stage_on: bool,
+    resent: Sequence[str] = (),
+    run_id: str | None = None,
 ) -> bool:
-    """Mark ``image_ids`` pending and start the drain. ``False`` (nothing done) when there are
-    no images, no active set, or the set does not opt in. A failure here is logged and never
-    fails the ingest that just succeeded.
+    """Mark ``image_ids`` pending and start the drain when the ingest's choice runs the stage
+    (``stage_on``); with the stage off mark them ``skipped`` for ``stage_off`` and start nothing.
+    ``False`` (no drain started) when there are no images, no active set, or the stage is off. A
+    failure here is logged and never fails the ingest that just succeeded.
 
     ``resent`` are the ``duplicate`` answers of a batch of ingest run ``run_id``: this step runs
     after the request that stored a photo, so a request killed after its commit never reached it,
@@ -108,13 +118,17 @@ async def schedule_open_vocab_after_ingest(
         return False
     try:
         active = await current_active_set()
-        if active is None or not active[0].run_on_ingest:
+        if active is None:
             return False
         if resent and run_id:
             image_ids = [*image_ids, *await _own_unqueued(resent, run_id)]
         if not image_ids:
             return False
-        await _mark_pending(image_ids, open_vocab_origin(*active))
+        origin = open_vocab_origin(*active)
+        if not stage_on:
+            await _mark(image_ids, origin, 'skipped', STAGE_OFF_REASON)
+            return False
+        await _mark(image_ids, origin, 'pending')
         await start_drain()
     except Exception as exc:
         logger.warning('open_vocab_ingest_schedule_failed', error=str(exc))
@@ -135,10 +149,11 @@ async def drain_pending(
     and rescans, so photos queued while the drain ran are reached; a photo already tried in this drain
     is not taken twice, so one that stays ``pending`` cannot loop it. Stops when the segmenter is
     down (the photos stay ``pending``) or ``should_stop`` says so. Returns
-    ``{'drained': n, 'segmenter_down': 0|1}``.
+    ``{'drained': n, 'segmenter_down': 0|1}``. Nothing is drained while the project's choice has
+    the stage ``open_vocab`` off (a person turned it off after the photos were marked).
     """
     active = await current_active_set()
-    if active is None or not active[0].run_on_ingest:
+    if active is None or not service.recipe.stage('open_vocab'):
         return {'drained': 0, 'segmenter_down': 0}
     ov, revision = active
     project = current_project_id()

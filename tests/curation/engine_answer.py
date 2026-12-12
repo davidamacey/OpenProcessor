@@ -12,6 +12,7 @@ container (the API image) runs it too.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -26,6 +27,9 @@ DEFAULT_BOX = (16.0, 16.0, 192.0, 192.0, 0.9)
 #: Blur sums ``[n, sum, squares]`` the fakes report: the frame's variance is 5.0, a box's 2.0.
 FRAME_BLUR = (100, 0, 500)
 BOX_BLUR = (10, 10, 30)
+#: One person of the pose branch: box (fractions of the photo), score, class id, two key points as ``x, y, v``.
+DEFAULT_POSE = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
+Pose = tuple[Sequence[float], float, int, Sequence[float]]
 
 
 def _axis(dim: int, index: int, value: float) -> np.ndarray:
@@ -69,6 +73,7 @@ def engine_answer(
     det_source: np.ndarray | None = None,
     detector_errors: list[dict[str, object]] | None = None,
     frame: int | None = 1,
+    poses: Sequence[Pose] | None = None,
 ) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
@@ -83,14 +88,17 @@ def engine_answer(
     detectors gave each row; ``det_letterbox`` has one row per detector, each from the photo and that
     detector's own input size; ``detector_errors`` are the failed later detectors
     (``{"detector": 2, "error": "..."}``). ``frame`` is the orientation the pixels are in (lane N1);
-    ``None`` answers none."""
+    ``None`` answers none. ``poses`` are the people the ``pose`` branch answers (the fixed one when ``None``): their
+    boxes follow the detections' in the crop rows, as the engine's crop list does."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(plan.branches, ('ok', ''))
     if failed_branch is not None:
         branches[failed_branch] = ('error', wire.MODEL_ERROR)
     if detections is None:
         detections = np.array([[*DEFAULT_BOX, det_class]], np.float32)
     detections = np.asarray(detections, np.float32).reshape(-1, 6)
-    n = detections.shape[0] if box_count is None else box_count
+    n_detected = detections.shape[0] if box_count is None else box_count
+    people = list(poses if poses is not None else [DEFAULT_POSE]) if plan.runs('pose') else []
+    n = n_detected + len(people)
     classes = detections[:, 5].astype(np.int32) if box_count is None else None
     out: dict[str, np.ndarray | list[bytes]] = {
         wire.SIZE: np.array([width, height], np.int32),
@@ -112,6 +120,12 @@ def engine_answer(
         wire.WHOLE_EMBEDDING: _axis(embed_dim, embed_dim - 1, 2.0) if whole is None else whole,
         wire.BLUR_SUMS: np.array([FRAME_BLUR, *([BOX_BLUR] * n)], np.int64),
         wire.CROP_JPEGS: crop_jpegs if crop_jpegs is not None else [jpeg] * n,
+        wire.POSE_BOXES: np.array([p[0] for p in people], np.float32).reshape(-1, 4),
+        wire.POSE_KEYPOINTS: np.array([p[3] for p in people], np.float32).reshape(
+            len(people), len(people[0][3]) if people else 0
+        ),
+        wire.POSE_SCORES: np.array([p[1] for p in people], np.float32),
+        wire.POSE_CLASSES: np.array([p[2] for p in people], np.int32),
     }
     if derived is not None:
         out[wire.DERIVED_NAMES] = [
@@ -124,7 +138,7 @@ def engine_answer(
         if classes is not None:
             limits = [plan.embed_classes, *(e.embed_classes for e in plan.more_detectors)]
             origin = out[wire.DET_SOURCE]
-            for row in range(n):
+            for row in range(n_detected):
                 limit = limits[int(origin[row])]
                 if limit is not None:
                     picked[row] = int(classes[row]) in limit

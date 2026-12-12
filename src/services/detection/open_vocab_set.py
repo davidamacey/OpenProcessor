@@ -78,7 +78,6 @@ class OpenVocabSet:
     targets: tuple[OpenVocabTarget, ...] = ()
     image_max_side: int = DEFAULT_IMAGE_MAX_SIDE
     dedup_iou: float = DEFAULT_DEDUP_IOU
-    run_on_ingest: bool = False
     max_enabled_targets: int = DEFAULT_MAX_ENABLED_TARGETS
     gating: GatingConfig = field(default_factory=GatingConfig)
 

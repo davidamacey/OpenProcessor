@@ -50,7 +50,6 @@ _HELP: dict[str, str] = {
     'mask': 'Also keep the segmentation outline.',
     'image_max_side': 'Longest side, in pixels, the image is scaled to before the call.',
     'dedup_iou': 'A hit overlapping an existing same-class box this much is not stored again.',
-    'run_on_ingest': 'Also run this set on newly ingested images.',
     'max_enabled_targets': 'Most targets that may be enabled together; cost is linear in them.',
     'tier2_vlm_precheck': 'Ask the vision model "is a <prompt> visible?" before spending '
     'a segmenter call.',

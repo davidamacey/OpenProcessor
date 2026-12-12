@@ -53,6 +53,7 @@ CORE_SAMPLES: dict[str, object] = {
     'label_validated': True,
     'proposed_by_import': False,
     'needs_new_class': True,
+    'has_pose': True,
     'review_dismissed': False,
     'audit_outcome': ['agree'],
     'min_blur_ratio': 0.5,
@@ -248,3 +249,14 @@ def test_a_primary_subject_tab_keeps_the_two_largest_boxes_unless_a_rank_is_aske
 
 def test_a_tab_without_a_rank_default_leaves_the_rank_alone() -> None:
     assert 's.rank' not in _build(review_tab='to_label').where
+
+
+def test_has_pose_reads_the_key_points_of_the_items_detections_and_its_negation_is_the_complement() -> (
+    None
+):
+    yes = _build(has_pose=True).where
+    no = _build(has_pose=False).where
+    assert 'd.keypoints IS NOT NULL' in yes
+    assert 'd.item_key = s.item_key' in yes
+    assert no == f'NOT {yes}'
+    assert not _build(has_pose=None).where

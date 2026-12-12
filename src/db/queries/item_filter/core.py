@@ -38,6 +38,7 @@ FIELDS = frozenset(
         'class_source',
         'label_validated',
         'proposed_by_import',
+        'has_pose',
         'needs_new_class',
         'review_dismissed',
         'audit_outcome',
@@ -55,6 +56,7 @@ _ON_PROPOSAL_DETECTION = (
     'SELECT 1 FROM detections d JOIN analysers a ON a.analyser_id = d.analyser_id '
     "WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL AND a.kind <> 'import'"
 )
+_ON_POSE_DETECTION = f'{_ON_DETECTION} AND d.keypoints IS NOT NULL'
 _ON_OPEN_VOCAB_DETECTION = (
     'SELECT 1 FROM detections d JOIN analysers a ON a.analyser_id = d.analyser_id '
     "WHERE d.item_key = s.item_key AND a.kind = 'open_vocab'"
@@ -147,6 +149,10 @@ def _detector_clauses(f: ItemFilter, b: Binder) -> list[str]:
         # An imported label's own box belongs to the ``import`` analyser and is not a proposal.
         exists = f'EXISTS ({_ON_PROPOSAL_DETECTION})'
         out.append(exists if f.proposed_by_import else f'NOT {exists}')
+    if f.has_pose is not None:
+        # one of the item's detections carries key points: the pose model's, whether it made the item or joined it
+        posed = f'EXISTS ({_ON_POSE_DETECTION})'
+        out.append(posed if f.has_pose else f'NOT {posed}')
     return out
 
 

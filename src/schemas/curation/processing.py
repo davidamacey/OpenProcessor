@@ -28,6 +28,8 @@ class ProcessingStages(_Wire):
     """Whether each stage runs. Every field is required: a stage set is written whole."""
 
     detect: bool
+    pose: bool
+    open_vocab: bool
     region: bool
     embed_crops: bool
     embed_frame: bool
@@ -45,6 +47,8 @@ class StageOverride(_Wire):
     the project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`)."""
 
     detect: bool | None = None
+    pose: bool | None = None
+    open_vocab: bool | None = None
     region: bool | None = None
     embed_crops: bool | None = None
     embed_frame: bool | None = None
@@ -168,7 +172,9 @@ class BackfillFilter(_Wire):
 
     all_images: bool = False
     missing_status: bool = False
+    analysis_pending: list[AnalysisScope] = Field(default_factory=list)
     analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
+    open_vocab_status: list[Literal['not_run']] = Field(default_factory=list)
 
 
 class BackfillTargets(_Wire):
@@ -184,7 +190,9 @@ class BackfillReprocess(_Wire):
     """A reprocess request, as `POST /reprocess` takes it: send it back verbatim to run the backfill."""
 
     targets: BackfillTargets
-    scopes: list[Literal['detect', 'region', 'embed', 'faces', 'ocr', 'signals']]
+    scopes: list[
+        Literal['detect', 'pose', 'open_vocab', 'region', 'embed', 'faces', 'ocr', 'signals']
+    ]
     region_mode: Literal['redetect', 'reverify'] = 'redetect'
     embed: BackfillEmbed = Field(default_factory=BackfillEmbed)
     dry_run: bool = False

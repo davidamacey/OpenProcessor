@@ -80,9 +80,6 @@ SCHEMA: dict[str, Any] = {
     'fields': [
         _row('set', 'display_name', 'Display name', 'string', '', help='What this set is called.'),
         _row(
-            'set', 'run_on_ingest', 'Run on ingest', 'bool', False, help='Run on every new image.'
-        ),
-        _row(
             'set',
             'image_max_side',
             'Longest image side',
@@ -106,7 +103,6 @@ SCHEMA: dict[str, Any] = {
 
 BODY: dict[str, Any] = {
     'display_name': 'Widgets',
-    'run_on_ingest': False,
     'image_max_side': 1024,
     'dedup_iou': 0.5,
     'max_enabled_targets': 8,
@@ -181,7 +177,6 @@ def summary(**over: Any) -> dict[str, Any]:
         'display_name': 'Widgets',
         'n_targets': 2,
         'n_enabled_targets': 2,
-        'run_on_ingest': False,
         'active': False,
         'active_revision': None,
         'updated_at': '2026-10-02T09:00:00Z',

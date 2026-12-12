@@ -4,6 +4,8 @@
     "preset": "full",
     "stages": {
       "detect": true,
+      "pose": false,
+      "open_vocab": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": true,
@@ -25,6 +27,28 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in each new photo are found, and each person becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your active prompt set is run on each new photo to find and outline objects.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
         "note": null
       },
       {
@@ -134,6 +158,8 @@
         "description": "Find the objects and label them in your own classes. Nothing else is made.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -153,6 +179,8 @@
         "description": "Find the objects, group them in clusters and label them cluster by cluster.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -169,9 +197,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except large previews.",
+        "description": "Every stage this project can run, except poses, prompts and large previews.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -191,6 +221,8 @@
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
+          "pose": false,
+          "open_vocab": false,
           "region": false,
           "embed_crops": false,
           "embed_frame": true,
@@ -283,6 +315,20 @@
         "available": true,
         "sentence": null,
         "needs": ["detect"]
+      },
+      {
+        "feature": "poses",
+        "label": "Poses",
+        "available": false,
+        "sentence": "Poses are not found in new photos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "prompt_objects",
+        "label": "Objects found by prompts",
+        "available": false,
+        "sentence": "Your prompt set is not run on new photos.",
+        "needs": ["open_vocab"]
       }
     ],
     "linked": [
@@ -300,9 +346,9 @@
       },
       {
         "key": "video",
-        "on": null,
-        "sentence": "This page covers photos. Videos are analyzed with their own settings.",
-        "section": null
+        "on": true,
+        "sentence": "Videos are analyzed with the choice in the video section.",
+        "section": "video"
       }
     ],
     "always": [
@@ -327,6 +373,8 @@
     "preset": "full",
     "stages": {
       "detect": true,
+      "pose": false,
+      "open_vocab": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": true,
@@ -348,6 +396,28 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in each new photo are found, and each person becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your active prompt set is run on each new photo to find and outline objects.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
         "note": null
       },
       {
@@ -457,6 +527,8 @@
         "description": "Find the objects and label them in your own classes. Nothing else is made.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -476,6 +548,8 @@
         "description": "Find the objects, group them in clusters and label them cluster by cluster.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -492,9 +566,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except large previews.",
+        "description": "Every stage this project can run, except poses, prompts and large previews.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -514,6 +590,8 @@
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
+          "pose": false,
+          "open_vocab": false,
           "region": false,
           "embed_crops": false,
           "embed_frame": true,
@@ -606,6 +684,20 @@
         "available": true,
         "sentence": null,
         "needs": ["detect"]
+      },
+      {
+        "feature": "poses",
+        "label": "Poses",
+        "available": false,
+        "sentence": "Poses are not found in new photos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "prompt_objects",
+        "label": "Objects found by prompts",
+        "available": false,
+        "sentence": "Your prompt set is not run on new photos.",
+        "needs": ["open_vocab"]
       }
     ],
     "linked": [
@@ -623,9 +715,9 @@
       },
       {
         "key": "video",
-        "on": null,
-        "sentence": "This page covers photos. Videos are analyzed with their own settings.",
-        "section": null
+        "on": true,
+        "sentence": "Videos are analyzed with the choice in the video section.",
+        "section": "video"
       }
     ],
     "always": [
@@ -650,6 +742,8 @@
     "preset": "detect_cluster_label",
     "stages": {
       "detect": true,
+      "pose": false,
+      "open_vocab": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": false,
@@ -671,6 +765,28 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in each new photo are found, and each person becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your active prompt set is run on each new photo to find and outline objects.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
         "note": null
       },
       {
@@ -780,6 +896,8 @@
         "description": "Find the objects and label them in your own classes. Nothing else is made.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -799,6 +917,8 @@
         "description": "Find the objects, group them in clusters and label them cluster by cluster.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -815,9 +935,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except large previews.",
+        "description": "Every stage this project can run, except poses, prompts and large previews.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -897,6 +1019,20 @@
         "available": true,
         "sentence": null,
         "needs": ["detect"]
+      },
+      {
+        "feature": "poses",
+        "label": "Poses",
+        "available": false,
+        "sentence": "Poses are not found in new photos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "prompt_objects",
+        "label": "Objects found by prompts",
+        "available": false,
+        "sentence": "Your prompt set is not run on new photos.",
+        "needs": ["open_vocab"]
       }
     ],
     "linked": [
@@ -935,6 +1071,8 @@
     "preset": "full",
     "stages": {
       "detect": true,
+      "pose": false,
+      "open_vocab": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": true,
@@ -956,6 +1094,28 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in each new photo are found, and each person becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your active prompt set is run on each new photo to find and outline objects.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
         "note": null
       },
       {
@@ -1065,6 +1225,8 @@
         "description": "Find the objects and label them in your own classes. Nothing else is made.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -1084,6 +1246,8 @@
         "description": "Find the objects, group them in clusters and label them cluster by cluster.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -1100,9 +1264,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except large previews.",
+        "description": "Every stage this project can run, except poses, prompts and large previews.",
         "stages": {
           "detect": true,
+          "pose": false,
+          "open_vocab": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -1122,6 +1288,8 @@
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
+          "pose": false,
+          "open_vocab": false,
           "region": false,
           "embed_crops": false,
           "embed_frame": true,
@@ -1214,6 +1382,20 @@
         "available": true,
         "sentence": null,
         "needs": ["detect"]
+      },
+      {
+        "feature": "poses",
+        "label": "Poses",
+        "available": false,
+        "sentence": "Poses are not found in new photos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "prompt_objects",
+        "label": "Objects found by prompts",
+        "available": false,
+        "sentence": "Your prompt set is not run on new photos.",
+        "needs": ["open_vocab"]
       }
     ],
     "linked": [
@@ -1231,9 +1413,9 @@
       },
       {
         "key": "video",
-        "on": null,
-        "sentence": "This page covers photos. Videos are analyzed with their own settings.",
-        "section": null
+        "on": true,
+        "sentence": "Videos are analyzed with the choice in the video section.",
+        "section": "video"
       }
     ],
     "always": [
@@ -1260,7 +1442,9 @@
             "filter": {
               "all_images": true,
               "missing_status": false,
-              "analysis_skipped": []
+              "analysis_pending": [],
+              "analysis_skipped": [],
+              "open_vocab_status": []
             }
           },
           "scopes": ["detect"],
@@ -1283,7 +1467,9 @@
             "filter": {
               "all_images": false,
               "missing_status": false,
-              "analysis_skipped": ["faces"]
+              "analysis_pending": [],
+              "analysis_skipped": ["faces"],
+              "open_vocab_status": []
             }
           },
           "scopes": ["faces"],

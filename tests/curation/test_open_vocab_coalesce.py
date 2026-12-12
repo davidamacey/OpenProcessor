@@ -61,17 +61,17 @@ def test_two_ingest_requests_report_scheduled_and_queue_one_job(
     stamped: list[str] = []
 
     async def active() -> Any:
-        return SimpleNamespace(run_on_ingest=True), 1
+        return SimpleNamespace(), 1
 
-    async def stamp(image_ids: list[str], _origin: Any) -> None:
+    async def stamp(image_ids: list[str], _origin: Any, _state: str, _reason: Any = None) -> None:
         stamped.extend(image_ids)
 
     monkeypatch.setattr(open_vocab_ingest, 'current_active_set', active)
-    monkeypatch.setattr(open_vocab_ingest, '_mark_pending', stamp)
+    monkeypatch.setattr(open_vocab_ingest, '_mark', stamp)
     monkeypatch.setattr(open_vocab_ingest, 'open_vocab_origin', lambda *_a: None)
 
-    first = asyncio.run(schedule_open_vocab_after_ingest(['a']))
-    second = asyncio.run(schedule_open_vocab_after_ingest(['b']))
+    first = asyncio.run(schedule_open_vocab_after_ingest(['a'], stage_on=True))
+    second = asyncio.run(schedule_open_vocab_after_ingest(['b'], stage_on=True))
 
     assert (first, second) == (True, True)
     assert stamped == ['a', 'b']
@@ -88,12 +88,12 @@ def test_a_broker_that_is_down_fails_the_start_loudly_and_the_ingest_still_succe
     assert down.value.detail['error'] == 'queue_unavailable'
 
     async def active() -> Any:
-        return SimpleNamespace(run_on_ingest=True), 1
+        return SimpleNamespace(), 1
 
     async def stamp(*_a: Any) -> None:
         return None
 
     monkeypatch.setattr(open_vocab_ingest, 'current_active_set', active)
-    monkeypatch.setattr(open_vocab_ingest, '_mark_pending', stamp)
+    monkeypatch.setattr(open_vocab_ingest, '_mark', stamp)
     monkeypatch.setattr(open_vocab_ingest, 'open_vocab_origin', lambda *_a: None)
-    assert asyncio.run(schedule_open_vocab_after_ingest(['a'])) is False
+    assert asyncio.run(schedule_open_vocab_after_ingest(['a'], stage_on=True)) is False

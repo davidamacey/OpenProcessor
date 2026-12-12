@@ -199,6 +199,9 @@ class ItemDoc(BaseModel):
     open_vocab_set: str | None = None
     open_vocab_revision: int | None = None
     mask_polygon: list[list[float]] | None = None
+    # A pose item's key points as ``[x, y, visibility]`` triples in the pose model's order, normalized to the
+    # photo (null in list responses; present on GET /crops/{id} and the items of GET /images/{image_id}).
+    keypoints: list[list[float]] | None = None
     probe_pred_class: Any = None
     probe_pred_class_id: int | None = None
     probe_pred_entropy: float | None = None

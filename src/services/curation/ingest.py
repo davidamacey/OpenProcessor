@@ -324,7 +324,9 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             msg = result.error or 'the image engine is unavailable'
             raise EngineUnavailableError(msg, stage_timeout=result.stage_timeout)
         if result.status == 'success':
-            await schedule_open_vocab_after_ingest([result.image_id])
+            await schedule_open_vocab_after_ingest(
+                [result.image_id], stage_on=self.recipe.stage('open_vocab')
+            )
         await finish_sidecar_imports([result])
         return result
 
@@ -371,6 +373,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         )
         await schedule_open_vocab_after_ingest(
             sorted({r.image_id for r in batch.results if r.status == 'success'}),
+            stage_on=self.recipe.stage('open_vocab'),
             resent=sorted(
                 {r.image_id for r in batch.results if r.status == 'duplicate' and r.image_id}
             ),

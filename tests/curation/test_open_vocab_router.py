@@ -275,7 +275,7 @@ def test_schema_describes_every_field_with_ranges(client: TestClient) -> None:
     assert rows[('target', 'min_score')]['max'] == 1.0
     assert rows[('target', 'prompt')]['type'] == 'string'
     assert rows[('set', 'max_enabled_targets')]['default'] == 8
-    assert rows[('set', 'run_on_ingest')]['default'] is False
+    assert ('set', 'run_on_ingest') not in rows
     assert rows[('tier3_hit_rate', 'enabled')]['default'] is False
     assert rows[('gating', 'tier2_vlm_precheck')]['default'] is False
     assert schema['max_enabled_targets_ceiling'] == 32

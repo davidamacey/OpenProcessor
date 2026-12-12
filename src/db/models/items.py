@@ -70,6 +70,7 @@ class Detection(Base):
         fk_index('detections', 'photo_key'),
         fk_index('detections', 'import_id', partial=True),
         check('bbox', bbox_check('bbox')),
+        check('keypoints', 'keypoints IS NULL OR cardinality(keypoints) % 3 = 0'),
     )
 
     detection_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -95,6 +96,8 @@ class Detection(Base):
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    # A pose item's key points: flat ``x, y, visibility`` triples (revision 0076 adds the column last).
+    keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
 
 
 Index(

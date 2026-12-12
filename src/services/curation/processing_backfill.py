@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.domain import processing_words as words
+from src.domain.open_vocab_status import NOT_RUN
 from src.domain.processing_choice import STAGES
 from src.domain.video_choice import VIDEO_STAGES
 from src.schemas.curation.cluster_partitions import ClusterRunRequest
@@ -62,8 +63,14 @@ def _reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
             return _request(everything, 'embed', BackfillEmbed(only_missing=True, parts=['crop']))
         case 'embed_frame':
             return _request(everything, 'embed', BackfillEmbed(parts=['frame']))
+        case 'pose':
+            return _request(
+                BackfillFilter(analysis_pending=[stage], analysis_skipped=[stage]), stage
+            )
         case 'faces' | 'ocr' | 'signals':
             return _request(BackfillFilter(analysis_skipped=[stage]), stage)
+        case 'open_vocab':
+            return _request(BackfillFilter(open_vocab_status=[NOT_RUN]), 'open_vocab')
         case _:
             return None
 

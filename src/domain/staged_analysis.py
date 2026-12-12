@@ -12,22 +12,25 @@ from __future__ import annotations
 from typing import Final, Literal, TypeGuard, get_args
 
 
-AnalysisScope = Literal['faces', 'ocr', 'signals']
+AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose']
 ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
 
 LEDGER_KIND: Final[dict[AnalysisScope, str]] = {
     'faces': 'face_detector',
     'ocr': 'text_reader',
     'signals': 'signals',
+    'pose': 'pose',
 }
-"""The analysis-ledger kind of each scope."""
+"""The analysis-ledger kind of each scope. ``faces``, ``ocr`` and ``signals`` fill the library's stores; ``pose``
+makes items (:mod:`src.services.curation.reprocess_pose`)."""
 
 STAGED_REASON: Final = 'staged'
 """The reason of a ``pending`` row a staged ingest wrote."""
 
 STAGE_OFF_REASON: Final = 'stage_off'
 """The reason of a ``skipped`` ledger row of a stage the project's processing choice (or the run) left out:
-the photos a later switch-on finds again (the ``analysis_skipped`` selector of the reprocess)."""
+the photos a later switch-on finds again (the ``analysis_skipped`` selector of the reprocess; for ``open_vocab`` the
+``not_run`` selector, which also finds the photos that have no row)."""
 
 FACES_KEPT_REASON: Final = 'faces_kept'
 """The reason of a ``skipped`` face row: the photo already holds faces of the machine (a staged refresh keeps the

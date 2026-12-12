@@ -83,7 +83,7 @@ def test_a_class_nobody_set_has_no_class_provenance() -> None:
 
 def _found(analyser_id: int, prompt: str | None) -> DetectionRecord:
     return DetectionRecord(
-        analyser_id, [0, 0, 1, 1], 'car', 3, 0.8, 'Car', None, None, None, prompt, None, None
+        analyser_id, [0, 0, 1, 1], 'car', 3, 0.8, 'Car', None, None, None, prompt, None, None, None
     )
 
 

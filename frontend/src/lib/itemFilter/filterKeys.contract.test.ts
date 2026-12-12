@@ -33,6 +33,7 @@ const NOT_ON_BAR = [
   'detector_class_name',
   'detector_conf_max',
   'detector_conf_min',
+  'has_pose',
   'item_text',
   'label_source',
   'label_validated',

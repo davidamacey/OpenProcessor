@@ -27,7 +27,6 @@ const CASES: [string, string[]][] = [
     'OpenVocabBody',
     keys({
       display_name: true,
-      run_on_ingest: true,
       image_max_side: true,
       dedup_iou: true,
       max_enabled_targets: true,
@@ -97,7 +96,6 @@ const CASES: [string, string[]][] = [
       display_name: true,
       n_targets: true,
       n_enabled_targets: true,
-      run_on_ingest: true,
       active: true,
       active_revision: true,
       updated_at: true,
@@ -318,7 +316,6 @@ describe('open-vocabulary types vs the vendored contract', () => {
           display_name: true,
           n_targets: true,
           n_enabled_targets: true,
-          run_on_ingest: true,
           active: true,
         }),
       ],
@@ -419,7 +416,8 @@ describe('open-vocabulary types vs the vendored contract', () => {
       'vlm_no',
       'hit_rate',
     ];
-    const statuses: T.OpenVocabStatus[] = ['pending', 'done', 'skipped_gate', 'failed'];
+    // the filter's selector also names `not_run`, which is no status an image carries
+    const statuses = ['pending', 'done', 'skipped_gate', 'failed', 'not_run'];
     const anyOfEnum = (p: unknown): string[] =>
       (p as { anyOf: { enum?: string[] }[] }).anyOf.find((a) => a.enum)!.enum!;
     expect([...dropReasons].sort()).toEqual(

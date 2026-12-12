@@ -1,0 +1,189 @@
+"""The stage ``pose`` at ingest (plan 13 card VC5, section 4.6): the plan carries the pose branch, each person the
+pose model found becomes an item with its key points, its class by name and its crop vector, and the photo's ledger
+row says what became of the pass.
+
+No GPU: the fake engine of ``tests/curation/engine_fakes.py`` answers the pose tensors the plan asks for, and the
+record fake stores the rows the ingest hands to ``attach``.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pytest
+from _content_fake import offline_files
+
+from curation.engine_fakes import engine_service, register
+from curation.ingest_fakes import _jpeg_bytes
+from src.config.settings import TritonModelConfig
+from src.domain import frame_engine_wire as wire
+from src.domain.processing_choice import ProcessingChoice, resolve_choice
+from src.services.curation import ingest_gpu_decode, ingest_pose_items
+from src.services.curation.ingest_pose_items import pose_items
+from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
+
+
+if TYPE_CHECKING:
+    from _record_fake import Record
+
+POSE = TritonModelConfig.POSE_MODEL
+SPEC = wire.PoseSpec(POSE, 320, 114)
+PERSON = ((0.25, 0.25, 0.75, 0.5), 0.8, 0, [0.4, 0.3, 0.9, 0.6, 0.45, 0.2])
+"""A box (fractions of the photo), a score, a class id and two key points as ``x, y, visibility``."""
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
+def _choice(*stages: str) -> ProcessingChoice:
+    return resolve_choice('workspace', stages=set(stages), faces_enabled=True)
+
+
+def _recipe(*stages: str) -> IngestRecipe:
+    return curation_recipe(None, _choice(*stages))
+
+
+@pytest.fixture(autouse=True)
+def _pose_spec(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def spec(*_a: Any, **_k: Any) -> wire.PoseSpec:
+        return SPEC
+
+    monkeypatch.setattr(ingest_gpu_decode, 'pose_spec', spec)
+    monkeypatch.setattr(ingest_pose_items, 'resolve_class_name', lambda _m, _i: 'person')
+
+
+def test_the_plan_runs_pose_with_its_spec_when_the_choice_does() -> None:
+    svc, *_ = engine_service(None)
+    svc.recipe = _recipe('detect', 'pose', 'embed_crops')
+    plan = ingest_gpu_decode.ingest_engine_plan(svc, pose=SPEC)
+    assert plan.branches == ('detect', 'pose', 'embed_crops')
+    assert plan.pose == SPEC
+    assert plan.crops == 'inline'  # the crop list is the detector's boxes then the pose boxes
+
+
+def test_a_plan_with_no_pose_stage_carries_no_pose_spec() -> None:
+    svc, *_ = engine_service(None)
+    svc.recipe = _recipe('detect', 'embed_crops')
+    plan = ingest_gpu_decode.ingest_engine_plan(svc)
+    assert plan.pose is None
+    assert 'pose' not in plan.branches
+
+
+def test_a_pose_stage_with_no_spec_is_refused_not_run_without_one() -> None:
+    svc, *_ = engine_service(None)
+    svc.recipe = _recipe('detect', 'pose')
+    with pytest.raises(ValueError, match='pose'):
+        ingest_gpu_decode.ingest_engine_plan(svc)
+
+
+def test_a_pose_row_is_an_item_of_its_own_class_by_name_with_its_key_points() -> None:
+    outputs = {
+        wire.POSE_BOXES: np.array([PERSON[0]], np.float32),
+        wire.POSE_KEYPOINTS: np.array([PERSON[3]], np.float32),
+        wire.POSE_SCORES: np.array([PERSON[1]], np.float32),
+        wire.POSE_CLASSES: np.array([PERSON[2]], np.int32),
+    }
+    [item] = pose_items(outputs, SPEC, 400, 200, det_source=1)
+    assert item.bbox_pixel == pytest.approx((100.0, 50.0, 300.0, 100.0))
+    assert item.proposal_name == 'person'
+    assert item.detector_class_name == 'person'
+    assert (item.box_detector, item.box_detector_version, item.det_source) == (POSE, None, 1)
+    assert (
+        item.class_id is None
+    )  # the class is resolved by name later, never from the model's index
+    assert item.extra_fields['keypoints'] == pytest.approx(PERSON[3])
+
+
+@pytest.mark.asyncio
+async def test_a_photo_stored_with_pose_on_has_a_person_item_with_key_points_and_a_crop_vector(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc.recipe = _recipe('detect', 'pose', 'embed_crops', 'embed_frame')
+    engine.poses = [PERSON]
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=31), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/p.jpg'])
+
+    assert result.summary.successful == 1
+    [call] = engine.calls
+    assert call['plan'].runs('pose')
+    assert call['plan'].pose == SPEC
+    keyed = [d for d in record_rows.detections if d.get('keypoints') is not None]
+    [pose] = keyed
+    assert pose['keypoints'] == pytest.approx(PERSON[3])
+    assert len(record_rows.detections) == 2  # the detector's box and the person
+    assert pose['analyser_id'] != next(
+        d['analyser_id'] for d in record_rows.detections if d is not pose
+    )
+    assert ('detector', POSE, '') in record_rows.analysers
+    # both items got a crop vector from the one decode
+    assert len(record_rows.vectors_of('item_space')) == 2
+    ledger = {e.kind: (e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose'}
+    assert ledger == {'pose': ('done', None)}
+
+
+@pytest.mark.asyncio
+async def test_a_photo_stored_with_pose_off_says_stage_off_in_its_ledger_and_has_no_key_points(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, _triton, engine, sizes = engine_service(tmp_path)
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=32), (640, 480))
+    await svc.ingest_batch(offline_files([photo]), ['/x/q.jpg'])
+    assert not engine.calls[0]['plan'].runs('pose')
+    assert all(d.get('keypoints') is None for d in record_rows.detections)
+    rows = [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose']
+    assert rows == [('skipped', 'stage_off')]
+
+
+@pytest.mark.asyncio
+async def test_a_pose_model_that_is_not_installed_refuses_the_choice_at_ingest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.services.curation import pose_model
+
+    monkeypatch.setattr(pose_model, '_installed', lambda: False)
+    with pytest.raises(RequestRejectedError) as err:
+        await pose_model.require_pose_model()
+    assert err.value.status_code == 409
+    detail = err.value.detail
+    assert (detail['error'], detail['reason'], detail['stage']) == (
+        'processing_invalid',
+        'model_missing',
+        'pose',
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_installed_pose_model_lets_the_choice_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation import pose_model
+
+    monkeypatch.setattr(pose_model, '_installed', lambda: True)
+    await pose_model.require_pose_model()
+
+
+@pytest.mark.asyncio
+async def test_a_photo_a_dataset_import_stores_while_pose_is_on_waits_for_a_pose_run(
+    record_rows: Record,
+) -> None:
+    """The import path hands ``index_items`` boxes of its own and runs no pose model: the new photo's ``pose`` row is
+    ``pending``, which the ``analysis_pending`` selector of the pose reprocess finds, not absent and not ``done``."""
+    from _content_fake import offline_file
+
+    from curation.ingest_fakes import _make_service, adopted_context
+    from src.services.curation.item_doc import DetectedItem
+
+    svc, _ = _make_service(detections=[])
+    svc.recipe = _recipe('detect', 'pose', 'embed_crops')
+    item = DetectedItem((40.0, 40.0, 90.0, 90.0), 0.9, class_name='widget')
+    item.box_detector, item.box_detector_version = 'primary_end2end', '1'
+    ctx = await adopted_context(
+        svc, offline_file(_jpeg_bytes(seed=41)), '/x/i.jpg', 'import', [item]
+    )
+    assert ctx.created is True
+    outcome = await svc.index_items(ctx, [item])
+    assert outcome.result.status == 'success'
+    rows = [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose']
+    assert rows == [('pending', None)]

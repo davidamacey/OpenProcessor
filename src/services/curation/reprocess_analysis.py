@@ -99,7 +99,7 @@ async def require_library_for(scopes: Sequence[str]) -> None:
     Raises:
         ReprocessTargetsError: a workspace project, or ``faces`` with face recognition off.
     """
-    wanted = [s for s in scopes if is_analysis_scope(s)]
+    wanted = [s for s in scopes if is_analysis_scope(s) and s != 'pose']
     if not wanted:
         return
     if not is_library():
@@ -124,7 +124,8 @@ async def count_pending(scope: AnalysisScope, photos: Sequence[StoredPhoto]) -> 
     return waiting
 
 
-async def _pending(scope: AnalysisScope, photos: Sequence[StoredPhoto]) -> list[StoredPhoto]:
+async def waiting_photos(scope: AnalysisScope, photos: Sequence[StoredPhoto]) -> list[StoredPhoto]:
+    """The photos among ``photos`` whose ledger row of ``scope`` is ``pending`` or ``stage_off``."""
     project = current_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
         keys = await waiting_among(
@@ -257,7 +258,7 @@ async def analyse_chunk(
     Raises:
         EngineUnavailableError: the engine cannot take photos now; no row was written for the chunk's photos.
     """
-    waiting = await _pending(scope, photos)
+    waiting = await waiting_photos(scope, photos)
     res.add_count('already_done', len(photos) - len(waiting))
     answers: dict[int, LibraryPhoto] = {}
     unread: dict[int, str] = {}
@@ -282,4 +283,4 @@ async def analyse_chunk(
         res.queued += await _write(scope, answers, unread, res)
 
 
-__all__ = ['analyse_chunk', 'count_pending', 'engine_plan', 'require_library_for']
+__all__ = ['analyse_chunk', 'count_pending', 'engine_plan', 'require_library_for', 'waiting_photos']

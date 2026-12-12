@@ -91,6 +91,7 @@ _put(
     'photos_by_image_ids',
     'photos_page',
     'photos_in_ledger_states',
+    'NOT_RUN_PAGE',
     'STAGE_OFF_PAGE',
 )
 _put(

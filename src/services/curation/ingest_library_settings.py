@@ -82,10 +82,13 @@ async def project_recipe(stages: StageOverride | None = None) -> IngestRecipe:
     Raises:
         RequestRejectedError: 409 ``processing_invalid`` for a stored choice that breaks the rules
             (never repaired: a person writes a new one); 422 ``processing_invalid`` for an override
-            that turns on a stage the choice has off.
+            that turns on a stage the choice has off. A recipe that runs ``pose`` is read without the
+            pose model: a run that carries the branch needs it
+            (:func:`~src.services.curation.ingest_service_factory.get_ingest_service`).
     """
     stored = await _stored_choice()
-    return _recipe_of(stored, _narrowed(stored.choice, stages))
+    choice = _narrowed(stored.choice, stages)
+    return _recipe_of(stored, choice)
 
 
 async def project_recipes(

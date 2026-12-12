@@ -17,6 +17,11 @@ if TYPE_CHECKING:
 OpenVocabStatus = Literal['pending', 'done', 'skipped_gate', 'failed']
 OPEN_VOCAB_STATUSES: tuple[str, ...] = get_args(OpenVocabStatus)
 
+#: What the reprocess filter's ``open_vocab_status`` may name: a status, or ``not_run``, a selector and no status:
+#: the photos with no ``open_vocab`` ledger row, or with one that says ``stage_off`` (the pass did not run on them).
+NOT_RUN = 'not_run'
+OpenVocabSelector = Literal['pending', 'done', 'skipped_gate', 'failed', 'not_run']
+
 #: The ledger state of each status; ``skipped_gate`` is the state ``skipped`` with this reason.
 _LEDGER_STATE = {
     'pending': 'pending',
@@ -39,7 +44,9 @@ def ledger_states(statuses: Iterable[str]) -> list[str]:
 
 __all__ = [
     'GATE_REASON',
+    'NOT_RUN',
     'OPEN_VOCAB_STATUSES',
+    'OpenVocabSelector',
     'OpenVocabStatus',
     'ledger_state',
     'ledger_states',

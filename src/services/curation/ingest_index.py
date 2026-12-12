@@ -74,6 +74,7 @@ from src.services.curation.ingest_group_rows import (
     library_photos,
     new_items,
     photo_rows,
+    pose_ledger,
     replaced_photos,
     text_written,
 )
@@ -156,6 +157,7 @@ if TYPE_CHECKING:
     from src.domain.content_ref import ContentRef
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
+    from src.services.curation.ingest_pose_items import PoseOrigin
     from src.services.record.attach import AttachOutcome
 
 
@@ -284,6 +286,9 @@ class PreparedImage:
     """The import that brought some of the objects (its boxes sit beside the detector's)."""
     replaces: Replaces | None = None
     """What a re-run replaces on this stored photo (``ctx.created`` is False)."""
+    pose: PoseOrigin | None = None
+    """The pose model that ran on this photo: the box origin of its people among the items, and the ``pose``
+    ledger row's ``done`` (``None``: no pose pass ran on this photo in this call)."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -316,6 +321,7 @@ async def prepare_image(
     open_vocab: OpenVocabOrigin | None = None,
     import_origin: ImportOrigin | None = None,
     replaces: Replaces | None = None,
+    pose: PoseOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -332,7 +338,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
-        detector_errors or [], open_vocab, import_origin, replaces,
+        detector_errors or [], open_vocab, import_origin, replaces, pose,
     )  # fmt: skip
 
 
@@ -787,6 +793,7 @@ async def _store_group(
             [*new_items(prepared, group, attached), *kept_items(prepared, group, attached)],
             context,
         )
+    ledger += await pose_ledger(session, group, detectors, pose_on=service.recipe.runs('pose'))
     if not service.recipe.runs('detect'):
         skipped = await main_detector_analyser(session, service)
         ledger += [
@@ -904,12 +911,13 @@ async def index_items(
     open_vocab: OpenVocabOrigin | None = None,
     import_origin: ImportOrigin | None = None,
     replaces: Replaces | None = None,
+    pose: PoseOrigin | None = None,
 ) -> IndexOutcome:
     """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
     image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
     open-vocabulary run found the items; ``import_origin`` the dataset import that brought some
     of them (their box origin is its pair); ``replaces`` the earlier output of a re-run that the
-    stored photo loses first."""
+    stored photo loses first; ``pose`` the pose model whose people are among the items."""
     await require_encoder_for(*encoder_targets())
     prepared = await prepare_image(
         service,
@@ -919,6 +927,7 @@ async def index_items(
         open_vocab=open_vocab,
         import_origin=import_origin,
         replaces=replaces,
+        pose=pose,
     )
     if isinstance(prepared, IndexOutcome):
         return prepared

@@ -113,6 +113,7 @@ export interface ItemFilter {
   detector_conf_min?: number | null;
   embedding_state?: EmbeddingState[];
   exclude_class_names?: string[];
+  has_pose?: boolean | null;
   image_ids?: string[];
   import_id?: string | null;
   item_text?: string | null;

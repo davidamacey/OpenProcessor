@@ -67,6 +67,9 @@ class ItemFilter(BaseModel):
     label_validated: bool | None = None
     proposed_by_import: bool | None = None
     on_negative_frame: bool | None = None
+    # True: only items one of whose detections carries key points (a person the pose model found, or an item of
+    # another detector that a pose box joined); False: the others.
+    has_pose: bool | None = None
     needs_new_class: bool | None = None
     review_dismissed: bool | None = None
     # Audited crops whose human verdict is one of these (the accuracy audit's report counts,

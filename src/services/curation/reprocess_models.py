@@ -18,13 +18,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.item_filter import ItemFilter
-from src.domain.open_vocab_status import OpenVocabStatus
+from src.domain.open_vocab_status import OpenVocabSelector
 from src.domain.staged_analysis import AnalysisScope
 from src.services.curation.item_selection import Sample
 
 
 ReprocessScope = Literal[
-    'detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals'
+    'detect', 'pose', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals'
 ]
 RegionMode = Literal['redetect', 'reverify']
 
@@ -60,7 +60,7 @@ class ReprocessFilter(ItemFilter):
     missing_status: bool = False
     missing_provenance: bool = False
     all_images: bool = False
-    open_vocab_status: list[OpenVocabStatus] = Field(default_factory=list)
+    open_vocab_status: list[OpenVocabSelector] = Field(default_factory=list)
     analysis_pending: list[AnalysisScope] = Field(default_factory=list)
     analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
     """Image-level selectors (``all_images``, ``open_vocab_status``, ``analysis_pending``,

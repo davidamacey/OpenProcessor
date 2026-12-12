@@ -25,9 +25,7 @@ from src.services.detection.segmenter_http import SegmenterCallError
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
-SET = decode_open_vocab_set(
-    'street', {'targets': [{'prompt': 'cone', 'class_name': 'cone'}], 'run_on_ingest': True}
-)
+SET = decode_open_vocab_set('street', {'targets': [{'prompt': 'cone', 'class_name': 'cone'}]})
 
 
 def _photo(n: int) -> StoredPhoto:
@@ -186,7 +184,7 @@ async def test_the_drain_takes_every_pending_photo_in_batches_and_stops_when_non
     async def done(tried: int) -> None:
         batches.append(tried)
 
-    out = await ingest.drain_pending(object(), object(), on_batch=done)  # type: ignore[arg-type]
+    out = await ingest.drain_pending(_SERVICE, object(), on_batch=done)  # type: ignore[arg-type]
 
     assert out == {'drained': 5, 'segmenter_down': 0}
     assert batches == [2, 4, 5]
@@ -199,6 +197,10 @@ async def _active() -> Any:
     return SET, 2
 
 
+_SERVICE = cast('Any', SimpleNamespace(recipe=SimpleNamespace(stage=lambda stage: True)))
+_STAGE_OFF = cast('Any', SimpleNamespace(recipe=SimpleNamespace(stage=lambda stage: False)))
+
+
 @pytest.mark.asyncio
 async def test_an_outage_leaves_the_photos_pending_and_ends_the_drain(
     ledger: Ledger, monkeypatch: pytest.MonkeyPatch
@@ -208,24 +210,21 @@ async def test_an_outage_leaves_the_photos_pending_and_ends_the_drain(
         ledger.outcomes[n] = SegmenterCallError('down')
     monkeypatch.setattr(ingest, 'current_active_set', _active)
 
-    out = await ingest.drain_pending(object(), object())  # type: ignore[arg-type]
+    out = await ingest.drain_pending(_SERVICE, object())  # type: ignore[arg-type]
 
     assert out['segmenter_down'] == 1
     assert ledger.entries == {}
 
 
 @pytest.mark.asyncio
-async def test_a_set_that_does_not_opt_in_is_not_drained(
+async def test_a_project_whose_choice_has_the_stage_off_is_not_drained(
     ledger: Ledger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    quiet = SimpleNamespace(run_on_ingest=False)
+    ledger.pending = [_photo(1)]
+    monkeypatch.setattr(ingest, 'current_active_set', _active)
 
-    async def active() -> Any:
-        return quiet, 1
-
-    monkeypatch.setattr(ingest, 'current_active_set', active)
-
-    assert await ingest.drain_pending(object(), object()) == {'drained': 0, 'segmenter_down': 0}  # type: ignore[arg-type]
+    assert await ingest.drain_pending(_STAGE_OFF, object()) == {'drained': 0, 'segmenter_down': 0}  # type: ignore[arg-type]
+    assert ledger.entries == {}
 
 
 @pytest.mark.asyncio
@@ -245,20 +244,20 @@ async def test_the_ingest_hook_marks_the_photos_pending_and_starts_the_drain(
     monkeypatch.setattr(ingest, 'start_drain', start)
     monkeypatch.setattr(ingest, 'current_active_set', _active)
 
-    assert await ingest.schedule_open_vocab_after_ingest(['a' * 32, 'b' * 32])
+    assert await ingest.schedule_open_vocab_after_ingest(['a' * 32, 'b' * 32], stage_on=True)
 
     assert ledger.entries == {1: ('pending', None), 2: ('pending', None)}
     assert started == [True]
 
 
 @pytest.mark.asyncio
-async def test_the_ingest_hook_does_nothing_without_an_opt_in_and_never_raises(
+async def test_the_ingest_hook_never_raises_and_marks_nothing_when_the_config_store_is_down(
     ledger: Ledger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def broken() -> Any:
         raise RuntimeError('the config store is down')
 
-    assert not await ingest.schedule_open_vocab_after_ingest([])
+    assert not await ingest.schedule_open_vocab_after_ingest([], stage_on=True)
     monkeypatch.setattr(ingest, 'current_active_set', broken)
-    assert not await ingest.schedule_open_vocab_after_ingest(['a' * 32])
+    assert not await ingest.schedule_open_vocab_after_ingest(['a' * 32], stage_on=True)
     assert ledger.entries == {}

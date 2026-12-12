@@ -91,7 +91,6 @@ def _to_summary(record: OpenVocabRecord) -> OpenVocabSummary:
         display_name=body.display_name or pack_display_name(record.name),
         n_targets=len(body.targets),
         n_enabled_targets=sum(1 for t in body.targets if t.enabled),
-        run_on_ingest=body.run_on_ingest,
         active=record.active,
         active_revision=record.active_revision,
         updated_at=record.updated_at,

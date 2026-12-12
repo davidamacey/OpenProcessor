@@ -429,11 +429,21 @@ export interface DatasetErrorDetail {
  *  served order. */
 /** An image's `open_vocab_status` (the reprocess filter's enum). */
 export type OpenVocabStatus = 'pending' | 'done' | 'skipped_gate' | 'failed';
+/** What the reprocess filter's `open_vocab_status` names: a status, or `not_run` (the images the pass has not run on). */
+export type OpenVocabSelector = OpenVocabStatus | 'not_run';
 
 export type ReprocessScope =
-  'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed' | 'faces' | 'ocr' | 'signals';
+  | 'detect'
+  | 'pose'
+  | 'open_vocab'
+  | 'region'
+  | 'vlm'
+  | 'embed'
+  | 'faces'
+  | 'ocr'
+  | 'signals';
 /** The analyses a staged ingest can leave pending or a run can skip (`ReprocessFilter.analysis_pending`, `analysis_skipped`). */
-export type AnalysisScope = 'faces' | 'ocr' | 'signals';
+export type AnalysisScope = 'faces' | 'ocr' | 'signals' | 'pose';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter
@@ -446,7 +456,7 @@ export interface ReprocessFilter extends ItemFilter {
   include_detected?: boolean;
   missing_provenance?: boolean;
   missing_status?: boolean;
-  open_vocab_status?: OpenVocabStatus[];
+  open_vocab_status?: OpenVocabSelector[];
   profile_not?: string | null;
   profile_revision_below?: number | null;
   reason?: string[];

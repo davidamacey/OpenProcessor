@@ -6282,12 +6282,26 @@
             "title": "All Images",
             "type": "boolean"
           },
+          "analysis_pending": {
+            "items": {
+              "enum": [
+                "faces",
+                "ocr",
+                "signals",
+                "pose"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Pending",
+            "type": "array"
+          },
           "analysis_skipped": {
             "items": {
               "enum": [
                 "faces",
                 "ocr",
-                "signals"
+                "signals",
+                "pose"
               ],
               "type": "string"
             },
@@ -6298,6 +6312,14 @@
             "default": false,
             "title": "Missing Status",
             "type": "boolean"
+          },
+          "open_vocab_status": {
+            "items": {
+              "const": "not_run",
+              "type": "string"
+            },
+            "title": "Open Vocab Status",
+            "type": "array"
           }
         },
         "title": "BackfillFilter",
@@ -6328,6 +6350,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed",
                 "faces",
@@ -6399,6 +6423,8 @@
           "stage": {
             "enum": [
               "detect",
+              "pose",
+              "open_vocab",
               "region",
               "embed_crops",
               "embed_frame",
@@ -26673,6 +26699,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -33017,6 +33045,23 @@
             "title": "Item Text Lines",
             "type": "array"
           },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
           "label_locked": {
             "default": false,
             "title": "Label Locked",
@@ -33990,6 +34035,17 @@
               }
             ],
             "title": "Has Location"
+          },
+          "has_pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Pose"
           },
           "image_ids": {
             "items": {
@@ -47786,11 +47842,6 @@
             "title": "Max Enabled Targets",
             "type": "integer"
           },
-          "run_on_ingest": {
-            "default": false,
-            "title": "Run On Ingest",
-            "type": "boolean"
-          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/OpenVocabTargetBody"
@@ -48364,10 +48415,6 @@
             ],
             "title": "Revision"
           },
-          "run_on_ingest": {
-            "title": "Run On Ingest",
-            "type": "boolean"
-          },
           "source": {
             "enum": [
               "stored",
@@ -48397,7 +48444,6 @@
           "display_name",
           "n_targets",
           "n_enabled_targets",
-          "run_on_ingest",
           "active"
         ],
         "title": "OpenVocabSummary",
@@ -58679,6 +58725,14 @@
             "title": "Ocr",
             "type": "boolean"
           },
+          "open_vocab": {
+            "title": "Open Vocab",
+            "type": "boolean"
+          },
+          "pose": {
+            "title": "Pose",
+            "type": "boolean"
+          },
           "previews": {
             "title": "Previews",
             "type": "boolean"
@@ -58694,6 +58748,8 @@
         },
         "required": [
           "detect",
+          "pose",
+          "open_vocab",
           "region",
           "embed_crops",
           "embed_frame",
@@ -64441,6 +64497,23 @@
             "title": "Item Text Lines",
             "type": "array"
           },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
           "label_locked": {
             "default": false,
             "title": "Label Locked",
@@ -67236,7 +67309,8 @@
               "enum": [
                 "faces",
                 "ocr",
-                "signals"
+                "signals",
+                "pose"
               ],
               "type": "string"
             },
@@ -67248,7 +67322,8 @@
               "enum": [
                 "faces",
                 "ocr",
-                "signals"
+                "signals",
+                "pose"
               ],
               "type": "string"
             },
@@ -67487,6 +67562,17 @@
             ],
             "title": "Has Location"
           },
+          "has_pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Pose"
+          },
           "image_ids": {
             "items": {
               "type": "string"
@@ -67668,7 +67754,8 @@
                 "pending",
                 "done",
                 "skipped_gate",
-                "failed"
+                "failed",
+                "not_run"
               ],
               "type": "string"
             },
@@ -67947,6 +68034,7 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -68016,6 +68104,7 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -68061,6 +68150,7 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -68139,6 +68229,7 @@
           "scope": {
             "enum": [
               "detect",
+              "pose",
               "open_vocab",
               "region",
               "vlm",
@@ -69958,6 +70049,23 @@
             },
             "title": "Item Text Lines",
             "type": "array"
+          },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
           },
           "label_locked": {
             "default": false,
@@ -72582,6 +72690,23 @@
             },
             "title": "Item Text Lines",
             "type": "array"
+          },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
           },
           "label_locked": {
             "default": false,
@@ -79728,6 +79853,28 @@
             ],
             "title": "Ocr"
           },
+          "open_vocab": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Vocab"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose"
+          },
           "previews": {
             "anyOf": [
               {
@@ -79786,6 +79933,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -79806,6 +79955,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -79840,6 +79991,8 @@
           "stage": {
             "enum": [
               "detect",
+              "pose",
+              "open_vocab",
               "region",
               "embed_crops",
               "embed_frame",
@@ -104078,6 +104231,24 @@
             }
           },
           {
+            "description": "true = items with key points (the pose model found or joined them); false = the rest.",
+            "in": "query",
+            "name": "has_pose",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = items with key points (the pose model found or joined them); false = the rest.",
+              "title": "Has Pose"
+            }
+          },
+          {
             "description": "Ingest source tag (wire `source`).",
             "in": "query",
             "name": "source",
@@ -105519,6 +105690,24 @@
               ],
               "description": "true = items an import created from the detector; false = the rest.",
               "title": "Proposed By Import"
+            }
+          },
+          {
+            "description": "true = items with key points (the pose model found or joined them); false = the rest.",
+            "in": "query",
+            "name": "has_pose",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = items with key points (the pose model found or joined them); false = the rest.",
+              "title": "Has Pose"
             }
           },
           {

@@ -1,4 +1,4 @@
-"""Run the image-unit scopes (``detect``, ``open_vocab``, ``embed``, ``faces``, ``ocr``) over a list of images.
+"""Run the image-unit scopes (``detect``, ``pose``, ``open_vocab``, ``embed``, ``faces``, ``ocr``, ``signals``) over a list of images.
 
 Shared by the in-request path and the queued job, so both execute the
 same code on the same inputs: the stored photos and the items on them are read
@@ -28,6 +28,7 @@ from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
 from src.services.curation.reprocess_gpu_embed import gpu_embed_route
 from src.services.curation.reprocess_models import ReprocessScope, ReprocessScopeResult
 from src.services.curation.reprocess_open_vocab import OpenVocabPass, active_set_for_run
+from src.services.curation.reprocess_pose import pose_chunk
 from src.services.curation.reprocess_targets import photos_for_image_ids
 from src.services.curation.training_protection import protected_by_models, protection_sentence
 from src.services.detection.segmenter_http import segment_image_prompts_http
@@ -50,7 +51,7 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
 IMAGE_SCOPES: tuple[ReprocessScope, ...] = (
-    'detect', 'open_vocab', 'embed', 'faces', 'ocr', 'signals',
+    'detect', 'pose', 'open_vocab', 'embed', 'faces', 'ocr', 'signals',
 )  # fmt: skip
 
 
@@ -279,7 +280,11 @@ async def process_images(
                         service, photos, should_cancel=should_cancel, on_image=_image_done
                     )
                 for analysis in ANALYSIS_SCOPES:
-                    if analysis in scopes:
+                    if analysis not in scopes:
+                        continue
+                    if analysis == 'pose':
+                        await pose_chunk(service, photos, results['pose'])
+                    else:
                         await analyse_chunk(service, analysis, photos, results[analysis])
                 if gpu is not None and photos:
                     embedding = embed_image_chunk(

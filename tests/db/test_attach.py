@@ -51,6 +51,7 @@ def _detection(analyser: int) -> dict[str, Any]:
         'blur_full_var': None,
         'prompt': None,
         'mask_polygon': None,
+        'keypoints': None,
     }
 
 

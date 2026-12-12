@@ -1,5 +1,5 @@
-"""``op.periodic.open_vocab_sweep``: start the project's ``open_vocab_drain`` only when the active
-set opts in on ingest and an image is left ``pending``. The exclusive group of the job kind
+"""``op.periodic.open_vocab_sweep``: start the project's ``open_vocab_drain`` only when there is an active
+set, the project's choice runs the stage ``open_vocab`` and an image is left ``pending``. The exclusive group of the job kind
 coalesces repeat starts, so a second tick while one drain runs adds nothing.
 """
 
@@ -23,7 +23,7 @@ pytestmark = [
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch):
-    state = {'active': (SimpleSet(run_on_ingest=True), 2)}
+    state = {'active': (SimpleSet(), 2)}
 
     async def active() -> Any:
         return state['active']
@@ -33,8 +33,26 @@ def world(monkeypatch: pytest.MonkeyPatch):
 
 
 class SimpleSet:
-    def __init__(self, *, run_on_ingest: bool) -> None:
-        self.run_on_ingest = run_on_ingest
+    """The sweep reads only whether a set is active."""
+
+
+ALL_STAGES = ('detect', 'pose', 'open_vocab', 'region', 'embed_crops', 'embed_frame', 'faces', 'ocr',
+              'near_duplicates', 'signals', 'clustering', 'previews')  # fmt: skip
+
+
+def choose(pg, pid: uuid.UUID, *, open_vocab: bool) -> None:
+    """The project's stored processing choice, with ``open_vocab`` as asked and every stage a workspace holds
+    otherwise off."""
+    import json
+
+    stages = {s: s == 'open_vocab' and open_vocab for s in ALL_STAGES if s != 'faces'}
+    sql(
+        pg,
+        'INSERT INTO project_settings (project_id, updated_by, processing) VALUES (%s, %s, %s)',
+        pid,
+        'test',
+        json.dumps({'preset': 'custom', 'stages': stages}),
+    )
 
 
 def leave_pending(pg, pid: uuid.UUID, state: str = 'pending') -> None:
@@ -83,8 +101,9 @@ def tick() -> Any:
     return run_periodic('open_vocab_sweep', open_vocab_sweep.tick())
 
 
-def test_pending_images_of_an_opted_in_project_start_one_drain(pg, world) -> None:
+def test_pending_images_of_a_project_that_runs_the_stage_start_one_drain(pg, world) -> None:
     pid = make_project(pg)
+    choose(pg, pid, open_vocab=True)
     leave_pending(pg, pid)
     tick()
     tick()  # the unique index of the exclusive group coalesces the second start
@@ -93,6 +112,7 @@ def test_pending_images_of_an_opted_in_project_start_one_drain(pg, world) -> Non
 
 def test_nothing_pending_starts_nothing(pg, world) -> None:
     pid = make_project(pg)
+    choose(pg, pid, open_vocab=True)
     leave_pending(pg, pid, state='done')
     tick()
     assert drains(pg, pid) == 0
@@ -100,21 +120,23 @@ def test_nothing_pending_starts_nothing(pg, world) -> None:
 
 def test_a_pending_photo_of_another_project_starts_nothing(pg, world) -> None:
     mine = make_project(pg)
+    choose(pg, mine, open_vocab=True)
     leave_pending(pg, make_project(pg))
     tick()
     assert drains(pg, mine) == 0
 
 
-def test_a_set_that_does_not_run_on_ingest_starts_nothing(pg, world) -> None:
+def test_a_project_whose_choice_has_the_stage_off_starts_nothing(pg, world) -> None:
     pid = make_project(pg)
+    choose(pg, pid, open_vocab=False)
     leave_pending(pg, pid)
-    world['active'] = (SimpleSet(run_on_ingest=False), 1)
     tick()
     assert drains(pg, pid) == 0
 
 
 def test_no_active_set_starts_nothing(pg, world) -> None:
     pid = make_project(pg)
+    choose(pg, pid, open_vocab=True)
     leave_pending(pg, pid)
     world['active'] = None
     tick()
