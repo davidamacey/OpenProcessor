@@ -11,61 +11,33 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { PhoneDevice, PhoneDevices } from '$contracts/ts/libraryWire';
-  import { getPhoneDevices } from '$lib/api_libraryPhones';
+  import type { PhoneDevice } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
   import ConnectPhoneDialog from '$lib/components/library/phones/ConnectPhoneDialog.svelte';
   import ForgetPhoneDialog from '$lib/components/library/phones/ForgetPhoneDialog.svelte';
   import PhoneList from '$lib/components/library/phones/PhoneList.svelte';
+  import { PhoneDevicesController } from '$lib/components/library/phones/phoneDevices.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
-  let page = $state<PhoneDevices | null>(null);
-  let devices = $state<PhoneDevice[]>([]);
-  let status = $state<'loading' | 'ready' | 'failed'>('loading');
-  let error = $state<unknown>(null);
-  let moreBusy = $state(false);
-  /** The last page read failed; shown at the foot of the list with a Retry. */
-  let moreError = $state<unknown>(null);
+  const phones = new PhoneDevicesController();
   let connecting = $state(false);
   let forgetting = $state<PhoneDevice | null>(null);
-  const ctrl = new AbortController();
-
-  async function load(more = false): Promise<void> {
-    try {
-      const next = await getPhoneDevices(
-        more ? (page?.next_cursor ?? null) : null,
-        ctrl.signal,
-      );
-      page = next;
-      devices = more ? [...devices, ...next.devices] : next.devices;
-      status = 'ready';
-    } catch (e) {
-      if (ctrl.signal.aborted) return;
-      if (more) {
-        moreError = e;
-      } else {
-        error = e;
-        status = 'failed';
-      }
-    }
-  }
-
-  async function showMore(): Promise<void> {
-    if (moreBusy) return;
-    moreBusy = true;
-    moreError = null;
-    await load(true);
-    moreBusy = false;
-  }
 
   function forgot(device: PhoneDevice): void {
-    devices = devices.filter((d) => d.device_id !== device.device_id);
+    phones.removed(device);
     forgetting = null;
     toastStore.success(`${device.name} forgotten`);
   }
 
+  // The list follows the server while the page is open: a backup that lands photos changes a phone's
+  // counts, its last seen and its last error.
   onMount(() => {
-    void load();
-    return () => ctrl.abort();
+    void phones.load();
+    const stop = phones.start();
+    return () => {
+      stop();
+      phones.dispose();
+    };
   });
 </script>
 
@@ -76,7 +48,7 @@
         variant="primary"
         icon="qr-code"
         data-testid="phones-connect"
-        disabled={!page}
+        disabled={!phones.page}
         onclick={() => (connecting = true)}
       >
         Connect a phone
@@ -84,27 +56,33 @@
     {/snippet}
   </PageHeader>
 
-  {#if status === 'loading'}
+  {#if phones.status === 'loading'}
     <div data-testid="phones-loading"><Skeleton lines={4} /></div>
-  {:else if status === 'failed'}
+  {:else if phones.status === 'failed'}
     <ErrorState
       title="The phones did not load"
-      {error}
-      onretry={() => {
-        status = 'loading';
-        void load();
-      }}
+      error={phones.error}
+      onretry={() => void phones.load()}
     />
   {:else}
-    {#if page?.feed_sentence}
+    {#if phones.page?.feed_sentence}
       <p
         class="mb-4 rounded-card border border-line bg-surface-1 p-3 text-body text-fg-2"
         data-testid="phones-feed-sentence"
       >
-        {page.feed_sentence}
+        {phones.page.feed_sentence}
       </p>
     {/if}
-    {#if devices.length === 0}
+    {#if phones.refreshError}
+      <p
+        class="mb-4 rounded-card border border-warn-line bg-surface-1 p-3 text-body text-warn-text"
+        role="status"
+        data-testid="phones-refresh-error"
+      >
+        These numbers may be behind: {apiErrorText(phones.refreshError)}
+      </p>
+    {/if}
+    {#if phones.devices.length === 0}
       <EmptyState
         icon="smartphone"
         title="No phones yet"
@@ -117,31 +95,31 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <PhoneList {devices} onforget={(d) => (forgetting = d)} />
-      {#if page?.next_cursor}
+      <PhoneList devices={phones.devices} onforget={(d) => (forgetting = d)} />
+      {#if phones.page?.next_cursor}
         <InfiniteFooter
-          shown={devices.length}
+          shown={phones.devices.length}
           total={0}
           capped={false}
           unknown
           noun="phones"
-          loading={moreBusy}
-          error={moreError}
+          loading={phones.moreBusy}
+          error={phones.moreError}
           testid="phones-more"
-          onmore={() => showMore()}
+          onmore={() => phones.more()}
         />
       {/if}
     {/if}
   {/if}
 </PageShell>
 
-{#if connecting && page}
-  <ConnectPhoneDialog words={page.words} onclose={() => (connecting = false)} />
+{#if connecting && phones.page}
+  <ConnectPhoneDialog words={phones.page.words} onclose={() => (connecting = false)} />
 {/if}
-{#if forgetting && page}
+{#if forgetting && phones.page}
   <ForgetPhoneDialog
     device={forgetting}
-    words={page.words}
+    words={phones.page.words}
     onforgot={forgot}
     onclose={() => (forgetting = null)}
   />

@@ -31,6 +31,7 @@ import ConnectPhoneEntry from './ConnectPhoneEntry.svelte';
 import ForgetPhoneDialog from './ForgetPhoneDialog.svelte';
 import PhoneRow from './PhoneRow.svelte';
 import PhonesPage from '../../../../routes/p/[project]/library/phones/+page.svelte';
+import { announceLibraryChanged } from '$lib/library/libraryChanges';
 
 const sentinels = stubSentinels();
 
@@ -101,6 +102,13 @@ describe('PhoneRow', () => {
       root.querySelector('[data-testid="phone-last-backup"]')?.textContent?.trim(),
     ).toBe('Never');
     expect(root.querySelector('[data-testid="phone-last-error"]')).toBeNull();
+  });
+
+  it('shows when the phone was last seen beside its last backup', () => {
+    const root = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(root.querySelector('[data-testid="phone-last-seen"]')?.textContent).toContain(
+      '2026',
+    );
   });
 
   it('hands the phone to the forget callback', () => {
@@ -174,6 +182,54 @@ describe('the Phones page', () => {
     await settle();
     expect(getPhoneDevices).toHaveBeenLastCalledWith('c2', expect.anything());
     expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(2);
+  });
+
+  it('shows the served counts again when the library changes, with no reload', async () => {
+    vi.useFakeTimers();
+    try {
+      getPhoneDevices
+        .mockResolvedValueOnce(
+          devices([device({ waiting: 28, failed: 0, last_error: null })]),
+        )
+        .mockResolvedValue(
+          devices([device({ waiting: 13, failed: 4, last_error: 'Clip refused' })]),
+        );
+      const root = mountUi(PhonesPage);
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      expect(root.querySelector('[data-testid="phone-last-error"]')).toBeNull();
+
+      announceLibraryChanged();
+      await vi.advanceTimersByTimeAsync(2_000);
+      flushSync();
+
+      expect(
+        root.querySelector('[data-testid="phone-last-error"]')?.textContent,
+      ).toContain('Clip refused');
+      expect(root.textContent).toContain('13');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says the numbers may be behind when a refresh fails, and keeps the rows', async () => {
+    vi.useFakeTimers();
+    try {
+      getPhoneDevices
+        .mockResolvedValueOnce(devices([device()]))
+        .mockRejectedValue(new Error('The server is busy'));
+      const root = mountUi(PhonesPage);
+      await vi.advanceTimersByTimeAsync(0);
+      announceLibraryChanged();
+      await vi.advanceTimersByTimeAsync(2_000);
+      flushSync();
+      expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(1);
+      expect(
+        root.querySelector('[data-testid="phones-refresh-error"]')?.textContent,
+      ).toContain('The server is busy');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forgets a phone after the question: the row leaves the list', async () => {

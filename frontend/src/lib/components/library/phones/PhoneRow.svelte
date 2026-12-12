@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * One phone: its name, the served state word, when it last backed up, how many items are
-   * backed up, waiting or failed and the last error, all as the server counted them.
+   * One phone: its name, the served state word, when it was last seen and last backed up, how many
+   * items are backed up, waiting or failed and the last error, all as the server counted them
+   * (nothing is added up here).
    */
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -49,7 +50,13 @@
       Forget
     </Button>
   </div>
-  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-body sm:grid-cols-4">
+  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-body sm:grid-cols-5">
+    <div>
+      <dt class="text-meta text-fg-3">Last seen</dt>
+      <dd class="text-fg-1" data-testid="phone-last-seen">
+        {formatInstant(device.last_seen_at)}
+      </dd>
+    </div>
     <div>
       <dt class="text-meta text-fg-3">Last backup</dt>
       <dd class="text-fg-1" data-testid="phone-last-backup">
