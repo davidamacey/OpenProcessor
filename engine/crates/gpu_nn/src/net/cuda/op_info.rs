@@ -19,6 +19,8 @@ impl Op {
                 | Self::Rope(_)
                 | Self::Sdpa(_)
                 | Self::Rows(_)
+                | Self::Transpose(_)
+                | Self::Transpose16(_)
                 | Self::Gelu16(_)
                 | Self::Rope16(_)
                 | Self::Sdpa16(_)
@@ -101,7 +103,9 @@ impl Op {
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Anchor, Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Ocr16, Vit16, Yolo};
+        use NnKernels::{
+            Anchor, Attn, Clip, Conv, Convmma, Elementwise, Gelu, Norm, Obb, Ocr16, Vit16, Yolo,
+        };
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -129,6 +133,7 @@ impl Op {
             Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_) => &[],
             Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
             Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
+            Self::Transpose(_) => &[(Elementwise, "elementwise_nhwc_to_nchw_f32")],
             Self::Rope(_) => &[(Attn, "attn_rope_f32")],
             Self::Sdpa(_) => &[(Attn, "attn_sdpa_f32")],
             Self::Rows(r) if r.add => &[(Attn, "attn_addrows_f32")],
@@ -177,6 +182,7 @@ impl Op {
             Self::GlobalPool16(_) => &[(Ocr16, "ocr16_gpool_f16")],
             Self::Scale16(_) => &[(Ocr16, "ocr16_scale_f16")],
             Self::Gelu16(_) => &[(Gelu, "gelu_erf_f16")],
+            Self::Transpose16(_) => &[(Elementwise, "elementwise_nhwc_to_nchw_f16")],
             Self::LayerNorm16(_) => &[(Norm, "norm_layernorm_f16")],
             Self::Rope16(_) => &[(Attn, "attn_rope_f16")],
             Self::Sdpa16(_) => &[(Attn, "attn_sdpa_f16")],

@@ -19,7 +19,7 @@ use super::lower::{
     AttnOp, ConvOp, LaunchPlan, LowerError, Op, Operand, Places, PoolOp, Pools, Roles, attn,
     conv_op, first, lower_step, max_blur_op, operand, pool_op, refuse, window_op,
 };
-use super::lower_vit::{gelu, layer_norm, linear, rope, rows, sdpa};
+use super::lower_vit::{gelu, layer_norm, linear, rope, rows, sdpa, transpose};
 use crate::kernels::convmma::Tile;
 use crate::kernels::vit16;
 use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
@@ -264,6 +264,7 @@ fn lower_step16(
         Step::Sdpa(a) => sdpa16(at, pools, a),
         Step::AddRows(r) => Op::Rows16(rows(at, Roles::f16(pools), r, true)),
         Step::SetRows(r) => Op::Rows16(rows(at, Roles::f16(pools), r, false)),
+        Step::Transpose(t) => Op::Transpose16(transpose(at, Roles::f16(pools), index, t)?),
         other => lower_step(at, pools, (index, other))?,
     })
 }

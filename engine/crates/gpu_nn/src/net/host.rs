@@ -351,7 +351,8 @@ fn execute(
             | Step::Sdpa(_)
             | Step::AddRows(_)
             | Step::SetRows(_)
-            | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
+            | Step::L2Norm(_)
+            | Step::Transpose(_)) => vit::run(&mut mem, weights, other),
             Step::BoxDecode(d) => nms::box_decode(&mut mem, d),
             Step::AnchorDecode(d) => anchor::anchor_decode(&mut mem, weights, d),
             Step::Nms(n) => nms::nms(&mut mem, n),

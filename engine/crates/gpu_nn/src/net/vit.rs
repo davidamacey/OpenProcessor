@@ -123,6 +123,19 @@ pub struct L2Norm {
     pub eps: f32,
 }
 
+/// The token and channel axes swapped: `dst[i][c][t] = src[i][t][c]` for every image `i`. `dst`
+/// holds `src.c` tokens of `rows` channels. The two buffers are whole (the device launcher takes
+/// contiguous images) and are two buffers: a transpose cannot run in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transpose {
+    /// The tokens, `rows` of `src.c` channels.
+    pub src: View,
+    /// The transpose, `src.c` tokens of `rows` channels.
+    pub dst: View,
+    /// Tokens per image of `src`.
+    pub rows: usize,
+}
+
 impl Program {
     /// Checks one vision-transformer step; `step` is its index.
     pub(super) fn check_vit(&self, step: usize, s: &super::Step) -> Result<(), ProgramError> {
@@ -194,6 +207,22 @@ impl Program {
                 self.check_view(step, n.dst, n.rows)?;
                 if n.src.c != n.dst.c {
                     return Err(bad("a normalisation keeps its channels"));
+                }
+                Ok(())
+            }
+            S::Transpose(t) => {
+                if t.rows == 0 {
+                    return Err(bad("a transpose of no tokens"));
+                }
+                self.check_view(step, t.src, t.rows)?;
+                self.check_view(step, t.dst, t.src.c)?;
+                if t.dst.c != t.rows {
+                    return Err(bad(
+                        "a transpose writes as many channels as the source has tokens",
+                    ));
+                }
+                if t.src.buf == t.dst.buf {
+                    return Err(bad("a transpose writes a buffer other than its source"));
                 }
                 Ok(())
             }

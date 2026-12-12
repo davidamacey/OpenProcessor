@@ -55,6 +55,9 @@ mod segpose;
 mod track;
 mod track_fft;
 mod track_speed;
+mod transpose;
+#[path = "../transpose_programs/mod.rs"]
+mod transpose_programs;
 mod trunk;
 mod vit16;
 mod vprep;

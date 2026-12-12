@@ -162,7 +162,7 @@ impl Runner {
         check_areas(&AREAS)
     }
 
-    /// [`Self::check_built`] for the areas [`Self::with_transformer`] adds (`gelu` and `attn`).
+    /// [`Self::check_built`] for the areas [`Self::with_transformer`] adds (`gelu`, `attn` and `elementwise`).
     ///
     /// # Errors
     ///
@@ -350,7 +350,7 @@ impl Runner {
         Ok(self)
     }
 
-    /// Adds the launchers of the vision-transformer steps (the `gelu` and `attn` areas and the
+    /// Adds the launchers of the vision-transformer steps (the `gelu`, `attn` and `elementwise` areas and the
     /// cuBLASLt linear layers), so a program with those steps can be bound. cuBLASLt is prepared
     /// here, not during a launch.
     ///
@@ -758,6 +758,7 @@ impl Bound {
                 Op::Sdpa(a) => transformer::sdpa(runner, table, a)?,
                 Op::Rows(r) => transformer::rows(runner, table, r, &views)?,
                 Op::L2Norm(n) => transformer::l2_norm(runner, table, n)?,
+                Op::Transpose(t) => transformer::transpose(runner, table, t)?,
                 Op::AvgPool(p) => avg_pool(runner, table, p)?,
                 Op::Softmax(x) => softmax(runner, table, x)?,
                 Op::Dfl(d) => distribution(runner, table, d)?,
@@ -796,6 +797,7 @@ impl Bound {
                 Op::Sdpa16(a) => fp16.sdpa(table, a, false)?,
                 Op::SdpaFlash16(a) => fp16.sdpa(table, a, true)?,
                 Op::Rows16(r) => fp16.rows(table, r)?,
+                Op::Transpose16(t) => fp16.transpose(table, t)?,
                 Op::Linear16(l) => fp16.linear(table, l, false)?,
                 Op::LinearGelu16(l) => fp16.linear(table, l, true)?,
             }

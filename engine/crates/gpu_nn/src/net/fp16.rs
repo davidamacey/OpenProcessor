@@ -342,6 +342,26 @@ fn sequence_operands(step: &mut Step) -> Vec<Operand<'_>> {
             view: &mut r.x,
             written: Some(r.rows),
         }],
+        other => product_operands(other),
+    }
+}
+
+/// The FP16 operands of the products and the transpose over tokens (empty for any other step).
+fn product_operands(step: &mut Step) -> Vec<Operand<'_>> {
+    match step {
+        Step::Transpose(t) => {
+            let tokens = t.src.c;
+            vec![
+                Operand {
+                    view: &mut t.src,
+                    written: None,
+                },
+                Operand {
+                    view: &mut t.dst,
+                    written: Some(tokens),
+                },
+            ]
+        }
         Step::Linear(l) => {
             let mut v = vec![
                 Operand {
@@ -424,7 +444,8 @@ fn is_fp16(step: &Step, island: bool) -> bool {
         | Step::Rope(_)
         | Step::Sdpa(_)
         | Step::AddRows(_)
-        | Step::SetRows(_) => true,
+        | Step::SetRows(_)
+        | Step::Transpose(_) => true,
         Step::Attn(_) | Step::Linear(_) | Step::GlobalPool(_) => !island,
         _ => false,
     }
