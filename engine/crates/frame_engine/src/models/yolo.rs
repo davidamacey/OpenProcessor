@@ -63,6 +63,14 @@ pub enum RowKind {
 /// Values per key point of a pose answer.
 pub const KEYPOINT_VALUES: usize = 3;
 
+/// Whether the TensorRT executor can serve a network of `task`: its detector tail reads the box and class
+/// maps of a box head, so a pose head (key points from a third map) runs on the `rust` executor only
+/// (plan 13 section 4.6). The tasks the family refuses at load are not asked about here.
+#[must_use]
+pub fn has_tensorrt_form(task: Task) -> bool {
+    task != Task::Pose
+}
+
 impl RowKind {
     /// What the rows of `spec`'s answers at `hw` hold.
     ///

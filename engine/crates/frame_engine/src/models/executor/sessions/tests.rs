@@ -31,6 +31,7 @@ use crate::models::trt::trunk::TrunkTails;
 use crate::models::wired::test_support::rows_of_run;
 
 mod accuracy;
+mod no_tensorrt_form;
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
 const PLAN: &[u8] = b"plan";
@@ -433,38 +434,6 @@ fn a_current_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
     let placement = load(&f, &rust, &at).expect("loads on rust");
     assert_eq!(placement.resolution, Resolution::rust_chosen());
     assert!(trt.opened.lock().expect("lock").is_empty());
-}
-
-#[test]
-fn a_text_tower_runs_on_rust_whatever_the_executor_setting() {
-    // a text tower has no TensorRT form (plan 09 section 4.4): no setting sends it there or refuses it
-    let id = ModelId::new("clip_text");
-    let named = ExecutorChoices {
-        default: ExecutorChoice::Auto,
-        families: vec![(Family::Clip, ExecutorChoice::TensorRt)],
-    };
-    let rust_named = ExecutorChoices {
-        default: ExecutorChoice::TensorRt,
-        families: vec![(Family::Clip, ExecutorChoice::Rust)],
-    };
-    for (choices, reason) in [
-        (every(ExecutorChoice::TensorRt), "text_tower"),
-        (every(ExecutorChoice::Auto), "text_tower"),
-        (named, "text_tower"),
-        (every(ExecutorChoice::Rust), "chosen"),
-        (rust_named, "chosen"),
-    ] {
-        let f = fixture_card();
-        let (s, _) = sessions(&f, Ok(host()), choices);
-        s.text_tower(&id);
-        ModelEvents(f.metrics.clone()).model_loaded(&id, true);
-        assert_eq!(
-            gauge(&f.metrics),
-            format!(
-                "op_frame_engine_model_executor{{model=\"clip_text\",executor=\"rust\",reason=\"{reason}\"}} 1"
-            )
-        );
-    }
 }
 
 /// The one `nrc` output of a test engine and the model it is named for.

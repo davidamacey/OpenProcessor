@@ -16,6 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gpu_nn::net::fp16::Precision;
+use yolors::arch::Task;
 
 use super::device::host_of;
 use super::embed::{self, Rows};
@@ -26,6 +27,7 @@ use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
 use crate::models::faces::manifest_hw;
 use crate::models::families::{Family, Folder, detector_shapes};
+use crate::models::yolo::has_tensorrt_form;
 use crate::repository::{ServingConfig, read_config, versions};
 
 /// One engine the settings need.
@@ -110,6 +112,10 @@ fn served_shapes(
         Family::Yolo => {
             let m = yolors::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = m.input_hw().map_err(|e| e.to_string())?;
+            let task = Task::parse(m.task.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;
+            if !has_tensorrt_form(task) {
+                return Ok(None);
+            }
             Ok(Some((
                 detector_shapes(own, true),
                 settings.yolo_precision,

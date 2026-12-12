@@ -32,7 +32,7 @@ use super::rows::{
 use super::trt::embed::{self, Rows, RowsPlacement, TrtRowsPlacement};
 use super::trt::ocr as trt_ocr;
 use super::wired::{Forward, Open, WiredBuilder, Wiring};
-use super::yolo::{DetectRun, YoloBuilder, YoloForward};
+use super::yolo::{DetectRun, RowKind, YoloBuilder, YoloForward};
 use crate::geometry::DetShape;
 use crate::repository::{Families, FamilyError, LoadRequest, ServingConfig};
 
@@ -471,6 +471,8 @@ impl<D: DeviceBackend> Job<'_, D> {
         let shapes = detector_shapes(own, self.rect_shapes);
         let spec =
             yolors::arch::Spec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
+        // what the rows hold (a pose network's carry key points), decided once from the network itself
+        let kind = RowKind::of(&spec, own).map_err(|e| refused(self.name, e))?;
         let placement = self
             .sessions
             .place_yolo(self.name, &self.at, &spec, &shapes, &self.governor)
@@ -483,8 +485,9 @@ impl<D: DeviceBackend> Job<'_, D> {
             shapes.clone(),
         );
         let open = open(move |ctx| {
-            Ok(Box::new(YoloForward::new(
+            Ok(Box::new(YoloForward::of(
                 sessions.yolo_on(ctx, &at, &m, &set, &placement)?,
+                kind,
             )))
         });
         let wiring = self.wiring(open);

@@ -156,6 +156,9 @@ pub enum Reason {
     EngineStale,
     /// A text tower: it has no TensorRT form, so every setting but `rust` runs it on `rust`.
     TextTower,
+    /// A pose network: its head has key points the TensorRT executor's detector tail does not read, so
+    /// it has no TensorRT form and every setting but `rust` runs it on `rust` (plan 13 section 4.6).
+    PoseHead,
 }
 
 impl Reason {
@@ -168,6 +171,7 @@ impl Reason {
             Self::EngineMissing => "engine_missing",
             Self::EngineStale => "engine_stale",
             Self::TextTower => "text_tower",
+            Self::PoseHead => "pose_head",
         }
     }
 }
