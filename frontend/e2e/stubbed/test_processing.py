@@ -22,6 +22,9 @@ WIDE = {'width': 1440, 'height': 2000}
 SERVED = json.loads(
     (Path(__file__).parents[2] / 'src/lib/test/fixtures/processingServed.json').read_text()
 )
+VIDEO_SERVED = json.loads(
+    (Path(__file__).parents[2] / 'src/lib/test/fixtures/processingVideoServed.json').read_text()
+)
 STAGES = [row['stage'] for row in SERVED['library_full']['stage_rows']]
 
 
@@ -54,8 +57,16 @@ TEXT_LOST = {
 }
 
 
+def _video_routes(stub):
+    """The three video routes of a library: the served view for a read and a preview, 200 for a save."""
+    stub.on('GET', r'/processing/video$', VIDEO_SERVED['full'])
+    stub.on('POST', r'/processing/video/preview$', VIDEO_SERVED['full'])
+    stub.on('PUT', r'/processing/video$', {**VIDEO_SERVED['full'], 'revision': 6})
+
+
 def _open(stub, page, app_url):
     _base(stub)
+    _video_routes(stub)
     stub.on('GET', r'/processing$', _view())
     page.goto(f'{app_url}/p/default/settings/processing')
     page.get_by_test_id('processing-picker').wait_for(timeout=ACTION_TIMEOUT_MS)
@@ -238,3 +249,20 @@ def test_a_save_that_turns_stages_on_offers_the_served_backfill(
     page.set_viewport_size(NARROW)
     page.wait_for_timeout(300)
     _shot(page, screenshots_dir, 'processing-430-backfill')
+
+
+def test_a_library_shows_its_video_section(stub, page, app_url):
+    previews = []
+
+    def preview(request, _m):
+        previews.append(json.loads(request.post_data))
+        return VIDEO_SERVED['full']
+
+    _open(stub, page, app_url)
+    stub.on('POST', r'/processing/video/preview$', preview)
+    page.get_by_test_id('video-processing-custom').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('preset-card-find_in_videos')).to_be_visible()
+    with page.expect_request(lambda r: r.url.endswith('/processing/video/preview')):
+        page.get_by_test_id('video-keep-stills').check()
+    assert previews
+    assert previews[-1]['keep_stills'] is True
