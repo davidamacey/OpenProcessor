@@ -67,6 +67,20 @@ pub enum Fault {
     },
 }
 
+/// What waits for a launched batch: called once, with the model and the batch it launched, it
+/// waits for the card and returns one output per job, like [`Model::run`].
+pub type Finish<M, J, K> = Box<
+    dyn FnOnce(&mut M, &Batch<J, K>) -> Result<Vec<<J as Job>::Output>, Fault> + Send + 'static,
+>;
+
+/// What [`Model::launch`] came to.
+pub enum Launched<M, J: Job, K> {
+    /// The batch is already finished: one output per job.
+    Done(Vec<J::Output>),
+    /// The batch is queued on the card and has not been waited for.
+    Queued(Finish<M, J, K>),
+}
+
 /// A model on the card, run by its runner thread.
 pub trait Model<D: DeviceBackend>: Send + 'static {
     /// The job type.
@@ -85,6 +99,28 @@ pub trait Model<D: DeviceBackend>: Send + 'static {
         &mut self,
         batch: &Batch<Self::Job, Self::Key>,
     ) -> Result<Vec<<Self::Job as Job>::Output>, Fault>;
+
+    /// Queue one batch on the card and return before its outputs are read, so the runner can
+    /// queue the next batch behind it ([`Launched::Queued`]); the closure it returns waits and
+    /// answers. A model whose passes are not split in two keeps this default, which runs the batch
+    /// to the end ([`Launched::Done`]).
+    ///
+    /// A model that queues work holds, until its [`Finish`] ran, everything that work uses (its
+    /// readback block above all), and lets the card's stream order keep its fixed buffers safe: at
+    /// most [`crate::runner::MAX_IN_FLIGHT`] launched batches wait at once.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`]; [`Fault::Refused`] names a job by its place in `batch`.
+    fn launch(
+        &mut self,
+        batch: &Batch<Self::Job, Self::Key>,
+    ) -> Result<Launched<Self, Self::Job, Self::Key>, Fault>
+    where
+        Self: Sized,
+    {
+        self.run(batch).map(Launched::Done)
+    }
 
     /// Run one throw-away batch of `batch_size` jobs, so kernels, cuBLASLt plans and graphs for
     /// that size exist before the model is ready. Triton's `model_warmup`.

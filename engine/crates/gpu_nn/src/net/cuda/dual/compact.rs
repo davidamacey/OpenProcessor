@@ -132,18 +132,28 @@ impl PrecisionSessions {
                 reran: 0,
             });
         }
-        let rerun = self.rerun.as_mut().ok_or_else(|| {
-            PrecisionError::Batch("an FP32 session reported an FP16 overflow".into())
-        })?;
         let per_image = self.captured.output_len(batch)? / batch;
         // The rerun writes the flagged images' rows into a batch-sized buffer: a rare path.
         let mut rows = vec![0.0; per_image * batch];
-        let (runner, source, readback) = self.captured.rerun_parts();
+        let rerun = self.rerun.as_mut().ok_or_else(super::overflow_on_fp32)?;
         rerun.fill(
-            (runner, source, readback),
+            self.captured.rerun_parts()?,
             (&flagged, suppression),
             &mut rows,
         )?;
+        Ok(self.spliced(batch, images, &flagged, &rows))
+    }
+
+    /// The compact answer of a batch whose `flagged` images were rerun in FP32 into `rows`: those
+    /// images whole, the others as the compact read kept them.
+    pub(super) fn spliced(
+        &self,
+        batch: usize,
+        images: Vec<Option<ImageRows>>,
+        flagged: &[usize],
+        rows: &[f32],
+    ) -> CompactOutcome {
+        let per_image = rows.len() / batch.max(1);
         let images = images
             .into_iter()
             .enumerate()
@@ -153,7 +163,7 @@ impl PrecisionSessions {
                 })
             })
             .collect();
-        Ok(CompactOutcome {
+        CompactOutcome {
             images,
             precision: if flagged.len() == batch {
                 Precision::Fp32
@@ -162,6 +172,6 @@ impl PrecisionSessions {
             },
             fell_back: true,
             reran: flagged.len(),
-        })
+        }
     }
 }

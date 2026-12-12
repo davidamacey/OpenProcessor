@@ -25,7 +25,6 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::Hash;
-use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -359,12 +358,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                 device: &shared.dev,
             })
             .map_err(fail)?;
-        let mut unit = UnitRunner {
-            model,
-            cap: shared.gov.class_cap(id),
-            id: id.clone(),
-            _device: PhantomData,
-        };
+        let mut unit = UnitRunner::new(model, shared.gov.class_cap(id), id.clone());
         let setup = move || {
             for size in sizes {
                 unit.warm_up(size).map_err(|fault| LoadError::WarmUp {
@@ -372,7 +366,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                     fault,
                 })?;
             }
-            Ok(move |batch| unit.run_batch(batch))
+            Ok(unit)
         };
         let runner = ModelRunner::spawn(
             id.clone(),

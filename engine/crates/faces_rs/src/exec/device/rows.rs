@@ -8,7 +8,7 @@
 //! pass, which it only asks for when the threshold is at or above the floor: the cells it does not
 //! get hold no anchor it would keep.
 
-use gpu_nn::net::cuda::{CompactOutcome, DeviceSource, RowsReadSpec};
+use gpu_nn::net::cuda::{CompactOutcome, DeviceSource, PendingRun, RowsReadSpec, Started};
 use gpu_nn::net::fp16::Precision;
 
 use super::{DeviceError, DeviceSession};
@@ -74,6 +74,35 @@ impl DeviceSession {
         Ok(self
             .sessions
             .run_compact_from_device_at(precision, batch, parts)?)
+    }
+
+    /// [`Self::run_compact_from_device_at`] split in two, as [`Self::launch_from_device_at`]:
+    /// [`Self::finish_compact`] answers the batch.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::launch_from_device_at`]; [`DeviceError::Session`] when
+    /// [`Self::with_compact_rows`] was not called.
+    pub fn launch_compact_from_device_at(
+        &mut self,
+        precision: Precision,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Started<CompactOutcome>, DeviceError> {
+        Ok(self
+            .sessions
+            .launch_compact_from_device_at(precision, batch, parts)?)
+    }
+
+    /// Waits for a batch of [`Self::launch_compact_from_device_at`] and answers it as
+    /// [`Self::run_compact_from_device_at`] would have.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Session`] when the pass, a copy or the FP32 rerun failed, or `pending` was
+    /// launched with the full read.
+    pub fn finish_compact(&mut self, pending: PendingRun) -> Result<CompactOutcome, DeviceError> {
+        Ok(self.sessions.finish_compact(pending)?)
     }
 
     /// [`Self::run_compact_from_device_at`] at the session's precision.

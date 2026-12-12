@@ -16,7 +16,7 @@ use std::time::Duration;
 use cudakit::cudarc::driver::{DevicePtr, result};
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{
-    Consumed, DeviceSource, Model, PrecisionSessions, ReadyEvent, session_arena_bytes,
+    Consumed, DeviceSource, Model, PrecisionSessions, ReadyEvent, Started, session_arena_bytes,
 };
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::heads::Softmax;
@@ -786,5 +786,68 @@ fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another()
                 }
             }
         }
+    }
+}
+
+/// Batches launched two at a time (plan 16 V4): a batch whose middle image overflows FP16 is
+/// finished after the next batch, made of other images, has replaced the session's input; its
+/// overflowing image is rerun in FP32 from its own slot and spliced between its batch-mates' FP16
+/// rows, the same bytes as the one-at-a-time run, at every batch size.
+#[test]
+fn a_launched_batch_reruns_its_overflowing_image_from_its_own_slot_behind_the_next_batch() {
+    let Some(card) = card() else { return };
+    let mut fp16 = open(&card, "launch_overflow", true, SCALE);
+    let stream = card.runtime.stream();
+    for batch in [1, 3, MAX_BATCH] {
+        // round r: image i is bright (overflows) when i + r is odd, else a dark value of its own
+        let bytes = |round: usize| -> Vec<u8> {
+            (0..batch)
+                .flat_map(|i| {
+                    let dark = u8::try_from(2 + (round * batch + i) % 7).expect("a byte");
+                    flat(if (i + round) % 2 == 1 { 255 } else { dark })
+                })
+                .collect()
+        };
+        let slots: Vec<_> = (0..4)
+            .map(|round| stream.clone_htod(&bytes(round)).expect("an upload"))
+            .collect();
+        stream.synchronize().expect("uploaded");
+        let part = |slot: &cudakit::cudarc::driver::CudaSlice<u8>| {
+            let (addr, _guard) = slot.device_ptr(stream);
+            DeviceSource::new(addr, slot.len())
+        };
+        let want: Vec<_> = slots
+            .iter()
+            .map(|s| {
+                fp16.run_from_device_at(Precision::Fp16, batch, &[part(s)])
+                    .expect("one at a time")
+            })
+            .collect();
+        let launch = |fp16: &mut PrecisionSessions, slot| match fp16
+            .launch_from_device_at(Precision::Fp16, batch, &[part(slot)])
+            .expect("launched")
+        {
+            Started::Queued(pending) => pending,
+            Started::Done(_) => panic!("queued"),
+        };
+        let mut got = Vec::new();
+        let mut before = launch(&mut fp16, &slots[0]);
+        for slot in &slots[1..] {
+            let next = launch(&mut fp16, slot);
+            assert_eq!(fp16.in_flight(), 2);
+            got.push(fp16.finish(before).expect("finished"));
+            before = next;
+        }
+        got.push(fp16.finish(before).expect("finished"));
+        let reran: usize = got.iter().map(|o| o.reran).sum();
+        assert!(reran > 0, "batch {batch}: bright images were rerun");
+        for (round, (g, w)) in got.iter().zip(&want).enumerate() {
+            assert_eq!(
+                (bits(&g.rows), g.reran, g.precision),
+                (bits(&w.rows), w.reran, w.precision),
+                "batch {batch} round {round}"
+            );
+        }
+        eprintln!("batch {batch}: 4 launched batches identical, images rerun {reran}");
     }
 }

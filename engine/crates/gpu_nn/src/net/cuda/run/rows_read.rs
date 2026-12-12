@@ -23,6 +23,7 @@
 
 use cudakit::cudarc::driver::{CudaSlice, CudaView};
 
+use super::readback::KeptLayout;
 use super::{Bound, CudaRunError, Readback, Runner};
 use crate::kernels::norm::RowsShape;
 
@@ -64,6 +65,18 @@ pub struct CompactRead {
     /// Each image's rows; `None` for an image whose FP16 casts flagged a value FP16 cannot hold.
     pub images: Vec<Option<ImageRows>>,
     /// The flagged images, by position in the batch.
+    pub flagged: Vec<usize>,
+}
+
+/// A compact read taken from the block before its crowded images are read whole
+/// ([`Bound::take_compact`]).
+#[derive(Debug)]
+pub(in crate::net::cuda) struct KeptImages {
+    /// Each image's kept rows; `None` for a flagged image and for a crowded one, until filled.
+    pub images: Vec<Option<ImageRows>>,
+    /// The images above the cap in some key, by position.
+    pub crowded: Vec<usize>,
+    /// The flagged images, by position.
     pub flagged: Vec<usize>,
 }
 
@@ -185,6 +198,26 @@ impl Bound {
         rows: &mut RowsRead,
         flags: Option<&CudaSlice<u32>>,
     ) -> Result<CompactRead, CudaRunError> {
+        let layout = self.queue_compact(runner, readback, rows, flags)?;
+        runner.stream.synchronize()?;
+        let kept = self.take_compact(readback, rows, &layout)?;
+        self.fill_crowded(runner, readback, kept)
+    }
+
+    /// Queues the compact read of the pass queued before it on `runner`'s stream: the counts
+    /// zeroed, one gather per key, and the copies of the flags, counts and lists into `readback`.
+    /// Nothing is waited for; [`Self::take_compact`] reads the block once the copies are complete.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_compact`], less the wait's.
+    pub(in crate::net::cuda) fn queue_compact(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        rows: &mut RowsRead,
+        flags: Option<&CudaSlice<u32>>,
+    ) -> Result<KeptLayout, CudaRunError> {
         let batch = self.plan.batch;
         let spec = &rows.spec;
         let per_image = self.plan.output.len / batch.max(1);
@@ -237,35 +270,83 @@ impl Bound {
                 rows.out.slice(first..first + list)
             })
             .collect();
-        let got = readback.download_kept(runner.stream(), flags, &counts, &lists)?;
+        readback.queue_kept(runner.stream(), flags, &counts, &lists)
+    }
+
+    /// Each image's kept rows from the copies [`Self::queue_compact`] queued, which the caller
+    /// has waited for. An image above the cap in some key is named in [`KeptImages::crowded`] and
+    /// left `None`, as a flagged one is: its whole rows are read from the arena by
+    /// [`Self::fill_crowded`] while it still holds this pass's output.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a layout larger than the block.
+    pub(in crate::net::cuda) fn take_compact(
+        &self,
+        readback: &mut Readback,
+        rows: &RowsRead,
+        layout: &KeptLayout,
+    ) -> Result<KeptImages, CudaRunError> {
+        let batch = self.plan.batch;
+        let spec = &rows.spec;
+        let stride = spec.width + 1;
+        let got = readback.take_kept(layout)?;
         let mut images = Vec::with_capacity(batch);
+        let mut crowded = Vec::new();
         for image in 0..batch {
             if got.flagged.contains(&image) {
                 images.push(None);
                 continue;
             }
-            let crowded = got.counts.iter().any(|c| c[image] as usize > spec.cap);
-            images.push(Some(if crowded {
-                ImageRows::Whole(self.read_image(runner, readback, image, per_image)?)
-            } else {
-                let mut kept = KeptRows {
-                    ids: Vec::new(),
-                    values: Vec::new(),
-                };
-                for (counts, rows_of) in got.counts.iter().zip(&got.lists) {
-                    for slot in 0..counts[image] as usize {
-                        let at = (image * spec.cap + slot) * stride;
-                        kept.ids.push(rows_of[at].to_bits());
-                        kept.values.extend_from_slice(&rows_of[at + 1..at + stride]);
-                    }
+            if got.counts.iter().any(|c| c[image] as usize > spec.cap) {
+                crowded.push(image);
+                images.push(None);
+                continue;
+            }
+            let mut kept = KeptRows {
+                ids: Vec::new(),
+                values: Vec::new(),
+            };
+            for (counts, rows_of) in got.counts.iter().zip(&got.lists) {
+                for slot in 0..counts[image] as usize {
+                    let at = (image * spec.cap + slot) * stride;
+                    kept.ids.push(rows_of[at].to_bits());
+                    kept.values.extend_from_slice(&rows_of[at + 1..at + stride]);
                 }
-                ImageRows::Kept(kept)
-            }));
+            }
+            images.push(Some(ImageRows::Kept(kept)));
         }
-        Ok(CompactRead {
+        Ok(KeptImages {
             images,
+            crowded,
             flagged: got.flagged,
         })
+    }
+
+    /// `kept` with each crowded image read whole from the arena, which must still hold the output
+    /// of the pass `kept` was read from (no pass queued after it on the stream).
+    ///
+    /// # Errors
+    ///
+    /// The driver's error for a failed copy.
+    pub(in crate::net::cuda) fn fill_crowded(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        kept: KeptImages,
+    ) -> Result<CompactRead, CudaRunError> {
+        let KeptImages {
+            mut images,
+            crowded,
+            flagged,
+        } = kept;
+        let per_image = self.plan.output.len / self.plan.batch.max(1);
+        for image in crowded {
+            images[image] = Some(ImageRows::Whole(
+                self.read_image(runner, readback, image, per_image)?,
+            ));
+        }
+        Ok(CompactRead { images, flagged })
     }
 
     /// Every row of `image` of the pass just run (the output stays in the arena until the next
@@ -283,6 +364,11 @@ impl Bound {
         })? + image * per_image * 4;
         let region = self.arena.buffer.slice(first..first + per_image * 4);
         Ok(readback.download(runner.stream(), None, &region)?.rows)
+    }
+
+    /// The overflow words the pass's casts set, one per image; `None` for a pass with no casts.
+    pub(in crate::net::cuda) fn flags(&self) -> Option<&CudaSlice<u32>> {
+        self.flag.as_ref()
     }
 
     /// Whether the output is whole rows of `rows`' width, which a compact read needs.
