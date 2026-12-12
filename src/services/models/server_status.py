@@ -19,6 +19,7 @@ from typing import Any
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
+from src.services.models.precision_accuracy import read_accuracy
 
 
 logger = get_logger(__name__)
@@ -32,6 +33,8 @@ class ServerProbe:
     reachable: bool
     states: dict[str, dict[str, Any]] = field(default_factory=dict)
     metrics: dict[str, dict[str, float]] = field(default_factory=dict)
+    #: Each loaded model's accuracy row (``precision_accuracy.py``); ``None`` when the engine's metrics could not be read.
+    accuracy: dict[str, dict[str, Any]] | None = None
 
 
 def engine_metrics(statistics: dict[str, Any]) -> dict[str, dict[str, float]]:
@@ -80,5 +83,9 @@ async def probe_engine() -> ServerProbe:
         logger.warning('models_status_engine_failed', error=str(exc))
         return ServerProbe(endpoint, False)
     return ServerProbe(
-        endpoint, True, {row['name']: row for row in rows}, engine_metrics(statistics)
+        endpoint,
+        True,
+        {row['name']: row for row in rows},
+        engine_metrics(statistics),
+        await read_accuracy(),
     )

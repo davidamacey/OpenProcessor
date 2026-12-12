@@ -176,6 +176,7 @@ async def models_status(
             # with external-service entries (segmenter, VLM), which have
             # no Triton repository entry at all.
             'unloadable': True,
+            **({'accuracy': row} if (row := (probe.accuracy or {}).get(name)) else {}),
         }
 
     region = get_active_region_profile()
