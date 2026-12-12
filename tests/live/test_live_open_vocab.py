@@ -50,7 +50,6 @@ def test_schema_and_template(api_client: Any) -> None:
     rows = {(f['scope'], f['field']) for f in schema.json()['fields']}
     assert {
         ('target', 'prompt'),
-        ('set', 'run_on_ingest'),
         ('gating', 'tier2_vlm_precheck'),
     } <= rows
     listing = api_client.get('/open_vocab', params={'include_templates': 'true'}).json()

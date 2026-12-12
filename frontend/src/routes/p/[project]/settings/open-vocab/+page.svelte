@@ -48,7 +48,6 @@
     { id: 'name', label: 'Name', value: (s) => s.display_name },
     { id: 'revision', label: 'Revision', numeric: true, value: (s) => s.revision ?? 0 },
     { id: 'targets', label: 'Targets', numeric: true, value: (s) => s.n_enabled_targets },
-    { id: 'ingest', label: 'Runs on ingest', value: (s) => String(s.run_on_ingest) },
     { id: 'updated', label: 'Updated', value: (s) => s.updated_at ?? '' },
     { id: 'actions', label: 'Actions', acts: true },
   ];
@@ -159,8 +158,6 @@
                 </span>
               {:else if col.id === 'targets'}
                 <span class="text-meta">{s.n_enabled_targets} of {s.n_targets} on</span>
-              {:else if col.id === 'ingest'}
-                <span class="text-meta">{s.run_on_ingest ? 'Yes' : 'No'}</span>
               {:else if col.id === 'updated'}
                 <span class="text-meta text-fg-3">
                   {s.updated_at ? formatInstant(s.updated_at) : '—'}

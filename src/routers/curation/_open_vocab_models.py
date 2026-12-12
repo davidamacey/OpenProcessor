@@ -70,7 +70,6 @@ class OpenVocabBody(BaseModel):
     targets: list[OpenVocabTargetBody] = Field(default_factory=list)
     image_max_side: int = DEFAULT_IMAGE_MAX_SIDE
     dedup_iou: float = DEFAULT_DEDUP_IOU
-    run_on_ingest: bool = False
     max_enabled_targets: int = DEFAULT_MAX_ENABLED_TARGETS
     gating: OpenVocabGatingBody = Field(default_factory=OpenVocabGatingBody)
 
@@ -84,7 +83,6 @@ class OpenVocabSummary(BaseModel):
     display_name: str
     n_targets: int
     n_enabled_targets: int
-    run_on_ingest: bool
     active: bool
     active_revision: int | None = None
     updated_at: str | None = None

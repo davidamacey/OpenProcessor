@@ -27,7 +27,6 @@ const CASES: [string, string[]][] = [
     'OpenVocabBody',
     keys({
       display_name: true,
-      run_on_ingest: true,
       image_max_side: true,
       dedup_iou: true,
       max_enabled_targets: true,
@@ -97,7 +96,6 @@ const CASES: [string, string[]][] = [
       display_name: true,
       n_targets: true,
       n_enabled_targets: true,
-      run_on_ingest: true,
       active: true,
       active_revision: true,
       updated_at: true,
@@ -318,7 +316,6 @@ describe('open-vocabulary types vs the vendored contract', () => {
           display_name: true,
           n_targets: true,
           n_enabled_targets: true,
-          run_on_ingest: true,
           active: true,
         }),
       ],

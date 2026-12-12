@@ -45,7 +45,6 @@ export type OpenVocabGatingBody = {
 
 export type OpenVocabBody = {
   display_name?: string;
-  run_on_ingest?: boolean;
   image_max_side?: number;
   dedup_iou?: number;
   max_enabled_targets?: number;
@@ -70,7 +69,6 @@ export interface OpenVocabSummary {
   display_name: string;
   n_targets: number;
   n_enabled_targets: number;
-  run_on_ingest: boolean;
   active: boolean;
   active_revision?: number | null;
   updated_at?: string | null;

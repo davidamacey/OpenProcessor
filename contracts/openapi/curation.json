@@ -47818,11 +47818,6 @@
             "title": "Max Enabled Targets",
             "type": "integer"
           },
-          "run_on_ingest": {
-            "default": false,
-            "title": "Run On Ingest",
-            "type": "boolean"
-          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/OpenVocabTargetBody"
@@ -48396,10 +48391,6 @@
             ],
             "title": "Revision"
           },
-          "run_on_ingest": {
-            "title": "Run On Ingest",
-            "type": "boolean"
-          },
           "source": {
             "enum": [
               "stored",
@@ -48429,7 +48420,6 @@
           "display_name",
           "n_targets",
           "n_enabled_targets",
-          "run_on_ingest",
           "active"
         ],
         "title": "OpenVocabSummary",

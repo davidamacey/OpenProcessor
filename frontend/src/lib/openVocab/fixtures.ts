@@ -94,13 +94,6 @@ export function schemaFixture(): OpenVocabSchema {
       row({ scope: 'set', field: 'display_name', label: 'Display name' }),
       row({
         scope: 'set',
-        field: 'run_on_ingest',
-        label: 'Run on ingest',
-        type: 'bool',
-        default: false,
-      }),
-      row({
-        scope: 'set',
         field: 'image_max_side',
         label: 'Longest image side',
         type: 'int',
@@ -173,7 +166,6 @@ export function schemaFixture(): OpenVocabSchema {
 export function bodyFixture(over: Partial<OpenVocabBody> = {}): OpenVocabBody {
   return {
     display_name: 'Widgets',
-    run_on_ingest: false,
     image_max_side: 1024,
     dedup_iou: 0.5,
     max_enabled_targets: 8,
@@ -225,7 +217,6 @@ export function summaryFixture(over: Partial<OpenVocabSummary> = {}): OpenVocabS
     display_name: 'Widgets',
     n_targets: 2,
     n_enabled_targets: 2,
-    run_on_ingest: false,
     active: false,
     active_revision: null,
     updated_at: '2026-10-02T09:00:00Z',
