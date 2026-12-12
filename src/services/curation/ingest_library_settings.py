@@ -18,11 +18,54 @@ from src.services.curation import processing_store
 from src.services.curation.ingest_recipe import curation_recipe
 from src.services.library.encoder_choice import encoder_for
 from src.services.library.settings import values_of
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.domain.processing_choice import ProcessingChoice, ProcessingStage
     from src.schemas.curation.processing import StageOverride
     from src.services.curation.ingest_recipe import IngestRecipe
+    from src.services.curation.processing_store import StoredProcessing
+
+
+#: Distinct stage sets one upload request may carry: each set is its own ingest call, so a
+#: request that names more is refused before any photo is kept.
+MAX_STAGE_SETS_PER_REQUEST = 8
+TOO_MANY_STAGE_SETS = (
+    'One upload can use at most {limit} different task sets, and this one names {sets}. '
+    'Split it into more than one upload.'
+)
+
+
+async def _stored_choice() -> StoredProcessing:
+    """The bound project's stored choice, read in a short transaction of its own (409 for a stored
+    choice that breaks the rules: never repaired, a person writes a new one)."""
+    async with async_session_factory()() as session:
+        try:
+            return await processing_store.read(
+                session, current_project_id(), current_project().record.kind
+            )
+        except processing_store.StoredChoiceInvalidError as exc:
+            raise processing_store.refused(exc.error, 409) from exc
+
+
+def _narrowed(choice: ProcessingChoice, stages: StageOverride | None) -> ProcessingChoice:
+    if stages is None:
+        return choice
+    try:
+        return narrow(choice, stages.stated(), faces_enabled=faces_enabled()).choice
+    except ChoiceError as err:
+        raise processing_store.refused(err) from err
+
+
+def _recipe_of(stored: StoredProcessing, choice: ProcessingChoice) -> IngestRecipe:
+    record = current_project().record
+    if record.kind != 'library':
+        return curation_recipe(None, choice)
+    values = values_of(stored.row.library if stored.row else {})
+    return curation_recipe(encoder_for(record, values), choice, values)
 
 
 async def project_recipe(stages: StageOverride | None = None) -> IngestRecipe:
@@ -40,19 +83,35 @@ async def project_recipe(stages: StageOverride | None = None) -> IngestRecipe:
             (never repaired: a person writes a new one); 422 ``processing_invalid`` for an override
             that turns on a stage the choice has off.
     """
-    record = current_project().record
-    async with async_session_factory()() as session:
-        try:
-            stored = await processing_store.read(session, current_project_id(), record.kind)
-        except processing_store.StoredChoiceInvalidError as exc:
-            raise processing_store.refused(exc.error, 409) from exc
-    choice = stored.choice
-    if stages is not None:
-        try:
-            choice = narrow(choice, stages.stated(), faces_enabled=faces_enabled()).choice
-        except ChoiceError as err:
-            raise processing_store.refused(err) from err
-    if record.kind != 'library':
-        return curation_recipe(None, choice)
-    values = values_of(stored.row.library if stored.row else {})
-    return curation_recipe(encoder_for(record, values), choice, values)
+    stored = await _stored_choice()
+    return _recipe_of(stored, _narrowed(stored.choice, stages))
+
+
+async def project_recipes(
+    stages: StageOverride | None, per_file: Sequence[StageOverride | None]
+) -> list[IngestRecipe]:
+    """One recipe per file of an upload: the project's stored choice (read once), narrowed by the
+    request's ``stages``, narrowed again by the file's own set. A file's set can only narrow the
+    request's: a ``true`` for a stage the request's set has off is refused (422 ``processing_invalid``,
+    ``stage_not_in_choice``). Files whose effective stages are equal get the same recipe object.
+
+    Raises:
+        RequestRejectedError: as :func:`project_recipe`; 422 ``too_many_stage_sets`` when the files
+            name more than :data:`MAX_STAGE_SETS_PER_REQUEST` different effective sets.
+    """
+    stored = await _stored_choice()
+    run = _narrowed(stored.choice, stages)
+    by_stages: dict[frozenset[ProcessingStage], IngestRecipe] = {}
+    recipes: list[IngestRecipe] = []
+    for file_stages in per_file:
+        choice = _narrowed(run, file_stages)
+        if choice.stages not in by_stages:
+            by_stages[choice.stages] = _recipe_of(stored, choice)
+        recipes.append(by_stages[choice.stages])
+    if len(by_stages) > MAX_STAGE_SETS_PER_REQUEST:
+        raise rejection(
+            422,
+            'too_many_stage_sets',
+            TOO_MANY_STAGE_SETS.format(limit=MAX_STAGE_SETS_PER_REQUEST, sets=len(by_stages)),
+        )
+    return recipes

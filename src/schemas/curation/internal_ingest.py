@@ -56,6 +56,13 @@ class UploadedPhoto(BaseModel):
     size: int = Field(ge=0)
     imohash: str = Field(pattern=_IMOHASH.pattern)
     sha256: str = Field(pattern=_SHA256.pattern)
+    stages: StageOverride | None = Field(
+        default=None,
+        description=(
+            "The stages this photo skips (`false` each), narrowing the request's set, which narrows the "
+            "project's choice; the front fills it from the form's `stages_by_file`."
+        ),
+    )
 
 
 class CoreOptions(BaseModel):
@@ -107,6 +114,9 @@ class UploadedRequest(BaseModel):
             photo.index >= len(self.options.image_ids) for photo in self.photos
         ):
             msg = 'options.image_ids has no entry for a photo'
+            raise ValueError(msg)
+        if self.options is not None and any(photo.stages is not None for photo in self.photos):
+            msg = 'a core upload carries its switches in options; it has no per-photo stage sets'
             raise ValueError(msg)
         return self
 

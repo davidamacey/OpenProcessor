@@ -15941,6 +15941,7 @@
               "preview_stale",
               "in_use",
               "processing_invalid",
+              "too_many_stage_sets",
               "face_exists",
               "protected_by_model",
               "detector_in_use",
