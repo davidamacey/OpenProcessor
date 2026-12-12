@@ -223,3 +223,55 @@ async fn a_curation_upload_forwards_its_stages_field() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_curation_upload_forwards_each_files_own_stages_on_its_photo() {
+    bounded("a_curation_upload_forwards_each_files_own_stages", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        let by_file = r#"{"1": {"stages": {"ocr": false}}}"#;
+        let answer = post(
+            &front,
+            "/curation/projects/p7/ingest/upload",
+            multipart(&[
+                Part::File("a.jpg", BYTES),
+                Part::File("b.jpg", b"abcd"),
+                Part::Text("stages_by_file", by_file),
+            ]),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let calls = control.uploaded.lock().unwrap().clone();
+        let photos = calls[0]["photos"].as_array().unwrap();
+        assert!(photos[0].get("stages").is_none(), "{}", photos[0]);
+        assert_eq!(photos[1]["stages"], json!({"ocr": false}));
+        assert!(calls[0].get("stages").is_none(), "{}", calls[0]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_core_routes_refuse_stages_by_file_as_an_unknown_field() {
+    bounded("the_core_routes_refuse_stages_by_file", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        let by_file = r#"{"0": {"stages": {"ocr": false}}}"#;
+        for (path, file) in [("/ingest/batch", "images"), ("/ingest", "image")] {
+            let answer = post(
+                &front,
+                path,
+                multipart(&[
+                    Part::FileIn(file, "a.jpg", BYTES),
+                    Part::Text("stages_by_file", by_file),
+                ]),
+            )
+            .await;
+            assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
+            let body: Value = serde_json::from_slice(&answer.body).unwrap();
+            assert_eq!(body["detail"][0]["type"], "extra_forbidden", "{path}");
+            assert_eq!(body["detail"][0]["loc"], json!(["body", "stages_by_file"]));
+        }
+        assert!(control.uploaded.lock().unwrap().is_empty());
+    })
+    .await;
+}

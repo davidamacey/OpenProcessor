@@ -3,6 +3,8 @@
 //! and from `src/services/curation/upload_ingest.py`: which identifier a photo gets, which
 //! extension it is judged by, and the per-photo refusals with their messages.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
@@ -66,6 +68,88 @@ pub fn parse_stages(raw: &str) -> Result<Value, Refusal> {
         Ok(_) => Err(invalid("dict_type", "Input should be a JSON object".into())),
         Err(e) => Err(invalid("json_invalid", format!("Invalid JSON: {e}"))),
     }
+}
+
+/// The `stages_by_file` field of a curation upload: a JSON object from a file's 0-based send index
+/// to `{"stages": {...}}`, the stages that file skips, narrowing the request's `stages`. Returns
+/// the `stages` object of each file that names one. Like [`parse_stages`] it checks the shape only:
+/// the Python API owns the stage names and answers 422 `processing_invalid` for one it does not
+/// know or may not turn on.
+///
+/// # Errors
+///
+/// [`Refusal::Validation`] (422, FastAPI's list shape) for text that is not a JSON object, a key
+/// that is not the canonical decimal index of one of the `files` files, a value that is not an
+/// object, a key of a value other than `stages` (the `video` key is not accepted yet), or a
+/// `stages` that is not an object.
+pub fn parse_stages_by_file(raw: &str, files: usize) -> Result<BTreeMap<usize, Value>, Refusal> {
+    let invalid = |kind: &str, msg: String, key: Option<&str>| {
+        let mut loc = vec![json!("body"), json!("stages_by_file")];
+        loc.extend(key.map(|k| json!(k)));
+        Refusal::Validation(vec![json!({
+            "type": kind,
+            "loc": loc,
+            "msg": msg,
+            "input": raw,
+        })])
+    };
+    let object = match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Object(map)) => map,
+        Ok(_) => {
+            return Err(invalid(
+                "dict_type",
+                "Input should be a JSON object".into(),
+                None,
+            ));
+        }
+        Err(e) => return Err(invalid("json_invalid", format!("Invalid JSON: {e}"), None)),
+    };
+    let mut by_file = BTreeMap::new();
+    for (key, entry) in object {
+        let index = key
+            .parse::<usize>()
+            .ok()
+            .filter(|index| index.to_string() == key)
+            .ok_or_else(|| {
+                invalid(
+                    "int_parsing",
+                    "A key should be the index of a file, as a whole number without a sign".into(),
+                    Some(&key),
+                )
+            })?;
+        if index >= files {
+            return Err(invalid(
+                "value_error",
+                format!("No file has the index {index}: {files} files were sent"),
+                Some(&key),
+            ));
+        }
+        let Value::Object(entry) = entry else {
+            return Err(invalid(
+                "dict_type",
+                "Input should be a JSON object".into(),
+                Some(&key),
+            ));
+        };
+        for (name, value) in entry {
+            if name != "stages" {
+                return Err(invalid(
+                    "extra_forbidden",
+                    "Extra inputs are not permitted".into(),
+                    Some(&key),
+                ));
+            }
+            if !value.is_object() {
+                return Err(invalid(
+                    "dict_type",
+                    "Input should be a JSON object".into(),
+                    Some(&key),
+                ));
+            }
+            by_file.insert(index, value);
+        }
+    }
+    Ok(by_file)
 }
 
 /// The identifier of photo `index` when `image_paths` was not sent: its file name, or

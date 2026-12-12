@@ -38,6 +38,10 @@ pub struct UploadedPhoto {
     pub imohash: String,
     /// The SHA-256, 64 hex characters.
     pub sha256: String,
+    /// The stages this photo skips (`stages_by_file` of the form, by send index), narrowing the
+    /// request's `stages`; left out when the photo names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stages: Option<serde_json::Value>,
 }
 
 /// The body of `POST /internal/ingest/v1/uploaded`.

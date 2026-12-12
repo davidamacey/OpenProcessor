@@ -22,11 +22,11 @@ use uuid::Uuid;
 
 use super::UploadState;
 use super::cleanup::Scope;
-use super::core::{self, CoreForm, Dialect};
+use super::core::{self, CoreForm, Dialect, STAGES_BY_FILE};
 use super::errors::body_refusal;
 use super::form::{
     default_identifier, is_accepted, is_blank, parse_image_paths, parse_stages,
-    unsupported_message, upload_extension,
+    parse_stages_by_file, unsupported_message, upload_extension,
 };
 use super::grant::UploadGrant;
 use super::handoff::{self, Handoff};
@@ -74,6 +74,9 @@ struct Fields {
     /// The curation form's `stages`: a JSON object, parsed at the end of the form and forwarded
     /// as it is (the Python API owns the vocabulary).
     stages: Option<String>,
+    /// The curation form's `stages_by_file`, parsed at the end of the form (it needs the number
+    /// of files).
+    stages_by_file: Option<String>,
 }
 
 pub(super) struct Intake<S: PartSink> {
@@ -181,6 +184,11 @@ impl<S: PartSink> Intake<S> {
         let file_field = self.dialect.file_field();
         let text_fields = self.dialect.text_fields();
         match (name.as_deref(), is_file) {
+            (Some(STAGES_BY_FILE), _) if self.dialect.is_core() => {
+                Err(Refusal::Validation(vec![refusal::extra_forbidden(
+                    STAGES_BY_FILE,
+                )]))
+            }
             (Some(f), true) if f == file_field => self.image(field).await,
             (Some(f), false) if f == file_field => {
                 let text = self.read_text(field).await?;
@@ -232,6 +240,7 @@ impl<S: PartSink> Intake<S> {
             }
             "source" => self.fields.source = (!text.is_empty()).then_some(text),
             "stages" => self.fields.stages = (!is_blank(&text)).then_some(text),
+            STAGES_BY_FILE => self.fields.stages_by_file = (!is_blank(&text)).then_some(text),
             _ => self.fields.run_id = (!text.is_empty()).then_some(text),
         }
     }
@@ -371,6 +380,13 @@ impl<S: PartSink> Intake<S> {
             .take()
             .map(|t| parse_stages(&t))
             .transpose()?;
+        let stages_by_file = self
+            .fields
+            .stages_by_file
+            .take()
+            .map(|t| parse_stages_by_file(&t, self.images.len()))
+            .transpose()?
+            .unwrap_or_default();
         self.resolve_held().await?;
         let early = self.early_failures();
         if let Some(handoff) = self.handoff.take() {
@@ -383,6 +399,7 @@ impl<S: PartSink> Intake<S> {
                 source: self.fields.source.take().unwrap_or_else(|| "upload".into()),
                 run_id: self.fields.run_id.take(),
                 stages,
+                stages_by_file,
                 options: options.clone(),
                 grant: self.grant.clone(),
             };
