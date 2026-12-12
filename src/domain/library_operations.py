@@ -66,6 +66,9 @@ photos (chapter 13, INTERFACE section 10)."""
 LISTED_OPERATION_KINDS = tuple(k for k in LIBRARY_OPERATION_KINDS if k != LOCKED_MOVE)
 """The kinds the Activity list and its count serve."""
 
+UNDO_NOTE = 'Undoing an older step keeps later changes to the same photos.'
+"""What the History panel says under its list: an undo withdraws only the operation's own claims."""
+
 LIBRARY_IMPORT = 'library_import'
 """One batch of an import (``POST {L}/imports/{kind}/batch``): the claims of the import actor, written in
 one transaction, undone by the gallery's claim walk and then by forgetting what the batch remembered

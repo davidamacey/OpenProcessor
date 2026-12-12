@@ -15,7 +15,12 @@ from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
-from src.schemas.curation.library_metadata import LibraryOperations, MetadataOpResponse
+from src.schemas.curation.library_metadata import (
+    LibraryOperations,
+    MetadataOpResponse,
+    OperationDetail,
+    OperationsQuery,
+)
 from src.schemas.curation.library_organise import (
     AnnotationsRequest,
     LibraryOpResponse,
@@ -106,13 +111,37 @@ async def empty_trash(
 
 @router.get('/library/operations', response_model=LibraryOperations, dependencies=[LibraryGuard])
 async def list_operations(
-    session: DbSessionDep, page: Annotated[PageQuery, Query()]
+    session: DbSessionDep, page: Annotated[OperationsQuery, Query()]
 ) -> LibraryOperations:
-    """The library's operations, newest first, each with its served sentence."""
+    """The library's operations, newest first, each with its served sentence. `kinds` (repeat it)
+    keeps only those kinds; `mine` keeps only the ones the caller wrote a change for."""
     try:
         return await operations.list_operations(
-            session, current_project_id(), cursor=page.cursor, limit=page.limit
+            session,
+            current_project_id(),
+            cursor=page.cursor,
+            limit=page.limit,
+            kinds=page.kinds,
+            mine=page.mine,
         )
+    except (CursorError, operations.NotAPersonError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    '/library/operations/{op_id}', response_model=OperationDetail, dependencies=[LibraryGuard]
+)
+async def get_operation(
+    op_id: str, session: DbSessionDep, page: Annotated[PageQuery, Query()]
+) -> OperationDetail:
+    """One operation of this library with a page of the photos it touched, each as a grid tile.
+    An operation of another project, or one that is not listed, is a 404."""
+    try:
+        return await operations.operation_detail(
+            session, current_project_id(), op_id, cursor=page.cursor, limit=page.limit
+        )
+    except operations.OperationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f'no library operation {op_id}') from exc
     except CursorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

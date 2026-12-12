@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from typing import Literal, Self
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from src.domain.library_operations import LISTED_OPERATION_KINDS
 from src.schemas.curation.library_organise import (
     MAX_SELECTION_IDS,
     CaptureWire,
@@ -20,6 +21,7 @@ from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibraryWire,
     PageQuery,
+    PhotoTile,
     collect_wire_models,
     example,
     page_example,
@@ -549,10 +551,58 @@ class OperationRow(LibraryResponse):
     undone: bool
 
 
+class OperationsQuery(PageQuery):
+    """`GET {L}/operations`: the page query and what narrows the list."""
+
+    model_config = example(cursor=None, limit=100, kinds=['trash', 'annotate'], mine=False)
+
+    kinds: list[str] | None = Field(
+        default=None,
+        description='Only these operation kinds (repeat the parameter); every listed kind when '
+        'absent. An unknown kind is refused (422).',
+    )
+    mine: bool = Field(
+        default=False,
+        description='Only the operations the caller wrote a change for; refused (400) for a '
+        'caller that is not a signed-in person.',
+    )
+
+    @field_validator('kinds')
+    @classmethod
+    def _known_kinds(cls, kinds: list[str] | None) -> list[str] | None:
+        unknown = sorted(set(kinds or ()) - set(LISTED_OPERATION_KINDS))
+        if unknown:
+            msg = f'unknown operation kind: {", ".join(unknown)}'
+            raise ValueError(msg)
+        return kinds
+
+
 class LibraryOperations(CountedPage):
-    model_config = page_example(operations=[sample(OperationRow)])
+    model_config = page_example(
+        operations=[sample(OperationRow)],
+        undo_note='Undoing an older step keeps later changes to the same photos.',
+    )
 
     operations: list[OperationRow] = Field(description='Newest first.')
+    undo_note: str = Field(description='What an undo of any row leaves alone, as served.')
+
+
+class OperationDetail(OperationRow):
+    """One operation with a page of the photos it touched."""
+
+    model_config = example(
+        **sample(OperationRow),
+        photos=[sample(PhotoTile)],
+        next_cursor=None,
+    )
+
+    photos: list[PhotoTile] = Field(
+        description='A page of the photos the operation touched, by photo key, each as a grid '
+        'tile; a photo erased since is left out. The detail serves no face score.'
+    )
+    next_cursor: str | None = Field(
+        description='Pass as `cursor` for the next page; null at the end.'
+    )
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

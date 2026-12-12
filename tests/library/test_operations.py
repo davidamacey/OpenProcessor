@@ -122,3 +122,72 @@ def _page_labels(world: OrganiseWorld) -> uuid.UUID:
         ).fetchone()
     assert row is not None
     return row[0]
+
+
+def _detail(world: OrganiseWorld, op_id: str, **kw: Any) -> Any:
+    async def go() -> Any:
+        async with async_session_factory()() as session:
+            return await operations.operation_detail(session, world.project, op_id, **kw)
+
+    return asyncio.run(go())
+
+
+def test_the_list_keeps_only_the_kinds_asked(world: OrganiseWorld) -> None:
+    fav = _do(world, annotate_act(AnnotationSet(favourite=True)), 0, 1)
+    _do(world, trash_act(), 2)
+    page = _page(world, cursor=None, limit=10, kinds=['annotate'])
+    assert [o.op_id for o in page.operations] == [fav.op_id]
+    assert page.total == 1
+    assert page.undo_note == 'Undoing an older step keeps later changes to the same photos.'
+
+
+def test_mine_keeps_the_operations_a_person_wrote_a_claim_for(
+    pg: Any, world: OrganiseWorld
+) -> None:
+    import psycopg
+
+    mine = _do(world, annotate_act(AnnotationSet(favourite=True)), 0)
+    _do(world, trash_act(), 1)
+    with psycopg.connect(world.conninfo, autocommit=True) as conn:
+        conn.execute('SET session_replication_role = replica')
+        conn.execute(
+            'UPDATE claims SET actor_user_key = 7 WHERE op_id = %s', (uuid.UUID(mine.op_id),)
+        )
+
+    async def go() -> list[Any]:
+        from src.db.repos.library_operations import list_library_operations
+
+        async with async_session_factory()() as session, project_tx(session, world.project):
+            return await list_library_operations(
+                session, world.project, after=None, limit=10, user_key=7
+            )
+
+    assert [str(r.id) for r in asyncio.run(go())] == [mine.op_id]
+
+
+def test_the_detail_pages_the_photos_the_operation_touched(world: OrganiseWorld) -> None:
+    op = _do(world, annotate_act(AnnotationSet(favourite=True)), 0, 1, 2)
+    first = _detail(world, op.op_id, cursor=None, limit=2)
+    assert (first.label, first.n_media, first.undone) == ('Added 3 photos to Favorites', 3, False)
+    assert len(first.photos) == 2
+    assert first.next_cursor
+    rest = _detail(world, op.op_id, cursor=first.next_cursor, limit=2)
+    assert len(rest.photos) == 1
+    assert rest.next_cursor is None
+    shown = {t.image_id for t in [*first.photos, *rest.photos]}
+    assert shown == set(world.image_ids(0, 1, 2))
+    asyncio.run(operations.undo_operation(world.project, op.op_id))
+    assert _detail(world, op.op_id, cursor=None, limit=5).undone is True
+    assert len(_detail(world, op.op_id, cursor=None, limit=5).photos) == 3
+
+
+def test_the_detail_of_another_library_or_a_labelling_operation_is_not_found(
+    pg: Any, world: OrganiseWorld
+) -> None:
+    other = organise_world(pg, 'ops-detail-other', 2)
+    foreign = _do(other, trash_act(), 0)
+    _label_op(world.project)
+    label_id = str(_page_labels(world))
+    for op_id in (foreign.op_id, label_id, 'not-a-uuid', str(uuid.uuid4())):
+        with pytest.raises(operations.OperationNotFoundError):
+            _detail(world, op_id, cursor=None, limit=5)
