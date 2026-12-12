@@ -142,7 +142,7 @@ Joining all three needs a per-channel-range activation in `convmma`, planned as 
 [plan 12](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/12_native_fusion_plan.md).
 The proof is `engine/crates/yolors/tests/sibling_fusion.rs` and `engine/crates/faces_rs/tests/scrfd_fusion.rs` (launch
 count and host bit equality) and the `device_fusion_gpu` tests of both crates (card rows at batch 1, 8 and 32 in FP32
-and FP16, with `OP_REAL_MODEL_DIR` and `OP_REAL_INPUT` for a real model).
+and FP16, on the tiny fixtures and on a real model folder the test is pointed at).
 
 ## Next: standalone Rust GPU crates
 
