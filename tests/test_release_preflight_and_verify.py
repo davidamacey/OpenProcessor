@@ -128,10 +128,21 @@ def test_preflight_runs_every_step_and_passes(
     out = tmp_path / 'logs'
     r = _run(['scripts/release/preflight.sh', '--out', str(out)], pf_repo, pf_env)
     assert r.returncode == 0, r.stdout + r.stderr
-    for step in ('precommit', 'prepush', 'contracts', 'naming', 'versions', 'docs', 'trivy_fs'):
+    steps = (
+        'ancestry',
+        'precommit',
+        'prepush',
+        'contracts',
+        'naming',
+        'versions',
+        'docs',
+        'trivy_fs',
+    )
+    for step in steps:
         assert f'== {step} rc=0' in r.stdout
         assert (out / f'{step}.log').exists()
     calls = (tmp_path / 'calls.log').read_text()
+    assert 'python scripts/release/check_release_ancestry.py' in calls
     assert 'pre-commit run --all-files --hook-stage pre-push' in calls
     assert '--skip-dirs node_modules --skip-dirs .venv' in calls
 

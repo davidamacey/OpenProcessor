@@ -153,7 +153,8 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 ## Steps
 
 1. Pre-flight: run `scripts/release/preflight.sh --version 0.7.0` (also `make release-preflight`). It refuses a
-   dirty tree, checks `VERSION` and the two `[0.7.0]` changelog sections, then runs pre-commit (CI skip list),
+   dirty tree, checks `VERSION` and the two `[0.7.0]` changelog sections, then runs the release ancestry check
+   (`scripts/release/check_release_ancestry.py`: the latest `v*` tag is an ancestor of HEAD), pre-commit (CI skip list),
    the pre-push stage, the contract check, the naming scan, the version test, the docs check and the Trivy
    fs gate, one log per step, non-zero if any failed. The list below is what those gates cover. Confirm `VERSION` is `0.7.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
    `docs-site/package.json` and its lock, `frontend/package.json` and its lock, every `OP_IMAGE_TAG`
@@ -213,7 +214,20 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
     the CI run, never a piped exit code.
 11. Publish (immediately, not a draft):
     `gh release create v0.7.0 --title "OpenProcessor v0.7.0" --notes-file docs/releases/v0.7.0.md dist/release-v0.7.0/openprocessor-deploy-v0.7.0.tar.gz dist/release-v0.7.0/SHA256SUMS dist/release-v0.7.0/setup-openprocessor.sh dist/release-v0.7.0/release-manifest.txt`
-12. After the release: the repository may move to a GitHub organisation. Do this only once the release is
+12. After the release, the same day: merge `main` into every active integration branch, so no branch builds on a
+    tree that lacks the release. For each `int/*` branch: `git merge --no-ff origin/main` (resolve hunk by hunk,
+    never `--ours`/`--theirs` for a whole file). A migration of the branch that reused a released revision
+    number moves up past the release's head (the release's files stay byte for byte; 0.8.0 moved its 0069..0080
+    to 0071..0082 after 0.7.0 shipped 0069 and 0070). Then mark the release's revisions released:
+    append the lines `python3 scripts/db/released_revisions.py <revision> ...` prints to
+    `src/db/migrations/released_revisions.txt`, add the tag and its head revision to `RELEASES` in
+    `scripts/db/released_revisions.py`, and copy the tag's `engine/crates/op_db/schema/head.sql` to
+    `tests/db/released_schemas/<tag>.sql` (`tests/db/test_upgrade_from_release.py` upgrades from it;
+    `released_revisions.py --check` pins its SHA-256). Finally run
+    `python3 scripts/release/check_release_ancestry.py --rev <branch>` on each branch: it exits 1 while the latest
+    `v*` tag is not an ancestor. The `pre-push` hook `release-ancestry` refuses a push to `int/*` that fails it,
+    and `scripts/release/preflight.sh` runs it on the release commit.
+13. After the release: the repository may move to a GitHub organisation. Do this only once the release is
     published, so 0.7.0 ships with the URLs the tag was built with; GitHub redirects the old repository
     URL, but Pages, Docker Hub and the raw installer URL do not all follow. Work through every place that
     carries the owner, in a follow-up change, then re-run `check_docs_vs_code.py` and
@@ -232,7 +246,7 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
     - Repository secrets and variables (Docker Hub token, Actions secrets) and the `github-pages`
       environment, which do not transfer with every setting; re-create them and re-run the docs workflow
       by hand.
-13. Cleanup pass: `git worktree list` shows only the main checkout, `git branch --merged` is empty, and
+14. Cleanup pass: `git worktree list` shows only the main checkout, `git branch --merged` is empty, and
     scratch under `.claude/tmp/` is deleted.
 
 ## Post-release verification

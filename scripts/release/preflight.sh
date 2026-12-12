@@ -7,6 +7,7 @@
 # Run from a clean checkout of the release commit. Refuses a dirty tree, checks that VERSION equals
 # --version (default: the VERSION file) and that CHANGELOG.md and frontend/CHANGELOG.md have a
 # [X.Y.Z] section. Then runs, each under `timeout` with its own log in --out (default: a mktemp dir):
+#   ancestry    scripts/release/check_release_ancestry.py: the latest v* tag is an ancestor of HEAD
 #   precommit   pre-commit --all-files, SKIP = the cargo hooks (the CI `native` job covers them)
 #   prepush     pre-commit --all-files --hook-stage pre-push
 #   contracts   scripts/codegen/generate_contracts.py --check
@@ -80,6 +81,7 @@ step() {
     [[ "$rc" == 0 ]] || failed+=("$name")
 }
 
+step ancestry "$PY" scripts/release/check_release_ancestry.py
 step precommit env "SKIP=${CARGO_SKIP}" "$PRE_COMMIT" run --all-files
 step prepush "$PRE_COMMIT" run --all-files --hook-stage pre-push
 step contracts "$PY" scripts/codegen/generate_contracts.py --check
@@ -94,4 +96,4 @@ if [[ ${#failed[@]} -gt 0 ]]; then
     echo "preflight FAILED: ${failed[*]} (logs in ${OUT})"
     exit 1
 fi
-echo "preflight OK: 7 steps passed (logs in ${OUT})"
+echo "preflight OK: 8 steps passed (logs in ${OUT})"

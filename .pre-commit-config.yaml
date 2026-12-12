@@ -353,6 +353,17 @@ repos:
         pass_filenames: false
         stages: [pre-push]
         files: ^(src|scripts|tests)/.*\.py$|^(\.pre-commit-config\.yaml|pyproject\.toml)$
+      # A push to an integration branch (int/*) must carry the latest release: v0.7.0 shipped migrations
+      # 0069 and 0070 that int/v080 lacked, and the 0.7.0 to 0.8.0 upgrade broke
+      # (docs/releases/RELEASE_CHECKLIST.md, step 12). The script reads the pushed ref from pre-commit's
+      # PRE_COMMIT_REMOTE_BRANCH / PRE_COMMIT_TO_REF and passes every other push; stdlib and git only.
+      - id: release-ancestry
+        name: The latest release tag is an ancestor of a push to int/*
+        entry: python3 scripts/release/check_release_ancestry.py --pre-push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
       - id: docs-vs-code
         name: Docs name only routes, OP_* variables and links that exist
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/docs/check_docs_vs_code.py'
