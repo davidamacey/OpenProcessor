@@ -38,13 +38,12 @@ pub mod conv_mma;
 pub mod layers;
 pub mod vtrans;
 
-/// `cp.async` pipeline stages of [`conv_mma`]; the host sizes dynamic shared memory with it.
-pub const STAGES: usize = 3;
 /// `K` elements per pipeline stage: two `k16` slices.
 pub const BK: usize = 32;
 
-/// Dynamic shared memory of one block tile of the convolution, in bytes: `STAGES` stages of a
-/// `bm x BK` A tile and a `bn x BK` B tile of FP16.
-pub const fn tile_shared_bytes(bm: usize, bn: usize) -> usize {
-    STAGES * (bm + bn) * BK * 2
+/// Dynamic shared memory of one block tile of the convolution, in bytes: `stages` stages of a
+/// `bm x BK` A tile and a `bn x BK` B tile of FP16. The stage count is the tile entry's own
+/// (`tile_entry!` in [`conv_mma`], `Tile::stages` on the host).
+pub const fn tile_shared_bytes(bm: usize, bn: usize, stages: usize) -> usize {
+    stages * (bm + bn) * BK * 2
 }

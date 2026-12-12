@@ -76,7 +76,10 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
   `cvta_generic_to_shared_u32` per tile array compiled in the same body and every old tile's output digest on 54 layer and
   batch cases (GPU 1) is unchanged, registers of the old entries 55 to 94 against 61 to 100 before. A tile above 48 KiB
   needs `cuFuncSetAttribute(CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES)` at load (`gpu_nn::kernels::convmma`);
-  `cp_async_wait_group` takes a compile-time constant, so a stage count that varies needs a literal in each arm.
+  `cp_async_wait_group` takes a compile-time constant, so a stage count that varies needs a literal in each arm
+  (`if STAGES == 4 { wait(2) } else { wait(1) }`, both arms literal). The three 128-row tiles run four stages (`STAGES` is
+  a const generic of the body and an argument of `tile_entry!`); with four stages sm_80 uses 145, 220 and 238 registers
+  and still no spill.
 - **Now obsolete:** workarounds for the sm_80 floor on scalar intrinsics (`__nv_rsqrtf`, `fma.rn.f32` through
   `ptx_asm!`; OpenTranscribe 28682d9a6, 6a3f6ad9f), and unique names for generic `#[device]` helpers
   (ledger U1).

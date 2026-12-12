@@ -16,7 +16,9 @@
 //! `M = batch * oh * ow` is large. A warp tile of 64 x 64 holds 128 accumulators per thread: `ptxas`
 //! reports no spill for any entry (`engine/kernels/README.md`).
 //!
-//! Shared memory holds `STAGES` stages of `A` (`bm x 32` halves) and `B` (`bn x 32` halves) as
+//! Shared memory holds `STAGES` stages (3, or 4 for the 128-row tiles, whose deeper pipeline hides more
+//! of the global-load latency behind their larger mma work per stage; CUTLASS's SM80 defaults run 3 to 5
+//! stages, `efficient_gemm.md`) of `A` (`bm x 32` halves) and `B` (`bn x 32` halves) as
 //! rows of four 16-byte segments, the segment index xor-swizzled with the row (`row & 3`) so the
 //! eight rows of one `ldmatrix` hit distinct banks. Loads are `cp.async.cg` of 16 bytes with the
 //! zero-fill form for padding, rows past `M` or `N`, taps outside the image and `K` past the end,
@@ -71,7 +73,7 @@ mod body {
 
     use super::Geometry;
     use crate::common::{epilogue, f16_of, f32_of};
-    use crate::convmma::{BK, STAGES};
+    use crate::convmma::BK;
 
     /// Physical half offset of segment `seg` (0..4, eight halves each) of row `row` in a
     /// `[rows][32]` tile.
@@ -81,7 +83,7 @@ mod body {
     }
 
     /// One block tile: `BM x BN` outputs, `WARPS_M x WARPS_N` warps, `MI x NI` mma tiles per
-    /// warp, `ASLOTS` 16-byte A slots per thread.
+    /// warp, `ASLOTS` 16-byte A slots per thread, `STAGES` (3 or 4) `cp.async` stages.
     #[device]
     #[expect(
         clippy::too_many_lines,
@@ -96,6 +98,7 @@ mod body {
         const MI: usize,
         const NI: usize,
         const ASLOTS: usize,
+        const STAGES: usize,
     >(
         x: &[u16],
         wt: &[u16],
@@ -104,6 +107,7 @@ mod body {
         y: &mut cuda_device::DisjointSlice<u16>,
         g: Geometry,
     ) {
+        const { assert!(STAGES == 3 || STAGES == 4) };
         const THREADS_PER_WARP: usize = 32;
         let threads = WARPS_M * WARPS_N * THREADS_PER_WARP;
         let wm_tile = BM / WARPS_M;
@@ -166,7 +170,7 @@ mod body {
         // Prologue: the first STAGES - 1 stages, one commit group each.
         while ks < STAGES - 1 {
             if ks < ksteps {
-                load_stage::<BM, BN, ASLOTS>(
+                load_stage::<BM, BN, ASLOTS, STAGES>(
                     x,
                     wt,
                     a_tiles,
@@ -186,13 +190,20 @@ mod body {
 
         ks = 0;
         while ks < ksteps {
-            // SAFETY: waits for this thread's older copies; the barrier below makes every
-            // thread's stage visible to the block.
-            unsafe { cp_async_wait_group(1) };
+            // SAFETY: waits for this thread's older copies, all but the `STAGES - 2` newest groups
+            // (the operand is a literal in each arm: it must be a compile-time constant); the
+            // barrier below makes every thread's stage visible to the block.
+            unsafe {
+                if STAGES == 4 {
+                    cp_async_wait_group(2);
+                } else {
+                    cp_async_wait_group(1);
+                }
+            };
             thread::sync_threads();
             let next = ks + STAGES - 1;
             if next < ksteps {
-                load_stage::<BM, BN, ASLOTS>(
+                load_stage::<BM, BN, ASLOTS, STAGES>(
                     x,
                     wt,
                     a_tiles,
@@ -303,7 +314,7 @@ mod body {
         clippy::cast_possible_wrap,
         reason = "state carried between steps is passed by reference so the loop body stays one place"
     )]
-    fn load_stage<const BM: usize, const BN: usize, const ASLOTS: usize>(
+    fn load_stage<const BM: usize, const BN: usize, const ASLOTS: usize, const STAGES: usize>(
         x: &[u16],
         wt: &[u16],
         a_tiles: *mut u16,
@@ -389,10 +400,10 @@ mod body {
 
 /// One block-tile entry of the convolution. The first argument is the entry's name (`cargo xtask
 /// kernels check` reads it from the invocation lines below, see `kernels/README.md`), then the
-/// tile `BM`, `BN`, the warp grid `WARPS_M`, `WARPS_N`, the mma tiles per warp `MI`, `NI` and the
-/// 16-byte A slots per thread.
+/// tile `BM`, `BN`, the warp grid `WARPS_M`, `WARPS_N`, the mma tiles per warp `MI`, `NI`, the
+/// 16-byte A slots per thread and the `cp.async` stages (`Tile::stages` of the launcher).
 macro_rules! tile_entry {
-    ($name:ident, $bm:literal, $bn:literal, $wm:literal, $wn:literal, $mi:literal, $ni:literal, $slots:literal) => {
+    ($name:ident, $bm:literal, $bn:literal, $wm:literal, $wn:literal, $mi:literal, $ni:literal, $slots:literal, $stages:literal) => {
         /// One block tile of the convolution: the entry's name says which.
         #[kernel]
         #[expect(
@@ -457,7 +468,7 @@ macro_rules! tile_entry {
                 alpha,
             };
             #[cfg(feature = "tier-sm80")]
-            body::run::<$bm, $bn, $wm, $wn, $mi, $ni, $slots>(x, wt, bias, res, &mut y, g);
+            body::run::<$bm, $bn, $wm, $wn, $mi, $ni, $slots, $stages>(x, wt, bias, res, &mut y, g);
             #[cfg(not(feature = "tier-sm80"))]
             {
                 let _ = (x, wt, bias, res, &mut y, g);
@@ -467,14 +478,14 @@ macro_rules! tile_entry {
     };
 }
 
-tile_entry!(convmma_f16_t64x128, 64, 128, 2, 4, 2, 4, 1);
-tile_entry!(convmma_f16_t64x64w8, 64, 64, 2, 4, 2, 2, 1);
-tile_entry!(convmma_f16_t64x64w4, 64, 64, 2, 2, 2, 4, 2);
-tile_entry!(convmma_f16_t64x32, 64, 32, 2, 2, 2, 2, 2);
-tile_entry!(convmma_f16_t32x32, 32, 32, 2, 2, 1, 2, 1);
+tile_entry!(convmma_f16_t64x128, 64, 128, 2, 4, 2, 4, 1, 3);
+tile_entry!(convmma_f16_t64x64w8, 64, 64, 2, 4, 2, 2, 1, 3);
+tile_entry!(convmma_f16_t64x64w4, 64, 64, 2, 2, 2, 4, 2, 3);
+tile_entry!(convmma_f16_t64x32, 64, 32, 2, 2, 2, 2, 2, 3);
+tile_entry!(convmma_f16_t32x32, 32, 32, 2, 2, 1, 2, 1, 3);
 // Plan 12 K1: 128-row tiles for a batch whose rows fill the card (`gpu_nn::net::tune::choose`).
 // The warp tile is at most 64 x 64 (`MI = 4`, `NI = 8`: 128 accumulators), the largest that keeps
 // the accumulators in registers (`04_kernel_lessons.md`: shrink a spilling warp tile).
-tile_entry!(convmma_f16_t128x128, 128, 128, 2, 2, 4, 8, 4);
-tile_entry!(convmma_f16_t128x64, 128, 64, 2, 2, 4, 4, 4);
-tile_entry!(convmma_f16_t128x256, 128, 256, 2, 4, 4, 8, 2);
+tile_entry!(convmma_f16_t128x128, 128, 128, 2, 2, 4, 8, 4, 4);
+tile_entry!(convmma_f16_t128x64, 128, 64, 2, 2, 4, 4, 4, 4);
+tile_entry!(convmma_f16_t128x256, 128, 256, 2, 4, 4, 8, 2, 4);

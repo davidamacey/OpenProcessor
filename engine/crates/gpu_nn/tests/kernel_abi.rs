@@ -401,7 +401,6 @@ fn the_convmma_layer_entries_are_the_area_entries_of_their_file() {
 
 #[test]
 fn the_convmma_launch_shapes_share_the_device_constants() {
-    assert_eq!(constant(CONVMMA_MOD, "STAGES"), convmma::STAGES);
     assert_eq!(constant(CONVMMA_MOD, "BK"), convmma::BK);
     assert_eq!(constant(CONVMMA_ATTN, "ATTN_WARPS"), convmma::ATTN_WARPS);
     assert_eq!(
@@ -420,9 +419,9 @@ fn the_convmma_launch_shapes_share_the_device_constants() {
     assert_eq!(gpu_nn::reference::convmma::KEY_TILE, convmma::ATTN_KEY_TILE);
 }
 
-/// The `tile_entry!(name, bm, bn, warps_m, warps_n, mi, ni, slots)` invocations of the device source, as
-/// `(name, [bm, bn, warps_m, warps_n, mi, ni, slots])`.
-fn device_tiles() -> Vec<(String, [usize; 7])> {
+/// The `tile_entry!(name, bm, bn, warps_m, warps_n, mi, ni, slots, stages)` invocations of the device
+/// source, as `(name, [bm, bn, warps_m, warps_n, mi, ni, slots, stages])`.
+fn device_tiles() -> Vec<(String, [usize; 8])> {
     CONVMMA_CONV
         .lines()
         .filter_map(|line| line.strip_prefix("tile_entry!(")?.strip_suffix(");"))
@@ -432,7 +431,7 @@ fn device_tiles() -> Vec<(String, [usize; 7])> {
             let numbers: Vec<usize> = parts
                 .map(|p| p.parse().unwrap_or_else(|_| panic!("{name}: `{p}`")))
                 .collect();
-            (name, numbers.try_into().expect("seven numbers"))
+            (name, numbers.try_into().expect("eight numbers"))
         })
         .collect()
 }
@@ -447,7 +446,7 @@ fn every_convmma_tile_fits_its_threads_slots_and_shared_memory() {
     let device = device_tiles();
     assert_eq!(device.len(), convmma::Tile::ALL.len(), "{device:?}");
     for tile in convmma::Tile::ALL {
-        let (_, [bm, bn, warps_m, warps_n, mi, ni, slots]) = device
+        let (_, [bm, bn, warps_m, warps_n, mi, ni, slots, stages]) = device
             .iter()
             .find(|(name, _)| name == tile.entry())
             .unwrap_or_else(|| panic!("{tile:?} has no tile_entry! in the device source"));
@@ -459,6 +458,12 @@ fn every_convmma_tile_fits_its_threads_slots_and_shared_memory() {
         assert_eq!(ni % 2, 0, "{tile:?}: ldmatrix.x4 covers two n8 tiles");
         // Every 16-byte A segment (four per row) is loaded by one slot of one thread.
         assert_eq!(slots * tile.threads(), tile.bm() * 4, "{tile:?}");
+        assert_eq!(*stages, tile.stages(), "{tile:?}");
+        assert_eq!(
+            tile.shared_bytes(),
+            tile.stages() * (tile.bm() + tile.bn()) * convmma::BK * 2,
+            "{tile:?}"
+        );
         assert!(tile.shared_bytes() <= MOST_SHARED_PER_BLOCK, "{tile:?}");
     }
     assert!(convmma::attn_shared_bytes() <= 48 * 1024);

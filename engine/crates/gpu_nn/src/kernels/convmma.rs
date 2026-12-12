@@ -22,7 +22,7 @@ use super::{NnKernels, NnRuntime};
 use crate::shape::{Activation, AttnShape, ConvShape, Layout};
 
 /// A block tile of the convolution kernel: one entry point each. Every tile walks `K` in steps of
-/// 32 through a three-stage `cp.async` pipeline.
+/// 32 through a `cp.async` pipeline of [`Tile::stages`] stages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tile {
     /// 128 x 256, a 2 x 4 warp grid of 64 x 64 warp tiles.
@@ -86,10 +86,20 @@ impl Tile {
         }
     }
 
-    /// Dynamic shared memory of a block, in bytes (`STAGES * (bm + bn) * 32` halves).
+    /// `cp.async` stages of the tile's pipeline: 4 for the 128-row tiles, 3 for the others (the stage
+    /// count of each `tile_entry!` line of the device source; `tests/kernel_abi.rs` keeps them equal).
+    #[must_use]
+    pub const fn stages(self) -> usize {
+        match self {
+            Self::T128x256 | Self::T128x128 | Self::T128x64 => 4,
+            _ => 3,
+        }
+    }
+
+    /// Dynamic shared memory of a block, in bytes (`stages * (bm + bn) * 32` halves).
     #[must_use]
     pub const fn shared_bytes(self) -> usize {
-        STAGES * (self.bm() + self.bn()) * BK * 2
+        self.stages() * (self.bm() + self.bn()) * BK * 2
     }
 
     /// The entry point this tile launches.
@@ -114,9 +124,6 @@ impl Tile {
     }
 }
 
-/// `cp.async` stages of the convolution (`convmma::STAGES` of the device crate; `tests/kernel_abi.rs`
-/// keeps the two equal).
-pub const STAGES: usize = 3;
 /// `K` elements per stage (`convmma::BK`).
 pub const BK: usize = 32;
 /// Warps of the fused attention block (`ATTN_WARPS`).
