@@ -40,7 +40,8 @@ if TYPE_CHECKING:
 
 _COLUMNS: Final = (
     'device_key, device_id, credential_ref, name, platform, os_version, app_version, created_at, '
-    'last_seen_at, last_backup_at, backed_up, waiting, failed, last_error, settings'
+    'last_seen_at, last_backup_at, backed_up, waiting, failed, last_error, settings, in_flight, pass_total, '
+    'pass_state, pass_started_at'
 )
 FIRST_SEEN: Final = dt.datetime.max.replace(tzinfo=dt.UTC)
 """The keyset of the first page: after "the end of time", so every device is before it."""
@@ -49,15 +50,17 @@ LAST_KEY: Final = 2**63 - 1
 UPSERT_SQL = text(
     f"""INSERT INTO phone_devices
   (project_id, device_id, credential_ref, name, platform, os_version, app_version, last_backup_at,
-   backed_up, waiting, failed, last_error, settings)
+   backed_up, waiting, failed, last_error, settings, in_flight, pass_total, pass_state, pass_started_at)
 VALUES (:project, :device, :credential, :name, :platform, :os, :app, :last_backup, :backed_up, :waiting,
-        :failed, :last_error, :settings)
+        :failed, :last_error, :settings, :in_flight, :pass_total, :pass_state, :pass_started)
 ON CONFLICT (project_id, device_id) DO UPDATE SET
   name = EXCLUDED.name, platform = EXCLUDED.platform, os_version = EXCLUDED.os_version,
   app_version = EXCLUDED.app_version, last_seen_at = now(),
   last_backup_at = COALESCE(EXCLUDED.last_backup_at, phone_devices.last_backup_at),
   backed_up = EXCLUDED.backed_up, waiting = EXCLUDED.waiting, failed = EXCLUDED.failed,
-  last_error = EXCLUDED.last_error, settings = EXCLUDED.settings
+  last_error = EXCLUDED.last_error, settings = EXCLUDED.settings, in_flight = EXCLUDED.in_flight,
+  pass_total = EXCLUDED.pass_total, pass_state = EXCLUDED.pass_state,
+  pass_started_at = EXCLUDED.pass_started_at
 WHERE phone_devices.credential_ref = EXCLUDED.credential_ref
 RETURNING {_COLUMNS}"""  # nosec B608
 ).bindparams(bindparam('settings', type_=JSONB))
@@ -126,6 +129,10 @@ class DeviceRow:
     failed: int
     last_error: str | None
     settings: Mapping[str, Any]
+    in_flight: int = 0
+    pass_total: int = 0
+    pass_state: str = 'idle'
+    pass_started_at: dt.datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +172,10 @@ def _row(r: Any) -> DeviceRow:
         failed=r.failed,
         last_error=r.last_error,
         settings=r.settings,
+        in_flight=r.in_flight,
+        pass_total=r.pass_total,
+        pass_state=r.pass_state,
+        pass_started_at=r.pass_started_at,
     )
 
 
@@ -184,6 +195,10 @@ async def upsert_device(
     failed: int,
     last_error: str | None,
     settings: Mapping[str, Any],
+    in_flight: int = 0,
+    pass_total: int = 0,
+    pass_state: str = 'idle',
+    pass_started_at: dt.datetime | None = None,
 ) -> DeviceRow | None:
     """Register the device or update the one this credential owns; ``None`` when another credential
     owns the row (nothing is written)."""
@@ -204,6 +219,10 @@ async def upsert_device(
                 'failed': failed,
                 'last_error': last_error,
                 'settings': dict(settings),
+                'in_flight': in_flight,
+                'pass_total': pass_total,
+                'pass_state': pass_state,
+                'pass_started': pass_started_at,
             },
         )
     ).first()

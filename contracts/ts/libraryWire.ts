@@ -1152,6 +1152,10 @@ export interface DeviceReport {
   last_backup_at: string | null;
   last_error: string | null;
   settings: Record<string, boolean | number | string>;
+  in_flight: number;
+  pass_total: number;
+  pass_state: string;
+  pass_started_at: string | null;
 }
 
 export interface DeviceTokenRequest {
@@ -3104,6 +3108,10 @@ export interface PhoneDevice {
   settings: Record<string, boolean | number | string>;
   state: string;
   state_label: string;
+  pass_state: string;
+  in_flight: number;
+  pass_total: number;
+  pass_started_at: string | null;
 }
 
 export interface PhoneDevices {
