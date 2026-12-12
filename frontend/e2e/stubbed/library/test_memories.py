@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+from fixtures.contract import job
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import scroll_to_end
 from memories_stub import MEMORY_URL, default_memories, serve_memories
@@ -183,3 +184,37 @@ def test_memories_still_collecting_are_their_own_group_with_their_marks(stub, pa
         ('ready',),
         ('draft',),
     }
+
+
+def test_build_memories_now_shows_the_jobs_progress_and_outcome_and_reads_the_list_again(
+    stub, page, app_url
+):
+    serve_memories(stub)
+    ref = {
+        'kind': 'library_memories_build',
+        'kind_label': 'Make memories',
+        'id': 'job-build',
+        'label': 'Make memories',
+        'started_at': None,
+    }
+    stub.on('POST', r'/library/memories/build$', ref)
+    reads = {'n': 0}
+
+    def read_job(_r, _m):
+        reads['n'] += 1
+        if reads['n'] == 1:
+            return job(
+                'job-build', 'running', progress={'done': 2, 'total': 5, 'stage': 'memories'}
+            )
+        return job('job-build', 'completed', result={'created': 3, 'rebuilt': 0, 'kinds': ['trip']})
+
+    stub.on('GET', r'/jobs/job-build$', read_job)
+    _open(page, app_url)
+    # The build ends with the lists read again: the next list read after the press is that one.
+    with page.expect_request(re.compile(r'/library/memories\?'), timeout=ACTION_TIMEOUT_MS):
+        page.get_by_test_id('build-memories-run').click()
+    status = page.get_by_test_id('build-memories-status')
+    expect(status).to_contain_text('Make memories: 2 of 5', timeout=ACTION_TIMEOUT_MS)
+    expect(status).to_contain_text('Made 3 memories', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('build-memories-run')).to_be_enabled()
+    stub.assert_fail_closed()

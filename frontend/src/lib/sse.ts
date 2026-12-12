@@ -80,6 +80,8 @@ export type CurationEvent =
 
 export interface CurationEventSubscribeOptions {
   topic?: string;
+  /** The event names to listen for, instead of the crop and config ones. */
+  types?: string[];
   class_id?: number;
   onEvent: (event: CurationEvent) => void;
   onError?: (err: Event | Error) => void;
@@ -246,7 +248,7 @@ export function subscribeCurationEvents(
   if (opts.class_id != null) url.searchParams.set('class_id', String(opts.class_id));
   return openStream({
     url: url.toString(),
-    eventTypes: knownEventTypes,
+    eventTypes: () => opts.types ?? knownEventTypes(),
     onFrame: (_type, payload) => opts.onEvent(payload as CurationEvent),
     onError: opts.onError,
     onOpen: opts.onOpen,
@@ -280,12 +282,10 @@ export function subscribeLibraryEvents(
   onChanged: (event: LibraryChangedEvent) => void,
   onResync?: () => void,
 ): CurationEventSubscription {
-  const url = streamUrl(`${scoped()}/events`);
-  url.searchParams.set('topic', 'library');
-  return openStream({
-    url: url.toString(),
-    eventTypes: () => ['library.changed'],
-    onFrame: (_type, payload) => onChanged(payload as LibraryChangedEvent),
+  return subscribeCurationEvents({
+    topic: 'library',
+    types: ['library.changed'],
+    onEvent: (event) => onChanged(event as unknown as LibraryChangedEvent),
     onResync,
   });
 }
