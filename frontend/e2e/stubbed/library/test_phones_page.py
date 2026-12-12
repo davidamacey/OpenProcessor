@@ -107,7 +107,7 @@ def test_the_built_in_library_shows_the_served_refusal_and_no_way_to_connect(stu
         'built-in library', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('error-state').get_by_role('button')).to_have_count(0)
-    expect(page.get_by_test_id('phones-connect')).to_be_disabled()
+    expect(page.get_by_test_id('phones-connect')).to_have_count(0)
 
 
 def test_forgetting_a_phone_asks_once_and_the_row_leaves(stub, page, app_url):

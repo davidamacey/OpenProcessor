@@ -51,15 +51,16 @@
 <PageShell data-testid="phones-page">
   <PageHeader title="Phones" description="The phones that back up into this library.">
     {#snippet actions()}
-      <Button
-        variant="primary"
-        icon="qr-code"
-        data-testid="phones-connect"
-        disabled={!phones.page || phones.status === 'failed'}
-        onclick={() => (connecting = true)}
-      >
-        Connect a phone
-      </Button>
+      {#if phones.page}
+        <Button
+          variant="primary"
+          icon="qr-code"
+          data-testid="phones-connect"
+          onclick={() => (connecting = true)}
+        >
+          Connect a phone
+        </Button>
+      {/if}
     {/snippet}
   </PageHeader>
 

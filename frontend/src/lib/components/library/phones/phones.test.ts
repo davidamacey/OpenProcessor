@@ -178,9 +178,7 @@ describe('the Phones page', () => {
       root.querySelector('[data-testid="error-state-message"]')?.textContent,
     ).toContain('built-in library');
     expect(root.querySelector('[data-testid="error-state"] button')).toBeNull();
-    expect(
-      root.querySelector<HTMLButtonElement>('[data-testid="phones-connect"]')?.disabled,
-    ).toBe(true);
+    expect(root.querySelector('[data-testid="phones-connect"]')).toBeNull();
   });
 
   it('shows the served feed sentence when the feed is held back', async () => {
