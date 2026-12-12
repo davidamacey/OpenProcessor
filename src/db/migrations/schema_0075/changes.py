@@ -6,7 +6,7 @@ sections 4.2, 4.12 and 4.13):
 
 * the library's video choice (``project_settings.video_processing``) and the columns of a video that say what
   it was asked to run, what its stored frames were made with, whether a re-analysis is open and which losses the
-  person confirmed for it (``library_videos``);
+  person confirmed for it and what an engine's last refusal of its tasks was made under (``library_videos``);
 * the partial index the nightly re-open pass reads (``ix_analysis_ledger_reopen``);
 * the stages a stored analysis ran, for every video analysed before choices were recorded;
 * the reason of a video's skipped ``face_detector`` ledger row: ``faces_disabled`` becomes ``stage_off``, the one
@@ -40,12 +40,14 @@ ADD_COLUMNS: Final = (
         'ADD COLUMN IF NOT EXISTS analysed_stages text[] NULL, '
         'ADD COLUMN IF NOT EXISTS sample_every_s real NULL, '
         'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false, '
-        'ADD COLUMN IF NOT EXISTS confirmed_losses jsonb NULL'
+        'ADD COLUMN IF NOT EXISTS confirmed_losses jsonb NULL, '
+        'ADD COLUMN IF NOT EXISTS refusal_basis text NULL'
     ),
 )
 DROP_COLUMNS: Final = (
     (
         'ALTER TABLE library_videos '
+        'DROP COLUMN IF EXISTS refusal_basis, '
         'DROP COLUMN IF EXISTS confirmed_losses, '
         'DROP COLUMN IF EXISTS reanalyse_from_zero, '
         'DROP COLUMN IF EXISTS sample_every_s, '

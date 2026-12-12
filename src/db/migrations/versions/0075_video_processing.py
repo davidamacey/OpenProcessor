@@ -8,7 +8,7 @@ Plan 13 card VC1 (``docs/design/v080_rust/13_video_stage_choice_plan.md`` sectio
 preset ``full``, what runs today); ``library_videos`` gains the choice a video asked for (``requested_choice``), the
 choice, stages and still interval its stored frames were made with (``analysed_choice``, ``analysed_stages``,
 ``sample_every_s``) and the flag that says a re-analysis starts from zero (``reanalyse_from_zero``) with the losses the person confirmed for it
-(``confirmed_losses``). Every video
+(``confirmed_losses``) and what an engine's last refusal of its tasks was made under (``refusal_basis``). Every video
 analysed so far gets its ``analysed_stages`` from what its version ran; ``analysed_choice`` and ``sample_every_s``
 stay NULL (the models are not known; read as 2 s). The partial index ``ix_analysis_ledger_reopen`` serves the nightly
 pass that re-opens the refusals of a video's analysis. A video's skipped ``face_detector`` row says ``stage_off``,

@@ -17,5 +17,6 @@ ADDED_COLUMNS = {
         'sample_every_s',
         'reanalyse_from_zero',
         'confirmed_losses',
+        'refusal_basis',
     ),
 }

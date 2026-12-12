@@ -231,6 +231,8 @@ def _row(n: int, **kw: Any) -> VideoChoiceRow:
         'analysed_to_s': None,
         'reanalyse_from_zero': False,
         'confirmed_losses': None,
+        'refusal_basis': None,
+        'reason': None,
     }
     return VideoChoiceRow(**{**base, **kw})
 

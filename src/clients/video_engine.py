@@ -38,7 +38,7 @@ from src.config.video_engine import video_object_model
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Sequence
 
 MIB = 1024 * 1024
 #: The engine's own message bound: a still of up to 8 MiB (it skips a larger one) plus its boxes.
@@ -140,6 +140,12 @@ class ReplicaStatus:
     def tasks_version(self) -> int:
         """The task statement version the engine runs; 0 for one that did not answer or runs a fixed set."""
         return self.status.tasks_version if self.status is not None else 0
+
+
+def engine_fingerprint(statuses: Sequence[ReplicaStatus]) -> str:
+    """What the ready engines can run, as one string: each ready engine's address and ``tasks_version``. A refusal of
+    a video's tasks is made under this, so it is tried again only when an engine that runs them appears."""
+    return ';'.join(sorted(f'{s.url}={s.tasks_version}' for s in statuses if s.usable))
 
 
 class EngineApi(Protocol):

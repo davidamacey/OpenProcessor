@@ -14,6 +14,8 @@ cause is gone. Pure of the engines: the database and the model facts come in thr
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -98,6 +100,9 @@ class RunChoice:
     """``tasks.classes`` in the spelling of the detector's labels: the engine filters on its own names."""
     record: dict[str, Any]
     """The ``analysed_choice`` document of the run."""
+    basis: str
+    """A hash of the record and the detectors the server offers: what an engine's refusal of these tasks is made under
+    (with the engines' task versions); a change of either may let the same tasks through."""
 
 
 @dataclass(frozen=True)
@@ -198,7 +203,10 @@ def _run_choice(choice: VideoChoice, facts: VideoFacts) -> RunChoice | Refusal:
             labels = engine_class_labels(tasks.classes, facts.detectors[tasks.object_model])
         except (ChoiceError, KeyError):
             return Refusal('video_choice_invalid')
-    return RunChoice(choice, tasks, labels, analysed_form(choice, tasks))
+    record = analysed_form(choice, tasks)
+    offered = {name: list(classes) for name, classes in sorted(facts.detectors.items())}
+    basis = hashlib.sha256(json.dumps([record, offered], sort_keys=True).encode()).hexdigest()
+    return RunChoice(choice, tasks, labels, record, basis)
 
 
 def _refusal_of_problems(

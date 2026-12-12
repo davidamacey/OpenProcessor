@@ -81,3 +81,13 @@ def test_the_reopen_reasons_are_the_frozen_list_of_migration_0075() -> None:
     from src.domain.video_analysis import REOPEN_REASONS
 
     assert tuple(changes.REOPEN_REASONS) == REOPEN_REASONS
+
+
+def test_the_reopen_statements_carry_the_indexs_own_predicate_as_literals() -> None:
+    from src.db.migrations.schema_0075 import changes
+    from src.db.repos import video_reanalysis_reads as reads
+
+    assert reads._REASON_LIST == changes._REASON_LIST
+    for statement in (reads._REOPEN, reads._WAITING):
+        assert f'l.reason IN ({changes._REASON_LIST})' in ' '.join(str(statement).split())
+        assert "l.state IN ('failed', 'skipped')" in ' '.join(str(statement).split())

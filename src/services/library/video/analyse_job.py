@@ -130,7 +130,7 @@ class VideoDb(Protocol):
         """Store the window in one transaction; the store keys of the still files its reset dropped."""
         ...
 
-    async def refuse(self, photo_key: int, code: str) -> None: ...
+    async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None: ...
 
     async def analysis_copy_ready(self) -> bool: ...
 
@@ -238,6 +238,8 @@ class State:
 @dataclass(frozen=True)
 class Refused:
     code: str
+    basis: str | None = None
+    """What an engine's refusal was made under; ``None`` for any other refusal."""
 
 
 @dataclass(frozen=True)
@@ -600,11 +602,13 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
     )
 
 
-async def _refuse(ports: Ports, facts: VideoJobFacts, code: str) -> JobResult:
+async def _refuse(
+    ports: Ports, facts: VideoJobFacts, code: str, basis: str | None = None
+) -> JobResult:
     """Refuse the video. The jobs that read the file (its captions) follow only a refusal of the file itself: a
     refusal of the tasks chosen (:data:`~src.domain.video_analysis.REOPEN_REASONS`) never read it, and the video
     is opened again when the cause is gone."""
-    await ports.db.refuse(facts.photo_key, code)
+    await ports.db.refuse(facts.photo_key, code, basis=basis)
     queued = {} if code in REOPEN_REASONS else await ports.follow_ups(False)
     return JobResult(
         {'refused': code, 'words': REFUSAL_WORDS.get(code, code), 'follow_ups': queued}
@@ -616,6 +620,16 @@ async def refuse_choice(db: VideoDb, facts: VideoJobFacts, code: str) -> JobResu
     Nothing follows the video (no job reads a file the analysis never opened)."""
     await db.refuse(facts.photo_key, code)
     return JobResult({'refused': code, 'words': REFUSAL_WORDS.get(code, code), 'follow_ups': {}})
+
+
+async def _refusal_basis(ports: Ports) -> str:
+    """What the engine's refusal of these tasks is made under: the plan's basis and what the ready engines run now.
+    An engine that cannot be asked is an empty set, which differs from any set with an engine in it."""
+    try:
+        engines = engine_client.engine_fingerprint(await ports.engine.statuses())
+    except engine_client.VideoEngineError:
+        engines = ''
+    return f'{ports.plan.basis}:{engines}'
 
 
 async def _conclude(
@@ -678,7 +692,7 @@ async def analyse(
             engine_client.VideoEngineModelNotLoadedError,
         ) as exc:
             logger.warning('video_tasks_rejected', error=type(exc).__name__, detail=str(exc)[:300])
-            outcome = Refused(TASKS_REJECTED)
+            outcome = Refused(TASKS_REJECTED, await _refusal_basis(ports))
         except engine_client.VideoEngineRejectedError as exc:
             raise JobFailedError('video_engine_rejected', str(exc)) from None
         except (
@@ -690,6 +704,6 @@ async def analyse(
         else:
             outcome = await _conclude(ctx, ports, facts, state, streamed)
         if isinstance(outcome, Refused):
-            outcome = await _refuse(ports, facts, outcome.code)
+            outcome = await _refuse(ports, facts, outcome.code, outcome.basis)
         if outcome is not None:
             return outcome

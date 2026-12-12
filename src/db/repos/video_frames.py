@@ -470,15 +470,16 @@ _REWIND = text(
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
 _RECORD_RUN = text(
     'UPDATE library_videos SET analysed_choice = CAST(:choice AS jsonb), analysed_stages = :stages, '
-    'sample_every_s = :step, reanalyse_from_zero = false, confirmed_losses = NULL WHERE photo_key = :photo'
+    'sample_every_s = :step, reanalyse_from_zero = false, confirmed_losses = NULL, refusal_basis = NULL WHERE photo_key = :photo'
 ).bindparams(bindparam('stages', type_=ARRAY(Text())))
 _FLAG = text(
-    'UPDATE library_videos SET reanalyse_from_zero = true, confirmed_losses = NULL '
+    'UPDATE library_videos SET reanalyse_from_zero = true, confirmed_losses = NULL, refusal_basis = NULL '
     'WHERE photo_key = ANY(:photos)'
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
 _CONFIRM = text(
     'UPDATE library_videos SET confirmed_losses = CAST(:losses AS jsonb) WHERE photo_key = ANY(:photos)'
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+_SET_BASIS = text('UPDATE library_videos SET refusal_basis = :basis WHERE photo_key = :photo')
 _SET_REQUESTED = text(
     'UPDATE library_videos SET requested_choice = CAST(:choice AS jsonb) WHERE photo_key = ANY(:photos)'
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
@@ -570,6 +571,11 @@ async def flag_for_reanalysis(
             groups.setdefault(json.dumps(sorted([k, s] for k, s in losses)), []).append(key)
     for document, keys in groups.items():
         await session.execute(_CONFIRM, {'photos': sorted(keys), 'losses': document})
+
+
+async def set_refusal_basis(session: AsyncSession, photo_key: int, basis: str | None) -> None:
+    """Record what the engine's refusal of the video's tasks was made under (``None``: not an engine's refusal)."""
+    await session.execute(_SET_BASIS, {'basis': basis, 'photo': photo_key})
 
 
 async def set_requested_choice(

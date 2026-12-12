@@ -28,7 +28,9 @@ SKIPPED_KIND: Final = 'video_reanalysis'
 """The ledger kind of a video an automatic re-analysis left alone because it would drop stored outputs."""
 WOULD_DROP: Final = 'would_drop_outputs'
 ANALYSIS_KIND: Final = 'video_analysis'
-_REASONS: Final = bindparam('reasons', type_=ARRAY(Text()), value=list(REOPEN_REASONS))
+_REASON_LIST: Final = ', '.join(f"'{reason}'" for reason in REOPEN_REASONS)
+"""The reasons as SQL literals: the partial index ``ix_analysis_ledger_reopen`` is used only when the statement's own
+predicate is the index's, and a bound array is not provably inside it."""
 
 
 @dataclass(frozen=True)
@@ -45,11 +47,15 @@ class VideoChoiceRow:
     analysed_to_s: float | None
     reanalyse_from_zero: bool
     confirmed_losses: Any
+    refusal_basis: str | None
+    reason: str | None = None
+    """The ledger reason, for the rows :func:`reopenable` reads; ``None`` for the other reads."""
 
 
 _CHOICE_COLUMNS = (
     'ph.photo_key, ph.image_id, v.requested_choice, v.analysed_choice, v.analysed_stages, '
-    'v.sample_every_s, v.analysed_to_s, v.reanalyse_from_zero, v.confirmed_losses'
+    'v.sample_every_s, v.analysed_to_s, v.reanalyse_from_zero, v.confirmed_losses, '
+    'v.refusal_basis'
 )
 _CHOICES_OF = text(
     f'SELECT {_CHOICE_COLUMNS} FROM library_videos v '  # nosec B608  constant fragment
@@ -68,17 +74,19 @@ _MISSING_STAGE = text(
     'ORDER BY v.photo_key LIMIT :n'
 )
 _REOPEN = text(
-    f'SELECT {_CHOICE_COLUMNS} FROM analysis_ledger l '  # nosec B608  constant fragment
+    f'SELECT {_CHOICE_COLUMNS}, l.reason FROM analysis_ledger l '  # nosec B608  constant fragment
     'JOIN library_videos v ON v.photo_key = l.photo_key '
     'JOIN photos ph ON ph.photo_key = l.photo_key '
     "WHERE l.project_id = :project AND l.kind = :kind AND l.state IN ('failed', 'skipped') "
-    'AND l.reason = ANY(:reasons) AND l.photo_key > :after ORDER BY l.photo_key LIMIT :n'
-).bindparams(_REASONS)
+    f'AND l.reason IN ({_REASON_LIST}) AND l.photo_key > :after '  # nosec B608  constant fragment
+    'ORDER BY l.photo_key LIMIT :n'
+)
 _WAITING = text(
     'SELECT l.reason, count(*) AS videos FROM analysis_ledger l '
     'WHERE l.project_id = :project AND l.kind = ANY(:kinds) '
-    "AND l.state IN ('failed', 'skipped') AND l.reason = ANY(:reasons) GROUP BY l.reason"
-).bindparams(_REASONS, bindparam('kinds', type_=ARRAY(Text())))
+    f"AND l.state IN ('failed', 'skipped') AND l.reason IN ({_REASON_LIST}) "  # nosec B608  constant fragment
+    'GROUP BY l.reason'
+).bindparams(bindparam('kinds', type_=ARRAY(Text())))
 
 
 def _rows(rows: Any) -> list[VideoChoiceRow]:

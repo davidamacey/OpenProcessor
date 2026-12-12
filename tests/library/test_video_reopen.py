@@ -41,6 +41,8 @@ def _row(key: int, **kw: Any) -> VideoChoiceRow:
         'analysed_to_s': None,
         'reanalyse_from_zero': True,
         'confirmed_losses': None,
+        'refusal_basis': None,
+        'reason': None,
     }
     return VideoChoiceRow(**{**base, **kw})
 
@@ -99,6 +101,16 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(reopen, 'record_ledger', ledger)
     monkeypatch.setattr(reopen, 'forget_ledger', forget)
     monkeypatch.setattr(reopen, 'analysis_enabled', lambda: True)
+    seen['cursor'] = {}
+
+    async def load_cursor(_p: Any, kind: str) -> int:
+        return seen['cursor'].get(kind, 0)
+
+    async def save_cursor(_p: Any, kind: str, after: int) -> None:
+        seen['cursor'][kind] = after
+
+    monkeypatch.setattr(reopen, '_load_cursor', load_cursor)
+    monkeypatch.setattr(reopen, '_save_cursor', save_cursor)
     monkeypatch.setattr(
         reopen.engine_client, 'VideoEngineClient', lambda _urls: _Engines(seen['replicas'])
     )
@@ -221,3 +233,81 @@ async def test_nothing_opens_while_analysis_is_off_or_the_library_choice_cannot_
     assert await _run(world) == 0
     monkeypatch.setattr(reopen, 'analysis_enabled', lambda: False)
     assert await _run(world) == 0
+
+
+def _rejected(key: int, basis: str | None) -> VideoChoiceRow:
+    return _row(key, reason='video_tasks_rejected', refusal_basis=basis)
+
+
+def _basis_now(world_: dict[str, Any], replicas: list[engine_client.ReplicaStatus]) -> str:
+    plan = analyse_choice.plan_for(
+        analyse_choice.ChoiceInputs(world_['library'], False, world_['facts']), _row(1)
+    )
+    assert isinstance(plan, analyse_choice.RunChoice)
+    return f'{plan.basis}:{engine_client.engine_fingerprint(replicas)}'
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_the_engine_made_is_not_asked_again_while_nothing_it_was_made_under_changed(
+    world: dict[str, Any],
+) -> None:
+    world['pages'][reads.ANALYSIS_KIND] = [_rejected(5, _basis_now(world, [V2]))]
+    assert await _run(world) == 0
+    assert world['opened'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_the_engine_made_is_asked_again_when_the_engines_changed(
+    world: dict[str, Any],
+) -> None:
+    world['pages'][reads.ANALYSIS_KIND] = [_rejected(5, _basis_now(world, [V0]))]
+    assert await _run(world) == 1, 'an engine of another task version answers now'
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_the_engine_made_is_asked_again_when_the_detectors_changed(
+    world: dict[str, Any],
+) -> None:
+    world['pages'][reads.ANALYSIS_KIND] = [_rejected(5, _basis_now(world, [V2]))]
+    world['facts'] = replace(FACTS, detectors={DEFAULT: ('person', 'car')})
+    assert await _run(world) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_recorded_before_the_basis_was_kept_is_asked_again_once(
+    world: dict[str, Any],
+) -> None:
+    world['pages'][reads.ANALYSIS_KIND] = [_rejected(5, None)]
+    assert await _run(world) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_night_goes_on_where_the_last_one_stopped_and_wraps_round(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rows 1 to 4 stay refused (no engine runs the tasks); the budget is two rows a night."""
+    monkeypatch.setattr(reopen, 'REOPEN_PER_NIGHT', 2)
+    monkeypatch.setattr(reopen, 'REOPEN_PAGE', 1)
+    world['library'] = resolve_video_choice(
+        preset='find_in_videos', faces_allowed=False, facts=FACTS
+    )
+    world['replicas'] = [V0]
+    world['pages'][reads.ANALYSIS_KIND] = [_row(k) for k in (1, 2, 3, 4)]
+    await _run(world)
+    assert world['cursor'][reads.ANALYSIS_KIND] == 2
+    await _run(world)
+    assert world['cursor'][reads.ANALYSIS_KIND] == 4
+    asked_after = [a for k, a in world['asked'] if k == reads.ANALYSIS_KIND]
+    assert asked_after[-2:] == [2, 3], 'the second night starts after row 2'
+    await _run(world)
+    assert world['cursor'][reads.ANALYSIS_KIND] == 2, (
+        'the third night wrapped past the end to the start'
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_cursor_is_zero_when_a_night_reaches_the_end(world: dict[str, Any]) -> None:
+    world['pages'][reads.ANALYSIS_KIND] = [_row(1), _row(2)]
+    world['cursor'][reads.ANALYSIS_KIND] = 1
+    await _run(world)
+    assert world['cursor'][reads.ANALYSIS_KIND] == 0

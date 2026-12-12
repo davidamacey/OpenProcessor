@@ -165,6 +165,7 @@ class FakeDb:
         self.starts: list[RunStart | None] = []
         self.resets = 0
         self.faces_finished: bool | None = None
+        self.refusal_basis: str | None = None
 
     async def facts(self) -> VideoJobFacts | None:
         return self.video
@@ -213,8 +214,9 @@ class FakeDb:
         )
         return dropped
 
-    async def refuse(self, photo_key: int, code: str) -> None:
+    async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None:
         self.ledger = ('failed', code)
+        self.refusal_basis = basis
 
     async def mark_waiting_for_copy(self, photo_key: int) -> None:
         self.ledger = ('pending', 'analysis_copy')

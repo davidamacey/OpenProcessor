@@ -11,8 +11,11 @@ choice of a page once against the model facts and the engines' ``Status``, and
 * deletes a ``video_reanalysis`` skip row when the re-analysis no longer loses anything (the outdated read or the
   backfill finds the video again).
 
-At most :data:`REOPEN_PER_NIGHT` rows are looked at in a night; the next night goes on from the start, and a row
-that stays refused is read again, which costs one page statement per :data:`REOPEN_PAGE` rows.
+At most :data:`REOPEN_PER_NIGHT` rows are looked at in a night. A night starts where the last one stopped (a cursor
+in Valkey, per library and kind) and wraps round to the start, so rows that stay refused cannot hold back the rows
+after them. A refusal the engine made of a video's tasks (``video_tasks_rejected``) is opened again only when what it
+was made under changed: the choice, the detectors the server offers or the engines' task versions
+(``library_videos.refusal_basis``).
 """
 
 from __future__ import annotations
@@ -20,12 +23,15 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Final
 
+import redis
+
 from src.clients import video_engine as engine_client
 from src.config.env import EnvError
 from src.config.video_engine import VideoEngineSettings, analysis_enabled
 from src.core.logging import get_logger
 from src.db.repos import video_reanalysis_reads as reads
 from src.db.repos.analysers import LedgerEntry, forget_ledger, record_ledger
+from src.services import resource_links
 from src.services.curation import video_processing_facts
 from src.services.curation.ingest_detector import IngestProfileUnresolvedError
 from src.services.curation.processing_store import StoredChoiceInvalidError
@@ -44,6 +50,10 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 REOPEN_PAGE: Final = 100
+CURSOR_KEY: Final = 'op:video_reopen_cursor:{project}:{kind}'
+CURSOR_TTL_S: Final = 14 * 24 * 3600
+"""Two weeks: a library whose nightly check stops running starts from the first row again."""
+TASKS_REJECTED: Final = 'video_tasks_rejected'
 REOPEN_PER_NIGHT: Final = 1_000
 
 
@@ -69,6 +79,8 @@ def _key(row: reads.VideoChoiceRow) -> str:
             row.analysed_stages,
             row.sample_every_s,
             row.confirmed_losses,
+            row.reason,
+            row.refusal_basis,
             choice_rules.starts_from_zero(row),
         ],
         sort_keys=True,
@@ -114,6 +126,30 @@ async def reopen_choice_refusals(
     return opened
 
 
+async def _load_cursor(project: uuid.UUID, kind: str) -> int:
+    """Where last night's pass of ``kind`` stopped (a ``photo_key``; 0: from the start). A Valkey that does not
+    answer reads as 0, which only costs the rotation."""
+    client = resource_links.valkey_client()
+    try:
+        raw = await client.get(CURSOR_KEY.format(project=project, kind=kind))
+    except (redis.RedisError, OSError) as exc:
+        logger.warning('video_reopen_cursor_unreadable', error=str(exc))
+        return 0
+    finally:
+        await client.aclose()
+    return int(raw) if isinstance(raw, str) and raw.isdigit() else 0
+
+
+async def _save_cursor(project: uuid.UUID, kind: str, after: int) -> None:
+    client = resource_links.valkey_client()
+    try:
+        await client.set(CURSOR_KEY.format(project=project, kind=kind), str(after), ex=CURSOR_TTL_S)
+    except (redis.RedisError, OSError) as exc:
+        logger.warning('video_reopen_cursor_unwritten', error=str(exc))
+    finally:
+        await client.aclose()
+
+
 async def _reopen_kind(
     ctx: JobContext,
     project: uuid.UUID,
@@ -122,28 +158,40 @@ async def _reopen_kind(
     replicas: Sequence[engine_client.ReplicaStatus],
     should_stop: Callable[[], bool],
 ) -> int:
-    after = 0
+    """One kind's night: from where the last night stopped to the end, then from the start up to that place, so a
+    refusal that stays refused cannot hold the rows after it back night after night."""
+    start = await _load_cursor(project, kind)
+    segments = [(start, None), *([(0, start)] if start else [])]
     seen = 0
     opened = 0
+    stopped_at = 0
     verdicts: dict[str, bool] = {}
-    while seen < REOPEN_PER_NIGHT and not should_stop():
-        async with ctx.session() as session:
-            page = await reads.reopenable(session, project, kind, after, REOPEN_PAGE)
-        if not page:
-            break
-        gone: list[int] = []
-        for row in page:
-            key = _key(row)
-            if key not in verdicts:
-                verdicts[key] = _cause_is_gone(inputs, replicas, row, kind)
-            if verdicts[key]:
-                gone.append(row.photo_key)
-        if gone:
+    for lo, hi in segments:
+        after = lo
+        while seen < REOPEN_PER_NIGHT and not should_stop():
             async with ctx.session() as session:
-                await _open(session, project, kind, gone)
-        opened += len(gone)
-        seen += len(page)
-        after = page[-1].photo_key
+                page = await reads.reopenable(session, project, kind, after, REOPEN_PAGE)
+            if hi is not None:
+                page = [row for row in page if row.photo_key <= hi]
+            if not page:
+                stopped_at = 0  # this stretch is read to its end
+                break
+            gone: list[int] = []
+            for row in page:
+                key = _key(row)
+                if key not in verdicts:
+                    verdicts[key] = _cause_is_gone(inputs, replicas, row, kind)
+                if verdicts[key]:
+                    gone.append(row.photo_key)
+            if gone:
+                async with ctx.session() as session:
+                    await _open(session, project, kind, gone)
+            opened += len(gone)
+            seen += len(page)
+            after = stopped_at = page[-1].photo_key
+        else:
+            break  # the night's budget or the run's time is spent: the next night goes on from here
+    await _save_cursor(project, kind, stopped_at)
     return opened
 
 
@@ -158,7 +206,14 @@ def _cause_is_gone(
         return False
     if kind == reads.SKIPPED_KIND:
         return True
+    if row.reason == TASKS_REJECTED and row.refusal_basis == _basis(plan, replicas):
+        return False  # the engine refused these tasks under what is still there: asking again changes nothing
     return _engine_can_run(replicas, plan)
+
+
+def _basis(plan: choice_rules.RunChoice, replicas: Sequence[engine_client.ReplicaStatus]) -> str:
+    """What the engine's refusal of ``plan`` would be made under now (the job's :func:`_refusal_basis`)."""
+    return f'{plan.basis}:{engine_client.engine_fingerprint(replicas)}'
 
 
 async def _open(session: AsyncSession, project: uuid.UUID, kind: str, keys: Sequence[int]) -> None:

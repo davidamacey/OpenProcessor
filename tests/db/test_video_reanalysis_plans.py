@@ -12,7 +12,6 @@ import test_video_plans as video_plans
 from _library9_frame import assert_plan
 
 from src.db.repos import video_moment_reads, video_reanalysis_reads as reads
-from src.domain.video_analysis import REOPEN_REASONS
 
 
 pytestmark = pytest.mark.db
@@ -60,7 +59,6 @@ def test_the_refusals_a_night_may_open_are_read_by_the_partial_index(world, kind
         'kind': kind,
         'after': 0,
         'n': 100,
-        'reasons': list(REOPEN_REASONS),
     }
     assert_plan(
         conn, bound, video_plans._own(reads._REOPEN), 'analysis_ledger', 'ix_analysis_ledger_reopen'
@@ -73,7 +71,6 @@ def test_the_videos_waiting_on_a_refusal_are_counted_from_the_same_index(world) 
         **params,
         'project': params['p'],
         'kinds': [reads.ANALYSIS_KIND, reads.SKIPPED_KIND],
-        'reasons': list(REOPEN_REASONS),
     }
     assert_plan(
         conn,

@@ -185,9 +185,10 @@ class _Db:
                 await forget_ledger(session, self._project, [photo_key], 'face_grouping')
             return dropped
 
-    async def refuse(self, photo_key: int, code: str) -> None:
+    async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None:
         """A refusal is final: the ledger row is ``failed`` and its reason the code (the words are served from
-        the code); the dispatcher reads ``pending`` rows only, and only a re-analysis sets it back."""
+        the code); the dispatcher reads ``pending`` rows only, and only a re-analysis sets it back. ``basis`` is what an
+        engine's refusal was made under (see :func:`~...analyse_job._refusal_basis`)."""
         async with self._ctx.session() as session:
             analyser = await video_analyser(session)
             await record_ledger(
@@ -195,6 +196,7 @@ class _Db:
                 self._project,
                 [LedgerEntry(photo_key, ANALYSER_KIND, analyser, 'failed', code)],
             )
+            await repo.set_refusal_basis(session, photo_key, basis)
 
     def _playable_source(self) -> lifecycle.PlayableSource:
         facts = self._facts

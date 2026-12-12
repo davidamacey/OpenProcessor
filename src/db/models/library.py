@@ -210,6 +210,9 @@ class LibraryVideo(VideoFactColumns, Base):
     confirmed_losses: Mapped[Any | None] = mapped_column(JSONB)
     """The losses (``[kind, stage]`` pairs) the person confirmed when the re-analysis was opened; the job refuses only a
     loss outside them (a model removed since). ``NULL``: none confirmed. Cleared by the run's first window."""
+    refusal_basis: Mapped[str | None]
+    """What the engine's last refusal of this video's tasks was made under (a hash of the choice, the models and the
+    engines' task versions); the nightly pass opens the video again only when it changed. ``NULL``: none."""
 
 
 Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())

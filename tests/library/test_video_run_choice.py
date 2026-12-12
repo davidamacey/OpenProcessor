@@ -187,6 +187,20 @@ async def test_a_stored_detector_that_is_gone_would_be_dropped_so_the_run_is_ref
 
 
 @pytest.mark.asyncio
+async def test_a_refusal_of_the_engine_keeps_what_it_was_made_under() -> None:
+    gone = client.VideoEngineModelNotLoadedError('model_not_loaded: yolo26_small_trt')
+    db = _db(facts())
+    w = World(FakeEngine([Script((), gone), Script((), gone)]), db)
+    w.engine.set_status(V2)
+    await run(w)
+    assert db.ledger == ('failed', 'video_tasks_rejected')
+    plan = w.run_plan()
+    assert (
+        db.refusal_basis == f'{plan.basis}:{client.engine_fingerprint(await w.engine.statuses())}'
+    )
+
+
+@pytest.mark.asyncio
 async def test_an_engine_that_fails_before_the_first_window_leaves_the_stored_outputs_alone() -> (
     None
 ):

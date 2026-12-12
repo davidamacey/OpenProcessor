@@ -70,6 +70,7 @@ def test_the_columns_are_the_ones_of_the_models() -> None:
         ('analysed_stages', 'ARRAY'),
         ('sample_every_s', 'REAL'),
         ('confirmed_losses', 'JSONB'),
+        ('refusal_basis', 'TEXT'),
     ):
         assert str(videos.c[name].type).startswith(type_name), name
         assert videos.c[name].nullable, name
@@ -89,6 +90,7 @@ def test_the_columns_are_the_ones_of_the_models() -> None:
         'sample_every_s real NULL',
         'reanalyse_from_zero boolean NOT NULL DEFAULT false',
         'confirmed_losses jsonb NULL',
+        'refusal_basis text NULL',
     ):
         assert column in add
 
@@ -147,6 +149,7 @@ def test_the_ledger_move_is_for_videos_only_and_binds_both_reasons() -> None:
 def test_the_downgrade_drops_what_the_upgrade_adds() -> None:
     dropped = ' '.join(changes.DROP_COLUMNS)
     for column in (
+        'refusal_basis',
         'confirmed_losses',
         'reanalyse_from_zero',
         'sample_every_s',
