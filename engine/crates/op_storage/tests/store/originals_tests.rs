@@ -448,6 +448,61 @@ async fn materialise_of_bytes_that_do_not_match_their_key_leaves_no_file() {
     assert!(files_below(&w.roots.landing).is_empty());
 }
 
+const STILL: &str =
+    "projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg";
+
+#[tokio::test]
+async fn materialise_still_copies_a_kept_video_still_into_a_landing_file_whatever_its_bytes() {
+    let w: World = world();
+    let bucket = Bucket::new();
+    let data = pattern(300_000, 3);
+    bucket.put(STILL, &data).await;
+
+    let temp = originals::materialise_still(&bucket.durable, STILL, &w.landing)
+        .await
+        .unwrap();
+
+    assert!(temp.path().starts_with(&w.roots.landing));
+    assert_eq!(std::fs::read(temp.path()).unwrap(), data);
+    temp.remove().await.unwrap();
+    assert!(files_below(&w.roots.landing).is_empty());
+}
+
+#[tokio::test]
+async fn materialise_still_refuses_every_other_key_and_fetches_nothing() {
+    let w = world();
+    let bucket = Bucket::new();
+    let original = StorageKey::original(ProjectId(7), &hash_of(b"x")).to_string();
+    for key in [
+        original.as_str(),
+        "projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_360.jpg",
+        "projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/12.jpg",
+        "projects/7/derived/video/0123456789abcdef0123456789abcdef/posters/000012500.jpg",
+        "landing/7/abc",
+    ] {
+        bucket.put(key, b"bytes").await;
+        let err = originals::materialise_still(&bucket.durable, key, &w.landing)
+            .await
+            .unwrap_err();
+        assert!(is_refused(&err), "{key}: {err}");
+    }
+    assert_eq!(bucket.gets(), 0);
+    assert!(files_below(&w.roots.landing).is_empty());
+}
+
+#[tokio::test]
+async fn materialise_still_of_a_missing_still_is_not_found_and_leaves_no_file() {
+    let w = world();
+    let bucket = Bucket::new();
+
+    let err = originals::materialise_still(&bucket.durable, STILL, &w.landing)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, StorageError::NotFound { .. }), "{err}");
+    assert!(files_below(&w.roots.landing).is_empty());
+}
+
 const UPLOAD: &str = "0123456789abcdef0123456789abcdef";
 
 #[tokio::test]

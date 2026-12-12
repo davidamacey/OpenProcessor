@@ -21,7 +21,7 @@ use futures_util::stream::BoxStream;
 use futures_util::{StreamExt, TryStreamExt};
 use object_store::path::Path as StorePath;
 use object_store::{GetOptions, GetRange, ObjectStore, ObjectStoreExt};
-use op_local_file::check_original;
+use op_local_file::{check_original, check_video_still};
 use uuid::Uuid;
 
 use crate::durable::Durable;
@@ -214,6 +214,32 @@ pub async fn materialise(
             key: key.to_string(),
         });
     }
+    Ok(TempOriginal::new(&part))
+}
+
+/// Copy the kept still of a video frame into a landing file, for a store that has no directory.
+///
+/// A still's key does not name its bytes (an original's key ends in their hash), so nothing is
+/// checked against it here: the caller holds the SHA-256 written with the still and checks the
+/// bytes it reads (`land_copy` does).
+///
+/// # Errors
+///
+/// [`StorageError::Refused`] for a key that is not the kept still of a video frame,
+/// [`StorageError::NotFound`] when there is no such object, [`StorageError::SizeMismatch`] when
+/// the body is not the size the store gave, [`StorageError::Io`] when the landing file cannot be
+/// written, [`StorageError::Store`] when the store fails.
+pub async fn materialise_still(
+    durable: &Durable,
+    key: &str,
+    landing: &Landing,
+) -> Result<TempOriginal, StorageError> {
+    check_video_still(key).map_err(|_| StorageError::Refused {
+        key: key.to_owned(),
+        reason: "not the kept still of a video frame (projects/<id>/derived/video/<video>/stills/<time>.jpg)",
+    })?;
+    let key = StorageKey::parse(key).map_err(StorageError::Key)?;
+    let part = download_to_landing(durable.store().as_ref(), key.as_path(), landing).await?;
     Ok(TempOriginal::new(&part))
 }
 
