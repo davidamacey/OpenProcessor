@@ -51623,6 +51623,7 @@
                 "enum": [
                   "full",
                   "find_in_videos",
+                  "label_objects",
                   "custom"
                 ],
                 "type": "string"

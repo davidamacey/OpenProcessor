@@ -590,7 +590,7 @@ export interface VideoBackfillStep {
 }
 
 export interface VideoChoiceBody {
-  preset: 'full' | 'find_in_videos' | 'custom' | null;
+  preset: 'full' | 'find_in_videos' | 'label_objects' | 'custom' | null;
   stages: VideoStages | null;
   detector: string | null;
   classes: string[];
@@ -599,7 +599,7 @@ export interface VideoChoiceBody {
 }
 
 export interface VideoChoiceUpdate {
-  preset: 'full' | 'find_in_videos' | 'custom' | null;
+  preset: 'full' | 'find_in_videos' | 'label_objects' | 'custom' | null;
   stages: VideoStages | null;
   detector: string | null;
   classes: string[];
@@ -609,7 +609,7 @@ export interface VideoChoiceUpdate {
 }
 
 export interface VideoChoiceView {
-  preset: 'full' | 'find_in_videos' | 'custom';
+  preset: 'full' | 'find_in_videos' | 'label_objects' | 'custom';
   stages: VideoStages;
   detector: string | null;
   classes: string[];
@@ -635,7 +635,7 @@ export interface VideoFeatureEffect {
 }
 
 export interface VideoPresetOption {
-  name: 'full' | 'find_in_videos' | 'custom';
+  name: 'full' | 'find_in_videos' | 'label_objects' | 'custom';
   label: string;
   description: string;
   stages: VideoStages | null;

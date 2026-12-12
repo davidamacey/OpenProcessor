@@ -90,7 +90,7 @@ def test_a_stage_the_library_has_off_is_stage_not_in_choice() -> None:
     [
         ({'stages': _stages(detect=True), 'detector': 'no_such_model'}, 'model_missing'),
         ({'stages': _stages(detect=True), 'classes': ['giraffe']}, 'unknown_class'),
-        ({'stages': _stages(pose=True)}, 'stage_not_built'),
+        ({'stages': _stages(pose=True)}, 'missing_dependency'),
     ],
 )
 def test_a_choice_that_breaks_a_rule_is_refused_not_trimmed(

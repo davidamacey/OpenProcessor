@@ -10,6 +10,13 @@ Faces are one switch, as for photos: the ``faces`` stage is on only while the li
 are both on (``faces_allowed``), the stored document never holds it, and a stage set that names it past either is
 refused with ``faces_disabled``. A preset means its stages this server can run.
 
+The kept stills are the third thing a choice carries beside its stages and its interval: ``keep_stills`` keeps the
+stills that hold boxes, so they can be sent to a labeling project. The preset ``label_objects`` is ``detect`` alone
+with the stills kept, so a stage set equal to it is that preset only while ``keep_stills`` is on (with it off the same
+set is ``custom``), and a preset ask sets the switch. ``pose`` and ``open_vocab`` find nothing a person can label
+without the stills they are found in, so a set naming either is refused (``missing_dependency``) while ``keep_stills``
+is off; the switch is never turned on to make a set valid.
+
 ``detector`` is the object model of the ``detect`` stage (``None``: the deployment's default) and is ignored,
 and not kept, while ``detect`` is off. ``classes`` narrow what is stored, not what the detector runs (the tracker
 needs every box), and are class names, never indexes.
@@ -32,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
 VideoStage = Literal['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab']
-VideoPresetName = Literal['full', 'find_in_videos', 'custom']
+VideoPresetName = Literal['full', 'find_in_videos', 'label_objects', 'custom']
 LossKind = Literal['stage_not_runnable', 'faces_off', 'detector_replaced', 'classes_narrowed']
 
 VIDEO_STAGES: Final[tuple[VideoStage, ...]] = get_args(VideoStage)
@@ -54,17 +61,24 @@ VIDEO: Final[StageFamily[VideoStage, VideoPresetName]] = StageFamily(
     presets={
         'full': frozenset({'detect', 'faces', 'embed_frame', 'ocr'}),
         'find_in_videos': frozenset({'faces', 'embed_frame', 'ocr'}),
+        'label_objects': frozenset({'detect'}),
     },
     requires={},
     feature_needs=FEATURE_NEEDS,
     faces_stage='faces',
     allowed=frozenset(VIDEO_STAGES),
-    built=frozenset({'detect', 'faces', 'embed_frame', 'ocr'}),
+    built=frozenset({'detect', 'faces', 'embed_frame', 'ocr', 'pose'}),
     default='full',
     custom='custom',
 )
-"""The video stages. ``pose`` and ``open_vocab`` are in the vocabulary and refused as ``stage_not_built``
-until their runners and storage exist."""
+"""The video stages. ``open_vocab`` is in the vocabulary and refused as ``stage_not_built`` until its runner
+exists."""
+
+LABEL_OBJECTS: Final = 'label_objects'
+KEEP_STILLS: Final = 'keep_stills'
+"""The name a refusal gives for the switch (the stage-shaped field of ``missing_dependency``)."""
+NEEDS_KEPT_STILLS: Final[frozenset[VideoStage]] = frozenset({'pose', 'open_vocab'})
+"""The stages whose results are boxes on a kept still: without the stills there is nothing to label."""
 
 _EXTRA_KEYS: Final = frozenset({'detector', 'classes', 'sample_every_s', 'keep_stills'})
 
@@ -73,6 +87,7 @@ _STILL_BRANCHES: Final[Mapping[VideoStage, tuple[Branch, ...]]] = {
     'embed_frame': ('embed_frame',),
     'ocr': ('ocr',),
     'faces': ('faces', 'face_embed'),
+    'pose': ('pose',),
 }
 
 
@@ -136,6 +151,25 @@ def _normalized_classes(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(out))
 
 
+def preset_of(
+    stages: frozenset[VideoStage], keep_stills: bool, *, faces_allowed: bool
+) -> VideoPresetName:
+    """The preset whose stages and kept stills ``stages`` and ``keep_stills`` are, else ``custom``. A set equal to
+    ``label_objects`` is that preset only while the stills are kept."""
+    name = stage_choice.preset_named(VIDEO, stages, faces_allowed=faces_allowed)
+    return VIDEO.custom if name == LABEL_OBJECTS and not keep_stills else name
+
+
+def check_stills_kept(stages: frozenset[VideoStage], keep_stills: bool) -> None:
+    """Refuse a set that names a stage of :data:`NEEDS_KEPT_STILLS` while the stills are not kept.
+
+    Raises:
+        ChoiceError: ``missing_dependency`` on ``keep_stills``.
+    """
+    if not keep_stills and stages & NEEDS_KEPT_STILLS:
+        raise ChoiceError('missing_dependency', KEEP_STILLS)
+
+
 def unrunnable(
     facts: VideoFacts, *, detector: str | None, faces_allowed: bool
 ) -> dict[VideoStage, ChoiceErrorReason]:
@@ -177,9 +211,11 @@ def resolve_video_choice(
             offered), ``detector_not_detect`` or ``unknown_class`` (a name the detector does not have).
         ValueError: both or neither of ``preset`` and ``stages`` were given (the wire model refuses it first).
     """
-    name, chosen = stage_choice.resolve(
+    _, chosen = stage_choice.resolve(
         VIDEO, preset=preset, stages=stages, faces_allowed=faces_allowed
     )
+    keep_stills = keep_stills or preset == LABEL_OBJECTS
+    check_stills_kept(chosen, keep_stills)
     if sample_every_s not in SAMPLE_INTERVALS_S:
         raise ChoiceError('bad_interval', str(sample_every_s))
     wanted: tuple[str, ...] = ()
@@ -202,6 +238,7 @@ def resolve_video_choice(
     )
     if missing is not None:
         raise ChoiceError('model_missing', missing)
+    name = preset_of(chosen, keep_stills, faces_allowed=faces_allowed)
     return VideoChoice(name, chosen, detector, wanted, float(sample_every_s), keep_stills)
 
 
@@ -249,6 +286,8 @@ def stored_video_choice(
         raise ChoiceError('bad_interval', str(interval))
     if 'detect' not in chosen and (detector is not None or wanted):
         raise ChoiceError('stored_malformed')
+    check_stills_kept(chosen, keep)
+    name = preset_of(chosen, keep, faces_allowed=faces_allowed)
     return VideoChoice(name, chosen, detector, wanted, float(interval), keep)
 
 
@@ -265,7 +304,7 @@ def narrow_video(
     narrowed = stage_choice.narrow(VIDEO, choice.stages, override, faces_allowed=faces_allowed)
     detect = 'detect' in narrowed.stages
     return VideoChoice(
-        narrowed.preset,
+        preset_of(narrowed.stages, choice.keep_stills, faces_allowed=faces_allowed),
         narrowed.stages,
         choice.detector if detect else None,
         choice.classes if detect else (),
@@ -352,8 +391,9 @@ def analysed_video_choice(
     keep = (stored or {}).get('keep_stills', False)
     if not isinstance(keep, bool):
         raise ChoiceError('stored_malformed')
+    check_stills_kept(chosen, keep)
     return VideoChoice(
-        stage_choice.preset_named(VIDEO, chosen, faces_allowed=faces_allowed),
+        preset_of(chosen, keep, faces_allowed=faces_allowed),
         chosen,
         detector if 'detect' in chosen else None,
         wanted if 'detect' in chosen else (),
@@ -382,6 +422,11 @@ def reanalysis_plan(
     A loss is a stored stage this server cannot run now (``stage_not_runnable``; ``faces_off`` for faces past the
     switch), a different detector for stored ``detect`` (``detector_replaced``) and classes narrower than the
     stored ones (``classes_narrowed``). Callers confirm them or skip the video.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for a stored record that is not a choice, and ``missing_dependency`` on
+            ``keep_stills`` when the stages the run keeps include ``pose`` or ``open_vocab`` and the ask has the
+            stills off (the switch is the ask's, never turned on here).
     """
     if stored_stages is None:
         return asked, ()
@@ -419,8 +464,9 @@ def reanalysis_plan(
             losses.append(ReanalysisLoss('classes_narrowed', 'detect'))
     detect = 'detect' in stages
     ordered = frozenset(s for s in VIDEO_STAGES if s in stages)
+    check_stills_kept(ordered, asked.keep_stills)
     choice = VideoChoice(
-        stage_choice.preset_named(VIDEO, ordered, faces_allowed=faces_allowed),
+        preset_of(ordered, asked.keep_stills, faces_allowed=faces_allowed),
         ordered,
         run_raw if detect else None,
         run_classes if detect else (),

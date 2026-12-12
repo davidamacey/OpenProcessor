@@ -87512,6 +87512,7 @@
                 "enum": [
                   "full",
                   "find_in_videos",
+                  "label_objects",
                   "custom"
                 ],
                 "type": "string"
@@ -87591,6 +87592,7 @@
                 "enum": [
                   "full",
                   "find_in_videos",
+                  "label_objects",
                   "custom"
                 ],
                 "type": "string"
@@ -87694,6 +87696,7 @@
             "enum": [
               "full",
               "find_in_videos",
+              "label_objects",
               "custom"
             ],
             "title": "Preset",
@@ -88873,6 +88876,7 @@
             "enum": [
               "full",
               "find_in_videos",
+              "label_objects",
               "custom"
             ],
             "title": "Name",
