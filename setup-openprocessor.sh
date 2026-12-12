@@ -4540,6 +4540,8 @@ EOF
         source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"
         # shellcheck source=scripts/lib/retired_env.sh
         source "${OP_DIR}/scripts/lib/retired_env.sh"
+        # shellcheck source=scripts/lib/model_renames.sh
+        source "${OP_DIR}/scripts/lib/model_renames.sh"
         # shellcheck source=scripts/lib/segmenter_weights.sh
         source "${OP_DIR}/scripts/lib/segmenter_weights.sh"
         # shellcheck source=scripts/lib/cropwright_access.sh
@@ -4570,6 +4572,13 @@ EOF
             migrate_retired_env "$ENV_FILE" --dry-run
         else
             migrate_retired_env "$ENV_FILE"
+        fi
+        # The plate models changed names in 0.8.0: carry the supplied detector, the converted model folders
+        # and the preload names over (copies the detector, never deletes it).
+        if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+            migrate_model_renames "$(dirname -- "$ENV_FILE")" --dry-run || die "plate model rename: see the message above" "$EXIT_USAGE"
+        else
+            migrate_model_renames "$(dirname -- "$ENV_FILE")" || die "plate model rename: see the message above" "$EXIT_USAGE"
         fi
         if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
             refuse_retired_env "$ENV_FILE" --migratable-ok
