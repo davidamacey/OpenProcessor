@@ -14,6 +14,7 @@
 //! allocated, and a binary without them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling
 //! back to the host path.
 
+mod best;
 mod compact;
 mod plan;
 mod rerun;
@@ -27,10 +28,11 @@ use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, W
 pub use self::compact::CompactOutcome;
 use self::rerun::Rerun;
 use super::{
-    Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, Readback, Runner,
+    Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, ReadMode, Readback, Runner,
     SuppressionSlot, TileChoice, launches_fp16,
 };
 use crate::kernels::NnRuntime;
+use crate::kernels::linear::Math;
 use crate::net::fp16::{Fp16Error, Fp16Program, Precision};
 use crate::net::half::{HalfError, Stored, for_program};
 use crate::net::host::Arena;
@@ -114,6 +116,52 @@ pub struct Model<'a> {
     pub labels: Vec<&'a str>,
     /// The values of each weight, in the program's order.
     pub weights: Vec<Vec<f32>>,
+}
+
+/// How a session is built beyond its program and sizes. The default is every session's until a
+/// family asks for more: exact FP32 products and pinned reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionOptions {
+    /// The math of the linear layers of an FP32 session: `Math::Tf32` is the product forward of the
+    /// PE image encoder. An FP16 session keeps `Math::Fp32`, because its FP32 rerun is the exact
+    /// forward.
+    pub math: Math,
+    /// How a pass's answer is copied back.
+    pub read: ReadMode,
+}
+
+impl Default for SessionOptions {
+    fn default() -> Self {
+        Self {
+            math: Math::Fp32,
+            read: ReadMode::Pinned,
+        }
+    }
+}
+
+impl SessionOptions {
+    /// Refuses the options an FP16 session cannot take, before anything is allocated: its answer
+    /// carries overflow words read through the pinned block, and the images it reruns are the exact
+    /// FP32 forward.
+    ///
+    /// # Errors
+    ///
+    /// [`PrecisionError::Batch`] naming the option.
+    pub fn check(&self, fp16: bool) -> Result<(), PrecisionError> {
+        if fp16 && self.read == ReadMode::Pageable {
+            return Err(PrecisionError::Batch(
+                "an FP16 session reads its overflow words through the pinned block, not by a pageable copy"
+                    .into(),
+            ));
+        }
+        if fp16 && self.math != Math::Fp32 {
+            return Err(PrecisionError::Batch(format!(
+                "an FP16 session reruns in exact FP32; {:?} products are an FP32 session's",
+                self.math
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// What loading a session did, for tests and the load's metrics.
@@ -206,11 +254,37 @@ impl PrecisionSessions {
     /// As [`Self::load`]; [`PrecisionError::Batch`] for an arena smaller than the program's plan.
     pub fn load_in(
         runtime: &Arc<NnRuntime>,
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        model: Model<'_>,
+        sizes: (usize, bool, &dyn TileChoice),
+        shared: Option<&super::DeviceArena>,
+    ) -> Result<Self, PrecisionError> {
+        Self::load_in_with(
+            runtime,
+            weights,
+            model,
+            sizes,
+            shared,
+            SessionOptions::default(),
+        )
+    }
+
+    /// [`Self::load_in`] with `options`: an FP32 session whose linear layers run at TF32, or whose
+    /// answers are read by a pageable copy.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load_in`]; [`PrecisionError::Batch`] for options an FP16 session cannot take
+    /// ([`SessionOptions::check`]).
+    pub fn load_in_with(
+        runtime: &Arc<NnRuntime>,
         (store, owner): (&WeightStore<CudaDevice>, &ModelId),
         model: Model<'_>,
         (max_batch, fp16, tiles): (usize, bool, &dyn TileChoice),
         shared: Option<&super::DeviceArena>,
+        options: SessionOptions,
     ) -> Result<Self, PrecisionError> {
+        options.check(fp16)?;
         if max_batch == 0 {
             return Err(PrecisionError::Batch(
                 "a session serves at least one image".into(),
@@ -235,7 +309,7 @@ impl PrecisionSessions {
             )));
         }
         let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
-        let runner = runner_for(runtime, &[program], fp.as_ref())?;
+        let runner = runner_for(runtime, &[program], fp.as_ref(), options.math)?;
         let suppression = SuppressionSlot::of(program);
         suppression.prime(&runner)?;
         let arena = match shared {
@@ -268,25 +342,38 @@ impl PrecisionSessions {
                 .chain(&reruns)
                 .map(|b| (b.plan().batch, b.plan().input_bytes, b.plan().output.len)),
         )?;
-        let readback = Readback::new(
-            runner.stream(),
-            bounds
+        // A pageable session reads nothing through its block: the smallest one the pool gives.
+        let pinned = match options.read {
+            ReadMode::Pinned => bounds
                 .iter()
                 .chain(&reruns)
                 .map(Bound::read_bytes)
                 .max()
                 .unwrap_or(0),
-            Arc::clone(store.sink()),
-        )?;
+            ReadMode::Pageable => 0,
+        };
+        let readback = Readback::new(runner.stream(), pinned, Arc::clone(store.sink()))?;
         let arena_bytes = arena.bytes();
         let (captured, rerun) = if let Some(fp) = &fp {
             let resident = upload_fp16((store, owner), (fp, &labels), (weights, &wide))?;
             let rerun = Rerun::new(&runner, reruns, wide)?;
-            let captured = capture(runner, bounds, program, (max_batch, resident), readback)?;
+            let captured = capture(
+                runner,
+                bounds,
+                program,
+                (max_batch, resident),
+                (readback, options.read),
+            )?;
             (captured, Some(rerun))
         } else {
             (
-                capture(runner, bounds, program, (max_batch, wide), readback)?,
+                capture(
+                    runner,
+                    bounds,
+                    program,
+                    (max_batch, wide),
+                    (readback, options.read),
+                )?,
                 None,
             )
         };
@@ -587,7 +674,7 @@ fn capture(
     bounds: Vec<Bound>,
     program: &Program,
     (max_batch, resident): (usize, Resident),
-    readback: Readback,
+    read: (Readback, ReadMode),
 ) -> Result<CapturedSession, PrecisionError> {
     let input = runner.alloc_input(max_batch * program.input.bytes(1))?;
     let buffers: Vec<_> = resident.iter().map(|t| t.buffer()).collect();
@@ -596,12 +683,12 @@ fn capture(
         bounds,
         input,
         (&buffers, Box::new(resident.clone())),
-        readback,
+        read,
     )?)
 }
 
 /// A runner with the launchers the steps of `programs` need (a trunk session loads one runner for the
-/// tails of every shape it serves): cuBLASLt for a linear layer, the `gelu` and `attn` areas for the
+/// tails of every shape it serves): cuBLASLt for a linear layer, multiplied at `math`, the `gelu` and `attn` areas for the
 /// transformer steps, the `clip` area for a gate product (the FP32 rerun's), the `obb` area for the
 /// oriented-box steps, the `convmma` area for an FP16 session (`fp`: the program's FP16 form) and the
 /// `ocr16` area when that form has a pooling window, a global pool or a gate product, the `vit16` area
@@ -611,6 +698,7 @@ pub(super) fn runner_for(
     runtime: &Arc<NnRuntime>,
     programs: &[&Program],
     fp: Option<&Fp16Program>,
+    math: Math,
 ) -> Result<Runner, CudaRunError> {
     let mut steps = programs.iter().flat_map(|p| p.steps.iter());
     let linear = steps
@@ -642,13 +730,13 @@ pub(super) fn runner_for(
         runner = runner.with_clip()?;
     }
     if transformer {
-        runner = runner.with_transformer()?;
+        runner = runner.with_transformer_at(math)?;
     }
     if anchored {
         runner = runner.with_anchor()?;
     }
     if linear {
-        runner = runner.with_linear()?;
+        runner = runner.with_linear_at(math)?;
     }
     if oriented {
         runner = runner.with_obb()?;
@@ -663,6 +751,26 @@ mod tests {
 
     #[derive(Debug, PartialEq)]
     struct Boom;
+
+    #[test]
+    fn an_fp32_session_takes_tf32_products_and_pageable_reads_and_an_fp16_one_takes_neither() {
+        let tf32 = SessionOptions {
+            math: Math::Tf32,
+            read: ReadMode::Pinned,
+        };
+        let pageable = SessionOptions {
+            math: Math::Fp32,
+            read: ReadMode::Pageable,
+        };
+        for options in [SessionOptions::default(), tf32, pageable] {
+            assert!(options.check(false).is_ok(), "{options:?} at FP32");
+        }
+        assert!(SessionOptions::default().check(true).is_ok());
+        for options in [tf32, pageable] {
+            let refused = options.check(true).expect_err("an FP16 session refuses");
+            assert!(matches!(refused, PrecisionError::Batch(_)), "{refused}");
+        }
+    }
 
     #[test]
     fn an_fp16_pass_that_overflowed_is_rerun_in_fp32_and_says_so() {
