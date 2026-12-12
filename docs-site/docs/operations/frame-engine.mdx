@@ -188,6 +188,16 @@ card. Besides the process series, `/metrics` has two gauges for the decode lanes
 `op_frame_engine_nvjpeg_in_use_bytes` and `op_frame_engine_nvjpeg_peak_bytes`. It exposes counters in
 OpenMetrics text and writes no `_created` series.
 
+### The video decode-ahead arm
+
+`OP_VIDEO_DECODE_AHEAD` (0 to 4, default 0; a value outside it stops the start, naming the variable) sets how
+many pictures NVDEC may decode ahead of the display: the decoder parser's display delay, `ulMaxDisplayDelay`
+in NVIDIA's Video Codec SDK. At 0 a picture is shown as soon as it is decoded. At n the decoder works n pictures
+ahead while a shown one is still converted, which can raise the rate of a single decode-bound video, and holds
+one more decode surface per picture for every video on the card (about 3 MB each at 1080p). It is an arm of the
+video speed plan: the value that wins on the decode-rate and memory rows becomes the constant and the setting is
+deleted.
+
 ### The video series
 
 With `OP_VIDEO_ENGINE_PORT` set the engine also analyses videos, and its `/metrics` carries the
