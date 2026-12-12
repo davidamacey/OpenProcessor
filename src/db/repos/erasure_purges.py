@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 
+from src.db.repos import phone_hints
 from src.db.repos.erasure import PersonFace
 from src.domain import job_states
+from src.domain.phone_hint_kinds import FACE_KINDS, TEXT_KINDS
 
 
 if TYPE_CHECKING:
@@ -119,10 +121,12 @@ async def text_line_count(session: AsyncSession) -> int:
 
 
 async def projects_with_faces(session: AsyncSession) -> list[uuid.UUID]:
-    """The projects that still hold a face or a person entity."""
-    return [r.project_id for r in await session.execute(_FACE_PROJECTS)]
+    """The projects that still hold a face, a person entity or a phone's face quality hint."""
+    held = {r.project_id for r in await session.execute(_FACE_PROJECTS)}
+    return sorted(held | set(await phone_hints.projects_holding(session, FACE_KINDS)))
 
 
 async def projects_with_text(session: AsyncSession) -> list[uuid.UUID]:
-    """The projects that still hold a text line."""
-    return [r.project_id for r in await session.execute(_TEXT_PROJECTS)]
+    """The projects that still hold a text line or a phone's text hint."""
+    held = {r.project_id for r in await session.execute(_TEXT_PROJECTS)}
+    return sorted(held | set(await phone_hints.projects_holding(session, TEXT_KINDS)))

@@ -621,7 +621,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 16',
     ),
     'phone_hints': (
-        'the hints route, one row per photo and kind (lane L-HN); the erasure of its photo removes it',
+        'the hints route, one row per photo and kind (lane L-HN); the erasure of its photo removes it, the purges of faces, text and plate text remove their kinds',
         "the photo's detail, which serves hints after the server's own values (lane L-HN)",
         'chapter 17',
     ),
