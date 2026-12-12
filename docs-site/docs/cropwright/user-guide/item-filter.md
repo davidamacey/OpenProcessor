@@ -17,6 +17,7 @@ control the page doesn't support is absent, not disabled.
 - confidence and area bands, and the largest N items per image
 - origin, embedding state and review state
 - open-vocabulary set and prompt
+- whether the item has pose key points (a yes/no control; a chip shows it and removes it)
 - one or several clusters of the served partition
 - an area on the map (a box or a drawn outline), and whether the photo has a
   location at all

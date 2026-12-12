@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Processing page of a library has a Videos section: presets, a task list, a detector and
   class picker and a still interval picker, all read from the served video choice.
+- The Videos section has a **Keep stills for labeling** switch, a note under a task no video engine here runs, the
+  videos that are waiting for it and a **Run now** step for each task turned on.
+- **Analyze videos again with...** on the video page and in the selection bar: Library default or chosen tasks, a second
+  step that lists what the run would replace or drop, and **Analyzed with** under the player.
+- Send to project counts a video as its kept stills and their objects.
+- The item viewer draws the key points of a person as a skeleton over the photo and shows the **Video time** of a still
+  copied from a video; the item filter has a pose chip bound to the served `has_pose` filter.
+- The Models page shows an amber accuracy warning on a card whose served precision keeps less than 99% of the FP32 score,
+  and says when it was not measured on this card.
 
 ## [0.7.0] - 2026-12-08
 
