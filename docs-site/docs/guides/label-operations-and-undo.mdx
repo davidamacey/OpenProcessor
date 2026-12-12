@@ -82,6 +82,31 @@ Errors: `404 label_op_not_found` (unknown, malformed or pruned), `409 already_un
 each. To undo a whole bulk label or move, use the operation route. Region edits have their own
 undo ([Multi-box regions](./multi-box-regions.mdx#undo)).
 
+## The library's History
+
+A photo library keeps its own list of operations: a mark, a trash, a keyword, a stack edit, an album
+change, a clean-up merge. The **History** button in the library's top bar opens it as a side panel.
+
+- Newest first. Each row has the sentence the server wrote ("Added 3 photos to Favorites"), the time, the
+  photo count and an **Undone** badge once it has been undone.
+- **Undo** is on every row, not only the newest. Undoing an older step withdraws only that step's own
+  changes, so a later change to the same photos stays; the panel says so under the list.
+- A row opens to the photos it touched, as thumbnails, a page at a time.
+- **Mine** keeps the operations you made; **Everyone** lists all of them. The kind filter is in the API only (`kinds`).
+
+```bash
+curl -s "$API/curation/projects/holiday/library/operations?limit=20&kinds=trash&kinds=annotate"
+curl -s "$API/curation/projects/holiday/library/operations?mine=true"
+curl -s "$API/curation/projects/holiday/library/operations/$OP?limit=50"      # one operation and its photos
+curl -s -X POST "$API/curation/projects/holiday/library/operations/$OP/undo"
+```
+
+`kinds` is repeated and takes the kinds the list serves; an unknown kind is `422`. `mine` needs a signed-in
+person (`400` otherwise) and keeps the operations that person wrote a change for. An operation of another
+project answers `404`. The detail serves thumbnails only: no face, score or position.
+`undoLast` in the panel's module undoes the caller's newest operation that is not undone; the keyboard
+shortcut for it is wired with the culling screen.
+
 ## In Cropwright
 
 The **Label history** tab of the Quality page lists the recorded operations (single and bulk) and shows the
