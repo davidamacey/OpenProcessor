@@ -60,7 +60,7 @@ At ingest the `pose` stage of the choice (off in every preset) adds the branch a
 `engine_inference.pose_spec`). A project whose choice runs `pose` while the model is not installed is refused at
 ingest (409 `processing_invalid`, reason `model_missing`). The engine's crop list is the detector's boxes followed
 by the pose boxes (the pose boxes alone when `detect` is off), so a person gets its crop, its blur sums and, when the
-choice runs `embed_crops`, its crop vector in the photo's one decode (`ingest_pose_items.py`). Each person is an item of its own with the pose model as its box origin (an analyser of
+choice runs `embed_crops`, its crop vector in the photo's one decode (`ingest_pose_items.py`). Each person is an item of its own with the pose model as its box origin (an analyzer of
 the kind `detector`, so a re-detect never replaces it), a class by name (`person`, resolved through the registry like a
 detector's label, never from the model's index) and its key points in `detections.keypoints`. The photo's `pose`
 ledger row says `done`, or `skipped` for `stage_off` when the stage was off; the reprocess scope `pose` fills the

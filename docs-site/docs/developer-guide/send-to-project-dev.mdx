@@ -49,7 +49,7 @@ a keyset page of 32 kept stills at a time (`src/db/repos/video_still_reads.py`):
 5. `index_items(..., video_still=VideoStillOrigin(...), replaces=Replaces(video_still=...))` makes one item per
    box: class by name through `ensure_detector_classes`, an `adopted_detector` opinion (machine, never
    validated), `keypoints`, `mask_polygon` and `track_no` on the detection row, crop vectors from one engine
-   call per still. The analysers are the library's own rows (deployment-wide), named by id.
+   call per still. The analyzers are the library's own rows (deployment-wide), named by id.
 
 With `include_items` off step 5 is skipped: bare photos, no class made, and the dry run counts no box. Stills of a
 page with the same bytes are one photo; the first carries the boxes and the later ones are logged as repeats.
@@ -60,7 +60,7 @@ stills after the cursor.
 
 Reads run in the library's `project_tx`; landing, ingest, provenance and items run bound to the target and in
 its `project_tx`, so no row of the send lands in the library. A re-send replaces the detections of the
-origin's analysers and of every `video_objects` analyser on the still and touches no claim of a person.
+origin's analyzers and of every `video_objects` analyzer on the still and touches no claim of a person.
 
 ## Rules
 

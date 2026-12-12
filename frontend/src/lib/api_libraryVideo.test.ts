@@ -99,7 +99,7 @@ describe('trash routes', () => {
   });
 });
 
-describe('analyse routes', () => {
+describe('analyze routes', () => {
   const body = {
     selection: { image_ids: ['v1'], filter: null, buckets: null },
     missing_stage: null,
@@ -107,7 +107,7 @@ describe('analyse routes', () => {
     confirm_losses: false,
   };
 
-  it('posts the request as it is to the analyse route and to its read-only preview', async () => {
+  it('posts the request as it is to the analyze route and to its read-only preview', async () => {
     await analyseVideos(body);
     await previewAnalyseVideos(body);
     expect(call(0).url.pathname).toBe(
