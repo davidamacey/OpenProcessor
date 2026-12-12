@@ -145,3 +145,71 @@ def test_the_upstream_tower_of_each_variant_describes_as_a_pe_model(
     assert (spec['patch_size'], spec['buckets']) == (patch, list(buckets))
     assert spec['width'] // spec['heads'] == 64
     assert tensors['proj'].shape == (width, output)
+
+
+model_sources = importlib.import_module('model_sources')
+
+# model -> (converter module, variant, buckets the pair is converted with)
+RECIPES = {
+    'pe_crop_encoder_168': ('weights.pe', 'PE-Core-L14-336', '168,112'),
+    'pe_crop_encoder_112': ('weights.pe', 'PE-Core-L14-336', '168,112'),
+    'pe_b16_crop_encoder': ('weights.pe', 'PE-Core-B16-224', '224'),
+    'pe_b16_text_encoder': ('weights.pe_text', 'PE-Core-B16-224', None),
+    'pe_s16_crop_encoder': ('weights.pe', 'PE-Core-S16-384', '384,256,224'),
+    'pe_t16_crop_encoder': ('weights.pe', 'PE-Core-T16-384', '384,256,224'),
+}
+
+
+@pytest.mark.parametrize('variant', LIGHT_VARIANTS)
+def test_the_source_of_a_recipe_is_the_pin_of_its_variant(variant: str) -> None:
+    source = model_sources.PE_VARIANT_SOURCES[variant]
+    pin = download_pe_weights.PINS[variant]
+    assert (source.name, source.sha256, source.size_bytes, source.urls) == (
+        pin.filename,
+        pin.sha256,
+        pin.size_bytes,
+        (pin.url,),
+    )
+
+
+@pytest.mark.parametrize(('model', 'expected'), RECIPES.items())
+def test_each_variant_recipe_names_its_pinned_source_and_the_converter_arguments(
+    model: str, expected: tuple[str, str, str | None]
+) -> None:
+    module, variant, buckets = expected
+    recipe = model_sources.recipe_of(model)
+    assert recipe is not None
+    pinned = download_pe_weights.PINS[variant]
+    assert recipe.sources[0].sha256 == pinned.sha256
+    out = Path('/out')
+    command = recipe.command({recipe.sources[0].name: Path('/src/ckpt.pt')}, out, model)
+    assert command[:3] == [module, 'convert', '/src/ckpt.pt']
+    assert command[command.index('--variant') + 1] == variant
+    assert command[command.index('--source-url') + 1] == pinned.url
+    assert ('--buckets' in command) == (buckets is not None)
+    if buckets is not None:
+        assert command[command.index('--buckets') + 1] == buckets
+
+
+def test_the_default_pe_models_keep_their_recipe() -> None:
+    """The L14 frame and crop encoders and the L14 text tower convert as before: no variant flag, no buckets."""
+    for model in ('pe_image_encoder', 'pe_crop_encoder', 'pe_text_encoder'):
+        recipe = model_sources.recipe_of(model)
+        assert recipe is not None
+        command = recipe.command({recipe.sources[0].name: Path('/s.pt')}, Path('/o'), model)
+        assert '--variant' not in command
+        assert '--buckets' not in command
+    assert model_sources.recipe_of('pe_image_encoder') is model_sources.recipe_of('pe_crop_encoder')
+
+
+@pytest.mark.parametrize('model', [m for m in RECIPES if m != 'pe_b16_text_encoder'])
+def test_the_config_of_a_crop_model_serves_a_bucket_its_recipe_converts(model: str) -> None:
+    """The size in ``config.pbtxt`` is a bucket of the manifest the recipe writes (the engine refuses a size the
+    manifest does not list), and every size is a whole number of the variant's patches."""
+    config = (ROOT / 'models' / model / 'config.pbtxt').read_text()
+    size = int(re.search(r'dims: \[ 3, (\d+), \d+ \]', config).group(1))  # type: ignore[union-attr]
+    _, variant, buckets = RECIPES[model]
+    patch = 14 if variant == 'PE-Core-L14-336' else 16
+    sizes = [int(b) for b in (buckets or '').split(',')]
+    assert size in sizes
+    assert all(s % patch == 0 for s in sizes)

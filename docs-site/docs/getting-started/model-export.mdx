@@ -130,6 +130,22 @@ checkpoint (the repo is not gated) and converts it on your machine with `weights
 `make pe-text-status` (`GET /health/pe_text`) shows whether the engine's
 `pe_text_encoder` is ready. The `OP_PE_TEXT_*` variables are retired.
 
+### Lighter PE-Core models (optional)
+
+Besides the default L14 encoders, the repository has models that are smaller and faster and are built only when you
+ask for them. No install group builds them, the engine does not preload them, and `/ready` does not wait for them.
+Each is a vector space of its own, so its vectors are not comparable with `pe_crop_encoder`'s.
+
+| Model | What it is | Output |
+|---|---|---|
+| `pe_crop_encoder_168`, `pe_crop_encoder_112` | The L14 crop encoder at a smaller input (fewer tokens) | 1024 |
+| `pe_b16_crop_encoder`, `pe_b16_text_encoder` | PE-Core-B16-224 image tower at 224 and its text tower | 1024 |
+| `pe_s16_crop_encoder` | PE-Core-S16-384 image tower at a 224 input | 512 |
+| `pe_t16_crop_encoder` | PE-Core-T16-384 image tower at a 224 input | 512 |
+
+Build one by name in the export container: `docker compose run --rm model-export python /app/export/install_weights.py
+pe_b16_crop_encoder`. The weights come from Meta's pinned checkpoint of that variant (Apache-2.0, not gated).
+
 ## Your own models
 
 | Route | Use |

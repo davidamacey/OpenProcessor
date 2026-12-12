@@ -82,3 +82,38 @@ def test_the_mobileclip_image_encoder_takes_uint8_like_every_model_the_engine_ca
     text = (ROOT / 'models/mobileclip2_s2_image_encoder/config.pbtxt').read_text()
     assert text.count('TYPE_UINT8') == 1
     assert 'TYPE_FP32\n    dims: [ 3, 256, 256 ]' not in text
+
+
+@pytest.mark.parametrize(
+    ('model', 'size', 'width'),
+    [
+        ('pe_crop_encoder_168', 168, 1024),
+        ('pe_crop_encoder_112', 112, 1024),
+        ('pe_b16_crop_encoder', 224, 1024),
+        ('pe_s16_crop_encoder', 224, 512),
+        ('pe_t16_crop_encoder', 224, 512),
+    ],
+)
+def test_a_pe_variant_crop_config_names_its_input_size_and_output_width(
+    model: str, size: int, width: int
+) -> None:
+    """Plan 14 TK6a: the same uint8 letterboxed box as ``pe_crop_encoder`` at the size the model serves, and the
+    output width of the tower (L14 and B16 project to 1024, S16 and T16 to 512)."""
+    assert committed(model) == {
+        'platform': 'tensorrt_plan',
+        'max_batch': 32,
+        'tensors': [
+            ('input', 'images', 'TYPE_UINT8', (3, size, size)),
+            ('output', 'image_embeddings', 'TYPE_FP32', (width,)),
+        ],
+    }
+    assert 'GPU_MIB_PER_INSTANCE' in (ROOT / 'models' / model / 'config.pbtxt').read_text()
+
+
+def test_the_b16_text_config_is_the_l14_text_contract_under_its_own_name() -> None:
+    """B16 pairs with a text tower of L14's shape: the same tokens in, 1024 floats out."""
+    assert committed('pe_b16_text_encoder') == committed('pe_text_encoder')
+    assert (
+        'name: "pe_b16_text_encoder"'
+        in (ROOT / 'models/pe_b16_text_encoder/config.pbtxt').read_text()
+    )
