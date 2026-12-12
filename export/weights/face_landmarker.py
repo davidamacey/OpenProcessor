@@ -63,6 +63,7 @@ BUNDLE_URL = (
     + BUNDLE
 )
 BUNDLE_SHA256 = '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff'
+BUNDLE_BYTES = 3_758_596
 LANDMARKER_MEMBER = 'face_landmarks_detector.tflite'
 BLENDSHAPES_MEMBER = 'face_blendshapes.tflite'
 MEMBER_SHA256 = {

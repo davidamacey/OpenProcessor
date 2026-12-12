@@ -286,3 +286,19 @@ def test_the_published_bundle_converts_and_verifies(tmp_path: Path, model: str) 
     done = fl.verify(out, src, fl.KINDS[model].architecture, 1, fl.model_inputs(src))
     assert done.verification.passed
     assert done.source.sha256 == fl.BUNDLE_SHA256
+
+
+def test_the_install_recipes_read_the_pinned_bundle(tmp_path: Path) -> None:
+    import model_sources
+
+    for model, kind in (('facemesh_v2', 'landmarker'), ('blendshape_v2', 'blendshapes')):
+        recipe = model_sources.recipe_of(model)
+        assert recipe is not None, model
+        (source,) = recipe.sources
+        assert source.urls == (fl.BUNDLE_URL,)
+        assert source.sha256 == fl.BUNDLE_SHA256
+        assert source.size_bytes == fl.BUNDLE_BYTES
+        args = recipe.command({source.name: tmp_path / fl.BUNDLE}, tmp_path / 'out', model)
+        assert args[:3] == ['weights.face_landmarker', 'convert', kind]
+        assert args[args.index('--source-url') + 1] == fl.BUNDLE_URL
+        assert fl.KINDS[kind].architecture == model

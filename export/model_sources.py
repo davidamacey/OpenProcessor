@@ -30,6 +30,7 @@ import plate_reader_source
 import scrfd_constants
 from hub_pins import HubFilePin
 from source_fetch import SourceFile
+from weights import face_landmarker
 
 
 SUPPLIED_DETECTOR = 'plate_detector'
@@ -124,6 +125,14 @@ MOBILECLIP2_S2 = SourceFile.from_pins(
         sha256='37c2d839a856491f2fcc82c40dc28672dbd0907235b4cd4c38dfff6457f0c09f',
         size_bytes=398_071_149,
     ),
+)
+# Google's MediaPipe Face Landmarker bundle (Apache-2.0 model cards), from Google's own storage at its versioned
+# path; the converter holds the pins and reads FaceMesh V2 and Blendshape V2 from it (plan 17, CQ3).
+FACE_LANDMARKER = SourceFile(
+    face_landmarker.BUNDLE,
+    (face_landmarker.BUNDLE_URL,),
+    face_landmarker.BUNDLE_SHA256,
+    face_landmarker.BUNDLE_BYTES,
 )
 LINE_READER = SourceFile(
     plate_reader_source.ONNX_FILE,
@@ -266,6 +275,17 @@ def _recipes() -> tuple[Recipe, ...]:
             onnx('mobileclip', MOBILECLIP2_S2, 'text'),
         ),
         Recipe(('plate_reader',), (LINE_READER, LINE_READER_CONFIG), _line_reader_command),
+        # The expression models of the faces branch: no install group names them until the engine runs them.
+        Recipe(
+            ('facemesh_v2',),
+            (FACE_LANDMARKER,),
+            onnx('face_landmarker', FACE_LANDMARKER, 'landmarker'),
+        ),
+        Recipe(
+            ('blendshape_v2',),
+            (FACE_LANDMARKER,),
+            onnx('face_landmarker', FACE_LANDMARKER, 'blendshapes'),
+        ),
         Recipe(
             (SUPPLIED_DETECTOR,),
             (),
