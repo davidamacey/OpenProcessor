@@ -547,6 +547,26 @@ def pg_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
     yield from _database_copy(request)
 
 
+@pytest.fixture
+def pg_empty(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
+    """An empty database for ONE test, on the template's server and with its role passwords.
+
+    Not migrated: a test that must start from another revision than the head (an install of a released
+    version) upgrades it itself with ``migrate.upgrade(..., revision=...)``.
+    """
+    server, _template, secrets = request.getfixturevalue('_pg_template')
+    worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
+    name = f'op_e_{_RUN_ID}_{worker}_{next(_counter)}'
+    _run_as_super(server, sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
+    try:
+        yield PgDatabase(server, _settings_for(server, name, secrets))
+    finally:
+        _run_as_super(
+            server,
+            sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)),
+        )
+
+
 @pytest.fixture(scope='module')
 def pg_module_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
     """A fresh copy of the migrated template for ONE module, never the gate's seeded database.
