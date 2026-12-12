@@ -3,6 +3,7 @@
 //! (plan 14 section 4.5):
 //!
 //! - [`bytetrack`]: `ByteTrack`, two passes (confident then weak detections) and optimal assignment;
+//! - [`botsort`]: `BoT-SORT`, `ByteTrack`'s passes with a fused overlap and appearance cost.
 //!
 //! They report through [`crate::sort::FrameResult`] like [`crate::sort::SortTracker`], and take the
 //! video's [`crate::ids::IdSource`], so trackers of several class groups never share an id.
@@ -10,10 +11,12 @@
 mod core;
 mod two_stage;
 
+pub mod botsort;
 pub mod bytetrack;
 
-use crate::appearance::AppearanceError;
+use crate::appearance::{AppearanceError, Feature};
 use crate::lap::LapError;
+use crate::sort::{Detection, FrameResult};
 
 /// Why a mode refused its settings or a frame.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -38,4 +41,44 @@ pub enum ModeError {
     /// A feature was given to a mode that has no appearance term.
     #[error("this mode has no appearance term, but a detection came with a feature")]
     UnexpectedFeature,
+}
+
+/// A mode that takes one appearance feature per detection ([`botsort::BotSort`]).
+pub trait FeatureTracker {
+    /// One frame on which only some detectors ran: `ran` says, per class, whether a detector of that
+    /// class ran. A target of a class none ran on is handled as on a skipped frame (nothing is
+    /// associated, nothing ages). `features` has one entry per detection, `None` where the crop gave none.
+    ///
+    /// # Errors
+    /// [`ModeError::FeatureCount`] for a features slice of another length, [`ModeError::Feature`] for a
+    /// feature of another size than the mode's, and the mode's own refusals.
+    fn step_classes(
+        &mut self,
+        detections: &[Detection],
+        features: &[Option<Feature>],
+        ran: impl Fn(i32) -> bool,
+    ) -> Result<FrameResult, ModeError>;
+
+    /// One frame the detector ran on, every class.
+    ///
+    /// # Errors
+    /// As [`Self::step_classes`].
+    fn step(
+        &mut self,
+        detections: &[Detection],
+        features: &[Option<Feature>],
+    ) -> Result<FrameResult, ModeError> {
+        self.step_classes(detections, features, |_| true)
+    }
+}
+
+fn check_features<T>(detections: &[T], features: &[Option<Feature>]) -> Result<(), ModeError> {
+    if detections.len() == features.len() {
+        Ok(())
+    } else {
+        Err(ModeError::FeatureCount {
+            detections: detections.len(),
+            features: features.len(),
+        })
+    }
 }
