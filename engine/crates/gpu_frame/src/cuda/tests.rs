@@ -107,3 +107,33 @@ fn the_cudarc_view_queues_on_the_same_stream() {
     let bytes = stream.read_to_host(&slot).expect("read");
     assert!(bytes.iter().all(|&b| b == 5));
 }
+
+/// On a card: an event recorded on the cudarc view of a stream covers the work queued through the
+/// view, so a second stream that waits for it reads what the view wrote.
+#[test]
+#[ignore = "needs a card"]
+fn an_event_recorded_on_a_cudarc_stream_orders_another_stream() {
+    use cudakit::cudarc::driver::result;
+    let ctx = Context::new(0).expect("card 0");
+    let (writer, reader) = (
+        Stream::new(&ctx).expect("stream"),
+        Stream::new(&ctx).expect("stream"),
+    );
+    let arena = crate::InputArena::new(&ctx, 1 << 20).expect("arena");
+    let slot = arena.slice_now(1 << 20).expect("a slot");
+    // SAFETY: the slot is live device memory of this context, and the view's stream is the one the
+    // event is recorded on.
+    unsafe {
+        result::memset_d8_async(
+            slot.device_addr(),
+            9,
+            1 << 20,
+            writer.cuda_stream().cu_stream(),
+        )
+    }
+    .expect("memset through the view");
+    let event = Event::record_on(&ctx, writer.cuda_stream()).expect("event");
+    reader.wait_event(&event).expect("wait");
+    let bytes = reader.read_to_host(&slot).expect("read");
+    assert!(bytes.iter().all(|&b| b == 9));
+}
