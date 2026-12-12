@@ -12,8 +12,7 @@ Statements and the index each uses (plans in ``tests/db/test_phone2_plans.py``, 
 * :data:`STORE_DRAFTS`: a batch of drafts kept only for memories whose revision is still the one the phone read
   (``uq_entities_entity_id``, the primary key of ``entity_state`` and of ``memory_details``).
 * H5 :data:`DELETE_KINDS_CHUNK`: up to a limit of the project's hints of some kinds, ``ix_phone_hints_project_id``
-  (the purge of faces and of text). H6 :data:`DELETE_KINDS_OF_PHOTOS`: the hints of some kinds of a page of
-  photos, ``pk_phone_hints`` (the purge of plate text). H7 :data:`PROJECTS_HOLDING_KINDS`: the projects that
+  (the purge of faces and of text). H7 :data:`PROJECTS_HOLDING_KINDS`: the projects that
   hold a hint of some kinds, ``ix_phone_hints_project_id`` per project.
 * :data:`SET_DRAFT_STATE`: ``used`` or ``dismissed`` for an offered draft, ``pk_memory_title_drafts``.
 
@@ -54,10 +53,6 @@ DELETE_KINDS_CHUNK: Final = (
     'DELETE FROM phone_hints WHERE (photo_key, kind) IN ('
     'SELECT photo_key, kind FROM phone_hints WHERE project_id = :project '
     'AND kind = ANY(CAST(:kinds AS text[])) LIMIT :limit)'
-)
-DELETE_KINDS_OF_PHOTOS: Final = (
-    'DELETE FROM phone_hints WHERE photo_key = ANY(CAST(:photos AS bigint[])) '
-    'AND kind = ANY(CAST(:kinds AS text[]))'
 )
 PROJECTS_HOLDING_KINDS: Final = (
     'SELECT p.id AS project_id FROM projects p WHERE EXISTS (SELECT 1 FROM phone_hints h '
@@ -164,18 +159,6 @@ async def delete_kinds(
     """Delete up to ``limit`` of the project's hints of ``kinds`` (H5); how many went."""
     done = await session.execute(
         text(DELETE_KINDS_CHUNK), {'project': project, 'kinds': sorted(kinds), 'limit': limit}
-    )
-    return int(done.rowcount)  # type: ignore[attr-defined]  # a DELETE's CursorResult
-
-
-async def delete_kinds_of_photos(
-    session: AsyncSession, photo_keys: Sequence[int], kinds: Collection[str]
-) -> int:
-    """Delete the hints of ``kinds`` of the photos (H6); how many went."""
-    if not photo_keys:
-        return 0
-    done = await session.execute(
-        text(DELETE_KINDS_OF_PHOTOS), {'photos': sorted(set(photo_keys)), 'kinds': sorted(kinds)}
     )
     return int(done.rowcount)  # type: ignore[attr-defined]  # a DELETE's CursorResult
 

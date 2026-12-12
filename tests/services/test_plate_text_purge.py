@@ -100,7 +100,6 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(purge, 'apply', recorder('apply', None))
     monkeypatch.setattr(purge, 'remove_lines_on_boxes', recorder('lines', 4))
     monkeypatch.setattr(purge, 'refresh_search_copy', recorder('refresh_search', None))
-    monkeypatch.setattr(purge.hints, 'delete_kinds_of_photos', recorder('phone_hints', 6))
     return log
 
 
@@ -121,10 +120,8 @@ async def test_a_chunk_locks_empties_refolds_and_scrubs_in_that_order(calls: lis
         'apply',
         'lines',
         'refresh_search',
-        'phone_hints',
         'count',
     ]
-    assert done['phone_hints_deleted'] == 6
     assert done['before_box_texts'] == 2
     assert done['before_claims_text_set'] == 1
     assert {done[f'after_{s}'] for s in purge.rows.SINKS} == {0}
@@ -148,7 +145,7 @@ async def test_a_chunk_with_nothing_to_remove_writes_nothing(
 
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
     done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
-    assert calls == ['scoped', 'count', 'phone_hints', 'count']
+    assert calls == ['scoped', 'count', 'count']
     assert done['box_texts_deleted'] == done['claims_emptied'] == done['lines_removed'] == 0
 
 
@@ -621,18 +618,3 @@ async def test_the_project_count_adds_every_page_of_photos_for_the_scoped_items(
     assert job['after'] == [0, 2, 3]
     assert seen == [CLASSES, CLASSES]
     assert (total['box_texts'], total['lines'], total['box_state']) == (3, 4, 0)
-
-
-@pytest.mark.asyncio
-async def test_a_text_hint_of_a_phone_goes_with_the_mode_but_not_with_the_retention_run(
-    calls: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A retention chunk runs while the mode is not off, so it must not take the phone's text hints."""
-
-    async def older(*_a: Any, **_k: Any) -> list[int]:
-        return [11]
-
-    monkeypatch.setattr(purge.rows, 'items_read_before', older)
-    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES, 30)  # type: ignore[arg-type]
-    assert 'phone_hints' not in calls
-    assert done['phone_hints_deleted'] == 0

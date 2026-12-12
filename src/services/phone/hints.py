@@ -6,9 +6,8 @@ request was read (``phone_hints.check_hint``). A hint never changes a value the 
 own table, and the photo's detail serves it after the server's values (:func:`served_hints`).
 
 A hint follows the library's privacy switches (:mod:`src.domain.phone_hint_kinds`): a face quality hint is
-kept and served only while face recognition is on for the library, a text hint only while its plate-text
-mode is not ``off``; a switch that cannot be read counts as off. The purges of faces, of text and of plate
-text remove what a switch turned off left behind.
+kept and served only while face recognition is on for the library; a switch that cannot be read counts as
+off. Text hints are ordinary text and follow no switch. The purges of faces and of text remove their kinds.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from src.domain.video_track_time import iso_utc
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.phone import HintBatch, HintBatchAnswer
 from src.schemas.curation.phone_hints import PhotoHint
-from src.services.curation.plate_text_mode import project_mode
 from src.services.library import query, settings as library_settings
 from src.services.library.people.face_switch import faces_on
 from src.services.phone import acks
@@ -66,7 +64,7 @@ async def kept_kinds(session: AsyncSession, project: uuid.UUID) -> frozenset[pho
     except EnvError:
         logger.warning('phone_hint_faces_switch_unreadable')
         faces = False
-    return kinds_for(faces_on=faces, text_on=await project_mode(session, project) != 'off')
+    return kinds_for(faces_on=faces)
 
 
 async def store(

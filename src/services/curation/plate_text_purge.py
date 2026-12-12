@@ -45,16 +45,10 @@ from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from src.core.logging import get_logger
-from src.db.repos import (
-    erasure as repo,
-    phone_hints as hints,
-    plate_text_claims as claims,
-    plate_text_purge as rows,
-)
+from src.db.repos import erasure as repo, plate_text_claims as claims, plate_text_purge as rows
 from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
-from src.domain.phone_hint_kinds import TEXT_KINDS
 from src.services.curation.plate_text_mode import marks_plate_text, project_is_library, project_mode
 from src.services.curation.plate_text_scrub import remove_lines_on_boxes
 from src.services.curation.region_stage_control import region_stage_held
@@ -82,7 +76,6 @@ MOVES = (
     'claims_emptied',
     'crop_lines_deleted',
     'lines_removed',
-    'phone_hints_deleted',
 )
 COUNTED = tuple(f'{when}_{sink}' for when in ('before', 'after') for sink in rows.SINKS)
 NAMES = (*MOVES, *COUNTED)
@@ -169,11 +162,6 @@ async def purge_chunk(
         moves['lines_removed'] = await remove_lines_on_boxes(session, project, items)
         if affected or before['photo_search']:
             await refresh_search_copy(session, photos)
-    if retention_days is None:
-        # a phone's text hint may hold a plate, so it goes with the mode that turned plate text off
-        moves['phone_hints_deleted'] = await hints.delete_kinds_of_photos(
-            session, photos, TEXT_KINDS
-        )
     after = await rows.chunk_counts(session, project, photos, items)
     return {
         **moves,

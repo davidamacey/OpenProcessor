@@ -210,7 +210,7 @@ def test_the_draft_statements_of_the_service_use_the_keys(hint_seed) -> None:
 def test_the_purge_statements_of_hints_use_the_project_index_and_the_primary_key(hint_seed) -> None:
     from src.db.repos import phone_hints
 
-    conn, project, photos, _memory = hint_seed
+    conn, project, _photos, _memory = hint_seed
     conn.execute(
         'SET enable_seqscan = off'
     )  # the project is half the table: show the index the plan can use
@@ -221,11 +221,6 @@ def test_the_purge_statements_of_hints_use_the_project_index_and_the_primary_key
     )
     found = _plan(conn, project, chunk, {'project': project, 'kinds': ['quality'], 'limit': 100})
     assert 'ix_phone_hints_project_id' in found, found
-    page = phone_hints.DELETE_KINDS_OF_PHOTOS.replace(
-        'CAST(:photos AS bigint[])', '%(photos)s'
-    ).replace('CAST(:kinds AS text[])', '%(kinds)s')
-    found = _plan(conn, project, page, {'photos': photos, 'kinds': ['text']})
-    assert 'pk_phone_hints' in found, found
     holding = phone_hints.PROJECTS_HOLDING_KINDS.replace('CAST(:kinds AS text[])', '%(kinds)s')
     found = _plan(conn, project, holding, {'kinds': ['quality']})
     assert 'ix_phone_hints_project_id' in found, found

@@ -1,2 +1,7 @@
 # Lane v8-hint-privacy: the title drafts default changed, so a test was renamed.
 tests/phone/test_hints_offline.py::test_title_drafts_are_off_unless_the_setting_is_on	gone: renamed test_title_drafts_are_refused_while_the_setting_is_off in the same file; OP_PHONE_TITLE_DRAFTS is on by default now, so the test sets it off instead of unsetting it (lane v8-hint-privacy)
+tests/phone/test_hints_offline.py::test_a_text_hint_is_dropped_while_plate_text_is_off	gone: replaced by test_a_text_hint_is_kept_with_plate_text_off_or_on in the same file; text hints are ordinary text and follow no plate-text switch (lane v8-hint-privacy)
+tests/phone/test_hints_offline.py::test_a_stored_text_hint_is_not_served_while_plate_text_is_off	gone: replaced by test_a_stored_text_hint_is_served_with_plate_text_off_or_on in the same file (lane v8-hint-privacy)
+tests/phone/test_hints_offline.py::test_every_kind_is_kept_while_faces_and_plate_text_are_on	gone: renamed test_every_kind_is_kept_while_faces_are_on in the same file (lane v8-hint-privacy)
+tests/phone/test_hints_offline.py::test_every_stored_kind_is_served_while_faces_and_plate_text_are_on	gone: renamed test_every_stored_kind_is_served_while_faces_are_on in the same file (lane v8-hint-privacy)
+tests/services/test_plate_text_purge.py::test_a_text_hint_of_a_phone_goes_with_the_mode_but_not_with_the_retention_run	gone: added and removed in lane v8-hint-privacy; the plate-text purge no longer touches phone text hints (text is ordinary text)

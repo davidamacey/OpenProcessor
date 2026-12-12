@@ -162,7 +162,7 @@ FEATURE_REFUSAL_WORDS: Final[dict[str, str]] = {
 }
 HINT_WORDS: Final[dict[str, str]] = {
     'hint_kind_not_kept': (
-        'Some readings are of a kind this library does not keep while its face or text setting is off, '
+        'Some readings are of a kind this library does not keep while its faces setting is off, '
         'so they were not kept.'
     ),
     'hint_photo_not_in_view': (

@@ -103,10 +103,6 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(library_settings, 'read_values', values)
 
-    async def mode(_s: Any, _p: Any) -> str:
-        return seen.get('plate_mode', 'raw')
-
-    monkeypatch.setattr(hints, 'project_mode', mode)
     monkeypatch.setenv('OP_FACES_ENABLED', '1')
     monkeypatch.setenv('OP_PHONE_HINTS', '1')
     monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
@@ -341,15 +337,14 @@ def test_an_unreadable_face_switch_keeps_no_face_quality_hint(
     assert _stored_kinds(wired) == ['labels']
 
 
-def test_a_text_hint_is_dropped_while_plate_text_is_off(wired: dict[str, Any]) -> None:
-    wired['plate_mode'] = 'off'
+def test_a_text_hint_is_kept_with_plate_text_off_or_on(wired: dict[str, Any]) -> None:
     body = HintBatch(device_id=DEVICE, items=[_text(IMAGE_A), _quality(IMAGE_A)])
     answer = _run(hints.store(PROJECT, body, None))
-    assert _stored_kinds(wired) == ['quality']
-    assert (answer.stored, answer.dropped) == (1, 1)
+    assert sorted(_stored_kinds(wired)) == ['quality', 'text']
+    assert (answer.stored, answer.dropped, answer.dropped_sentence) == (2, 0, None)
 
 
-def test_every_kind_is_kept_while_faces_and_plate_text_are_on(wired: dict[str, Any]) -> None:
+def test_every_kind_is_kept_while_faces_are_on(wired: dict[str, Any]) -> None:
     body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A), _text(IMAGE_A)])
     answer = _run(hints.store(PROJECT, body, None))
     assert sorted(_stored_kinds(wired)) == ['labels', 'quality', 'text']
@@ -396,7 +391,7 @@ def _served(wired: dict[str, Any]) -> list[str]:
     return [h.kind for h in _run(hints.served_hints(MagicMock(), PROJECT, 1))]
 
 
-def test_every_stored_kind_is_served_while_faces_and_plate_text_are_on(
+def test_every_stored_kind_is_served_while_faces_are_on(
     stored_all: dict[str, Any],
 ) -> None:
     assert _served(stored_all) == ['aesthetics', 'labels', 'quality', 'text']
@@ -409,11 +404,10 @@ def test_a_stored_face_quality_hint_is_not_served_while_faces_are_off(
     assert _served(stored_all) == ['aesthetics', 'labels', 'text']
 
 
-def test_a_stored_text_hint_is_not_served_while_plate_text_is_off(
+def test_a_stored_text_hint_is_served_with_plate_text_off_or_on(
     stored_all: dict[str, Any],
 ) -> None:
-    stored_all['plate_mode'] = 'off'
-    assert _served(stored_all) == ['aesthetics', 'labels', 'quality']
+    assert _served(stored_all) == ['aesthetics', 'labels', 'quality', 'text']
 
 
 def test_an_unreadable_face_switch_serves_no_face_quality_hint(
