@@ -144,8 +144,8 @@ with `core_recipe(CoreFlags(...))`.
 |---|---|---|
 | Immich defaults at v3.4.2 | `server/src/dtos/config.dto.ts` (`export const defaults`), `server/src/utils/misc.ts` (each check is `machineLearning.enabled && <feature>.enabled`), `server/src/services/job.service.ts` (`AssetGenerateThumbnails` queues SmartSearch, AssetDetectFaces and Ocr), all at tag `v3.4.2`; release page `github.com/immich-app/immich/releases/tag/v3.4.2` (18 Nov 2026, Latest) | the "Like Immich" preset and the job and model table in section 4. **Verified 10 Dec** by reading those three files and `gh api repos/immich-app/immich/releases/latest` (`v3.4.2`, published 2026-11-18) |
 | Prometheus naming and cardinality | prometheus.io "Metric and label naming" (`_total` counters, base units in seconds) and "Instrumentation" (bounded labels) | the per-plan series in section 5.2: label `plan` is bounded by the closed branch vocabulary |
-| Alembic data migrations | Alembic "Operation Reference" (`op.add_column`, `op.execute`) | migrations 0071 (column) and 0072 (data move), section 3.6 |
-| PostgreSQL JSONB | PostgreSQL 18 manual, "JSON Functions and Operators" (`jsonb_set`, `-` operator) | the in-SQL rewrite of stored policies in 0072 |
+| Alembic data migrations | Alembic "Operation Reference" (`op.add_column`, `op.execute`) | migrations 0073 (column) and 0074 (data move), section 3.6 |
+| PostgreSQL JSONB | PostgreSQL 18 manual, "JSON Functions and Operators" (`jsonb_set`, `-` operator) | the in-SQL rewrite of stored policies in 0074 |
 | Repo patterns reused | revisioned policy columns (`src/services/curation/policy_doc_store.py`); served next steps (`suggested_reprocess: ReprocessRequest`); served words (`src/domain/people_words.py`); the reprocess scopes (`src/services/curation/reprocess_models.py`) | sections 3.5 to 3.9 |
 
 No library replaces this logic. It is a closed vocabulary with a small dependency table, written as pure Python
@@ -338,7 +338,7 @@ still refused by its own route, as today. For example, the people routes answer 
   `selected` keeps its criteria.
 - `ClusteringPolicy` and `IngestPolicyBody.clustering` are deleted. The `clustering` stage replaces them and is now
   also honored by `place_created` (finding F4).
-- Migration `0072_processing_from_policy` (in `src/db/migrations/versions/`) rewrites stored rows in SQL:
+- Migration `0074_processing_from_policy` (in `src/db/migrations/versions/`) rewrites stored rows in SQL:
   - `mode='lazy'` becomes `processing.stages.embed_crops=false` and `mode='all'`;
   - `mode='none'` becomes `embed_crops=false`, `embed_frame=false` (and `near_duplicates=false`, its dependent) and
     `mode='all'`;
@@ -739,9 +739,9 @@ pinned version's docs, and cite the pages in the commit body.
     `docs-site/docs/developer-guide/inference-path.mdx` (line 23 names the schema file);
   - `src/db/models/config.py` (`ProjectSettings.processing`), `src/db/repos/settings.py` (`SETTINGS_COLUMNS`,
     `SettingsRow` and the row builder in `get_settings`), `src/services/projects/clone_settings.py` (copy
-    `processing`), new migration `src/db/migrations/versions/0071_project_processing.py` (down revision
-    `0070_model_suppression_settings`, the repo's one head; written as `op.execute` SQL like `0017e`), and
-    `tests/db/_schema_head.py` (`HEAD` becomes `0071_project_processing`; it is the one place the tests pin the head);
+    `processing`), new migration `src/db/migrations/versions/0073_project_processing.py` (down revision
+    `0072_model_suppression_settings`, the repo's one head; written as `op.execute` SQL like `0017e`), and
+    `tests/db/_schema_head.py` (`HEAD` becomes `0073_project_processing`; it is the one place the tests pin the head);
   - `contracts/openapi/curation.json`, `contracts/ts/*` (regenerated);
   - `scripts/codegen/baselines/*` only if a ratchet entry shrinks.
 - **Not in P1 (moved to the lane that first uses it):** `narrow` and `StageOverride` (P5), `backfill` and
@@ -827,12 +827,12 @@ pinned version's docs, and cite the pages in the commit body.
     `src/services/periodic/cluster_refresh.py`,
     `src/services/library/meanings/build.py`, `src/services/library/plate_job.py`,
     `src/services/curation/workflow_steps.py`;
-  - new migration `src/db/migrations/versions/0072_processing_from_policy.py`;
+  - new migration `src/db/migrations/versions/0074_processing_from_policy.py`;
   - `scripts/codegen/frame_engine_plan_build_cases.py` (line 180 builds `curation_recipe()`),
     `scripts/bench/gpu_prep_parity.py` (line 102, same), `scripts/bench/run_baseline.py`,
     `scripts/bench/baseline_suite.py`, `scripts/bench/suite_ingest.py`;
   - `src/domain/processing_plan.py` (the `ingest_core` clean-up of section 3.3) and `tests/db/_schema_head.py`
-    (`HEAD` becomes `0072_processing_from_policy`);
+    (`HEAD` becomes `0074_processing_from_policy`);
   - frontend policy form only: `frontend/src/lib/components/detector/IngestPolicyForm.svelte`,
     `frontend/src/lib/detector/ingestPolicyController.svelte.ts`, `frontend/src/lib/types_detector.ts`,
     `frontend/src/routes/p/[project]/settings/ingest-policy/ingestPolicyPage.test.ts`;
@@ -1037,7 +1037,7 @@ An independent check of every name, file list and claim against the tree at `84a
 findings, 8 minor. Everything below is already fixed in the sections above.
 
 **Verified as written.** F3 and F4 are both real (file and line in section 1.3). The next free migration is
-`0071` (`0070_model_suppression_settings` is the one head; no other worktree carries a `0071`). The engine's 25
+`0073` (`0072_model_suppression_settings` is the one head; no other worktree carries a `0073`). The engine's 25
 stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the reprocess scope names, the
 `analysis_ledger` kinds (`signals` exists), `READ_ONLY_POST` and the policy-column pattern exist as named.
 `library_ingest` is a new route key (`ALLOWED` has four today). Immich v3.4.2 facts: all verified (section 4).
@@ -1046,7 +1046,7 @@ stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the 
 
 1. The periodic near-duplicate tick is `src/services/periodic/near_dup_ticks.py`, not `src/tasks/near_dup.py`; the
    enqueue has nine callers, so the gate goes once inside `pending.py` (section 3.8, P3).
-2. P1 missed `tests/db/_schema_head.py` (the one pin of the migration head; P1 sets 0071, P3 sets 0072),
+2. P1 missed `tests/db/_schema_head.py` (the one pin of the migration head; P1 sets 0073, P3 sets 0074),
    `scripts/codegen/vulture_whitelist.py`, the dead-model tests in `tests/test_processing_plan.py`,
    `docs-site/docs/developer-guide/inference-path.mdx` and `src/services/projects/clone_settings.py`.
 3. P3 missed three paths that build the ingest service or recipe: `src/tasks/jobs_a_support.py`,

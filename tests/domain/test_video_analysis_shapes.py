@@ -76,15 +76,15 @@ def test_a_span_is_at_least_the_videos_own_step_and_frames_join_within_one_and_a
     assert gap_s(10.0) == 15.0
 
 
-def test_the_reopen_reasons_are_the_frozen_list_of_migration_0075() -> None:
-    from src.db.migrations.schema_0075 import changes
+def test_the_reopen_reasons_are_the_frozen_list_of_migration_0077() -> None:
+    from src.db.migrations.schema_0077 import changes
     from src.domain.video_analysis import REOPEN_REASONS
 
     assert tuple(changes.REOPEN_REASONS) == REOPEN_REASONS
 
 
 def test_the_reopen_statements_carry_the_indexs_own_predicate_as_literals() -> None:
-    from src.db.migrations.schema_0075 import changes
+    from src.db.migrations.schema_0077 import changes
     from src.db.repos import video_reanalysis_reads as reads
 
     assert reads._REASON_LIST == changes._REASON_LIST

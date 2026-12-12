@@ -1,11 +1,11 @@
 """The privacy row, the plate readings of a video, "is a vehicle following me", and the burned copies of what leaves.
 
-Revision ID: 0080_privacy_and_video_reads
-Revises: 0079_plate_lookalike_keys
+Revision ID: 0082_privacy_and_video_reads
+Revises: 0081_plate_lookalike_keys
 
 Plan 15 card PV0 (``docs/design/v080_rust/15_plates_vehicles_privacy_plan.md`` sections 4.2, 4.3, 4.8 and 4.10):
 
-* ``plate_text_policies`` becomes ``privacy_policies`` (constraints, trigger and policy with it, as 0074 renamed it),
+* ``plate_text_policies`` becomes ``privacy_policies`` (constraints, trigger and policy with it, as 0076 renamed it),
   ``mode`` becomes ``plate_mode`` and six columns hold the display action of faces and plates on each surface, every one
   ``show``;
 * ``video_still_boxes`` gains the source ``region``, the link to the object's box, the folded reading and the generated
@@ -31,11 +31,11 @@ Reference" (https://alembic.sqlalchemy.org/en/latest/ops.html).
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0080 import apply
+from src.db.migrations.schema_0082 import apply
 
 
-revision = '0080_privacy_and_video_reads'
-down_revision = '0079_plate_lookalike_keys'
+revision = '0082_privacy_and_video_reads'
+down_revision = '0081_plate_lookalike_keys'
 branch_labels = None
 depends_on = None
 

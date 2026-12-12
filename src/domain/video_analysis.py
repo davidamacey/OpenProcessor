@@ -43,7 +43,7 @@ STORYBOARD_SHEET_TILES: Final = STORYBOARD_SHEET_COLUMNS * STORYBOARD_SHEET_ROWS
 #: made earlier for a portrait video is made again.
 STORYBOARD_VERSION: Final = '4'
 
-#: The ledger refusals of a video's analysis that a later night may re-open (the frozen list of migration 0075's
+#: The ledger refusals of a video's analysis that a later night may re-open (the frozen list of migration 0077's
 #: partial index ``ix_analysis_ledger_reopen``; a test pins the two equal).
 REOPEN_REASONS: Final = (
     'video_choice_invalid',

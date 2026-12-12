@@ -29,7 +29,7 @@ class ServingReport(Base):
 
 class ModelSuppressionSetting(Base):
     """What the user changed of a detector's suppression; a null column is the model file's own value
-    (``0070_model_suppression_settings``)."""
+    (``0072_model_suppression_settings``)."""
 
     __tablename__ = 'model_suppression_settings'
     __table_args__ = (

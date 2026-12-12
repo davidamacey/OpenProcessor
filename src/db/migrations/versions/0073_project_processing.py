@@ -1,7 +1,7 @@
 """The processing choice of a project: which stages of the photo pipeline it runs.
 
-Revision ID: 0071_project_processing
-Revises: 0070_model_suppression_settings
+Revision ID: 0073_project_processing
+Revises: 0072_model_suppression_settings
 
 Plan 10 card P1. ``project_settings.processing`` holds ``{"preset": "<name>", "stages": {"<stage>":
 bool, ...}}`` (``src/domain/processing_choice.py``); NULL is "no choice stored", which reads as the
@@ -25,8 +25,8 @@ from __future__ import annotations
 from alembic import op
 
 
-revision = '0071_project_processing'
-down_revision = '0070_model_suppression_settings'
+revision = '0073_project_processing'
+down_revision = '0072_model_suppression_settings'
 branch_labels = None
 depends_on = None
 

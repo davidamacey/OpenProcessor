@@ -96,9 +96,9 @@ class Detection(Base):
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-    # A pose item's key points: flat ``x, y, visibility`` triples (revision 0076 adds the column last).
+    # A pose item's key points: flat ``x, y, visibility`` triples (revision 0078 adds the column last).
     keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
-    # The track of the still box this detection was made from (``video_object_tracks``); revision 0077 adds the column.
+    # The track of the still box this detection was made from (``video_object_tracks``); revision 0079 adds the column.
     track_no: Mapped[int | None] = mapped_column(Integer)
 
 

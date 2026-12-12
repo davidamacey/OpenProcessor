@@ -1,14 +1,14 @@
 """The identity text feature is plate text in the database: one table, three closed lists, the ledger, the jobs.
 
-Revision ID: 0074_plate_text_names
-Revises: 0073_plate_model_names
+Revision ID: 0076_plate_text_names
+Revises: 0075_plate_model_names
 
 The owner's decision of 11 December 2026 gives the feature its plain name. ``identity_text_policies`` becomes
 ``plate_text_policies`` (constraints, trigger and policy with it); the closed lists of ``analysers.kind``,
 ``privacy_purges.kind`` and ``erasure_jobs.subject_kind`` and their rows move; the analyser kinds
 ``identity_text_boxes`` and ``identity_text_read`` become ``plate_boxes`` and ``plate_read`` with the ledger rows
 that name them (so nothing is searched or read again); the job kinds, the ``include_identity_text`` key of the
-export jobs and the profile keys move. ``src/db/migrations/schema_0074/changes.py`` lists every name and what
+export jobs and the profile keys move. ``src/db/migrations/schema_0076/changes.py`` lists every name and what
 is left as written. The downgrade moves them all back.
 
 Official documentation read: PostgreSQL 18 ALTER TABLE (``RENAME``, ``RENAME CONSTRAINT``, ``ADD CONSTRAINT ...
@@ -21,11 +21,11 @@ NOT VALID``, ``VALIDATE CONSTRAINT``; https://www.postgresql.org/docs/18/sql-alt
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0074 import apply
+from src.db.migrations.schema_0076 import apply
 
 
-revision = '0074_plate_text_names'
-down_revision = '0073_plate_model_names'
+revision = '0076_plate_text_names'
+down_revision = '0075_plate_model_names'
 branch_labels = None
 depends_on = None
 

@@ -1,12 +1,12 @@
 """The retired ingest-policy switches become stages of the processing choice; ledger rows say ``stage_off``.
 
-Revision ID: 0072_processing_from_policy
-Revises: 0071_project_processing
+Revision ID: 0074_processing_from_policy
+Revises: 0073_project_processing
 
 Plan 10 card P3. ``embedding.mode`` ``lazy`` and ``none`` and ``clustering.automatic`` said, a second time,
 what the processing choice says (design finding F5), so they are retired with no shim:
 ``project_settings.processing`` takes their meaning and the policy loses them
-(``src/db/migrations/schema_0072/apply.py`` has the rules). The ledger rows a stage left out wrote
+(``src/db/migrations/schema_0074/apply.py`` has the rules). The ledger rows a stage left out wrote
 (``text_reader`` ``text_disabled``, a photo's ``face_detector`` ``faces_disabled``) move to the one reason
 ``stage_off``, which the reprocess selector ``analysis_skipped`` reads.
 
@@ -22,11 +22,11 @@ Official documentation read: PostgreSQL 18 "JSON Functions and Operators" (``jso
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0072 import apply
+from src.db.migrations.schema_0074 import apply
 
 
-revision = '0072_processing_from_policy'
-down_revision = '0071_project_processing'
+revision = '0074_processing_from_policy'
+down_revision = '0073_project_processing'
 branch_labels = None
 depends_on = None
 

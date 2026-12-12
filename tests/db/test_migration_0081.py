@@ -1,7 +1,7 @@
-"""``0079_plate_lookalike_keys`` on an install at ``0078_video_track_vectors``, up and down (pending the wave run: needs
+"""``0081_plate_lookalike_keys`` on an install at ``0080_video_track_vectors``, up and down (pending the wave run: needs
 PostgreSQL 18).
 
-The installed state is the head with ``0080`` and ``0079`` taken away by Alembic's downgrade: the text copies hold the
+The installed state is the head with ``0082`` and ``0081`` taken away by Alembic's downgrade: the text copies hold the
 strict folds, the function and the index are gone. Upgraded again every copy holds keys (``folds`` and ``del_keys``),
 ``box_state`` is exactly as it was, the index is valid, the SQL twin equals ``lookalike_key`` on every input tried, the
 migration role and the application role may call the function and the public may not; the downgrade rebuilds the strict
@@ -23,7 +23,7 @@ from alembic import command
 
 from scripts.db import migrate
 from src.config.library_plates import PLATE_LOOKALIKES
-from src.db.migrations.schema_0079 import changes
+from src.db.migrations.schema_0081 import changes
 from src.domain.region_text import lookalike_key
 
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0078_video_track_vectors'
+PREVIOUS = '0080_video_track_vectors'
 PLATES = ['ABD123', 'XYZ789 QRS456', 'KX7', 'OQDIZSGB', 'A8C1O2']
 
 

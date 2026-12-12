@@ -200,7 +200,7 @@ class PhotoProvenance(Base):
     origin_image_id: Mapped[uuid.UUID | None]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     origin_t_s: Mapped[float | None] = mapped_column(REAL)
-    """Where in the origin video a copied still was taken, in seconds (revision 0077 adds the column last)."""
+    """Where in the origin video a copied still was taken, in seconds (revision 0079 adds the column last)."""
 
 
 class PhotoCapture(Base):

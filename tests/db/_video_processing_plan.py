@@ -1,4 +1,4 @@
-"""The objects of revision 0075_video_processing (plan 13, card VC1), written by hand.
+"""The objects of revision 0077_video_processing (plan 13, card VC1), written by hand.
 
 Written out, not read from the models or the migration, so a model and a migration that drift together still
 fail. ``tests/storage/test_video_processing_offline.py`` compares the revision with these columns;

@@ -1,4 +1,4 @@
-"""The objects of revision 0077_video_still_boxes (plan 13, card VC7), written by hand.
+"""The objects of revision 0079_video_still_boxes (plan 13, card VC7), written by hand.
 
 Written out, not read from the models or the migration, so a model and a migration that drift together still fail.
 ``tests/storage/test_video_still_boxes_offline.py`` compares the revision and the models with these sets;
@@ -19,7 +19,7 @@ COLUMNS = {
     ),
 }  # fmt: skip
 
-# a still's hash, a still box's track and a copy's still time, appended after 0076
+# a still's hash, a still box's track and a copy's still time, appended after 0078
 ADDED_COLUMNS = {
     'video_frames': ('still_sha256',),
     'detections': ('track_no',),

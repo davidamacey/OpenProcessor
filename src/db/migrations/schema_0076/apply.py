@@ -1,27 +1,16 @@
-"""The steps of revision 0076 (the revision file only calls them): the key-point column, the two stages of the
-photo choice, and ``run_on_ingest`` leaving the open-vocabulary sets.
+"""The steps of revision 0076 (the revision file only calls them): the identity text feature is plate text.
 
-Every step is idempotent, so the installed-database catch-up may replay it. Config revisions are append-only by the
-trigger ``config_revisions_immutable``; as in ``0069_retire_detector_output`` and ``0074_plate_text_names`` the owner
-role disables it for the statement and enables it again before the transaction ends, and ``body_sha256`` is
-recomputed with the function the config repository uses (``src.db.repos.config_base.body_sha256``). A stored copy of
-a body's hash is compared with it nowhere else (the digest is a column of the revision row only), so the new hash of
-an active set revision needs no second write. A nullable column and a ``CHECK`` added ``NOT VALID`` change a big
-table without a rewrite or a scan; the ``ADD CONSTRAINT`` holds ``ACCESS EXCLUSIVE`` until its transaction ends, so
-the ``VALIDATE CONSTRAINT`` (``SHARE UPDATE EXCLUSIVE``: reads and writes go on) runs in an ``autocommit_block`` after
-the DDL committed (https://www.postgresql.org/docs/18/sql-altertable.html). ``lock_timeout`` bounds every wait, as in
-:mod:`src.db.migrations.concurrent`.
-
-The downgrade says ``run_on_ingest`` again first (``true`` on the active set revision of each project whose choice has
-``open_vocab`` on, ``false`` on every other body, the hash recomputed the same way), then drops the two keys, then the
-check and the column.
+All moves are idempotent, so the installed-database catch-up may replay them. The ledger is one row per stored
+photo and kind, so it moves in key ranges of :data:`BATCH` photos, each its own statement, as the owner role (the
+precedent of ``0074_processing_from_policy``). The analysers table is immutable by trigger and the config
+revisions are append-only by trigger; the owner role disables each for its statements and enables it again before
+the transaction ends (``0012_ingest_cutover``, ``0071_retire_detector_output``).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from typing import Any
+from typing import Final, Literal
 
 import sqlalchemy as sa
 from alembic import op
@@ -30,13 +19,58 @@ from src.db.migrations.schema_0076 import changes
 from src.db.repos.config_base import body_sha256
 
 
-def _rewrite(select: str, rewrite: Callable[[Any, Any, Any], dict[str, Any] | None]) -> None:
-    """Rewrite each body ``select`` reads with ``rewrite(config_id, revision, body)`` (``None``: leave it), the hash
-    recomputed, with the immutability trigger off only around the update."""
+BATCH: Final = 50_000
+
+Direction = Literal['up', 'down']
+
+
+def _flip(pairs: tuple[tuple[str, str], ...], direction: Direction) -> tuple[tuple[str, str], ...]:
+    return pairs if direction == 'up' else tuple((new, old) for old, new in pairs)
+
+
+def _closed_lists(direction: Direction) -> None:
     conn = op.get_bind()
+    op.execute('ALTER TABLE analysers DISABLE TRIGGER analysers_immutable')
+    for table, name, column, old_list, new_list, renames in changes.CLOSED_LISTS:
+        target = new_list if direction == 'up' else old_list
+        drop, update, add, validate = changes.closed_list_statements(table, name, column, target)
+        op.execute(drop)
+        for old, new in _flip(renames, direction):
+            conn.execute(sa.text(update), {'old': old, 'new': new})
+        op.execute(add)
+        op.execute(validate)
+    old, new = _flip((changes.READ_ANALYSER_NAME,), direction)[0]
+    conn.execute(sa.text(changes.ANALYSER_NAME), {'old': old, 'new': new})
+    op.execute('ALTER TABLE analysers ENABLE TRIGGER analysers_immutable')
+
+
+def _ledger(direction: Direction) -> None:
+    conn = op.get_bind()
+    for old, new in _flip(changes.KIND_RENAMES, direction):
+        low, high = conn.execute(sa.text(changes.LEDGER_BOUNDS), {'old': old}).one()
+        if low is None:
+            continue
+        for start in range(int(low), int(high) + 1, BATCH):
+            conn.execute(
+                sa.text(changes.LEDGER_MOVE),
+                {'old': old, 'new': new, 'lo': start, 'hi': start + BATCH - 1},
+            )
+
+
+def _jobs(direction: Direction) -> None:
+    conn = op.get_bind()
+    for old, new in _flip(changes.JOB_KIND_RENAMES, direction):
+        conn.execute(sa.text(changes.JOB_KIND), {'old': old, 'new': new})
+    old, new = _flip((changes.PARAMS_KEY,), direction)[0]
+    conn.execute(sa.text(changes.JOB_PARAMS), {'old': old, 'new': new})
+
+
+def _profiles(direction: Direction) -> None:
+    conn = op.get_bind()
+    pairs = _flip(changes.PROFILE_KEYS, direction)
     updates = []
-    for config_id, revision, body in conn.execute(sa.text(select)):
-        new = rewrite(config_id, revision, body)
+    for config_id, revision, body in conn.execute(sa.text(changes.PROFILE_SELECT)):
+        new = changes.rename_keys(body, pairs)
         if new is not None:
             updates.append(
                 {
@@ -49,35 +83,22 @@ def _rewrite(select: str, rewrite: Callable[[Any, Any, Any], dict[str, Any] | No
     if not updates:
         return
     op.execute('ALTER TABLE config_revisions DISABLE TRIGGER config_revisions_immutable')
-    conn.execute(sa.text(changes.UPDATE_BODY), updates)
+    conn.execute(sa.text(changes.PROFILE_UPDATE), updates)
     op.execute('ALTER TABLE config_revisions ENABLE TRIGGER config_revisions_immutable')
 
 
 def upgrade_all() -> None:
-    op.execute(f"SET LOCAL lock_timeout = '{changes.LOCK_TIMEOUT}'")
-    for statement in changes.ADD_KEYPOINTS:
-        op.execute(statement)
-    with op.get_context().autocommit_block():
-        op.execute(f"SET lock_timeout = '{changes.LOCK_TIMEOUT}'")
-        try:
-            op.execute(changes.VALIDATE_KEYPOINTS)
-        finally:
-            op.execute('RESET lock_timeout')
-    # the settings read the bodies' flag, so they move first; a crash between the two steps replays cleanly
-    op.execute(changes.STAGES_UP)
-    _rewrite(changes.BODIES_WITH_KEY, lambda _c, _r, body: changes.without_run_on_ingest(body))
+    op.execute(changes.rename_table_block(up=True))
+    _closed_lists('up')
+    _ledger('up')
+    _jobs('up')
+    _profiles('up')
 
 
 def downgrade_all() -> None:
-    op.execute(f"SET LOCAL lock_timeout = '{changes.LOCK_TIMEOUT}'")
-    conn = op.get_bind()
-    active_on = {(c, r) for c, r in conn.execute(sa.text(changes.ACTIVE_ON))}
-    _rewrite(
-        changes.ALL_BODIES,
-        lambda config_id, revision, body: changes.with_run_on_ingest(
-            body, (config_id, revision) in active_on
-        ),
-    )
-    op.execute(changes.STAGES_DOWN)
-    for statement in changes.DROP_KEYPOINTS:
-        op.execute(statement)
+    """Every name back. The rows written since by the new code move back with it."""
+    _profiles('down')
+    _jobs('down')
+    _ledger('down')
+    _closed_lists('down')
+    op.execute(changes.rename_table_block(up=False))

@@ -1,4 +1,4 @@
-"""The names the plate text feature had when the released revisions ran (renamed by 0074, and by 0080 to the privacy row).
+"""The names the plate text feature had when the released revisions ran (renamed by 0076, and by 0082 to the privacy row).
 
 A released revision renders the names it created: ``0020`` the table ``identity_text_policies``, ``0036`` its
 trigger, ``0019`` the erasure subject kind. The plans of the tests that check those revisions are written for the
@@ -25,7 +25,7 @@ RELEASED = {
 
 
 def as_released(value: Any) -> Any:
-    """``value`` with every name of the plan that 0074 renamed put back to the released one (strings that are
+    """``value`` with every name of the plan that 0076 renamed put back to the released one (strings that are
     exactly a name, in lists, tuples, sets and dicts, keys and values alike)."""
     if isinstance(value, str):
         return RELEASED.get(value, value)
@@ -46,7 +46,7 @@ VERSIONS = Path(__file__).resolve().parents[2] / 'src' / 'db' / 'migrations' / '
 
 def revision_named(number: str) -> str:
     """The id of the one revision whose file starts with ``number`` (``0059``), so a test of the revision after it
-    need not spell an id that carries a name 0074 retired."""
+    need not spell an id that carries a name 0076 retired."""
     found = sorted(path.stem for path in VERSIONS.glob(f'{number}_*.py'))
     assert len(found) == 1, (number, found)
     return found[0]

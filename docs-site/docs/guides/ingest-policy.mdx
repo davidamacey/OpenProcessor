@@ -64,7 +64,7 @@ to fill them.
 `clustering.automatic` switch. They are the `embed_crops`, `embed_frame` and `clustering`
 stages of the processing choice now (`lazy` is `embed_crops` off, `none` is `embed_crops` and
 `embed_frame` off, `automatic: false` is `clustering` off), moved there by the database
-migration `0072`; a request that still sends them is refused with 422. `clustering` needs
+migration `0074`; a request that still sends them is refused with 422. `clustering` needs
 `embed_crops`, so a project that had `lazy` or `none` also has `clustering` off. A detection-only
 project ([Pipeline modes](./pipeline-modes.mdx#a-detection-only)) is a processing choice with
 `detect` on and every vector stage off:

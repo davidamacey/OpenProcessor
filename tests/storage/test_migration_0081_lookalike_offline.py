@@ -1,10 +1,10 @@
-"""Revision 0079_plate_lookalike_keys rendered to SQL with no database (plan 15 section 4.6): the function and its
+"""Revision 0081_plate_lookalike_keys rendered to SQL with no database (plan 15 section 4.6): the function and its
 twin of ``lookalike_key``, the migration role's grants, the expression index, the refresh of the copies and the
 downgrade that rebuilds them from the strict folds.
 
 What only a server can answer (the twin equal to ``lookalike_key`` on every input, the refresh leaving ``box_state``
 untouched, the index in the plan as the application role, the downgrade exact) is
-``tests/db/test_migration_0079.py``, pending the wave run.
+``tests/db/test_migration_0081.py``, pending the wave run.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from src.db.migrations.schema_0011 import txt_search
 from src.db.schema_check import code_head
 
 
-MODULE = 'src.db.migrations.versions.0079_plate_lookalike_keys'
+MODULE = 'src.db.migrations.versions.0081_plate_lookalike_keys'
 VERSIONS = Path('src/db/migrations/versions')
 
 
@@ -41,11 +41,11 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().replace('%%', '%').split())
 
 
-def test_the_revision_chains_on_0078_and_the_head_is_its_descendant() -> None:
+def test_the_revision_chains_on_0080_and_the_head_is_its_descendant() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0079_plate_lookalike_keys'
+    assert module.revision == '0081_plate_lookalike_keys'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert module.down_revision == '0078_video_track_vectors'
+    assert module.down_revision == '0080_video_track_vectors'
     named = {
         m.group(1)
         for f in VERSIONS.glob('*.py')

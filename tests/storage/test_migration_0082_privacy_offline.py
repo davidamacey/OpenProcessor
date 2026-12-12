@@ -1,10 +1,10 @@
-"""Revision 0080_privacy_and_video_reads rendered to SQL with no database (plan 15 sections 4.2, 4.3, 4.8 and 4.10):
+"""Revision 0082_privacy_and_video_reads rendered to SQL with no database (plan 15 sections 4.2, 4.3, 4.8 and 4.10):
 the privacy rename and its six actions, the plate readings and places of a video, the following tables, the burned
 copies, the downgrade, and the models and registries that must match.
 
 The expectations are written in ``tests/db/_privacy_reads_plan.py`` from the plan, never read from the revision. What
 needs a server (the SQL running, the policies refusing, the models equal to the migrated schema, the plans of the
-reads, the refusals of the checks) is ``tests/db/test_migration_0080.py``, pending the wave run.
+reads, the refusals of the checks) is ``tests/db/test_migration_0082.py``, pending the wave run.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.base import Base
-from src.db.migrations.schema_0074 import changes as renamed_0074
+from src.db.migrations.schema_0076 import changes as renamed_0076
 from src.db.models import analysis, boxes, library_video, outbound
 from src.db.models.following import ALERT_STATES, IDENTITY_KINDS
 from src.db.models.library_advanced import PrivacyPolicy
@@ -34,7 +34,7 @@ from src.domain.privacy_display import ACTION_COLUMNS, ACTION_ORDER
 from src.services.erasure import catalogue
 
 
-MODULE = 'src.db.migrations.versions.0080_privacy_and_video_reads'
+MODULE = 'src.db.migrations.versions.0082_privacy_and_video_reads'
 VERSIONS = Path('src/db/migrations/versions')
 
 
@@ -62,11 +62,11 @@ def _flat(sql: str) -> str:
     return ' '.join(sql.split())
 
 
-def test_the_revision_chains_on_0079_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0081_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0080_privacy_and_video_reads'
+    assert module.revision == '0082_privacy_and_video_reads'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert module.down_revision == '0079_plate_lookalike_keys'
+    assert module.down_revision == '0081_plate_lookalike_keys'
     named = {
         m.group(1)
         for f in VERSIONS.glob('*.py')
@@ -161,7 +161,7 @@ def test_the_indexes_are_the_plans() -> None:
     up = _flat(upgrade_sql())
     for name in (plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES) - {'ix_box_state_text_key'}:
         assert re.search(rf'CREATE INDEX IF NOT EXISTS {name} ON', up), name
-    assert 'ix_box_state_text_key' not in up  # revision 0079 builds it
+    assert 'ix_box_state_text_key' not in up  # revision 0081 builds it
     assert (
         'CREATE INDEX IF NOT EXISTS ix_video_still_boxes_key_trgm ON video_still_boxes '
         'USING gin (project_id, text_key public.gin_trgm_ops) WHERE text_key IS NOT NULL'
@@ -200,13 +200,13 @@ def test_the_privacy_row_is_renamed_in_place_and_gains_six_actions_that_default_
     assert up.index('RENAME TO privacy_policies') < up.index('RENAME COLUMN mode')
 
 
-def test_the_old_side_of_the_rename_is_where_revision_0074_left_the_table() -> None:
-    from src.db.migrations.schema_0080 import privacy
+def test_the_old_side_of_the_rename_is_where_revision_0076_left_the_table() -> None:
+    from src.db.migrations.schema_0082 import privacy
 
-    assert privacy.TABLE[0] == renamed_0074.TABLE[1]
-    assert {old for old, _ in privacy.CONSTRAINTS} == {new for _, new in renamed_0074.CONSTRAINTS}
-    assert privacy.TRIGGER[0] == renamed_0074.TRIGGER[1]
-    assert privacy.POLICY[0] == renamed_0074.POLICY[1]
+    assert privacy.TABLE[0] == renamed_0076.TABLE[1]
+    assert {old for old, _ in privacy.CONSTRAINTS} == {new for _, new in renamed_0076.CONSTRAINTS}
+    assert privacy.TRIGGER[0] == renamed_0076.TRIGGER[1]
+    assert privacy.POLICY[0] == renamed_0076.POLICY[1]
     assert privacy.ACTIONS == ACTION_ORDER
     assert tuple(ACTION_COLUMNS.values()) == privacy.ACTION_COLUMNS
 
@@ -303,16 +303,16 @@ def test_the_model_lists_are_the_lists_of_the_plan() -> None:
 
 
 def test_the_migration_lists_equal_the_model_lists() -> None:
-    from src.db.migrations.schema_0080 import outbound as frozen_outbound, video
+    from src.db.migrations.schema_0082 import outbound as frozen_outbound, video
 
     assert frozen_outbound.COPY_PARTS == outbound.COPY_PARTS
     assert frozen_outbound.COPY_STATES == outbound.COPY_STATES
     assert frozen_outbound.COPY_METHODS == outbound.COPY_METHODS
     assert frozen_outbound.BURN_FALLBACKS == outbound.BURN_FALLBACKS
     assert frozen_outbound.COPY_STYLES == outbound.COPY_STYLES
-    assert video.STILL_BOX_SOURCES_0080 == library_video.STILL_BOX_SOURCES
+    assert video.STILL_BOX_SOURCES_0082 == library_video.STILL_BOX_SOURCES
     assert video.STILL_BOX_READERS == library_video.STILL_BOX_READERS
-    assert tuple(analysis.ANALYSER_KINDS) == video.ANALYSER_KINDS_0080
+    assert tuple(analysis.ANALYSER_KINDS) == video.ANALYSER_KINDS_0082
 
 
 def test_the_model_indexes_and_checks_are_the_plans() -> None:

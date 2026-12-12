@@ -1,6 +1,6 @@
 """Stored ingest profiles lose the detector ``output`` field: ``"output": "fused"`` is removed from every detector.
 
-Revision ID: 0069_retire_detector_output
+Revision ID: 0071_retire_detector_output
 Revises: 0068_plate_line_search
 
 Every detector of the engine now answers fused rows, with the suppression inside the model's own program, so the
@@ -31,7 +31,7 @@ from alembic import op
 from src.db.repos.config_base import body_sha256
 
 
-revision = '0069_retire_detector_output'
+revision = '0071_retire_detector_output'
 down_revision = '0068_plate_line_search'
 branch_labels = None
 depends_on = None

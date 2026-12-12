@@ -6,7 +6,7 @@ Status: **open, plan only; nothing built.** Written 11 Dec 2026 on `int/v080` at
 after an independent review (26 findings, 3 blocking), and again (lane `v8-plan13-fix2`, from `ef6bb677e5`) after an
 independent card check of VC3, VC6 and VC7 (4 blocking, 13 major); section 11 maps each finding of both to its
 resolution. Plan 10 is
-built and merged (P1 to P5: `processing_choice.py`, migrations 0071 and 0072, the Processing page). A fresh
+built and merged (P1 to P5: `processing_choice.py`, migrations 0073 and 0074, the Processing page). A fresh
 implementation agent with no memory of the planning conversation can run the lanes of section 6 from this file
 alone. Paths are relative to the repository root; Rust paths are under `engine/crates/` unless rooted. Find code by
 symbol, because line numbers drift. Marks: **[E]** read in the code, **[P]** this plan's design, **[U]** unknown
@@ -110,7 +110,7 @@ become photos and items placed in clusters.
   the nightly `recheck.py` re-opens rows by its own rules. `pick_replica` raises `VideoEngineUnavailableError` (the
   usual backoff) when no engine is ready.
 - **Ledger.** `finish_video` (`analyse_ports.py`) writes `video_analysis` done and `face_detector` done or
-  `skipped`/`faces_disabled` (plan 10's migration 0072 left video rows alone on purpose; no reader reads a video
+  `skipped`/`faces_disabled` (plan 10's migration 0074 left video rows alone on purpose; no reader reads a video
   row's reason today: `rg "faces_disabled" src` finds only the photo choice's refusal reason and `processing_plan`).
 - **Two engines share the proto.** The C++ DeepStream engine (`engine/video_engine/`, compose `video-engine-0`) and
   the Rust service serve the same contract; DeepStream is deleted only at plan 00's phase 7 video gate. Proto3 ignores
@@ -182,8 +182,8 @@ become photos and items placed in clusters.
 | SAM 3 on video | `sam3rs` 0.4.0 README in the cargo registry ("Video tracking": clicks on frame 0 only, no new objects mid-video, 29 frames/s for one object at 720p on an RTX 5090; "Text prompt on every new 2560x1600 frame": 26 frames/s) | SAM 3 runs on kept stills through the segmenter, never per frame (section 4.7) |
 | The segmenter | `op_segment` and `op_segmenter` crates (`POST /segment/prompts`, one image encoded once for many prompts), `src/services/detection/segmenter_http.py` | the video follow-up reuses `segment_prompts_once` and the open-vocabulary writer |
 | Pydantic generic models | Pydantic 2 docs "Models: Generic models" (`BaseModel` with `Generic[T]`, parametrised names in the JSON schema) | one `StageRow`/`PresetOption`/`BackfillStep` wire shape serves both stage families (section 4.3) |
-| Alembic, PostgreSQL arrays, JSONB, triggers | Alembic "Operation Reference" (`op.execute`, `op.get_bind`); PostgreSQL 18 manual "Arrays" (`@>`), "JSON Functions and Operators", "ALTER TABLE" (`DISABLE TRIGGER`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) | migrations 0075 to 0077 (section 4.13) |
-| Repo precedents | `0069_retire_detector_output` (config bodies walked in Python, `body_sha256` recomputed with `src.db.repos.config_base.body_sha256`, trigger `config_revisions_immutable` disabled for the statement); `0072_processing_from_policy` and `schema_0072/apply.py` (ledger rows moved in key ranges as the owner role, idempotent); `schema_0051/changes.py` `swap_check` (closed lists); the `versions/00NN_name.py` + `schema_00NN/{__init__,changes,apply}.py` layout; `inactive_encoder_models` (models outside the preload that load on first use whatever the on-demand switch says); `ingest_detector_items.py` ("every detector keeps all of its own boxes"); `reembed_items`; `assign.place_new`; `suppression.head_of` (a model's manifest task); `get_class_names` (`src/utils/class_names.py`) | sections 4.1 to 4.13 |
+| Alembic, PostgreSQL arrays, JSONB, triggers | Alembic "Operation Reference" (`op.execute`, `op.get_bind`); PostgreSQL 18 manual "Arrays" (`@>`), "JSON Functions and Operators", "ALTER TABLE" (`DISABLE TRIGGER`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) | migrations 0077 to 0079 (section 4.13) |
+| Repo precedents | `0071_retire_detector_output` (config bodies walked in Python, `body_sha256` recomputed with `src.db.repos.config_base.body_sha256`, trigger `config_revisions_immutable` disabled for the statement); `0074_processing_from_policy` and `schema_0074/apply.py` (ledger rows moved in key ranges as the owner role, idempotent); `schema_0051/changes.py` `swap_check` (closed lists); the `versions/00NN_name.py` + `schema_00NN/{__init__,changes,apply}.py` layout; `inactive_encoder_models` (models outside the preload that load on first use whatever the on-demand switch says); `ingest_detector_items.py` ("every detector keeps all of its own boxes"); `reembed_items`; `assign.place_new`; `suppression.head_of` (a model's manifest task); `get_class_names` (`src/utils/class_names.py`) | sections 4.1 to 4.13 |
 
 No library replaces the choice logic: it is a closed vocabulary with a small dependency table, pure Python, as plan
 10 found. It is **not** copied: plan 10's modules are generalised into one core with a family parameter (section 4.1),
@@ -626,7 +626,7 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   `src/routers/curation/_item_models.py` (`keypoints: list[list[float]] | None = None`), `make contracts`
   (`contracts/json/item_wire.json`, `contracts/openapi/curation.json`, `contracts/ts/curationWire.ts`), and a
   contract test that a pose item's wire carries its triples. `src/db/migrations/schema_0010/results.py` is a released
-  migration's DDL and is not edited: the column comes from 0076.
+  migration's DDL and is not edited: the column comes from 0078.
 - **Choice.** Photo stage `pose` (both kinds; needs nothing), off in every preset. Effect `poses`: "Poses are not
   found in new photos." Ledger kind `pose` (`done`, or `skipped`/`stage_off`). Reprocess scope `pose`.
 - **Video.** `pose` runs in the still plan only (from VC7, which stores its rows): each sampled still's pose rows are
@@ -652,14 +652,14 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   `frontend/src/lib/contract/openVocabContract.test.ts`, `frontend/e2e/stubbed/test_open_vocab.py`), the guide
   (`docs-site/docs/guides/open-vocabulary.mdx`), `contracts/`, and the tests that name it (`rg -l run_on_ingest tests`).
   `CHANGELOG.md` past sections and `docs/releases/` stay as written.
-- **Migration 0076 (finding 8).** A project whose active set has `run_on_ingest: true` gets
+- **Migration 0078 (finding 8).** A project whose active set has `run_on_ingest: true` gets
   `processing.stages.open_vocab = true`; every stored `processing` document gains `pose: false` and `open_vocab` (the
   shape check `stored_stages` requires every key); one `UPDATE` over `project_settings` (one row per project), as
-  0072 did. The `run_on_ingest` key leaves every `config_revisions.body` of kind `open_vocab_set` by the 0069 method:
+  0074 did. The `run_on_ingest` key leaves every `config_revisions.body` of kind `open_vocab_set` by the 0071 method:
   `ALTER TABLE config_revisions DISABLE TRIGGER config_revisions_immutable`, select the bodies that hold the key, walk
   each in Python, write it back with `body_sha256` recomputed by `src.db.repos.config_base.body_sha256`, `ENABLE
   TRIGGER`. Active set revisions therefore get a new hash; the lane runs `rg "body_sha256" src` first and states in the
-  module docstring that no stored copy of a hash elsewhere is compared with it (0069 found none) or rewrites it too.
+  module docstring that no stored copy of a hash elsewhere is compared with it (0071 found none) or rewrites it too.
   Output, labeling and the lock rule are as today.
 - **Video.** SAM 3 runs on kept stills, in a follow-up job `library_video_open_vocab` (queue `open_vocab`, the
   `open-vocab-worker`), never per frame and never inline:
@@ -683,7 +683,7 @@ track's best box as `boxes` (the engine refuses `region` without `boxes`: `regio
 stored per track under the plate-text policy (its mode, raw retention and purge). It needs the `detect` stage and a
 vehicle class in the detector, and the policy not `off`. Not built in this plan's first lanes because: the storage
 must join the plate-text purge and retention (privacy surfaces get the deepest review), and lane `v8-plate-names`
-renames that whole vocabulary now (migrations 0073 and 0074). Owner question 9.
+renames that whole vocabulary now (migrations 0075 and 0076). Owner question 9.
 
 ### 4.9 Engine: the video service runs each video's own tasks
 
@@ -912,9 +912,9 @@ Nothing is added, dropped or guessed to make a set valid.
 ### 4.12 Ledger
 
 - Video `face_detector` rows: `skipped` with reason `stage_off` whenever the video's choice has `faces` off (either
-  switch or the video's own choice), replacing `faces_disabled` for videos too (finding 19). Migration 0075 moves the
+  switch or the video's own choice), replacing `faces_disabled` for videos too (finding 19). Migration 0077 moves the
   stored video rows `face_detector`/`skipped`/`faces_disabled` to `stage_off` in key ranges as the owner role (the
-  0072 `_ledger_batches` method, rows of `photos.media_kind = 'video'` only), and VC1 changes the one writer
+  0074 `_ledger_batches` method, rows of `photos.media_kind = 'video'` only), and VC1 changes the one writer
   (`analyse_ports.py` `finish_video`, `None if faces else 'faces_disabled'`) in the same commit, so no row of the old
   reason is written after the migration and no reader needs two spellings. No reader reads the video reason today
   (section 1.1), so nothing else moves.
@@ -931,10 +931,10 @@ Each follows the repo layout `src/db/migrations/versions/00NN_name.py` + `src/db
 changes,apply}.py`, frozen literal lists (never a live constant whose value may change), upgrade and downgrade,
 idempotent on rerun, `tests/db/_schema_head.py` `HEAD` moved, one Alembic head (`tests/db/test_migrations.py`). New
 revisions are not added to `src/db/migrations/released_revisions.txt` (it lists released revisions only; the release
-adds them). Numbers chain after lane `v8-plate-names`' `0073_plate_model_names` and `0074_plate_text_names`; if
+adds them). Numbers chain after lane `v8-plate-names`' `0075_plate_model_names` and `0076_plate_text_names`; if
 `int/v080` gains another revision first, the coordinator renumbers.
 
-- **0075_video_processing** (lane VC1; down revision `0074_plate_text_names`): adds `project_settings.video_processing
+- **0077_video_processing** (lane VC1; down revision `0076_plate_text_names`): adds `project_settings.video_processing
   jsonb`, `library_videos.requested_choice jsonb`, `library_videos.analysed_choice jsonb`,
   `library_videos.analysed_stages text[]`, `library_videos.sample_every_s real`, `library_videos.reanalyse_from_zero
   boolean NOT NULL DEFAULT false`, and the partial index `ix_analysis_ledger_reopen` on `analysis_ledger (project_id,
@@ -946,14 +946,14 @@ adds them). Numbers chain after lane `v8-plate-names`' `0073_plate_model_names` 
   ledger row is `done`; `analysed_choice` and `sample_every_s` stay `NULL` (unknown models; read as 2.0 s; the detail
   says "Analyzed before choices were recorded"). The video `face_detector` reason move of 4.12. Downgrade drops the
   columns and the index and moves the video rows back to `faces_disabled`.
-- **0076_pose_and_prompt_stages** (lane VC5): `detections.keypoints real[]` with its check; the stored `processing`
-  documents gain `pose` and `open_vocab` (4.7); `run_on_ingest` leaves the set bodies by the 0069 method (4.7). No
+- **0078_pose_and_prompt_stages** (lane VC5): `detections.keypoints real[]` with its check; the stored `processing`
+  documents gain `pose` and `open_vocab` (4.7); `run_on_ingest` leaves the set bodies by the 0071 method (4.7). No
   closed list changes (the pose analyzer is kind `detector`; ledger kinds have no check). Batched by key range as the
   owner role where it touches one row per photo (it does not: settings are one row per project, set bodies are few),
   idempotent, reversible: the downgrade restores `run_on_ingest` from `processing.stages.open_vocab` on the active
   set's revision body only (others `false`), recomputes `body_sha256` the same way, drops the two keys and the column,
   and says so in its docstring.
-- **0077_video_still_boxes** (lane VC7): the table of 4.10 with RLS, grants, its unique key and index,
+- **0079_video_still_boxes** (lane VC7): the table of 4.10 with RLS, grants, its unique key and index,
   `video_frames.still_sha256 text NULL`, `detections.track_no int NULL`, `photo_provenance.origin_t_s real NULL`. No
   closed list changes: still copies are provenance kind `combine` (4.10). Downgrade drops them (still copies then read
   as plain combine copies, which they are).
@@ -1001,7 +1001,7 @@ otherwise write the same file in one wave).
 | Rule | Applied | Check |
 |---|---|---|
 | Database: integer keys in, UUIDs out; SQL only in repositories; no query per row; cursor paging; an index and a query-plan test per query | new reads in `src/db/repos/` (`video_still_reads.py`, the backfill selector, the re-open pass, the `not_run` selector, the spacing joins), keyset pages, one statement per chunk | `tests/db/` plan tests as the app role (`tests/db/_app_plan.py`), wave DB tier |
-| Migrations | repo layout, frozen lists, 0069 trigger method, 0072 key ranges, `swap_check` | offline statement tests red first; wave up/down |
+| Migrations | repo layout, frozen lists, 0071 trigger method, 0074 key ranges, `swap_check` | offline statement tests red first; wave up/down |
 | API: thin handlers, no blocking, long work to jobs, bounds everywhere, contract from code | routes call store and service functions; SAM 3, still sends and plates are jobs; bounds 8 sets, 8 detectors, 1,000 videos, 900 stills, 1,000 re-opens a night, 32 stills a page | route tests, `make contracts-check` |
 | Fail closed | section 4.11 | refusal tests per row |
 | No shims, no dead code, no duplicates | one choice core for both families; `LibrarySelection` body replaced, `run_on_ingest` deleted, `LINKED_VIDEO` replaced; `BUILT` grows only when a stage's runner and storage merge; `ChoiceError` moved with every import | unused-code ratchet, `rg` checks in section 8 |
@@ -1047,7 +1047,7 @@ int/v080...lane/<lane>` on `int/v080` at `ef6bb677e5`:
   `docs-site/docs/developer-guide/data-model.mdx`, `docs-site/docs/architecture/frame-engine-and-ingest.mdx`,
   `contracts/json/job_kinds.json`); C2: `models/families.rs`, `models/trt/needed.rs` and golden,
   `src/services/engine_inference.py`, `export/model_sources.py`, `scripts/lib/model_groups.sh`, `docker-compose.yml`,
-  `contracts/json/frame_engine_v1.json`, migrations 0073 and 0074 with `tests/db/_schema_head.py`; C5: `env.template`,
+  `contracts/json/frame_engine_v1.json`, migrations 0075 and 0076 with `tests/db/_schema_head.py`; C5: `env.template`,
   `docker-compose.yml`, `pyproject.toml`, `CLAUDE.md`; C6: `docs/design/v080_rust/{00_plan,01_lane_cards,02_sources,
   10_selectable_pipeline_plan}.md`, `CHANGELOG.md`. **Rule: a card that touches any of those files, a migration,
   the frontend, docs-site, `env.template`, `02_sources.md` or the TensorRT/export files starts after `v8-plate-names`
@@ -1072,7 +1072,7 @@ drift hook requires. That is the only overlap the order below allows.
 | 3 | VC4b `v8-vc-pose-serving` | `v8-plate-names` and VC4a merged | Sonnet, high |
 | 3 | VC6 `v8-vc-job` | VC1 and VC3 merged | Sonnet, high; Opus review |
 | 3 | VC9a `v8-vc-ui-choice` | VC1 merged (its dialog commit after VC6) | Sonnet, medium; review with screenshots |
-| 4 | VC5 `v8-vc-photo-stages` | VC1, VC4b merged | Sonnet, high; Opus review of migration 0076 |
+| 4 | VC5 `v8-vc-photo-stages` | VC1, VC4b merged | Sonnet, high; Opus review of migration 0078 |
 | 4 | VC2b `v8-vc-perfile-video` | VC2a, VC6 merged | Sonnet, medium |
 | 5 | VC7 `v8-vc-labeling` | VC5 and VC6 merged | Sonnet, high; Opus review (lock rule, erasure, isolation) |
 | 6 | VC8 `v8-vc-prompts-video` | VC7 merged | Sonnet, high |
@@ -1090,18 +1090,18 @@ list above) and VC3 (proto, generated stubs, `src/clients/video_engine.py`, `src
 `analyse_job.py` (`build_request`, `pick_replica`, `_attempt`, the error loop), proto clients and fakes,
 `frame_engine/src/video/`, video tests, `tests/library/test_video_analyse_job.py`) share nothing; `analyse_job.py` is
 no other wave-1 lane's. Wave 2: VC1 alone (Python choice core, Processing store/view/words/backfill/router/schemas,
-settings repo and models, migration 0075, one line of `analyse_ports.py`). Wave 3: VC4b (`families.rs`, `models/trt/`,
+settings repo and models, migration 0077, one line of `analyse_ports.py`). Wave 3: VC4b (`families.rs`, `models/trt/`,
 export, `model_groups.sh`, `src/config/settings.py`, `model_residency.py`, `engine_inference.py`, `env.template`,
 `02_sources.md`, the engine doc), VC6 (`src/services/library/video/`, `src/services/library/health_report.py`,
 `library_video_analysis.py`, `library_video.py` schema, `video_frames.py`, `video_dispatch_reads.py`, the four
 `video_*_reads.py` spacing reads, `video_analysis.py`, `video_words.py`, `docs/CURATION.md`, the scripts and tests of
 4.3 and the card, `pyproject.toml`) and VC9a (frontend processing and video files, two guides) are disjoint. Wave 4:
-VC5 (photo choice, ingest pose reader, item wire path, open-vocabulary files, reprocess, migration 0076) and VC2b
+VC5 (photo choice, ingest pose reader, item wire path, open-vocabulary files, reprocess, migration 0078) and VC2b
 (`internal_ingest.py`, `uploaded_ingest.py`, `bulk_ingest/`, `op_ingest`, `op_api`, `video/uploads.py`) are disjoint.
 Waves 5 and 6: VC7 alone, then VC8 (`prompts_job.py`, its registration, `video_choice.py` `built`, `analyse_ports.py`
 follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are disjoint.
 
-### VC1 `v8-vc-domain`: one choice core, the video choice, its store and routes, migration 0075
+### VC1 `v8-vc-domain`: one choice core, the video choice, its store and routes, migration 0077
 
 - **Commit 1 (refactor, the core):** new `src/domain/stage_choice.py` (4.1); `src/domain/processing_choice.py` keeps
   the photo family and its photo-only functions; `ChoiceError` moves to the core and every import moves (`rg
@@ -1115,7 +1115,7 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   (`LibraryVideo.requested_choice`, `analysed_choice`, `analysed_stages`, `sample_every_s`, `reanalyse_from_zero`),
   `src/db/models/analysis.py` (the `ix_analysis_ledger_reopen` index), `src/db/repos/settings.py`
   (`SETTINGS_COLUMNS`, `SettingsRow`, `get_settings`), `src/services/projects/clone_settings.py` (copy
-  `video_processing`), `src/db/migrations/versions/0075_video_processing.py` + `schema_0075/`,
+  `video_processing`), `src/db/migrations/versions/0077_video_processing.py` + `schema_0077/`,
   `tests/db/_schema_head.py`, and `src/services/library/video/analyse_ports.py` (the one `faces_disabled` literal of
   `finish_video` becomes `STAGE_OFF_REASON`, 4.12).
 - **Commit 3 (the video choice; after VC3 merged, which adds `video_object_model()` to `src/config/video_engine.py`):** new `src/domain/video_choice.py` (4.1, `reanalysis_plan` of 4.5); the video section
@@ -1126,7 +1126,7 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   `src/services/curation/processing_view.py` `_linked`; `docs/design/curation_api_contract.md` (the three
   routes); `contracts/`.
 - **Scope:** sections 4.1, 4.2 (columns, store, defaults), 4.3 (the three `processing/video` routes; `VideoDetail` and
-  the analyze routes are VC6's), 4.5 (`reanalysis_plan`, pure), 4.12, 4.13 (0075). `VIDEO.built` = `{detect, faces,
+  the analyze routes are VC6's), 4.5 (`reanalysis_plan`, pure), 4.12, 4.13 (0077). `VIDEO.built` = `{detect, faces,
   embed_frame, ocr}`; `VIDEO.presets` = `full`, `find_in_videos` (VC7 adds `label_objects`); `pose` and
   `open_vocab` are refused `stage_not_built` until VC7 and VC8 add them.
 - **Tests (offline, red first):** new `tests/test_video_choice.py` (presets; `faces` refused past either switch;
@@ -1137,9 +1137,9 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   `build_request` and `still_plan` use); new `tests/curation/test_video_processing_routes.py` (GET default
   `full`; PUT preset and custom; 409 stale revision; 422 bodies; preview writes nothing; a workspace is refused); the
   words test over both families; the cross-project leak route bodies (`tests/curation/cross_project_leak/_route_bodies.py`);
-  an offline statement test of `schema_0075` (frozen lists, the ledger move only for videos, downgrade mirror), seen
-  red before `schema_0075` exists; `make contracts-check`.
-- **Pending wave:** migration 0075 up and down on a copy (`tests/db/test_migrations.py`, a new
+  an offline statement test of `schema_0077` (frozen lists, the ledger move only for videos, downgrade mirror), seen
+  red before `schema_0077` exists; `make contracts-check`.
+- **Pending wave:** migration 0077 up and down on a copy (`tests/db/test_migrations.py`, a new
   `tests/db/test_video_processing_migration.py`), the data step on a library with analyzed videos with faces on and off.
 
 ### VC2a `v8-vc-perfile`: per-file stage sets for images
@@ -1273,7 +1273,7 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   the frontend open-vocabulary page, types, fixtures and contract test, the stubbed e2e, the guide),
   `src/services/curation/{reprocess_models,reprocess_vocabulary,reprocess_targets}.py` (scope `pose`,
   `analysis_skipped` `pose`, `open_vocab_status` `not_run`), `src/domain/staged_analysis.py`,
-  `src/services/curation/processing_backfill.py`, migration `versions/0076_pose_and_prompt_stages.py` + `schema_0076/`,
+  `src/services/curation/processing_backfill.py`, migration `versions/0078_pose_and_prompt_stages.py` + `schema_0078/`,
   `tests/db/_schema_head.py`, `docs-site/docs/guides/{processing,reprocess}.mdx`, `contracts/`.
 - **Tests:** stage rules and effects; a library with `pose` on sends a plan with `pose` and stores items with class
   `person` by name, key points and crop vectors (asserted on the stored rows the fake store receives); a pose item's
@@ -1282,9 +1282,9 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   today's code, which reads `run_on_ingest`); a set body with `run_on_ingest` is refused by the schema; the reprocess
   `pose` scope selects only `skipped`/`stage_off` rows; the `not_run` selector's clause; the lock rule: a pose item next
   to an import-validated person item leaves that item's class and box as they were; an offline statement test of
-  `schema_0076` (trigger disabled and enabled around the body rewrite, `body_sha256` recomputed, frozen lists,
-  downgrade), red before `schema_0076` exists. Done check: `rg -n "run_on_ingest" src frontend/src examples docs-site/docs
-  contracts` prints only `src/db/migrations/versions/0076_*` and `src/db/migrations/schema_0076/`. Pending wave: 0076 up
+  `schema_0078` (trigger disabled and enabled around the body rewrite, `body_sha256` recomputed, frozen lists,
+  downgrade), red before `schema_0078` exists. Done check: `rg -n "run_on_ingest" src frontend/src examples docs-site/docs
+  contracts` prints only `src/db/migrations/versions/0078_*` and `src/db/migrations/schema_0078/`. Pending wave: 0078 up
   and down with stored documents and set bodies; query plans of the new selectors.
 
 ### VC6 `v8-vc-job`: the analysis job follows each video's choice
@@ -1363,7 +1363,7 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   `pose`, `still_branches` + `pose`, `keep_stills` rules, preset `label_objects`), `src/domain/processing_words.py`
   (the preset's and the switch's words), `src/services/erasure/catalogue.py`, `src/db/table_use.py`,
   `src/db/phone_marks.py`, `src/domain/photo_refresh.py`, `tests/curation/cross_project_leak/_pg_rows.py`,
-  `docs-site/docs/developer-guide/data-model.mdx`, migration `versions/0077_video_still_boxes.py` + `schema_0077/`,
+  `docs-site/docs/developer-guide/data-model.mdx`, migration `versions/0079_video_still_boxes.py` + `schema_0079/`,
   `tests/db/_schema_head.py`.
 - **Files, send side:** `src/services/library/send_to_project.py` (videos in the selection, dry-run counts),
   `src/schemas/curation/library_people.py` (`SendToProjectResponse.n_video_stills`, `n_still_boxes`, default 0),
@@ -1398,7 +1398,7 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   selection to a new target creates and activates the target; erasing the library video deletes its sent still photos
   and their items (`tests/erasure/test_erasure_copies.py` gains the video case: red if the copies used any kind but
   `combine`) and the catalog lists the table (`tests/storage/test_erasure_catalogue.py`); cross-project leak rows for
-  the table; an offline statement test of `schema_0077` (RLS, unique key). Pending wave: 0077 up and down; plan tests as
+  the table; an offline statement test of `schema_0079` (RLS, unique key). Pending wave: 0079 up and down; plan tests as
   the app role for `video_still_reads` and the still page read; the live harness send, with the still items seen in a
   cluster after the send.
 
@@ -1441,7 +1441,7 @@ question 9, against the renamed vocabulary.
 ## 7. The test wave and owed rows (coordinator)
 
 After each merge, the offline guard tests and `make contracts` on the merged tree when generated files met. Then one
-wave on the merged tree: the offline suite, the DB tier (migrations 0075 to 0077, the plan tests as the app role),
+wave on the merged tree: the offline suite, the DB tier (migrations 0077 to 0079, the plan tests as the app role),
 `tests/native/`, frontend check, build and vitest, `.venv/bin/pre-commit run --all-files` and pre-push, the C++ video
 engine build with the changed proto, the live harness rows of VC2a, VC2b, VC6, VC7, VC8, and the Playwright e2e of
 VC9a and VC9b.
@@ -1483,7 +1483,7 @@ Results go to `02_sources.md` section E and the private run folder; public table
   stage the project has off is refused 422 before anything is stored.
 - A choice that needs a model that is not installed is refused on write, and a stored one is refused by the job with
   `model_missing` and re-opened once the model is installed; a video choice the C++ engine cannot run never reaches it.
-- `rg -n "run_on_ingest" src frontend/src examples docs-site/docs contracts` prints only the 0076 migration files;
+- `rg -n "run_on_ingest" src frontend/src examples docs-site/docs contracts` prints only the 0078 migration files;
   `rg -nw "LINKED_VIDEO" src` prints nothing (the served words `LINKED_VIDEO_ON`, `_OFF` and `_UNREADABLE` replaced it);
   `rg -n "LibrarySelection" src/routers/curation/library_video_analysis.py` finds nothing (the route takes
   `VideoAnalyseRequest`); `rg -n "faces_disabled" src/services/library/video/analyse_ports.py` prints nothing (no stored
@@ -1547,7 +1547,7 @@ Results go to `02_sources.md` section E and the private run folder; public table
 - Alembic "Operation Reference"; PostgreSQL 18 manual, "Arrays", "JSON Functions and Operators" and "ALTER TABLE".
 - In the repository: plan 10 and its review (section 10); plans 06, 06a (cards E2, F1) and 06b;
   the rename plan of lane `v8-plate-names` (on its branch, sections 4 and 7); `02_sources.md` (pose parity rows; owner
-  answers of 6 Dec); `docs/VISION_AND_GOALS.md`; migrations 0069 and 0072; the code paths named in sections 1 and 4.
+  answers of 6 Dec); `docs/VISION_AND_GOALS.md`; migrations 0071 and 0074; the code paths named in sections 1 and 4.
 
 ## 11. Review resolution (review of 11 Dec, 26 findings)
 
@@ -1562,9 +1562,9 @@ Each finding was checked against the code on `033fc0e2a5` before it was resolved
 | 5 | major | `library_videos.sample_every_s` stored; `shown_span` takes the step, `GAP_S` becomes `gap_s(step)`; consumers `moments.py`, `list_moments.py`, `objects.py` and their reads named in VC6; a 10 s test. |
 | 6 | major | The dispatcher skips nothing new. No capable engine is the existing `VideoEngineUnavailableError` backoff; invalid choice and missing model are refusals (ledger `failed`), re-opened by a bounded nightly pass with one statement per page and the page's choices resolved once each, or by "Analyze again"; plan test as the app role. |
 | 7 | major | `pose` enters `VIDEO.built` and `still_branches` in VC7, which stores its rows; `label_objects` is added to the presets in VC7; VC8 moved to wave 6 after VC7. |
-| 8 | major | 0076 follows 0069: trigger disabled, Python walk, `body_sha256` recomputed with `config_base.body_sha256`; new hashes for active set revisions stated; downgrade recomputes too. |
-| 9 | major | Resolved by the review's second option: the pose analyzer is kind `detector`; ledger kinds have no check (`analysis_ledger.kind`), so no closed list changes in 0076. The only closed-list swap in this plan is `PROVENANCE_KINDS` in 0077. |
-| 10 | major | Key-point wire path listed (models, `item_records.py`, `ingest_objects.py`, `wire_record.py`/`wire.py`, `_item_models.py`, contracts) with a contract test in VC5. Partly declined: `schema_0010/results.py` is a released migration's DDL and is not edited; the column comes from 0076. |
+| 8 | major | 0078 follows 0071: trigger disabled, Python walk, `body_sha256` recomputed with `config_base.body_sha256`; new hashes for active set revisions stated; downgrade recomputes too. |
+| 9 | major | Resolved by the review's second option: the pose analyzer is kind `detector`; ledger kinds have no check (`analysis_ledger.kind`), so no closed list changes in 0078. The only closed-list swap in this plan is `PROVENANCE_KINDS` in 0079. |
+| 10 | major | Key-point wire path listed (models, `item_records.py`, `ingest_objects.py`, `wire_record.py`/`wire.py`, `_item_models.py`, contracts) with a contract test in VC5. Partly declined: `schema_0010/results.py` is a released migration's DDL and is not edited; the column comes from 0078. |
 | 11 | major | VC7 lists the erasure catalog, `table_use.py`, `phone_marks.py`, `photo_refresh.py`, the leak rows and `data-model.mdx`, with tests. Corrected: `photo_refresh.py` holds videos in `_NA` (the path rule refuses videos), so the table goes there; no refresh drops still boxes. |
 | 12 | major | Section 4.10 writes the send at implementer depth: its own job kind and registration, a keyset page read, each still created through `ingest_uploaded` in the target (the documented decode path), provenance `video_still` with `origin_t_s`, items through `index_items` with machine opinions by name, idempotent re-send, dry-run counts, wire fields; an independent card review before VC7 starts. |
 | 13 | major | Photo pose items get crops and vectors in the same decode (the crop list holds detect then pose rows) and are placed by the ingest commit; sent still items get `reembed_items` then `place_new`; a test that sent items are placed, and a wave row that they appear in a cluster. |
@@ -1573,7 +1573,7 @@ Each finding was checked against the code on `033fc0e2a5` before it was resolved
 | 16 | major | VC3's offline tests use the existing `Driver` + `Log`, one driver per task set; the shared-batch property is GPU row 2 only. Files added: `video/stage.rs`, `video/service/tests.rs`, `video/service/tests/stages.rs`, `video/sampling/tests.rs`, `tests/video_rig/{mod,drive}.rs`, `video_gate_device.rs`, the bench client and its test, both Python fakes. |
 | 17 | major | Every `run_on_ingest` file is named in 4.7 and VC5 (frontend page, types, fixtures, contract test, e2e, example, guide, router, contracts, tests); the done grep is scoped and attainable. `load_models` is no longer deleted (finding 3), so it leaves the grep. |
 | 18 | major | All callers of the analyze route body named in 4.3 and VC6, changed in the same commit, no shim. |
-| 19 | major | 0075 moves the stored video `face_detector` rows to `stage_off` by the 0072 method and VC1 changes the one writer in the same commit. Note: no reader reads the video reason today (`rg "faces_disabled" src`), so nothing would have broken; the move keeps one spelling for the backfill selector. |
+| 19 | major | 0077 moves the stored video `face_detector` rows to `stage_off` by the 0074 method and VC1 changes the one writer in the same commit. Note: no reader reads the video reason today (`rg "faces_disabled" src`), so nothing would have broken; the move keeps one spelling for the backfill selector. |
 | 20 | minor | Migration form (`schema_00NN/` packages, frozen lists, `released_revisions.txt` untouched until release) stated in 4.13; the `analysed_at IS NOT NULL` exclusion stated in 4.5 and 4.13. |
 | 21 | minor | `open_vocab` writes `skipped`/`stage_off` for new photos; the backfill uses a new wire selector `not_run` (no ledger row or `stage_off`, anti-join on the ledger key), with a plan test. |
 | 22 | minor | Full Celery registration listed for both new kinds (`src/tasks/`, `app.py`, `job_kinds/`, `task_routes/`, `job_kinds.json`). |
@@ -1611,7 +1611,7 @@ provenance, `VideoStillOrigin`) and 13 (`frame_for_items` instead of `reembed_it
 | VC6-7 | minor | `docs/CURATION.md`, `test_video_recheck.py`, `test_video_dispatch.py`, `test_video_reanalyse.py`, the wire test's route list, and a route test file `tests/library/test_video_analyse_route.py` added. |
 | VC6-8 | minor | Skipped videos get a `video_reanalysis` `skipped` row excluded by the outdated read (no rescans), the night's budget counts skips, and the re-open read uses the new partial index `ix_analysis_ledger_reopen` keyed on the reopenable reasons. |
 | VC6-9 | minor | `still_plan(choice, values)` stated; the poster always runs `signals`. |
-| VC7-1 | blocking | Still copies are provenance kind `combine` (with `combine_job_id` = the send's run and the new `origin_t_s`), so every erasure statement, the kept-copy walks, `combined_origins`, `path_repair.py` and the wire reader find them unchanged; no new provenance kind and no `swap_check` in 0077. Red test in `tests/erasure/test_erasure_copies.py`. |
+| VC7-1 | blocking | Still copies are provenance kind `combine` (with `combine_job_id` = the send's run and the new `origin_t_s`), so every erasure statement, the kept-copy walks, `combined_origins`, `path_repair.py` and the wire reader find them unchanged; no new provenance kind and no `swap_check` in 0079. Red test in `tests/erasure/test_erasure_copies.py`. |
 | VC7-2 | blocking | Items follow the open-vocabulary pass on a stored photo: a new `VideoStillOrigin` beside `OpenVocabOrigin`/`ImportOrigin` (the library analyzer, deployment-wide rows), `frame_for_items` for crops and vectors, `index_items(..., video_still=origin, replaces=Replaces(video_still=...))`; `origin_analyser`, `_refuse_unknown_origins` and `detection_row` (mask for this origin, `keypoints`, `track_no`) changed; files and red tests in VC7. |
 | VC7-3 | major | Landing by `land_copy` with `CopyItem(still key, still_sha256)`; `video_frames.still_sha256` written when the still is kept (the job holds `EngineStill.jpeg`); the front's key class for still keys is a [U] with a stop-and-report fallback; the still ingests with `detect` and `region` off (no doubled items); harness modelled on `tests/sharing/test_share_copy.py`. |
 | VC7-4 | major | The still phase runs inside `run_send_job`, so the target lifecycle (new target, videos-only selection) is the photo send's, and each page passes `SendSelection.keep` (trash, hide and block rules failing closed, locked folder); video cases added to the four existing exclusion and trash tests. |

@@ -7,7 +7,7 @@
 * two analyser kinds and the ledger index of the sweep's work list.
 
 Names are written out here, never imported from the live code. The generated keys call ``txt.lookalike_key`` and
-``txt.deletion_keys``, which revision 0079 made and granted to the migration role.
+``txt.deletion_keys``, which revision 0081 made and granted to the migration role.
 """
 
 from __future__ import annotations
@@ -15,15 +15,15 @@ from __future__ import annotations
 from typing import Final
 
 from src.db.migrations.schema_0010.ddl import PROJECT, Table, ck, closed_set, pk
-from src.db.migrations.schema_0074.changes import ANALYSER_KINDS_NEW
+from src.db.migrations.schema_0076.changes import ANALYSER_KINDS_NEW
 
 
-STILL_BOX_SOURCES_0077: Final = ('object', 'pose', 'open_vocab')
-STILL_BOX_SOURCES_0080: Final = (*STILL_BOX_SOURCES_0077, 'region')
+STILL_BOX_SOURCES_0079: Final = ('object', 'pose', 'open_vocab')
+STILL_BOX_SOURCES_0082: Final = (*STILL_BOX_SOURCES_0079, 'region')
 TEXT_TIERS: Final = ('confident', 'partial', 'none')
 STILL_BOX_READERS: Final = ('ocr', 'line_reader')
-ANALYSER_KINDS_0079: Final = ANALYSER_KINDS_NEW
-ANALYSER_KINDS_0080: Final = (*ANALYSER_KINDS_0079, 'video_track_places', 'video_object_reads')
+ANALYSER_KINDS_0081: Final = ANALYSER_KINDS_NEW
+ANALYSER_KINDS_0082: Final = (*ANALYSER_KINDS_0081, 'video_track_places', 'video_object_reads')
 LEDGER_KINDS: Final = ('video_track_places', 'video_object_reads')
 
 BOXES: Final = 'video_still_boxes'

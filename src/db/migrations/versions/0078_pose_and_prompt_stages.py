@@ -1,14 +1,14 @@
 """Pose and prompts are stages of the photo choice: the key-point column, the two stored keys, ``run_on_ingest`` retired.
 
-Revision ID: 0076_pose_and_prompt_stages
-Revises: 0075_video_processing
+Revision ID: 0078_pose_and_prompt_stages
+Revises: 0077_video_processing
 
 Plan 13 card VC5 (``docs/design/v080_rust/13_video_stage_choice_plan.md`` sections 4.6, 4.7 and 4.13).
 ``detections.keypoints`` (``real[]``, flat ``x, y, visibility`` triples, a check that the length is a multiple of three)
 holds the key points of a pose item. Every stored ``processing`` document gains ``pose`` (off) and ``open_vocab``: a
 project whose active open-vocabulary set said ``run_on_ingest`` gets ``open_vocab`` on (and, with no stored choice, the
 whole ``full`` document beside it), so what ran on its new photos keeps running. The key ``run_on_ingest`` then leaves
-every stored body of an open-vocabulary set by the method of ``0069_retire_detector_output`` (the trigger off, the body
+every stored body of an open-vocabulary set by the method of ``0071_retire_detector_output`` (the trigger off, the body
 rewritten in Python, ``body_sha256`` recomputed with ``src.db.repos.config_base.body_sha256``): the active set revisions
 therefore get a new hash, and the digest is stored nowhere but on the revision row.
 
@@ -30,11 +30,11 @@ Reference" (``op.execute``, ``op.get_bind``; https://alembic.sqlalchemy.org/en/l
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0076 import apply
+from src.db.migrations.schema_0078 import apply
 
 
-revision = '0076_pose_and_prompt_stages'
-down_revision = '0075_video_processing'
+revision = '0078_pose_and_prompt_stages'
+down_revision = '0077_video_processing'
 branch_labels = None
 depends_on = None
 

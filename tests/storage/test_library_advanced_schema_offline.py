@@ -38,7 +38,7 @@ from src.db.models.region_text import RUN_TRIGGERS
 
 
 class _PlanAt0020:
-    """The plan of the head with the names 0074 changed put back: this revision renders the names it created."""
+    """The plan of the head with the names 0076 changed put back: this revision renders the names it created."""
 
     def __getattr__(self, name: str) -> Any:
         return as_released(getattr(head_plan, name))
@@ -49,7 +49,7 @@ MODULE = 'src.db.migrations.versions.0020_library_advanced'
 VERSIONS = Path('src/db/migrations/versions')
 
 
-#: Columns a revision after this chapter appended to these tables (0071 stores the processing choice).
+#: Columns a revision after this chapter appended to these tables (0073 stores the processing choice).
 LATER_COLUMNS = {'project_settings': ('processing', 'video_processing')}
 
 
@@ -103,13 +103,13 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *chapter9.ADDED_COLUMNS.get(table, ()),  # and 0031 to several
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
             *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
-            *privacy_reads.ADDED_COLUMNS.get(table, ()),  # and 0080 to the privacy row
+            *privacy_reads.ADDED_COLUMNS.get(table, ()),  # and 0082 to the privacy row
         )
         old, new = accounts.SEAM_COLUMNS.get(
             table, ('', '')
         )  # revision 0036 renames one column in place
         planned = [new if c == old else c for c in columns]
-        renamed_table, was, now = privacy_reads.RENAMED_COLUMN  # revision 0080 renames one in place
+        renamed_table, was, now = privacy_reads.RENAMED_COLUMN  # revision 0082 renames one in place
         planned = [now if (table, c) == (renamed_table, was) else c for c in planned]
         assert [c.name for c in Base.metadata.tables[table].columns] == [*planned, *later], table
     for table, added in head_plan.ADDED_COLUMNS.items():
@@ -179,7 +179,7 @@ MODEL_LISTS = {
     ('config_documents', 'ck_config_documents_kind'): CONFIG_KINDS,
     ('analysers', 'ck_analysers_kind'): ANALYSER_KINDS[
         :-2
-    ],  # 0080 appends the two kinds of the video follow-up passes
+    ],  # 0082 appends the two kinds of the video follow-up passes
     ('entities', 'ck_entities_kind'): ENTITY_KINDS,
     ('region_text_runs', 'ck_region_text_runs_trigger'): RUN_TRIGGERS,
     ('project_state', 'ck_project_state_key'): PROJECT_STATE_KEYS,
@@ -213,7 +213,7 @@ LATER_RENDERED = {
     # 0058: the same for the plate line reader and the library pass (0020 reads the models' lists of both)
     ('box_texts', 'ck_box_texts_reader'): ('line_reader',),
     ('region_text_runs', 'ck_region_text_runs_trigger'): ('library_pass',),
-    # 0075: the nightly re-open cursor of video refusals (0020 reads the model's list of state keys)
+    # 0077: the nightly re-open cursor of video refusals (0020 reads the model's list of state keys)
     ('project_state', 'ck_project_state_key'): ('video_reopen_cursor',),
 }
 

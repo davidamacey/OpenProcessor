@@ -15,7 +15,7 @@ from alembic.operations import Operations
 
 from src.db.migrations.schema_0058 import changes
 from src.db.migrations.schema_0058.put_box_text_0057 import PUT_BOX_TEXT_0057
-from src.db.migrations.schema_0074 import changes as renamed
+from src.db.migrations.schema_0076 import changes as renamed
 from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.boxes import READERS
 from src.db.models.region_text import RUN_TRIGGERS
@@ -52,7 +52,7 @@ def test_the_revision_follows_the_vector_key_cover_and_is_the_head() -> None:
 
 
 def test_the_models_hold_exactly_the_lists_the_revision_makes() -> None:
-    # revision 0074 renamed the two analyser kinds; the revision's own list is the 0074 old side
+    # revision 0076 renamed the two analyser kinds; the revision's own list is the 0076 old side
     assert changes.ANALYSER_KINDS_0058 == renamed.ANALYSER_KINDS_OLD
     assert tuple(ANALYSER_KINDS[:-2]) == renamed.renamed(
         changes.ANALYSER_KINDS_0058, renamed.KIND_RENAMES

@@ -1,55 +1,113 @@
-"""The steps of revision 0075 (the revision file only calls them): the video choice's columns, the re-open
-index, the key of the nightly pass's cursor, the stored stages of the videos analysed so far and the one reason of a video's skipped faces row.
+"""The steps of revision 0075 (the revision file only calls them): the plate models change their stored names.
 
-Every step is idempotent, so the installed-database catch-up may replay it. The ledger is one row per stored photo
-and kind, so its move runs in key ranges of :data:`BATCH` photos, each its own statement, as the owner role (the
-precedent of ``0072_processing_from_policy``); ``library_videos`` is one row per video and moves the same way by
-``video_key``. A nullable column and a ``NOT NULL`` column with a constant default are catalog-only changes in
-PostgreSQL 18 (https://www.postgresql.org/docs/18/sql-altertable.html, "Notes"): no table is rewritten.
+All moves are idempotent, so the installed-database catch-up may replay them. The box tables are large (one row
+per stored box), so they move in ranges of :data:`BATCH` photos, each its own statement, as the owner role; the
+analysers table is immutable by trigger, which the owner role disables for the statements and enables again
+before the transaction ends (the precedent of ``0012_ingest_cutover``); a config revision is append-only by the
+trigger ``config_revisions_immutable``, handled the same way (``0071_retire_detector_output``).
 """
 
 from __future__ import annotations
 
-from typing import Final
+import json
+from typing import Final, Literal
 
 import sqlalchemy as sa
 from alembic import op
 
 from src.db.migrations.schema_0075 import changes
+from src.db.repos.config_base import body_sha256
 
 
 BATCH: Final = 50_000
 
+Direction = Literal['up', 'down']
 
-def _in_ranges(bounds: str, move: str, params: dict[str, str]) -> None:
+
+def pairs(direction: Direction) -> tuple[tuple[str, str], ...]:
+    """The (old, new) pairs of one direction: the downgrade is the upgrade with each pair reversed."""
+    if direction == 'up':
+        return changes.RENAMED
+    return tuple((new, old) for old, new in changes.RENAMED)
+
+
+def hashes(direction: Direction) -> tuple[str, str]:
+    """The (old, new) hash of the library's reading analyser in one direction."""
+    if direction == 'up':
+        return changes.OLD_READ_SHA, changes.NEW_READ_SHA
+    return changes.NEW_READ_SHA, changes.OLD_READ_SHA
+
+
+def _analysers(direction: Direction) -> None:
     conn = op.get_bind()
-    low, high = conn.execute(sa.text(bounds), params).one()
-    if low is None:
+    op.execute('ALTER TABLE analysers DISABLE TRIGGER analysers_immutable')
+    for old, new in pairs(direction):
+        conn.execute(sa.text(changes.ANALYSER_NAMES), {'old': old, 'new': new})
+    old_sha, new_sha = hashes(direction)
+    conn.execute(
+        sa.text(changes.ANALYSER_READ_HASH),
+        {'kind': changes.READ_KIND, 'old_sha': old_sha, 'new_sha': new_sha},
+    )
+    op.execute('ALTER TABLE analysers ENABLE TRIGGER analysers_immutable')
+
+
+def _ranged(old: str, new: str) -> None:
+    conn = op.get_bind()
+    for table, sql in changes.RANGED:
+        low, high = conn.execute(
+            sa.text(changes.RANGE_BOUNDS.format(table=table)),  # nosec B608  fixed table names, values are bound
+            {'old': old},
+        ).one()
+        if low is None:
+            continue
+        for start in range(int(low), int(high) + 1, BATCH):
+            conn.execute(
+                sa.text(sql), {'old': old, 'new': new, 'lo': start, 'hi': start + BATCH - 1}
+            )
+
+
+def _config_bodies(direction: Direction) -> None:
+    conn = op.get_bind()
+    renames = pairs(direction)
+    rows = conn.execute(
+        sa.text(changes.CONFIG_SELECT),
+        {'like_detector': f'%{renames[0][0]}%', 'like_reader': f'%{renames[1][0]}%'},
+    )
+    updates = []
+    for config_id, revision, body in rows:
+        new = changes.rename_values(body, renames)
+        if new is not None:
+            updates.append(
+                {
+                    'config_id': config_id,
+                    'revision': revision,
+                    'body': json.dumps(new),
+                    'sha': body_sha256(new),
+                }
+            )
+    if not updates:
         return
-    for start in range(int(low), int(high) + 1, BATCH):
-        conn.execute(sa.text(move), {**params, 'lo': start, 'hi': start + BATCH - 1})
+    op.execute('ALTER TABLE config_revisions DISABLE TRIGGER config_revisions_immutable')
+    conn.execute(sa.text(changes.CONFIG_UPDATE), updates)
+    op.execute('ALTER TABLE config_revisions ENABLE TRIGGER config_revisions_immutable')
 
 
-def _faces_reason(before: str, after: str) -> None:
-    _in_ranges(changes.LEDGER_BOUNDS, changes.LEDGER_MOVE, {'before': before, 'after': after})
+def _move(direction: Direction) -> None:
+    conn = op.get_bind()
+    _analysers(direction)
+    for old, new in pairs(direction):
+        _ranged(old, new)
+        conn.execute(sa.text(changes.SUM_BOX), {'old': old, 'new': new})
+        conn.execute(sa.text(changes.SUM_DELTAS), {'old': old, 'new': new})
+        conn.execute(sa.text(changes.SETTINGS), {'old': old, 'new': new})
+        conn.execute(sa.text(changes.SERVING_UPDATE), {'old': old, 'new': new})
+        conn.execute(sa.text(changes.SERVING_DELETE), {'old': old})
+    _config_bodies(direction)
 
 
 def upgrade_all() -> None:
-    for statement in changes.ADD_COLUMNS:
-        op.execute(statement)
-    op.execute(changes.CREATE_REOPEN_INDEX)
-    for statement in changes.WIDEN_STATE_KEYS:
-        op.execute(statement)
-    _in_ranges(changes.STAGES_BOUNDS, changes.STAGES_MOVE, {})
-    _faces_reason(changes.FACES_OFF_BEFORE, changes.FACES_OFF_AFTER)
+    _move('up')
 
 
 def downgrade_all() -> None:
-    """The video rows back to ``faces_disabled``, then the index and the columns go. The stages the first step
-    wrote leave with their column."""
-    _faces_reason(changes.FACES_OFF_AFTER, changes.FACES_OFF_BEFORE)
-    for statement in changes.NARROW_STATE_KEYS:
-        op.execute(statement)
-    op.execute(changes.DROP_REOPEN_INDEX)
-    for statement in changes.DROP_COLUMNS:
-        op.execute(statement)
+    _move('down')

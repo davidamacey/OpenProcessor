@@ -1,7 +1,7 @@
 """The boxes of a video's kept stills, and what carries a still to a labeling project.
 
-Revision ID: 0077_video_still_boxes
-Revises: 0076_pose_and_prompt_stages
+Revision ID: 0079_video_still_boxes
+Revises: 0078_pose_and_prompt_stages
 
 Plan 13 card VC7 (``docs/design/v080_rust/13_video_stage_choice_plan.md`` sections 4.10 and 4.13).
 ``video_still_boxes`` holds one row per box found in a still the analysis kept (``keep_stills``): the source that
@@ -29,11 +29,11 @@ CASCADE``; https://www.postgresql.org/docs/18/sql-createtable.html), CREATE POLI
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0077 import apply
+from src.db.migrations.schema_0079 import apply
 
 
-revision = '0077_video_still_boxes'
-down_revision = '0076_pose_and_prompt_stages'
+revision = '0079_video_still_boxes'
+down_revision = '0078_pose_and_prompt_stages'
 branch_labels = None
 depends_on = None
 

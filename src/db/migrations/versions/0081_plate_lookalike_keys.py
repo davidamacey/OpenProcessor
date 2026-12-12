@@ -1,7 +1,7 @@
 """The look-alike search key of a plate: ``txt.lookalike_key``, its index on ``box_state`` and the refreshed text copies.
 
-Revision ID: 0079_plate_lookalike_keys
-Revises: 0078_video_track_vectors
+Revision ID: 0081_plate_lookalike_keys
+Revises: 0080_video_track_vectors
 
 Plan 15 card PV0 (``docs/design/v080_rust/15_plates_vehicles_privacy_plan.md`` section 4.6). The owner's rule: look-alike
 characters (O, Q, D and 0; I and 1; Z and 2; S and 5; G and 6; B and 8) improve a search, and two different real plates
@@ -29,11 +29,11 @@ revisions with the same parent are two heads).
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0079 import apply
+from src.db.migrations.schema_0081 import apply
 
 
-revision = '0079_plate_lookalike_keys'
-down_revision = '0078_video_track_vectors'
+revision = '0081_plate_lookalike_keys'
+down_revision = '0080_video_track_vectors'
 branch_labels = None
 depends_on = None
 

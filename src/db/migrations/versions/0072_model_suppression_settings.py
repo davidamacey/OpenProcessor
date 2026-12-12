@@ -1,7 +1,7 @@
 """``model_suppression_settings``: the suppression a detector runs with when it is not the model's own.
 
-Revision ID: 0070_model_suppression_settings
-Revises: 0069_retire_detector_output
+Revision ID: 0072_model_suppression_settings
+Revises: 0071_retire_detector_output
 
 The score floor, overlap threshold, class rule and row limit of a detector are the user's choice (plan 09 T11).
 The model file records the recipe it was exported with; this table records what the user changed, one row per
@@ -27,8 +27,8 @@ from src.db.migrations.schema_0010.ddl import IDENTITY, Table, ck, pk, uq
 from src.domain.suppression import MAX_DET
 
 
-revision = '0070_model_suppression_settings'
-down_revision = '0069_retire_detector_output'
+revision = '0072_model_suppression_settings'
+down_revision = '0071_retire_detector_output'
 branch_labels = None
 depends_on = None
 

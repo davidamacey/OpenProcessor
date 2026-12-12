@@ -1,6 +1,6 @@
 """``plate_text_policies`` becomes ``privacy_policies`` and gains the six display actions (plan 15 section 4.2).
 
-The table, its constraints, trigger and row-level-security policy are renamed the way revision 0074 renamed them; the
+The table, its constraints, trigger and row-level-security policy are renamed the way revision 0076 renamed them; the
 column ``mode`` becomes ``plate_mode`` (its values ``off`` and ``raw`` and its check are unchanged); six columns
 ``<subject>_<surface>`` hold ``show``, ``blur`` or ``hide``, every one defaulting to ``show``, which is what a
 project with no row reads. A constant default is a catalog-only change in PostgreSQL 18

@@ -1,7 +1,7 @@
 """The integer key of an object track, and the registry target of a track's appearance vector.
 
-Revision ID: 0078_video_track_vectors
-Revises: 0077_video_still_boxes
+Revision ID: 0080_video_track_vectors
+Revises: 0079_video_still_boxes
 
 Plan 14 card TK11a (``docs/design/v080_rust/14_tracker_reid_plan.md`` section 4.8). A track's appearance vector is stored
 in a ``video_track`` space of the embedding registry, one vector table per space like every other target, keyed by one
@@ -23,11 +23,11 @@ https://alembic.sqlalchemy.org/en/latest/ops.html).
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0078 import apply
+from src.db.migrations.schema_0080 import apply
 
 
-revision = '0078_video_track_vectors'
-down_revision = '0077_video_still_boxes'
+revision = '0080_video_track_vectors'
+down_revision = '0079_video_still_boxes'
 branch_labels = None
 depends_on = None
 

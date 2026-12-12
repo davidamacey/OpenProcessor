@@ -1,9 +1,9 @@
-"""``0072_processing_from_policy``: the retired policy switches become stages, the ledger reasons become
+"""``0074_processing_from_policy``: the retired policy switches become stages, the ledger reasons become
 ``stage_off``, and the downgrade moves them back (database tier, pending the wave run):
 
 ``.venv/bin/python -m pytest tests/db/test_processing_from_policy_migration.py -m db``
 
-The installed state is the fresh head with ``0072`` taken away by Alembic's downgrade; rows are seeded, the
+The installed state is the fresh head with ``0074`` taken away by Alembic's downgrade; rows are seeded, the
 upgrade runs, and the rows are read back as the owner role.
 """
 
@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0071_project_processing'
-REVISION = '0072_processing_from_policy'
+PREVIOUS = '0073_project_processing'
+REVISION = '0074_processing_from_policy'
 FULL_WORKSPACE = {
     'detect': True, 'region': True, 'embed_crops': True, 'embed_frame': True, 'ocr': False,
     'near_duplicates': True, 'signals': False, 'clustering': True, 'previews': False,
@@ -112,7 +112,7 @@ def _ledger(pg: PgDatabase, photo: int) -> dict[str, tuple[str, str | None]]:
 def test_lazy_none_and_automatic_false_become_stages_and_the_policy_loses_them(
     pg_own: PgDatabase,
 ) -> None:
-    _downgrade_to(pg_own, '0071_project_processing')
+    _downgrade_to(pg_own, '0073_project_processing')
     lazy = _project(
         pg_own,
         kind='workspace',
@@ -211,7 +211,7 @@ def test_the_ledger_reasons_move_for_photos_and_a_videos_faces_row_keeps_its_own
                 (key, project, kind, analyser, state, reason),
             )
 
-    # this revision and no later one: 0075 moves a video's row too (tests/db/test_video_processing_migration.py)
+    # this revision and no later one: 0077 moves a video's row too (tests/db/test_video_processing_migration.py)
     _upgrade_to(pg_own, REVISION)
 
     assert _ledger(pg_own, photo) == {

@@ -1,8 +1,8 @@
-"""``0080_privacy_and_video_reads`` on a PostgreSQL 18 (pending the wave run): the checks refuse what the plan says,
+"""``0082_privacy_and_video_reads`` on a PostgreSQL 18 (pending the wave run): the checks refuse what the plan says,
 the generated keys are written by the database, the cascades and the deletes hold, row-level security scopes every new
 table as the application role, and the downgrade and the upgrade again leave the schema as it was.
 
-``.venv/bin/python -m pytest tests/db/test_migration_0080.py -m db``
+``.venv/bin/python -m pytest tests/db/test_migration_0082.py -m db``
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0079_plate_lookalike_keys'
+PREVIOUS = '0081_plate_lookalike_keys'
 DIGEST = 'a' * 64
 NEW_TABLES = (
     'still_box_texts',
