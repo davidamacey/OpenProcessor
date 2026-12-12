@@ -2,7 +2,8 @@
 //! matcher its stages use.
 //!
 //! The documentation: "size similarity = size of the smaller box over the larger", the total score
-//! is the weighted sum of the terms (`IoU`, size, and for `NvDCF` a visual one), each term and the
+//! is the weighted sum of the terms (`IoU`, size, a visual one for `NvDCF`, an appearance one for
+//! `NvDeepSORT`), each term and the
 //! total have a floor, and "each stage uses greedy matching". The matcher takes scores, not costs,
 //! and is greedy, not optimal: with scores 0.9, 0.8, 0.85 and 0.1 on a 2x2 grid it takes 0.9 and
 //! then 0.1, where the Hungarian assignment would take 0.8 and 0.85 (the tests show it). A pair
@@ -86,11 +87,27 @@ impl ScoreRule {
         self.score_with(target, det, None)
     }
 
-    /// As [`Self::score`], with the pair's visual similarity (0 to 1) when a visual tracker
-    /// located the target: the term is weighted into the total and has its floor. A pair with no
-    /// visual similarity is scored on overlap and size alone.
+    /// As [`Self::score`], with the pair's visual similarity (0 to 1) when a visual tracker located
+    /// the target: the term is weighted into the total and has its floor. A pair with no visual
+    /// similarity is scored on overlap and size alone.
     #[must_use]
     pub fn score_with(&self, target: &BBox, det: &BBox, visual: Option<f32>) -> Option<f32> {
+        self.score_with_reid(target, det, visual, None)
+    }
+
+    /// As [`Self::score_with`], with the pair's appearance similarity when the target has a gallery and
+    /// the detection a feature (`NvDeepSORT`'s `ReID` term of the Gst-nvtracker documentation, Data
+    /// Association): weighted into the total, with its floor. The similarity is taken as 0 to 1, the
+    /// documentation's range, so an opposite feature adds nothing and does not subtract. A pair missing
+    /// either side is scored without the term.
+    #[must_use]
+    pub fn score_with_reid(
+        &self,
+        target: &BBox,
+        det: &BBox,
+        visual: Option<f32>,
+        reid: Option<f32>,
+    ) -> Option<f32> {
         let overlap = iou(target, det);
         let size = size_similarity(target, det);
         if overlap <= 0.0 || overlap < self.min_iou || size < self.min_size {
@@ -102,6 +119,13 @@ impl ScoreRule {
                 return None;
             }
             total += self.weight_visual * similarity;
+        }
+        if let Some(similarity) = reid {
+            let similarity = similarity.clamp(0.0, 1.0);
+            if similarity < self.min_reid {
+                return None;
+            }
+            total += self.weight_reid * similarity;
         }
         (total >= self.min_overall).then_some(total)
     }
@@ -177,13 +201,27 @@ pub fn match_boxes_visual(
     allowed: impl Fn(usize, usize) -> bool,
     visual: impl Fn(usize, usize) -> Option<f32>,
 ) -> Matching {
+    match_boxes_reid(rule, rows, cols, allowed, visual, |_, _| None)
+}
+
+/// As [`match_boxes_visual`], with `reid(row, col)` the pair's appearance similarity where the row has a
+/// gallery and the column a feature.
+pub fn match_boxes_reid(
+    rule: &ScoreRule,
+    rows: &[BBox],
+    cols: &[BBox],
+    allowed: impl Fn(usize, usize) -> bool,
+    visual: impl Fn(usize, usize) -> Option<f32>,
+    reid: impl Fn(usize, usize) -> Option<f32>,
+) -> Matching {
     let mut candidates = Vec::new();
     for (row, target) in rows.iter().enumerate() {
         for (col, det) in cols.iter().enumerate() {
             if !allowed(row, col) {
                 continue;
             }
-            if let Some(score) = rule.score_with(target, det, visual(row, col)) {
+            if let Some(score) = rule.score_with_reid(target, det, visual(row, col), reid(row, col))
+            {
                 candidates.push(Candidate { row, col, score });
             }
         }
