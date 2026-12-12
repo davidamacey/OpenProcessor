@@ -579,6 +579,64 @@ async def test_verify_keeps_only_an_equal_sha256_with_the_file_stored(
     assert front.asked == [['store/a.jpg', 'store/b.jpg', 'store/e.jpg']]
 
 
+CLIP_SHA = bytes([7] * 32)
+
+
+@pytest.mark.asyncio
+async def test_a_live_clip_is_verified_against_its_own_bytes_under_its_stills_image_id(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    # the phone verifies a motion clip as (the still's image id, the clip's SHA-256): the still's own SHA-256
+    # answered `different` for ever, so the clip was uploaded again at every pass and never freed
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(
+        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+    )
+    front = _Front({'store/still.heic': True, 'store/clip.mov': True})
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body((_wire(7), SHA), (_wire(7), CLIP_SHA)),
+        front,
+    )
+    assert [i.result for i in answered.items] == ['kept', 'kept']
+    assert front.asked == [['store/clip.mov', 'store/still.heic']]
+
+
+@pytest.mark.asyncio
+async def test_a_clip_that_is_not_the_stored_one_still_answers_different(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(
+        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+    )
+    front = _Front({})
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(7), OTHER_SHA)), front
+    )
+    assert [i.result for i in answered.items] == ['different']
+    assert front.asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_stored_clip_the_store_lost_is_not_stored_so_the_phone_sends_it_again(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(
+        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+    )
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body((_wire(7), CLIP_SHA)),
+        _Front({'store/clip.mov': False}),
+    )
+    assert [i.result for i in answered.items] == ['not_stored']
+
+
 @pytest.mark.asyncio
 async def test_a_photo_in_the_trash_is_never_kept_and_the_front_is_not_asked(
     held: dict[uuid.UUID, repo.VerifyRow],

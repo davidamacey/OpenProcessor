@@ -16,6 +16,9 @@ constant so the plan test reads the very text the code sends.
 * ``VERIFY_SQL`` (S9): the same ids with the SHA-256 and the storage key the verify answer compares and asks
   the front about, and whether the photo is in the server's trash (up to 500 ids; ``photo_state`` by its
   primary key).
+* ``VERIFY_MEMBERS_SQL`` (S9b): the motion clips of the same ids, each with its own SHA-256 and storage key, the
+  answer to a clip the phone verifies against its still's image id (the same ids, ``uq_photos_image_id``, then the
+  primary key of ``photo_files``).
 * ``LAG_SQL``: how long the transaction that holds the feed's horizon has been open.
 """
 
@@ -88,6 +91,13 @@ VERIFY_SQL = text(
     'WHERE p.project_id = :project AND p.image_id = ANY(:ids)'
 )
 
+VERIFY_MEMBERS_SQL = text(
+    'SELECT p.image_id, f.content_sha256, f.storage_key '  # nosec B608
+    'FROM photos p JOIN photo_files f ON f.photo_key = p.photo_key AND f.project_id = p.project_id '
+    "WHERE p.project_id = :project AND p.image_id = ANY(:ids) AND f.role = 'motion' "
+    "AND f.source_state = 'present' AND f.content_sha256 IS NOT NULL"
+)
+
 # The horizon of the feed is the oldest transaction id still running (``pg_snapshot_xmin``): the backend that
 # holds that id has been open since its ``xact_start``. A backend the role may not see has no ``xact_start``
 # and counts as no lag, never as a made-up one.
@@ -119,6 +129,14 @@ class DeviceRow:
 
 
 @dataclass(frozen=True)
+class VerifyFile:
+    """One kept motion clip of a photo: what a clip is verified against (its own bytes, not the still's)."""
+
+    content_sha256: bytes
+    storage_key: str
+
+
+@dataclass(frozen=True)
 class VerifyRow:
     """What verify compares: the photo's SHA-256 (``None`` before it is hashed) and its kept original's key."""
 
@@ -126,6 +144,8 @@ class VerifyRow:
     storage_key: str
     trashed: bool = False
     """In the server's trash: the trash expires, so the phone must not delete its copy on this photo's word."""
+    clips: tuple[VerifyFile, ...] = ()
+    """The photo's kept Live clips: a clip carries its still's image id, so it is matched here by its own SHA-256."""
 
 
 def _row(r: Any) -> DeviceRow:
@@ -240,15 +260,20 @@ async def present_image_ids(
 async def verify_rows(
     session: AsyncSession, project: uuid.UUID, image_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, VerifyRow]:
-    """The SHA-256 and storage key of each id the library holds (S9)."""
+    """The SHA-256 and storage key of each id the library holds, with its kept clips (S9, S9b)."""
     if not image_ids:
         return {}
     found = await session.execute(VERIFY_SQL, {'project': project, 'ids': image_ids})
+    rows = list(found)
+    clips: dict[uuid.UUID, list[VerifyFile]] = {}
+    for r in await session.execute(VERIFY_MEMBERS_SQL, {'project': project, 'ids': image_ids}):
+        clips.setdefault(r.image_id, []).append(VerifyFile(bytes(r.content_sha256), r.storage_key))
     return {
         r.image_id: VerifyRow(
             None if r.content_sha256 is None else bytes(r.content_sha256),
             r.storage_key,
             trashed=bool(r.trashed),
+            clips=tuple(clips.get(r.image_id, ())),
         )
-        for r in found
+        for r in rows
     }
