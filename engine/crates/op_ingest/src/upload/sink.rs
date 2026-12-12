@@ -60,6 +60,16 @@ pub struct ReceivedPart {
     pub permit: WorkPermit,
 }
 
+/// What one file of a curation upload asks for beside the request's own settings, each part a JSON
+/// object forwarded to the Python API as it was sent (the Python API owns the names and the rules).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileChoice {
+    /// The stages this photo skips, narrowing the request's `stages`.
+    pub stages: Option<serde_json::Value>,
+    /// The choice this video asks for, narrowing the library's video choice.
+    pub video: Option<serde_json::Value>,
+}
+
 /// What the sink needs from the end of the request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadEnd {
@@ -75,10 +85,10 @@ pub struct UploadEnd {
     /// Python API as it was sent; `None` when the form had none (and always `None` for a core
     /// upload, whose switches are in `options`).
     pub stages: Option<serde_json::Value>,
-    /// The curation form's `stages_by_file`: for each photo that names its own set, the `stages`
-    /// object (what that photo skips, narrowing `stages`), keyed by the photo's send index. Empty
-    /// when the form had none (and always empty for a core upload).
-    pub stages_by_file: BTreeMap<usize, serde_json::Value>,
+    /// The curation form's `stages_by_file`: for each file that names its own set or choice, its
+    /// [`FileChoice`], keyed by the file's send index. Empty when the form had none (and always
+    /// empty for a core upload).
+    pub stages_by_file: BTreeMap<usize, FileChoice>,
     /// The core routes' form fields; `None` for a curation upload.
     pub options: Option<CoreOptions>,
     /// What the caller was granted before the body was read (the fields to forward on the commit).

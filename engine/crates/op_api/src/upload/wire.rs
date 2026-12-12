@@ -43,6 +43,10 @@ pub struct UploadedPhoto {
     /// request's `stages`; left out when the photo names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stages: Option<serde_json::Value>,
+    /// The choice this video asks for (`stages_by_file` of the form, by send index), narrowing the
+    /// library's video choice; left out when the video names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<serde_json::Value>,
 }
 
 /// The body of `POST /internal/ingest/v1/uploaded`.

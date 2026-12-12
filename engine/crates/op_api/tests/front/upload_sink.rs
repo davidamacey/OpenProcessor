@@ -8,7 +8,7 @@ use op_api::metrics::Metrics;
 use op_api::upload::PyCall;
 use op_api::upload::sink::UploadSink;
 use op_ingest::admission::Admission;
-use op_ingest::upload::{PartSink, ReceivedPart, UploadEnd, UploadGrant};
+use op_ingest::upload::{FileChoice, PartSink, ReceivedPart, UploadEnd, UploadGrant};
 use op_storage::keys::{ContentHash, ProjectId, StorageKey};
 use op_storage::landing::{LandedPhoto, Landing};
 use uuid::Uuid;
@@ -149,6 +149,43 @@ async fn an_abort_drops_the_held_photos_and_their_permits() {
         rig.sink.abort(id).await;
         assert_eq!(rig.admission.available().photos, 4);
         assert!(paths.iter().all(|p| !p.exists()));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn each_files_stages_and_video_choice_reach_python_on_its_own_photo() {
+    bounded("each_files_choice_reaches_python", async {
+        let rig = rig(202).await;
+        let id = Uuid::new_v4();
+        for index in 0..3 {
+            rig.sink.accept(rig.part(id, index).await).await.unwrap();
+        }
+        let mut end = rig.end(id);
+        end.stages_by_file = std::collections::BTreeMap::from([
+            (
+                0,
+                FileChoice {
+                    stages: Some(serde_json::json!({"ocr": false})),
+                    video: None,
+                },
+            ),
+            (
+                2,
+                FileChoice {
+                    stages: None,
+                    video: Some(serde_json::json!({"preset": "full"})),
+                },
+            ),
+        ]);
+        rig.sink.finish(end).await.unwrap();
+        let sent = rig.control.uploaded.lock().unwrap()[0].clone();
+        let photos = sent["photos"].as_array().unwrap();
+        assert_eq!(photos[0]["stages"], serde_json::json!({"ocr": false}));
+        assert!(photos[0].get("video").is_none());
+        assert!(photos[1].get("stages").is_none() && photos[1].get("video").is_none());
+        assert_eq!(photos[2]["video"], serde_json::json!({"preset": "full"}));
+        assert!(photos[2].get("stages").is_none());
     })
     .await;
 }
