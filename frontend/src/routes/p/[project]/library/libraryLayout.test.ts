@@ -29,4 +29,10 @@ describe('the library layout', () => {
     );
     expect(pane![0]).toMatch(/\brelative\b/);
   });
+
+  it('has a History button in a toolbar above the pane, and opens the panel from it', () => {
+    expect(layout).toMatch(/data-testid="library-history-button"/);
+    expect(layout).toMatch(/icon="history"/);
+    expect(layout).toMatch(/\{#if historyOpen\}\s*<HistoryPanel/);
+  });
 });

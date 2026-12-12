@@ -88,7 +88,7 @@ pub fn serving(
     ocr_buckets: &[ppocr_rs::buckets::Shape],
 ) -> Result<Option<Serving>, String> {
     let kind = match (family, architecture) {
-        (Family::Pe, _) | (Family::Clip, "mobileclip") => Rows::Embedding,
+        (Family::Pe | Family::Reid, _) | (Family::Clip, "mobileclip") => Rows::Embedding,
         (Family::Plate, _) => Rows::Slots,
         (Family::Ocr, "ppocr_det") => Rows::Map,
         (Family::Ocr, _) => Rows::Probabilities,

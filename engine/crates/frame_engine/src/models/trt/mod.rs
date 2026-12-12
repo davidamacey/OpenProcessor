@@ -46,13 +46,14 @@ use super::yolo::DetectRun;
 pub const TRT_CUDA: &str = "cu13";
 
 /// The families the TensorRT executor runs in this build.
-pub const SERVED: [Family; 6] = [
+pub const SERVED: [Family; 7] = [
     Family::Yolo,
     Family::Faces,
     Family::Pe,
     Family::Clip,
     Family::Ocr,
     Family::Plate,
+    Family::Reid,
 ];
 
 /// The library and the card an engine must have been built for.

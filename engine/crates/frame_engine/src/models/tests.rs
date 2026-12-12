@@ -941,4 +941,5 @@ fn line_value(text: &str, series: &str) -> f64 {
 }
 
 pub(crate) mod family;
+mod reid;
 mod slot_release;

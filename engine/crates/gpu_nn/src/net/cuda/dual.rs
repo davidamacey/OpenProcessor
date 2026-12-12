@@ -17,6 +17,7 @@
 mod best;
 mod compact;
 mod plan;
+mod queued;
 mod rerun;
 
 pub use plan::{SessionShape, session_arena_bytes, shared_arena_bytes};
@@ -26,6 +27,7 @@ use std::sync::Arc;
 use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, WeightStore};
 
 pub use self::compact::CompactOutcome;
+pub use self::queued::{PendingRun, Started};
 use self::rerun::Rerun;
 use super::{
     Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, ReadMode, Readback, Runner,
@@ -589,25 +591,27 @@ impl PrecisionSessions {
                 reran: 0,
             });
         }
-        let rerun = self.rerun.as_mut().ok_or_else(|| {
-            PrecisionError::Batch("an FP32 session reported an FP16 overflow".into())
-        })?;
-        let (runner, source, readback) = self.captured.rerun_parts();
+        let rerun = self.rerun.as_mut().ok_or_else(overflow_on_fp32)?;
         rerun.fill(
-            (runner, source, readback),
+            self.captured.rerun_parts()?,
             (&flagged, suppression),
             &mut rows,
         )?;
-        Ok(Outcome {
+        Ok(self.reran(batch, rows, flagged.len()))
+    }
+
+    /// The outcome of a batch of which `reran` images were rerun in FP32 and spliced into `rows`.
+    fn reran(&self, batch: usize, rows: Vec<f32>, reran: usize) -> Outcome {
+        Outcome {
             rows,
-            precision: if flagged.len() == batch {
+            precision: if reran == batch {
                 Precision::Fp32
             } else {
                 self.shape.precision
             },
             fell_back: true,
-            reran: flagged.len(),
-        })
+            reran,
+        }
     }
 
     /// Every image of the staged batch, in FP32.
@@ -623,9 +627,8 @@ impl PrecisionSessions {
         let per_image = self.captured.output_len(batch)? / batch;
         let mut rows = vec![0.0; per_image * batch];
         let images: Vec<usize> = (0..batch).collect();
-        let (runner, source, readback) = self.captured.rerun_parts();
         rerun.fill(
-            (runner, source, readback),
+            self.captured.rerun_parts()?,
             (&images, suppression),
             &mut rows,
         )?;
@@ -636,6 +639,11 @@ impl PrecisionSessions {
             reran: 0,
         })
     }
+}
+
+/// An FP16 overflow reported by a session that has no FP32 rerun.
+fn overflow_on_fp32() -> PrecisionError {
+    PrecisionError::Batch("an FP32 session reported an FP16 overflow".into())
 }
 
 fn bound16(

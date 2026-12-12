@@ -9,7 +9,7 @@ import pytest
 
 from src.config import DetectionProfile
 from src.core.exceptions import EngineUnavailableError
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.suppression import SuppressionSettings
 from src.services.curation.ingest_gpu_decode import (
     BRANCH_FAILED,
@@ -40,10 +40,10 @@ class _Engine:
 
 def _answer(rows: list[list[float]], scores: list[float], counts: list[int]) -> Any:
     outputs = {
-        wire.REGION_BOXES: np.array(rows, np.float64).reshape(-1, 4),
-        wire.REGION_SCORES: np.array(scores, np.float64),
-        wire.REGION_CLASSES: np.zeros(len(scores), np.int32),
-        wire.REGION_COUNTS: np.array(counts, np.int32),
+        engine_out.REGION_BOXES: np.array(rows, np.float64).reshape(-1, 4),
+        engine_out.REGION_SCORES: np.array(scores, np.float64),
+        engine_out.REGION_CLASSES: np.zeros(len(scores), np.int32),
+        engine_out.REGION_COUNTS: np.array(counts, np.int32),
     }
     return type('Answer', (), {'outputs': outputs})()
 

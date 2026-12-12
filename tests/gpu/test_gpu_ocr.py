@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
 pytestmark = pytest.mark.gpu
@@ -86,7 +86,7 @@ def _ocr(engine: Any, data: bytes, **over: Any) -> dict[str, Any]:
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
     result = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
-    out: dict[str, Any] = {n: result.as_numpy(n) for n in wire.BRANCH_OUTPUTS['ocr']}
+    out: dict[str, Any] = {n: result.as_numpy(n) for n in engine_out.BRANCH_OUTPUTS['ocr']}
     out['branch_status'] = json.loads(result.as_numpy('branch_status')[0])
     out['size'] = result.as_numpy('size')
     out['texts'] = [t.decode() if isinstance(t, bytes) else str(t) for t in out['ocr_texts']]

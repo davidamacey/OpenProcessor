@@ -17,7 +17,7 @@ from _content_fake import offline_files
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
 from src.config.settings import TritonModelConfig
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
 from src.services.curation import ingest_gpu_decode, ingest_pose_items
 from src.services.curation.ingest_pose_items import pose_items
@@ -106,10 +106,10 @@ def test_a_pose_stage_with_no_spec_is_refused_not_run_without_one() -> None:
 
 def test_a_pose_row_is_an_item_of_its_own_class_by_name_with_its_key_points() -> None:
     outputs = {
-        wire.POSE_BOXES: np.array([PERSON[0]], np.float32),
-        wire.POSE_KEYPOINTS: np.array([PERSON[3]], np.float32),
-        wire.POSE_SCORES: np.array([PERSON[1]], np.float32),
-        wire.POSE_CLASSES: np.array([PERSON[2]], np.int32),
+        engine_out.POSE_BOXES: np.array([PERSON[0]], np.float32),
+        engine_out.POSE_KEYPOINTS: np.array([PERSON[3]], np.float32),
+        engine_out.POSE_SCORES: np.array([PERSON[1]], np.float32),
+        engine_out.POSE_CLASSES: np.array([PERSON[2]], np.int32),
     }
     [item] = pose_items(outputs, SPEC, 400, 200, det_source=1)
     assert item.bbox_pixel == pytest.approx((100.0, 50.0, 300.0, 100.0))
@@ -181,10 +181,10 @@ def test_the_engines_answer_to_a_pose_only_plan_has_one_crop_row_per_person_and_
     svc.recipe = _recipe('pose', 'embed_crops')
     plan = ingest_gpu_decode.ingest_engine_plan(svc, pose=SPEC)
     answer = engine_answer(plan, 640, 480, poses=[PERSON, PERSON])
-    assert answer.outputs[wire.BLUR_SUMS].shape == (3, 3)
-    assert answer.outputs[wire.CROP_EMBEDDINGS].shape[0] == 2
-    assert len(answer.outputs[wire.CROP_JPEGS]) == 2
-    assert wire.DET_BOXES not in answer.outputs
+    assert answer.outputs[engine_out.BLUR_SUMS].shape == (3, 3)
+    assert answer.outputs[engine_out.CROP_EMBEDDINGS].shape[0] == 2
+    assert len(answer.outputs[engine_out.CROP_JPEGS]) == 2
+    assert engine_out.DET_BOXES not in answer.outputs
 
 
 @pytest.mark.asyncio

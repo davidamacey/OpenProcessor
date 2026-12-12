@@ -1,0 +1,1 @@
+tests/test_frame_engine_wire.py::test_a_signals_plan_answers_one_int64_row_of_five_sums	gone: renamed test_a_signals_plan_answers_the_sums_the_colours_and_the_sharpness_grid in the same file; the signals branch answers sharpness_grid too (plan 17 lane CQ2)

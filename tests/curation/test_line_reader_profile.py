@@ -13,7 +13,7 @@ import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from src.config.detection_profile import TEXT_RECOGNIZERS, DetectionProfile
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.text_consensus import Reader
 from src.routers.curation import _region_profile_schema as schema
 from src.routers.curation._region_profile_models import RegionProfileBody
@@ -40,12 +40,12 @@ LINE_READER_PROFILE = dataclasses.replace(
 def engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     fake = install(monkeypatch)
     fake.outputs = {
-        wire.OCR_QUADS: np.asarray([[0, 0, WIDTH, 0, WIDTH, HEIGHT, 0, HEIGHT]], np.float32),
-        wire.OCR_TEXTS: np.array([b'AB12'], dtype=object),
-        wire.OCR_SCORES: np.asarray([0.9], np.float32),
-        wire.OCR_CHAR_MIN: np.asarray([0.8], np.float32),
-        wire.OCR_DET_SCORES: np.asarray([1.0], np.float32),
-        wire.OCR_OVERFLOW: np.zeros(1, np.int32),
+        engine_out.OCR_QUADS: np.asarray([[0, 0, WIDTH, 0, WIDTH, HEIGHT, 0, HEIGHT]], np.float32),
+        engine_out.OCR_TEXTS: np.array([b'AB12'], dtype=object),
+        engine_out.OCR_SCORES: np.asarray([0.9], np.float32),
+        engine_out.OCR_CHAR_MIN: np.asarray([0.8], np.float32),
+        engine_out.OCR_DET_SCORES: np.asarray([1.0], np.float32),
+        engine_out.OCR_OVERFLOW: np.zeros(1, np.int32),
     }
     return fake
 

@@ -27,8 +27,13 @@ from tritonclient.grpc import InferInput, service_pb2, service_pb2_grpc
 from tritonclient.utils import serialize_byte_tensor
 
 from scripts.codegen.frame_engine_colour_goldens import centre_box
-from src.domain import colours as colour_domain, frame_engine_wire as wire
+from src.domain import (
+    colours as colour_domain,
+    frame_engine_outputs as engine_out,
+    frame_engine_wire as wire,
+)
 from src.domain.image_geometry import letterbox_geometry, undo_letterbox
+from tests._sharpness_grid import grid_rects, grid_shape
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -123,6 +128,14 @@ def _colour_rows() -> list[list[int]]:
     return [row(STUB_SIZE[0] * STUB_SIZE[1]), row((x1 - x0) * (y1 - y0))]
 
 
+def _grid() -> np.ndarray:
+    """The stub's ``sharpness_grid`` (``grid_tensor`` in ``stub.rs``): the blur sums of each cell of
+    its frame's grid."""
+    rows, cols = grid_shape(*STUB_SIZE)
+    cells = [_sums_row((x2 - x1) * (y2 - y1)) for x1, y1, x2, y2 in grid_rects(*STUB_SIZE)]
+    return np.array(cells, np.int64).reshape(rows, cols, 3)
+
+
 def _detect_tensors(input_size: int) -> dict[str, Any]:
     """``detections`` of the stub: the boxes in letterboxed canvas pixels, the letterbox, and the
     blur rows of the frame and of each box's rectangle, as ``geometry.rs`` and ``detect.rs`` do."""
@@ -149,10 +162,10 @@ def _detect_tensors(input_size: int) -> dict[str, Any]:
         ry1, ry2 = (min(max(round(v), 0), h) for v in (y1, y2))
         rows.append(_sums_row((rx2 - rx1) * (ry2 - ry1)) if rx2 > rx1 and ry2 > ry1 else [0, 0, 0])
     return {
-        wire.DET_BOXES: boxes,
-        wire.LETTERBOX: np.array([scale, pad_w, pad_h], np.float64),
-        wire.DET_LETTERBOX: np.array([[scale, pad_w, pad_h]], np.float64),
-        wire.BLUR_SUMS: np.array(rows, np.int64),
+        engine_out.DET_BOXES: boxes,
+        engine_out.LETTERBOX: np.array([scale, pad_w, pad_h], np.float64),
+        engine_out.DET_LETTERBOX: np.array([[scale, pad_w, pad_h]], np.float64),
+        engine_out.BLUR_SUMS: np.array(rows, np.int64),
     }
 
 
@@ -170,34 +183,35 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
     n, d = rows, DETECTIONS
     detect = _detect_tensors(plan.detector.input_size) if plan.detector is not None else {}
     every: dict[str, Any] = {
-        wire.DET_SCORES: np.full(d, 0.9, np.float32),
-        wire.DET_CLASSES: np.array([1, 2], np.int32),
-        wire.DET_SOURCE: np.zeros(d, np.int32),
-        wire.DETECTOR_ERRORS: [b'[]'],
-        wire.REGION_BOXES: np.tile(np.array([0.1, 0.1, 0.9, 0.9], np.float64), (n, 1)),
-        wire.REGION_SCORES: np.full(n, 0.9, np.float64),
-        wire.REGION_CLASSES: np.zeros(n, np.int32),
-        wire.REGION_COUNTS: np.ones(n, np.int32),
-        wire.WHOLE_EMBEDDING: _vectors(1, ENCODER_DIM)[0],
-        wire.CROP_EMBEDDINGS: _vectors(n, ENCODER_DIM),
-        wire.CROP_EMBEDDED: np.ones(n, np.bool_),
-        wire.CROP_JPEGS: [b'\xff\xd8' + str(r).encode() for r in range(n)],
-        wire.FACE_OVERFLOW: np.zeros(1, np.int32),
-        wire.OCR_QUADS: np.tile(_ocr_quad(), (d, 1)),
-        wire.OCR_TEXTS: [b'STOP', 'caf\u00e9'.encode()],
-        wire.OCR_SCORES: np.full(d, 0.9, np.float32),
-        wire.OCR_CHAR_MIN: np.full(d, 0.8, np.float32),
-        wire.OCR_DET_SCORES: np.full(d, 0.7, np.float32),
-        wire.OCR_OVERFLOW: np.zeros(1, np.int32),
-        wire.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
-        wire.QUALITY_SUMS: np.array([_quality_row()], np.int64),
-        wire.COLOUR_COUNTS: np.array(_colour_rows(), np.int64),
+        engine_out.DET_SCORES: np.full(d, 0.9, np.float32),
+        engine_out.DET_CLASSES: np.array([1, 2], np.int32),
+        engine_out.DET_SOURCE: np.zeros(d, np.int32),
+        engine_out.DETECTOR_ERRORS: [b'[]'],
+        engine_out.REGION_BOXES: np.tile(np.array([0.1, 0.1, 0.9, 0.9], np.float64), (n, 1)),
+        engine_out.REGION_SCORES: np.full(n, 0.9, np.float64),
+        engine_out.REGION_CLASSES: np.zeros(n, np.int32),
+        engine_out.REGION_COUNTS: np.ones(n, np.int32),
+        engine_out.WHOLE_EMBEDDING: _vectors(1, ENCODER_DIM)[0],
+        engine_out.CROP_EMBEDDINGS: _vectors(n, ENCODER_DIM),
+        engine_out.CROP_EMBEDDED: np.ones(n, np.bool_),
+        engine_out.CROP_JPEGS: [b'\xff\xd8' + str(r).encode() for r in range(n)],
+        engine_out.FACE_OVERFLOW: np.zeros(1, np.int32),
+        engine_out.OCR_QUADS: np.tile(_ocr_quad(), (d, 1)),
+        engine_out.OCR_TEXTS: [b'STOP', 'caf\u00e9'.encode()],
+        engine_out.OCR_SCORES: np.full(d, 0.9, np.float32),
+        engine_out.OCR_CHAR_MIN: np.full(d, 0.8, np.float32),
+        engine_out.OCR_DET_SCORES: np.full(d, 0.7, np.float32),
+        engine_out.OCR_OVERFLOW: np.zeros(1, np.int32),
+        engine_out.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
+        engine_out.QUALITY_SUMS: np.array([_quality_row()], np.int64),
+        engine_out.COLOUR_COUNTS: np.array(_colour_rows(), np.int64),
+        engine_out.SHARPNESS_GRID: _grid(),
     }
     every.update(detect)
     every.update(_face_tensors(plan))
     out: dict[str, Any] = {
-        wire.SIZE: np.array(STUB_SIZE, np.int32),
-        wire.FRAME: np.array([STUB_FRAME], np.int32),
+        engine_out.SIZE: np.array(STUB_SIZE, np.int32),
+        engine_out.FRAME: np.array([STUB_FRAME], np.int32),
     }
     out.update({name: every[name] for name in wire.expected_outputs(plan)})
     return out
@@ -228,26 +242,26 @@ def _face_tensors(plan: wire.EnginePlan) -> dict[str, Any]:
         faces.append((0.0, (float(bx1), float(by1), float(bx2), float(by2)), points))
     n = len(faces)
     return {
-        wire.FACE_BOXES: np.array([f[1] for f in faces], np.float32),
-        wire.FACE_SCORES: np.array([f[0] for f in faces], np.float32),
-        wire.FACE_LANDMARKS: np.array([f[2] for f in faces], np.float32),
-        wire.FACE_BLUR_SUMS: np.array(
+        engine_out.FACE_BOXES: np.array([f[1] for f in faces], np.float32),
+        engine_out.FACE_SCORES: np.array([f[0] for f in faces], np.float32),
+        engine_out.FACE_LANDMARKS: np.array([f[2] for f in faces], np.float32),
+        engine_out.FACE_BLUR_SUMS: np.array(
             [_sums_row(int(_area_f32(b))) for _, b, _ in faces], np.int64
         ),
-        wire.FACE_EMBEDDINGS: _vectors(n, FACE_DIM),
-        wire.FACE_EMBEDDED: np.ones(n, np.bool_),
+        engine_out.FACE_EMBEDDINGS: _vectors(n, FACE_DIM),
+        engine_out.FACE_EMBEDDED: np.ones(n, np.bool_),
     }
 
 
 def raw_of(name: str, value: Any) -> bytes:
     """The ``raw_output_contents`` element of a tensor."""
-    if wire.OUTPUT_DATATYPES[name] == 'BYTES':
+    if engine_out.OUTPUT_DATATYPES[name] == 'BYTES':
         return bytes(serialize_byte_tensor(np.array(list(value), dtype=np.object_)).item())
-    return np.ascontiguousarray(value, dtype=_NUMPY[wire.OUTPUT_DATATYPES[name]]).tobytes()
+    return np.ascontiguousarray(value, dtype=_NUMPY[engine_out.OUTPUT_DATATYPES[name]]).tobytes()
 
 
 def shape_of(name: str, value: Any) -> list[int]:
-    if wire.OUTPUT_DATATYPES[name] == 'BYTES':
+    if engine_out.OUTPUT_DATATYPES[name] == 'BYTES':
         return [len(value)]
     return list(np.asarray(value).shape)
 

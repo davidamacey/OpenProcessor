@@ -212,15 +212,36 @@ fn a_crop_needs_an_encoder_and_a_rectangle_needs_a_size() {
     );
 }
 
+/// A profile of one default group over a tracker file of its own, written next to the test's output;
+/// `keep_aspect` is the file's `keepAspc`.
+fn crop_profile(test: &str, keep_aspect: u8, group_lines: &str) -> Result<Profile, ProfileError> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("profile")
+        .join(test);
+    std::fs::create_dir_all(&dir).expect("the test folder is writable");
+    let text = std::fs::read_to_string(shipped().join("default_group.yml"))
+        .expect("the shipped group file is readable");
+    let file = format!(
+        "{text}\nReID:\n  reidType: 1\n  reidFeatureSize: 128\n  keepAspc: {keep_aspect}\n"
+    );
+    std::fs::write(dir.join("group.yml"), file).expect("the test file is writable");
+    let profile = format!(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"group.yml\"\n{group_lines}\n"
+    );
+    Profile::parse(&profile, &dir)
+}
+
 #[test]
 fn the_crop_forms_parse() {
-    let squash = parse(&with_line("reid = \"enc\"\ncrop = \"squash\"")).unwrap();
+    let squash = crop_profile("squash", 0, "reid = \"enc\"\ncrop = \"squash\"").unwrap();
     assert_eq!(squash.groups()[0].crop, Crop::Squash);
     assert_eq!(squash.groups()[0].reid.as_deref(), Some("enc"));
 
-    let rect = parse(&with_line(
+    let rect = crop_profile(
+        "rect",
+        0,
         "reid = \"enc\"\ncrop = { rect = { height = 256, width = 192 } }",
-    ))
+    )
     .unwrap();
     assert_eq!(
         rect.groups()[0].crop,
@@ -230,9 +251,41 @@ fn the_crop_forms_parse() {
         }
     );
 
+    let letterbox = crop_profile("letterbox", 1, "reid = \"enc\"\ncrop = \"letterbox\"").unwrap();
+    assert_eq!(letterbox.groups()[0].crop, Crop::Letterbox);
+
     let plain = parse(&with_line("reid = \"enc\"")).unwrap();
     assert_eq!(plain.groups()[0].crop, Crop::BoxRule);
     assert_eq!(parse(PERSON_CAR).unwrap().groups()[0].reid, None);
+}
+
+#[test]
+fn a_keep_aspect_that_contradicts_the_crop_is_refused_naming_both() {
+    for (test, keep, crop) in [
+        ("letterbox_squashed", 0, "crop = \"letterbox\""),
+        ("squash_kept", 1, "crop = \"squash\""),
+        (
+            "rect_kept",
+            1,
+            "crop = { rect = { height = 256, width = 192 } }",
+        ),
+    ] {
+        let error = crop_profile(test, keep, &format!("reid = \"enc\"\n{crop}\n"))
+            .expect_err("the crop contradicts keepAspc")
+            .to_string();
+        assert!(
+            error.contains("`default`") && error.contains("keepAspc") && error.contains("crop"),
+            "{test}: {error}"
+        );
+    }
+}
+
+#[test]
+fn the_librarys_own_crop_rule_takes_either_keep_aspect() {
+    for keep in [0, 1] {
+        let name = format!("box_rule_{keep}");
+        crop_profile(&name, keep, "reid = \"enc\"\n").expect("the box rule has no keepAspc");
+    }
 }
 
 #[test]

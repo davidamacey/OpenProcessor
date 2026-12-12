@@ -29,7 +29,7 @@ import numpy as np
 
 from src.clients.pe_encoder import _l2_normalize
 from src.core.logging import get_logger
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.ingest_gpu_decode import call_frame_engine, crop_embed_spec
 from src.services.library.encoder_choice import project_encoder
@@ -81,7 +81,7 @@ async def _photo_vectors(
             answer = await call_frame_engine(engine, photo, plan, rows, caller='region_embed')
             if isinstance(answer, str):
                 return None
-            vectors = np.asarray(answer.outputs[wire.CROP_EMBEDDINGS], np.float32)
+            vectors = np.asarray(answer.outputs[engine_out.CROP_EMBEDDINGS], np.float32)
             if vectors.ndim != 2 or vectors.shape[0] != len(boxes):
                 return None
             return np.asarray(_l2_normalize(vectors))

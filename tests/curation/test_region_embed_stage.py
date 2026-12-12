@@ -11,7 +11,7 @@ from _image_helpers import make_jpeg as _make_jpeg
 
 import scripts.curation.worker.region_embed_stage as stage
 from scripts.curation.worker.state import _ItemTask
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.region_boxes import RegionBox
 
 
@@ -57,7 +57,7 @@ class _FakeEngine:
             return self.answer
         vectors = np.zeros((len(boxes), 4), np.float32)
         vectors[:, 0] = boxes[:, 0] + 1.0
-        return type('Answer', (), {'outputs': {wire.CROP_EMBEDDINGS: vectors}})()
+        return type('Answer', (), {'outputs': {engine_out.CROP_EMBEDDINGS: vectors}})()
 
 
 @pytest.fixture
@@ -156,7 +156,7 @@ async def test_an_answer_with_the_wrong_row_count_leaves_the_boxes_without_a_vec
     engine: _FakeEngine,
 ) -> None:
     engine.answer = type(
-        'A', (), {'outputs': {wire.CROP_EMBEDDINGS: np.ones((1, 4), np.float32)}}
+        'A', (), {'outputs': {engine_out.CROP_EMBEDDINGS: np.ones((1, 4), np.float32)}}
     )()
     t = _make_task(boxes=[_box('b1'), _box('b2', x=0.5)])
     await stage.embed_written_regions([t], object())

@@ -2,10 +2,13 @@
 //!
 //! A pageable `clone_dtoh` is a synchronous staged copy that the driver may serialise against other
 //! work of the context; a copy into page-locked memory is a plain asynchronous copy on the
-//! session's stream, followed by one wait for that stream and nothing else. A session owns one
-//! block, sized for its largest pass: the overflow words of the images and then the output rows
-//! are copied into it one after the other and read after a single wait. The FP32 rerun of an FP16
-//! session reads through the same block (the passes never overlap).
+//! session's stream, followed by one wait for that stream and nothing else. A block is sized for
+//! the session's largest pass: the overflow words of the images and then the output rows are
+//! copied into it one after the other and read after a single wait. The copies can be queued
+//! without the wait ([`Readback::queue_download`], [`Readback::queue_kept`]) and the block read
+//! later ([`Readback::take_read`], [`Readback::take_kept`]) once an event behind them is complete:
+//! a session that keeps a batch in flight holds a second block for it (`graph::launch`). The FP32
+//! rerun of an FP16 batch reads through that batch's own block.
 //!
 //! **Blocks are pooled, never freed while the process runs.** `cuMemFreeHost` waits for the work
 //! queued on every stream of the context (measured: a free next to a stream held back by a host
@@ -129,29 +132,37 @@ impl Readback {
     ///
     /// [`CudaRunError::Operands`] when the block is smaller than the two parts together;
     /// [`CudaRunError::Driver`] when a copy or the pass failed.
-    #[expect(
-        unsafe_code,
-        reason = "two asynchronous copies into the pinned block, which stays borrowed until the stream is synchronised"
-    )]
     pub(super) fn download(
         &mut self,
         stream: &CudaStream,
         flags: Option<&CudaSlice<u32>>,
         region: &CudaView<'_, u8>,
     ) -> Result<Read, CudaRunError> {
+        let layout = self.queue_download(stream, flags, region)?;
+        stream.synchronize()?;
+        self.take_read(layout)
+    }
+
+    /// [`Self::download`] without the wait: the copies are queued on `stream` and the block is not
+    /// to be read before they are complete ([`Self::take_read`] after an event recorded behind
+    /// them, or a synchronise of `stream`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::download`], less the wait's.
+    #[expect(
+        unsafe_code,
+        reason = "two asynchronous copies into the pinned block, which nothing reads until a wait behind them"
+    )]
+    pub(in crate::net::cuda) fn queue_download(
+        &mut self,
+        stream: &CudaStream,
+        flags: Option<&CudaSlice<u32>>,
+        region: &CudaView<'_, u8>,
+    ) -> Result<ReadLayout, CudaRunError> {
         let flag_bytes = flags.map_or(0, |f| f.len() * 4);
         let total = flag_bytes + region.len();
-        let capacity = self.bytes();
-        let block = self
-            .block
-            .as_mut()
-            .filter(|_| total <= capacity)
-            .ok_or_else(|| {
-                CudaRunError::Operands(format!(
-                    "a read of {total} bytes into a pinned block of {capacity}"
-                ))
-            })?;
-        let host = block.as_mut_slice()?;
+        let host = self.host(total, "a read")?;
         let (flag_dst, rows_dst) = host[..total].split_at_mut(flag_bytes);
         stream.context().bind_to_thread()?;
         // A copy that fails after the first was queued leaves that copy in flight into the block;
@@ -160,66 +171,52 @@ impl Readback {
         if let Some(flags) = flags {
             let (ptr, _guard) = flags.device_ptr(stream);
             // SAFETY: `ptr` addresses `flag_bytes` bytes of the flag buffer, queued on `stream`;
-            // `flag_dst` is exactly that long, pinned, and not read before the synchronise below.
+            // `flag_dst` is exactly that long and pinned, the block outlives the copy (it is freed
+            // only through the free list, after a wait), and no reference to these bytes is made
+            // before a wait behind the copy (`take_read`'s caller's contract).
             unsafe { result::memcpy_dtoh_async(flag_dst, ptr, stream.cu_stream()) }?;
         }
         let (ptr, _guard) = region.device_ptr(stream);
         // SAFETY: as above, for the output region and `rows_dst`.
         unsafe { result::memcpy_dtoh_async(rows_dst, ptr, stream.cu_stream()) }?;
-        stream.synchronize()?;
-        self.sink.pinned_copy(Direction::Download, total as u64);
-        Ok(Read {
-            rows: rows_dst
+        Ok(ReadLayout {
+            flag_bytes,
+            rows_bytes: region.len(),
+        })
+    }
+
+    /// The rows and flagged images of the copies [`Self::queue_download`] queued, which the caller
+    /// has waited for.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a layout larger than the block.
+    pub(in crate::net::cuda) fn take_read(
+        &mut self,
+        layout: ReadLayout,
+    ) -> Result<Read, CudaRunError> {
+        let ReadLayout {
+            flag_bytes,
+            rows_bytes,
+        } = layout;
+        let total = flag_bytes + rows_bytes;
+        let host = self.host(total, "a read")?;
+        let (flag_src, rows_src) = host[..total].split_at(flag_bytes);
+        let read = Read {
+            rows: rows_src
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .map(|b| f32::from_le_bytes(*b))
                 .collect(),
-            flagged: flag_dst
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .enumerate()
-                .filter(|(_, w)| u32::from_le_bytes(**w) != 0)
-                .map(|(image, _)| image)
-                .collect(),
-        })
+            flagged: flagged_images(flag_src),
+        };
+        self.sink.pinned_copy(Direction::Download, total as u64);
+        Ok(read)
     }
-}
 
-/// What [`Readback::download_kept`] copied: the overflowed images, the row counts of every key
-/// and the row lists of every key.
-pub(super) struct KeptBytes {
-    pub flagged: Vec<usize>,
-    pub counts: Vec<Vec<u32>>,
-    pub lists: Vec<Vec<f32>>,
-}
-
-impl Readback {
-    /// Copies the overflow `flags` (when the pass has casts), every key's `counts` and every key's
-    /// row `lists` into the block on `stream` and waits once: the compact read of
-    /// [`super::Bound::read_compact`].
-    ///
-    /// # Errors
-    ///
-    /// [`CudaRunError::Operands`] when the block is smaller than the parts together;
-    /// [`CudaRunError::Driver`] when a copy or the pass failed.
-    #[expect(
-        unsafe_code,
-        reason = "asynchronous copies into the pinned block, which stays borrowed until the stream is synchronised"
-    )]
-    pub(super) fn download_kept(
-        &mut self,
-        stream: &CudaStream,
-        flags: Option<&CudaSlice<u32>>,
-        counts: &[CudaView<'_, u32>],
-        lists: &[CudaView<'_, f32>],
-    ) -> Result<KeptBytes, CudaRunError> {
-        let flag_bytes = flags.map_or(0, |f| f.len() * 4);
-        let count_bytes: Vec<usize> = counts.iter().map(|c| c.len() * 4).collect();
-        let list_bytes: Vec<usize> = lists.iter().map(|l| l.len() * 4).collect();
-        let total =
-            flag_bytes + count_bytes.iter().sum::<usize>() + list_bytes.iter().sum::<usize>();
+    /// The first `total` bytes of the block, refused when it is smaller.
+    fn host(&mut self, total: usize, what: &str) -> Result<&mut [u8], CudaRunError> {
         let capacity = self.bytes();
         let block = self
             .block
@@ -227,10 +224,90 @@ impl Readback {
             .filter(|_| total <= capacity)
             .ok_or_else(|| {
                 CudaRunError::Operands(format!(
-                    "a compact read of {total} bytes into a pinned block of {capacity}"
+                    "{what} of {total} bytes into a pinned block of {capacity}"
                 ))
             })?;
-        let host = block.as_mut_slice()?;
+        Ok(block.as_mut_slice()?)
+    }
+
+    /// Where the block's reads are reported: a second block of the same session reports there too.
+    pub(in crate::net::cuda) fn sink(&self) -> &Arc<dyn TransferSink> {
+        &self.sink
+    }
+}
+
+/// Where [`Readback::queue_download`] put its parts in the block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::net::cuda) struct ReadLayout {
+    flag_bytes: usize,
+    rows_bytes: usize,
+}
+
+/// The positions of the non-zero overflow words of `bytes`.
+fn flagged_images(bytes: &[u8]) -> Vec<usize> {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| u32::from_le_bytes(**w) != 0)
+        .map(|(image, _)| image)
+        .collect()
+}
+
+/// What [`Readback::queue_kept`] copied: the overflowed images, the row counts of every key
+/// and the row lists of every key.
+pub(super) struct KeptBytes {
+    pub flagged: Vec<usize>,
+    pub counts: Vec<Vec<u32>>,
+    pub lists: Vec<Vec<f32>>,
+}
+
+/// Where [`Readback::queue_kept`] put its parts in the block: the overflow words, then each key's
+/// counts, then each key's row list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::net::cuda) struct KeptLayout {
+    /// Bytes of the overflow words.
+    flags: usize,
+    /// Bytes of each key's counts.
+    counts: Vec<usize>,
+    /// Bytes of each key's row list.
+    lists: Vec<usize>,
+}
+
+impl KeptLayout {
+    fn total(&self) -> usize {
+        self.flags + self.counts.iter().sum::<usize>() + self.lists.iter().sum::<usize>()
+    }
+}
+
+impl Readback {
+    /// Copies the overflow `flags` (when the pass has casts), every key's `counts` and every key's
+    /// row `lists` into the block on `stream`, without the wait, as [`Self::queue_download`]: the
+    /// compact read of [`super::Bound::read_compact`].
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] when the block is smaller than the parts together;
+    /// [`CudaRunError::Driver`] when a copy cannot be queued.
+    #[expect(
+        unsafe_code,
+        reason = "asynchronous copies into the pinned block, which nothing reads until a wait behind them"
+    )]
+    pub(super) fn queue_kept(
+        &mut self,
+        stream: &CudaStream,
+        flags: Option<&CudaSlice<u32>>,
+        counts: &[CudaView<'_, u32>],
+        lists: &[CudaView<'_, f32>],
+    ) -> Result<KeptLayout, CudaRunError> {
+        let layout = KeptLayout {
+            flags: flags.map_or(0, |f| f.len() * 4),
+            counts: counts.iter().map(|c| c.len() * 4).collect(),
+            lists: lists.iter().map(|l| l.len() * 4).collect(),
+        };
+        let total = layout.total();
+        let host = self.host(total, "a compact read")?;
         stream.context().bind_to_thread()?;
         let mut rest = &mut host[..total];
         let mut take = |bytes: usize| {
@@ -238,13 +315,14 @@ impl Readback {
             rest = tail;
             head
         };
-        let flag_dst = take(flag_bytes);
-        let mut count_dst: Vec<&mut [u8]> = count_bytes.iter().map(|b| take(*b)).collect();
-        let mut list_dst: Vec<&mut [u8]> = list_bytes.iter().map(|b| take(*b)).collect();
+        let flag_dst = take(layout.flags);
+        let mut count_dst: Vec<&mut [u8]> = layout.counts.iter().map(|b| take(*b)).collect();
+        let mut list_dst: Vec<&mut [u8]> = layout.lists.iter().map(|b| take(*b)).collect();
         if let Some(flags) = flags {
             let (ptr, _guard) = flags.device_ptr(stream);
             // SAFETY: `ptr` addresses `flag_bytes` bytes of the flag buffer queued on `stream`;
-            // `flag_dst` is exactly that long, pinned, and not read before the synchronise below.
+            // `flag_dst` is exactly that long and pinned, the block outlives the copy, and no
+            // reference to these bytes is made before a wait behind the copy.
             unsafe { result::memcpy_dtoh_async(&mut *flag_dst, ptr, stream.cu_stream()) }?;
         }
         for (view, dst) in counts.iter().zip(count_dst.iter_mut()) {
@@ -257,8 +335,23 @@ impl Readback {
             // SAFETY: as above, for one key's row list.
             unsafe { result::memcpy_dtoh_async(dst, ptr, stream.cu_stream()) }?;
         }
-        stream.synchronize()?;
-        self.sink.pinned_copy(Direction::Download, total as u64);
+        Ok(layout)
+    }
+
+    /// What the copies [`Self::queue_kept`] queued hold, once the caller has waited for them.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a layout larger than the block.
+    pub(super) fn take_kept(&mut self, layout: &KeptLayout) -> Result<KeptBytes, CudaRunError> {
+        let total = layout.total();
+        let host = self.host(total, "a compact read")?;
+        let mut rest = &host[..total];
+        let mut take = |bytes: usize| {
+            let (head, tail) = rest.split_at(bytes);
+            rest = tail;
+            head
+        };
         let words = |bytes: &[u8]| -> Vec<u32> {
             bytes
                 .as_chunks::<4>()
@@ -267,18 +360,18 @@ impl Readback {
                 .map(|b| u32::from_le_bytes(*b))
                 .collect()
         };
+        let flagged = flagged_images(take(layout.flags));
+        let counts = layout.counts.iter().map(|b| words(take(*b))).collect();
+        let lists = layout
+            .lists
+            .iter()
+            .map(|b| words(take(*b)).into_iter().map(f32::from_bits).collect())
+            .collect();
+        self.sink.pinned_copy(Direction::Download, total as u64);
         Ok(KeptBytes {
-            flagged: words(flag_dst)
-                .iter()
-                .enumerate()
-                .filter(|(_, w)| **w != 0)
-                .map(|(image, _)| image)
-                .collect(),
-            counts: count_dst.iter().map(|b| words(b)).collect(),
-            lists: list_dst
-                .iter()
-                .map(|b| words(b).into_iter().map(f32::from_bits).collect())
-                .collect(),
+            flagged,
+            counts,
+            lists,
         })
     }
 }

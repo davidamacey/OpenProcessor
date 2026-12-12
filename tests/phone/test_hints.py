@@ -53,7 +53,7 @@ def _store(project: uuid.UUID, body: HintBatch) -> Any:
 def _served(project: uuid.UUID, photo: int) -> list[Any]:
     async def run() -> list[Any]:
         async with async_session_factory()() as session, project_tx(session, project):
-            return await hints.served_hints(session, photo)
+            return await hints.served_hints(session, project, photo)
 
     return asyncio.run(asyncio.wait_for(run(), 60))
 

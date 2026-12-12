@@ -3,7 +3,7 @@
 #   $SCRATCH/venvs/op-photo-quality/bin/pip install -r scripts/research/photo_quality/requirements.txt
 # Also install the project's requirements-test.txt: near_dup/encode.py (the pe_frame vectors) imports
 # the product's config and clients. The unit tests need only numpy, scipy, pillow and opencv (the project .venv has them).
-mediapipe==1.2.3
+mediapipe==1.3.0
 numpy==2.5.5
 open-clip-torch==3.3.0
 pillow==13.0.0

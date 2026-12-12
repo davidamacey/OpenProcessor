@@ -99,7 +99,7 @@ def gpu_decode_row(client: Any, model: str, data: bytes) -> list[list[float]]:
     capture: the comparison needs every image from the GPU decode."""
     import tritonclient.grpc as grpcclient
 
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
     plan = wire.EnginePlan(
         branches=('detect',), detector=wire.DetectorSpec(model, NET, 114)
@@ -110,15 +110,15 @@ def gpu_decode_row(client: Any, model: str, data: bytes) -> list[list[float]]:
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
     result = client.infer(wire.MODEL_NAME, inputs, client_timeout=120)
-    status = result.as_numpy(wire.STATUS)[0]
+    status = result.as_numpy(engine_out.STATUS)[0]
     if status not in (b'ok', 'ok'):
         raise SystemExit(f'the frame engine declined an image: {status!r}')
-    scale, pad_w, pad_h = (float(v) for v in result.as_numpy(wire.LETTERBOX))
-    boxes = result.as_numpy(wire.DET_BOXES).reshape(-1, 4)
+    scale, pad_w, pad_h = (float(v) for v in result.as_numpy(engine_out.LETTERBOX))
+    boxes = result.as_numpy(engine_out.DET_BOXES).reshape(-1, 4)
     return decode_row(
         boxes,
-        result.as_numpy(wire.DET_SCORES),
-        result.as_numpy(wire.DET_CLASSES),
+        result.as_numpy(engine_out.DET_SCORES),
+        result.as_numpy(engine_out.DET_CLASSES),
         scale,
         (pad_w, pad_h),
     )

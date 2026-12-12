@@ -39,7 +39,7 @@ use tokio::runtime::Handle;
 use super::analyser::{DeviceCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
 use super::kernel::{InputWrite, VideoKernels};
-use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
+use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
 use super::stage::{Answer, BUSY_BOUND, Halt, OwnedCall, POLL, StageError, VideoCalls, retry_busy};
@@ -173,6 +173,11 @@ impl ReadsDone for ConvertDone {
 impl Fence for Event {
     fn is_complete(&self) -> bool {
         Self::is_complete(self)
+    }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        self.synchronize()
+            .map_err(|e| RingError::Device(e.to_string()))
     }
 }
 
@@ -595,8 +600,24 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         step(&view)
     }
 
-    fn release_of_step(&self) -> Release<Event> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
+    fn release_of_step(&self, backend: &GpuBackend) -> Result<Release<Event>, AnalyseError> {
+        // Recorded after the step returned, so it covers everything the step queued on the
+        // backend's stream, in order (CUDA Programming Guide 13.x, "Streams" and "Events"): the
+        // slot's next writer waits for it on the card (`order_writer_after`).
+        Event::record_on(&self.card.parts.ctx, backend.stream())
+            .map(Release::After)
+            .map_err(|e| {
+                // no fence: wait for the stream, so no queued read of the slot outlives its
+                // release. When that wait fails too the context is lost (the driver answers every
+                // later call, a free included, with the sticky error), so nothing runs ahead of
+                // a read.
+                match backend.stream().synchronize() {
+                    Ok(()) => fault(e),
+                    Err(waited) => fault(format!(
+                        "{e}; the stream could not be waited for either: {waited}"
+                    )),
+                }
+            })
     }
 }
 

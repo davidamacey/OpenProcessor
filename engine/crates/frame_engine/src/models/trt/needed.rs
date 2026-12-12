@@ -132,6 +132,9 @@ fn served_shapes(
                 None,
             )))
         }
+        // no engine recipe builds a reid network's engine until the owner picks weights (plan 14
+        // TK6b); a repository model of it is served from an engine placed beside it, or refused
+        Family::Reid => Ok(None),
         Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
             let choice = settings
                 .rows_precisions()

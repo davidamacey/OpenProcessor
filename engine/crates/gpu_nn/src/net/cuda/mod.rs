@@ -71,13 +71,15 @@ mod views;
 pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use dual::{
-    Attempt, CompactOutcome, LoadReport, Model, Outcome, PrecisionError, PrecisionSessions,
-    SessionOptions, SessionShape, at_precision, session_arena_bytes, shared_arena_bytes,
+    Attempt, CompactOutcome, LoadReport, Model, Outcome, PendingRun, PrecisionError,
+    PrecisionSessions, SessionOptions, SessionShape, Started, at_precision, session_arena_bytes,
+    shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
 pub use fused_ops::{DwPairOp, GateConvOp, PointwiseOp, SeGateOp};
 pub use graph::{
-    BatchOutOfRange, CapturedSession, EagerRule, LoadCounts, PerBatch, ReadMode, graphs_captured,
+    BatchOutOfRange, CapturedSession, EagerRule, Launched, LoadCounts, PerBatch, ReadMode,
+    graphs_captured,
 };
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{

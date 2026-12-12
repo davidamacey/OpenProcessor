@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.clients import frame_engine
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_inference
 from src.services.curation import ingest_gpu_decode
 from src.services.models import model_control
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 class _Answer:
     status = wire.STATUS_OK
     branches: dict[str, Any] = {}
-    outputs = {wire.SIZE: [4, 3]}
+    outputs = {engine_out.SIZE: [4, 3]}
     decode_route = 'cpu'
 
 

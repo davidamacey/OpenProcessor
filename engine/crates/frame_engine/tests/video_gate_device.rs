@@ -287,6 +287,11 @@ fn replay_capture_through_the_trackers() {
                     }
                 })
                 .map_err(|e| VideoError::Sink(e.to_string()))?;
+            shown.add_reader(
+                track
+                    .release_of_step(dcf.backend())
+                    .map_err(|e| VideoError::Sink(e.to_string()))?,
+            );
             sort_result = if line.inferred {
                 sort.step(&line.detections)
             } else {

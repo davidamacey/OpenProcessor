@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_plan import BRANCHES
 
 
@@ -60,16 +60,22 @@ def test_the_engine_branches_are_the_plan_vocabulary() -> None:
     assert {'signals'} <= set(wire.ENGINE_BRANCHES)
 
 
-def test_a_signals_plan_answers_one_int64_row_of_five_sums() -> None:
+def test_a_signals_plan_answers_the_sums_the_colours_and_the_sharpness_grid() -> None:
     plan = wire.parse_plan(
         _plan(branches=['signals'], detector=None, embed=None, crops='none'), has_boxes=False
     )
     assert plan.branches == ('signals',)
-    assert wire.expected_outputs(plan) == (wire.QUALITY_SUMS, wire.COLOUR_COUNTS)
-    assert wire.QUALITY_SUMS == 'quality_sums'
-    assert wire.COLOUR_COUNTS == 'colour_counts'
-    assert wire.OUTPUT_DATATYPES[wire.QUALITY_SUMS] == 'INT64'
-    assert wire.OUTPUT_DATATYPES[wire.COLOUR_COUNTS] == 'INT64'
+    assert wire.expected_outputs(plan) == (
+        engine_out.QUALITY_SUMS,
+        engine_out.COLOUR_COUNTS,
+        engine_out.SHARPNESS_GRID,
+    )
+    assert engine_out.QUALITY_SUMS == 'quality_sums'
+    assert engine_out.COLOUR_COUNTS == 'colour_counts'
+    assert engine_out.SHARPNESS_GRID == 'sharpness_grid'
+    assert engine_out.OUTPUT_DATATYPES[engine_out.QUALITY_SUMS] == 'INT64'
+    assert engine_out.OUTPUT_DATATYPES[engine_out.COLOUR_COUNTS] == 'INT64'
+    assert engine_out.OUTPUT_DATATYPES[engine_out.SHARPNESS_GRID] == 'INT64'
     assert 'signals' in wire.BUILT_BRANCHES
 
 
@@ -288,7 +294,7 @@ def test_expected_outputs_follow_the_branches() -> None:
         _plan(branches=['embed_frame'], detector=None, crops='none'), has_boxes=False
     )
     assert wire.expected_outputs(frame_only) == ('whole_embedding',)
-    assert set(wire.OUTPUT_DATATYPES) >= set(wire.expected_outputs(full))
+    assert set(engine_out.OUTPUT_DATATYPES) >= set(wire.expected_outputs(full))
     assert wire.INPUT_DATATYPES['boxes'] == 'FP64'
 
 
@@ -350,7 +356,7 @@ def test_the_ocr_outputs_are_declared_with_their_datatypes() -> None:
         'ocr_det_scores',
         'ocr_overflow',
     )
-    assert [wire.OUTPUT_DATATYPES[n] for n in names] == [
+    assert [engine_out.OUTPUT_DATATYPES[n] for n in names] == [
         'FP32',
         'BYTES',
         'FP32',
@@ -538,15 +544,15 @@ def test_a_derived_input_the_engine_would_refuse_is_refused_here(make: Any) -> N
 def test_a_request_with_derived_answers_names_and_not_the_jpegs() -> None:
     plan = wire.parse_plan(_plan(derivatives=[{'name': 'thumb', 'side': 256}]), has_boxes=False)
     plain = wire.expected_outputs(plan)
-    assert wire.CROP_JPEGS in plain
-    assert wire.DERIVATIVE_JPEGS in plain
+    assert engine_out.CROP_JPEGS in plain
+    assert engine_out.DERIVATIVE_JPEGS in plain
     with_derived = wire.expected_outputs(plan, derived=True)
-    assert wire.CROP_JPEGS not in with_derived
-    assert wire.DERIVATIVE_JPEGS not in with_derived
-    assert with_derived[-2:] == (wire.DERIVED_NAMES, wire.THUMBHASH)
-    assert wire.THUMBHASH not in plain
-    assert wire.OUTPUT_DATATYPES[wire.DERIVED_NAMES] == 'BYTES'
-    assert wire.OUTPUT_DATATYPES[wire.THUMBHASH] == 'BYTES'
+    assert engine_out.CROP_JPEGS not in with_derived
+    assert engine_out.DERIVATIVE_JPEGS not in with_derived
+    assert with_derived[-2:] == (engine_out.DERIVED_NAMES, engine_out.THUMBHASH)
+    assert engine_out.THUMBHASH not in plain
+    assert engine_out.OUTPUT_DATATYPES[engine_out.DERIVED_NAMES] == 'BYTES'
+    assert engine_out.OUTPUT_DATATYPES[engine_out.THUMBHASH] == 'BYTES'
     assert wire.INPUT_DATATYPES[wire.DERIVED] == 'BYTES'
     assert wire.DERIVED not in {n for n in wire.INPUT_DATATYPES if n not in wire.OPTIONAL_INPUTS}
 
@@ -668,9 +674,9 @@ def test_every_detect_answer_carries_the_source_the_letterbox_rows_and_the_error
         'det_letterbox',
         'detector_errors',
     )
-    assert wire.OUTPUT_DATATYPES['det_source'] == 'INT32'
-    assert wire.OUTPUT_DATATYPES['det_letterbox'] == 'FP64'
-    assert wire.OUTPUT_DATATYPES['detector_errors'] == 'BYTES'
+    assert engine_out.OUTPUT_DATATYPES['det_source'] == 'INT32'
+    assert engine_out.OUTPUT_DATATYPES['det_letterbox'] == 'FP64'
+    assert engine_out.OUTPUT_DATATYPES['detector_errors'] == 'BYTES'
 
 
 def test_a_plan_with_no_branch_holds_no_detector_settings() -> None:
@@ -723,10 +729,10 @@ def test_a_pose_plan_parses_round_trips_and_answers_the_pose_tensors_after_the_d
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
     assert wire.expected_outputs(plan)[-4:] == POSE_OUTPUTS
     assert 'pose' in wire.BUILT_BRANCHES
-    assert wire.OUTPUT_DATATYPES['pose_boxes'] == 'FP32'
-    assert wire.OUTPUT_DATATYPES['pose_keypoints'] == 'FP32'
-    assert wire.OUTPUT_DATATYPES['pose_scores'] == 'FP32'
-    assert wire.OUTPUT_DATATYPES['pose_classes'] == 'INT32'
+    assert engine_out.OUTPUT_DATATYPES['pose_boxes'] == 'FP32'
+    assert engine_out.OUTPUT_DATATYPES['pose_keypoints'] == 'FP32'
+    assert engine_out.OUTPUT_DATATYPES['pose_scores'] == 'FP32'
+    assert engine_out.OUTPUT_DATATYPES['pose_classes'] == 'INT32'
 
 
 def test_a_pose_plan_alone_needs_no_detector_and_keeps_its_suppression() -> None:
@@ -752,7 +758,7 @@ def test_a_pose_plan_alone_cuts_crops_and_vectors_from_its_own_boxes() -> None:
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
     jpegs_only = wire.parse_plan(_plan(branches=['pose'], detector=None, embed=None,
                                        pose=POSE, crops='inline'), has_boxes=False)  # fmt: skip
-    assert wire.CROP_JPEGS in wire.expected_outputs(jpegs_only)
+    assert engine_out.CROP_JPEGS in wire.expected_outputs(jpegs_only)
 
 
 def test_the_crop_list_of_a_plan_with_pose_is_still_cut_from_the_detector() -> None:

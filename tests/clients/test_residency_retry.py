@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from src.clients import engine_control, frame_engine, model_residency as residency
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_inference
 
 
@@ -186,7 +186,7 @@ def _plan() -> wire.EnginePlan:
 
 class _Answer:
     status = wire.STATUS_OK
-    outputs = {wire.SIZE: [4, 3]}
+    outputs = {engine_out.SIZE: [4, 3]}
     decode_route = 'cpu'
 
     def __init__(self, branches: dict[str, Any]) -> None:

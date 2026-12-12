@@ -17,7 +17,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from src.clients.frame_engine import EngineAnswer
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
 #: The detector canvas the fixed numbers of the unit-test fake are written for.
@@ -104,34 +104,36 @@ def engine_answer(
     n = n_detected + len(people)
     classes = detections[:, 5].astype(np.int32) if box_count is None else None
     out: dict[str, np.ndarray | list[bytes]] = {
-        wire.SIZE: np.array([width, height], np.int32),
-        wire.LETTERBOX: np.array(letterbox_of(width, height, canvas), np.float64),
-        wire.DET_SOURCE: np.zeros(detections.shape[0], np.int32)
+        engine_out.SIZE: np.array([width, height], np.int32),
+        engine_out.LETTERBOX: np.array(letterbox_of(width, height, canvas), np.float64),
+        engine_out.DET_SOURCE: np.zeros(detections.shape[0], np.int32)
         if det_source is None
         else np.asarray(det_source, np.int32),
-        wire.DET_LETTERBOX: np.array(
+        engine_out.DET_LETTERBOX: np.array(
             [
                 letterbox_of(width, height, canvas),
                 *(letterbox_of(width, height, e.input_size) for e in plan.more_detectors),
             ],
             np.float64,
         ),
-        wire.DETECTOR_ERRORS: [json.dumps(detector_errors or []).encode()],
-        wire.DET_BOXES: detections[:, :4],
-        wire.DET_SCORES: detections[:, 4],
-        wire.DET_CLASSES: detections[:, 5].astype(np.int32),
-        wire.WHOLE_EMBEDDING: _axis(embed_dim, embed_dim - 1, 2.0) if whole is None else whole,
-        wire.BLUR_SUMS: np.array([FRAME_BLUR, *([BOX_BLUR] * n)], np.int64),
-        wire.CROP_JPEGS: crop_jpegs if crop_jpegs is not None else [jpeg] * n,
-        wire.POSE_BOXES: np.array([p[0] for p in people], np.float32).reshape(-1, 4),
-        wire.POSE_KEYPOINTS: np.array([p[3] for p in people], np.float32).reshape(
+        engine_out.DETECTOR_ERRORS: [json.dumps(detector_errors or []).encode()],
+        engine_out.DET_BOXES: detections[:, :4],
+        engine_out.DET_SCORES: detections[:, 4],
+        engine_out.DET_CLASSES: detections[:, 5].astype(np.int32),
+        engine_out.WHOLE_EMBEDDING: _axis(embed_dim, embed_dim - 1, 2.0)
+        if whole is None
+        else whole,
+        engine_out.BLUR_SUMS: np.array([FRAME_BLUR, *([BOX_BLUR] * n)], np.int64),
+        engine_out.CROP_JPEGS: crop_jpegs if crop_jpegs is not None else [jpeg] * n,
+        engine_out.POSE_BOXES: np.array([p[0] for p in people], np.float32).reshape(-1, 4),
+        engine_out.POSE_KEYPOINTS: np.array([p[3] for p in people], np.float32).reshape(
             len(people), len(people[0][3]) if people else 0
         ),
-        wire.POSE_SCORES: np.array([p[1] for p in people], np.float32),
-        wire.POSE_CLASSES: np.array([p[2] for p in people], np.int32),
+        engine_out.POSE_SCORES: np.array([p[1] for p in people], np.float32),
+        engine_out.POSE_CLASSES: np.array([p[2] for p in people], np.int32),
     }
     if derived is not None:
-        out[wire.DERIVED_NAMES] = [
+        out[engine_out.DERIVED_NAMES] = [
             *(f'{i:016x}_0.jpg'.encode() for i in range(n if derived.crops else 0)),
             *(f'{r}.jpg'.encode() for r in derived.renditions),
         ]
@@ -140,22 +142,26 @@ def engine_answer(
         picked = np.ones(n, np.bool_)
         if classes is not None:
             limits = [plan.embed_classes, *(e.embed_classes for e in plan.more_detectors)]
-            origin = out[wire.DET_SOURCE]
+            origin = out[engine_out.DET_SOURCE]
             for row in range(n_detected):
                 limit = limits[int(origin[row])]
                 if limit is not None:
                     picked[row] = int(classes[row]) in limit
-        dim = len(out[wire.WHOLE_EMBEDDING])
+        dim = len(out[engine_out.WHOLE_EMBEDDING])
         rows = (
             np.tile(_axis(dim, min(1, dim - 1), 3.0), (n, 1))
             if crop_vectors is None
             else np.asarray(crop_vectors, np.float32).reshape(n, dim)
         )
-        out[wire.CROP_EMBEDDINGS] = rows[picked].astype(np.float32)
-        out[wire.CROP_EMBEDDED] = picked
+        out[engine_out.CROP_EMBEDDINGS] = rows[picked].astype(np.float32)
+        out[engine_out.CROP_EMBEDDED] = picked
     if frame is not None:
-        out[wire.FRAME] = np.array([frame], np.int32)
-    wanted = {wire.SIZE, wire.FRAME, *wire.expected_outputs(plan, derived=derived is not None)}
+        out[engine_out.FRAME] = np.array([frame], np.int32)
+    wanted = {
+        engine_out.SIZE,
+        engine_out.FRAME,
+        *wire.expected_outputs(plan, derived=derived is not None),
+    }
     return EngineAnswer(
         wire.STATUS_OK, route, branches, {k: v for k, v in out.items() if k in wanted}
     )

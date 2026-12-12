@@ -22,7 +22,7 @@ from PIL import Image
 
 from scripts.bench.gpu_decode_lib import pe_square_geometry
 from scripts.bench.pe_preprocess import letterbox_crop_rgb
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.image_geometry import crop_rect
 
 
@@ -86,9 +86,12 @@ def _engine_vectors(
     b.set_data_from_numpy(boxes)
     inputs.append(b)
     r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
-    assert bytes(r.as_numpy(wire.STATUS)[0]).decode() == 'ok'
-    assert wire.decode_branch_status(r.as_numpy(wire.BRANCH_STATUS)[0])['embed_crops'] == ('ok', '')
-    return np.asarray(r.as_numpy(wire.CROP_EMBEDDINGS), np.float32)
+    assert bytes(r.as_numpy(engine_out.STATUS)[0]).decode() == 'ok'
+    assert wire.decode_branch_status(r.as_numpy(engine_out.BRANCH_STATUS)[0])['embed_crops'] == (
+        'ok',
+        '',
+    )
+    return np.asarray(r.as_numpy(engine_out.CROP_EMBEDDINGS), np.float32)
 
 
 def _host_vectors(triton: Any, squares: list[np.ndarray]) -> np.ndarray:

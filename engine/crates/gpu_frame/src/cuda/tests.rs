@@ -107,3 +107,102 @@ fn the_cudarc_view_queues_on_the_same_stream() {
     let bytes = stream.read_to_host(&slot).expect("read");
     assert!(bytes.iter().all(|&b| b == 5));
 }
+
+/// Holds a stream back, on the device, until the gate opens: a host function that blocks on the
+/// gate (CUDA Driver API, `cuLaunchHostFunc`: the stream runs nothing after it until it returns;
+/// the function makes no CUDA call). It gives up after 30 s so a failing test cannot hang.
+struct Gate(std::sync::Mutex<bool>, std::sync::Condvar);
+
+unsafe extern "C" fn wait_for_gate(arg: *mut std::ffi::c_void) {
+    // SAFETY: `arg` is the `Arc<Gate>` raw pointer `hold_back` made for exactly this call.
+    let gate = unsafe { Arc::from_raw(arg.cast::<Gate>()) };
+    let open = gate.0.lock().expect("gate");
+    let _ = gate
+        .1
+        .wait_timeout_while(open, std::time::Duration::from_secs(30), |open| !*open);
+}
+
+fn hold_back(stream: &Stream) -> Arc<Gate> {
+    use cudakit::cudarc::driver::result;
+    let gate = Arc::new(Gate(
+        std::sync::Mutex::new(false),
+        std::sync::Condvar::new(),
+    ));
+    // SAFETY: the host function takes back the `Arc` raw pointer made here, once.
+    unsafe {
+        result::stream::launch_host_function(
+            stream.raw(),
+            wait_for_gate,
+            Arc::into_raw(Arc::clone(&gate)).cast_mut().cast(),
+        )
+    }
+    .expect("hold the stream back");
+    gate
+}
+
+fn open_gate(gate: &Gate) {
+    *gate.0.lock().expect("gate") = true;
+    gate.1.notify_all();
+}
+
+/// On a card: an event recorded on the cudarc view of a stream covers the work queued through the
+/// view, so a second stream that waits for it reads what the view wrote. The writer is held back
+/// while the memset is queued, so the order is the event's and not a race the memset wins: the
+/// event and the reader's next marker stay incomplete until the gate opens.
+#[test]
+#[ignore = "needs a card"]
+fn an_event_recorded_on_a_cudarc_stream_orders_another_stream() {
+    use cudakit::cudarc::driver::result;
+    let ctx = Context::new(0).expect("card 0");
+    let (writer, reader) = (
+        Stream::new(&ctx).expect("stream"),
+        Stream::new(&ctx).expect("stream"),
+    );
+    let arena = crate::InputArena::new(&ctx, 1 << 20).expect("arena");
+    let slot = arena.slice_now(1 << 20).expect("a slot");
+    writer.memset(&slot, 0, 1 << 20, 0).expect("zero the slot");
+    writer.synchronize().expect("zeroed");
+    let gate = hold_back(&writer);
+    // SAFETY: the slot is live device memory of this context, and the view's stream is the one the
+    // event is recorded on.
+    unsafe {
+        result::memset_d8_async(
+            slot.device_addr(),
+            9,
+            1 << 20,
+            writer.cuda_stream().cu_stream(),
+        )
+    }
+    .expect("memset through the view");
+    let event = Event::record_on(&ctx, writer.cuda_stream()).expect("event");
+    reader.wait_event(&event).expect("wait");
+    let after_the_wait = reader.record().expect("a marker behind the wait");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!event.is_complete(), "the writer is held back");
+    assert!(
+        !after_the_wait.is_complete(),
+        "the reader's stream waits for the event, not for nothing"
+    );
+    open_gate(&gate);
+    after_the_wait.synchronize().expect("the reader runs on");
+    assert!(event.is_complete());
+    let bytes = reader.read_to_host(&slot).expect("read");
+    assert!(bytes.iter().all(|&b| b == 9));
+}
+
+/// On a card: an event is recorded only on a stream of its own context (`cuEventRecord`: the event
+/// and the stream "must be from the same context", else `CUDA_ERROR_INVALID_HANDLE`); the refusal
+/// is ours, before the driver is asked.
+#[test]
+#[ignore = "needs a card"]
+fn an_event_is_not_recorded_on_a_stream_of_another_context() {
+    let ctx = Context::new(0).expect("card 0");
+    let other = cudakit::cudarc::driver::CudaContext::new_non_primary(0, 0)
+        .expect("a second context on the card");
+    let foreign = other.new_stream().expect("a stream of the second context");
+    let refused = Event::record_on(&ctx, &foreign).expect_err("a stream of another context");
+    assert!(
+        matches!(refused, CudaError::Invalid { .. }),
+        "answered {refused:?}"
+    );
+}

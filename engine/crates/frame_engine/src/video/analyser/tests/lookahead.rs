@@ -48,7 +48,7 @@ fn pair(clip: &Clip, slots: &HostSlots, busy: Duration) -> Result<StagePair, Sta
             slots: slots.clone(),
             scramble: None,
         },
-        HostTrack,
+        HostTrack::default(),
         StageSetup {
             config: Arc::new(config(clip)),
             request: request(clip),

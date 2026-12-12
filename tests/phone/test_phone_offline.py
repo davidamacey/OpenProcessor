@@ -834,11 +834,11 @@ def test_the_config_serves_whether_hints_and_title_drafts_are_taken(
     monkeypatch.delenv('OP_PHONE_HINTS', raising=False)
     monkeypatch.delenv('OP_PHONE_TITLE_DRAFTS', raising=False)
     body = served.get('/library/phone/config').json()
-    assert (body['hints'], body['title_drafts']) == (True, False)  # the server's own defaults
+    assert (body['hints'], body['title_drafts']) == (True, True)  # the server's own defaults
     monkeypatch.setenv('OP_PHONE_HINTS', 'false')
-    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'true')
+    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'false')
     body = served.get('/library/phone/config').json()
-    assert (body['hints'], body['title_drafts']) == (False, True)
+    assert (body['hints'], body['title_drafts']) == (False, False)
 
 
 def test_the_connect_payload_is_the_address_and_the_library_and_nothing_else(

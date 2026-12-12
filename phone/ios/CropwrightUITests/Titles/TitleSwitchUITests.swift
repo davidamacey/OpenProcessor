@@ -11,7 +11,7 @@ final class TitleSwitchUITests: CropwrightUITestCase {
     return (app, toggle)
   }
 
-  func testADeviceThatCannotWriteTitlesShowsWhyAndKeepsTheSwitchOff() {
+  func testADeviceThatCannotWriteTitlesShowsWhyAndShowsTheSwitchOff() {
     let (app, toggle) = openTitles("not_enabled")
     XCTAssertFalse(toggle.isEnabled, "the switch is disabled")
     XCTAssertEqual(toggle.value as? String, "0")
@@ -20,12 +20,12 @@ final class TitleSwitchUITests: CropwrightUITestCase {
     XCTAssertTrue(reason.label.contains("Apple Intelligence"), "the reason: \(reason.label)")
   }
 
-  func testADeviceThatCanWriteTitlesLetsThePersonTurnTheSwitchOn() {
+  func testADeviceThatCanWriteTitlesHasTheSwitchOnAndLetsThePersonTurnItOff() {
     let (app, toggle) = openTitles("ready")
     XCTAssertTrue(toggle.isEnabled, "the switch is enabled")
-    XCTAssertEqual(toggle.value as? String, "0", "off until the person turns it on")
+    XCTAssertEqual(toggle.value as? String, "1", "on until the person turns it off")
     flip(toggle)
-    XCTAssertEqual(toggle.value as? String, "1")
+    XCTAssertEqual(toggle.value as? String, "0")
     XCTAssertFalse(element(app, "settings.titles.reason").exists, "no reason while it is available")
   }
 }

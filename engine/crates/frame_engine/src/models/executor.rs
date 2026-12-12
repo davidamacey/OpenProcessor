@@ -114,13 +114,14 @@ impl ExecutorChoices {
 /// when an engine is current. Every family starts at `TensorRt` (owner, 10 Dec 2026: TensorRT is
 /// expected to be at least as fast on every card); an entry becomes `Rust` only on a measured row
 /// of window WT2 or a kernel lane, cited here beside it.
-pub const VERDICTS: [(Family, Executor); 6] = [
+pub const VERDICTS: [(Family, Executor); 7] = [
     (Family::Yolo, Executor::TensorRt),
     (Family::Pe, Executor::TensorRt),
     (Family::Clip, Executor::TensorRt),
     (Family::Plate, Executor::TensorRt),
     (Family::Faces, Executor::TensorRt),
     (Family::Ocr, Executor::TensorRt),
+    (Family::Reid, Executor::TensorRt),
 ];
 
 /// The verdict of `family`.

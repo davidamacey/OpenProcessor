@@ -1302,6 +1302,7 @@ dependencies = [
 name = "faces_rs"
 version = "0.7.0"
 dependencies = [
+ "cudakit",
  "gpu_nn",
  "gpu_runtime",
  "safetensors",

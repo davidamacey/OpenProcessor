@@ -21,7 +21,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
 from src.config.settings import TritonModelConfig
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
 from src.domain.processing_choice import resolve_choice
 from src.services import core_encoder as ce
@@ -162,7 +162,7 @@ async def test_a_box_edit_embeds_with_the_mobileclip_crop_spec_and_passes_the_gu
 
     async def call_engine(_route: Any, _data: Any, plan: wire.EnginePlan, *_a: Any, **_k: Any):
         sent.append(plan)
-        return SimpleNamespace(outputs={wire.CROP_EMBEDDINGS: np.ones((1, 512), np.float32)})
+        return SimpleNamespace(outputs={engine_out.CROP_EMBEDDINGS: np.ones((1, 512), np.float32)})
 
     monkeypatch.setattr(reprocess_gpu_embed, 'call_engine', call_engine)
     await require_encoder_for(Target.ITEM)

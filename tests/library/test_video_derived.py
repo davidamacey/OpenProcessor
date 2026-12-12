@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef
 from src.services.curation import derived_files
 from src.services.curation.derived_files import DerivedPhoto
@@ -47,7 +48,7 @@ class _Engine:
         written = [
             derived_files.derived_keys.rendition_file_name(r).encode() for r in derived.renditions
         ]
-        return type('Answer', (), {'outputs': {derived_files.wire.DERIVED_NAMES: written}})()
+        return type('Answer', (), {'outputs': {engine_out.DERIVED_NAMES: written}})()
 
 
 @pytest.fixture

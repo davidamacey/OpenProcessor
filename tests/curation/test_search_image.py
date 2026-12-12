@@ -15,7 +15,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.db.repos.photo_reads import PhotoSource
 from src.db.repos.vector_search import Hit
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.ingest_gpu_decode import crop_embed_spec
 from tests._engine_fake import install
@@ -63,7 +63,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(semantic_search_image, 'find_photo', find_photo)
 
     engine = install(monkeypatch)
-    engine.outputs = {wire.CROP_EMBEDDINGS: np.asarray([QUERY_VECTOR], np.float32)}
+    engine.outputs = {engine_out.CROP_EMBEDDINGS: np.asarray([QUERY_VECTOR], np.float32)}
 
     async def no_database() -> AsyncIterator[None]:
         yield None
@@ -200,7 +200,7 @@ def test_bad_box_is_400(client, box: str):
 
 
 def test_a_box_under_one_pixel_is_400(client):
-    client.engine.outputs = {wire.CROP_EMBEDDINGS: np.empty((0, PE_DIM), np.float32)}
+    client.engine.outputs = {engine_out.CROP_EMBEDDINGS: np.empty((0, PE_DIM), np.float32)}
     resp = _post(client, _image(size=(100, 50)), form={'box': '0,0,0.001,1'})
     assert resp.status_code == 400
     assert resp.json()['detail']['error'] == 'bad_box'

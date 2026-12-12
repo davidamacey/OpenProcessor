@@ -31,7 +31,13 @@ required-features = ["kernels"]
 name = "device_fusion_gpu"
 required-features = ["kernels"]
 
+[[test]]
+name = "device_launch_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
+# Puts the inputs on the card for the launched batches (`tests/device_launch_gpu.rs`).
+cudakit.workspace = true
 safetensors.workspace = true
 tempfile.workspace = true
 

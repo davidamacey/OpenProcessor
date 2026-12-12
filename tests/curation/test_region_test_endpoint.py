@@ -280,7 +280,7 @@ class _DetectorEngine:
     async def __call__(self, pool: Any, photo: Any, plan: Any, boxes: Any, *, caller: str) -> Any:
         import numpy as np
 
-        from src.domain import frame_engine_wire as wire
+        from src.domain import frame_engine_outputs as engine_out
 
         self.calls.append(plan.region_detector.model)
         kept = [a for a in self.anchors if a[4] >= plan.region_detector.confidence_floor]
@@ -289,10 +289,10 @@ class _DetectorEngine:
             for cx, cy, w, h, _ in self.anchors
         ]
         outputs = {
-            wire.REGION_BOXES: np.array(rows, np.float64).reshape(-1, 4),
-            wire.REGION_SCORES: np.array([a[4] for a in kept], np.float64),
-            wire.REGION_CLASSES: np.zeros(len(rows), np.int32),
-            wire.REGION_COUNTS: np.array([len(rows)], np.int32),
+            engine_out.REGION_BOXES: np.array(rows, np.float64).reshape(-1, 4),
+            engine_out.REGION_SCORES: np.array([a[4] for a in kept], np.float64),
+            engine_out.REGION_CLASSES: np.zeros(len(rows), np.int32),
+            engine_out.REGION_COUNTS: np.array([len(rows)], np.int32),
         }
         return type('Answer', (), {'outputs': outputs})()
 

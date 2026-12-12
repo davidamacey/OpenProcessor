@@ -19,7 +19,7 @@ from src.clients.pe_encoder import PE_IMAGE_MODEL, PE_SIZE
 from src.clients.photo_path import PhotoPathClient
 from src.clients.photo_path_errors import PhotoPathError
 from src.clients.photo_path_keys import file_key
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.utils.task_group import run_all
 
@@ -49,7 +49,7 @@ async def arm_vectors(
             answer = await frame_engine.process(pool, PhotoFile(key, content), PLAN)
         if not answer.ok:
             raise RuntimeError(f'engine answer {answer.status} for {key}')
-        return np.asarray(answer.outputs[wire.WHOLE_EMBEDDING], np.float32).reshape(-1)
+        return np.asarray(answer.outputs[engine_out.WHOLE_EMBEDDING], np.float32).reshape(-1)
 
     rows = await run_all([one(k, c) for k, c in zip(keys, contents, strict=True)])  # type: ignore[arg-type]
     return np.stack(rows)

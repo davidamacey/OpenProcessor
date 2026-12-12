@@ -37313,6 +37313,12 @@
         "additionalProperties": false,
         "examples": [
           {
+            "kind_options": [
+              {
+                "label": "Read your libraries",
+                "value": "library.read"
+              }
+            ],
             "operations": [
               {
                 "created_at": "2026-11-20T10:00:00Z",
@@ -37325,10 +37331,19 @@
             ],
             "total": 1,
             "total_capped": false,
-            "total_unknown": false
+            "total_unknown": false,
+            "undo_note": "Undoing an older step keeps later changes to the same photos."
           }
         ],
         "properties": {
+          "kind_options": {
+            "description": "Every kind `kinds` takes, with the words to show for it.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
+            "type": "array"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -37365,6 +37380,11 @@
             "description": "The count timed out; `total` means nothing.",
             "title": "Total Unknown",
             "type": "boolean"
+          },
+          "undo_note": {
+            "description": "What an undo of any row leaves alone, as served.",
+            "title": "Undo Note",
+            "type": "string"
           }
         },
         "required": [
@@ -37372,7 +37392,9 @@
           "total",
           "total_capped",
           "total_unknown",
-          "operations"
+          "operations",
+          "undo_note",
+          "kind_options"
         ],
         "title": "LibraryOperations",
         "type": "object"
@@ -48833,6 +48855,97 @@
         "title": "OpenVocabVocabulary",
         "type": "object"
       },
+      "OperationDetail": {
+        "additionalProperties": false,
+        "description": "One operation with a page of the photos it touched.",
+        "examples": [
+          {
+            "created_at": "2026-11-20T10:00:00Z",
+            "kind": "capture_edit",
+            "label": "Shifted capture time by 60 minutes",
+            "n_media": 40,
+            "op_id": "op-7",
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "media_kind": "photo",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+              }
+            ],
+            "undone": false
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The operation kind, as recorded.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "photos": {
+            "description": "A page of the photos the operation touched, by photo key, each as a grid tile; a photo erased since is left out. The detail serves no face score.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "kind",
+          "label",
+          "created_at",
+          "n_media",
+          "undone",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "OperationDetail",
+        "type": "object"
+      },
       "OperationRow": {
         "additionalProperties": false,
         "examples": [
@@ -51062,7 +51175,7 @@
             "refusals": {
               "photo_withheld": "This photo is not available to phones."
             },
-            "title_drafts": false,
+            "title_drafts": true,
             "upload_base_url": "https://photos.example.org:4617/phone/v1/uploads/",
             "upload_max_bytes": 419430400,
             "verify_max_items": 500
@@ -51114,7 +51227,7 @@
             "type": "object"
           },
           "title_drafts": {
-            "description": "Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`); false: the app drafts nothing.",
+            "description": "Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`, on by default); false: the app drafts nothing.",
             "title": "Title Drafts",
             "type": "boolean"
           },
@@ -127247,9 +127360,124 @@
     },
     "/curation/projects/{project}/library/operations": {
       "get": {
-        "description": "The library's operations, newest first, each with its served sentence.",
+        "description": "The library's operations, newest first, each with its served sentence. `kinds` (repeat it)\nkeeps only those kinds; `mine` keeps only the ones the caller wrote a change for.",
         "operationId": "list_operations_curation_projects__project__library_operations_get",
         "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only these operation kinds (repeat the parameter); every listed kind when absent. An unknown kind is refused (422).",
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these operation kinds (repeat the parameter); every listed kind when absent. An unknown kind is refused (422).",
+              "title": "Kinds"
+            }
+          },
+          {
+            "description": "Only the operations the caller wrote a change for; refused (400) for a caller that is not a signed-in person.",
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only the operations the caller wrote a change for; refused (400) for a caller that is not a signed-in person.",
+              "title": "Mine",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOperations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Operations",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/operations/{op_id}": {
+      "get": {
+        "description": "One operation of this library with a page of the photos it touched, each as a grid tile.\nAn operation of another project, or one that is not listed, is a 404.",
+        "operationId": "get_operation_curation_projects__project__library_operations__op_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "op_id",
+            "required": true,
+            "schema": {
+              "title": "Op Id",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "project",
@@ -127295,7 +127523,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LibraryOperations"
+                  "$ref": "#/components/schemas/OperationDetail"
                 }
               }
             },
@@ -127312,7 +127540,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Operations",
+        "summary": "Get Operation",
         "tags": [
           "Curation"
         ]

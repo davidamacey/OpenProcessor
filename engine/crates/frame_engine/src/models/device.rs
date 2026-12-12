@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
-use gpu_nn::net::cuda::{ImageRows, PrecisionError};
+use gpu_nn::net::cuda::{ImageRows, PendingRun, PrecisionError, Started};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
@@ -25,9 +25,9 @@ use yolors::{Answer, exec::Outcome};
 use super::clip::TextRun;
 use super::families::{Folder, Sessions};
 use super::metrics::{ByModel, ModelMetrics};
-use super::rows::RowsRun;
+use super::rows::{CompactRows, RowsRun};
 use super::rows_precision::RowsNet;
-use super::wired::fault;
+use super::wired::{Launch, Pending, fault};
 use super::yolo::DetectRun;
 
 mod counted;
@@ -291,6 +291,45 @@ impl DetectRun for YoloDevice {
         self.reruns.record(fell_back, reran);
         Ok(answers)
     }
+
+    fn launch(
+        &mut self,
+        hw: (usize, usize),
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+        suppression: Option<&[gpu_nn::shape::SuppressParams]>,
+    ) -> Result<Launch<Vec<Answer>>, Fault> {
+        let precision = self.precision;
+        let session = self.set.at(hw)?;
+        if let Some(rows) = suppression {
+            session
+                .set_suppression(rows.to_vec())
+                .map_err(|e| fault(&e))?;
+        }
+        match session
+            .launch_from_device_at(precision, batch, parts)
+            .map_err(|e| fault(&e))?
+        {
+            Started::Done(outcome) => {
+                self.reruns.record(outcome.fell_back, outcome.reran);
+                Ok(Launch::Done(outcome.answers))
+            }
+            Started::Queued(run) => Ok(Launch::Queued(Pending::new(AtShape { hw, run }))),
+        }
+    }
+
+    fn finish(&mut self, pending: Pending) -> Result<Vec<Answer>, Fault> {
+        let AtShape { hw, run } = pending.take()?;
+        let outcome = self.set.at(hw)?.finish(run).map_err(|e| fault(&e))?;
+        self.reruns.record(outcome.fell_back, outcome.reran);
+        Ok(outcome.answers)
+    }
+}
+
+/// A batch a session of a shape set launched: the shape whose session finishes it.
+struct AtShape {
+    hw: (usize, usize),
+    run: PendingRun,
 }
 
 /// A face network's device session at one precision per shape, counting the batches that fell back
@@ -344,6 +383,72 @@ impl RowsRun for FacesDevice {
             .map_err(|e| fault(&e))?;
         self.reruns.record(out.fell_back, out.reran);
         Ok(out.rows)
+    }
+
+    fn launch_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Launch<Vec<f32>>, Fault> {
+        let hw = face_hw(trailing)?;
+        let precision = self.precision;
+        match self
+            .set
+            .at(hw)?
+            .launch_from_device_at(precision, batch, parts)
+            .map_err(|e| fault(&e))?
+        {
+            Started::Done(out) => {
+                self.reruns.record(out.fell_back, out.reran);
+                Ok(Launch::Done(out.rows))
+            }
+            Started::Queued(run) => Ok(Launch::Queued(Pending::new(AtShape { hw, run }))),
+        }
+    }
+
+    fn finish_rows(&mut self, pending: Pending) -> Result<Vec<f32>, Fault> {
+        let AtShape { hw, run } = pending.take()?;
+        let out = self.set.at(hw)?.finish(run).map_err(|e| fault(&e))?;
+        self.reruns.record(out.fell_back, out.reran);
+        Ok(out.rows)
+    }
+
+    fn launch_compact(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Option<Launch<CompactRows>>, Fault> {
+        let hw = face_hw(trailing)?;
+        let precision = self.precision;
+        let session = self.set.at(hw)?;
+        let Some(floor) = session.compact_floor() else {
+            return Ok(None);
+        };
+        Ok(Some(
+            match session
+                .launch_compact_from_device_at(precision, batch, parts)
+                .map_err(|e| fault(&e))?
+            {
+                Started::Done(out) => {
+                    self.reruns.record(out.fell_back, out.reran);
+                    Launch::Done((floor, out.images))
+                }
+                Started::Queued(run) => Launch::Queued(Pending::new(AtShape { hw, run })),
+            },
+        ))
+    }
+
+    fn finish_compact(&mut self, pending: Pending) -> Result<CompactRows, Fault> {
+        let AtShape { hw, run } = pending.take()?;
+        let session = self.set.at(hw)?;
+        let floor = session.compact_floor().ok_or_else(|| {
+            Fault::Failed("a compact batch on a session with no compact read".into())
+        })?;
+        let out = session.finish_compact(run).map_err(|e| fault(&e))?;
+        self.reruns.record(out.fell_back, out.reran);
+        Ok((floor, out.images))
     }
 }
 

@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_inference
 from src.services.curation.open_vocab_run import (
     GateContext,
@@ -88,7 +88,7 @@ async def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
         if exc.too_large:
             raise TrialImageError('the uploaded image is too large to decode') from exc
         raise TrialImageError('the uploaded bytes are not a readable image') from exc
-    [jpeg] = engine.outputs[wire.DERIVATIVE_JPEGS]
+    [jpeg] = engine.outputs[engine_out.DERIVATIVE_JPEGS]
     return SegmenterFrame(jpeg, engine.width, engine.height)
 
 
