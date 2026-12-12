@@ -881,7 +881,19 @@ impl<T: TrackCard> TrackHalf<T> {
                 tracker.step_predict_only_with(&mut view)
             }
         });
-        from.add_reader(self.card.release_of_step(dcf.backend())?);
+        match self.card.release_of_step(dcf.backend()) {
+            Ok(release) => from.add_reader(release),
+            // the step's own error is the cause; the release's is only logged
+            Err(released) => {
+                return Err(match result {
+                    Err(step) => {
+                        tracing::error!("the step's release failed too: {released}");
+                        fault(step)
+                    }
+                    Ok(_) => released,
+                });
+            }
+        }
         result.map_err(fault)
     }
 
