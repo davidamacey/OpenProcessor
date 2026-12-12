@@ -49,6 +49,8 @@ export type ProjectResolution =
 class ProjectsStore {
   list = $state<ProjectSummary[]>([]);
   defaultSlug = $state<string | null>(null);
+  /** The served page is the whole list (no `next_cursor`): only then can "no project of this kind" be claimed. */
+  listComplete = $state<boolean>(false);
   limits = $state<ProjectLimits | null>(null);
   labels = $state<ProjectLabels | null>(null);
   current = $state<ProjectSummary | null>(null);
@@ -88,6 +90,7 @@ class ProjectsStore {
 
   #apply(res: ProjectsResponse): void {
     this.list = res.projects;
+    this.listComplete = res.next_cursor === null;
     this.defaultSlug = res.default_slug;
     this.limits = res.limits;
     this.labels = res.labels ?? null;
@@ -207,6 +210,7 @@ class ProjectsStore {
   reset(): void {
     this.list = [];
     this.defaultSlug = null;
+    this.listComplete = false;
     this.limits = null;
     this.labels = null;
     this.current = null;

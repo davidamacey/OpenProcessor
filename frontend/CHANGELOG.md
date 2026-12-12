@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of adding one, so Back no longer walks through the tabs and the photos opened from them. Route tabs take a
   `replace` setting for this, and a back target an `exact` one.
 
+- After sign-in, `/` opens the person's photo library instead of the workspace the server lists as the default: the served
+  default when it is a library, else the only library, else the one this tab used last, else the project list. A person with
+  no library on an install that serves the library alone is led to **Create your library** (`/projects?create=library`).
+
 ### Added
 
 - The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
