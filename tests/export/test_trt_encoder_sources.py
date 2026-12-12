@@ -337,7 +337,7 @@ def stub_towers(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (pe_source, mobileclip_source):
         monkeypatch.setattr(module, 'prove_identity', lambda *a, **k: {})
 
-    def pe_export(checkpoint: Path, work: Path, size: int, source_url: str) -> Path:
+    def pe_export(checkpoint: Path, work: Path, size: int, source: Any) -> Path:
         work.mkdir(parents=True, exist_ok=True)
         return _projection_graph(work / 'pe.onnx', size, 8)
 
@@ -434,7 +434,11 @@ class _LoaderReachedError(Exception):
             pe_source,
             pe_source.pe_weights,
             'load_checkpoint',
-            FakeManifest('pe', {'buckets': [336, 224], 'output_dim': 8}),
+            FakeManifest(
+                'pe',
+                {'buckets': [336, 224], 'output_dim': 8},
+                common.SourceEntry(name='PE-Core-L14-336.pt', url=CHECKPOINT_URL, sha256='0' * 64),
+            ),
             [(336, 336)],
         ),
         (

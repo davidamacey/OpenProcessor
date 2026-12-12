@@ -26,8 +26,9 @@ Pinning
 The download is pinned to an exact repo commit and the file is checked
 against its SHA-256 (the Hub's LFS object id, which is also the blob name in
 the local HF cache), so a silently re-uploaded checkpoint cannot change the
-embedding space under an existing index. Other PE variants have no pin on
-record; they download from ``main`` with a warning and skip the checksum.
+embedding space under an existing index. The light variants (PE-Core-B16-224,
+S16-384, T16-384) are pinned the same way; any other PE variant has no pin on
+record and downloads from ``main`` with a warning and no checksum.
 
 Where it lands
 --------------
@@ -79,6 +80,29 @@ PINS: dict[str, HubFilePin] = {
         revision='bafb0f76541d399057e980a25947f67acec76575',
         sha256='0cdab5b338cbaa1e7a5dcd1b2fb4c9f4d5df1abd289564658edbab64a650e7e8',
         size_bytes=2_684_747_432,
+    ),
+    # The light variants (Apache-2.0, not gated; model cards read 12 Dec 2026): each repo's head commit and
+    # the file's LFS SHA-256 (X-Linked-ETag), sizes from the Hub tree API.
+    'PE-Core-B16-224': HubFilePin(
+        repo_id='facebook/PE-Core-B16-224',
+        filename='PE-Core-B16-224.pt',
+        revision='a16450b46fef32363459920c2685a1b4ef13dcd9',
+        sha256='0a5c220aa083488e0fc9221f766dced8a576b7074662d9b9da923da1e8844fce',
+        size_bytes=1_790_786_632,
+    ),
+    'PE-Core-S16-384': HubFilePin(
+        repo_id='facebook/PE-Core-S16-384',
+        filename='PE-Core-S16-384.pt',
+        revision='aabf3b990573d8114ae6e501b4697106beac8f19',
+        sha256='ccc8340a14ea3ebf557a288ba4ed4a5bc026ab98bb4da42fc745d44b4c5c5ffb',
+        size_bytes=348_852_712,
+    ),
+    'PE-Core-T16-384': HubFilePin(
+        repo_id='facebook/PE-Core-T16-384',
+        filename='PE-Core-T16-384.pt',
+        revision='8b4722741a516c18e7d311f158f13c600fea6c78',
+        sha256='868f89f066b7c1ae51add02d2cb7b925fd051076282773f2ec3c71359fbdaf3b',
+        size_bytes=278_284_008,
     ),
 }
 

@@ -655,6 +655,30 @@ dataset page ([Pose datasets](https://docs.ultralytics.com/datasets/pose/)) give
 | Key-point bar, FP32, proposed | key points 1e-3 px and visibility 1e-4 against the `yolors` reference. It is the detection box bar's tolerance, above the measured 5.6e-4 px (YOLO11 s pose) and 5.8e-4 px (YOLO26 s pose) and the visibility 4.1e-6 and 8.9e-6 of Wave 1b; it tightens the 2e-3 px proposed there because the measured noise is a factor 1.7 under 1e-3 |
 | FP16 and TensorRT | No bar yet. FP16 on the `rust` executor is measured in the wave; there is no TensorRT figure because there is no TensorRT pose engine |
 
+### PE-Core variants as served models (12 Dec 2026, lane v8-trk-pe-variants, plan 14 TK6a)
+
+CPU only, no card, no export run (the conversions and engine builds are wave row R2b). Read: the three Hugging Face model
+cards (`facebook/PE-Core-B16-224`, `-S16-384`, `-T16-384`: licence apache-2.0 in the card metadata, repos not gated) and
+facebookresearch/perception_models at `3e352cc` (`core/vision_encoder/config.py`, `pe.py`; code and models Apache-2.0,
+`LICENSE.PE`). The pins record each repo's head commit and the file's LFS SHA-256 (the `X-Linked-ETag` header):
+
+| Variant | Commit | SHA-256 | Bytes |
+|---|---|---|---|
+| PE-Core-B16-224 | `a16450b4...13dcd9` | `0a5c220a...844fce` | 1,790,786,632 |
+| PE-Core-S16-384 | `aabf3b99...ac8f19` | `ccc8340a...5c5ffb` | 348,852,712 |
+| PE-Core-T16-384 | `8b472274...0fea6c78` | `868f89f0...bdaf3b` | 278,284,008 |
+
+| Question | Result |
+|---|---|
+| Spec of each tower (read from the live upstream class by `weights.pe.describe_model`, random weights) | B16: width 768, 12 layers, 12 heads of 64, patch 16, output **1024** (not 768: 768 is the width; the served output width is the manifest's `output_dim`). S16: width 384, 12 layers, 6 heads of 64, output 512. T16: width 192, 12 layers, 3 heads of 64, output 512. All: MLP ratio 4, class token, 2-D rotary, attention pooling with 8 heads |
+| Does `vit_rs` build them | Yes, unchanged. Head width 64 in every variant (the attention kernel's limit is 128); pooling-head widths 96 (B16), 48 (S16) and 24 (T16), all within it; `PeSpec::from_manifest` and `lower` accept every bucket listed below (`engine/crates/frame_engine/tests/pe_variants.rs`). No kernel-writer card is needed |
+| Buckets converted | L14 smaller crop encoders: **168 and 112** (12 x 12 and 8 x 8 patches). The plan named 160, which is 11.4 patches of 14: the converter and `PeSpec` refuse a size that is not a whole number of patches, so the nearest whole-patch size, 168, is served. B16: 224. S16 and T16: 384, 256 and 224; the repository config serves 224, a config at 256 or 384 needs no new weights |
+| Text towers | B16's text tower has L14's shape (width 1024, 24 layers, 32 tokens, output 1024), so `pe_b16_text_encoder` is the L14 text contract over its own weights. S16 and T16 text towers (width 512, 12 layers, output 512) are not served by this lane |
+| Install | Opt-in: no install group, not in the preload list, never required for `/ready`; built by name with `install_weights.py <model>`. Recipes in `export/model_sources.py` |
+| GPU memory budget | `GPU_MIB_PER_INSTANCE` 768 in each config is the measured figure of the L14 crop encoder at 224, an upper bound for these smaller models, **not measured** for them (R2b) |
+| INT8 recipe (E3) | `export/pe_quantize.py`: the 224 crop encoder's cut graph quantised by ModelOpt 0.48 PTQ (`quantize_mode='int8'`, `high_precision_dtype='fp32'`, `disable_mha_qdq`), calibrated on letterboxed crops of the pinned COCO calibration photos (the whole photo, its centre half and its four quadrants, six crops a photo; the last 8 photos are held out), the patch embedding, pooling head and final projection kept FP32. The gate is the cosine of each held-out crop against the FP32 graph at the PE bar 0.999 (ONNX Runtime CPU); the build is wave row R2b. **Not served:** the engine key knows `fp16` and `fp32` only (`export/trt/engine_key.py`, equal to the Rust reader by shared goldens), so an INT8 engine needs a `precision` value in both readers and in the build's request line; until that card, `pe_crop_encoder_int8` has no recipe and no config and an install of the name refuses. Real COCO box crops (from the annotations) are a refinement for the wave, the export container holds photos only |
+| F6 (cuBLASLt GELU epilogue) | Opt-in as for L14: no new session option is set for any variant; the epilogue stays behind `SessionOptions::gelu_epilogue` |
+
 ### Window WG and family decisions
 
 | Family | Accuracy rows | Native GPU ms/batch (1, 8, max) | TensorRT ms/batch | Plan photos/s native / TensorRT | Memory native / Triton | Decision |
