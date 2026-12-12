@@ -76,12 +76,29 @@ impl CapturedSet {
         owner: (&WeightStore<CudaDevice>, &ModelId),
         items: Vec<Item>,
         max_batch: usize,
-        (precision, math): (Precision, Math),
+        products: (Precision, Math),
+    ) -> Result<Self, DeviceError> {
+        Self::load_with(runtime, owner, items, max_batch, (products, false))
+    }
+
+    /// [`Self::load`] with `gelu_epilogue`: at FP16 each product followed by a GELU runs as one
+    /// cuBLASLt product with the GELU in its epilogue ([`SessionOptions::gelu_epilogue`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load`]; [`DeviceError::Session`] for `gelu_epilogue` at FP32.
+    pub(crate) fn load_with(
+        runtime: &Arc<NnRuntime>,
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        items: Vec<Item>,
+        max_batch: usize,
+        ((precision, math), gelu_epilogue): ((Precision, Math), bool),
     ) -> Result<Self, DeviceError> {
         check_items(max_batch, &items)?;
         let fp16 = precision == Precision::Fp16;
         let options = SessionOptions {
             math,
+            gelu_epilogue,
             ..SessionOptions::default()
         };
         options.check(fp16)?;

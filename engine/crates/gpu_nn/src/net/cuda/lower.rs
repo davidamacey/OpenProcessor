@@ -453,6 +453,9 @@ pub enum Op {
     Rows16(RowsOp),
     /// One cuBLASLt product per image with FP16 operands and FP32 accumulation.
     Linear16(LinearOp),
+    /// [`Op::Linear16`] with the bias and then GELU in the product's epilogue (the tanh
+    /// approximation, `CUBLASLT_EPILOGUE_GELU_BIAS`): a linear layer and the GELU of its output.
+    LinearGelu16(LinearOp),
 }
 
 /// Why a program cannot be lowered onto an arena.

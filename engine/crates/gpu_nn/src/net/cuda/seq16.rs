@@ -21,7 +21,7 @@ use super::run16::Pass;
 use super::views::Table;
 use crate::kernels::attn::{Operand as AttnOperand, SdpaOperands, Target};
 use crate::kernels::convmma::Operand;
-use crate::kernels::linear::LinearOperands;
+use crate::kernels::linear::{Linear, LinearOperands};
 use crate::kernels::norm::LayerNormParams;
 use crate::kernels::ocr16::Ocr16;
 use crate::kernels::{NnKernels, NnRuntime};
@@ -192,10 +192,23 @@ impl Pass<'_> {
         Ok(())
     }
 
-    pub(super) fn linear(&self, table: &mut Table, l: &LinearOp) -> Result<(), CudaRunError> {
+    /// The product of `l`, with the GELU in its epilogue when `gelu`.
+    pub(super) fn linear(
+        &self,
+        table: &mut Table,
+        l: &LinearOp,
+        gelu: bool,
+    ) -> Result<(), CudaRunError> {
         let src = table.u16_read[l.src.slot].view();
         let mut dst = table.u16_write[l.dst.slot].view_mut();
-        self.runner.linear()?.run::<u16>(
+        let linear = self.runner.linear()?;
+        let launch = if gelu {
+            Linear::run_gelu::<u16>
+        } else {
+            Linear::run::<u16>
+        };
+        launch(
+            linear,
             self.runner.runtime().gpu(),
             &l.shape,
             LinearOperands {

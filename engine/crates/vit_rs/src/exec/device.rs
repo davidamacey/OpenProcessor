@@ -350,12 +350,16 @@ impl DeviceSession {
                     .collect(),
             });
         }
-        let set = CapturedSet::load(
+        // The PE image encoder's fc1 and GELU run as one product at FP16 (plan 12, card F6).
+        let set = CapturedSet::load_with(
             runtime,
             owner,
             items,
             max_batch,
-            (precision, products(precision, math)),
+            (
+                (precision, products(precision, math)),
+                precision == Precision::Fp16,
+            ),
         )?;
         Ok(Self { set })
     }

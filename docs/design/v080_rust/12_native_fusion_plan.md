@@ -343,6 +343,7 @@ Checklist for every brief (corner cuts that cost us before):
   and OCR (`ppocr_rs/src/graph/body.rs`) programs.
 - Bar: rung 4 unchanged (PE cosine and recall bars, OCR det map and DB boxes identical bars). Fail -> revert for that
   model and record why; OCR's `pw1` then goes to K3.
+- Status (12 Dec, lane `v8-fuse-gelu`): `Linear::run_gelu` (FP16, no residual), `Op::LinearGelu16`, `Fp16Program::with_gelu_epilogue` / `SessionOptions::gelu_epilogue`. **PE image encoder: kept** (real weights, GPU 1, 16 COCO photos per bucket: min cosine 0.999982 at 336 and 0.999912 at 224, base 0.999981 and 0.999879, bar 0.999). **OCR detector: reverted**: 640x640, 16 images, base FP16 matched every box at IoU 0.95 (16 of 16 images identical) while the fused form matched 13 of 16 images (one box at IoU 0.59), below the 0.98 image bar; `pw1` goes to K3 (erf act code in `convmma`). Owed: nsys single-kernel check.
 - Device check owed: nsys shows one kernel for the GEMM + GELU (cudakit's `Epilogue::Gelu` doc records cuBLASLt running
   a separate epilogue kernel for TF32 on one card; FP16 is what this lane uses, check anyway).
 

@@ -2,7 +2,9 @@
 //! `Matmul` is asked for, on any machine. A device run is `tests/gpu/linear.rs`.
 
 use cudakit::{Epilogue, Math, Operands, Output};
-use gpu_nn::kernels::linear::{fold_refusal, folded_product, images_are_contiguous, product};
+use gpu_nn::kernels::linear::{
+    fold_refusal, folded_product, gelu_bias_product, images_are_contiguous, product,
+};
 use gpu_nn::shape::{Layout, LinearShape};
 
 fn shape(batch: usize) -> LinearShape {
@@ -26,6 +28,17 @@ fn a_linear_layer_is_a_transposed_weight_product_with_the_bias_epilogue() {
     assert_eq!(spec.epilogue, Epilogue::Bias);
     assert_eq!(spec.operands, Operands::F32(Math::Fp32), "no TF32 rounding");
     assert_eq!(spec.output, Output::F32);
+}
+
+#[test]
+fn the_gelu_product_is_the_fp16_product_with_the_bias_then_gelu_epilogue() {
+    let spec = gelu_bias_product(&shape(1), 1024, 4096);
+    assert_eq!((spec.m, spec.n, spec.k), (577, 3072, 1024));
+    assert_eq!(spec.epilogue, Epilogue::GeluBias);
+    assert_eq!(spec.operands, Operands::F16);
+    assert_eq!(spec.output, Output::F16);
+    assert!(spec.b_transposed && !spec.a_transposed);
+    assert_eq!((spec.a_stride, spec.c_stride), (Some(1024), Some(4096)));
 }
 
 #[test]
