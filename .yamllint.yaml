@@ -3,6 +3,9 @@ extends: default
 ignore: |
   engine/video_engine/configs/
   engine/video_engine/tests/fixtures/configs/
+  # The same `%YAML:1.0` format; gpu_track's parser reads every group file in its tests.
+  engine/crates/frame_engine/configs/tracker/
+  scripts/research/video/tracker_profiles/*.yml
   # cloud-init needs the first line to be exactly `#cloud-config`; the files are generated (render_cloud_init.py).
   deploy/cloud/user-data.yaml
   deploy/cloud/vultr/vendor-data.yaml

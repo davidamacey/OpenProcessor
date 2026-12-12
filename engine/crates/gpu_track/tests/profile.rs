@@ -1,0 +1,406 @@
+//! The tracker profile file (plan 14 section 4.6): groups by class name, their tracker files, the refusals,
+//! and the shipped profiles.
+
+use std::path::{Path, PathBuf};
+
+use gpu_track::config::{TrackerConfig, VisualTrackerType};
+use gpu_track::kalman::EstimatorKind;
+use gpu_track::profile::{Crop, Mode, Profile, ProfileError, TrackingRules};
+
+/// The shipped profiles' folder: the tracker files the inline profiles below point at.
+fn shipped() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../frame_engine/configs/tracker")
+}
+
+fn research() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/research/video/tracker_profiles")
+}
+
+fn parse(text: &str) -> Result<Profile, ProfileError> {
+    Profile::parse(text, &shipped())
+}
+
+fn refusal(text: &str) -> String {
+    parse(text)
+        .expect_err("the profile must be refused")
+        .to_string()
+}
+
+fn labels(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| (*n).to_owned()).collect()
+}
+
+const PERSON_CAR: &str = r#"
+[[group]]
+name = "person"
+classes = ["person"]
+mode = "cascade"
+tracker = "default_group.yml"
+
+[[group]]
+name = "car"
+classes = ["car", "bus"]
+mode = "cascade"
+tracker = "default_group.yml"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "default_group.yml"
+"#;
+
+/// The same text with one more line in the first group.
+fn with_line(line: &str) -> String {
+    PERSON_CAR.replacen(
+        "mode = \"cascade\"",
+        &format!("mode = \"cascade\"\n{line}"),
+        1,
+    )
+}
+
+#[test]
+fn a_profile_resolves_a_label_list_to_the_group_of_each_label() {
+    let profile = parse(PERSON_CAR).unwrap();
+    let names: Vec<_> = profile.groups().iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, ["person", "car", "default"]);
+
+    let resolution = profile
+        .resolve(&labels(&["person", "car", "dog", "bus"]))
+        .unwrap();
+    // person, car, then dog in no group (the default group), then bus in the car group
+    assert_eq!(resolution.label_groups, [0, 1, 2, 1]);
+    // no group names the face class, so faces go to the default group
+    assert_eq!(resolution.face_group, 2);
+    assert_eq!(profile.default_group().name, "default");
+}
+
+#[test]
+fn a_group_that_names_face_takes_the_faces() {
+    let text = format!(
+        "{PERSON_CAR}\n[[group]]\nname = \"faces\"\nclasses = [\"face\"]\nmode = \"cascade\"\ntracker = \"default_group.yml\"\n"
+    );
+    let profile = parse(&text).unwrap();
+    let resolution = profile.resolve(&labels(&["person"])).unwrap();
+    assert_eq!(resolution.face_group, 3);
+}
+
+#[test]
+fn a_detector_label_named_face_is_refused() {
+    let profile = parse(PERSON_CAR).unwrap();
+    let error = profile.resolve(&labels(&["person", "face"])).unwrap_err();
+    assert!(error.to_string().contains("face"), "{error}");
+}
+
+#[test]
+fn a_class_the_labels_lack_is_allowed() {
+    let profile = parse(PERSON_CAR).unwrap();
+    let resolution = profile.resolve(&labels(&["car"])).unwrap();
+    assert_eq!(resolution.label_groups, [1]);
+}
+
+#[test]
+fn a_class_in_two_groups_is_refused_naming_both() {
+    let text = PERSON_CAR.replace(
+        "classes = [\"car\", \"bus\"]",
+        "classes = [\"car\", \"person\"]",
+    );
+    let message = refusal(&text);
+    assert!(message.contains("person"), "{message}");
+    assert!(
+        message.contains("`car`") && message.contains("`person`"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_class_twice_in_one_group_is_refused() {
+    let text = PERSON_CAR.replace(
+        "classes = [\"person\"]",
+        "classes = [\"person\", \"person\"]",
+    );
+    assert!(refusal(&text).contains("`person`"));
+}
+
+#[test]
+fn a_profile_with_no_default_group_is_refused() {
+    let text = PERSON_CAR.replace("name = \"default\"", "name = \"rest\"");
+    let message = refusal(&text);
+    assert!(message.contains("default"), "{message}");
+}
+
+#[test]
+fn the_default_group_names_no_classes() {
+    let text = PERSON_CAR.replace(
+        "name = \"default\"",
+        "name = \"default\"\nclasses = [\"dog\"]",
+    );
+    let message = refusal(&text);
+    assert!(
+        message.contains("`default`") && message.contains("classes"),
+        "{message}"
+    );
+}
+
+#[test]
+fn two_groups_of_one_name_are_refused() {
+    let text = PERSON_CAR.replace("name = \"car\"", "name = \"person\"");
+    assert!(refusal(&text).contains("`person`"));
+}
+
+#[test]
+fn an_unknown_mode_is_refused_naming_the_group() {
+    let text = PERSON_CAR.replacen("mode = \"cascade\"", "mode = \"bytetrack\"", 1);
+    let message = refusal(&text);
+    assert!(
+        message.contains("`person`") && message.contains("bytetrack"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_unknown_field_is_refused_naming_the_group() {
+    let message = refusal(&with_line("colour = \"red\""));
+    assert!(
+        message.contains("`person`") && message.contains("colour"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_class_given_by_index_is_refused_naming_the_group() {
+    let message = refusal(&with_line("class_ids = [0, 2]"));
+    assert!(
+        message.contains("`person`") && message.contains("name"),
+        "{message}"
+    );
+
+    let numeric = PERSON_CAR.replacen("classes = [\"person\"]", "classes = [0]", 1);
+    let message = refusal(&numeric);
+    assert!(
+        message.contains("`person`") && message.contains("name"),
+        "{message}"
+    );
+}
+
+#[test]
+fn cascade_takes_no_mode_parameters() {
+    let text = PERSON_CAR.replacen(
+        "tracker = \"default_group.yml\"",
+        "tracker = \"default_group.yml\"\nmode_params = { low = 0.1 }",
+        1,
+    );
+    let message = refusal(&text);
+    assert!(
+        message.contains("`person`") && message.contains("mode_params"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_crop_needs_an_encoder_and_a_rectangle_needs_a_size() {
+    let message = refusal(&with_line("crop = \"squash\""));
+    assert!(
+        message.contains("`person`") && message.contains("reid"),
+        "{message}"
+    );
+
+    let zero = with_line("reid = \"enc\"\ncrop = { rect = { height = 0, width = 192 } }");
+    let message = refusal(&zero);
+    assert!(
+        message.contains("`person`") && message.contains("rect"),
+        "{message}"
+    );
+}
+
+#[test]
+fn the_crop_forms_parse() {
+    let squash = parse(&with_line("reid = \"enc\"\ncrop = \"squash\"")).unwrap();
+    assert_eq!(squash.groups()[0].crop, Crop::Squash);
+    assert_eq!(squash.groups()[0].reid.as_deref(), Some("enc"));
+
+    let rect = parse(&with_line(
+        "reid = \"enc\"\ncrop = { rect = { height = 256, width = 192 } }",
+    ))
+    .unwrap();
+    assert_eq!(
+        rect.groups()[0].crop,
+        Crop::Rect {
+            height: 256,
+            width: 192
+        }
+    );
+
+    let plain = parse(&with_line("reid = \"enc\"")).unwrap();
+    assert_eq!(plain.groups()[0].crop, Crop::BoxRule);
+    assert_eq!(parse(PERSON_CAR).unwrap().groups()[0].reid, None);
+}
+
+#[test]
+fn a_missing_or_absolute_tracker_file_is_refused_naming_the_group() {
+    let missing = PERSON_CAR.replacen("default_group.yml", "nowhere.yml", 1);
+    let message = refusal(&missing);
+    assert!(
+        message.contains("`person`") && message.contains("nowhere.yml"),
+        "{message}"
+    );
+
+    let absolute = PERSON_CAR.replacen("default_group.yml", "/etc/hostname", 1);
+    let message = refusal(&absolute);
+    assert!(
+        message.contains("`person`") && message.contains("relative"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_tracker_file_that_does_not_parse_is_refused_naming_the_group() {
+    // `README`-like text in place of a tracker file: the profile file itself is no tracker file
+    let text = PERSON_CAR.replacen("default_group.yml", "default.toml", 1);
+    let message = refusal(&text);
+    assert!(
+        message.contains("`person`") && message.contains("default.toml"),
+        "{message}"
+    );
+}
+
+#[test]
+fn the_rules_are_part_of_the_group() {
+    let bare = TrackerConfig::from_file(&shipped().join("default_group.yml")).unwrap();
+
+    let adopted = parse(PERSON_CAR).unwrap();
+    let t = &adopted.groups()[0].tracker;
+    assert_eq!(adopted.groups()[0].rules, TrackingRules::Adopted);
+    assert!(t.targets.age_skipped_frames);
+    assert!(t.targets.recovery.by_overlap && t.targets.recovery.where_last_seen);
+
+    let previous = parse(&with_line("rules = \"previous\"")).unwrap();
+    assert_eq!(previous.groups()[0].rules, TrackingRules::Previous);
+    assert_eq!(previous.groups()[0].tracker, bare);
+
+    assert!(parse(&with_line("rules = \"sometimes\"")).is_err());
+}
+
+/// What `video/wiring.rs` `tracker_config` makes of the perf sample today.
+fn todays_default() -> TrackerConfig {
+    let text = include_str!("../../../video_engine/configs/tracker_nvdcf_perf.yml");
+    let mut tracker = TrackerConfig::parse(text).expect("the perf sample parses");
+    tracker.targets.age_skipped_frames = true;
+    tracker.targets.recovery.by_overlap = true;
+    tracker.targets.recovery.where_last_seen = true;
+    tracker
+}
+
+const COCO: &str = "person, bicycle, car, motorcycle, airplane, bus, train, truck, boat, traffic light, \
+fire hydrant, stop sign, parking meter, bench, bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, \
+giraffe, backpack, umbrella, handbag, tie, suitcase, frisbee, skis, snowboard, sports ball, kite, \
+baseball bat, baseball glove, skateboard, surfboard, tennis racket, bottle, wine glass, cup, fork, knife, \
+spoon, bowl, banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza, donut, cake, chair, couch, \
+potted plant, bed, dining table, toilet, tv, laptop, mouse, remote, keyboard, cell phone, microwave, oven, \
+toaster, sink, refrigerator, book, clock, vase, scissors, teddy bear, hair drier, toothbrush";
+
+#[test]
+fn the_shipped_default_is_todays_values_in_one_group() {
+    let profile = Profile::from_file(&shipped().join("default.toml")).unwrap();
+    assert_eq!(profile.groups().len(), 1);
+    let group = &profile.groups()[0];
+    assert_eq!(group.name, "default");
+    assert_eq!(group.mode, Mode::Cascade);
+    assert_eq!(group.reid, None);
+    assert_eq!(group.tracker, todays_default());
+    assert_eq!(group.tracker.visual.tracker, VisualTrackerType::Dcf);
+
+    let coco = labels(&COCO.split(", ").collect::<Vec<_>>());
+    assert_eq!(coco.len(), 80);
+    let resolution = profile.resolve(&coco).unwrap();
+    assert!(resolution.label_groups.iter().all(|g| *g == 0));
+    assert_eq!(resolution.face_group, 0);
+}
+
+#[test]
+fn the_shipped_group_file_is_the_perf_sample() {
+    let copy = TrackerConfig::from_file(&shipped().join("default_group.yml")).unwrap();
+    let sample = include_str!("../../../video_engine/configs/tracker_nvdcf_perf.yml");
+    assert_eq!(copy, TrackerConfig::parse(sample).unwrap());
+}
+
+#[test]
+fn the_shipped_sort_profile_is_the_default_without_the_visual_tracker() {
+    let profile = Profile::from_file(&shipped().join("sort.toml")).unwrap();
+    let mut expected = todays_default();
+    expected.visual.tracker = VisualTrackerType::None;
+    assert_eq!(profile.groups().len(), 1);
+    assert_eq!(profile.groups()[0].tracker, expected);
+}
+
+#[test]
+fn the_shipped_previous_profile_is_the_file_alone() {
+    let profile = Profile::from_file(&shipped().join("previous.toml")).unwrap();
+    let sample = include_str!("../../../video_engine/configs/tracker_nvdcf_perf.yml");
+    assert_eq!(
+        profile.groups()[0].tracker,
+        TrackerConfig::parse(sample).unwrap()
+    );
+    assert_eq!(profile.groups()[0].rules, TrackingRules::Previous);
+}
+
+fn research_profile(name: &str) -> Profile {
+    Profile::from_file(&research().join(name)).expect("the research profile parses")
+}
+
+#[test]
+fn arm_a1_is_the_default_values_split_by_group() {
+    let profile = research_profile("groups_a0_values.toml");
+    let names: Vec<_> = profile.groups().iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["person", "vehicle", "long_vehicle", "face", "default"]
+    );
+    for group in profile.groups() {
+        assert_eq!(group.tracker, todays_default(), "group {}", group.name);
+    }
+    let resolution = profile
+        .resolve(&labels(&[
+            "person",
+            "car",
+            "bus",
+            "motorcycle",
+            "truck",
+            "dog",
+        ]))
+        .unwrap();
+    assert_eq!(resolution.label_groups, [0, 1, 2, 1, 2, 4]);
+    assert_eq!(resolution.face_group, 3);
+}
+
+#[test]
+fn arm_a2_gives_each_group_its_own_motion_model() {
+    let profile = research_profile("groups_tuned.toml");
+    let kind = |name: &str| {
+        let group = profile.groups().iter().find(|g| g.name == name).unwrap();
+        group.tracker.estimator.kind()
+    };
+    assert_eq!(kind("person"), EstimatorKind::RegularAspect);
+    assert_eq!(kind("vehicle"), EstimatorKind::RegularAspect);
+    assert_eq!(kind("long_vehicle"), EstimatorKind::Regular);
+    assert_eq!(kind("face"), EstimatorKind::Simple);
+    assert_eq!(kind("default"), EstimatorKind::Simple);
+    let long = profile
+        .groups()
+        .iter()
+        .find(|g| g.name == "long_vehicle")
+        .unwrap();
+    let person = profile
+        .groups()
+        .iter()
+        .find(|g| g.name == "person")
+        .unwrap();
+    let (long_noise, person_noise) = (
+        long.tracker.estimator.height_noise().unwrap(),
+        person.tracker.estimator.height_noise().unwrap(),
+    );
+    assert!(long_noise.vel > person_noise.vel);
+    // everything but the filter is A0's
+    let mut as_a0 = person.tracker.clone();
+    as_a0.estimator = todays_default().estimator;
+    assert_eq!(as_a0, todays_default());
+}

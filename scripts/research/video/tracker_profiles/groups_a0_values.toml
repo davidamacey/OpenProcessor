@@ -1,0 +1,32 @@
+# Arm A1 (plan 14 section 7.4): arm A0 split into person, vehicle, long vehicle, face and default groups, every
+# group with A0's values. It must track exactly as A0 does (a guard). Class names are the public detectors' (COCO)
+# and the vehicle truth set's; a class a detector lacks is allowed.
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"
+
+[[group]]
+name = "face"
+classes = ["face"]
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

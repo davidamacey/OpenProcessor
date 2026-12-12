@@ -10,6 +10,7 @@
 //! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
 //! - [`dcf`]: the correlation-filter visual tracker (`NvDCF`-equivalent) over the `track` kernels, on the
 //!   host or (feature `device`) on the card;
+//! - [`profile`]: the class groups of a tracker, each with its own tracker file, read from a TOML file;
 //! - [`visual`]: the seam a visual tracker plugs into;
 //! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
@@ -24,6 +25,7 @@ pub mod config;
 pub mod dcf;
 pub mod kalman;
 pub mod lifecycle;
+pub mod profile;
 pub mod sort;
 pub mod visual;
 
