@@ -87563,10 +87563,16 @@
             "title": "Detector"
           },
           "keep_stills": {
-            "default": false,
-            "description": "Keep boxed stills of the videos for labeling.",
-            "title": "Keep Stills",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep boxed stills of the videos for labeling. Left out: off, except for the preset `label_objects`, which keeps them. `false` with `label_objects` is refused (`missing_dependency` on `keep_stills`).",
+            "title": "Keep Stills"
           },
           "preset": {
             "anyOf": [
@@ -87643,10 +87649,16 @@
             "type": "integer"
           },
           "keep_stills": {
-            "default": false,
-            "description": "Keep boxed stills of the videos for labeling.",
-            "title": "Keep Stills",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep boxed stills of the videos for labeling. Left out: off, except for the preset `label_objects`, which keeps them. `false` with `label_objects` is refused (`missing_dependency` on `keep_stills`).",
+            "title": "Keep Stills"
           },
           "preset": {
             "anyOf": [

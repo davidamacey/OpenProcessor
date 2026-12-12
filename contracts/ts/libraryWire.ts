@@ -5625,7 +5625,7 @@ export interface VideoChoiceBody {
   detector: string | null;
   classes: string[];
   sample_every_s: number;
-  keep_stills: boolean;
+  keep_stills: boolean | null;
 }
 
 export interface VideoClipRequest {

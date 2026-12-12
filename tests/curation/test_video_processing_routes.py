@@ -523,6 +523,11 @@ class TestPut:
         ('body', 'reason', 'stage'),
         [
             ({'stages': {'pose': True}}, 'missing_dependency', 'keep_stills'),
+            (
+                {'preset': 'label_objects', 'keep_stills': False},
+                'missing_dependency',
+                'keep_stills',
+            ),
             ({'stages': {'pose': True}, 'keep_stills': True}, 'model_missing', 'pose'),
             ({'stages': {'open_vocab': True}}, 'stage_not_built', 'open_vocab'),
             ({'preset': 'custom'}, 'preset_not_supported', 'custom'),

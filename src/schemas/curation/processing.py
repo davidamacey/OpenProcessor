@@ -310,8 +310,13 @@ class VideoChoiceBody(_Wire):
         default=DEFAULT_SAMPLE_EVERY_S,
         description='Seconds between the sampled frames; one of the served `intervals`.',
     )
-    keep_stills: bool = Field(
-        default=False, description='Keep boxed stills of the videos for labeling.'
+    keep_stills: bool | None = Field(
+        default=None,
+        description=(
+            'Keep boxed stills of the videos for labeling. Left out: off, except for the preset '
+            '`label_objects`, which keeps them. `false` with `label_objects` is refused '
+            '(`missing_dependency` on `keep_stills`).'
+        ),
     )
 
     @model_validator(mode='after')

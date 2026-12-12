@@ -197,12 +197,14 @@ def resolve_video_choice(
     detector: str | None = None,
     classes: Iterable[str] = (),
     sample_every_s: float = DEFAULT_SAMPLE_EVERY_S,
-    keep_stills: bool = False,
+    keep_stills: bool | None = None,
     faces_allowed: bool,
     facts: VideoFacts,
 ) -> VideoChoice:
     """The choice a write asks for. Exactly one of ``preset`` and ``stages`` is given. A preset gives its stages
-    this server can run; a stage set is taken as written and refused, never trimmed.
+    this server can run; a stage set is taken as written and refused, never trimmed. ``keep_stills`` left out
+    (``None``) is off, except for the preset ``label_objects``, whose stills are the point and so are kept; stated
+    off with that preset it is refused, never switched on.
 
     Raises:
         ChoiceError: the choice cannot run exactly as written: a core rule (``preset_not_supported``,
@@ -214,7 +216,9 @@ def resolve_video_choice(
     _, chosen = stage_choice.resolve(
         VIDEO, preset=preset, stages=stages, faces_allowed=faces_allowed
     )
-    keep_stills = keep_stills or preset == LABEL_OBJECTS
+    if preset == LABEL_OBJECTS and keep_stills is False:
+        raise ChoiceError('missing_dependency', KEEP_STILLS)
+    keep_stills = bool(keep_stills) or preset == LABEL_OBJECTS
     check_stills_kept(chosen, keep_stills)
     if sample_every_s not in SAMPLE_INTERVALS_S:
         raise ChoiceError('bad_interval', str(sample_every_s))

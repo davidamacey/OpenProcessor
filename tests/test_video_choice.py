@@ -158,6 +158,14 @@ class TestResolve:
         # the same set asked as a set, with the stills kept, is the same preset
         assert _resolve(stages=['detect'], keep_stills=True).preset == 'label_objects'
 
+    def test_label_objects_with_the_stills_stated_off_is_refused_never_switched_on(self) -> None:
+        assert _refusal(preset='label_objects', keep_stills=False) == (
+            'missing_dependency',
+            'keep_stills',
+        )
+        assert _resolve(preset='label_objects', keep_stills=True).keep_stills is True
+        assert _resolve(preset='full', keep_stills=False).keep_stills is False
+
     def test_detect_alone_with_the_stills_off_is_custom_never_label_objects(self) -> None:
         choice = _resolve(stages=['detect'])
         assert (choice.preset, choice.keep_stills) == ('custom', False)
