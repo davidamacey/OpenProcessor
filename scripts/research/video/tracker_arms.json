@@ -1,0 +1,247 @@
+{
+  "plan": "docs/design/v080_rust/14_tracker_reid_plan.md section 7.4 (as updated 12 Dec)",
+  "note": "Registered before any arm is scored. A change after a score is seen is a new registration with its reason. D rows are named by method only; their results live in the coordinator's private RESULTS file and never in a tracked file.",
+  "bootstrap": {
+    "resamples": 10000,
+    "seed": 14,
+    "confidence": 0.95
+  },
+  "baseline": "A0",
+  "encoders": {
+    "E1": "pe_crop_encoder (PE-Core L14, 224, box rule)",
+    "E2": "L14 at a smaller bucket",
+    "E3": "L14 INT8",
+    "E4": "L14 token merging",
+    "E5": "PE-Core-B16-224",
+    "E6": "PE-Core S16/T16",
+    "E7": "two heads, one pass",
+    "E8": "MobileCLIP2-S2",
+    "E9": "dedicated ReID fallback"
+  },
+  "class_groups": {
+    "person": [
+      "person",
+      "pedestrian"
+    ],
+    "vehicle": [
+      "car",
+      "van",
+      "vehicle"
+    ],
+    "long_vehicle": [
+      "bus",
+      "others",
+      "truck"
+    ],
+    "vehicle_pooled": [
+      "car",
+      "van",
+      "vehicle",
+      "bus",
+      "others",
+      "truck"
+    ],
+    "face": [
+      "face"
+    ]
+  },
+  "sets": {
+    "S-vehicle": {
+      "groups": [
+        "vehicle",
+        "long_vehicle",
+        "vehicle_pooled"
+      ],
+      "truth": [
+        "UA-DETRAC test",
+        "CityFlowV2 validation"
+      ]
+    },
+    "S-person": {
+      "groups": [
+        "person"
+      ],
+      "truth": [
+        "MOT17 train",
+        "MOT20 train",
+        "DanceTrack validation"
+      ]
+    }
+  },
+  "registered_rows": {
+    "vehicle": [
+      "IDF1",
+      "AssA",
+      "HOTA"
+    ],
+    "long_vehicle": [
+      "IDF1",
+      "AssA",
+      "HOTA"
+    ],
+    "person": [
+      "IDF1",
+      "AssA",
+      "HOTA"
+    ]
+  },
+  "arms": [
+    {
+      "id": "A0",
+      "where": "device",
+      "profile": "default"
+    },
+    {
+      "id": "A1",
+      "where": "device",
+      "profile": "groups_a0_values"
+    },
+    {
+      "id": "A2",
+      "where": "device",
+      "profile": "groups_tuned"
+    },
+    {
+      "id": "A3n",
+      "where": "device",
+      "profile": "groups_tuned_motion_reassoc"
+    },
+    {
+      "id": "A3",
+      "where": "device",
+      "profile": "parity_reassoc_reid",
+      "reid": {
+        "vehicle": "E1",
+        "long_vehicle": "E1",
+        "person": "E1",
+        "face": "arcface"
+      },
+      "twin": "A3n"
+    },
+    {
+      "id": "A4",
+      "where": "device",
+      "profile": "parity_reid_in_association",
+      "reid": {
+        "vehicle": "E1",
+        "long_vehicle": "E1",
+        "person": "E1",
+        "face": "arcface"
+      },
+      "twin": "A3"
+    },
+    {
+      "id": "A5n",
+      "where": "host",
+      "profile": "no_dcf_motion_only"
+    },
+    {
+      "id": "A5",
+      "where": "host",
+      "profile": "no_dcf_reid",
+      "reid": {
+        "vehicle": "E1",
+        "long_vehicle": "E1",
+        "person": "E1",
+        "face": "arcface"
+      },
+      "twin": "A5n"
+    },
+    {
+      "id": "A6",
+      "where": "host",
+      "profile": "deepsort",
+      "reid": {
+        "vehicle": "E1",
+        "long_vehicle": "E1",
+        "person": "E1"
+      },
+      "twin_exempt": "requires_reid"
+    },
+    {
+      "id": "A7",
+      "where": "host",
+      "profile": "bytetrack"
+    },
+    {
+      "id": "A8n",
+      "where": "host",
+      "profile": "botsort_no_reid"
+    },
+    {
+      "id": "A8",
+      "where": "host",
+      "profile": "botsort",
+      "reid": {
+        "vehicle": "E1",
+        "long_vehicle": "E1",
+        "person": "E1"
+      },
+      "twin": "A8n"
+    },
+    {
+      "id": "A9",
+      "where": "host",
+      "profile": "encoder_sweep",
+      "reid": {
+        "vehicle": "E2..E8",
+        "long_vehicle": "E2..E8",
+        "person": "E2..E8"
+      },
+      "twin": "same_mode_with_E1"
+    },
+    {
+      "id": "A10",
+      "where": "device",
+      "profile": "crop_geometry",
+      "reid": {
+        "vehicle": "best_of_A9",
+        "long_vehicle": "best_of_A9",
+        "person": "best_of_A9"
+      },
+      "twin": "same_mode_box_rule"
+    },
+    {
+      "id": "A11",
+      "where": "host",
+      "profile": "dedicated_fallback",
+      "reid": {
+        "vehicle": "E9",
+        "long_vehicle": "E9",
+        "person": "E9"
+      },
+      "twin": "best_search_encoder"
+    },
+    {
+      "id": "A12",
+      "where": "device",
+      "profile": "adopted_per_group",
+      "reid": {
+        "vehicle": "adopted",
+        "long_vehicle": "adopted",
+        "person": "adopted"
+      },
+      "twin": "A0"
+    },
+    {
+      "id": "D1",
+      "where": "external",
+      "profile": "private_method_only",
+      "private": true,
+      "against": [
+        "A2",
+        "A3n"
+      ]
+    },
+    {
+      "id": "D2",
+      "where": "external",
+      "profile": "private_method_only",
+      "private": true,
+      "against": [
+        "A3",
+        "A12"
+      ]
+    }
+  ]
+}
