@@ -10,15 +10,17 @@
 //! cudakit's [`Gpu::capture_nonempty`](cudakit::Gpu::capture_nonempty), reached through
 //! [`gpu_runtime::gated::capture_nonempty`] so no synchronize of the context overlaps it, is the one call that can
 //! be made wrong: it is `unsafe` for exactly the buffer contract above, which this module keeps by
-//! ownership. cuBLASLt plans cannot be prepared during a capture (`Error::Capturing`), so every
-//! size runs once eagerly first, which also loads the kernels and fills the plan cache.
+//! ownership. cuBLASLt plans cannot be prepared during a capture (`Error::Capturing`), so a size
+//! whose plan has a linear step runs once eagerly first and fills the plan cache. A size of a
+//! program with none runs eagerly only when it launches a kernel no earlier size did ([`EagerRule`]).
 //!
 //! Docs read: cudakit 0.3.0 `Gpu::capture` (safety contract), `Graph::launch`; CUDA C++
-//! Programming Guide, "CUDA Graphs", stream capture. Pattern of sam3rs `src/cuda/gpu.rs` and of
+//! Programming Guide 13.5, "CUDA Graphs", stream capture, and "Lazy Loading". Pattern of sam3rs `src/cuda/gpu.rs` and of
 //! `gpu_runtime::graphs::CapturedGraph`, which needs `&mut Gpu` and so cannot take a shared
 //! runtime.
 
 mod device_input;
+mod eager;
 mod timing;
 
 use std::any::Any;
@@ -33,6 +35,8 @@ use super::run::{
     Bound, CompactRead, CudaRunError, DeviceInput, Read, Readback, RowsRead, RowsReadSpec, Runner,
 };
 use super::views::{Alias, alias_buffers};
+
+pub use eager::EagerRule;
 
 /// One value per batch size `1..=max`, made in size order exactly once.
 #[derive(Debug)]
@@ -112,7 +116,7 @@ pub fn graphs_captured() -> u64 {
 /// graph is captured here and nowhere else, so a traffic run changes neither figure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadCounts {
-    /// Eager passes run before a capture (one per batch size).
+    /// Eager passes run before a capture: one per batch size whose plan needs one ([`EagerRule`]).
     pub eager_passes: usize,
     /// Graphs captured (one per batch size).
     pub graphs: usize,
@@ -158,7 +162,8 @@ impl std::fmt::Debug for CapturedSession {
 }
 
 impl CapturedSession {
-    /// Runs every size of `bounds` (index `batch - 1`) once eagerly, then captures its pass.
+    /// Captures the pass of every size of `bounds` (index `batch - 1`), running a size once eagerly
+    /// first when [`EagerRule::needs_eager`] says so.
     ///
     /// `readback` is the session's one pinned block, large enough for the largest read of `bounds`
     /// when `read` is [`ReadMode::Pinned`]; a [`ReadMode::Pageable`] session never reads through it.
@@ -198,6 +203,7 @@ impl CapturedSession {
             )));
         }
         let mut bounds = bounds.into_iter();
+        let mut rule = EagerRule::default();
         let mut counts = LoadCounts {
             eager_passes: 0,
             graphs: 0,
@@ -208,9 +214,11 @@ impl CapturedSession {
                 .ok_or_else(|| CudaRunError::Operands("fewer bound sizes than batches".into()))?;
             // The input length of this size, as a real upload sets it.
             runner.upload_input(&vec![0u8; bound.plan().input_bytes], &mut input)?;
-            bound.run(&runner, &input, &views)?;
-            runner.stream().synchronize()?;
-            counts.eager_passes += 1;
+            if rule.needs_eager(bound.plan()) {
+                bound.run(&runner, &input, &views)?;
+                runner.stream().synchronize()?;
+                counts.eager_passes += 1;
+            }
             // SAFETY: cudakit's contract is (1) buffers stay allocated at their captured
             // addresses for every replay, (2) no other thread uses the stream during the capture,
             // (3) a queued replay finishes before the buffers go. (1): the arena is shared by the

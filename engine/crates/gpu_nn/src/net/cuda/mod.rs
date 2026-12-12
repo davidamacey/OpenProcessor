@@ -74,7 +74,7 @@ pub use dual::{
 };
 pub use face_ops::PreluOp;
 pub use graph::{
-    BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, ReadMode, graphs_captured,
+    BatchOutOfRange, CapturedSession, EagerRule, LoadCounts, PerBatch, ReadMode, graphs_captured,
 };
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
