@@ -14,6 +14,7 @@ Runs, in order:
 * ``retired_env_contract.py``       -> ``contracts/json/retired_env.json``
 * ``front_routes_contract.py``      -> ``contracts/json/front_routes.json``
 * ``maintenance_contract.py``       -> ``contracts/json/maintenance_file.json``
+* ``precision_accuracy_contract.py`` -> ``contracts/json/precision_accuracy.json``
 * ``video_engine_stubs.py``         -> ``src/clients/_video_engine_pb/`` (the video engine's gRPC stubs)
 
 Usage:
@@ -62,9 +63,17 @@ def main(argv: list[str] | None = None) -> int:
     retired_rc = _load('retired_env_contract').main(flag)
     front_rc = _load('front_routes_contract').main(flag)
     maintenance_rc = _load('maintenance_contract').main(flag)
+    precision_rc = _load('precision_accuracy_contract').main(flag)
     stubs_rc = _load('video_engine_stubs').main(flag)
     failed = (
-        region_rc or api_rc or derived_rc or retired_rc or front_rc or maintenance_rc or stubs_rc
+        region_rc
+        or api_rc
+        or derived_rc
+        or retired_rc
+        or front_rc
+        or maintenance_rc
+        or precision_rc
+        or stubs_rc
     )
     return 1 if failed else 0
 
