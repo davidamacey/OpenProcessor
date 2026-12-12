@@ -248,6 +248,8 @@ class TrackEnded(_message.Message):
     BEST_BOX_FIELD_NUMBER: _builtins.int
     SCORE_FIELD_NUMBER: _builtins.int
     N_FRAMES_FIELD_NUMBER: _builtins.int
+    APPEARANCE_FIELD_NUMBER: _builtins.int
+    APPEARANCE_MODEL_FIELD_NUMBER: _builtins.int
     track_no: _builtins.int
     class_name: _builtins.str
     start_s: _builtins.float
@@ -255,8 +257,17 @@ class TrackEnded(_message.Message):
     best_t_s: _builtins.float
     score: _builtins.float
     n_frames: _builtins.int
+    appearance_model: _builtins.str
+    """The served model name that made `appearance`; empty exactly when `appearance` is."""
     @_builtins.property
     def best_box(self) -> Global___Box: ...
+    @_builtins.property
+    def appearance(self) -> _containers.RepeatedScalarFieldContainer[_builtins.float]:
+        """Change note (plan 14, TK11a): the track's appearance vector, L2-normalised, in the space of the
+        library's crop encoder; empty when the track's group makes none. The C++ engine leaves both
+        fields empty.
+        """
+
     def __init__(
         self,
         *,
@@ -268,10 +279,12 @@ class TrackEnded(_message.Message):
         best_box: Global___Box | None = ...,
         score: _builtins.float = ...,
         n_frames: _builtins.int = ...,
+        appearance: _abc.Iterable[_builtins.float] | None = ...,
+        appearance_model: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["best_box", b"best_box"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["best_box", b"best_box", "best_t_s", b"best_t_s", "class_name", b"class_name", "end_s", b"end_s", "n_frames", b"n_frames", "score", b"score", "start_s", b"start_s", "track_no", b"track_no"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["appearance", b"appearance", "appearance_model", b"appearance_model", "best_box", b"best_box", "best_t_s", b"best_t_s", "class_name", b"class_name", "end_s", b"end_s", "n_frames", b"n_frames", "score", b"score", "start_s", b"start_s", "track_no", b"track_no"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
