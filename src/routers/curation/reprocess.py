@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 async def _service_factory(registry: Any) -> Any:
     from src.services.curation.ingest_service_factory import get_ingest_service
 
-    return await get_ingest_service(registry)
+    return await get_ingest_service(registry, pose_model_required=False)
 
 
 async def _run(

@@ -17,7 +17,6 @@ from src.domain.processing_choice import narrow
 from src.domain.stage_choice import ChoiceError
 from src.services.curation import processing_store
 from src.services.curation.ingest_recipe import curation_recipe
-from src.services.curation.pose_model import require_pose_model
 from src.services.library.encoder_choice import encoder_for
 from src.services.library.settings import values_of
 from src.services.rejections import rejection
@@ -82,14 +81,13 @@ async def project_recipe(stages: StageOverride | None = None) -> IngestRecipe:
 
     Raises:
         RequestRejectedError: 409 ``processing_invalid`` for a stored choice that breaks the rules
-            (never repaired: a person writes a new one) or that runs ``pose`` while its model is not
-            installed (reason ``model_missing``); 422 ``processing_invalid`` for an override
-            that turns on a stage the choice has off.
+            (never repaired: a person writes a new one); 422 ``processing_invalid`` for an override
+            that turns on a stage the choice has off. A recipe that runs ``pose`` is read without the
+            pose model: a run that carries the branch needs it
+            (:func:`~src.services.curation.ingest_service_factory.get_ingest_service`).
     """
     stored = await _stored_choice()
     choice = _narrowed(stored.choice, stages)
-    if choice.runs('pose'):
-        await require_pose_model()
     return _recipe_of(stored, choice)
 
 
@@ -114,8 +112,6 @@ async def project_recipes(
         if choice.stages not in by_stages:
             by_stages[choice.stages] = _recipe_of(stored, choice)
         recipes.append(by_stages[choice.stages])
-    if any(stages & {'pose'} for stages in by_stages):
-        await require_pose_model()
     if len(by_stages) > MAX_STAGE_SETS_PER_REQUEST:
         raise rejection(
             422,

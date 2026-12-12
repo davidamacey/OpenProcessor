@@ -14,6 +14,7 @@ from src.services.curation.ingest_detector import (
 from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.location_policy_store import get_location_policy
+from src.services.curation.pose_model import require_pose_model
 from src.services.models import suppression as model_suppression
 
 
@@ -23,14 +24,20 @@ if TYPE_CHECKING:
 
 
 async def get_ingest_service(
-    registry: Any, recipe: IngestRecipe | None = None, *, stages: StageOverride | None = None
+    registry: Any,
+    recipe: IngestRecipe | None = None,
+    *,
+    stages: StageOverride | None = None,
+    pose_model_required: bool = True,
 ) -> CurationIngestService:
     """The ingest service for ``recipe``; with none, the bound project's own (its stored processing
     choice narrowed by ``stages``, the stages one run skips,
     :func:`~src.services.curation.ingest_library_settings.project_recipe`). Refuses with 422
     ``processing_invalid`` for a ``stages`` that turns on what the choice has off, and with 503
     until the app has started, and with 503 when a detector is needed (the choice runs ``detect``) and
-    none is configured."""
+    none is configured, and with 409 ``processing_invalid`` (``model_missing``) when the recipe runs ``pose``
+    while its model is not installed. A caller that stores no pose (a re-run of one other stage) passes
+    ``pose_model_required=False``."""
     from src.app.resources import get_async_triton_pool, get_frame_engine_pool
     from src.main import app
 
@@ -48,6 +55,8 @@ async def get_ingest_service(
     policy = await get_ingest_policy()
     if recipe is None:
         recipe = await project_recipe(stages)
+    if pose_model_required and recipe.runs('pose'):
+        await require_pose_model()
     if recipe.runs('detect') and not profile.detector_model:
         raise RequestRejectedError(
             status_code=503,
