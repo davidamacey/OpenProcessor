@@ -14,7 +14,7 @@ reference of both networks. DB boxes, Clipper and the CTC collapse stay in `fram
 | `graph` | `lower_det(spec, (h, w))` and `lower_rec(spec, width)`: the flat `gpu_nn::net::Program` of a pass at one input shape, the recipe of each weight and the stages by name |
 | `buckets` | `Shape` (a detector size or a recogniser width), `plan_batches` (calls batch only with calls of their own shape), `batch_limit` (the most images whose plan fits a budget) |
 | `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
-| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets; `DeviceSession`: the same programs on a card, one per shape in one arena, FP32 (`exec/device/fp32.rs`) or FP16 (`exec/device/fp16.rs`) by the `Precision` of its builder |
+| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets; `DeviceSession`: the same programs on a card, one per shape in one arena, FP32 or FP16 by the `Precision` of its builder, every batch size of a shape a captured graph (`exec/device/captured.rs`) |
 | `reference` | the FP32 NCHW forward of both networks as the converter's NumPy forward states it, the oracle of the tests |
 | `decode` | the detector's `[rows][16]` cells to the `[h][w]` map; the recogniser's best class and probability per column |
 
@@ -58,8 +58,10 @@ or a strided pick over a window, with end padding) and the hard-sigmoid conv epi
 ## The FP16 path
 
 `DeviceSession::with_precision` (and `det_with_precision`, `rec_with_precision`) takes a
-`gpu_nn::net::fp16::Precision`, the way the YOLO and face builders do; `Precision::Fp32` is the path
-above, unchanged and bit-identical. `Precision::Fp16` lowers the same program a second time into a
+`gpu_nn::net::fp16::Precision`, the way the YOLO and face builders do. Both precisions replay a captured CUDA
+graph per shape and batch size (`exec/device/captured.rs`, `PrecisionSessions`; a shape lowered on its first call is
+captured then), and `Precision::Fp32` answers the bytes the eager runner did: an FP32 recogniser reads its
+probabilities by a pageable copy and its best classes on the card from the replayed graph. `Precision::Fp16` lowers the same program a second time into a
 `gpu_nn` FP16 program (FP16 activations and weights, FP32 accumulation) and runs it as the FP16 graph
 of `PrecisionSessions`, with a finite flag per image: an image whose flag trips is run again in FP32
 (eagerly, on the shared arena). It needs a card of compute capability 8.0 or newer and the `convmma`

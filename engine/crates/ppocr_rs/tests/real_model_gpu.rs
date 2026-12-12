@@ -40,7 +40,7 @@ fn write(path: &str, values: &[f32]) {
 }
 
 /// The kernel runtime and a weight store on card 0, with half of its memory as the budget.
-fn card() -> (Arc<NnRuntime>, WeightStore<CudaDevice>) {
+fn card() -> (Arc<NnRuntime>, Arc<WeightStore<CudaDevice>>) {
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
@@ -59,13 +59,13 @@ fn card() -> (Arc<NnRuntime>, WeightStore<CudaDevice>) {
         .expect("a governor"),
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-    let store = WeightStore::new(
+    let store = Arc::new(WeightStore::new(
         dev,
         gov,
         staging,
         Arc::new(NoSink),
         Duration::from_secs(120),
-    );
+    ));
     (runtime, store)
 }
 
