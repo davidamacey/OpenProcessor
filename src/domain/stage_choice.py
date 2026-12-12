@@ -11,7 +11,9 @@ both families answer the same refusal for the same fault, in the order below:
    (``stage_not_built``).
 3. **Faces need the ceiling** (``faces_disabled``): a stage set that names the faces stage is refused while
    the caller's ceiling is off; a preset means its stages less faces (:func:`preset_stages`).
-4. **Every stage's needs are on** (``missing_dependency``, naming the missing stage).
+4. **Every stage's needs are on** (``missing_dependency``, naming the missing stage). A stage may also
+   need *one of* a group (``requires_any``): it is refused only when every stage of the group is off, and
+   the refusal names the group's first stage.
 
 Nothing is added or dropped to make a set valid: the person fixes the set. A stored document is read by
 :func:`stored_stages` under rules 2 and 4 plus its shape and is never repaired.
@@ -20,7 +22,7 @@ Nothing is added or dropped to make a set valid: the person fixes the set. A sto
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 
@@ -78,6 +80,8 @@ class StageFamily[S: str, P: str]:
     default: P
     """The preset a caller that never stored a choice reads as."""
     custom: P
+    requires_any: Mapping[S, tuple[S, ...]] = field(default_factory=dict)
+    """Stages that need at least one stage of a group on, beside the all-of ``requires``."""
 
 
 @dataclass(frozen=True)
@@ -123,7 +127,25 @@ def preset_named[S: str, P: str](
 
 def needed_by[S: str, P: str](family: StageFamily[S, P], stage: S) -> tuple[S, ...]:
     """The stages that need ``stage`` (turning it off turns these off first)."""
-    return tuple(s for s in family.stages if stage in family.requires.get(s, ()))
+    return tuple(
+        s
+        for s in family.stages
+        if stage in family.requires.get(s, ()) or stage in family.requires_any.get(s, ())
+    )
+
+
+def _unmet[S: str, P: str](
+    family: StageFamily[S, P], stage: S, on: set[S] | frozenset[S]
+) -> S | None:
+    """The first need of ``stage`` that ``on`` does not meet: a missing all-of stage, else the first stage
+    of an any-of group that is all off. ``None`` when every need is met."""
+    for needed in family.requires.get(stage, ()):
+        if needed not in on:
+            return needed
+    group = family.requires_any.get(stage, ())
+    if group and not any(n in on for n in group):
+        return group[0]
+    return None
 
 
 def stored_keys[S: str, P: str](family: StageFamily[S, P]) -> tuple[S, ...]:
@@ -145,9 +167,9 @@ def check_needs[S: str, P: str](family: StageFamily[S, P], stages: frozenset[S])
     for stage in family.stages:
         if stage not in stages:
             continue
-        for needed in family.requires.get(stage, ()):
-            if needed not in stages:
-                raise ChoiceError('missing_dependency', needed)
+        needed = _unmet(family, stage, stages)
+        if needed is not None:
+            raise ChoiceError('missing_dependency', needed)
 
 
 def named_stages[S: str, P: str](family: StageFamily[S, P], names: Iterable[str]) -> frozenset[S]:
@@ -282,7 +304,7 @@ def narrow[S: str, P: str](
     kept = set(stages) - {s for s, wanted in override.items() if not wanted}
     shrinking = True
     while shrinking:  # a stage whose need was dropped goes too, and what needed that
-        gone = {s for s in kept if any(n not in kept for n in family.requires.get(s, ()))}
+        gone = {s for s in kept if _unmet(family, s, kept) is not None}
         kept -= gone
         shrinking = bool(gone)
     narrowed = frozenset(s for s in family.stages if s in kept)

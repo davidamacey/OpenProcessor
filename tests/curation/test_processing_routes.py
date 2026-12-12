@@ -115,7 +115,13 @@ class TestGet:
         rows = {r['stage']: r for r in body['stage_rows']}
         assert list(rows) == list(STAGES)
         assert rows['clustering']['needs'] == ['embed_crops']
+        assert rows['clustering']['needs_any'] == []
+        assert (rows['embed_crops']['needs'], rows['embed_crops']['needs_any']) == (
+            [],
+            ['detect', 'pose'],
+        )
         assert rows['detect']['needed_by'] == ['region', 'embed_crops']
+        assert rows['pose']['needed_by'] == ['embed_crops']
         assert rows['clustering']['label']
         assert {p['name'] for p in body['presets']} == {
             'detect_and_label',
@@ -325,6 +331,19 @@ class TestPut:
         )
         assert response.status_code == 200, response.text
         assert set(fake.writes[0]) == {'processing'}
+
+    def test_a_pose_only_choice_may_embed_its_crops_and_cluster(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        response = workspace.put(
+            URL,
+            json={
+                'stages': _stages('pose', 'embed_crops', 'clustering'),
+                'expected_revision': 0,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()['preset'] == 'custom'
 
     def test_turning_faces_off_writes_the_library_setting_off(
         self, library: TestClient, fake: FakeSettings

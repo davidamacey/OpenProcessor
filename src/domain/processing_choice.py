@@ -17,7 +17,8 @@ The rules, in the order they are checked:
    deployment state, not part of the stored choice, so turning it off never makes a stored choice
    invalid, and no choice read on a server with faces off ever runs them.
 4. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
-   missing stage).
+   missing stage; ``embed_crops`` needs ``detect`` or ``pose``, :data:`STAGE_REQUIRES_ANY`, and names
+   ``detect`` when both are off).
 
 A request may only narrow the stored choice (:func:`narrow`): a stage the choice has off cannot be
 turned on for one run (``stage_not_in_choice``).
@@ -75,9 +76,12 @@ KINDS: Final[tuple[ChoiceKind, ...]] = get_args(ChoiceKind)
 
 STAGE_REQUIRES: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
     'region': ('detect',),
-    'embed_crops': ('detect',),
     'clustering': ('embed_crops',),
     'near_duplicates': ('embed_frame',),
+}
+STAGE_REQUIRES_ANY: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
+    # a crop is cut from a detector's box or a pose model's person box
+    'embed_crops': ('detect', 'pose'),
 }
 KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
     'library': frozenset(STAGES),
@@ -184,6 +188,7 @@ def _family(kind: ChoiceKind) -> StageFamily[ProcessingStage, PresetName]:
             name: by_kind[kind] for name, by_kind in PRESET_STAGES.items() if name != 'custom'
         },
         requires=STAGE_REQUIRES,
+        requires_any=STAGE_REQUIRES_ANY,
         feature_needs=FEATURE_NEEDS,
         faces_stage='faces',
         allowed=KIND_ALLOWED[kind],

@@ -17,6 +17,7 @@ from src.domain.processing_choice import (
     PRESET_STAGES,
     PRESETS,
     STAGE_REQUIRES,
+    STAGE_REQUIRES_ANY,
     STAGES,
     ChoiceKind,
     PresetName,
@@ -68,6 +69,10 @@ class TestVocabulary:
             assert stage in STAGES
             assert set(needs) <= set(STAGES)
             assert stage not in needs
+        for stage, group in STAGE_REQUIRES_ANY.items():
+            assert stage in STAGES
+            assert set(group) <= set(STAGES)
+            assert stage not in group
 
     def test_a_workspace_allows_a_subset_of_a_library(self) -> None:
         assert KIND_ALLOWED['workspace'] < KIND_ALLOWED['library'] == set(STAGES)
@@ -246,10 +251,10 @@ class TestRefusals:
     def test_the_dependency_table_is_the_plans(self) -> None:
         assert dict(STAGE_REQUIRES) == {
             'region': ('detect',),
-            'embed_crops': ('detect',),
             'clustering': ('embed_crops',),
             'near_duplicates': ('embed_frame',),
         }
+        assert dict(STAGE_REQUIRES_ANY) == {'embed_crops': ('detect', 'pose')}
 
     @pytest.mark.parametrize(
         ('stage', 'missing'),
@@ -265,6 +270,37 @@ class TestRefusals:
     ) -> None:
         err = _refused('library', stages={stage}, faces_enabled=True)
         assert (err.reason, err.stage) == ('missing_dependency', missing)
+
+    def test_embed_crops_needs_detect_or_pose(self) -> None:
+        assert _reason('library', {'embed_crops'}) == ('missing_dependency', 'detect')
+        assert resolve_choice(
+            'library', stages={'pose', 'embed_crops'}, faces_enabled=True
+        ).stages == {
+            'pose',
+            'embed_crops',
+        }
+        assert resolve_choice('library', stages={'detect', 'embed_crops'}, faces_enabled=True)
+        assert resolve_choice(
+            'library', stages={'pose', 'embed_crops', 'clustering'}, faces_enabled=True
+        )
+
+    def test_a_stored_pose_only_crop_choice_reads_and_one_with_neither_is_refused(self) -> None:
+        keys = dict.fromkeys((s for s in STAGES if s != 'faces'), False)
+        ok = stored_choice(
+            'library',
+            {'preset': 'custom', 'stages': {**keys, 'pose': True, 'embed_crops': True}},
+            library_faces=False,
+            faces_enabled=True,
+        )
+        assert ok.stages == {'pose', 'embed_crops'}
+        with pytest.raises(ChoiceError) as err:
+            stored_choice(
+                'library',
+                {'preset': 'custom', 'stages': {**keys, 'embed_crops': True}},
+                library_faces=False,
+                faces_enabled=True,
+            )
+        assert (err.value.reason, err.value.stage) == ('missing_dependency', 'detect')
 
     def test_nothing_is_added_to_make_a_set_valid(self) -> None:
         assert _reason('library', {'embed_crops'}) == ('missing_dependency', 'detect')
@@ -335,6 +371,8 @@ class TestRefusals:
                 assert choice.stages == set(subset) <= KIND_ALLOWED[kind]
                 for stage in choice.stages:
                     assert set(STAGE_REQUIRES.get(stage, ())) <= choice.stages
+                    group = STAGE_REQUIRES_ANY.get(stage, ())
+                    assert not group or choice.stages & set(group)
         assert accepted > 0
 
 
@@ -552,6 +590,7 @@ class TestEffects:
 
 def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
     assert needed_by('detect') == ('region', 'embed_crops')
+    assert needed_by('pose') == ('embed_crops',)
     assert needed_by('embed_crops') == ('clustering',)
     assert needed_by('embed_frame') == ('near_duplicates',)
     assert needed_by('faces') == ()
@@ -577,6 +616,16 @@ class TestNarrow:
         narrowed = narrow(self.FULL, {'detect': False}, faces_enabled=True)
         assert narrowed.dropped == ('detect', 'region', 'embed_crops', 'clustering')
         assert not narrowed.choice.stages & set(narrowed.dropped)
+
+    def test_a_crop_stage_keeps_running_while_either_of_its_boxes_stage_is_on(self) -> None:
+        both = resolve_choice(
+            'library', stages=set(self.FULL.stages) | {'pose'}, faces_enabled=True
+        )
+        no_detect = narrow(both, {'detect': False}, faces_enabled=True)
+        assert no_detect.dropped == ('detect', 'region')
+        assert {'pose', 'embed_crops', 'clustering'} <= no_detect.choice.stages
+        no_both = narrow(no_detect.choice, {'pose': False}, faces_enabled=True)
+        assert no_both.dropped == ('pose', 'embed_crops', 'clustering')
 
     def test_the_drop_follows_a_chain(self) -> None:
         """clustering needs embed_crops which needs detect: the closure goes the whole way."""
@@ -614,6 +663,8 @@ class TestNarrow:
             narrowed = narrow(self.FULL, {stage: False}, faces_enabled=True).choice
             for kept in narrowed.stages:
                 assert set(STAGE_REQUIRES.get(kept, ())) <= narrowed.stages
+                group = STAGE_REQUIRES_ANY.get(kept, ())
+                assert not group or narrowed.stages & set(group)
 
     def test_the_stored_choice_is_never_changed(self) -> None:
         narrow(self.FULL, {'detect': False}, faces_enabled=True)

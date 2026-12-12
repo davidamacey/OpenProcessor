@@ -574,6 +574,7 @@ export interface StageRow {
   available: boolean;
   unavailable_reason: string | null;
   needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
 }
@@ -651,6 +652,7 @@ export interface VideoStageRow {
   available: boolean;
   unavailable_reason: string | null;
   needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
+  needs_any: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
   needed_by: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
   note: string | null;
   engine_note: string | null;

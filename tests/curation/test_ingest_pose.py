@@ -72,13 +72,9 @@ def test_a_pose_only_plan_cuts_crops_from_the_people_so_each_has_a_crop_and_a_bl
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
 
 
-def test_a_pose_only_plan_asks_for_the_crop_vectors_the_choice_runs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_pose_only_plan_asks_for_the_crop_vectors_the_choice_runs() -> None:
     svc, *_ = engine_service(None)
-    svc.recipe = _recipe('pose')
-    # the choice layer still asks `detect` for `embed_crops`; the plan builder must not
-    monkeypatch.setattr(IngestRecipe, 'runs', lambda _self, b: b in {'pose', 'embed_crops'})
+    svc.recipe = _recipe('pose', 'embed_crops')
     plan = ingest_gpu_decode.ingest_engine_plan(svc, pose=SPEC)
     assert plan.branches == ('pose', 'embed_crops')
     assert plan.crop_embed == svc.recipe.crop_embed
@@ -176,14 +172,13 @@ async def test_a_photo_stored_with_pose_on_and_detect_off_has_its_person_crop_an
     assert (pose['blur_full_var'], pose['blur_lap_var']) == (5.0, 2.0)
 
 
-def test_the_engines_answer_to_a_pose_only_plan_has_one_crop_row_per_person_and_no_detections(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_engines_answer_to_a_pose_only_plan_has_one_crop_row_per_person_and_no_detections() -> (
+    None
+):
     from curation.engine_answer import engine_answer
 
     svc, *_ = engine_service(None)
-    svc.recipe = _recipe('pose')
-    monkeypatch.setattr(IngestRecipe, 'runs', lambda _self, b: b in {'pose', 'embed_crops'})
+    svc.recipe = _recipe('pose', 'embed_crops')
     plan = ingest_gpu_decode.ingest_engine_plan(svc, pose=SPEC)
     answer = engine_answer(plan, 640, 480, poses=[PERSON, PERSON])
     assert answer.outputs[wire.BLUR_SUMS].shape == (3, 3)

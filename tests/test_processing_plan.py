@@ -16,6 +16,7 @@ from src.domain.processing_plan import (
     CONDITIONAL,
     DEFAULT,
     REQUIRES,
+    REQUIRES_ANY,
     PlanError,
     PlanRequest,
     RouteKey,
@@ -73,6 +74,7 @@ class TestReasonCodes:
         ('branches', 'missing'),
         [
             (('embed_crops',), 'detect'),
+            (('embed_crops', 'embed_frame'), 'detect'),
             (('face_embed',), 'faces'),
             (('region',), 'detect'),
         ],
@@ -83,6 +85,12 @@ class TestReasonCodes:
         route: RouteKey = 'curation_ingest' if branches == ('region',) else 'library_ingest'
         err = _reason(route, *branches)
         assert (err.reason, err.branch) == ('missing_dependency', missing)
+
+    def test_embed_crops_is_met_by_pose_alone_on_the_ingest_routes(self) -> None:
+        assert _plan('library_ingest', 'pose', 'embed_crops').branches == ('pose', 'embed_crops')
+        assert _plan('curation_ingest', 'pose', 'embed_crops').branches == ('pose', 'embed_crops')
+        err = _reason('analyze', 'embed_crops')
+        assert (err.reason, err.branch) == ('missing_dependency', 'detect')
 
     def test_condition_on_an_unconditional_branch(self) -> None:
         err = _reason('analyze', 'detect', 'embed_frame', when={'embed_frame': ['car']})
@@ -209,6 +217,8 @@ class TestProperties:
                 assert set(plan.branches) <= ALLOWED[route]
                 for branch in plan.branches:
                     assert set(REQUIRES.get(branch, ())) <= set(plan.branches)
+                    group = REQUIRES_ANY.get(branch, ())
+                    assert not group or set(group) & set(plan.branches)
                 shuffled = resolve(route, PlanRequest(tuple(reversed(subset))), faces_enabled=True)
                 assert shuffled.key == plan.key
         assert accepted > 0

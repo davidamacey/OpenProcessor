@@ -76,3 +76,36 @@ def test_narrowing_drops_what_needs_a_dropped_stage_and_never_widens() -> None:
     with pytest.raises(ChoiceError) as err:
         narrow(TOY, frozenset({'a'}), {'b': True}, faces_allowed=True)
     assert (err.value.reason, err.value.stage) == ('stage_not_in_choice', 'b')
+
+
+ANY = StageFamily[str, str](
+    stages=STAGES,
+    presets={'all': frozenset({'a', 'b', 'c', 'd'})},
+    requires={},
+    requires_any={'c': ('a', 'b')},
+    feature_needs={},
+    faces_stage=None,
+    allowed=frozenset(STAGES),
+    built=frozenset(STAGES),
+    default='all',
+    custom='custom',
+)
+
+
+def test_an_any_of_need_is_met_by_one_stage_and_refused_naming_the_first_when_all_are_off() -> None:
+    assert resolve(ANY, stages=['b', 'c'], faces_allowed=True)[1] == {'b', 'c'}
+    with pytest.raises(ChoiceError) as err:
+        resolve(ANY, stages=['c', 'd'], faces_allowed=True)
+    assert (err.value.reason, err.value.stage) == ('missing_dependency', 'a')
+
+
+def test_a_family_without_any_of_needs_is_the_all_of_family() -> None:
+    assert not TOY.requires_any
+
+
+def test_narrowing_keeps_an_any_of_dependent_until_its_group_is_all_off() -> None:
+    on = frozenset({'a', 'b', 'c'})
+    one = narrow(ANY, on, {'a': False}, faces_allowed=True)
+    assert (one.stages, one.dropped) == (frozenset({'b', 'c'}), ('a',))
+    both = narrow(ANY, one.stages, {'b': False}, faces_allowed=True)
+    assert (both.stages, both.dropped) == (frozenset(), ('b', 'c'))

@@ -46,7 +46,7 @@ from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.frame_engine_line_reader import LineReaderSpec
-from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
+from src.domain.processing_plan import BRANCHES, Branch, PlanRequest, RouteKey, resolve, unmet_need
 from src.domain.quality_signals import face_sharpness
 from src.domain.suppression import SuppressionSettings
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
@@ -258,14 +258,14 @@ def engine_plan(
 
     Raises:
         ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
-            needs ``detect`` unless the call carries ``boxes``), ``detect`` with no detector or
+            needs ``detect`` or ``pose`` unless the call carries ``boxes``), ``detect`` with no detector or
             ``pose`` with no pose spec.
     """
     chosen = [b for b in BRANCHES if b in branches]
     for branch in chosen:
-        for needed in REQUIRES.get(branch, ()):
-            if needed not in chosen and not (has_boxes and needed == 'detect'):
-                raise ValueError(f'branch {branch} needs {needed}')
+        needed = unmet_need(branch, chosen)
+        if needed is not None and not (has_boxes and needed == 'detect'):
+            raise ValueError(f'branch {branch} needs {needed}')
     if 'detect' in chosen and detector is None:
         raise ValueError('the detect branch needs a detector spec')
     if 'pose' in chosen and pose is None:
