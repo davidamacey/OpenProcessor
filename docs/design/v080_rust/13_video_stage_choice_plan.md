@@ -588,7 +588,9 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   visibility 0 to 1), `pose_scores` `[n]` and `pose_classes` `[n]`; `K` is the manifest's `kpt_shape[0]`. YOLO26 pose
   is one-to-one (no NMS); YOLO11 pose uses the K10 NMS tail, both already in `yolors`.
 - **Crops and vectors in the same decode (finding 13, photos).** When a plan runs `pose` with `embed_crops` (or
-  `crops: inline`), the engine's crop list is the detect boxes followed by the pose boxes: `crop_jpegs` and
+  `crops: inline`), the engine's crop list is the detect boxes followed by the pose boxes (the pose boxes alone when
+  the plan runs no `detect`; `v8-pose-crops` made the plan rules and the photo phases accept that, and `embed_classes`
+  and `if_detected`, which name the detector, still need `detect`): `crop_jpegs` and
   `crop_embeddings` hold the detect rows first, then the pose rows, in answer order. So a pose item gets its crop and
   its crop vector in the photo's one decode, and the ingest commit places it in the serving partition (`place_new`),
   like a detector's item. [U: the lane reads the photo phase's rounds (`frame_engine/src/photo/rounds.rs`,
@@ -605,8 +607,8 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   above the measured 5.6e-4 and 5.8e-4 px), citing those measurements; FP16 and TensorRT have **no bar yet**: the wave
   measures them on GPU 2 and records the figures, as the YOLO26 FP16 row is recorded today.
 - **Photo storage.** Pose rows are items like a detector's (the rule of `ingest_detector_items.py`: "every detector
-  keeps all of its own boxes", so with `detect` on too a person can be two items, one per model, and the item list
-  says which model found each). Each is written through `index_items` with the pose model as its detector (an analyzer
+  keeps all of its own boxes"; a pose box with no partner is a new item of its own, and the item's detections say
+  which model found each box). Each is written through `index_items` with the pose model as its detector (an analyzer
   of the existing kind `detector`, its config the `PoseSpec`; no closed list changes, finding 9) and a class opinion
   by name (`person`, from the pose model's manifest class names), never a raw index. The key points go in a new
   column `detections.keypoints` (`real[]`, `CHECK (keypoints IS NULL OR cardinality(keypoints) % 3 = 0)`), beside
