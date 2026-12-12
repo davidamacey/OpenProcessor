@@ -71,6 +71,7 @@ def test_a_name_is_kept_as_sent_in_nfc() -> None:
         'x' * (MAX_NAME_BYTES + 1),
         '\u00e9' * 128,  # 256 bytes of UTF-8 in 128 characters
         'lone\ud800surrogate.jpg',
+        'IMG_\ufffd\ufffd.HEIC',  # bytes that were not UTF-8, as the hook receives them
     ],
 )
 def test_a_name_that_is_not_a_plain_file_name_is_refused(bad: str) -> None:

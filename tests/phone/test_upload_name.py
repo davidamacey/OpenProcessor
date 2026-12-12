@@ -69,7 +69,9 @@ def test_no_name_is_no_name_and_the_metadata_has_none() -> None:
     assert upload_facts.NAME not in facts.as_metadata()
 
 
-@pytest.mark.parametrize('bad', ['../x.jpg', 'a/b.jpg', 'a\\b.jpg', 'x' * 256, 'a\x07b.jpg'])
+@pytest.mark.parametrize(
+    'bad', ['../x.jpg', 'a/b.jpg', 'a\\b.jpg', 'x' * 256, 'a\x07b.jpg', 'IMG_\ufffd.HEIC']
+)
 def test_a_name_that_is_not_a_plain_file_name_is_refused_with_invalid_request(bad: str) -> None:
     with pytest.raises(upload_facts.UploadRefusedError) as refused:
         read_facts({}, {**META, 'OP-Name': bad})

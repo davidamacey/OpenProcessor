@@ -14,14 +14,15 @@ from typing import Final
 CLIENT_NAME_KEY: Final = 'file_name'
 """The key of ``photos.client_metadata`` that holds the uploaded file name."""
 MAX_NAME_BYTES: Final = 255
+REPLACEMENT: Final = '\ufffd'
 
 
 def read_client_name(raw: str) -> str | None:
     """``raw`` as the name to keep (NFC, so one spelling per name), ``None`` for no name.
 
     Raises:
-        ValueError: more than :data:`MAX_NAME_BYTES` bytes of UTF-8, a path separator, a control character, or
-            a name of dots only.
+        ValueError: not valid UTF-8, more than :data:`MAX_NAME_BYTES` bytes of it, a path separator, a control
+            character, or a name of dots only.
     """
     name = unicodedata.normalize('NFC', raw.strip())
     if not name:
@@ -31,6 +32,10 @@ def read_client_name(raw: str) -> str | None:
     except UnicodeEncodeError as exc:
         msg = 'a file name is UTF-8'
         raise ValueError(msg) from exc
+    if REPLACEMENT in name:
+        # a header that carried bytes which are not UTF-8 reaches the hook with each of them replaced by U+FFFD
+        msg = 'a file name is valid UTF-8'
+        raise ValueError(msg)
     if size > MAX_NAME_BYTES:
         msg = f'a file name is at most {MAX_NAME_BYTES} bytes'
         raise ValueError(msg)
