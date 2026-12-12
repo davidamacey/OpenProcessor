@@ -11,6 +11,7 @@ import type {
 } from '$contracts/ts/libraryWire';
 import type { Zoom } from '$lib/library/timelineZoom';
 import { LruCache, listKey } from '$lib/listCache';
+import { onLibraryChanged } from '$lib/library/libraryChanges';
 import { onProjectChange } from '$lib/projectChange';
 import {
   TIMELINE_PAGE_LIMIT,
@@ -37,6 +38,9 @@ interface TimelineEntry {
   sections: Record<string, TimelineSection>;
   scrollTop: number;
 }
+
+/** A burst of ingest commits is answered by one read this long after the last one. */
+const LIVE_REFRESH_MS = 1500;
 
 const MAX_TIMELINES = 4;
 /** Photos kept across the timelines; a visit that read more than this is not kept. */
@@ -118,6 +122,8 @@ export class TimelineStore {
   /** Months shown from the last visit that have not been read again yet. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never read by a template
   readonly #restored = new Set<string>();
+  #unwatch: (() => void) | null = null;
+  #liveTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** `order` is the served order inside each month (`added` is Recently added); the server's
    *  default (`taken`) when left out. */
@@ -148,6 +154,7 @@ export class TimelineStore {
   ): Promise<void> {
     this.#ctrl.abort();
     this.#ctrl = new AbortController();
+    this.#watch();
     this.#filter = filter;
     this.#zoom = zoom;
     this.restoredScroll = null;
@@ -213,6 +220,7 @@ export class TimelineStore {
 
   /** Reads the bucket counts; every bucket's photos are read later, on demand. */
   async load(): Promise<void> {
+    this.#watch();
     this.status = 'loading';
     this.error = null;
     try {
@@ -285,6 +293,24 @@ export class TimelineStore {
 
   dispose(): void {
     this.#ctrl.abort();
+    this.#unwatch?.();
+    this.#unwatch = null;
+    if (this.#liveTimer) clearTimeout(this.#liveTimer);
+    this.#liveTimer = null;
+  }
+
+  /** Follows the library: a change (an ingest commit, a phone's upload) reads the counts and the
+   *  shown months again, with what is on screen kept until the pages arrive, so the scroll
+   *  position and the selection stay. */
+  #watch(): void {
+    this.#unwatch ??= onLibraryChanged(() => {
+      if (this.#liveTimer) clearTimeout(this.#liveTimer);
+      this.#liveTimer = setTimeout(() => {
+        this.#liveTimer = null;
+        if (this.status === 'ready') void this.refresh();
+        else if (this.status === 'failed') void this.load();
+      }, LIVE_REFRESH_MS);
+    });
   }
 
   #set(key: string, section: TimelineSection): void {

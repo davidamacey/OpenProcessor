@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
+  photos were added (`library.changed` on the project's event stream), so a phone's backup shows with no reload. The scroll
+  position and the selection stay. One stream serves every screen; a burst of changes is answered by one read.
 - The Processing page of a library has a Videos section: presets, a task list, a detector and
   class picker and a still interval picker, all read from the served video choice.
 - The Videos section has a **Keep stills for labeling** switch, a note under a task no video engine here runs, the

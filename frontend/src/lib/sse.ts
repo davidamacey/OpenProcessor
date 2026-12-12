@@ -266,6 +266,30 @@ export function subscribeConfigEvents(
   });
 }
 
+/** `library.changed`: an ingest commit added, changed or removed library photos. `revision` is the
+ *  one the timeline endpoint serves; the page reads the library again rather than apply it. */
+export interface LibraryChangedEvent {
+  revision: number;
+  added: number;
+  kind: 'photos';
+}
+
+/** The project's `library` topic. `onResync` runs on a server `reset` and after a reconnect that
+ *  lost the replay cursor: the page cannot know what it missed, so it reads again. */
+export function subscribeLibraryEvents(
+  onChanged: (event: LibraryChangedEvent) => void,
+  onResync?: () => void,
+): CurationEventSubscription {
+  const url = streamUrl(`${scoped()}/events`);
+  url.searchParams.set('topic', 'library');
+  return openStream({
+    url: url.toString(),
+    eventTypes: () => ['library.changed'],
+    onFrame: (_type, payload) => onChanged(payload as LibraryChangedEvent),
+    onResync,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Pipeline events SSE — {API_PREFIX}/pipeline/events
 // ---------------------------------------------------------------------------

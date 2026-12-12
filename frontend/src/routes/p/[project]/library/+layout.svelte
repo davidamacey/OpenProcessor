@@ -13,6 +13,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import type { LibrarySummary } from '$contracts/ts/libraryWire';
   import { getLibrarySummary } from '$lib/api_library';
+  import { startLibraryLive } from '$lib/library/libraryLive';
   import { libraryPathOf } from '$lib/library/libraryUrl';
   import { rememberViewerOpener } from '$lib/library/viewerFocus';
   import { projectHref } from '$lib/projectPaths';
@@ -30,6 +31,13 @@
   beforeNavigate(({ from, to }) => {
     if (to && isPhoto(to.url.pathname) && !(from && isPhoto(from.url.pathname)))
       rememberViewerOpener(document.activeElement);
+  });
+
+  // The screens follow the library as photos arrive (a phone's backup, an ingest), with no reload.
+  $effect(() => {
+    if (!isLibrary) return;
+    void projectsStore.current?.slug;
+    return startLibraryLive();
   });
 
   $effect(() => {
