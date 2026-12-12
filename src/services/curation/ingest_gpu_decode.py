@@ -176,8 +176,8 @@ class GpuDecodeFrame:
         return self.det_of[id(item)]
 
     def full_var(self) -> float | None:
-        """The whole frame's Laplacian variance; ``None`` when the plan ran no ``detect`` (the engine
-        counts no pixel for the frame then, and nothing in the photo needs the number)."""
+        """The whole frame's Laplacian variance; ``None`` when the plan cut no crops (no ``detect`` and no
+        ``pose``: the engine counts no pixel for the frame then, and nothing in the photo needs the number)."""
         n, total, squares = (int(v) for v in self.blur_sums[0])
         return variance_from_sums(n, total, squares) if n > 0 else None
 
@@ -544,8 +544,8 @@ def ingest_engine_plan(
     ``unknown_branch``). The branch list may be empty: the photo is then stored with its thumbnail and
     metadata only, and no detector is needed. ``pose`` is the spec of the pose model
     (:func:`~src.services.engine_inference.pose_spec`), required exactly when the choice runs ``pose``: its people
-    come after the detector's boxes in the engine's crop list, so they get their crops and vectors in the same
-    decode.
+    come after the detector's boxes in the engine's crop list (alone in it when the choice runs no ``detect``), so they
+    get their crops and vectors in the same decode.
 
     Raises:
         ValueError: the choice runs ``pose`` and no spec was given, or a spec was given and it does not."""
@@ -567,10 +567,12 @@ def ingest_engine_plan(
         branches.append('embed_frame')
     embed_classes = None
     crop_embed = None
-    if detect and recipe.runs('embed_crops'):
+    # the engine's crop list is the detector's boxes, then the pose model's: a plan with either cuts crops
+    crops = detect or pose is not None
+    if crops and recipe.runs('embed_crops'):
         branches.append('embed_crops')
         crop_embed = recipe.crop_embed
-        embed_classes = _embed_class_ids(service, service.profile)
+        embed_classes = _embed_class_ids(service, service.profile) if detect else None
     faces = ocr = None
     if library:
         if recipe.runs_faces():
@@ -587,7 +589,7 @@ def ingest_engine_plan(
         embed=recipe.embed if 'embed_frame' in branches else None,
         crop_embed=crop_embed,
         embed_classes=embed_classes,
-        crops='inline' if detect else 'none',
+        crops='inline' if crops else 'none',
         faces=faces,
         ocr=ocr,
         pose=pose,
@@ -597,7 +599,7 @@ def ingest_engine_plan(
     )
 
 
-def _crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | None]:
+def crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | None]:
     """The normalized crop vectors with one row per detection, and which rows the engine embedded.
     The engine answers only the picked rows (``crop_embedded`` marks them); the others are zero
     rows no reader may use. The width is the crop encoder's own (the answer says it)."""
@@ -646,7 +648,9 @@ async def run_engine_stage(
         ingest_engine_plan(service, library=library, pose=pose),
         caller='ingest',
         derived=ingest_derived_spec(
-            image_id, previews=service.recipe.stage('previews'), crops=service.recipe.runs('detect')
+            image_id,
+            previews=service.recipe.stage('previews'),
+            crops=service.recipe.runs('detect') or pose is not None,
         ),
         tolerate=LIBRARY_BRANCHES if library else frozenset(),
         deadline_s=deadline_s,
@@ -662,6 +666,7 @@ async def run_engine_stage(
     if frame_code is None:
         return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
     detect = 'detect' in answer.branches
+    cut_crops = detect or pose is not None
     detectors = (service.detector, *service.later_detectors)
     items, errors = decode_detector_answer(out, detectors) if detect else ([], [])
     n_boxes = out[wire.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
@@ -670,13 +675,15 @@ async def run_engine_stage(
     )
     n = n_boxes + len(people)
     whole = out.get(wire.WHOLE_EMBEDDING)
-    crops, embedded = _crop_rows(out, n) if plan_has_crops and n else (None, None)
+    crops, embedded = crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
         width=width,
         height=height,
         whole_embedding=None if whole is None else _l2_normalize(whole.astype(np.float32)),
         crop_embeddings=crops,
-        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3) if detect else np.zeros((1 + n, 3), np.int64),
+        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3)
+        if cut_crops
+        else np.zeros((1 + n, 3), np.int64),
         det_of={id(item): i for i, item in enumerate([*items, *people])},
         embedded=embedded,
         frame=frame_code,
