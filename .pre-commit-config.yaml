@@ -616,6 +616,13 @@ repos:
         pass_filenames: false
         files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
 
+      - id: video-choice-fixture-drift
+        name: The frontend video choice fixture is in sync with build_video_view
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/video_choice_fixture.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(frontend/src/lib/test/fixtures/processingVideoServed\.json|scripts/codegen/video_choice_fixture\.py|src/(domain/(video_choice|stage_choice|processing_words)|services/curation/(processing_view_video|stage_rows))\.py)$
+
       - id: model-manifest-drift
         name: The model.json schema is in sync with export/weights/common.py
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/model_manifest_contract.py --check'

@@ -2,7 +2,7 @@
  * Served `VideoChoiceView`s for tests. `processingVideoServed.json` is the backend's own answer:
  * each view is built by `build_video_view` (`src/services/curation/processing_view_video.py`)
  * from `resolve_video_choice` over two installed detectors (the default `default_detector` and
- * `yolo11n`), so a test never invents a label, a preset or a sentence. Regenerate the file when
+ * `yolo11n`), so a test never invents a label, a preset or a sentence. Regenerate with `scripts/codegen/video_choice_fixture.py` when
  * a word, a preset or a rule of the backend changes.
  */
 import type { VideoChoiceView } from '$contracts/ts/curationWire';
