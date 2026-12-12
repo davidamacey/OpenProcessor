@@ -13,7 +13,7 @@ from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectKind, new_project_record
-from src.db.repos.plate_text_policies import PolicyRow
+from src.db.repos.privacy_policies import PolicyRow
 from src.services.curation import plate_text_mode as hook
 
 

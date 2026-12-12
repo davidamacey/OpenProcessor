@@ -36500,7 +36500,7 @@
       },
       "RedactBox": {
         "additionalProperties": false,
-        "description": "One box to blur or cover, in the normalised frame of the picture, already grown by the server.",
+        "description": "One box to blur or cover, in the normalized frame of the picture, already grown by the server.",
         "examples": [
           {
             "box": [

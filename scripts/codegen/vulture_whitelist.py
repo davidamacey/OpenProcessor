@@ -158,4 +158,4 @@ _.log_severity_level  # export/trt/streaming_reference.py: onnxruntime SessionOp
 _.lookalike_key  # src/domain/region_text.py: the look-alike search key, called by the search side of lane PV5 (docs/design/v080_rust/15_plates_vehicles_privacy_plan.md); tests/domain/test_lookalike_key.py runs it
 _.text_served  # src/domain/privacy_display.py: the text gate of the shares and the viewer, called by lanes PV2 and PV7; tests/domain/test_privacy_display.py runs it
 _.share_file_action  # src/domain/privacy_display.py: the stricter action of a file sent through a share, called by lane PV8; tests/domain/test_privacy_display.py runs it
-_.parse_values  # src/domain/privacy_display.py: the parser of a privacy row, called by the next commit's repository (src/db/repos/privacy_policies.py); tests/domain/test_privacy_display.py runs it
+_.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the privacy closure (lane PV1), the following sweep (lane PV6) and the erasure runner; tests/storage/test_following_alerts_repo_offline.py runs it

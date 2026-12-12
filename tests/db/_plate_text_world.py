@@ -15,7 +15,7 @@ from sqlalchemy import text
 
 from src.db.repos import config as config_repo
 from src.db.repos.claims import append_claims
-from src.db.repos.plate_text_policies import put_policy, read_policy
+from src.db.repos.privacy_policies import put_policy, read_policy
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import withdraw_claim
@@ -102,7 +102,12 @@ def seed_item(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, int, int, 
 async def set_mode(project: uuid.UUID, mode: str) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
         await put_policy(
-            session, project, mode=mode, raw_retention_days=None, expected_revision=0, by='test'
+            session,
+            project,
+            plate_mode=mode,
+            raw_retention_days=None,
+            expected_revision=0,
+            by='test',
         )
 
 
@@ -110,7 +115,12 @@ async def to_off(project: uuid.UUID) -> None:
     """``raw`` (revision 1, from :func:`set_mode`) to ``off``: what a purge follows."""
     async with async_session_factory()() as session, project_tx(session, project):
         await put_policy(
-            session, project, mode='off', raw_retention_days=None, expected_revision=1, by='test'
+            session,
+            project,
+            plate_mode='off',
+            raw_retention_days=None,
+            expected_revision=1,
+            by='test',
         )
 
 
@@ -121,7 +131,7 @@ async def switch_mode(project: uuid.UUID, mode: str) -> None:
         await put_policy(
             session,
             project,
-            mode=mode,
+            plate_mode=mode,
             raw_retention_days=None,
             expected_revision=0 if row is None else row.revision,
             by='test',

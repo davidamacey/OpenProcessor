@@ -1,6 +1,6 @@
 """``op.periodic.plate_text_retention``: enforce a project's "keep for N days" setting for plate text.
 
-The policy row of a project (:mod:`src.db.repos.plate_text_policies`) may carry ``raw_retention_days``; with none
+The policy row of a project (:mod:`src.db.repos.privacy_policies`) may carry ``raw_retention_days``; with none
 a reading lives as long as its photo. Once a day this tick starts the ``plate_text_purge`` job with the parameter
 ``retention_days`` for each project that has a retention and a reading run older than it
 (:func:`src.db.repos.plate_text_purge.has_run_before`, one index probe); the job removes the readings whose run is
@@ -18,7 +18,7 @@ import time
 from typing import TYPE_CHECKING
 
 from src.config.advisory_locks import PLATE_TEXT_RETENTION
-from src.db.repos import plate_text_policies as policies, plate_text_purge as rows
+from src.db.repos import plate_text_purge as rows, privacy_policies as policies
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.plate_text_purge import PlateTextNotMarkedError, purge_scope
 from src.services.periodic.runner import (

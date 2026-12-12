@@ -25,6 +25,7 @@ import _phone2_plan as phone2
 import _phone_pairing_plan as phone_pairing
 import _phone_plan as phone
 import _prints_plan as prints
+import _privacy_reads_plan as privacy_reads
 import _region_text_plan as region_text
 import _research_plan as research
 import _sharing_plan as sharing
@@ -310,6 +311,15 @@ NAMED_CHECKS |= still_boxes.NAMED_CHECKS
 POLICIES |= still_boxes.POLICIES
 UNPROTECTED |= still_boxes.UNPROTECTED
 FOREIGN_KEYS |= still_boxes.FOREIGN_KEYS
+# 0079, 0080: the privacy row, the plate readings and places of a video, "is a vehicle following me", the burned copies
+TABLES |= privacy_reads.TABLES
+UNIQUE_CONSTRAINTS |= privacy_reads.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= privacy_reads.PARTIAL_INDEXES
+PLAIN_INDEXES |= privacy_reads.PLAIN_INDEXES
+NAMED_CHECKS |= privacy_reads.NAMED_CHECKS
+POLICIES |= privacy_reads.POLICIES
+UNPROTECTED |= privacy_reads.UNPROTECTED
+FOREIGN_KEYS |= privacy_reads.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

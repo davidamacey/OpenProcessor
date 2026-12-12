@@ -147,6 +147,45 @@ def _seed_video(conn: Any, project: uuid.UUID) -> None:
         "'{0.1,0.1,0.5,0.6}', 0.9)",
         (project, photo, frame, objects),
     )
+    box = _one(
+        conn.execute('SELECT still_box_key FROM video_still_boxes WHERE photo_key = %s', (photo,))
+    )
+    region = _one(
+        conn.execute(  # a plate found inside the vehicle's box, read, and its folded reading
+            'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, '
+            'track_no, class_name, analyser_id, box, score, parent_still_box_key, text, text_fold, '
+            "text_tier) VALUES (%s, %s, %s, 'region', 0, 1, 'plate', %s, '{0.2,0.2,0.3,0.25}', 0.8, "
+            "%s, 'AB 123', 'AB123', 'confident') RETURNING still_box_key",
+            (project, photo, frame, objects, box),
+        )
+    )
+    conn.execute(
+        'INSERT INTO still_box_texts (still_box_key, reader, project_id, analyser_id, text, text_raw, '
+        "confidence, conf_char_min, tier) VALUES (%s, 'ocr', %s, %s, 'AB 123', 'AB 123', 0.9, 0.8, "
+        "'confident')",
+        (region, project, objects),
+    )
+    alert = _one(
+        conn.execute(  # an alert of that track, its member, and a vehicle the person marked as their own
+            'INSERT INTO following_alerts (project_id, identity_kind, cover_still_box_key, first_utc, '
+            'last_utc, span_s, path_m, n_sightings, n_episodes, n_places, n_turns, rule_digest) '
+            "VALUES (%s, 'text', %s, now(), now(), 0, 0, 1, 1, 1, 0, 'sweep') RETURNING alert_key",
+            (project, box),
+        )
+    )
+    conn.execute(
+        'INSERT INTO following_alert_sightings (alert_key, photo_key, track_no, project_id) '
+        'VALUES (%s, %s, 1, %s)',
+        (alert, photo, project),
+    )
+    conn.execute(
+        "INSERT INTO following_known (project_id, text_fold) VALUES (%s, 'AB123')", (project,)
+    )
+    conn.execute(
+        'INSERT INTO outbound_copies (project_id, photo_key, part, privacy_revision, styles, '
+        "box_digest, recipe) VALUES (%s, %s, 'pictures', 1, 'face=show;plate=blur', %s, 1)",
+        (project, photo, 'd' * 64),
+    )
     conn.execute(
         'INSERT INTO video_highlights (project_id, photo_key, start_s, end_s, score, reasons, method) '
         "VALUES (%s, %s, 1, 5, 0.5, '{motion}', 'rubric_v1')",

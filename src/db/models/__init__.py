@@ -69,6 +69,7 @@ from src.db.models.embeddings import (
     EmbeddingReindexRun,
     EmbeddingSpace,
 )
+from src.db.models.following import FollowingAlert, FollowingAlertSighting, FollowingKnown
 from src.db.models.gallery import (
     Entity,
     EntityEdge,
@@ -135,7 +136,7 @@ from src.db.models.library_advanced import (
     MemoryTimeline,
     MusicTrack,
     PhotoExclusion,
-    PlateTextPolicy,
+    PrivacyPolicy,
     Render,
     RenderMember,
 )
@@ -158,6 +159,7 @@ from src.db.models.library_memories import (
 )
 from src.db.models.library_prints import PrintDocument, PrintMember, PrintOutput
 from src.db.models.library_video import (
+    StillBoxText,
     VideoCaption,
     VideoCaptionText,
     VideoFaceTrack,
@@ -174,6 +176,7 @@ from src.db.models.near_dup import (
     NearDupRun,
 )
 from src.db.models.ops import PrivacyPurge, UpgradeRun
+from src.db.models.outbound import OutboundCopy
 from src.db.models.phone import (
     MemoryTitleDraft,
     PhoneConnectCode,
@@ -303,6 +306,9 @@ __all__ = [
     'Face',
     'FaceState',
     'FeaturedLog',
+    'FollowingAlert',
+    'FollowingAlertSighting',
+    'FollowingKnown',
     'GeoCountryShape',
     'GeoPlace',
     'GeoPlaceAlias',
@@ -353,6 +359,7 @@ __all__ = [
     'NotificationOutbox',
     'NotificationPref',
     'OrphanFile',
+    'OutboundCopy',
     'PartitionCluster',
     'PartnerShare',
     'Passkey',
@@ -379,10 +386,10 @@ __all__ = [
     'PhotoSignal',
     'PhotoState',
     'PlaceDetail',
-    'PlateTextPolicy',
     'PrintDocument',
     'PrintMember',
     'PrintOutput',
+    'PrivacyPolicy',
     'PrivacyPurge',
     'ProbePrediction',
     'Project',
@@ -411,6 +418,7 @@ __all__ = [
     'ShareLinkSession',
     'SmartAlbum',
     'SmartAlbumOverride',
+    'StillBoxText',
     'StorageTreeLink',
     'StreamWorkerClaim',
     'SumBox',

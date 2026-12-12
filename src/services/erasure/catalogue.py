@@ -62,6 +62,15 @@ CATALOGUE: tuple[Entry, ...] = (
     ),
     Entry('video_caption_text', 'caption_key', 'cascade', 'video_captions'),
     Entry('video_still_boxes', 'video_frame_key', 'cascade', 'video_frames'),
+    # plan 15: a plate's readings go with their still box; a followed vehicle's sightings with the video's track; an
+    # alert's cover box is nulled and an alert left with no sighting is deleted by the repository; a known vehicle
+    # holds only the plate text the person chose (no key to a photo, removed with the plate text); a burned copy
+    # goes with its photo and its files with the erasure entry ``outbound:<image id>``
+    Entry('still_box_texts', 'still_box_key', 'cascade', 'video_still_boxes'),
+    Entry('following_alert_sightings', 'photo_key', 'cascade', 'video_object_tracks'),
+    Entry('following_alerts', 'cover_still_box_key', 'set_null', 'video_still_boxes'),
+    Entry('following_known', 'text_fold', 'explicit'),
+    Entry('outbound_copies', 'photo_key', 'cascade', 'photos'),
     Entry('faces', 'video_frame_key', 'cascade', 'video_frames'),
     Entry('text_lines', 'video_frame_key', 'cascade', 'video_frames'),
     Entry('video_face_tracks', 'exemplar_face_key', 'cascade', 'faces'),
@@ -252,6 +261,8 @@ _PHOTO_CHAIN = frozenset(
         'media_tracks',
         'video_frames',
         'video_captions',
+        'video_object_tracks',
+        'video_still_boxes',
     }
 )
 

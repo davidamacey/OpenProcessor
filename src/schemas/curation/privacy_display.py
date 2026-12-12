@@ -1,6 +1,6 @@
 """Wire models of the privacy display: what a surface draws over a photo or a video (plan 15 sections 4.2, 4.9).
 
-``RedactBox`` is one normalised box of a face or a plate with the style to draw (``blur`` or ``cover``; the stored
+``RedactBox`` is one normalized box of a face or a plate with the style to draw (``blur`` or ``cover``; the stored
 action ``hide`` is served as ``cover``). ``VideoRedaction`` is a video's redaction track for the person's own
 player: time spans with a box and a style, made by the server so the player only switches elements on and off.
 ``pending`` says the boxes are not all there yet, so the player shows the poster and does not start. A share never
@@ -28,7 +28,7 @@ def _box_is_inside_the_frame(box: list[float]) -> None:
 
 
 class RedactBox(LibraryResponse):
-    """One box to blur or cover, in the normalised frame of the picture, already grown by the server."""
+    """One box to blur or cover, in the normalized frame of the picture, already grown by the server."""
 
     model_config = example(kind='plate', style='blur', box=[0.41, 0.52, 0.58, 0.61])
 

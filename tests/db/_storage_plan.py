@@ -26,6 +26,7 @@ import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
 import _prints_plan as prints
+import _privacy_reads_plan as privacy_reads
 import _video_plan as video14
 import _video_processing_plan as video_processing
 import _video_start_offset_plan as video_start_offset
@@ -416,6 +417,8 @@ ADDED_COLUMNS_0075 = video_processing.ADDED_COLUMNS
 ADDED_COLUMNS_0076 = {'detections': ('keypoints',)}
 # revision 0077: a kept still's hash, a still box's track and a copied still's time
 ADDED_COLUMNS_0077 = still_boxes.ADDED_COLUMNS
+# revision 0080: the six display actions of the privacy row (and the plate readings and places of a video's tables)
+ADDED_COLUMNS_0080 = privacy_reads.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -436,13 +439,17 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0075.get(table, ()),  # 0075
         *ADDED_COLUMNS_0076.get(table, ()),  # 0076
         *ADDED_COLUMNS_0077.get(table, ()),  # 0077
+        *ADDED_COLUMNS_0080.get(table, ()),  # 0080
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
         *motion.DROPPED_COLUMNS.get(table, ()),
         *colour.DROPPED_COLUMNS.get(table, ()),  # 0047 moves the colours to their own table
     )
-    return tuple(c for c in added if c not in dropped)
+    renamed_table, old, new = privacy_reads.RENAMED_COLUMN  # 0080 renames a column in place
+    return tuple(
+        new if (table, c) == (renamed_table, old) else c for c in added if c not in dropped
+    )
 
 
 COLUMNS_NOW = {
@@ -450,6 +457,16 @@ COLUMNS_NOW = {
     **video14.COLUMNS,
     'video_frames': (*video14.COLUMNS['video_frames'], *ADDED_COLUMNS_0077['video_frames']),
     **still_boxes.COLUMNS,
+    # revision 0080 appends to the boxes of a kept still and to the object tracks
+    'video_still_boxes': (
+        *still_boxes.COLUMNS['video_still_boxes'],
+        *ADDED_COLUMNS_0080['video_still_boxes'],
+    ),
+    'video_object_tracks': (
+        *video14.COLUMNS['video_object_tracks'],
+        *ADDED_COLUMNS_0080['video_object_tracks'],
+    ),
+    **privacy_reads.COLUMNS,
     **motion.COLUMNS,
     **{
         t: (
@@ -476,6 +493,7 @@ TABLES_NOW = (
     | prints.TABLES
     | video14.TABLES
     | still_boxes.TABLES
+    | privacy_reads.TABLES
     | motion.TABLES
     | backup.TABLES
     | phone.TABLES

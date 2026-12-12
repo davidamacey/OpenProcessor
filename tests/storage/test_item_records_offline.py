@@ -133,7 +133,7 @@ def test_every_family_is_one_statement_by_set_never_one_per_item() -> None:
             '= ANY' in statement
             or 'unnest(' in statement
             or 'FROM embedding_spaces' in statement
-            or 'FROM plate_text_policies' in statement
+            or 'FROM privacy_policies' in statement
         )
     assert sum('FROM photo_provenance' in s for s in session.statements) == 1
     assert sum('FROM claims' in s for s in session.statements) == 1
