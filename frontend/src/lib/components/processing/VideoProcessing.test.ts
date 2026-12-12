@@ -157,4 +157,62 @@ describe('VideoProcessing', () => {
     });
     expect(get).toHaveBeenCalledTimes(2);
   });
+
+  it('shows the served engine note of a task and the served waiting videos', async () => {
+    const v = videoView();
+    const { el } = await mounted({
+      get: vi.fn(async () => ({
+        ...v,
+        stage_rows: v.stage_rows.map((r) =>
+          r.stage === 'ocr'
+            ? { ...r, engine_note: 'Served: no engine runs this set.' }
+            : r,
+        ),
+        waiting: [
+          { reason: 'model_missing', sentence: 'Served: 4 videos wait.', videos: 4 },
+        ],
+      })),
+    });
+    expect(q(el, 'stage-engine-note-ocr')!.textContent).toContain(
+      'Served: no engine runs this set.',
+    );
+    expect(q(el, 'stage-engine-note-detect')).toBeNull();
+    expect(q(el, 'video-waiting')!.textContent).toContain('Served: 4 videos wait.');
+  });
+
+  it('offers the served backfill steps after a save and runs one', async () => {
+    const v = videoView();
+    const step = {
+      stage: 'ocr' as const,
+      sentence: 'Served: read text in earlier videos.',
+      action: 'videos_reanalyse' as const,
+      request: { missing_stage: 'ocr' as const },
+    };
+    const { el } = await mounted({
+      put: vi.fn(async () => ({ ...v, revision: 6, backfill: [step] })),
+    });
+    q(el, 'video-keep-stills')!.click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(
+        q(el, 'video-processing-actions')!
+          .querySelector('.btn-primary')!
+          .getAttribute('aria-disabled'),
+      ).not.toBe('true');
+    });
+    q(el, 'video-processing-actions')!
+      .querySelector<HTMLElement>('.btn-primary')!
+      .click();
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((b) => b.textContent?.trim() === 'Save')!
+      .click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q(el, 'video-backfill-step-ocr')!.textContent).toContain(
+        'Served: read text in earlier videos.',
+      );
+    });
+    expect(q(el, 'video-backfill-run-ocr')).not.toBeNull();
+  });
 });

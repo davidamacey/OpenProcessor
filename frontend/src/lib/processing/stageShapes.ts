@@ -12,6 +12,8 @@ export interface StageRowShape {
   needs: string[];
   needed_by: string[];
   note: string | null;
+  /** Video rows only: set when the task is on and no video engine runs the whole set, so videos wait. */
+  engine_note?: string | null;
 }
 
 export interface PresetShape {

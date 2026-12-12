@@ -41,6 +41,11 @@
       {#if row.note}
         <span class="block" data-testid="stage-note-{row.stage}">{row.note}</span>
       {/if}
+      {#if row.engine_note}
+        <span class="block text-warn-text" data-testid="stage-engine-note-{row.stage}">
+          {row.engine_note}
+        </span>
+      {/if}
       {#if !row.available && row.unavailable_reason}
         <span class="block text-warn-text" data-testid="stage-unavailable-{row.stage}">
           {row.unavailable_reason}
