@@ -1,0 +1,54 @@
+# PE-Core-B16-224 crop encoder — one vector per object box, a model of its own (plan 14 TK6a).
+#
+# PE-Core-B16-224 (Meta, Apache-2.0): width 768, 12 layers, patch 16, 14 x 14 grid, its own embedding space.
+# Opt-in: the install groups do not convert it and the engine's preload list does not name it; build its
+# weights with `install_weights.py pe_b16_crop_encoder` (export/model_sources.py) and name it in OP_FRAME_ENGINE_PRELOAD
+# or load it by name. Its vectors are NOT comparable with pe_crop_encoder's.
+#
+# Input:  images [B, 3, 224, 224] UINT8 RGB pixels, the whole box letterboxed to the square (as pe_crop_encoder);
+#         the engine scales them and applies PE-Core's 0.5/0.5 mean/std itself
+# Output: image_embeddings [B, 1024] FP32, L2-normalized
+# Engine profile: min=1 / opt=8 / max=32 at 224x224.
+
+name: "pe_b16_crop_encoder"
+platform: "tensorrt_plan"
+max_batch_size: 32
+
+input [
+  {
+    name: "images"
+    data_type: TYPE_UINT8
+    dims: [ 3, 224, 224 ]
+  }
+]
+
+output [
+  {
+    name: "image_embeddings"
+    data_type: TYPE_FP32
+    dims: [ 1024 ]
+  }
+]
+
+dynamic_batching {
+  preferred_batch_size: [ 4, 8, 16, 32 ]
+  max_queue_delay_microseconds: 2000
+}
+
+# No `gpus` list: Triton places `count` instances on every GPU the container
+# sees, so FRAME_ENGINE_GPU_ID in .env decides how many cards encode in parallel
+# (see pe_crop_encoder).
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+  }
+]
+
+# Budget accounting for `openprocessor gpu plan`: GPU memory of one warm instance. NOT measured for this
+# model: 768 is the measured figure of the L14 crop encoder at 224 (pe_crop_encoder), an upper bound for a
+# smaller tower or a smaller input; the measured value is a wave row (plan 14 R2b).
+parameters: {
+  key: "GPU_MIB_PER_INSTANCE"
+  value: { string_value: "768" }
+}

@@ -131,13 +131,16 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 
 - **Repository:** https://github.com/facebookresearch/perception_models
 - **License:** Apache License 2.0
-- **Model:** `facebook/PE-Core-L14-336` on the HuggingFace Hub (not gated)
+- **Model:** `facebook/PE-Core-L14-336` on the HuggingFace Hub (not gated); the opt-in light variants
+  `facebook/PE-Core-B16-224`, `facebook/PE-Core-S16-384` and `facebook/PE-Core-T16-384` (same licence, not gated;
+  `pe_b16_crop_encoder`, `pe_b16_text_encoder`, `pe_s16_crop_encoder`, `pe_t16_crop_encoder`), and the L14 weights
+  again at smaller crop sizes (`pe_crop_encoder_168`, `pe_crop_encoder_112`)
 - **Authors:** Meta AI (FAIR) Perception Encoder team
 
 ### Usage in This Project
 
 - `export/download_pe_weights.py`: downloads and SHA-256-verifies the
-  pinned `PE-Core-L14-336.pt` checkpoint
+  pinned `PE-Core-L14-336.pt` checkpoint (and the pinned B16, S16 and T16 files)
 - `export/weights/pe.py` / `export/weights/pe_text.py`: convert the vision/text towers to the engine's verified weight pair
 - `src/clients/pe_encoder.py`: runtime client (the frame engine, ONNX Runtime, or
   an in-process PyTorch fallback via the upstream `perception_models` package)
@@ -1097,6 +1100,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | SCRFD-10G (`scrfd_10g_bnkps`), ArcFace w600k_r50 (`arcface_w600k_r50`) | InsightFace model zoo (`buffalo_l`) | Non-commercial research only | No — user downloads them |
 | MobileCLIP2-S2 image/text | `apple/MobileCLIP2-S2` (HF) | `apple-amlr` | No — user downloads them |
 | PE-Core-L14-336 (`pe_image_encoder`, text ONNX) | `facebook/PE-Core-L14-336` (HF, not gated) | Apache-2.0 | Yes |
+| PE-Core-B16-224, S16-384, T16-384 (opt-in `pe_b16_crop_encoder`, `pe_b16_text_encoder`, `pe_s16_crop_encoder`, `pe_t16_crop_encoder`) | `facebook/PE-Core-B16-224`, `-S16-384`, `-T16-384` (HF, not gated) | Apache-2.0 | Yes |
 | PP-OCRv6 det/rec (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
 | Plate detector (`plate_detector`, default install group `plate_detector`) | Trained by this project on Open Images V7 (images CC BY 2.0, annotations CC BY 4.0); base `yolo26n.pt` | AGPL-3.0, with the training images' `ATTRIBUTION.csv` and a model card released beside the weights if they are published | Not published; the user supplies it |
 | Text reader for marked objects (`plate_reader`, default install group `plate_text`) | `cct-s-v2-global-model` of fast-plate-ocr 1.1.0 (https://github.com/ankandrew/fast-plate-ocr); weights from the release `arg-plates` of https://github.com/ankandrew/cnn-ocr-lp | Code MIT; the weights' licence and training data are not stated by the publisher (the release page credits a contributed dataset without terms) | Built by the default install from the publisher's weights, which the owner accepts as published (5 Dec 2026); their licence and training data remain unstated by the publisher. The cloud images carry it too |
