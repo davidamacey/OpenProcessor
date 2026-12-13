@@ -29,6 +29,8 @@ import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+import psycopg
+import psycopg.conninfo
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -299,6 +301,35 @@ async def run_with_engine[T](
         await engine.dispose()
 
 
+def _unpooled_engine(
+    settings: DatabaseSettings,
+    role: str,
+    application_name: str,
+    *,
+    direct: bool,
+    database: str | None = None,
+    isolation_level: str | None = None,
+) -> Engine:
+    """A ``NullPool`` engine: every connection is opened on checkout and closed on release.
+
+    ``NullPool`` is SQLAlchemy's pool that keeps no connection
+    (https://docs.sqlalchemy.org/en/21/core/pooling.html#sqlalchemy.pool.NullPool). ``isolation_level``
+    is the engine-wide setting of ``create_engine`` (``'AUTOCOMMIT'`` for DDL that cannot run in a
+    transaction block).
+    """
+    url = database_url(settings, role, direct=direct, application_name=application_name)
+    options: dict[str, Any] = (
+        {} if isolation_level is None else {'isolation_level': isolation_level}
+    )
+    return create_engine(
+        url if database is None else url.set(database=database),
+        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
+        hide_parameters=HIDE_PARAMETERS,
+        poolclass=pool.NullPool,
+        **options,
+    )
+
+
 @contextmanager
 def one_off_connection(
     role: str = 'app',
@@ -306,28 +337,104 @@ def one_off_connection(
     *,
     direct: bool = True,
     database: str | None = None,
+    settings: DatabaseSettings | None = None,
+    isolation_level: str | None = None,
 ) -> Iterator[Connection]:
     """One unpooled connection, straight to the database host unless ``direct`` is false.
 
-    For session advisory locks (the single-beat lock, which must never meet a pooler) and
-    startup checks. Closing it ends the session and releases its locks. ``database`` replaces
-    the live database (``OP_DB_NAME``), for a look at the cluster through ``postgres``.
+    For startup checks and for a revision that changes the vector tables as their owner. Closing it
+    ends the session. ``database`` replaces the live database (``OP_DB_NAME``), for a look at the
+    cluster through ``postgres``; ``settings`` replaces the environment's (the migration runner is
+    pointed at another server through its settings).
     """
-    settings = DatabaseSettings.from_env()
-    url = database_url(
-        settings, role, direct=direct, application_name=application_name or f'op-{os.getpid()}'
-    )
-    engine = create_engine(
-        url if database is None else url.set(database=database),
-        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
-        hide_parameters=HIDE_PARAMETERS,
-        poolclass=pool.NullPool,
+    engine = _unpooled_engine(
+        settings or DatabaseSettings.from_env(),
+        role,
+        application_name or f'op-{os.getpid()}',
+        direct=direct,
+        database=database,
+        isolation_level=isolation_level,
     )
     try:
         with engine.connect() as connection:
             yield connection
     finally:
         engine.dispose()
+
+
+def server_engine(
+    settings: DatabaseSettings, database: str, application_name: str, *, autocommit: bool = False
+) -> Engine:
+    """An unpooled engine as the superuser on ``database`` of the direct host, never through a pooler.
+
+    For a dump's restore, the count of what came back and the swap of the live database
+    (``src/services/backup``); ``settings`` names the server, which is not always the live one.
+    The caller disposes it.
+    """
+    return _unpooled_engine(
+        settings,
+        'super',
+        application_name,
+        direct=True,
+        database=database,
+        isolation_level='AUTOCOMMIT' if autocommit else None,
+    )
+
+
+# libpq: probe an idle connection after 10 s, every 5 s, drop after 3 misses; fail a send that is
+# unacknowledged for 30 s, so a half-open connection fails in about 30 s instead of after the
+# kernel's retransmission time
+# (https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PARAMKEYWORDS).
+_KEEPALIVES = {
+    'keepalives': '1',
+    'keepalives_idle': '10',
+    'keepalives_interval': '5',
+    'keepalives_count': '3',
+    'tcp_user_timeout': '30000',
+}
+
+
+def direct_conninfo(
+    settings: DatabaseSettings,
+    role: str,
+    database: str,
+    application_name: str,
+    *,
+    keepalives: bool = False,
+) -> str:
+    """A libpq connection string to ``database`` on the direct host as ``role``.
+
+    Built with ``psycopg.conninfo.make_conninfo``, which quotes every value
+    (https://www.psycopg.org/psycopg3/docs/api/connections.html#psycopg.conninfo.make_conninfo).
+    ``keepalives`` adds the TCP keepalive and user-timeout parameters for a connection that is held
+    for a long time.
+    """
+    return psycopg.conninfo.make_conninfo(
+        host=settings.direct_host,
+        port=settings.port,
+        dbname=database,
+        user=settings.user(role),
+        password=settings.password(role),
+        sslmode=settings.sslmode,
+        application_name=application_name,
+        connect_timeout=CONNECT_TIMEOUT_S,
+        **(_KEEPALIVES if keepalives else {}),
+    )
+
+
+def connect_autocommit(conninfo: str) -> psycopg.Connection[Any]:
+    """A psycopg connection in autocommit mode: for ``CREATE DATABASE``, which cannot run in a
+    transaction block, and for a session advisory lock that is held for a process's life. The caller
+    closes it."""
+    return psycopg.connect(conninfo, autocommit=True)
+
+
+def server_connection(
+    settings: DatabaseSettings, database: str, application_name: str
+) -> psycopg.Connection[Any]:
+    """An autocommit connection as the superuser on ``database`` of the direct host (see
+    :func:`server_engine`); the caller closes it."""
+    return connect_autocommit(direct_conninfo(settings, 'super', database, application_name))
 
 
 def dispose_inherited_engines() -> None:
@@ -356,7 +463,9 @@ async def dispose_engines() -> None:
 
 __all__ = [
     'bind_async_engine',
+    'connect_autocommit',
     'current_async_engine',
+    'direct_conninfo',
     'dispose_engines',
     'dispose_inherited_engines',
     'get_async_engine',
@@ -368,4 +477,6 @@ __all__ = [
     'one_off_connection',
     'run_with_engine',
     'run_with_tick_engine',
+    'server_connection',
+    'server_engine',
 ]
