@@ -90,6 +90,12 @@ services:
       - ./scripts:/app/scripts:ro
       - ./examples:/app/examples:ro
 
+  phone-ingest-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
   interactive-worker:
     build: *root-build
     volumes:

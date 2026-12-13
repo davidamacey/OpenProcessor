@@ -1,5 +1,5 @@
 """The upload service against a real PostgreSQL (pending the wave run): the device an upload names, and
-what a finished member leaves in ``photo_files``.
+what a finished member leaves: an accepted row for the job to record, never a ``photo_files`` row of its own.
 
 Row-level security is the application role's: the service opens ``project_tx`` for the library it bound,
 so a device of another library is invisible to it. The front and the engine are fakes (the front's own
@@ -17,12 +17,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fixtures.job_rows import make_project, sql
 
-from phone._upload_world import CLIP_TRACKS, CREDENTIAL, DEVICE_ID, LOCAL_REF, SHA, FakeAccess
+from phone._upload_world import CREDENTIAL, DEVICE_ID, LOCAL_REF, SHA, FakeAccess, FakeOutbox
 from src.clients.photo_path_errors import PhotoPathRefusedError
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.phone import AdoptAnswer
-from src.services.phone import upload_admission, upload_facts, upload_finish
+from src.services.phone import upload_accept, upload_admission, upload_facts
 from src.services.phone.upload_refusal import UploadRefusedError
 
 
@@ -108,19 +108,29 @@ def _fake_front(monkeypatch: pytest.MonkeyPatch, key: int, *, refuse: bool = Fal
             calls.append('keep')
             return [SimpleNamespace(key=KEPT.format(key=key))]
 
-        async def tracks(self, _key: str, _size: int) -> Any:
-            return CLIP_TRACKS
+        async def originals_present(self, _project: int, keys: list[str]) -> list[bool]:
+            return [True for _ in keys]
 
-    monkeypatch.setattr(upload_finish.photo_path, 'get_photo_path_client', lambda: Client())
+    async def room(_project: uuid.UUID, _incoming: int) -> None:
+        return None
+
+    monkeypatch.setattr(upload_accept.photo_path, 'get_photo_path_client', lambda: Client())
+    monkeypatch.setattr(upload_accept.quota, 'precheck_project', room)
+    monkeypatch.setattr(upload_accept, 'Outbox', FakeOutbox)
     return calls
 
 
-def _members(pg: Any, photo: int) -> list[tuple[str, str, int]]:
+def _accepted(pg: Any, project: uuid.UUID) -> list[tuple[str, str, str]]:
+    """The accepted rows of the library: ``(role, state, kept key)``."""
     return sql(
         pg,
-        'SELECT role, storage_key, size_bytes FROM photo_files WHERE photo_key = %s ORDER BY role',
-        photo,
+        'SELECT role, state, kept_key FROM phone_uploads WHERE project_id = %s ORDER BY upload_key',
+        project,
     )
+
+
+def _photo_files(pg: Any, photo: int) -> int:
+    return sql(pg, 'SELECT count(*) FROM photo_files WHERE photo_key = %s', photo)[0][0]
 
 
 def test_a_device_is_found_in_its_own_library_only_and_only_for_its_own_key(pg: Any) -> None:
@@ -152,7 +162,7 @@ def test_a_library_with_no_such_device_refuses_it(pg: Any) -> None:
 
 
 @pytest.mark.parametrize('role', ['edited', 'recipe', 'motion'])
-def test_a_finished_member_is_recorded_once_on_the_photo_of_its_original(
+def test_a_finished_member_is_accepted_once_for_the_job_and_the_hook_writes_no_file_row(
     pg: Any, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
     project, key = _library(pg)
@@ -163,15 +173,12 @@ def test_a_finished_member_is_recorded_once_on_the_photo_of_its_original(
 
     for _ in range(2):  # a second identical upload changes nothing
         outcome = asyncio.run(
-            asyncio.wait_for(upload_finish.finish_upload(admitted, '/data/x/12-abc'), TIMEOUT_S)
+            asyncio.wait_for(upload_accept.accept_upload(admitted, '/data/x/12-abc'), TIMEOUT_S)
         )
         assert (outcome.image_id, outcome.result) == (image, 'member')
 
-    assert _members(pg, photo) == [(role, KEPT.format(key=key), ADOPTED.size)]
-    clips = sql(
-        pg, 'SELECT storage_key, codec, size_bytes FROM motion_clips WHERE photo_key = %s', photo
-    )
-    assert clips == ([(KEPT.format(key=key), 'hvc1', ADOPTED.size)] if role == 'motion' else [])
+    assert _accepted(pg, project) == [(role, 'queued', KEPT.format(key=key))]
+    assert _photo_files(pg, photo) == 0, 'a member is recorded by the drain, not by the hook'
 
 
 def test_the_edit_and_its_recipe_are_two_members_of_the_one_original(
@@ -179,14 +186,17 @@ def test_the_edit_and_its_recipe_are_two_members_of_the_one_original(
 ) -> None:
     project, key = _library(pg)
     _device(pg, project)
-    photo, image = _photo(pg, project)
+    _key, image = _photo(pg, project)
     _fake_front(monkeypatch, key)
-    for role in ('edited', 'recipe'):
-        admitted = _admit(project, key, _facts(role, image))
-        asyncio.run(
-            asyncio.wait_for(upload_finish.finish_upload(admitted, f'/data/x/{role}'), TIMEOUT_S)
+    for role, sha in (('edited', SHA), ('recipe', 'cd' * 32)):
+        facts = upload_facts.UploadFacts(
+            'photos', uuid.UUID(DEVICE_ID), role, sha, LOCAL_REF, image
         )
-    assert sorted(role for role, _, _ in _members(pg, photo)) == ['edited', 'recipe']
+        admitted = _admit(project, key, facts)
+        asyncio.run(
+            asyncio.wait_for(upload_accept.accept_upload(admitted, f'/data/x/{role}'), TIMEOUT_S)
+        )
+    assert sorted(role for role, _, _ in _accepted(pg, project)) == ['edited', 'recipe']
 
 
 def test_a_member_whose_original_is_not_in_the_library_writes_nothing_and_never_moves(
@@ -199,15 +209,15 @@ def test_a_member_whose_original_is_not_in_the_library_writes_nothing_and_never_
 
     with pytest.raises(UploadRefusedError) as refused:
         asyncio.run(
-            asyncio.wait_for(upload_finish.finish_upload(admitted, '/data/x/12-abc'), TIMEOUT_S)
+            asyncio.wait_for(upload_accept.accept_upload(admitted, '/data/x/12-abc'), TIMEOUT_S)
         )
 
     assert refused.value.code == 'upload_original_unknown'
     assert calls == []
-    assert sql(pg, 'SELECT count(*) FROM photo_files WHERE project_id = %s', project) == [(0,)]
+    assert _accepted(pg, project) == []
 
 
-def test_a_digest_mismatch_leaves_no_photo_and_no_member(
+def test_a_digest_mismatch_leaves_no_photo_and_no_row(
     pg: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, key = _library(pg)
@@ -220,10 +230,11 @@ def test_a_digest_mismatch_leaves_no_photo_and_no_member(
         admitted = _admit(project, key, facts)
         with pytest.raises(UploadRefusedError) as refused:
             asyncio.run(
-                asyncio.wait_for(upload_finish.finish_upload(admitted, '/data/x/12-abc'), TIMEOUT_S)
+                asyncio.wait_for(upload_accept.accept_upload(admitted, '/data/x/12-abc'), TIMEOUT_S)
             )
         assert refused.value.code == 'digest_mismatch'
 
     assert calls == ['adopt', 'adopt']
     assert sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', project) == before
-    assert _members(pg, photo) == []
+    assert _accepted(pg, project) == []
+    assert _photo_files(pg, photo) == 0

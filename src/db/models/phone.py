@@ -34,6 +34,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import EMPTY_OBJECT, NOW, Xid8, check, in_list
+from src.domain.client_names import MAX_NAME_BYTES
+from src.domain.phone_processing import MAX_CRASHES, MAX_ERROR_MESSAGE, UPLOAD_ROLES, UPLOAD_STATES
 from src.domain.phone_words import PASS_STATES, HintKind
 from src.schemas.curation.library_create import TitleDraftState
 from src.schemas.curation.phone import MAX_DEVICE_NAME, MAX_LAST_ERROR, Platform
@@ -296,3 +298,106 @@ class MemoryTitleDraft(Base):
     """The revision of the memory's facts the phone read; a draft of an older one is refused (H3)."""
     state: Mapped[str]
     at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+class PhoneUpload(Base):
+    """One upload the server has kept and not finished (revision ``0091_phone_uploads``; plan
+    ``docs/design/phone_async_ingest_plan.md`` section 5). The hook that ends a phone's upload keeps the bytes and
+    writes this row; a ``phone_upload_process`` job claims it, ingests the photo and deletes it, so a row that exists
+    is work not done (``queued``, ``waiting``, ``processing``) or a refusal to show (``failed``).
+
+    The content key ``(project, SHA-256, role)`` makes a repeated hook, a second device and a redelivered job one row.
+    ``image_id`` is the id the hook answered for an original; ``of_image_id`` names the original of a member. Neither
+    is a foreign key: the photo does not exist yet. ``job_id`` has no foreign key either, because the reaper deletes
+    old finished jobs. The statements and their indexes are in :mod:`src.db.repos.phone_uploads` (Q1 to Q8)."""
+
+    __tablename__ = 'phone_uploads'
+    __table_args__ = (
+        # Q1 insert and lookup by content, Q7 verify by SHA (the prefix project, SHA); also serves the project's key
+        UniqueConstraint('project_id', 'content_sha256', 'role', name='uq_phone_uploads_content'),
+        # Q2 a live original by its answered id: member admission, the presence check, the id of a new upload
+        Index(
+            'uq_phone_uploads_original_id',
+            'project_id',
+            'image_id',
+            unique=True,
+            postgresql_where=text("role = 'original'"),
+        ),
+        # Q3 the drain's claim and the tick's "has due rows"
+        Index(
+            'ix_phone_uploads_due',
+            'project_id',
+            'due_at',
+            'upload_key',
+            postgresql_where=text("state = 'queued'"),
+        ),
+        # Q4 release or fail the members of an original
+        Index(
+            'ix_phone_uploads_waiting',
+            'project_id',
+            'of_image_id',
+            postgresql_where=text("state = 'waiting'"),
+        ),
+        # Q5 the counts and notes of a page of devices, Q6 the library's live count
+        Index(
+            'ix_phone_uploads_device',
+            'project_id',
+            'device_key',
+            'state',
+            text('updated_at DESC'),
+        ),
+        # Q8 the rows of a drain that died
+        Index(
+            'ix_phone_uploads_processing',
+            'project_id',
+            'job_id',
+            postgresql_where=text("state = 'processing'"),
+        ),
+        # the SET NULL of a forgotten phone
+        fk_index('phone_uploads', 'device_key', partial=True),
+        check('role', in_list('role', UPLOAD_ROLES)),
+        check('content_sha256', 'octet_length(content_sha256) = 32'),
+        check('imohash', "imohash ~ '^[0-9a-f]{32}$'"),
+        check('size_bytes', 'size_bytes > 0'),
+        check('state', in_list('state', UPLOAD_STATES)),
+        check('original_id', "(role = 'original') = (image_id IS NOT NULL)"),
+        check('member_of', "(role <> 'original') = (of_image_id IS NOT NULL)"),
+        check('waiting_member', "state <> 'waiting' OR role <> 'original'"),
+        check('failed_code', "state <> 'failed' OR last_error_code IS NOT NULL"),
+        check('crashes', f'crashes >= 0 AND crashes <= {MAX_CRASHES}'),
+        check(
+            'client_name', f'client_name IS NULL OR octet_length(client_name) <= {MAX_NAME_BYTES}'
+        ),
+        check(
+            'last_error_message',
+            f'last_error_message IS NULL OR char_length(last_error_message) <= {MAX_ERROR_MESSAGE}',
+        ),
+    )
+
+    upload_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    device_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('phone_devices.device_key', ondelete='SET NULL')
+    )
+    """The phone that uploaded it; a forgotten phone's live rows still finish (the key becomes ``NULL``)."""
+    role: Mapped[str]
+    content_sha256: Mapped[bytes] = mapped_column(LargeBinary)
+    imohash: Mapped[str]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    kept_key: Mapped[str]
+    """The kept object's key in the store (``KeptFile.key``)."""
+    extension: Mapped[str] = mapped_column(server_default=text("''"))
+    """The video extension of the kept file, ``''`` for a photo."""
+    image_id: Mapped[uuid.UUID | None]
+    of_image_id: Mapped[uuid.UUID | None]
+    local_ref: Mapped[str | None]
+    client_name: Mapped[str | None]
+    state: Mapped[str]
+    due_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    job_id: Mapped[uuid.UUID | None]
+    crashes: Mapped[int] = mapped_column(SmallInteger, server_default=text('0'))
+    """Claims that ended with no outcome; at :data:`~src.domain.phone_processing.MAX_CRASHES` the row fails."""
+    last_error_code: Mapped[str | None]
+    last_error_message: Mapped[str | None]
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)

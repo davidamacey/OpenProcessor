@@ -8,7 +8,7 @@ set -eu
 member_backoff_wait worker
 member_oom_adjust 500
 member_metrics_dir worker
-queues=jobs,library,library_scan,open_vocab,media_analyse,media_transcode
+queues=jobs,phone_ingest,library,library_scan,open_vocab,media_analyse,media_transcode
 if [ -n "${OP_HOME_CURATION:-}" ]; then
     queues=$queues,cluster,autolabel,assist_loop
 fi

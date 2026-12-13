@@ -14,7 +14,7 @@
 # the active services below, so on the home layout the split names are not part of it and `api` is the combined
 # container; tests/installer/test_backup_app_services.py pins every name to a service some layout defines.
 _BACKUP_APP_SERVICES=(
-    api api-py jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower cluster-worker library-worker library-scan-worker media-remux-worker media-transcode-worker media-analyse-worker library-render
+    api api-py jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower cluster-worker library-worker library-scan-worker phone-ingest-worker media-remux-worker media-transcode-worker media-analyse-worker library-render
     curation-detection-worker curation-vlm-worker curation-auto-label-worker
     curation-assist-loop-worker backup-worker
 )

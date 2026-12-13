@@ -46,9 +46,9 @@ def downgrade_sql() -> str:
     return ' '.join(_render('downgrade').split())
 
 
-def test_the_revision_chains_on_0089_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0089_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0090_export_template_kind' == HEAD
+    assert module.revision == '0090_export_template_kind'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0089_expressions_stage'
     named = {
@@ -57,7 +57,11 @@ def test_the_revision_chains_on_0089_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD
+    # 0091 and later chain on it: the head of the code reaches 0090 through the later down_revisions
+    assert code_head() == HEAD != module.revision
+    revision = code_head()
+    while revision != module.revision:
+        revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
 
 
 def test_the_model_list_is_the_revisions_and_the_kind_is_new() -> None:

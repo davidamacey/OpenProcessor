@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
+from src.domain import phone_processing
+
 
 HdrKind = Literal['none', 'gain_map', 'pq', 'hlg']
 HintKind = Literal['text', 'labels', 'quality', 'aesthetics']
@@ -18,11 +20,18 @@ PassState = Literal['idle', 'running', 'deferred']
 PASS_STATES: Final[tuple[PassState, ...]] = ('idle', 'running', 'deferred')
 """Where the phone's backup pass is: ``running`` (uploading now), ``deferred`` (waiting for the system to let it run:
 power, network, or the app in the background) or ``idle``."""
-DeviceState = Literal['backed_up', 'waiting', 'failing', 'not_seen']
-DEVICE_STATES: Final[tuple[DeviceState, ...]] = ('backed_up', 'waiting', 'failing', 'not_seen')
+DeviceState = Literal['backed_up', 'processing', 'waiting', 'failing', 'not_seen']
+DEVICE_STATES: Final[tuple[DeviceState, ...]] = (
+    'backed_up',
+    'processing',
+    'waiting',
+    'failing',
+    'not_seen',
+)
 
 DEVICE_STATE_WORDS: Final[dict[DeviceState, str]] = {
     'backed_up': 'Backed up',
+    'processing': 'Processing on the server',
     'waiting': 'Waiting',
     'failing': 'Failing',
     'not_seen': 'Not seen',
@@ -66,8 +75,17 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
         'This phone request is not waiting for you: it was answered, it ran out, or no phone has scanned it yet.'
     ),
     'quota_exceeded': 'There is not enough space left in your allowance for this file.',
+    'processing_backlog': (
+        'The server is still processing earlier photos. The phone will send this one shortly.'
+    ),
+    'upload_original_not_stored': phone_processing.ORIGINAL_NOT_STORED_WORDS,
+    'processing_failed': phone_processing.PROCESSING_FAILED_WORDS,
 }
 REFUSAL_CODES: Final[tuple[str, ...]] = tuple(REFUSAL_WORDS)
+UPLOAD_RESULTS: Final = ('accepted', 'duplicate', 'member')
+"""The values of the ``OP-Result`` header that ends an upload: the original was kept and its processing is queued (its
+photo is not in the library yet), the library already holds those bytes, or a part of a photo was kept (the part is recorded
+on its original, now or when that original is stored)."""
 FORGET_BODY: Final = (
     'This library stops backing up this phone and its key is ended. The photos already backed up '
     'stay in the library. To back up again, connect the phone again.'

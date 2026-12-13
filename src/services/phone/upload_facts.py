@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.domain.client_names import read_client_name
+from src.domain.phone_processing import UPLOAD_ROLES
 from src.domain.wire_ids import parse_dashed, parse_wire, to_wire
 from src.services.phone.upload_refusal import UploadRefusedError, invalid_request
 
@@ -30,8 +31,7 @@ SHA256: Final = 'OP-Sha256'
 LOCAL_REF: Final = 'OP-Local-Ref'
 NAME: Final = 'OP-Name'
 """The asset's original file name, an optional fact (``src.domain.client_names``)."""
-ROLES: Final = ('original', 'edited', 'recipe', 'motion')
-"""The parts of a photo a phone sends: the file itself, its edited render, its edit recipe, its Live clip."""
+ROLES: Final = UPLOAD_ROLES
 MAX_LIBRARY_CHARS: Final = 128
 
 _SHA256 = re.compile(r'[0-9a-f]{64}')
@@ -48,10 +48,6 @@ class UploadFacts:
     local_ref: str
     of: str | None
     name: str | None = None
-
-    @property
-    def is_member(self) -> bool:
-        return self.role != 'original'
 
     def as_metadata(self) -> dict[str, str]:
         """The facts under their canonical names, as the upload's stored metadata."""

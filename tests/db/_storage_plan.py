@@ -25,6 +25,7 @@ import _phone_chain_floor_plan as phone_chain_floor
 import _phone_pairing_plan as phone_pairing
 import _phone_pass_plan as phone_pass
 import _phone_plan as phone
+import _phone_uploads_plan as phone_uploads
 import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
@@ -489,6 +490,7 @@ COLUMNS_NOW = {
         *ADDED_COLUMNS_0082['video_still_boxes'],
     ),
     **privacy_reads.COLUMNS,
+    **phone_uploads.COLUMNS,  # 0091
     **culling.COLUMNS,
     **camera_clock.COLUMNS,
     **motion.COLUMNS,
@@ -519,6 +521,7 @@ TABLES_NOW = (
     | video14.TABLES
     | still_boxes.TABLES
     | privacy_reads.TABLES
+    | phone_uploads.TABLES
     | culling.TABLES
     | camera_clock.TABLES
     | motion.TABLES

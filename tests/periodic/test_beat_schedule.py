@@ -27,6 +27,7 @@ EXPECTED = {
     'upload_sweep',
     'direct_upload_sweep',
     'phone_upload_sweep',
+    'phone_upload_drain',
     'reload_promoted',
     'serving_inventory',
     'resource_reachability',

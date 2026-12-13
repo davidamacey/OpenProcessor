@@ -38,6 +38,7 @@ from src.services.periodic import (
     near_dup_ticks,
     open_vocab_sweep,
     outbound_tick,
+    phone_upload_drain,
     phone_upload_sweep,
     plate_text_purge,
     plate_text_retention,
@@ -101,6 +102,12 @@ def direct_upload_sweep_tick() -> None:
 def phone_upload_sweep_tick() -> None:
     """Remove the files of phone uploads nobody has touched for the expiry."""
     run_periodic('phone_upload_sweep', phone_upload_sweep.tick())
+
+
+@app.task(name='op.periodic.phone_upload_drain', **_TICK)
+def phone_upload_drain_tick() -> None:
+    """Start the drain of a library's phone uploads that the hook's own start missed or that were held up."""
+    run_periodic('phone_upload_drain', phone_upload_drain.tick())
 
 
 @app.task(name='op.periodic.job_stats', **_TICK)

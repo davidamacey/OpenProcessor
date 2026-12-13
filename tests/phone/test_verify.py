@@ -16,7 +16,12 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.session import async_session_factory, project_tx
-from src.schemas.curation.phone import BackupCheckRequest, CheckItem, VerifyItem, VerifyRequest
+from src.schemas.curation.phone_backup import (
+    BackupCheckRequest,
+    CheckItem,
+    VerifyItem,
+    VerifyRequest,
+)
 from src.services.phone import backup, devices
 from tests.phone.test_sync_marks import _library
 
@@ -188,3 +193,67 @@ def test_a_photo_in_the_trash_is_never_kept_until_it_is_restored(pg: Any) -> Non
     assert front.asked == []
     sql(pg, 'UPDATE photo_state SET trashed_at = NULL WHERE project_id = %s', project)
     assert [i.result for i in _verify(project, [(ids[0], shas[0])], front).items] == ['kept']
+
+
+def _accept(pg: Any, project: uuid.UUID, sha: bytes, state: str, **columns: Any) -> None:
+    """One ``phone_uploads`` row of the library (the table the hook writes and the job closes)."""
+    values = {'role': 'original', 'last_error_code': None, 'last_error_message': None, **columns}
+    if state == 'failed':
+        values['last_error_code'] = values['last_error_code'] or 'format_undetected'
+    sql(
+        pg,
+        'INSERT INTO phone_uploads (project_id, role, content_sha256, imohash, size_bytes, kept_key, image_id, '
+        'state, last_error_code, last_error_message) VALUES (%s, %s, %s, %s, 10, %s, gen_random_uuid(), %s, %s, %s)',
+        project,
+        values['role'],
+        sha,
+        sha.hex()[:32],
+        f'store/u/{sha.hex()[:8]}',
+        state,
+        values['last_error_code'],
+        values['last_error_message'],
+    )
+
+
+def test_bytes_an_accepted_upload_holds_are_processing_failed_ones_are_not_stored(pg: Any) -> None:
+    project, ids, shas = _library_with(pg, 1)
+    moving, held_up, refused, unknown = (
+        hashlib.sha256(f'up {n}'.encode()).digest() for n in range(4)
+    )
+    _accept(pg, project, moving, 'processing')
+    _accept(pg, project, held_up, 'queued', last_error_message='The photo engine is not running.')
+    _accept(pg, project, refused, 'failed', last_error_message='Unreadable.')
+    front = _Front()
+    answered = _verify(
+        project,
+        [
+            (uuid.uuid4().hex, moving),
+            (uuid.uuid4().hex, held_up),
+            (uuid.uuid4().hex, refused),
+            (uuid.uuid4().hex, unknown),
+            (ids[0], shas[0]),
+        ],
+        front,
+    )
+    assert [(i.result, i.reason) for i in answered.items] == [
+        ('processing', None),
+        ('processing', 'The photo engine is not running.'),
+        ('not_stored', 'Unreadable.'),
+        ('missing', None),
+        ('kept', None),
+    ]
+    assert answered.recheck_after_s == 60
+
+
+def test_the_presence_check_counts_an_accepted_original_as_present(pg: Any) -> None:
+    project, ids, _ = _library_with(pg, 1)
+    sha = hashlib.sha256(b'accepted').digest()
+    _accept(pg, project, sha, 'queued')
+    wire = sql(
+        pg,
+        "SELECT replace(image_id::text, '-', '') FROM phone_uploads WHERE project_id = %s",
+        project,
+    )[0][0]
+    other = sql(pg, "SELECT replace(gen_random_uuid()::text, '-', '')")[0][0]
+    answered = _check(project, [ids[0], wire, other])
+    assert [i.state for i in answered.items] == ['present', 'present', 'absent']

@@ -20,6 +20,7 @@ _STATUS: Final[dict[str, int]] = {
     'library_not_writable': 403,
     'device_not_found': 404,
     'upload_original_unknown': 409,
+    'upload_original_not_stored': 409,
     'upload_role_invalid': 422,
     'invalid_request': 422,
     'digest_mismatch': 422,
@@ -28,6 +29,7 @@ _STATUS: Final[dict[str, int]] = {
     'photo_too_large': 413,
     'quota_exceeded': 413,
     'storage_unavailable': 503,
+    'processing_backlog': 503,
 }
 _WORDS: Final[dict[str, str]] = {
     **phone_words.REFUSAL_WORDS,
@@ -35,7 +37,14 @@ _WORDS: Final[dict[str, str]] = {
     'storage_unavailable': phone_words.UPLOAD_BUSY_WORDS,
 }
 RETRY_AFTER_S: Final = 30
-"""Sent with a 503: the phone tries again after this many seconds."""
+"""Sent with ``storage_unavailable``: the phone tries again after this many seconds (RFC 9110 section 10.2.3)."""
+PROCESSING_BACKLOG_RETRY_S: Final = 60
+"""Sent with ``processing_backlog``: the server needs longer to work through what it holds than to answer a busy moment."""
+_RETRY_AFTER: Final[dict[str, int]] = {
+    'storage_unavailable': RETRY_AFTER_S,
+    'processing_backlog': PROCESSING_BACKLOG_RETRY_S,
+}
+"""Every refusal with status 503 and the seconds its ``Retry-After`` says."""
 
 
 class UploadRefusedError(Exception):
@@ -51,7 +60,7 @@ class UploadRefusedError(Exception):
         """What tusd sends the client."""
         header = {'Content-Type': 'application/json'}
         if self.status == 503:
-            header['Retry-After'] = str(RETRY_AFTER_S)
+            header['Retry-After'] = str(_RETRY_AFTER[self.code])
         body = {'detail': error_body(cast('ErrorCode', self.code), self.message)}
         return HookHTTPResponse(status_code=self.status, body=json.dumps(body), header=header)
 

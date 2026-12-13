@@ -16955,6 +16955,9 @@
               "photo_too_large",
               "upload_role_invalid",
               "upload_original_unknown",
+              "upload_original_not_stored",
+              "processing_backlog",
+              "processing_failed",
               "library_not_writable",
               "credential_refused",
               "device_code_invalid",
@@ -52779,11 +52782,13 @@
             "last_backup_at": "2026-11-30T21:40:11Z",
             "last_seen_at": "2026-11-30T21:40:12Z",
             "name": "Anna's iPhone",
+            "not_stored": 0,
             "os_version": "18.2",
             "pass_started_at": "2026-11-30T21:39:50Z",
             "pass_state": "running",
             "pass_total": 12,
             "platform": "ios",
+            "processing": 0,
             "settings": {
               "include_videos": true,
               "upload_on_cellular": false
@@ -52852,6 +52857,24 @@
             "title": "Name",
             "type": "string"
           },
+          "not_stored": {
+            "description": "Uploads of this phone the server kept and could not store as a photo, counted by the server.",
+            "minimum": 0.0,
+            "title": "Not Stored",
+            "type": "integer"
+          },
+          "not_stored_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest sentence that says why a file was not stored; null when none failed.",
+            "title": "Not Stored Note"
+          },
           "os_version": {
             "title": "Os Version",
             "type": "string"
@@ -52892,6 +52915,24 @@
             "title": "Platform",
             "type": "string"
           },
+          "processing": {
+            "description": "Uploads of this phone the server holds and has not finished (queued, waiting for their original, or being processed), counted by the server.",
+            "minimum": 0.0,
+            "title": "Processing",
+            "type": "integer"
+          },
+          "processing_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest sentence that says why that work is held up (the photo engine is not running, the database is busy); null while it is moving.",
+            "title": "Processing Note"
+          },
           "settings": {
             "additionalProperties": {
               "anyOf": [
@@ -52913,6 +52954,7 @@
           "state": {
             "enum": [
               "backed_up",
+              "processing",
               "waiting",
               "failing",
               "not_seen"
@@ -52943,6 +52985,10 @@
           "backed_up",
           "waiting",
           "failed",
+          "processing",
+          "processing_note",
+          "not_stored",
+          "not_stored_note",
           "last_error",
           "settings",
           "state",
@@ -52971,11 +53017,13 @@
                 "last_backup_at": "2026-11-30T21:40:11Z",
                 "last_seen_at": "2026-11-30T21:40:12Z",
                 "name": "Anna's iPhone",
+                "not_stored": 0,
                 "os_version": "18.2",
                 "pass_started_at": "2026-11-30T21:39:50Z",
                 "pass_state": "running",
                 "pass_total": 12,
                 "platform": "ios",
+                "processing": 0,
                 "settings": {
                   "include_videos": true,
                   "upload_on_cellular": false
@@ -89550,10 +89598,25 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "recheck_after_s": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds to wait before verifying again; null when no item is `processing`. Shorter while the uploads are moving, longer while one is held up.",
+            "title": "Recheck After S"
           }
         },
         "required": [
-          "items"
+          "items",
+          "recheck_after_s"
         ],
         "title": "VerifyAnswer",
         "type": "object"
@@ -89602,17 +89665,31 @@
           }
         ],
         "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served sentence for `not_stored` of a file the server could not store, and for `processing` while it is held up (its photo engine is down, its database busy); null otherwise.",
+            "title": "Reason"
+          },
           "ref": {
             "title": "Ref",
             "type": "string"
           },
           "result": {
-            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but not a copy to rely on: its file is not stored, or the photo is in the trash.",
+            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but not a copy to rely on: its file is not stored, the photo is in the trash, or the server kept the file and could not store it as a photo (`reason` says why). `processing`: the server holds the bytes safely and has not finished with them: do not send again, do not delete, ask again after `recheck_after_s`.",
             "enum": [
               "kept",
               "missing",
               "different",
-              "not_stored"
+              "not_stored",
+              "processing"
             ],
             "title": "Result",
             "type": "string"
@@ -89620,7 +89697,8 @@
         },
         "required": [
           "ref",
-          "result"
+          "result",
+          "reason"
         ],
         "title": "VerifyOutcome",
         "type": "object"

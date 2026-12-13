@@ -3285,6 +3285,10 @@ export interface PhoneDevice {
   backed_up: number;
   waiting: number;
   failed: number;
+  processing: number;
+  processing_note: string | null;
+  not_stored: number;
+  not_stored_note: string | null;
   last_error: string | null;
   settings: Record<string, boolean | number | string>;
   state: string;
@@ -5829,6 +5833,7 @@ export interface VehiclesQuery {
 
 export interface VerifyAnswer {
   items: VerifyOutcome[];
+  recheck_after_s: number | null;
 }
 
 export interface VerifyItem {
@@ -5840,6 +5845,7 @@ export interface VerifyItem {
 export interface VerifyOutcome {
   ref: string;
   result: string;
+  reason: string | null;
 }
 
 export interface VerifyRequest {

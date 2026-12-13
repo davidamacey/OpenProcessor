@@ -30,6 +30,7 @@ from phone._upload_world import (
     refusal_of,
 )
 from src.domain import phone_words
+from src.domain.wire_ids import to_uuid
 from src.schemas.curation.phone_upload_hooks import HookRequest
 
 
@@ -204,6 +205,104 @@ async def test_the_limit_is_the_served_ingest_limit_unless_set(
     cap = 4 * 1024**3
     assert refusal_of(await create(hook('pre-create', size=cap + 1)))[1] == 'upload_too_large'
     assert 'ChangeFileInfo' in await create(hook('pre-create', size=cap))
+
+
+# --- pre-create: a member of an accepted original, and the backlog bound ---------------------------------
+
+
+def _member_creation() -> HookRequest:
+    return hook('pre-create', header=headers(**{'Op-Role': 'motion', 'Op-Of': ORIGINAL}))
+
+
+@pytest.mark.asyncio
+async def test_a_member_of_an_original_accepted_and_not_stored_yet_is_admitted(
+    world: World,
+) -> None:
+    world.photos = {}
+    world.uploads.add(
+        role='original', image_id=to_uuid(ORIGINAL), content_sha256=bytes(32), state='queued'
+    )
+    answer = await create(_member_creation())
+    assert 'RejectUpload' not in answer
+    assert 'ChangeFileInfo' in answer
+
+
+@pytest.mark.asyncio
+async def test_a_member_of_an_original_the_server_could_not_store_is_refused(
+    world: World,
+) -> None:
+    world.photos = {}
+    world.uploads.add(
+        role='original', image_id=to_uuid(ORIGINAL), content_sha256=bytes(32), state='failed'
+    )
+    answer = await create(_member_creation())
+    assert answer['RejectUpload'] is True
+    assert refusal_of(answer) == (
+        409,
+        'upload_original_not_stored',
+        phone_words.REFUSAL_WORDS['upload_original_not_stored'],
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_library_at_its_backlog_is_refused_before_a_byte_is_sent(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PHONE_PROCESSING_MAX_PENDING', '50')
+    for n in range(50):
+        world.uploads.add(content_sha256=bytes([n]) * 32, image_id=uuid.uuid4())
+
+    answer = await create(hook('pre-create'))
+
+    assert answer['RejectUpload'] is True
+    assert refusal_of(answer) == (
+        503,
+        'processing_backlog',
+        phone_words.REFUSAL_WORDS['processing_backlog'],
+    )
+    assert answer['HTTPResponse']['Header']['Retry-After'] == '60'
+
+
+@pytest.mark.asyncio
+async def test_a_library_under_its_backlog_admits_the_upload_and_failed_rows_do_not_count(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PHONE_PROCESSING_MAX_PENDING', '50')
+    for n in range(49):
+        world.uploads.add(content_sha256=bytes([n]) * 32, image_id=uuid.uuid4())
+    for n in range(100, 160):
+        world.uploads.add(content_sha256=bytes([n]) * 32, image_id=uuid.uuid4(), state='failed')
+    assert 'ChangeFileInfo' in await create(hook('pre-create'))
+
+
+@pytest.mark.parametrize('value', ['49', '100001', 'many'])
+def test_a_backlog_bound_out_of_range_refuses_the_start(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    from src.config.env import EnvError
+    from src.config.phone import processing_max_pending
+
+    monkeypatch.setenv('OP_PHONE_PROCESSING_MAX_PENDING', value)
+    with pytest.raises(EnvError, match='OP_PHONE_PROCESSING_MAX_PENDING'):
+        processing_max_pending()
+
+
+def test_the_backlog_bound_is_two_thousand_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.config.phone import processing_max_pending
+
+    monkeypatch.delenv('OP_PHONE_PROCESSING_MAX_PENDING', raising=False)
+    assert processing_max_pending() == 2_000
+
+
+@pytest.mark.parametrize(
+    ('code', 'retry'), [('processing_backlog', '60'), ('storage_unavailable', '30')]
+)
+def test_a_503_refusal_says_when_to_come_back_by_its_own_code(code: str, retry: str) -> None:
+    from src.services.phone.upload_refusal import UploadRefusedError
+
+    sent = UploadRefusedError(code).to_http_response().model_dump(by_alias=True)
+    assert sent['StatusCode'] == 503
+    assert sent['Header']['Retry-After'] == retry
 
 
 # --- post-terminate and other events -----------------------------------------------------------------

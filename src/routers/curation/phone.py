@@ -53,8 +53,6 @@ from src.routers.curation._range_send import first_range_scope
 from src.routers.curation.sharing._pictures import send_download, send_picture
 from src.routers.curation.sharing.scopes import AlbumScopeDep
 from src.schemas.curation.phone import (
-    BackupCheckAnswer,
-    BackupCheckRequest,
     DeviceId,
     DeviceReport,
     HintBatch,
@@ -67,6 +65,10 @@ from src.schemas.curation.phone import (
     SyncLine,
     SyncResetRequest,
     SyncStreamRequest,
+)
+from src.schemas.curation.phone_backup import (
+    BackupCheckAnswer,
+    BackupCheckRequest,
     VerifyAnswer,
     VerifyRequest,
 )

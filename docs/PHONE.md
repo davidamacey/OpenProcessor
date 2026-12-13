@@ -46,11 +46,16 @@ twice and carries on after the app was closed or the network dropped. Settings:
 | Picture cache | How much space browsing may keep on the phone (1, 2, 5 or 10 GB) |
 
 A video backs up the same way as a photo, up to `OP_PHONE_UPLOAD_MAX_BYTES` (4 GiB by default; the upload resumes
-after a break). When the last byte is in, the server tells a video from a photo by the first bytes of the file (an MP4,
-QuickTime or 3GP container), keeps the original and registers it in the library at once, the same way the library
-scan does; its analysis runs later on the media worker. The answer is the same as for a photo: the video's id, and
-`ingested`, or `duplicate` when the library already holds exactly that file. The clip of a Live Photo is a part of
-its photo, not a video of its own. Video types other than MP4, QuickTime and 3GP are not accepted by the library.
+after a break). When the last byte is in, the server checks the file's SHA-256 against the one the phone sent, keeps
+the original in its store and answers at once, in a fraction of a second whatever the photo engine is doing: the
+upload's answer header `OP-Result` is `accepted` (the file is kept and its processing is queued), `duplicate` when the
+library already holds exactly that file, or `member` for a part of a photo (an edit, its recipe, a Live Photo's clip);
+`OP-Image-Id` is the id the photo will have. The answer does not say the photo is in the library: a job
+(`phone_upload_process`, run by the `phone-ingest-worker` service, one drain at a time per library) then reads the
+file, tells a video from a photo by the first bytes (an MP4, QuickTime or 3GP container), ingests a photo through the
+photo engine and registers a video the way the library scan does; its analysis runs later on the media worker. The
+clip of a Live Photo is a part of its photo, not a video of its own; a part sent while its original is still being
+processed waits for it and is recorded the moment the original is stored. Video types other than MP4, QuickTime and 3GP are not accepted by the library.
 
 On iPhone the system decides when background work runs; on Android about every 6 hours at best. "Back up now"
 is the sure way. When it would send a hundred photos and videos or more, it asks first and shows how many.
@@ -76,6 +81,18 @@ time. "Waiting for iOS to run backup" appears only when nothing is in flight and
 server refuses counts as failed, shows its served sentence under "Failed" and is tried again after 30 s, then 60 s and
 so on, up to an hour. The Photos tab reads the library again when the app comes to the foreground, when a pass ends,
 when an upload is accepted and on pull-to-refresh.
+
+**What the server says while it works.** A file goes through four steps, each told the same way to the phone and
+the Phones page: uploaded (the bytes are safe on the server), **processing on the server** (a queued or running job
+holds them; the verify answer is `processing`), backed up (verify answers `kept`: the photo is in the library and its
+file is stored) or **not stored** (the server kept the file and could not make a photo of it; the sentence says why,
+and the file is safe until the phone sends it again). The phone deletes nothing on `uploaded` or `processing`, only on
+`kept`; while something is processing it asks verify again after `recheck_after_s` (10 s while the uploads move, 60 s
+while one is held up, for example by a photo engine that is not running). `OP_PHONE_PROCESSING_MAX_PENDING` (default
+2,000, 50 to 100,000) bounds how many accepted uploads one library may hold unfinished: at that many, a new upload is
+refused when it is created, before a byte is sent, with `503 processing_backlog` and `Retry-After: 60`, and the phone
+sends it again a minute later. A bad database moment at the end of an upload is `503 storage_unavailable` with
+`Retry-After: 30`; the file is sent again and nothing is stored twice.
 
 **Status and lists.** The Backup tab always shows, from the phone's own queue and with no server needed, how many
 photos and videos are left to back up and how big they are, how many are backed up and how many failed, and the
@@ -122,8 +139,10 @@ and the photos deleted on one side only.
 
 ### The Phones page
 
-In the web app, library, Phones: one row per phone with its state in words, the last backup, the app version
-and the last error, and "Forget" to end its key.
+In the web app, library, Phones: one row per phone with its state in words (Backed up, Processing on the server,
+Waiting, Failing, Not seen), the last backup, the app version, how many of its uploads the server is still processing
+(with the sentence that says why they are held up) and how many it could not store (with the latest sentence), and the
+last error, and "Forget" to end its key; forgetting also drops the uploads the server could not store.
 
 ### Troubleshooting
 
@@ -132,6 +151,8 @@ and the last error, and "Forget" to end its key.
 | The server cannot be reached | Check both ports are open (`./openprocessor network status`). "This server's certificate is not the one this phone was connected to": scan the code on the Phones page again |
 | Photos wait and never upload | The upload address is the host of `OP_PUBLIC_URL` and port 4617; set `OP_PHONE_UPLOAD_PUBLIC_URL` if the phone reaches the server by another name. `./openprocessor logs phone-upload` |
 | A photo or video shows under Failed | Its row names the reason; a file over `OP_PHONE_UPLOAD_MAX_BYTES` (default 4 GiB) is refused when the upload starts (the upload service answers `413` in plain text, `ERR_MAX_SIZE_EXCEEDED`, before the server's own check runs; the app shows it as a refusal, not a retry); a photo above what the image engine reads (`OP_FRAME_ENGINE_MAX_MESSAGE_MIB`, default 256 MiB for one photo file) is refused when it has arrived as "too large for this server to read", with the limit in the sentence; a reverse proxy of your own in front of the upload URL must also allow bodies that large |
+| A phone says "Processing on the server" for a long time | The row's sentence says what holds it up. "The server's photo engine is not running": start `frame-engine` (`./openprocessor status`); the photos are safe and are processed when it is back. `./openprocessor logs phone-ingest-worker` shows the job |
+| A phone's upload is refused with "still processing earlier photos" | `OP_PHONE_PROCESSING_MAX_PENDING` accepted uploads are waiting; the phone sends the file again after a minute, no action needed |
 | The phone was forgotten | Pair it again |
 
 To report a problem, use the list in [phone_device_testing.md](phone_device_testing.md#report-a-problem).

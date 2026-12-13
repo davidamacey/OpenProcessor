@@ -60,8 +60,6 @@ FeedKind = Literal[
 ]
 Media = Literal['photo', 'video', 'live']
 Platform = Literal['ios', 'android']
-BackupPresence = Literal['present', 'absent']
-VerifyResult = Literal['kept', 'missing', 'different', 'not_stored']
 ResetReason = Literal['requested', 'ahead', 'pruned', 'kind_changed']
 
 UUID_PATTERN = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
@@ -739,6 +737,10 @@ class PhoneDevice(LibraryResponse):
         backed_up=18_240,
         waiting=12,
         failed=0,
+        processing=0,
+        processing_note=None,
+        not_stored=0,
+        not_stored_note=None,
         last_error=None,
         settings={'upload_on_cellular': False, 'include_videos': True},
         state=phone_words.DEVICE_STATES[0],
@@ -760,6 +762,22 @@ class PhoneDevice(LibraryResponse):
     backed_up: int = Field(ge=0)
     waiting: int = Field(ge=0)
     failed: int = Field(ge=0)
+    processing: int = Field(
+        ge=0,
+        description='Uploads of this phone the server holds and has not finished (queued, waiting for their '
+        'original, or being processed), counted by the server.',
+    )
+    processing_note: str | None = Field(
+        description='The latest sentence that says why that work is held up (the photo engine is not running, '
+        'the database is busy); null while it is moving.'
+    )
+    not_stored: int = Field(
+        ge=0,
+        description='Uploads of this phone the server kept and could not store as a photo, counted by the server.',
+    )
+    not_stored_note: str | None = Field(
+        description='The latest sentence that says why a file was not stored; null when none failed.'
+    )
     last_error: str | None
     settings: dict[str, SettingValue]
     state: phone_words.DeviceState
@@ -808,77 +826,6 @@ class PhoneDevices(CountedPage):
         description='Seconds the feed is held back by a transaction left open on the server; 0 when none.',
     )
     feed_sentence: str | None = Field(description='Served when the feed is held back; else null.')
-
-
-# --- backup -----------------------------------------------------------------------------
-
-
-class CheckItem(LibraryWire):
-    """One asset the phone asks about: its own handle and the id it computed from the file."""
-
-    model_config = example(ref='9d2f6c0a41', image_id=IMAGE_ID)
-
-    ref: LocalRef
-    image_id: str
-
-
-class BackupCheckRequest(LibraryWire):
-    """``POST {L}/phone/backup/check``: which of these does the library hold. Planning only."""
-
-    model_config = example(device_id=DEVICE_ID, items=[sample(CheckItem)])
-
-    device_id: DeviceId
-    items: list[CheckItem] = Field(min_length=1, max_length=MAX_CHECK_ITEMS)
-
-
-class CheckResult(LibraryResponse):
-    model_config = example(ref='9d2f6c0a41', state='absent')
-
-    ref: str
-    state: BackupPresence = Field(
-        description='`present` is a plan, never a proof: only verify allows a deletion.'
-    )
-
-
-class BackupCheckAnswer(LibraryResponse):
-    model_config = example(items=[sample(CheckResult)])
-
-    items: list[CheckResult]
-
-
-class VerifyItem(LibraryWire):
-    """One asset whose copy the phone wants proved: the SHA-256 of its file."""
-
-    model_config = example(ref='9d2f6c0a41', image_id=IMAGE_ID, sha256=SHA256_HEX)
-
-    ref: LocalRef
-    image_id: str
-    sha256: Sha256Hex
-
-
-class VerifyRequest(LibraryWire):
-    """``POST {L}/phone/backup/verify``: prove the stored copies before the phone deletes anything."""
-
-    model_config = example(device_id=DEVICE_ID, items=[sample(VerifyItem)])
-
-    device_id: DeviceId
-    items: list[VerifyItem] = Field(min_length=1, max_length=MAX_VERIFY_ITEMS)
-
-
-class VerifyOutcome(LibraryResponse):
-    model_config = example(ref='9d2f6c0a41', result='kept')
-
-    ref: str
-    result: VerifyResult = Field(
-        description='`kept`: held, the same bytes, the file is stored. `missing`: not in the library. '
-        '`different`: held under this id with other bytes. `not_stored`: held, but not a copy to rely on: its file is not stored, or the photo is in the trash.'
-    )
-
-
-class VerifyAnswer(LibraryResponse):
-    model_config = example(items=[sample(VerifyOutcome)])
-
-    items: list[VerifyOutcome]
 
 
 # --- hints (chapter 17) ------------------------------------------------------------------

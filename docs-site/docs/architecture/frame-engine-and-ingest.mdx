@@ -185,8 +185,9 @@ and `detect_near_duplicates` options of the core routes only narrow it for the r
 ## The ingest flow
 
 A photo reaches the flow three ways: the Rust upload receiver (`op_ingest`) streams it to the landing zone and
-the Python ingest is called for it; a folder or bucket scan names files by key; the phone's tusd hook moves a
-finished upload into landing. In every case the engine reads the file by key (`source` input), so the photo is
+the Python ingest is called for it; a folder or bucket scan names files by key; the phone's tusd hook keeps a
+finished upload in the store and queues the job `phone_upload_process`, which ingests it (the hook never calls the
+engine: it answers within a fraction of a second, the job answers for the photo later). In every case the engine reads the file by key (`source` input), so the photo is
 not copied through a message.
 
 `ingest_batch.py` takes a request and resolves it once for everyone: one query settles every file's `imohash`

@@ -78,6 +78,8 @@ services:
     <<: *store-bucket
   library-scan-worker:
     <<: *store-bucket
+  phone-ingest-worker:
+    <<: *store-bucket
   media-remux-worker:
     <<: *store-bucket
   media-transcode-worker:

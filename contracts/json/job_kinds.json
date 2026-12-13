@@ -45,6 +45,7 @@
     "OUTBOUND_SWEEP": 114,
     "PHONE_MARKS_RECONCILE": 102,
     "PHONE_SYNC_PRUNE": 101,
+    "PHONE_UPLOAD_DRAIN": 115,
     "PLATE_TEXT_PURGE_SWEEP": 108,
     "PLATE_TEXT_RETENTION": 112,
     "PROJECT_SIZE_RECONCILE": 21,
@@ -2055,6 +2056,26 @@
     {
       "api_scopes": [],
       "auto_resume": true,
+      "exclusive_group": "phone_upload_process",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 21600,
+      "name": "phone_upload_process",
+      "pausable": true,
+      "project_scope": "project",
+      "queue": "phone_ingest",
+      "runtime": "python",
+      "slice_s": 300,
+      "soft_limit_s": 1800,
+      "task_name": "op.phone.upload_process",
+      "writes_store": false
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": true,
       "exclusive_group": "region_text_write",
       "exclusive_scope": "",
       "gpu_affinity": "none",
@@ -2562,7 +2583,8 @@
     "gpu_probe",
     "backup",
     "media_analyse",
-    "library_scan"
+    "library_scan",
+    "phone_ingest"
   ],
   "retry_outcomes": [
     "interrupted",

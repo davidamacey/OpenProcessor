@@ -248,6 +248,7 @@ services:
   jobs-worker: *home-split-workers
   interactive-worker: *home-split-workers
   periodic-worker: *home-split-workers
+  phone-ingest-worker: *home-split-workers
   open-vocab-worker: *home-split-workers
   library-worker: *home-split-workers
   library-scan-worker: *home-split-workers
