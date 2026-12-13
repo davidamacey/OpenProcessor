@@ -11,6 +11,7 @@ from src.domain import text_consensus as tc
 from src.domain.region_text import TEXT_TIERS, TextMatch
 from src.schemas.curation.library_create import PlateTextUnavailableReason
 from src.schemas.curation.library_plate_text import PlateTextMode, PlateTextWords
+from src.schemas.curation.library_vehicles import Clearness
 from src.services.curation.plate_text_words import plate_text_words
 
 
@@ -29,6 +30,7 @@ def test_the_answer_holds_every_id_of_the_wires_literals() -> None:
         tc.AGREEMENT_SINGLE,
         tc.AGREEMENT_SINGLE_LINE_READER,
     }
+    assert set(words.clearnesses) == set(get_args(Clearness))
     assert set(words.states) == {'pending', 'none_found'}
     assert set(words.unavailable) == set(get_args(PlateTextUnavailableReason))
     assert set(words.controls) == {
@@ -51,6 +53,7 @@ def test_every_id_has_a_sentence_case_label_without_a_full_stop_and_a_help_line(
         words.matches,
         words.tiers,
         words.agreements,
+        words.clearnesses,
         words.states,
         words.unavailable,
         words.controls,
@@ -70,6 +73,15 @@ def test_the_agreement_of_two_readers_is_said_in_the_owners_words() -> None:
     assert agreements['single'].label == 'Read by PP-OCR alone'
     assert agreements['single_line_reader'].label == 'Read by the line reader alone'
     assert './openprocessor models install --only plate_reader' in agreements['single'].help
+
+
+def test_how_sure_a_vehicles_best_reading_is_is_said_in_the_servers_words() -> None:
+    clearnesses = plate_text_words().clearnesses
+
+    assert clearnesses['typed'].label == 'Corrected by you'
+    assert clearnesses['both_readers'].label == 'Both readers agree'
+    assert clearnesses['confident'].label == 'Confident'
+    assert clearnesses['partial'].label == 'Partial'
 
 
 def test_the_two_sentences_of_an_empty_screen_are_served() -> None:

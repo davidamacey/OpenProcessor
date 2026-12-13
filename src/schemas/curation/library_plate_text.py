@@ -196,6 +196,10 @@ class PlateTextWords(LibraryResponse):
             'agree': sample(PlateTextWord)
             | {'label': 'Both readers agree', 'help': 'Two readers read the same text.'}
         },
+        clearnesses={
+            'both_readers': sample(PlateTextWord)
+            | {'label': 'Both readers agree', 'help': 'Two readers read the same text.'}
+        },
         states={'pending': sample(PlateTextWord) | {'label': 'Not read yet', 'help': ''}},
         unavailable={
             'model_not_built': sample(PlateTextWord)
@@ -220,6 +224,10 @@ class PlateTextWords(LibraryResponse):
             'By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two '
             'readers of one cut stand.'
         )
+    )
+    clearnesses: dict[str, PlateTextWord] = Field(
+        description='By `Vehicle.clearness` id (`typed`, `both_readers`, `confident`, `partial`): how sure the best '
+        "reading of a vehicle's plate is."
     )
     states: dict[str, PlateTextWord] = Field(
         description='By state id of a photo whose plates are not shown (`pending`, `none_found`): '

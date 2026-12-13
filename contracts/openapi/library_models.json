@@ -34168,6 +34168,12 @@
                 "label": "Both readers agree"
               }
             },
+            "clearnesses": {
+              "both_readers": {
+                "help": "Two readers read the same text.",
+                "label": "Both readers agree"
+              }
+            },
             "controls": {
               "not_a_plate": {
                 "help": "",
@@ -34219,6 +34225,14 @@
             },
             "description": "By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two readers of one cut stand.",
             "title": "Agreements",
+            "type": "object"
+          },
+          "clearnesses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PlateTextWord"
+            },
+            "description": "By `Vehicle.clearness` id (`typed`, `both_readers`, `confident`, `partial`): how sure the best reading of a vehicle's plate is.",
+            "title": "Clearnesses",
             "type": "object"
           },
           "controls": {
@@ -34285,6 +34299,7 @@
           "matches",
           "tiers",
           "agreements",
+          "clearnesses",
           "states",
           "unavailable",
           "controls",

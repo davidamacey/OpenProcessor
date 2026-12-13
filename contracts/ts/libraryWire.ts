@@ -3746,6 +3746,7 @@ export interface PlateTextWords {
   matches: Record<string, PlateTextWord>;
   tiers: Record<string, PlateTextWord>;
   agreements: Record<string, PlateTextWord>;
+  clearnesses: Record<string, PlateTextWord>;
   states: Record<string, PlateTextWord>;
   unavailable: Record<string, PlateTextWord>;
   controls: Record<string, PlateTextWord>;
