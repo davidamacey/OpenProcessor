@@ -12,9 +12,10 @@ release stands and proves the way up:
    tag, byte for byte; ``tests/storage/test_released_revisions.py`` pins its SHA-256). The released revisions are checksummed (``released_revisions.txt``), but a value they
    read at run time from outside the package (a model constant, a ``src/domain`` list, ``txt_search.sql``) is
    not; this comparison is what catches that drift.
-2. That database, with rows in the tables the later revisions rewrite, upgrades to head; the catalogue then
-   equals a fresh head's (the comparison of ``test_installed_catchup.py``) and the rows are where the later
-   revisions put them.
+2. That database, with the closed lists the release shipped (read from the dump, whatever the live code builds at
+   the release's head: a released revision that reads a list from the live code builds today's list there) and
+   rows in the tables the later revisions rewrite, upgrades to head; the catalogue then equals a fresh head's (the
+   comparison of ``test_installed_catchup.py``) and the rows are where the later revisions put them.
 """
 
 from __future__ import annotations
@@ -76,8 +77,9 @@ def _dump_objects(text: str) -> dict[str, set[tuple[str, ...]]]:
 
 
 def _normalise(index_def: str) -> str:
-    """``ON ONLY`` is how pg_dump writes an index of a partitioned table; ``pg_get_indexdef`` may not."""
-    return index_def.replace(' ON ONLY ', ' ON ')
+    """``ON ONLY`` is how pg_dump writes an index of a partitioned table; ``pg_get_indexdef`` may not. The dump
+    runs with an empty ``search_path`` and qualifies every name with ``public.``; the live definition does not."""
+    return index_def.replace(' ON ONLY ', ' ON ').replace('public.', '')
 
 
 def _database_objects(pg: PgDatabase) -> dict[str, set[tuple[str, ...]]]:
@@ -110,6 +112,21 @@ def _database_objects(pg: PgDatabase) -> dict[str, set[tuple[str, ...]]]:
 def _at_release(pg: PgDatabase) -> None:
     migrate.upgrade(pg.settings, super_user=pg.server.super_user, revision=RELEASE.head)
     assert migrate.current(pg.settings) == RELEASE.head
+
+
+def _install_of_the_release(pg: PgDatabase) -> None:
+    """The database an install of the release holds: the release's head, with each check constraint the dump lists
+    as it shipped (a drop and an add of the dump's definition; the tables are empty)."""
+    _at_release(pg)
+    shipped = _dump_objects(RELEASE.schema.read_text(encoding='utf-8'))
+    drifted = sorted(shipped['checks'] - _database_objects(pg)['checks'])
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for schema, table, name, definition in drifted:
+            conn.execute(f'ALTER TABLE {schema}.{table} DROP CONSTRAINT {name}')
+            conn.execute(f'ALTER TABLE {schema}.{table} ADD CONSTRAINT {name} {definition}')
+    built = _database_objects(pg)
+    for kind, objects in shipped.items():
+        assert built[kind] == objects, kind
 
 
 def test_the_release_head_builds_the_schema_the_release_shipped(pg_empty: PgDatabase) -> None:
@@ -157,7 +174,7 @@ def test_an_install_of_the_release_upgrades_to_the_fresh_head(
     pg: PgDatabase, pg_empty: PgDatabase
 ) -> None:
     fresh = catalogue(pg)
-    _at_release(pg_empty)
+    _install_of_the_release(pg_empty)
     _seed_release_rows(pg_empty)
 
     migrate.upgrade(pg_empty.settings, super_user=pg_empty.server.super_user)
