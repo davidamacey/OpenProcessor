@@ -321,3 +321,35 @@ def test_pause_then_resume_still_runs(pg, engine, kinds) -> None:
         repo.resume(session, job.id)
     run(kinds, job, noop, 't_pause')
     assert row(pg, job.id)[0] == 'completed'
+
+
+def test_the_wrapper_answers_what_the_job_ended_as(pg, engine, kinds) -> None:
+    """``run_job`` returns the final state for the task wrapper's ``after_end`` hook: the status the fenced write
+    moved the row to, the project's slug and the kind. A job the wrapper did not claim ends as nothing."""
+    project, job = make_job(pg, engine, kinds)
+
+    async def handler(ctx):
+        return {'n': 1}
+
+    ended = run_job(kinds['t_plain'], handler, {}, str(job.id))
+    assert ended is not None
+    assert (ended.job_id, ended.project_id, ended.kind, ended.status) == (
+        job.id,
+        project,
+        't_plain',
+        'completed',
+    )
+    assert ended.project_slug
+
+    assert run_job(kinds['t_plain'], handler, {}, str(job.id)) is None
+
+
+def test_a_failed_job_ends_as_failed(pg, engine, kinds) -> None:
+    _, job = make_job(pg, engine, kinds)
+
+    async def handler(ctx):
+        raise RuntimeError('broken')
+
+    ended = run_job(kinds['t_plain'], handler, {}, str(job.id))
+    assert ended is not None
+    assert ended.status == 'failed'

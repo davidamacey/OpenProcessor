@@ -584,3 +584,100 @@ async def test_the_checkpoint_names_the_step_and_both_steps_counts(job_world: _J
     last = ctx.checkpoints[-1]
     assert last['step'] == 'plates'
     assert {'places_counts', 'plate_counts', 'counts'} <= set(last)
+
+
+# what starts the pass
+
+
+@pytest.fixture
+def start_world(job_world: _JobWorld, monkeypatch: pytest.MonkeyPatch) -> _JobWorld:
+    from contextlib import asynccontextmanager as acm
+
+    from src.services.library.video import objects_job as job
+
+    @acm
+    async def tx(_session: object, _project: uuid.UUID):
+        yield
+
+    class _Session:
+        async def __aenter__(self) -> object:
+            return object()
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+    monkeypatch.setattr(job, 'async_session_factory', lambda: lambda: _Session())
+    monkeypatch.setattr(job, 'project_tx', tx)
+    return job_world
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_tracks_to_place_wants_a_run(start_world: _JobWorld) -> None:
+    from src.services.library.video import objects_job as job
+
+    start_world.places_waiting[1] = 1001
+    assert await job.wants_run(PROJECT) is True
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_plates_to_read_wants_a_run_only_while_the_stage_is_on(
+    start_world: _JobWorld,
+) -> None:
+    from src.services.library.video import objects_job as job
+
+    start_world.waiting = {3: 1003}
+    assert await job.wants_run(PROJECT) is True
+    start_world.skip = job.STAGE_OFF
+    assert await job.wants_run(PROJECT) is False
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_nothing_waiting_wants_no_run(start_world: _JobWorld) -> None:
+    from src.services.library.video import objects_job as job
+
+    assert await job.wants_run(PROJECT) is False
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_triton_is_not_now_and_not_an_error(
+    start_world: _JobWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
+    from src.services.library.video import objects_job as job
+
+    async def down(_s: Any, _p: Any) -> str | None:
+        raise OcrUnavailableError('triton is down')
+
+    monkeypatch.setattr(job, '_plates_skip', down)
+    assert await job.wants_run(PROJECT) is False
+
+
+@pytest.mark.asyncio
+async def test_turning_plates_back_on_starts_the_pass_with_the_settings_revision_as_its_key(
+    start_world: _JobWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.library.video import objects_job as job
+
+    starts: list[tuple[Any, ...]] = []
+
+    async def start(*args: Any, **kw: Any) -> bool:
+        starts.append((*args, kw['requested_by']))
+        return True
+
+    monkeypatch.setattr(job, 'start_job_or_busy', start)
+    start_world.waiting = {3: 1003}
+    assert await job.start_for_mode_on(PROJECT, 6) is True
+    assert starts == [(PROJECT, job.JOB_KIND, f'{job.JOB_KIND}:mode_on:6', job.REQUESTER)]
+
+
+@pytest.mark.asyncio
+async def test_no_pass_is_started_when_nothing_waits(
+    start_world: _JobWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.library.video import objects_job as job
+
+    async def start(*_a: Any, **_kw: Any) -> bool:
+        raise AssertionError('nothing waits, so nothing starts')
+
+    monkeypatch.setattr(job, 'start_job_or_busy', start)
+    assert await job.start_for_mode_on(PROJECT, 6) is False

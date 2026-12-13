@@ -20,14 +20,10 @@ is logged or put in a job row.
 
 from __future__ import annotations
 
-import asyncio
-import io
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
-
-from PIL import Image
 
 from src.config.library_plates import (
     BOXES_READ_PER_PHOTO,
@@ -44,6 +40,7 @@ from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_l
 from src.db.repos.fold_load import BoxReading
 from src.db.repos.region_text_reread import ReadableBox, ReadableItem
 from src.db.repos.video_still_boxes import PlateWrite, replace_region_boxes
+from src.domain.jpeg_markers import frame_size
 from src.domain.plate_finds import VehicleBox, cut_out, keep_plates, merge_finds
 from src.domain.wire_ids import to_wire
 from src.services.curation.plate_text_mode import text_admitted
@@ -170,12 +167,6 @@ def group_stills(vehicles: Sequence[repo.VehicleStill]) -> list[_Still]:
 
 def _long_side_px(box: Sequence[float], size: tuple[int, int]) -> float:
     return max((box[2] - box[0]) * size[0], (box[3] - box[1]) * size[1])
-
-
-def _still_size(jpeg: bytes) -> tuple[int, int]:
-    """The picture's size in pixels, from its header."""
-    with Image.open(io.BytesIO(jpeg)) as picture:
-        return picture.size
 
 
 @dataclass
@@ -410,7 +401,7 @@ async def read_video(
             counts[FILE_MISSING] += 1
             missing = True
             continue
-        size = await asyncio.to_thread(_still_size, jpeg)
+        size = frame_size(jpeg)
         plates, outside = await _search_still(still, jpeg, detector, size)
         counts['stills'] += 1
         counts[OUTSIDE_VEHICLE] += outside

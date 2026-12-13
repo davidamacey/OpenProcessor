@@ -83,3 +83,17 @@ def header_segments(data: bytes | memoryview) -> Iterator[tuple[int, bytes]]:
             bytes(data[i + 4 : i + 2 + length]),
         )  # bytes, also for a view: chunks are sorted
         i += 2 + length
+
+
+def frame_size(data: bytes | memoryview) -> tuple[int, int]:
+    """``(width, height)`` in pixels from the frame header (the first ``SOF`` segment), with no decode.
+
+    Raises:
+        ValueError: the bytes hold no frame header before the first scan.
+    """
+    for marker, payload in header_segments(data):
+        if marker in SOF_MARKERS and len(payload) >= 5:
+            height, width = struct.unpack('>HH', payload[1:5])
+            return width, height
+    msg = 'no JPEG frame header'
+    raise ValueError(msg)

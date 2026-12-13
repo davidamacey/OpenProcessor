@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.services.curation.region_text_reread import ENGINE_CLIENT
+from src.services.library import region_chain
 from src.services.library.video import (
     analysis_copy,
     cache_job,
@@ -39,6 +40,7 @@ register_job(
     objects_job.JOB_KIND,
     objects_job.run_job,
     client_factories={ENGINE_CLIENT: frame_engine_client, TRITON_CLIENT: open_triton_pool},
+    after_end=region_chain.after_pass,
 )
 register_job('library_video_remux', remux.run)
 register_job('library_video_cache', cache_job.run)
