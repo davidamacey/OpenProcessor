@@ -25,6 +25,7 @@ from src.db.session import project_tx
 from src.schemas.train_promote import PromoteJobStatus, PromoteRequest, PromoteResponse
 from src.services.jobs import status as job_status
 from src.services.jobs.service import start_job
+from src.services.models import model_folder
 from src.services.models.model_export_jobs import require_export_consumer
 from src.services.training.class_remap import ClassRemapResult
 from src.services.training.job_models import TrainJobStatus
@@ -211,7 +212,7 @@ class DbPromotionRecorder:
             family='yolo26',
             task='detect',
             labels=self._labels,
-            artifact_storage_key=f'models/{triton_name}/{triton_version}/model.plan',
+            artifact_storage_key=f'models/{triton_name}/{triton_version}/{model_folder.WEIGHTS_FILE}',
             created_by=self._requested_by,
         )
         async with self._sessions() as session:
