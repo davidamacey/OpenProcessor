@@ -328,6 +328,11 @@ def test_every_refusal_code_has_a_sentence_and_is_an_error_code() -> None:
         'library_not_writable',
         'credential_refused',
         'device_code_invalid',
+        # an upload kept and queued: the backlog bound at creation, a part whose photo was refused, a file the server
+        # could not process (a stored row's sentence, served by verify and the Phones page)
+        'processing_backlog',
+        'upload_original_not_stored',
+        'processing_failed',
         # RFC 8628 section 3.5 answers of the pairing poll, and the computer's pairing refusals
         'authorization_pending',
         'slow_down',
@@ -348,6 +353,7 @@ def test_every_device_state_has_words() -> None:
     assert set(phone_words.DEVICE_STATES) == set(
         get_args(wire.PhoneDevice.model_fields['state'].annotation)
     )
+    assert phone_words.DEVICE_STATE_WORDS['processing'] == 'Processing on the server'
     assert phone_words.not_seen_words(1) == 'Not seen for 1 day'
     assert phone_words.not_seen_words(9) == 'Not seen for 9 days'
 

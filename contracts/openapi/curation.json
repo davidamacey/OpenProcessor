@@ -16955,6 +16955,9 @@
               "photo_too_large",
               "upload_role_invalid",
               "upload_original_unknown",
+              "upload_original_not_stored",
+              "processing_backlog",
+              "processing_failed",
               "library_not_writable",
               "credential_refused",
               "device_code_invalid",
@@ -52913,6 +52916,7 @@
           "state": {
             "enum": [
               "backed_up",
+              "processing",
               "waiting",
               "failing",
               "not_seen"
