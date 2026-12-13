@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from _curation_app import curation_test_app
 from fastapi.testclient import TestClient
 
+from src.db.repos import dataset_import_rows as repo
 from src.routers.curation import datasets
 from src.services.curation.dataset_import import control, rows
 
@@ -56,8 +57,8 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[str]]:
     async def open_import(_import_id: str) -> Any:
         return types.SimpleNamespace(import_id=str(IMPORT))
 
-    monkeypatch.setattr(rows, 'entry_rows', entry_rows)
-    monkeypatch.setattr(rows, 'entry_total', entry_total)
+    monkeypatch.setattr(repo, 'entry_rows', entry_rows)
+    monkeypatch.setattr(repo, 'entry_total', entry_total)
     monkeypatch.setattr(control, 'ledger_of', lambda view: rows.Ledger(sessions, view.import_id))
     monkeypatch.setattr(datasets, '_open', open_import)
     return TestClient(curation_test_app(datasets.router)), counts
