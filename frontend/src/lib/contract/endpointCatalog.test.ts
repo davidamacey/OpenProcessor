@@ -183,6 +183,7 @@ const LIBRARY_FILTER_KEYS = [
   'visibility',
   'collapse_stacks',
   'quality',
+  'smiling',
   'event',
   'trip',
   'folder',
