@@ -69,8 +69,8 @@ _MISSING_STAGE = text(
     'WHERE v.project_id = :project AND v.photo_key > :after AND v.analysed_at IS NOT NULL '
     'AND NOT v.reanalyse_from_zero AND v.requested_choice IS NULL '
     'AND NOT (v.analysed_stages @> ARRAY[CAST(:stage AS text)]) '
-    'AND NOT EXISTS (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = v.photo_key '
-    "AND l.kind = :skipped AND l.state = 'skipped' AND l.reason = :would_drop) "
+    'AND NOT coalesce((SELECT true FROM analysis_ledger l WHERE l.photo_key = v.photo_key '
+    "AND l.kind = :skipped AND l.state = 'skipped' AND l.reason = :would_drop LIMIT 1), false) "
     'ORDER BY v.photo_key LIMIT :n'
 )
 _REOPEN = text(

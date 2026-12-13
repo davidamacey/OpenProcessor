@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import assert_plan
+from _storage_seed import analyser
+from fixtures.postgres import point_settings_at
 from fixtures.seed_cache import Seed
 
 from src.db.repos import video_moment_reads, video_reanalysis_reads as reads
@@ -27,10 +29,28 @@ world = video_plans.world
 
 
 def _seed(conn: Any) -> dict[str, str]:
-    return video_plans.seed_video_world(conn)
+    """The video world, and a ``video_reanalysis`` refusal for every fourth video of each project: the ledger the
+    missing-stage read excludes by key holds thousands of rows of that kind, as a library that has run nightly
+    passes does, so a probe per candidate video, not one pass over a near-empty kind, is the plan to read."""
+    handle = video_plans.seed_video_world(conn)
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state, reason) '
+        "SELECT v.photo_key, v.project_id, %(kind)s, %(a)s, 'skipped', %(reason)s FROM library_videos v "
+        'WHERE (v.photo_key / 10) %% 4 = 0',
+        {'kind': reads.SKIPPED_KIND, 'reason': reads.WOULD_DROP, 'a': analyser(conn)},
+    )
+    conn.execute('VACUUM ANALYZE analysis_ledger')
+    return handle
 
 
 PG_MODULE_OWN_SEED = Seed(_seed)
+
+
+@pytest.fixture
+def pg_env(pg_module_own: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
+    """The settings point at the module's own database, the one ``world`` reads, so a service the test calls
+    through ``bound_async_engine`` sees the videos the plans are explained over."""
+    yield from point_settings_at(pg_module_own, monkeypatch, tmp_path)
 
 
 def test_the_stored_choice_of_a_set_of_videos_is_read_by_their_key(world) -> None:

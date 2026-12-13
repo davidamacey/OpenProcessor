@@ -717,7 +717,12 @@ def test_the_item_state_row_is_exactly_the_planned_columns() -> None:
 def test_the_box_state_row_is_the_planned_columns_without_the_identity_key() -> None:
     box = BoxState('b1', BOX, 'proposed', 1, detected_at='2026-01-01T00:00:00+00:00')
     row = state.box_state_row(PROJECT, 4, box, {'b1': 50})
-    assert list(row) == [c for c in plan.COLUMNS_NOW['box_state'] if c != 'box_row_key']
+    written = [
+        c
+        for c in plan.COLUMNS_NOW['box_state']
+        if c != 'box_row_key' and c not in plan.GENERATED_COLUMNS['box_state']
+    ]
+    assert list(row) == written
     assert row['box_key'] == 50
     claimed = state.box_state_row(
         PROJECT, 4, BoxState('b2', BOX, 'accepted', 2, from_claims_only=True), {'b2': 51}

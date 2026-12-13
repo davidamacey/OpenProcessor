@@ -58,7 +58,7 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
     async def open_runtime() -> Any:
         return Runtime()
 
-    async def service(runtime, *, need_detector):
+    async def service(runtime, *, need_detector, stages=None):
         from src.services.classes.registry import get_class_registry
         from src.services.curation.ingest import CurationIngestService
 

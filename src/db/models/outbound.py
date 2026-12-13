@@ -73,7 +73,9 @@ class OutboundCopy(Base):
         check('method', 'method IS NULL OR ' + in_list('method', COPY_METHODS)),
         check(
             'fallback',
-            "fallback IS NULL OR (method = 'full' AND " + in_list('fallback', BURN_FALLBACKS) + ')',
+            "fallback IS NULL OR (method IS NOT DISTINCT FROM 'full' AND "
+            + in_list('fallback', BURN_FALLBACKS)
+            + ')',
         ),
         check('styles', in_list('styles', COPY_STYLES)),
         check('box_digest', "box_digest ~ '^[0-9a-f]{64}$'"),

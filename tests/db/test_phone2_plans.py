@@ -26,7 +26,10 @@ pytestmark = pytest.mark.db
 # repository's own constants, so a change to a statement is a change of its plan.
 
 PHOTO_ROWS = 100_000
-HINT_KINDS = ('labels', 'text')
+HINT_KINDS = (
+    'labels',
+    'quality',
+)  # the purge reads 'quality' (the faces purge), so the world holds it
 MEMORY_ROWS = 20_000
 PAGE = 200
 DEVICE_ROWS = 2_000

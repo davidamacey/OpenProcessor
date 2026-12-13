@@ -7,13 +7,14 @@ makes a policy qual a barrier, and a user qual may serve as an index condition o
 it is leakproof (https://www.postgresql.org/docs/18/ddl-rowsecurity.html, ``LEAKPROOF`` in
 https://www.postgresql.org/docs/18/sql-createfunction.html). Equality and ordering of ``text``, ``bigint`` and
 ``timestamptz`` are; ``txt.lookalike_key`` (only a superuser may mark a function leakproof), ``LIKE``, array containment
-and ``point <@ box`` are not. Pass rule: the plan names the index and the rows it reads stay a small multiple of the
-rows it returns.
+and ``point <@ box`` are not: so the key of a photo's plate is the stored column ``box_state.text_key`` (revision
+0092), compared by equality, never the function over ``text_fold``. Pass rule: the plan names the index and the rows
+it reads stay a small multiple of the rows it returns.
 
 The look-alike key on ``box_state`` has two tests: the index is used and no sequential scan runs (the plan of the card),
 and the key is an index condition (the rows read stay near the rows returned). The second is the requirement under
-row-level security; if it fails the key reads every plate row of the project and the recommended fix is in the lane's
-report.
+row-level security; the expression index of revision 0081 failed it (the key read every plate row of the project), and
+revision 0092's stored column is the fix.
 """
 
 from __future__ import annotations
@@ -186,8 +187,7 @@ def _uses(plan: dict[str, Any], index: str, table: str) -> None:
 # --- the look-alike key of a stored fold on box_state (0081) -----------------------------------------
 
 KEY_QUERY = (
-    'SELECT b.item_key FROM box_state b WHERE b.project_id = %(p)s '
-    'AND txt.lookalike_key(b.text_fold) = ANY(%(k)s)'
+    'SELECT b.item_key FROM box_state b WHERE b.project_id = %(p)s AND b.text_key = ANY(%(k)s)'
 )
 
 
@@ -203,9 +203,9 @@ def test_the_look_alike_key_read_of_box_state_uses_its_index_and_never_scans_the
 def test_the_look_alike_key_is_an_index_condition_so_the_read_touches_only_its_matches(
     world,
 ) -> None:
-    """``txt.lookalike_key`` is not leakproof, so under row-level security a qual on it may be a filter over the
-    project's plate rows instead of an index condition. This test is the requirement: the rows the scans read stay near
-    the rows returned."""
+    """A qual on ``txt.lookalike_key`` is not leakproof, so under row-level security it is a filter over the project's
+    plate rows, not an index condition; the stored column is. This test is the requirement: the rows the scans read
+    stay near the rows returned."""
     conn, w = world
     plan = _plan(conn, KEY_QUERY, {'p': w.a, 'k': [lookalike_key('P50O')]}, w.a)
     assert rows_read(plan, 'box_state') <= SMALL, rows_read(plan, 'box_state')

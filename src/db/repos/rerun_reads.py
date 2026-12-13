@@ -111,13 +111,14 @@ async def photos_in_ledger_states(
 ) -> list[StoredPhoto]:
     """A keyset page of the photos whose ledger row of ``kind`` is in ``states``
     (``ix_analysis_ledger_open`` for the states other than ``done``), leaving out the rows that say
-    ``except_reason`` (a row skipped for a stage that was off is not one skipped by a gate)."""
+    ``except_reason`` when one is given (a row skipped for a stage that was off is not one skipped by a gate)."""
     rows = await session.execute(
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM analysis_ledger l '
             "JOIN photos p ON p.photo_key = l.photo_key AND p.media_kind = 'photo' "
             'WHERE l.project_id = :project AND l.kind = :kind AND l.state = ANY(:states) '
-            'AND l.reason IS DISTINCT FROM :except_reason '
+            # no reason to leave out (None) keeps every row: ``reason IS DISTINCT FROM NULL`` is false for a row with no reason
+            'AND (l.reason IS DISTINCT FROM :except_reason OR CAST(:except_reason AS text) IS NULL) '
             'AND l.photo_key > :after ORDER BY l.photo_key LIMIT :n'
         ),
         {

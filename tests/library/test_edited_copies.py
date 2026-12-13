@@ -274,6 +274,9 @@ def pass_world(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[s
         return {k: MemberDoc(k, by_key[k]) for k in keys if k in by_key}
 
     monkeypatch.setattr(service, 'fetch_members', fetch)
+    monkeypatch.setattr(
+        stack_pass, 'fetch_members', fetch
+    )  # the joins of the shared writer read the same vectors
     seed_run(world, [])
     return world
 

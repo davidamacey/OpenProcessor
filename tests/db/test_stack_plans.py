@@ -169,13 +169,14 @@ def _check(
 async def test_every_stack_read_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project, run = library
     captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
+    label = {'name': '', 'only': ''}
 
     def capture(
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
         if (
             label['name']
+            and label['only'] in statement
             and statement.lstrip().upper().startswith(('SELECT', 'WITH'))
             and not binds_settings(statement)
         ):
@@ -184,8 +185,10 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
     event.listen(Engine, 'before_cursor_execute', capture)
     expected: dict[str, str] = {}
 
-    async def step(name: str, index: str, call: Any) -> Any:
+    async def step(name: str, index: str, call: Any, *, only: str = '') -> Any:
+        """Run ``call`` and check every SELECT it runs (those containing ``only``, when given) uses ``index``."""
         label['name'] = name
+        label['only'] = only
         expected[name] = index
         try:
             return await call
@@ -292,6 +295,8 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 'stack_size of a page of tiles',
                 'pk_photo_state',
                 keyed_tiles_for(session, scope, [t.photo_key for t in tops.values()]),
+                # the call also reads the project's privacy settings (their own statement and plan test)
+                only='FROM photo_state s',
             )
             await step(
                 'revision of a stack',

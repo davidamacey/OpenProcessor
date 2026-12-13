@@ -191,7 +191,10 @@ def test_a_library_ingest_leaves_both_face_rows_for_every_new_photo(library: Any
     assert sorted((k, s, n) for k, s, n in rows) == [
         ('face_detector', 'pending', 1),
         ('face_detector', 'skipped', 1),
-        ('face_grouping', 'pending', 2),
+        # a photo whose faces were switched off has nothing for the people service to place: its row is closed
+        # (``skipped``, ``stage_off``), so a library with faces off is idle
+        ('face_grouping', 'pending', 1),
+        ('face_grouping', 'skipped', 1),
     ]
 
 

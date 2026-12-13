@@ -46,10 +46,12 @@ behavior in
   two vehicles) and only a search compares keys. The video rows carry the key and its two-edit deletion keys as
   generated columns (`text_key`, `text_del_keys`); the search copy `txt.item_box_text` holds keys instead of strict
   folds (`_PUT_BOX_TEXT` in `src/db/repos/text_search.py` aggregates `txt.lookalike_key(text_fold)`, and 0081
-  refreshed the existing copies in chunks); `box_state` has the expression index `ix_box_state_text_key`.
+  refreshed the existing copies in chunks); `box_state.text_key` (revision 0092) is the same key as a stored generated
+  column, with the index `ix_box_state_text_key` on `(project_id, text_key)`.
 - **Row-level security and the key.** `txt.lookalike_key` is not `LEAKPROOF` (only a superuser may set it), so a
-  qual that calls it on a column is not an index condition for the application role; equality on the stored columns
-  (`text_fold`, `text_key`) is. A read that must stay narrow at scale compares the plain columns or goes through a
+  qual that calls it on a column is not an index condition for the application role (revision 0081 indexed the
+  expression and a read by key still filtered every plate row of the project; 0092 made the key a column); equality
+  on the stored columns (`text_fold`, `text_key`) is. A read that must stay narrow at scale compares the plain columns or goes through a
   definer function, as the fragment and near searches do (`docs/performance/rls_and_query_plans.md`).
 
 ### Video tracks: time and place (plan 15)

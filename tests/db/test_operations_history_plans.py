@@ -141,7 +141,9 @@ def test_the_photos_of_one_operation_read_the_operation_claims(planner) -> None:
     )
     plan = explain(conn, str(compiled), {**compiled.params, **view.params}, project=params['p'])
     _check(plan, 'uq_claims_op_subject')
-    assert 'pk_photo_state' in plan, plan
+    # each claim's photo is one keyed probe of its state row: the primary key, or ``ix_photo_state_added`` (project,
+    # photo key), which the list rules' project conjunct lets the planner take with both columns as the condition
+    assert 'pk_photo_state' in plan or 'ix_photo_state_added' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
 
 
