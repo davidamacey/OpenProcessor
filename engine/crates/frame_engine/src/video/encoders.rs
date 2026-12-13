@@ -91,6 +91,9 @@ impl EncoderKind {
     }
 }
 
+/// A model's input normalisation per channel: the offsets, then the scales ([`EncoderFacts`]).
+pub type Normalisation = ([f32; 3], [f32; 3]);
+
 /// What a served encoder takes and gives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EncoderFacts {
@@ -102,10 +105,10 @@ pub struct EncoderFacts {
     pub feature_size: usize,
     /// The model's batch bound.
     pub max_batch: u32,
-    /// What it subtracts from each channel of a 0 to 255 pixel, and what it multiplies the shifted
-    /// pixel by; `None` for a dedicated `ReID` network, whose manifest has a mean and a standard
-    /// deviation per channel that the tracker file's one `netScaleFactor` cannot state.
-    pub normalisation: Option<([f32; 3], f32)>,
+    /// What the model's graph subtracts from each channel of a 0 to 255 pixel, and what it
+    /// multiplies the shifted channel by (`255 * mean` and `1 / (255 * std)` of a `ReID`
+    /// manifest): what the tracker file's `offsets` and `netScaleFactor` must state.
+    pub normalisation: Normalisation,
     /// A PE tower's shape buckets, `(height, width)`; empty for the other families.
     pub buckets: Vec<(u32, u32)>,
 }
@@ -151,20 +154,21 @@ pub fn read_facts(root: &Path, name: &str) -> Result<EncoderFacts, String> {
                 .collect::<Result<_, String>>()
                 .map_err(at)?;
         }
-        EncoderKind::MobileClip => facts.normalisation = Some(([0.0; 3], 1.0 / 255.0)),
+        EncoderKind::MobileClip => facts.normalisation = ([0.0; 3], [1.0 / 255.0; 3]),
         EncoderKind::Reid => {
-            ReidManifest::parse(&text).map_err(|e| at(e.to_string()))?;
-            facts.normalisation = None;
+            let manifest = ReidManifest::parse(&text).map_err(|e| at(e.to_string()))?;
+            let (mean, std) = manifest.normalisation();
+            facts.normalisation = (mean.map(|m| m * 255.0), std.map(|s| 1.0 / (255.0 * s)));
         }
         EncoderKind::ArcFace => {
             let manifest =
                 faces_rs::manifest::Manifest::read(&folder).map_err(|e| at(e.to_string()))?;
             let spec = faces_rs::arcface::ArcfaceSpec::from_manifest(&manifest)
                 .map_err(|e| at(e.to_string()))?;
-            facts.normalisation = Some((
+            facts.normalisation = (
                 [spec.normalize.mean as f32; 3],
-                (1.0 / spec.normalize.std) as f32,
-            ));
+                [(1.0 / spec.normalize.std) as f32; 3],
+            );
         }
     }
     Ok(facts)
@@ -182,6 +186,25 @@ fn served_shape(root: &Path, name: &str, kind: EncoderKind) -> Result<EncoderFac
     let ([input], [output]) = (&config.inputs[..], &config.outputs[..]) else {
         return Err("an encoder has one input and one output".into());
     };
+    // the engine writes every crop into `images` as UINT8 rows and reads the family's output
+    if input.name != INPUT || input.datatype != InputSpec::DATATYPE {
+        return Err(format!(
+            "input {} of type {} is not {INPUT} of type {}",
+            input.name,
+            input.datatype,
+            InputSpec::DATATYPE
+        ));
+    }
+    if output.name != kind.output() {
+        return Err(format!(
+            "output {} is not {}, which a {kind:?} encoder answers with",
+            output.name,
+            kind.output()
+        ));
+    }
+    if config.max_batch_size == 0 {
+        return Err("max_batch_size 0: the engine sends a batch of crops".into());
+    }
     let [3, height, width] = input.shape[..] else {
         return Err(format!("input {:?} is not [3, height, width]", input.shape));
     };
@@ -205,8 +228,8 @@ fn served_shape(root: &Path, name: &str, kind: EncoderKind) -> Result<EncoderFac
             to_u32(width, "input width")?,
         ),
         feature_size: positive(width_out, "output width")?,
-        max_batch: u32::try_from(config.max_batch_size.max(1)).unwrap_or(1),
-        normalisation: Some(([127.5; 3], 1.0 / 127.5)),
+        max_batch: u32::try_from(config.max_batch_size).unwrap_or(1),
+        normalisation: ([127.5; 3], [1.0 / 127.5; 3]),
         buckets: Vec::new(),
     })
 }
@@ -396,9 +419,7 @@ fn check_keys(
             "RGB crops (the engine writes RGB)".into(),
         ));
     }
-    let Some((offsets, scale)) = facts.normalisation else {
-        return Ok(());
-    };
+    let (offsets, scales) = facts.normalisation;
     let offsets_differ = reid
         .offsets
         .iter()
@@ -409,6 +430,17 @@ fn check_keys(
             "offsets",
             format!("{:?}", reid.offsets),
             format!("{offsets:?}"),
+        ));
+    }
+    let [scale, rest @ ..] = scales;
+    if rest
+        .iter()
+        .any(|s| (s - scale).abs() > SCALE_TOLERANCE * scale)
+    {
+        return Err(served(
+            "netScaleFactor",
+            format!("{} (one value for every channel)", reid.net_scale_factor),
+            format!("a scale per channel, {scales:?}"),
         ));
     }
     if (reid.net_scale_factor - scale).abs() > SCALE_TOLERANCE * scale {

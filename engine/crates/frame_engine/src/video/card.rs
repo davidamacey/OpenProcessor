@@ -114,7 +114,7 @@ pub struct GpuSlots {
 
 impl SlotMemory for GpuSlots {
     type Buf = ShownFrame;
-    type Fence = Event;
+    type Fence = Arc<Event>;
     type Charge = Charge;
 
     fn alloc(&self, size: FrameSize) -> Result<ShownFrame, RingError> {
@@ -148,7 +148,7 @@ impl SlotMemory for GpuSlots {
             .map_err(|e| RingError::Busy(e.to_string()))
     }
 
-    fn order_writer_after(&self, fences: &[Event]) -> Result<(), RingError> {
+    fn order_writer_after(&self, fences: &[Arc<Event>]) -> Result<(), RingError> {
         fences
             .iter()
             .filter(|e| !e.is_complete())
@@ -173,9 +173,9 @@ impl ReadsDone for ConvertDone {
     }
 }
 
-impl Fence for Event {
+impl Fence for Arc<Event> {
     fn is_complete(&self) -> bool {
-        Self::is_complete(self)
+        Event::is_complete(self)
     }
 
     fn wait_host(&self) -> Result<(), RingError> {
@@ -542,20 +542,21 @@ impl<C: VideoCalls> GpuPixels<C> {
                 cut: JobCut::Resamples(call.resamples),
             })
             .collect();
-        submit_jobs(card, &mut self.writer, frame, &jobs, halt)
+        submit_jobs(card, &mut self.writer, frame, &jobs, halt).map(|(answers, _)| answers)
     }
 }
 
 /// Every job's input slot written from `frame` on the writer's stream (the resamples of all the
 /// jobs in one letterbox launch, each face warp in its own), one event recorded after the writes,
-/// and each call submitted owning its slot.
+/// and each call submitted owning its slot. Returns the answers and that event, which is also what
+/// ends the writes' reads of `frame`.
 fn submit_jobs<C: VideoCalls>(
     card: &Card<C>,
     writer: &mut Writer,
     frame: &ShownFrame,
     jobs: &[Job<'_>],
     halt: &Halt,
-) -> Result<Vec<Answer>, StageError> {
+) -> Result<(Vec<Answer>, Arc<Event>), StageError> {
     // a full region is busy, not broken: waited for in `POLL` steps that look at the halt
     let slots = jobs
         .iter()
@@ -617,7 +618,7 @@ fn submit_jobs<C: VideoCalls>(
     }
     let ready = Arc::new(writer.stream.record().map_err(stage_fault)?);
     wait.disarm();
-    Ok(jobs
+    let answers = jobs
         .iter()
         .zip(slots)
         .map(|(job, slot)| {
@@ -636,7 +637,8 @@ fn submit_jobs<C: VideoCalls>(
                 &card.runtime,
             )
         })
-        .collect())
+        .collect();
+    Ok((answers, ready))
 }
 
 /// One video's card side on the track side: the visual tracker's backend and its view of a held
@@ -698,10 +700,10 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
                 },
             })
             .collect();
-        let answers = submit_jobs(&card, writer, from.buf(), &jobs, halt)?;
-        // recorded after the writes, so the slot's next writer waits for the reads on the card
-        let read = writer.stream.record().map_err(stage_fault)?;
-        from.add_reader(Release::After(read));
+        let (answers, written) = submit_jobs(&card, writer, from.buf(), &jobs, halt)?;
+        // recorded after the writes, which are the only reads of the slot: its next writer waits
+        // for them on the card
+        from.add_reader(Release::After(written));
         Ok(answers)
     }
 
@@ -730,12 +732,12 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         step(&view)
     }
 
-    fn release_of_step(&self, backend: &GpuBackend) -> Result<Release<Event>, AnalyseError> {
+    fn release_of_step(&self, backend: &GpuBackend) -> Result<Release<Arc<Event>>, AnalyseError> {
         // Recorded after the step returned, so it covers everything the step queued on the
         // backend's stream, in order (CUDA Programming Guide 13.x, "Streams" and "Events"): the
         // slot's next writer waits for it on the card (`order_writer_after`).
         Event::record_on(&self.card.parts.ctx, backend.stream())
-            .map(Release::After)
+            .map(|event| Release::After(Arc::new(event)))
             .map_err(|e| {
                 // no fence: wait for the stream, so no queued read of the slot outlives its
                 // release. When that wait fails too the context is lost (the driver answers every

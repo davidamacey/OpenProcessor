@@ -584,6 +584,7 @@ fn mode_settings(
                 min_reid: tracker.association.min_reid_similarity,
                 mahalanobis: tracker.association.threshold_mahalanobis,
                 gallery_interval: interval,
+                output_tensor: tracker.reid.output_tensor,
             })
         }
         Mode::ByteTrack => {
@@ -633,6 +634,7 @@ fn mode_settings(
                 lifecycle,
                 max_targets,
                 check_class_match,
+                output_tensor: tracker.reid.output_tensor,
             })
         }
     };

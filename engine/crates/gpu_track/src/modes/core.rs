@@ -50,6 +50,8 @@ pub(super) struct Track {
     /// The detector frame it was last matched in.
     pub last_matched: u64,
     last_pushed: Option<u64>,
+    /// The feature the gallery took in the frame being stepped.
+    extracted: Option<Feature>,
     /// The detection matched to it in the frame being stepped.
     detection: Option<usize>,
 }
@@ -65,6 +67,9 @@ pub(super) struct Settings {
     pub gallery: Option<GallerySpec>,
     /// The first frame's targets are reported at once, as the references' `frame_id == 1` rule has it.
     pub confirm_first_frame: bool,
+    /// `outputReidTensor`: report each target's feature of the frame and each ended target's
+    /// gallery summary.
+    pub output_tensor: bool,
 }
 
 /// A stream's targets.
@@ -77,6 +82,8 @@ pub(super) struct Core {
     pub in_play: Vec<bool>,
     /// Detector frames stepped, the one being stepped included.
     pub frame: u64,
+    /// The gallery summaries of the reported targets removed since the last report.
+    ended_appearance: Vec<(u64, Feature)>,
 }
 
 impl Core {
@@ -87,6 +94,7 @@ impl Core {
             tracks: Vec::new(),
             in_play: Vec::new(),
             frame: 0,
+            ended_appearance: Vec::new(),
         }
     }
 
@@ -100,6 +108,7 @@ impl Core {
         for t in &mut self.tracks {
             t.kalman.predict();
             t.detection = None;
+            t.extracted = None;
         }
         self.in_play = self.tracks.iter().map(|t| ran(t.class_id)).collect();
     }
@@ -185,6 +194,7 @@ impl Core {
             started: frame,
             last_matched: frame,
             last_pushed: None,
+            extracted: None,
             detection: Some(index),
         };
         if let (Some(spec), Some(feature)) = (self.settings.gallery, feature) {
@@ -234,6 +244,7 @@ impl Core {
         for t in &mut self.tracks {
             t.kalman.predict();
             t.detection = None;
+            t.extracted = None;
             t.lifecycle.step_skipped(None);
         }
         self.report(Vec::new())
@@ -242,11 +253,21 @@ impl Core {
     /// Removes the flagged targets; the ids among them that had been reported, in order of creation.
     fn remove(&mut self, flags: &[bool]) -> Vec<u64> {
         let mut ended = Vec::new();
+        let output = self.settings.output_tensor;
+        let appearance = &mut self.ended_appearance;
         let mut flags = flags.iter();
         self.tracks.retain(|t| {
             let gone = *flags.next().unwrap_or(&false);
             if gone && t.reported {
                 ended.push(t.id);
+                if let Some(summary) = t
+                    .gallery
+                    .as_ref()
+                    .and_then(Gallery::summary)
+                    .filter(|_| output)
+                {
+                    appearance.push((t.id, summary));
+                }
             }
             !gone
         });
@@ -257,9 +278,14 @@ impl Core {
     fn report(&mut self, terminated: Vec<u64>) -> FrameResult {
         let mut result = FrameResult::default();
         result.terminated.extend(terminated);
+        result.ended_appearance = std::mem::take(&mut self.ended_appearance);
+        let output = self.settings.output_tensor;
         for t in &mut self.tracks {
             if t.lifecycle.state() == TargetState::Active {
                 t.reported = true;
+                if let Some(feature) = t.extracted.as_ref().filter(|_| output) {
+                    result.features.push((t.id, feature.clone()));
+                }
                 result.reports.push(TargetReport {
                     id: t.id,
                     class_id: t.class_id,
@@ -296,6 +322,7 @@ impl Track {
             gallery.push(frame, feature.clone())?;
         }
         self.last_pushed = Some(frame);
+        self.extracted = Some(feature.clone());
         Ok(())
     }
 }

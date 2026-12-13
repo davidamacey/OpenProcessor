@@ -64,15 +64,28 @@ pub fn lookahead(active: u32) -> u32 {
         .clamp(1, MAX_DETECTOR_FRAMES_AHEAD)
 }
 
+/// Which frames' slots outlive their frame's submit (plan 14 section 4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// None: the track side reads no slot.
+    Nothing,
+    /// The slots of the frames a detector ran on: an appearance encoder cuts its crops from
+    /// them.
+    DetectorFrames,
+    /// Every frame's slot: a correlation filter reads each one.
+    EveryFrame,
+}
+
 /// The ring's slot target for a look-ahead of `w` detector frames, one every `interval + 1`
-/// frames, plus the frame the tracker reads; [`BASE_SLOTS`] when no slot outlives its frame's
-/// submit (the visual tracker off).
+/// frames: `w` detector frames, the frame being written and the frame the tracker reads for
+/// [`Hold::DetectorFrames`], every frame between them too for [`Hold::EveryFrame`], and
+/// [`BASE_SLOTS`] when no slot outlives its frame's submit.
 #[must_use]
-pub fn ring_target(w: u32, interval: u32, visual: bool) -> usize {
-    if visual {
-        w as usize * (interval as usize + 1) + 1
-    } else {
-        BASE_SLOTS
+pub fn ring_target(w: u32, interval: u32, hold: Hold) -> usize {
+    match hold {
+        Hold::Nothing => BASE_SLOTS,
+        Hold::DetectorFrames => BASE_SLOTS.max(w as usize + 2),
+        Hold::EveryFrame => w as usize * (interval as usize + 1) + 1,
     }
 }
 
@@ -80,7 +93,11 @@ pub fn ring_target(w: u32, interval: u32, visual: bool) -> usize {
 /// as the ring does.
 #[must_use]
 pub fn ticket_cap(interval: u32) -> usize {
-    ring_target(MAX_DETECTOR_FRAMES_AHEAD, interval, true)
+    ring_target(MAX_DETECTOR_FRAMES_AHEAD, interval, Hold::EveryFrame).max(ring_target(
+        MAX_DETECTOR_FRAMES_AHEAD,
+        interval,
+        Hold::DetectorFrames,
+    ))
 }
 
 /// Why a run ends other than by finishing: the cause the first stage that saw it records.
@@ -195,6 +212,13 @@ pub const STALL_MARGIN: Duration = Duration::from_secs(5);
 pub fn stall_bound(idle: Duration) -> Duration {
     CALL_TIMEOUT + BUSY_BOUND + idle + STALL_MARGIN
 }
+
+/// What a track side with appearance encoders adds to its worst ticket (plan 14 section 4.3): the
+/// encoder crops' wait for room in the input region ([`BUSY_BOUND`]) and for the encoder's answers
+/// ([`CALL_TIMEOUT`] and [`BUSY_BOUND`]), after the detectors' answers the bound already covers. The
+/// real cause of such a wait (busy, timeout) is then the run's, not a stall.
+pub const ENCODER_STALL: Duration =
+    Duration::from_secs(CALL_TIMEOUT.as_secs() + 2 * BUSY_BOUND.as_secs());
 
 /// How long the stages of a run wait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

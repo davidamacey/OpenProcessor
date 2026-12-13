@@ -66,6 +66,8 @@ pub struct BotSortParams {
     pub max_targets: usize,
     /// `checkClassMatch`: a target and a detection of two classes never match.
     pub check_class_match: bool,
+    /// `outputReidTensor`: a frame reports each target's feature and an ended target's gallery summary.
+    pub output_tensor: bool,
 }
 
 impl Default for BotSortParams {
@@ -84,6 +86,7 @@ impl Default for BotSortParams {
             lifecycle: super::bytetrack::ByteTrackParams::default().lifecycle,
             max_targets: 512,
             check_class_match: true,
+            output_tensor: false,
         }
     }
 }
@@ -143,6 +146,7 @@ impl BotSort {
             check_class_match: params.check_class_match,
             gallery,
             confirm_first_frame: true,
+            output_tensor: params.output_tensor,
         };
         let mode = Self {
             inner: TwoStage {

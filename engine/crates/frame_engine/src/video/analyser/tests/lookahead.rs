@@ -10,16 +10,17 @@ use gpu_video::session::PixelFormat;
 
 use super::golden::{
     Clip, GoldenCard, Pic, Scramble, clips, config, decoded, fixture_observations, observations_on,
-    request,
+    observations_with, request,
 };
-use crate::video::analyser::{StageSetup, stages};
+use crate::video::analyser::{AnalyserConfig, StageSetup, stages};
+use crate::video::encoders::{Cut, EncoderKind, GroupEncoder, TrackEncoders};
 use crate::video::ring::{SlotMemory, rgb_bytes};
 use crate::video::sampling::{FrameSize, frame_geometry};
 use crate::video::stage::{
-    BASE_SLOTS, Bounds, Halt, POLL, StageError, StagePair, decoder_estimate, lookahead,
+    BASE_SLOTS, Bounds, Halt, Hold, POLL, StageError, StagePair, decoder_estimate, lookahead,
     ring_target, surface_bytes,
 };
-use crate::video::test_support::{HostSlots, HostTrack};
+use crate::video::test_support::{EmbedLog, FenceLog, HostSlots, HostTrack, profile_of};
 
 /// Videos on the card for a look-ahead of 4, 2 and 1 detector frames.
 const ACTIVE: [u32; 3] = [1, 2, 4];
@@ -67,8 +68,14 @@ fn pair(clip: &Clip, slots: &HostSlots, busy: Duration) -> Result<StagePair, Sta
 fn the_lookahead_follows_the_videos_on_the_card() {
     assert_eq!(ACTIVE.map(lookahead), [4, 2, 1]);
     assert_eq!((lookahead(0), lookahead(3), lookahead(16)), (4, 2, 1));
-    assert_eq!(ring_target(4, 1, true), 9, "W (interval + 1) + 1");
-    assert_eq!(ring_target(4, 1, false), BASE_SLOTS);
+    assert_eq!(
+        ring_target(4, 1, Hold::EveryFrame),
+        9,
+        "W (interval + 1) + 1"
+    );
+    assert_eq!(ring_target(4, 1, Hold::DetectorFrames), 6, "W + 2");
+    assert_eq!(ring_target(1, 1, Hold::DetectorFrames), BASE_SLOTS);
+    assert_eq!(ring_target(4, 1, Hold::Nothing), BASE_SLOTS);
 }
 
 // -- test 1: the golden at every look-ahead ------------------------------------------------------
@@ -140,6 +147,114 @@ fn the_decode_side_holds_no_more_slots_than_its_lookahead_and_grows_to_it() {
             }
         }
     }
+}
+
+/// The settings of the visual-free clip with an appearance encoder on the group that takes
+/// `class` (every other class: a group without one).
+fn encoder_config(clip: &Clip, class: &str) -> AnalyserConfig {
+    let mut cfg = config(clip);
+    cfg.profile = profile_of(
+        &format!(
+            "[[group]]\nname = \"tracked\"\nclasses = [\"{class}\"]\nmode = \"cascade\"\ntracker = \"t.yml\"\n\
+             reid = \"stub_encoder\"\ncrop = \"box_rule\"\n\
+             [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n"
+        ),
+        &[
+            (
+                "t.yml",
+                "TargetManagement:\n  probationAge: 1\nReID:\n  reidType: 1\n  reidFeatureSize: 2\n  reidHistorySize: 4\n  outputReidTensor: 1\n  keepAspc: 0\n",
+            ),
+            ("d.yml", "TargetManagement:\n  probationAge: 1\n"),
+        ],
+    );
+    cfg.encoders = Arc::new(TrackEncoders::new(vec![
+        Some(GroupEncoder {
+            model: "stub_encoder".to_owned(),
+            kind: EncoderKind::Pe,
+            cut: Cut::BoxRule,
+            input: (224, 224),
+            feature_size: 2,
+            batch: 32,
+        }),
+        None,
+    ]));
+    cfg
+}
+
+/// The most slots a run of `clip` held, as one of `active` videos on the card, and the encoder
+/// calls it made.
+fn peak_and_embeds(clip: &Clip, cfg: AnalyserConfig, active: u32) -> (usize, usize) {
+    let card = GoldenCard {
+        slots: HostSlots::default(),
+        scramble: Some(Arc::default()),
+    };
+    let peak = Arc::clone(&card.slots.peak);
+    let embeds = EmbedLog::default();
+    // a slow encoder keeps the track side behind, so the decode side grows the ring to its target
+    let track = HostTrack::embedding(&embeds, &FenceLog::default(), 2)
+        .slow_embeds(Duration::from_millis(40));
+    observations_with(
+        clip,
+        cfg,
+        card,
+        track,
+        Bounds::for_idle(Duration::from_secs(5)),
+        active,
+    );
+    let calls = embeds.lock().expect("log").len();
+    (peak.load(Ordering::SeqCst), calls)
+}
+
+#[test]
+fn an_encoder_alone_holds_the_detector_frames_only_not_the_lookahead_of_every_frame() {
+    let sort = clip("sort");
+    assert!(!sort.visual);
+    for (active, w) in [(1u32, 4usize), (2, 2), (4, 1)] {
+        let (peak, calls) = peak_and_embeds(&sort, encoder_config(&sort, "person"), active);
+        assert!(calls > 0, "the encoder was called");
+        let detector_frames = BASE_SLOTS.max(w + 2);
+        if w == 4 {
+            assert!(peak > BASE_SLOTS, "the ring grew to look ahead");
+        }
+        assert!(
+            peak <= detector_frames,
+            "W {w}: {peak} slots against {detector_frames} (every frame would hold {})",
+            w * (sort.interval as usize + 1) + 1
+        );
+    }
+}
+
+#[test]
+fn an_encoder_wait_is_inside_the_decode_sides_stall_bound() {
+    // the track side's first ticket waits for the encoder longer than the stall of a video with
+    // no encoder: the decode side, blocked on a full channel, must not call that a stall
+    let sort = clip("sort");
+    let track = HostTrack::embedding(&EmbedLog::default(), &FenceLog::default(), 2)
+        .slow_first_embed(Duration::from_millis(900));
+    let bounds = Bounds {
+        answers: Duration::from_millis(250),
+        busy: Duration::from_secs(1),
+        stall: Duration::from_millis(400),
+    };
+    observations_with(
+        &sort,
+        encoder_config(&sort, "person"),
+        GoldenCard::default(),
+        track,
+        bounds,
+        1,
+    );
+}
+
+#[test]
+fn a_group_this_video_cannot_reach_holds_nothing() {
+    // a faces-only video: the person group's encoder is never asked
+    let sort = clip("sort");
+    let mut cfg = encoder_config(&sort, "person");
+    cfg.objects = None;
+    let (peak, calls) = peak_and_embeds(&sort, cfg, 1);
+    assert_eq!(calls, 0);
+    assert_eq!(peak, BASE_SLOTS, "nothing outlives its frame's submit");
 }
 
 // -- test 15: admission by bytes -----------------------------------------------------------------

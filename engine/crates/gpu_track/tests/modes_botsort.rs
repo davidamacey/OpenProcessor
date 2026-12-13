@@ -157,3 +157,29 @@ fn bad_settings_are_refused() {
         assert!(BotSort::new(params, Arc::new(IdSource::new())).is_err());
     }
 }
+
+#[test]
+fn with_the_reid_tensor_on_a_frame_reports_each_targets_feature_and_an_ended_targets_summary() {
+    let mut params = with_reid(0.8);
+    params.output_tensor = true;
+    let mut t = settled(params);
+    let result = t.step(&[det(100.0, 0.9)], &[Some(feature(1.0))]).unwrap();
+    assert_eq!(result.features, [(1, feature(1.0))]);
+    let mut ended = Vec::new();
+    for _ in 0..60 {
+        let result = t.step(&[], &[]).unwrap();
+        assert!(result.features.is_empty(), "no feature without a detection");
+        ended.extend(result.ended_appearance);
+    }
+    assert_eq!(ended, [(1, feature(1.0))]);
+}
+
+#[test]
+fn with_the_reid_tensor_off_nothing_of_appearance_is_reported() {
+    let mut t = settled(with_reid(0.8));
+    let result = t.step(&[det(100.0, 0.9)], &[Some(feature(1.0))]).unwrap();
+    assert!(result.features.is_empty());
+    for _ in 0..60 {
+        assert!(t.step(&[], &[]).unwrap().ended_appearance.is_empty());
+    }
+}

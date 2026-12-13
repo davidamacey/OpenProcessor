@@ -52,7 +52,7 @@ fn pe_facts(side: u32) -> EncoderFacts {
         input: (side, side),
         feature_size: 1024,
         max_batch: 32,
-        normalisation: Some(([127.5; 3], 1.0 / 127.5)),
+        normalisation: ([127.5; 3], [1.0 / 127.5; 3]),
         buckets: vec![(side, side), (256, 192)],
     }
 }
@@ -204,7 +204,6 @@ fn box_rule_is_the_photo_crop_for_a_square_library_encoder_only() {
     assert!(err.contains("box_rule") && err.contains("256x192"), "{err}");
     let mut reid = rect_facts();
     reid.kind = EncoderKind::Reid;
-    reid.normalisation = None;
     let err = plan_group(&rect_group(Crop::BoxRule), &reid).expect_err("a dedicated network");
     assert!(err.contains("dedicated ReID"), "{err}");
 }
@@ -296,14 +295,68 @@ fn a_tracker_file_that_disagrees_with_the_served_model_is_refused_naming_both_va
     }
 }
 
+/// A repository holding the dedicated `ReID` network `reid_net` whose manifest has `mean` and `std`.
+fn reid_repository(mean: [f32; 3], std: [f32; 3]) -> tempfile::TempDir {
+    let manifest = serde_json::json!({
+        "architecture": "reid",
+        "name": "reid_net",
+        "input_shape": [3, 256, 192],
+        "mean": mean,
+        "std": std,
+        "output_dim": 1024,
+        "onnx": {"name": "model.onnx", "sha256": "0".repeat(64), "bytes": 10},
+        "verification": {"passed": true}
+    })
+    .to_string();
+    let config = config_text("reid_net", "3, 256, 192", 1024, 16)
+        .replace("image_embeddings", crate::models::reid::OUTPUT);
+    repository("reid_net", &config, &manifest)
+}
+
+fn person_group(offsets: &str, scale: &str) -> Group {
+    let yaml = tracker_yaml(1024, "[3, 256, 192]", 0, 0, offsets, scale);
+    group("person", &["person"], Crop::Squash, &yaml, Some("reid_net"))
+}
+
 #[test]
-fn a_dedicated_reid_network_is_not_compared_on_normalisation() {
-    let mut facts = rect_facts();
-    facts.kind = EncoderKind::Reid;
-    facts.normalisation = None;
-    let yaml = tracker_yaml(1024, "[3, 256, 192]", 0, 0, "[0, 0, 0]", "1.0");
-    let g = group("person", &["person"], Crop::Squash, &yaml, Some("reid_net"));
-    plan_group(&g, &facts).expect("its engine holds the normalisation");
+fn a_dedicated_reid_networks_tracker_file_is_compared_with_its_manifests_normalisation() {
+    // mean 0.5 and std 0.5 of the 0..1 range: subtract 127.5, scale by 1 / 127.5
+    let dir = reid_repository([0.5; 3], [0.5; 3]);
+    let facts = read_facts(dir.path(), "reid_net").expect("facts");
+    plan_group(
+        &person_group("[127.5, 127.5, 127.5]", "0.0078431373"),
+        &facts,
+    )
+    .expect("the file states what the model does");
+    let err =
+        plan_group(&person_group("[0, 0, 0]", "0.0078431373"), &facts).expect_err("another offset");
+    assert!(
+        err.contains("group `person`") && err.contains("offsets") && err.contains("127.5"),
+        "{err}"
+    );
+    let err = plan_group(&person_group("[127.5, 127.5, 127.5]", "1.0"), &facts)
+        .expect_err("another scale");
+    assert!(
+        err.contains("group `person`")
+            && err.contains("netScaleFactor")
+            && err.contains("0.0078431"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_dedicated_reid_network_with_a_scale_per_channel_is_refused_naming_the_group_and_both_values() {
+    let dir = reid_repository([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
+    let facts = read_facts(dir.path(), "reid_net").expect("facts");
+    let err = plan_group(&person_group("[123.675, 116.28, 103.53]", "0.017"), &facts)
+        .expect_err("one netScaleFactor cannot state three scales");
+    assert!(
+        err.contains("group `person`")
+            && err.contains("netScaleFactor")
+            && err.contains("0.017")
+            && err.contains("per channel"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -336,7 +389,7 @@ fn face_facts() -> EncoderFacts {
         input: (112, 112),
         feature_size: 512,
         max_batch: 128,
-        normalisation: Some(([127.5; 3], 1.0 / 127.5)),
+        normalisation: ([127.5; 3], [1.0 / 127.5; 3]),
         buckets: Vec::new(),
     }
 }
@@ -455,19 +508,55 @@ fn a_pe_tower_s_facts_are_its_configs_input_and_output_and_its_specs_buckets() {
         ((32, 32), 80, 16)
     );
     assert!(facts.buckets.contains(&(32, 32)));
-    assert_eq!(facts.normalisation, Some(([127.5; 3], 1.0 / 127.5)));
+    assert_eq!(facts.normalisation, ([127.5; 3], [1.0 / 127.5; 3]));
 }
 
 #[test]
 fn a_recognisers_normalisation_is_the_one_its_manifest_folded() {
     let dir = repository(
         "arcface_tiny",
-        &config_text("arcface_tiny", "3, 32, 32", 512, 8).replace("images", "input"),
+        &config_text("arcface_tiny", "3, 32, 32", 512, 8).replace("image_embeddings", "output"),
         &fixture("faces_rs/tests/fixtures/tiny_arcface/model.json"),
     );
     let facts = read_facts(dir.path(), "arcface_tiny").expect("facts");
     assert_eq!(facts.kind, EncoderKind::ArcFace);
-    assert_eq!(facts.normalisation, Some(([127.5; 3], 1.0 / 127.5)));
+    assert_eq!(facts.normalisation, ([127.5; 3], [1.0 / 127.5; 3]));
+}
+
+#[test]
+fn a_served_encoder_the_engine_cannot_call_is_refused_at_load() {
+    let pe = fixture("vit_rs/tests/fixtures/tiny_pe/model.json");
+    let good = config_text("pe_tiny", "3, 32, 32", 80, 16);
+    read_facts(repository("pe_tiny", &good, &pe).path(), "pe_tiny").expect("a callable model");
+    for (what, config, needle) in [
+        (
+            "an input named otherwise",
+            good.replace("name: \"images\"", "name: \"pixels\""),
+            "images",
+        ),
+        (
+            "an input of another type",
+            good.replace("TYPE_UINT8", "TYPE_FP32"),
+            "UINT8",
+        ),
+        (
+            "an output named otherwise",
+            good.replace("image_embeddings", "embeddings"),
+            "image_embeddings",
+        ),
+        (
+            "a model that does not batch",
+            good.replace("max_batch_size: 16", "max_batch_size: 0"),
+            "max_batch_size",
+        ),
+    ] {
+        let dir = repository("pe_tiny", &config, &pe);
+        let err = read_facts(dir.path(), "pe_tiny").expect_err(what);
+        assert!(
+            err.contains("pe_tiny") && err.contains(needle),
+            "{what}: {err}"
+        );
+    }
 }
 
 #[test]

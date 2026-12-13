@@ -657,6 +657,34 @@ fn the_three_modes_load_with_their_parameters_and_the_papers_defaults() {
 }
 
 #[test]
+fn the_reid_tensor_switch_of_the_file_reaches_the_modes_settings() {
+    let file = mode_file(1, "").replace(
+        "reidHistorySize: 5\n",
+        "reidHistorySize: 5\n  outputReidTensor: 1\n",
+    );
+    let botsort = mode_profile(
+        "botsort",
+        &file,
+        &single_group("botsort", "reid = \"encoder\""),
+    )
+    .unwrap();
+    let ModeSettings::BotSort(params) = &botsort.groups()[0].settings else {
+        panic!()
+    };
+    assert!(params.output_tensor);
+    let deepsort = mode_profile(
+        "deepsort",
+        &file,
+        &single_group("deepsort", "reid = \"encoder\""),
+    )
+    .unwrap();
+    let ModeSettings::DeepSort(params) = &deepsort.groups()[0].settings else {
+        panic!()
+    };
+    assert!(params.output_tensor);
+}
+
+#[test]
 fn a_mode_with_a_setting_it_cannot_use_is_refused_naming_the_group() {
     let refused = |test: &str, file: String, text: String, needle: &str| {
         let message = mode_profile(test, &file, &text)

@@ -51,9 +51,9 @@ use super::sampling::{
 use super::service::{AnalyseError, Observation};
 use super::settings::DetectorInputs;
 use super::stage::{
-    Answered, Answers, BASE_SLOTS, Bounds, DecodeStage, EndOfStream, Flow, Halt, Next, POLL, Ran,
-    Shown, StageError, StagePair, Ticket, TrackStage, cause_of, decoder_estimate, lookahead,
-    retry_busy, ring_target, surface_bytes, ticket_cap, wait_answers,
+    Answered, Answers, BASE_SLOTS, Bounds, DecodeStage, ENCODER_STALL, EndOfStream, Flow, Halt,
+    Hold, Next, POLL, Ran, Shown, StageError, StagePair, Ticket, TrackStage, cause_of,
+    decoder_estimate, lookahead, retry_busy, ring_target, surface_bytes, ticket_cap, wait_answers,
 };
 use super::stills;
 use crate::branches::embed;
@@ -138,9 +138,10 @@ struct DecodeHalf<F: FrontCard> {
     front: F,
     config: Arc<AnalyserConfig>,
     want_faces: bool,
-    /// A slot outlives its frame's calls: a group has a correlation filter that reads every frame,
-    /// or an appearance encoder that reads the slot of each detector frame on the track side.
-    holds: bool,
+    /// Which frames' slots outlive their frame's calls: every frame of a video that can reach a
+    /// group with a correlation filter, the detector frames of one that can reach a group with an
+    /// appearance encoder.
+    hold: Hold,
     container: FrameSize,
     rotation: i32,
     schedule: StillSchedule,
@@ -180,6 +181,8 @@ struct TrackHalf<T: TrackCard> {
     answer_bound: Duration,
     next_seq: u64,
     clock: StageClock,
+    /// Whether the video's zero-vector warning was given.
+    warned_zero: bool,
 }
 
 /// Charges and the bytes they hold together.
@@ -242,18 +245,19 @@ where
         Ok((charge, ring))
     })?;
     let (tx, rx) = crossbeam_channel::bounded(ticket_cap(config.interval));
-    // a video with no detector has nothing to track: no correlation filter, no tracker work
+    // a video with no detector converts a frame only for a still that is due on it
     let detects = config.objects.is_some() || request.want_faces;
     let groups::Opened {
         trackers,
         resolution,
         visuals,
-    } = groups::open(&config, detects, &mut track)?;
+        reach,
+    } = groups::open(&config, request.want_faces, &mut track)?;
     let decode = DecodeHalf {
         front,
         config: Arc::clone(&config),
         want_faces: request.want_faces,
-        holds: visuals.iter().any(Option::is_some) || (detects && config.encoders.any()),
+        hold: groups::hold_of(&reach, &visuals, &config.encoders),
         container,
         rotation: request.rotation_deg,
         schedule: if detects {
@@ -265,7 +269,11 @@ where
         tickets: tx,
         progress: Arc::clone(&progress),
         halt: halt.clone(),
-        stall: bounds.stall,
+        stall: if config.encoders.any() {
+            bounds.stall + ENCODER_STALL
+        } else {
+            bounds.stall
+        },
         active_videos,
         memory,
         busy: bounds.busy,
@@ -293,6 +301,7 @@ where
         answer_bound: bounds.answers,
         next_seq: 0,
         clock: StageClock::default(),
+        warned_zero: false,
     };
     Ok(StagePair {
         decode: Box::new(decode),
@@ -335,7 +344,7 @@ impl<F: FrontCard> DecodeHalf<F> {
             self.detector_frames += 1;
             let w = lookahead((self.active_videos)());
             self.ring
-                .set_target(ring_target(w, self.config.interval, self.holds));
+                .set_target(ring_target(w, self.config.interval, self.hold));
         }
         let seq = self.frame_no;
         self.frame_no += 1;
@@ -348,7 +357,7 @@ impl<F: FrontCard> DecodeHalf<F> {
         };
         // a video with no detector converts a frame only for a still that is due on it
         let still_due = !ran.any() && self.schedule.due(t_s, false);
-        let mut slot = if ran.any() || self.holds || still_due {
+        let mut slot = if ran.any() || self.hold == Hold::EveryFrame || still_due {
             let started = Instant::now();
             let slot = self.slot(frame, &geometry, reads)?;
             self.clock.add(StageName::Convert, started.elapsed());
@@ -369,7 +378,7 @@ impl<F: FrontCard> DecodeHalf<F> {
             Some(from) => self.still(from, t_s, ran.any()),
             None => (StillOutcome::None, Vec::new()),
         };
-        if !self.holds
+        if !self.keeps(ran)
             && let Some(from) = slot.take()
         {
             // the resamples and the still read it on streams the next convert orders after
@@ -382,6 +391,15 @@ impl<F: FrontCard> DecodeHalf<F> {
             still,
             jpeg,
         }))
+    }
+
+    /// Whether the slot of a frame the detectors in `ran` ran on goes to the track side.
+    fn keeps(&self, ran: Ran) -> bool {
+        match self.hold {
+            Hold::Nothing => false,
+            Hold::DetectorFrames => ran.any(),
+            Hold::EveryFrame => true,
+        }
     }
 
     /// The decoder's charge made true to the surfaces it reports at `frame` (plan 06b section
