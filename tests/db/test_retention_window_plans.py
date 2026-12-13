@@ -51,7 +51,7 @@ def seeded(pg):
             )
             conn.execute(
                 'INSERT INTO label_operations (project_id, kind, status, params, created_by) '
-                "SELECT %(p)s, 'class_set', 'applied', '{}'::jsonb, 'person' FROM generate_series(1, %(n)s)",
+                "SELECT %(p)s, 'class_set', 'written', '{}'::jsonb, 'person' FROM generate_series(1, %(n)s)",
                 {'p': owner, 'n': n},
             )
         conn.execute('ANALYZE near_dup_runs')
