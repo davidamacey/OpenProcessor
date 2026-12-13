@@ -2,9 +2,10 @@
 
 A library in ``raw`` holds readings in every sink: a worker's reading of a machine box (``box_texts``,
 ``box_state``, the fragment copy), a drawn box whose creation claim carries text, a typed reading
-(``box_text_set``, one of them undone by a withdraw) and a whole-photo line on a box (``text_lines``,
-``photo_search``). The mode goes to ``off`` and one purge chunk runs under the erasure guard: no sink
-holds the marker afterwards and every count is zero. The claims keep their ids and every other column:
+(``box_text_set``, one of them undone by a withdraw), and beside them a whole-photo copy-text line on a
+box (``text_lines``, ``photo_search``). The mode goes to ``off`` and one purge chunk runs under the erasure
+guard: no sink holds a plate marker afterwards and every count is zero, and the copy-text line is still in
+``text_lines`` and in the word-search document (plan 15b). The claims keep their ids and every other column:
 the item's state, its revisions and its boxes (but their text columns) read as before, and a second
 chunk finds nothing. Synthetic marks.
 """
@@ -23,6 +24,7 @@ from _plate_text_world import (
     ITEM_BOX,
     SINKS,
     claim,
+    copy_text_held,
     holders,
     marked_profile,
     planted,
@@ -103,8 +105,14 @@ def test_one_chunk_leaves_no_sink_holding_the_marker_and_counts_zero_after(plant
     assert done['before_box_texts'] == 1
     assert done['before_claims_text_set'] == 2
     assert done['before_claims_created_with_text'] == 1
-    assert done['before_lines'] == 1
     assert done['claims_emptied'] == 3
+
+
+def test_the_purge_leaves_the_copy_text_line_on_the_plate_box(planted: Any) -> None:
+    project, photo_key, row = planted
+    assert asyncio.run(copy_text_held(project)) == {'text_lines': 1, 'photo_search': 1}
+    asyncio.run(chunk(project, photo_key, row))
+    assert asyncio.run(copy_text_held(project)) == {'text_lines': 1, 'photo_search': 1}
 
 
 def test_every_claim_keeps_its_id_and_every_column_but_its_text(planted: Any) -> None:
@@ -136,7 +144,7 @@ def test_a_second_chunk_finds_nothing(planted: Any) -> None:
     asyncio.run(chunk(project, photo_key, row))
     again = asyncio.run(chunk(project, photo_key, row))
     assert {v for k, v in again.items() if k.startswith('before_')} == {0}
-    assert again['box_texts_deleted'] == again['claims_emptied'] == again['lines_removed'] == 0
+    assert again['box_texts_deleted'] == again['claims_emptied'] == 0
 
 
 VANISHED = 'ZZ99QQ8V1'

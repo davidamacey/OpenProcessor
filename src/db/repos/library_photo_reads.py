@@ -16,7 +16,6 @@ from sqlalchemy import text
 
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos.library_albums import LIVE_ALBUMS
-from src.db.repos.line_on_box import LINE_ON_BOX, LINE_OVERLAP
 from src.domain.client_names import CLIENT_NAME_KEY
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
@@ -95,15 +94,10 @@ OBJECTS_SQL = text(
     'GROUP BY 1 ORDER BY n DESC, class_name'
 )
 # CT1: the photo's whole-photo lines with their boxes by ``ix_text_lines_photo_key``, in reading order,
-# at most :cap. While plate text is off for the marked regions (:hide) a line at least half
-# inside a region box is left out (the S5 rule of ``plate_text_purge``, as a read: ``items`` by
-# ``ix_items_photo_key``, ``box_state`` by ``uq_box_state_item_box``).
+# at most :cap.
 TEXT_LINES_SQL = text(
     'SELECT tl.seq, tl.text, tl.box_norm, tl.polygon, tl.rec_score FROM text_lines tl '  # nosec B608 constant fragments only
     'WHERE tl.photo_key = :key AND tl.project_id = :project AND tl.item_key IS NULL '
-    'AND NOT (CAST(:hide AS boolean) AND EXISTS (SELECT 1 FROM items i JOIN box_state b '
-    'ON b.item_key = i.item_key WHERE i.photo_key = tl.photo_key AND i.project_id = :project '
-    f'AND b.project_id = :project AND {LINE_ON_BOX})) '
     'ORDER BY tl.seq LIMIT :cap'
 )
 TEXT_READ_SQL = text(
@@ -299,20 +293,11 @@ async def photo_text_lines(
     project_id: uuid.UUID,
     photo_key: int,
     *,
-    hide_marked: bool,
     cap: int,
 ) -> list[Mapping[str, Any]]:
-    """The whole-photo lines of a photo in reading order (CT1), at most ``cap``; ``hide_marked`` leaves
-    out a line that lies on a box of a region marked as plate text."""
+    """The whole-photo lines of a photo in reading order (CT1), at most ``cap``."""
     rows = await session.execute(
-        TEXT_LINES_SQL,
-        {
-            'key': photo_key,
-            'project': project_id,
-            'hide': hide_marked,
-            'share': LINE_OVERLAP,
-            'cap': cap,
-        },
+        TEXT_LINES_SQL, {'key': photo_key, 'project': project_id, 'cap': cap}
     )
     return [dict(r) for r in rows.mappings()]
 

@@ -1,4 +1,4 @@
-"""The purge of plate text: job kind ``plate_text_purge`` (sinks S1 to S5 of chapter 5).
+"""The purge of plate text: job kind ``plate_text_purge`` (sinks S1 to S4 of chapter 5).
 
 It removes every reading of the plate-text objects of a project whose effective mode is ``off``, so
 what ``raw`` left behind (a mode change stores nothing new but removes nothing itself) is gone for good. A library
@@ -25,10 +25,10 @@ the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``er
 * the crop OCR lines go with their word copy;
 * the items that held a reading are refolded through ``apply``: ``box_state`` loses its text columns (S2)
   and ``txt.put_box_text`` drops the search copy (S4, counted by ``txt.box_text_count``);
-* the whole-photo lines on a box go and the photos' search documents are rebuilt (S5), also when a
-  document still holds a reading with no item left to refold (a stale one): the count of
-  ``photo_search`` is the photos whose document is not the one their record makes without the text on
-  the scoped boxes (owner decision of 6 December 2026: plate text is part of a library's word search).
+* the photos' search documents are rebuilt without the scoped readings, also when a document still holds
+  a reading with no item left to refold (a stale one): the count of ``photo_search`` is the photos whose
+  document is not the one their record makes without the text on the scoped boxes. Copy text, the
+  whole-photo lines, is not plate text and stays (plan 15b).
 
 The count of every sink is read before and after each chunk and summed in the job's ``erasure_jobs`` row;
 the job's result and the audit row (kind ``plate_text``) hold counts only, and a run that stops early
@@ -50,7 +50,6 @@ from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.services.curation.plate_text_mode import marks_plate_text, project_is_library, project_mode
-from src.services.curation.plate_text_scrub import remove_lines_on_boxes
 from src.services.curation.region_stage_control import region_stage_held
 from src.services.erasure import runner
 from src.services.jobs.bound import bound_job_project
@@ -75,7 +74,6 @@ MOVES = (
     'box_texts_deleted',
     'claims_emptied',
     'crop_lines_deleted',
-    'lines_removed',
 )
 COUNTED = tuple(f'{when}_{sink}' for when in ('before', 'after') for sink in rows.SINKS)
 NAMES = (*MOVES, *COUNTED)
@@ -159,7 +157,6 @@ async def purge_chunk(
                 session, project, item_keys=affected, context=await fold_context(session, project)
             )
             moves['items_refolded'] = len(affected)
-        moves['lines_removed'] = await remove_lines_on_boxes(session, project, items)
         if affected or before['photo_search']:
             await refresh_search_copy(session, photos)
     after = await rows.chunk_counts(session, project, photos, items)
