@@ -32,7 +32,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.clients.opentranscribe import TranscribeError, TranscribeHeldError
+from src.clients.opentranscribe import TranscribeError
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.clients.storage.roots import build_rooted_store
@@ -47,13 +47,14 @@ from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
 from src.domain.storage_keys import is_quarantinable, original_sha
 from src.domain.wire_ids import parse_dashed, to_wire
+from src.services.erasure.pending import clear_in
+from src.services.erasure.transcripts import TRANSCRIPT, remove_transcripts
 from src.services.library import quarantine
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from src.clients.opentranscribe import OpenTranscribeClient
     from src.clients.storage.roots import RootedStore
     from src.db.repos.projects import ProjectRow
 
@@ -68,7 +69,6 @@ FACE = 'face'
 RAW_PREVIEW = 'rawpreview'
 LINK = 'link'
 QUARANTINE = 'quarantine'
-TRANSCRIPT = 'transcript'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -194,11 +194,6 @@ def _is_wire_id(value: str) -> bool:
     return _WIRE_ID.fullmatch(value) is not None
 
 
-def transcript_entries_of(entries: Iterable[str]) -> list[str]:
-    """The ``transcript:`` entries among ``entries``, in their order."""
-    return [e for e in entries if e.startswith(f'{TRANSCRIPT}:')]
-
-
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
     """Sort the entries by kind; an entry of an unknown kind or a foreign original is refused."""
     pending = Pending()
@@ -231,16 +226,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
     return pending
 
 
-async def _clear_in(
-    project_id: uuid.UUID, row: JobRow, done: Iterable[str], removed: int
-) -> JobRow:
-    async with async_session_factory()() as session, project_tx(session, project_id):
-        pending, counts = await repo.clear_pending(session, project_id, row.id, list(done), removed)
-    return JobRow(row.id, row.project_id, row.state, counts, pending)
-
-
 async def _clear(project: ProjectRow, row: JobRow, done: Iterable[str], removed: int) -> JobRow:
-    return await _clear_in(project.id, row, done, removed)
+    return await clear_in(project.id, row, done, removed)
 
 
 async def _remove_originals(
@@ -290,27 +277,6 @@ async def _remove_links(project: ProjectRow, row: JobRow, links: dict[str, str])
             msg = f'{len(failed)} links of an erased photo could not be removed'
             raise RuntimeError(msg)
         row = await _clear(project, row, group, 0)
-    return row
-
-
-async def remove_transcripts(
-    project_id: uuid.UUID, row: JobRow, client: OpenTranscribeClient
-) -> JobRow:
-    """Delete each ``transcript:`` file of the row in OpenTranscribe (to its trash, then for good) and clear its
-    entry. A file the server no longer holds counts as deleted; a file it holds back (a hold or a takedown review)
-    stays pending, and so does everything after an answer that is no answer (not connected, refused, down): the
-    entries wait for the next try, and the local erasure is never failed by them."""
-    for entry in transcript_entries_of(row.pending_files):
-        file_id = entry.partition(':')[2]
-        try:
-            await client.delete(file_id)
-            await client.purge(file_id)
-        except TranscribeHeldError:
-            logger.warning('transcript_held_in_opentranscribe file=%s', file_id)
-            continue
-        except TranscribeError:
-            break
-        row = await _clear_in(project_id, row, [entry], 0)
     return row
 
 

@@ -62,7 +62,7 @@ from src.domain import video_words
 from src.domain.storage_keys import is_quarantinable
 from src.domain.wire_ids import parse_dashed, to_dashed
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
-from src.services.erasure import catalogue, copies, files, kept, media
+from src.services.erasure import catalogue, copies, files, kept, media, transcripts
 from src.services.erasure.catalogue import (
     vector_delete_statement,
     video_frame_vector_delete_statement,
@@ -377,7 +377,7 @@ async def _result(job_id: uuid.UUID) -> ErasureResult:
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         rows = await repo.job_rows(session, job_id)
         answer = await kept.kept_of_rows(session, rows)
-    left = sum(len(files.transcript_entries_of(r.pending_files)) for r in rows)
+    left = sum(len(transcripts.transcript_entries_of(r.pending_files)) for r in rows)
     return _answer(sum_rows(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer, left)
 
 

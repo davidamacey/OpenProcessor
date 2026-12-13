@@ -1659,8 +1659,8 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - openprocessor-state:/var/lib/openprocessor
-      # Read-only: no scan writes a derived file (the kinds declare no writes_store).
-      - openprocessor-store:/data/store:ro
+      # Read-write: path repair erases the superseded photos, which removes their burned copies in the store.
+      - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data

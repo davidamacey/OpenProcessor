@@ -21,5 +21,6 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * HOUR,
         exclusive_group='library_erasure',
         auto_resume=True,
+        writes_store=True,
     ),
 )

@@ -495,7 +495,7 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ('pending_transcript_rows', leftovers),
     ):
         monkeypatch.setattr(link, name, fn)
-    monkeypatch.setattr(sweep_module.erasure_files, 'remove_transcripts', remove)
+    monkeypatch.setattr(sweep_module.erasure_transcripts, 'remove_transcripts', remove)
     monkeypatch.setattr(sweep_module, 'read_values', read_values)
     monkeypatch.setattr(sweep_module, 'async_session_factory', lambda: session)
     monkeypatch.setattr(sweep_module, 'project_tx', tx)
