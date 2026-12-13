@@ -2,7 +2,7 @@
   /**
    * A video in the photo viewer: the player (poster, scrubbing previews, captions), where its
    * analysis stands, the moments of the search that opened it (the player opens at the best one),
-   * the people seen in it and, when it has a track, the way to its map. Reads the video itself
+   * the people seen in it, the plates read in it and, when it has a track, the way to its map. Reads the video itself
    * (`GET {L}/videos/{image_id}`); the words are the server's.
    */
   import { untrack } from 'svelte';
@@ -19,6 +19,7 @@
   import VideoMomentsPanel from './VideoMomentsPanel.svelte';
   import { momentToOpenAt } from './videoOpening';
   import VideoPeoplePanel from './VideoPeoplePanel.svelte';
+  import VideoPlatesPanel from './VideoPlatesPanel.svelte';
   import VideoPlayerPane from './VideoPlayerPane.svelte';
 
   interface Props {
@@ -110,6 +111,7 @@
       />
     {/if}
     <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />
+    <VideoPlatesPanel {imageId} onseek={(t) => void pane?.seek(t)} />
     <div class="flex flex-wrap gap-2">
       <button
         type="button"

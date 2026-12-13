@@ -90,4 +90,4 @@ async def test_a_workspace_whose_active_profile_is_ordinary_text_is_not_gated(
         'exact',
         MARKED,
     )
-    assert resolved.query is not None
+    assert resolved.query.keys == ('A812C0',)

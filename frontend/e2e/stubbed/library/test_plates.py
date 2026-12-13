@@ -3,7 +3,7 @@ the photo's readings in the info panel with the served agreement words, an edit 
 "Use this reading" when the readers disagree, "Not a plate" after a confirm, the plate boxes over
 the picture, Settings > Privacy (on by default, disabled with a reason when the detector is not
 installed, a confirm before turning off), the plate chip of the photo lists, and the Vehicles page:
-the list, the search box, the sort, one vehicle's photos and the viewer opened at the plates."""
+the list, the search box, the sorts a search serves, one vehicle's sightings and the viewer opened at the plates."""
 
 from __future__ import annotations
 
@@ -310,27 +310,32 @@ def test_the_sidebar_has_vehicles_next_to_people(stub, page, app_url):
     assert labels.index('Vehicles') == labels.index('People') + 1
 
 
-def test_the_page_lists_vehicles_by_photo_count_with_the_last_seen(stub, page, app_url):
+def test_the_page_lists_vehicles_in_plate_order_with_the_last_seen(stub, page, app_url):
     serve_plates(stub, Plates())
     _vehicles(page, app_url)
     expect(page.get_by_role('heading', level=1)).to_have_text('Vehicles')
     cards = page.get_by_test_id('vehicle-card')
     expect(cards).to_have_text(
         [
-            re.compile(r'XY-999-ZZ\s*40 photos'),
             re.compile(r'AB-123-CD\s*12 photos'),
             re.compile(r'KLM 4567\s*3 photos'),
+            re.compile(r'XY-999-ZZ\s*40 photos'),
         ]
     )
-    expect(cards.first).to_contain_text('last seen Jan 15, 2023')
+    expect(cards.first).to_contain_text('last seen Jun 3, 2024')
+    # Without a search the server serves the plate order only, so there is nothing to pick.
+    expect(page.get_by_role('radio', name='Last seen')).to_have_count(0)
 
 
-def test_the_sort_by_last_seen_and_the_plate_search_ask_the_server(stub, page, app_url):
+def test_a_search_serves_more_sorts_and_the_plate_search_asks_the_server(stub, page, app_url):
     p = serve_plates(stub, Plates())
     _vehicles(page, app_url)
-    page.get_by_role('radio', name='Last seen').check()
-    expect(page.get_by_test_id('vehicle-card').first).to_contain_text('KLM 4567')
-    assert p.vehicle_queries[-1]['sort'] == ['last_seen']
+    page.get_by_test_id('vehicles-search').fill('9')
+    page.get_by_test_id('vehicles-find').click()
+    expect(page.get_by_role('radio', name='Last seen')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_role('radio', name='Most sightings').check()
+    expect(page.get_by_test_id('vehicle-card').first).to_contain_text('XY-999-ZZ')
+    assert p.vehicle_queries[-1]['sort'] == ['count']
     page.get_by_test_id('vehicles-search').fill('ab123cd')
     page.get_by_test_id('vehicles-find').click()
     expect(page.get_by_test_id('vehicle-card')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
@@ -358,13 +363,15 @@ def test_off_says_so_in_the_servers_sentence(stub, page, app_url):
     )
 
 
-def test_a_vehicle_opens_its_photos_and_a_photo_opens_the_viewer_at_the_plates(stub, page, app_url):
+def test_a_vehicle_opens_its_sightings_and_a_sighting_opens_the_viewer_at_the_plates(
+    stub, page, app_url
+):
     p, _ = _photo(stub)
     _vehicles(page, app_url)
     page.get_by_test_id('vehicle-card').filter(has_text='AB-123-CD').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('AB-123-CD')
-    expect(page.get_by_text('12 photos', exact=True)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('photo-tile').first.click()
+    expect(page.get_by_test_id('vehicle-sighting').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('vehicle-sighting').first.click()
     expect(page).to_have_url(re.compile(r'plate_text=AB-123-CD'))
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert isinstance(p.viewer, Viewer)

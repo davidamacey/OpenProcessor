@@ -18,6 +18,7 @@ https://www.postgresql.org/docs/18/fuzzystrmatch.html, with SymSpell-style keys 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from src.config.detection_profile import DetectionProfile
@@ -25,6 +26,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import plate_text
 from src.db.repos.library_search_reads import ranked_plates
+from src.db.repos.text_search import video_fragment_keys, video_near_keys
 from src.domain.region_text import (
     FRAGMENT_MIN_CHARS,
     BoxTextQuery,
@@ -32,6 +34,7 @@ from src.domain.region_text import (
     TextTooShortError,
     box_text_query,
     fold,
+    lookalike_key,
 )
 from src.domain.typed_plate_text import MAX_CHARS
 from src.services.curation.plate_text_mode import PlateTextOffError, project_mode
@@ -99,9 +102,29 @@ async def resolve(
     except ValueError as exc:
         raise _refused('text_invalid', str(exc)) from exc
     found = await read_candidates(session, project, q)
+    found = await with_video_keys(session, q, found)
     if found.total_unknown or (q.fragment is not None and found.item_keys is None):
         raise _refused('plate_text_too_many', TOO_MANY_SENTENCE)
     return found
+
+
+async def with_video_keys(
+    session: AsyncSession, q: BoxTextQuery, found: ResolvedBoxText
+) -> ResolvedBoxText:
+    """``found`` with the look-alike keys the readings of videos are matched by: the keys of an exact or one-edit
+    search as they are, the keys of the photo copy and of the videos' own deletion keys within two edits, the keys of
+    the videos that hold a fragment. A video reading is searched by its stored key (``text_key``), so a plate seen in
+    a video is found by what finds a photo."""
+    if q.near is not None:
+        key, edits = q.near
+        more, capped = await video_near_keys(session, key, edits)
+        keys = tuple(sorted({*found.keys, *more}))
+    elif q.fragment is not None:
+        more, capped = await video_fragment_keys(session, q.fragment)
+        keys = tuple(more)
+    else:
+        return found
+    return replace(found, keys=keys, total_unknown=found.total_unknown or capped)
 
 
 async def typed_folds(session: AsyncSession, project: uuid.UUID, words: str) -> tuple[str, ...]:
@@ -125,12 +148,13 @@ async def typed_text_keys(
     *,
     limit: int,
 ) -> list[int]:
-    """The photos inside the filter (``where`` and ``params`` of its list) whose stored plate equals a
-    plate the typed ``words`` name (:func:`typed_folds`), at most ``limit``; none while plate reading is
-    off. One more list of the search fusion, the exact words of the text list (research run R3)."""
-    folds = await typed_folds(session, project, words)
-    if not folds:
+    """The photos and videos inside the filter (``where`` and ``params`` of its list) whose stored plate has the
+    look-alike key of a plate the typed ``words`` name (:func:`typed_folds`), at most ``limit``; none while plate
+    reading is off. One more list of the search fusion, the exact words of the text list (research run R3)."""
+    typed = await typed_folds(session, project, words)
+    if not typed:
         return []
+    keys = tuple(sorted({lookalike_key(f) for f in typed}))
     binder = Binder(prefix='plate')
-    holds = plate_text.holding(BoxTextQuery(folds=folds), None, project, binder)
+    holds = plate_text.holding(BoxTextQuery(keys=keys), None, project, binder, keys)
     return await ranked_plates(session, [*where, holds], {**params, **binder.params}, limit=limit)

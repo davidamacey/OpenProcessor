@@ -335,12 +335,16 @@ def trigram_threshold(key: str) -> float:
 class BoxTextQuery:
     """How one box-text search reads ``box_state`` (15b section 8, the match table).
 
-    Exactly one form is set: ``folds``, the stored folds that match, compared by equality (X33;
-    an empty tuple matches nothing); ``fragment``, a folded fragment of at least
-    :data:`FRAGMENT_MIN_CHARS` characters; ``trigram``, ``(key, threshold)`` for the trigram fuzzy
-    form, whose candidates the caller reads and keeps with :func:`within_distance1` into ``folds``.
+    A search is made by look-alike key (:func:`lookalike_key`: plan 15 section 4.6), so ``O`` finds ``0`` and two
+    stored folds with one key both match. Exactly one form is set. ``keys``, the keys that match, which the caller
+    turns into the stored folds that hold them (``folds``); ``folds``, the stored folds that match, compared by
+    equality (X33; an empty tuple matches nothing); ``fragment``, a fragment key of at least
+    :data:`FRAGMENT_MIN_CHARS` characters; ``trigram``, ``(key, threshold)`` for the trigram fuzzy form, whose
+    candidates the caller reads and keeps with :func:`kept_folds` into ``folds``; ``near``, ``(key, edits)`` for the
+    deletion-key probe, whose key tokens the caller turns into folds.
     """
 
+    keys: tuple[str, ...] | None = None
     folds: tuple[str, ...] | None = None
     fragment: str | None = None
     trigram: tuple[str, float] | None = None
@@ -372,13 +376,14 @@ def box_text_query(
         msg = f'max_edits must be 1 or {NEAR_MAX_EDITS}, not {max_edits}'
         raise ValueError(msg)
     if match == 'fragment':
-        return BoxTextQuery(fragment=fragment_key(text, confusables))
-    key = fold(text, confusables)
-    if not key:
+        return BoxTextQuery(fragment=lookalike_key(fragment_key(text, confusables)))
+    strict = fold(text, confusables)
+    if not strict:
         msg = 'text must contain a letter or digit'
         raise ValueError(msg)
+    key = lookalike_key(strict)
     if match == 'exact':
-        return BoxTextQuery(folds=(key,))
+        return BoxTextQuery(keys=(key,))
     if max_edits == NEAR_MAX_EDITS:
         if not NEAR_MIN_KEY <= len(key) <= VARIANT_MAX_KEY:
             msg = (
@@ -387,15 +392,15 @@ def box_text_query(
             )
             raise FuzzyNotSupportedError(msg)
         return BoxTextQuery(near=(key, max_edits))
-    variants = distance1_variants(key, variant_alphabet(charset, confusables))
+    variants = distance1_variants(strict, variant_alphabet(charset, confusables))
     if variants is not None:
-        return BoxTextQuery(folds=tuple(variants))
+        return BoxTextQuery(keys=tuple(sorted({lookalike_key(v) for v in variants})))
     return BoxTextQuery(trigram=(key, trigram_threshold(key)))
 
 
 def kept_folds(key: str, candidates: Iterable[str]) -> tuple[str, ...]:
-    """The trigram form's keep step: the candidate folds within distance 1 of ``key``, sorted."""
-    return tuple(sorted({c for c in candidates if within_distance1(key, c)}))
+    """The trigram form's keep step: the candidate folds whose key is within distance 1 of ``key``, sorted."""
+    return tuple(sorted({c for c in candidates if within_distance1(key, lookalike_key(c))}))
 
 
 def within_distance1(a: str, b: str) -> bool:

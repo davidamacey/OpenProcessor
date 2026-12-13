@@ -22463,6 +22463,60 @@
         "title": "MaintenanceState",
         "type": "object"
       },
+      "MapPoint": {
+        "additionalProperties": false,
+        "description": "One positioned sighting.",
+        "examples": [
+          {
+            "lat": 38.6916,
+            "lon": -9.216,
+            "open": {
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+              "t": 4.2
+            },
+            "seen_utc": "2024-03-02T08:10:00",
+            "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1"
+          }
+        ],
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "open": {
+            "$ref": "#/components/schemas/SightingOpen",
+            "description": "What pressing the point opens: the same as the sighting of `sighting_id`."
+          },
+          "seen_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Utc"
+          },
+          "sighting_id": {
+            "title": "Sighting Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "seen_utc",
+          "sighting_id",
+          "open"
+        ],
+        "title": "MapPoint",
+        "type": "object"
+      },
       "MeaningGroup": {
         "additionalProperties": false,
         "examples": [
@@ -26259,6 +26313,48 @@
           "tracks"
         ],
         "title": "MusicTracks",
+        "type": "object"
+      },
+      "NearbyVehicle": {
+        "additionalProperties": false,
+        "description": "A plate seen near the vehicle's places.",
+        "examples": [
+          {
+            "nearest_m": 35,
+            "shared_places": 2,
+            "text": "XY-987-ZW",
+            "vehicle_id": "XY987ZW"
+          }
+        ],
+        "properties": {
+          "nearest_m": {
+            "description": "The closest it came to one of them, in metres.",
+            "minimum": 0,
+            "title": "Nearest M",
+            "type": "integer"
+          },
+          "shared_places": {
+            "description": "How many of the vehicle's places it was also seen at.",
+            "minimum": 1,
+            "title": "Shared Places",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "text",
+          "shared_places",
+          "nearest_m"
+        ],
+        "title": "NearbyVehicle",
         "type": "object"
       },
       "NeighboursQuery": {
@@ -34130,6 +34226,12 @@
                 "label": "Both readers agree"
               }
             },
+            "clearnesses": {
+              "both_readers": {
+                "help": "Two readers read the same text.",
+                "label": "Both readers agree"
+              }
+            },
             "controls": {
               "not_a_plate": {
                 "help": "",
@@ -34181,6 +34283,14 @@
             },
             "description": "By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two readers of one cut stand.",
             "title": "Agreements",
+            "type": "object"
+          },
+          "clearnesses": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PlateTextWord"
+            },
+            "description": "By `Vehicle.clearness` id (`typed`, `both_readers`, `confident`, `partial`): how sure the best reading of a vehicle's plate is.",
+            "title": "Clearnesses",
             "type": "object"
           },
           "controls": {
@@ -34247,6 +34357,7 @@
           "matches",
           "tiers",
           "agreements",
+          "clearnesses",
           "states",
           "unavailable",
           "controls",
@@ -45013,6 +45124,66 @@
         "title": "SidecarExportRequest",
         "type": "object"
       },
+      "SightingOpen": {
+        "additionalProperties": false,
+        "description": "What to open for a sighting: the photo or video and, for a video, the second to seek to.",
+        "examples": [
+          {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "t": 4.2
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "t": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds from the start of a video; null for a photo.",
+            "title": "T"
+          }
+        },
+        "required": [
+          "image_id",
+          "t"
+        ],
+        "title": "SightingOpen",
+        "type": "object"
+      },
+      "SightingPlace": {
+        "additionalProperties": false,
+        "description": "Where a sighting was: a photo's position, or where the camera was when the video saw the vehicle.",
+        "examples": [
+          {
+            "lat": 38.6916,
+            "lon": -9.216
+          }
+        ],
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "SightingPlace",
+        "type": "object"
+      },
       "SlotEdit": {
         "additionalProperties": false,
         "description": "A change to one slot: swap its photo, set its crop, lock it, or hand it back to the layout.",
@@ -45657,6 +45828,26 @@
           "smart_albums"
         ],
         "title": "SmartAlbums",
+        "type": "object"
+      },
+      "SortOption": {
+        "additionalProperties": false,
+        "description": "One order a list serves: ``id`` is what the ``sort`` parameter takes, ``label`` is for people.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "SortOption",
         "type": "object"
       },
       "SourceRootGrant": {
@@ -51350,6 +51541,54 @@
         "title": "TodayMemory",
         "type": "object"
       },
+      "TogetherVehicle": {
+        "additionalProperties": false,
+        "description": "A plate seen together with the vehicle.",
+        "examples": [
+          {
+            "last_together": "2024-03-02T08:10:00",
+            "text": "XY-987-ZW",
+            "together_count": 3,
+            "vehicle_id": "XY987ZW"
+          }
+        ],
+        "properties": {
+          "last_together": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC time of the latest.",
+            "title": "Last Together"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "together_count": {
+            "description": "Sightings of the vehicle it shared a photo or a moment of a video with.",
+            "minimum": 1,
+            "title": "Together Count",
+            "type": "integer"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "text",
+          "together_count",
+          "last_together"
+        ],
+        "title": "TogetherVehicle",
+        "type": "object"
+      },
       "Track": {
         "additionalProperties": false,
         "description": "``GET {L}/tracks/{track_id}``: the card, its line, one page of points and the photos along it.",
@@ -53382,24 +53621,49 @@
       },
       "Vehicle": {
         "additionalProperties": false,
-        "description": "One vehicle: a plate text and the photos it is read in.",
+        "description": "One vehicle: a plate text and where it was read.",
         "examples": [
           {
+            "clearness": "both_readers",
             "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "cover_kind": "photo",
             "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "first_seen": "2019-06-14T18:22:05",
+            "has_places": true,
             "last_seen": "2024-03-02T09:10:00",
             "photo_count": 14,
             "redact": [],
             "redact_pending": false,
+            "sighting_count": 16,
             "text": "AB-123-CD",
-            "vehicle_id": "AB123CD"
+            "vehicle_id": "AB123CD",
+            "video_count": 2
           }
         ],
         "properties": {
+          "clearness": {
+            "description": "How sure the best reading is: `typed` (a person typed it), `both_readers` (the two readers agree), `confident` or `partial`.",
+            "enum": [
+              "typed",
+              "both_readers",
+              "confident",
+              "partial"
+            ],
+            "title": "Clearness",
+            "type": "string"
+          },
           "cover_image_id": {
-            "description": "The photo with the clearest reading: a person typed it, else both readers agree, else the readers' own tier; ties go to the newest photo.",
+            "description": "The photo or video with the clearest reading: a person typed it, else both readers agree, else the readers' own tier; ties go to the newest.",
             "title": "Cover Image Id",
+            "type": "string"
+          },
+          "cover_kind": {
+            "description": "Whether the cover is a photo or a video.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Cover Kind",
             "type": "string"
           },
           "cover_thumbnail_url": {
@@ -53415,8 +53679,13 @@
                 "type": "null"
               }
             ],
-            "description": "Local time of the earliest dated photo; null when none is dated.",
+            "description": "Local time of the earliest dated photo or video; null when none is dated.",
             "title": "First Seen"
+          },
+          "has_places": {
+            "description": "Whether any sighting has a position (the map and the nearby list have data).",
+            "title": "Has Places",
+            "type": "boolean"
           },
           "last_seen": {
             "anyOf": [
@@ -53427,12 +53696,12 @@
                 "type": "null"
               }
             ],
-            "description": "Local time of the latest dated photo; null when none is dated.",
+            "description": "Local time of the latest dated photo or video; null when none is dated.",
             "title": "Last Seen"
           },
           "photo_count": {
             "description": "Photos of the library that hold the plate.",
-            "minimum": 1,
+            "minimum": 0,
             "title": "Photo Count",
             "type": "integer"
           },
@@ -53450,6 +53719,12 @@
             "title": "Redact Pending",
             "type": "boolean"
           },
+          "sighting_count": {
+            "description": "Times the plate was read: plate boxes in photos and plates read in videos.",
+            "minimum": 1,
+            "title": "Sighting Count",
+            "type": "integer"
+          },
           "text": {
             "description": "The clearest reading of it as read or typed: plain text, never markup.",
             "title": "Text",
@@ -53459,6 +53734,12 @@
             "description": "The plate text folded as the search folds it (upper case letters and digits): the id of the detail routes.",
             "title": "Vehicle Id",
             "type": "string"
+          },
+          "video_count": {
+            "description": "Videos of the library that hold the plate.",
+            "minimum": 0,
+            "title": "Video Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -53466,32 +53747,139 @@
           "redact_pending",
           "vehicle_id",
           "text",
+          "sighting_count",
           "photo_count",
+          "video_count",
           "first_seen",
           "last_seen",
+          "clearness",
+          "has_places",
+          "cover_kind",
           "cover_image_id",
           "cover_thumbnail_url"
         ],
         "title": "Vehicle",
         "type": "object"
       },
-      "VehiclePage": {
+      "VehicleMap": {
         "additionalProperties": false,
-        "description": "``GET {L}/vehicles``: one page of vehicles in the asked order, ties by plate text.",
+        "description": "``GET {L}/vehicles/{vehicle_id}/map``: the positioned sightings in time order as drives.",
+        "examples": [
+          {
+            "note": null,
+            "segments": [
+              [
+                {
+                  "lat": 38.6916,
+                  "lon": -9.216,
+                  "open": {
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                    "t": 4.2
+                  },
+                  "seen_utc": "2024-03-02T08:10:00",
+                  "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1"
+                }
+              ]
+            ],
+            "thinned": false,
+            "vehicle_id": "AB123CD"
+          }
+        ],
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A served sentence when the map is empty because positions are not served.",
+            "title": "Note"
+          },
+          "segments": {
+            "description": "Runs of sightings in time order; a gap over 30 minutes starts a new run. At most 2,000 points in all.",
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/MapPoint"
+              },
+              "type": "array"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "thinned": {
+            "description": "Whether points were left out to stay within 2,000.",
+            "title": "Thinned",
+            "type": "boolean"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "segments",
+          "thinned",
+          "note"
+        ],
+        "title": "VehicleMap",
+        "type": "object"
+      },
+      "VehicleMapQuery": {
+        "additionalProperties": false,
+        "description": "The query of ``GET {L}/vehicles/{vehicle_id}/map``.",
+        "examples": [
+          {}
+        ],
+        "properties": {
+          "from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTC time.",
+            "title": "From"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTC time.",
+            "title": "To"
+          }
+        },
+        "title": "VehicleMapQuery",
+        "type": "object"
+      },
+      "VehicleNearby": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles/{vehicle_id}/nearby``: plates seen where the vehicle was seen.",
         "examples": [
           {
             "next_cursor": null,
+            "vehicle_id": "AB123CD",
             "vehicles": [
               {
-                "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
-                "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
-                "first_seen": "2019-06-14T18:22:05",
-                "last_seen": "2024-03-02T09:10:00",
-                "photo_count": 14,
-                "redact": [],
-                "redact_pending": false,
-                "text": "AB-123-CD",
-                "vehicle_id": "AB123CD"
+                "nearest_m": 35,
+                "shared_places": 2,
+                "text": "XY-987-ZW",
+                "vehicle_id": "XY987ZW"
               }
             ]
           }
@@ -53506,193 +53894,35 @@
                 "type": "null"
               }
             ],
-            "description": "Pass as `cursor` for the next page; null at the end.",
             "title": "Next Cursor"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
           },
           "vehicles": {
             "items": {
-              "$ref": "#/components/schemas/Vehicle"
+              "$ref": "#/components/schemas/NearbyVehicle"
             },
             "title": "Vehicles",
             "type": "array"
           }
         },
         "required": [
+          "vehicle_id",
           "vehicles",
           "next_cursor"
         ],
-        "title": "VehiclePage",
+        "title": "VehicleNearby",
         "type": "object"
       },
-      "VehiclePhoto": {
+      "VehicleNearbyQuery": {
         "additionalProperties": false,
-        "description": "One photo of a vehicle with the reading of the plate in it.",
+        "description": "The query of ``GET {L}/vehicles/{vehicle_id}/nearby``.",
         "examples": [
           {
-            "readings": [
-              {
-                "agreement": "disagree",
-                "bbox_norm": [
-                  0.42,
-                  0.55,
-                  0.61,
-                  0.63
-                ],
-                "box_id": "b1",
-                "reader": "line_reader",
-                "source": "machine",
-                "text": "AB-123-CD",
-                "texts": {
-                  "line_reader": "AB-123-CD",
-                  "ocr": "A8-123-CD"
-                },
-                "tier": "partial",
-                "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
-              }
-            ],
-            "tile": {
-              "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
-              "analysis_words": null,
-              "aspect": 1.5,
-              "badges": [
-                "location",
-                "raw"
-              ],
-              "duration_s": null,
-              "duration_words": null,
-              "favourite": false,
-              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
-              "media_kind": "photo",
-              "motion_url": null,
-              "panorama": null,
-              "pick": "none",
-              "preview_url": null,
-              "redact": [],
-              "redact_pending": false,
-              "stack_size": null,
-              "taken_local": "2019-06-14T18:22:05",
-              "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-              "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
-            }
-          }
-        ],
-        "properties": {
-          "readings": {
-            "description": "The vehicle's readings in this photo (one per plate box, usually one), each with its box in the photo.",
-            "items": {
-              "$ref": "#/components/schemas/PlateTextReading"
-            },
-            "title": "Readings",
-            "type": "array"
-          },
-          "tile": {
-            "$ref": "#/components/schemas/PhotoTile"
-          }
-        },
-        "required": [
-          "tile",
-          "readings"
-        ],
-        "title": "VehiclePhoto",
-        "type": "object"
-      },
-      "VehiclePhotos": {
-        "additionalProperties": false,
-        "description": "``GET {L}/vehicles/{vehicle_id}/photos``: the photos holding the plate, newest first, paged.",
-        "examples": [
-          {
-            "next_cursor": null,
-            "photos": [
-              {
-                "readings": [
-                  {
-                    "agreement": "disagree",
-                    "bbox_norm": [
-                      0.42,
-                      0.55,
-                      0.61,
-                      0.63
-                    ],
-                    "box_id": "b1",
-                    "reader": "line_reader",
-                    "source": "machine",
-                    "text": "AB-123-CD",
-                    "texts": {
-                      "line_reader": "AB-123-CD",
-                      "ocr": "A8-123-CD"
-                    },
-                    "tier": "partial",
-                    "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
-                  }
-                ],
-                "tile": {
-                  "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
-                  "analysis_words": null,
-                  "aspect": 1.5,
-                  "badges": [
-                    "location",
-                    "raw"
-                  ],
-                  "duration_s": null,
-                  "duration_words": null,
-                  "favourite": false,
-                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
-                  "media_kind": "photo",
-                  "motion_url": null,
-                  "panorama": null,
-                  "pick": "none",
-                  "preview_url": null,
-                  "redact": [],
-                  "redact_pending": false,
-                  "stack_size": null,
-                  "taken_local": "2019-06-14T18:22:05",
-                  "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-                  "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
-                }
-              }
-            ],
-            "vehicle_id": "AB123CD"
-          }
-        ],
-        "properties": {
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as `cursor` for the next page; null at the end.",
-            "title": "Next Cursor"
-          },
-          "photos": {
-            "items": {
-              "$ref": "#/components/schemas/VehiclePhoto"
-            },
-            "title": "Photos",
-            "type": "array"
-          },
-          "vehicle_id": {
-            "title": "Vehicle Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "vehicle_id",
-          "photos",
-          "next_cursor"
-        ],
-        "title": "VehiclePhotos",
-        "type": "object"
-      },
-      "VehiclePhotosQuery": {
-        "additionalProperties": false,
-        "description": "The paging query of ``GET {L}/vehicles/{vehicle_id}/photos``.",
-        "examples": [
-          {
-            "limit": 100
+            "limit": 50,
+            "radius_m": 100
           }
         ],
         "properties": {
@@ -53715,9 +53945,520 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "radius_m": {
+            "default": 100,
+            "description": "Metres around each place.",
+            "maximum": 2000,
+            "minimum": 1,
+            "title": "Radius M",
+            "type": "integer"
           }
         },
-        "title": "VehiclePhotosQuery",
+        "title": "VehicleNearbyQuery",
+        "type": "object"
+      },
+      "VehiclePage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles``: one page of vehicles in the asked order, ties by plate text.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "sort_options": [
+              {
+                "id": "plate",
+                "label": "Plate"
+              }
+            ],
+            "vehicles": [
+              {
+                "clearness": "both_readers",
+                "cover_image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "cover_kind": "photo",
+                "cover_thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+                "first_seen": "2019-06-14T18:22:05",
+                "has_places": true,
+                "last_seen": "2024-03-02T09:10:00",
+                "photo_count": 14,
+                "redact": [],
+                "redact_pending": false,
+                "sighting_count": 16,
+                "text": "AB-123-CD",
+                "vehicle_id": "AB123CD",
+                "video_count": 2
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sort_options": {
+            "description": "The sorts this list allows as `{id, label}`, in the order to offer them: only `plate` without `q`; with `q` also the aggregate sorts, and `closest` for a fuzzy search. `id` is what `sort` takes.",
+            "items": {
+              "$ref": "#/components/schemas/SortOption"
+            },
+            "title": "Sort Options",
+            "type": "array"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/Vehicle"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vehicles",
+          "sort_options",
+          "next_cursor"
+        ],
+        "title": "VehiclePage",
+        "type": "object"
+      },
+      "VehicleSighting": {
+        "additionalProperties": false,
+        "description": "One time the plate was read, in a photo or in a video. `redact` and `redact_pending` are what the in-app\ndisplay action draws over `thumbnail_url`: the photo, the kept still of the frame, or the video's poster.",
+        "examples": [
+          {
+            "box": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "kind": "photo",
+            "open": {
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+              "t": 4.2
+            },
+            "place": {
+              "lat": 38.6916,
+              "lon": -9.216
+            },
+            "reading": {
+              "agreement": "disagree",
+              "bbox_norm": [
+                0.42,
+                0.55,
+                0.61,
+                0.63
+              ],
+              "box_id": "b1",
+              "reader": "line_reader",
+              "source": "machine",
+              "text": "AB-123-CD",
+              "texts": {
+                "line_reader": "AB-123-CD",
+                "ocr": "A8-123-CD"
+              },
+              "tier": "partial",
+              "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+            },
+            "redact": [],
+            "redact_pending": false,
+            "seen_at": "2024-03-02T09:10:00",
+            "seen_utc": "2024-03-02T08:10:00",
+            "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+            "video_end_s": null,
+            "video_t_s": null
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "[x1, y1, x2, y2] normalized 0..1 on the picture the thumbnail shows.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "open": {
+            "$ref": "#/components/schemas/SightingOpen"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SightingPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the sighting has no position or positions are not served."
+          },
+          "reading": {
+            "$ref": "#/components/schemas/PlateTextReading",
+            "description": "What was read. For a video `vehicle_item` is the video image id and `box_id` is `t<track number>`; a video reading is not editable."
+          },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time of the library; null when the sighting has no clock.",
+            "title": "Seen At"
+          },
+          "seen_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC time; null when the sighting has no clock.",
+            "title": "Seen Utc"
+          },
+          "sighting_id": {
+            "description": "`p.<item id>.<box id>` for a photo, `v.<image id>.<track number>` for a video: built from public ids only.",
+            "title": "Sighting Id",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "description": "The photo or video thumbnail, or for a video the kept still the plate was read on.",
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "video_end_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second it left the view; null for a photo.",
+            "title": "Video End S"
+          },
+          "video_t_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second the vehicle came into view; null for a photo.",
+            "title": "Video T S"
+          }
+        },
+        "required": [
+          "redact",
+          "redact_pending",
+          "sighting_id",
+          "kind",
+          "image_id",
+          "thumbnail_url",
+          "box",
+          "seen_at",
+          "seen_utc",
+          "video_t_s",
+          "video_end_s",
+          "place",
+          "reading",
+          "open"
+        ],
+        "title": "VehicleSighting",
+        "type": "object"
+      },
+      "VehicleSightings": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles/{vehicle_id}/sightings``: the sightings, newest or oldest first, paged.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "sightings": [
+              {
+                "box": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "kind": "photo",
+                "open": {
+                  "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                  "t": 4.2
+                },
+                "place": {
+                  "lat": 38.6916,
+                  "lon": -9.216
+                },
+                "reading": {
+                  "agreement": "disagree",
+                  "bbox_norm": [
+                    0.42,
+                    0.55,
+                    0.61,
+                    0.63
+                  ],
+                  "box_id": "b1",
+                  "reader": "line_reader",
+                  "source": "machine",
+                  "text": "AB-123-CD",
+                  "texts": {
+                    "line_reader": "AB-123-CD",
+                    "ocr": "A8-123-CD"
+                  },
+                  "tier": "partial",
+                  "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
+                },
+                "redact": [],
+                "redact_pending": false,
+                "seen_at": "2024-03-02T09:10:00",
+                "seen_utc": "2024-03-02T08:10:00",
+                "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
+                "video_end_s": null,
+                "video_t_s": null
+              }
+            ],
+            "vehicle_id": "AB123CD"
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sightings": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleSighting"
+            },
+            "title": "Sightings",
+            "type": "array"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "sightings",
+          "next_cursor"
+        ],
+        "title": "VehicleSightings",
+        "type": "object"
+      },
+      "VehicleSightingsQuery": {
+        "additionalProperties": false,
+        "description": "The query of ``GET {L}/vehicles/{vehicle_id}/sightings``.",
+        "examples": [
+          {
+            "limit": 50,
+            "order": "newest"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only sightings at or after this UTC time. A vehicle with more than 20,000 sightings is refused (400 `vehicle_too_many_sightings`) until `from` and `to` narrow it.",
+            "title": "From"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "order": {
+            "default": "newest",
+            "enum": [
+              "newest",
+              "oldest"
+            ],
+            "title": "Order",
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only sightings at or before this UTC time.",
+            "title": "To"
+          }
+        },
+        "title": "VehicleSightingsQuery",
+        "type": "object"
+      },
+      "VehicleTogether": {
+        "additionalProperties": false,
+        "description": "``GET {L}/vehicles/{vehicle_id}/together``: plates in the same photo, or in the same video at the same time.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "vehicle_id": "AB123CD",
+            "vehicles": [
+              {
+                "last_together": "2024-03-02T08:10:00",
+                "text": "XY-987-ZW",
+                "together_count": 3,
+                "vehicle_id": "XY987ZW"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "vehicle_id": {
+            "title": "Vehicle Id",
+            "type": "string"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/TogetherVehicle"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "vehicles",
+          "next_cursor"
+        ],
+        "title": "VehicleTogether",
+        "type": "object"
+      },
+      "VehicleTogetherQuery": {
+        "additionalProperties": false,
+        "description": "The query of ``GET {L}/vehicles/{vehicle_id}/together``.",
+        "examples": [
+          {
+            "limit": 50,
+            "window_s": 60
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "window_s": {
+            "default": 60,
+            "description": "Seconds two vehicles of one video may be apart.",
+            "maximum": 600,
+            "minimum": 1,
+            "title": "Window S",
+            "type": "integer"
+          }
+        },
+        "title": "VehicleTogetherQuery",
         "type": "object"
       },
       "VehiclesQuery": {
@@ -53775,15 +54516,19 @@
               }
             ],
             "default": null,
-            "description": "A plate text to find, matched as `match` says; `ABC-123` and `ABC123` are one. Under 3 letters or digits a fragment is refused (400 `text_too_short`).",
+            "description": "A plate text to find, matched as `match` says; `ABC-123` and `ABC123` are one, and a letter that looks like a digit (O and 0, I and 1, B and 8, ...) finds both. Under 3 letters or digits a fragment is refused (400 `text_too_short`); a search that names more than 200 vehicles is refused (400 `plate_text_too_many`).",
             "title": "Q"
           },
           "sort": {
-            "default": "count",
-            "description": "`count`: most photos first. `last_seen`: seen most recently first.",
+            "default": "plate",
+            "description": "`plate`: by plate text, the exact match first. With `q` also `count` (most sightings first), `last_seen` (newest first), `first_seen` (oldest first) and `confidence` (clearest reading first); `closest` only with `match=fuzzy` (nearest plate first). Without `q` only `plate` is served (400 `vehicle_sort_needs_search` otherwise): the list says which sorts it allows in `sort_options`.",
             "enum": [
+              "plate",
               "count",
-              "last_seen"
+              "last_seen",
+              "first_seen",
+              "confidence",
+              "closest"
             ],
             "title": "Sort",
             "type": "string"
@@ -55586,6 +56331,234 @@
           "words"
         ],
         "title": "VideoPersonSpan",
+        "type": "object"
+      },
+      "VideoPlate": {
+        "additionalProperties": false,
+        "description": "One plate of one vehicle track. `redact` and `redact_pending` are what the in-app display action draws over the\nkept still (`still_url`); empty when there is no still.",
+        "examples": [
+          {
+            "box": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "class_name": "car",
+            "end_s": 11.0,
+            "reading": {
+              "agreement": "agree",
+              "reader": "line_reader",
+              "text": "AB-123-CD",
+              "texts": null,
+              "tier": "confident"
+            },
+            "redact": [],
+            "redact_pending": false,
+            "start_s": 3.5,
+            "still_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/still?t_ms=4000",
+            "track_no": 3
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "[x1, y1, x2, y2] normalized 0..1 in the still.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "class_name": {
+            "description": "The class of the vehicle as the registry spells it.",
+            "title": "Class Name",
+            "type": "string"
+          },
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/VideoPlateReading"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
+          "start_s": {
+            "description": "When the vehicle came into view, seconds from the start: seek here.",
+            "title": "Start S",
+            "type": "number"
+          },
+          "still_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kept still the plate was read on; null when the still is not kept.",
+            "title": "Still Url"
+          },
+          "track_no": {
+            "description": "The vehicle track the plate was read on.",
+            "title": "Track No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "redact",
+          "redact_pending",
+          "track_no",
+          "class_name",
+          "start_s",
+          "end_s",
+          "reading",
+          "still_url",
+          "box"
+        ],
+        "title": "VideoPlate",
+        "type": "object"
+      },
+      "VideoPlateReading": {
+        "additionalProperties": false,
+        "description": "What was read on a plate in a video: the text, how sure the readers are and whether they agree.",
+        "examples": [
+          {
+            "agreement": "agree",
+            "reader": "line_reader",
+            "text": "AB-123-CD",
+            "texts": null,
+            "tier": "confident"
+          }
+        ],
+        "properties": {
+          "agreement": {
+            "description": "`agree`: both readers read the same text. `disagree`: they differ, `texts` holds both. `single`: one reader read it.",
+            "enum": [
+              "agree",
+              "disagree",
+              "single"
+            ],
+            "title": "Agreement",
+            "type": "string"
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader"
+          },
+          "text": {
+            "description": "The reading to show: plain text, never markup.",
+            "title": "Text",
+            "type": "string"
+          },
+          "texts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each reader's text, by reader id, when `agreement` is `disagree`; else null.",
+            "title": "Texts"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confident",
+                  "partial",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "required": [
+          "text",
+          "tier",
+          "agreement",
+          "texts",
+          "reader"
+        ],
+        "title": "VideoPlateReading",
+        "type": "object"
+      },
+      "VideoPlates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/plates``: the plates read in the video, by track.",
+        "examples": [
+          {
+            "tracks": [
+              {
+                "box": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "class_name": "car",
+                "end_s": 11.0,
+                "reading": {
+                  "agreement": "agree",
+                  "reader": "line_reader",
+                  "text": "AB-123-CD",
+                  "texts": null,
+                  "tier": "confident"
+                },
+                "redact": [],
+                "redact_pending": false,
+                "start_s": 3.5,
+                "still_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/still?t_ms=4000",
+                "track_no": 3
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPlate"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tracks"
+        ],
+        "title": "VideoPlates",
         "type": "object"
       },
       "VideoReanalysisLoss": {

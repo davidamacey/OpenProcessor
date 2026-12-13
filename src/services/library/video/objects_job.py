@@ -25,16 +25,13 @@ when the library turns plates back on (:func:`start_for_mode_on`).
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from src.app.resources import job_frame_engine_pool, job_triton_pool
-from src.clients.storage.roots import build_rooted_store
 from src.config.library_plates import LIBRARY_PLATE_PROFILE
 from src.config.plate_text import PLATE_DETECTOR_MODEL
-from src.config.storage import storage_root_paths
 from src.db.repos import video_plate_reads as reads, video_track_places as places
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import processing_store
@@ -48,6 +45,7 @@ from src.services.detection.region_text_read import model_installed
 from src.services.jobs.bound import bound_job_project
 from src.services.library.query import library_scope
 from src.services.library.video import track_places, video_plates
+from src.services.library.video.stills import still_reader
 from src.services.models.job_pool import triton_pool_for_job
 from src.services.periodic.runner import start_job_or_busy
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -186,20 +184,6 @@ async def _plates_skip(session: AsyncSession, project: uuid.UUID) -> str | None:
     return None
 
 
-def _still_reader() -> video_plates.ReadStill:
-    store = build_rooted_store(storage_root_paths())
-
-    async def read_still(key: str) -> bytes:
-        def read() -> bytes:
-            with store.open_read(key) as handle:
-                data: bytes = handle.read()
-            return data
-
-        return await asyncio.to_thread(read)
-
-    return read_still
-
-
 def _snapshot(
     state: dict[str, Any], counts: dict[str, int], plate_counts: dict[str, int]
 ) -> Callable[[], dict[str, Any]]:
@@ -253,7 +237,7 @@ async def _run_plates(
 
     work_state = video_plates.PageWork(
         plan,
-        _still_reader(),
+        still_reader(),
         RegionDetector(plan.profile),
         PaddleOcrTextRecognizer(plan.profile),
         plate_counts,

@@ -25,6 +25,7 @@ describe('the words store', () => {
     expect(words.mode('raw').label).toBe('Keep the text');
     expect(words.match('fragment').label).toBe('Contains');
     expect(words.tier('partial').help).toBe('Some characters are uncertain.');
+    expect(words.clearness('typed').label).toBe('Typed by you');
     expect(words.offSentence).toBe(WORDS_FIXTURE.off_sentence);
     expect(words.noPhotosSentence).toBe(WORDS_FIXTURE.no_photos_sentence);
   });

@@ -7,6 +7,7 @@ import {
   getVideo,
   getVideoMoments,
   getVideoPeople,
+  getVideoPlates,
   getVideoRedaction,
   getVideoTrack,
   moveTracks,
@@ -33,6 +34,13 @@ beforeEach(() => {
 });
 
 describe('video routes', () => {
+  it('reads the plates read in a video from the library scope', async () => {
+    await getVideoPlates('v 1');
+    expect(call(0).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/v%201/plates',
+    );
+  });
+
   it('reads a video, its route and the videos along a track from the library scope', async () => {
     await getVideo('v 1');
     await getVideoTrack('v1');

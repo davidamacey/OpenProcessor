@@ -1,5 +1,5 @@
 """The words of plate text, served once: the label and one line of help of every mode, match
-kind and tier, and the two sentences of an empty screen. A screen renders these; it holds no word of
+kind, tier and vehicle clearness, and the two sentences of an empty screen. A screen renders these; it holds no word of
 its own, and an id the answer lacks is shown as its humanised id."""
 
 from __future__ import annotations
@@ -109,6 +109,12 @@ CONTROL_WORDS: Final = {
     'turn_off': _wire(privacy_words.CONTROL_WORDS['turn_off']),
     'remove_all': _wire(privacy_words.CONTROL_WORDS['remove_all']),
 }
+CLEARNESS_WORDS: Final = {
+    'typed': CONTROL_WORDS['corrected'],
+    'both_readers': AGREEMENT_WORDS[AGREEMENT_AGREE],
+    'confident': TIER_WORDS['confident'],
+    'partial': TIER_WORDS['partial'],
+}
 OFF_SENTENCE: Final = 'Plate text is not stored'
 NO_PHOTOS_SENTENCE: Final = 'No photo has this text.'
 
@@ -119,6 +125,7 @@ def plate_text_words() -> PlateTextWords:
         matches=dict(MATCH_WORDS),
         tiers=dict(TIER_WORDS),
         agreements=dict(AGREEMENT_WORDS),
+        clearnesses=dict(CLEARNESS_WORDS),
         states=dict(STATE_WORDS),
         unavailable=dict(UNAVAILABLE_WORDS),
         controls=dict(CONTROL_WORDS),

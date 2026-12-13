@@ -10,6 +10,8 @@ Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md
 - ``GET  {L}/videos/{image_id}/moments``      ``VideoMoments``
 - ``GET  {L}/videos/{image_id}/people``       ``VideoPeople``
 - ``GET  {L}/videos/{image_id}/face_tracks``  ``VideoFaceTracks``: every face track, a person's or not (keyset pages)
+- ``GET  {L}/videos/{image_id}/plates``       ``VideoPlates``: the plates read in the video, by track
+- ``GET  {L}/videos/{image_id}/still``        the kept still of one frame (``t_ms``) as a JPEG
 - ``PUT  {L}/videos/{image_id}/trim``         ``VideoTrimEdit`` in, ``VideoDetail`` out
 - ``DELETE {L}/videos/{image_id}/trim``       ``VideoDetail`` out: the video plays whole again
 - ``POST {L}/videos/{image_id}/clip``         ``VideoClipRequest`` in, ``JobRefWire`` out (202)
@@ -62,6 +64,7 @@ from src.schemas.curation.library_video_analysis import (
     VideoPeople,
     VideoTrimEdit,
 )
+from src.schemas.curation.library_video_plates import VideoPlates
 from src.services.curation.list_cursor import CursorError
 from src.services.library import search
 from src.services.library.scope import require_library
@@ -76,6 +79,8 @@ from src.services.library.video import (
 from src.services.library.video.detail import read_detail_for_route
 from src.services.library.video.face_track_list import read_video_face_tracks
 from src.services.library.video.people import read_video_people
+from src.services.library.video.plates_view import kept_still, plates_of_video
+from src.services.library.video.stills import still_reader
 
 
 TAG = 'Library video analysis'
@@ -262,6 +267,58 @@ async def get_video_face_tracks_route(
     if found is None:
         raise missing('video', image_id)
     return found
+
+
+@router.get(
+    '/library/videos/{image_id}/plates',
+    response_model=VideoPlates,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_plates(image_id: str, session: DbSessionDep) -> VideoPlates:
+    """The plates read in this video, one row per vehicle track and reading: the text, how sure the readers are, the
+    second the vehicle came into view (seek the player there) and the kept still the plate was read on. 400
+    `plate_text_off` while plate reading is off; 404 for a video this library does not show."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        found = await plates_of_video(session, project, wire_uuid('video', image_id))
+    if found is None:
+        raise missing('video', image_id)
+    return found
+
+
+@router.get(
+    '/library/videos/{image_id}/still',
+    response_class=Response,
+    responses={200: {'content': {'image/jpeg': {}}, 'description': 'The kept still of the frame.'}},
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_still(
+    image_id: str,
+    session: DbSessionDep,
+    t_ms: Annotated[
+        int,
+        Query(
+            ge=0,
+            le=86_400_000,
+            description='The time of the frame in whole milliseconds, as `still_url` gives it.',
+        ),
+    ],
+) -> Response:
+    """The kept still of the frame at `t_ms` as a JPEG: the picture a plate of the video was read on. 400
+    `plate_text_off` while plate reading is off; 404 for a video this library does not show and for a frame that
+    has no kept still."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        jpeg = await kept_still(
+            session, project, wire_uuid('video', image_id), t_ms, still_reader()
+        )
+    if jpeg is None:
+        raise missing('video', image_id)
+    return Response(
+        jpeg, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=300'}
+    )
 
 
 @router.post(

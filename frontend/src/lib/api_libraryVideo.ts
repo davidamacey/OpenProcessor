@@ -21,6 +21,7 @@ import type {
   VideoDetail,
   VideoMoments,
   VideoPeople,
+  VideoPlates,
   VideoRedaction,
   VideoTrack,
 } from '$contracts/ts/libraryWire';
@@ -81,6 +82,19 @@ export function getVideoPeople(
 ): Promise<VideoPeople> {
   return apiFetch<VideoPeople>(
     `${scoped()}/library/videos/${id(imageId)}/people`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/videos/{image_id}/plates`: the plates read in this video, by track, with the
+ *  second to seek to. 400 `plate_text_off` while plate reading is off. */
+export function getVideoPlates(
+  imageId: string,
+  signal?: AbortSignal,
+): Promise<VideoPlates> {
+  return apiFetch<VideoPlates>(
+    `${scoped()}/library/videos/${id(imageId)}/plates`,
     {},
     signal,
   );

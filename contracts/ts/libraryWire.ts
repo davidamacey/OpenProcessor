@@ -2493,6 +2493,14 @@ export interface MaintenanceState {
   since: string | null;
 }
 
+export interface MapPoint {
+  lat: number;
+  lon: number;
+  seen_utc: string | null;
+  sighting_id: string;
+  open: SightingOpen;
+}
+
 export interface MeaningGroup {
   group: string;
   label: string;
@@ -2863,6 +2871,13 @@ export interface MusicTrackUpload {
 
 export interface MusicTracks {
   tracks: MusicTrack[];
+}
+
+export interface NearbyVehicle {
+  vehicle_id: string;
+  text: string;
+  shared_places: number;
+  nearest_m: number;
 }
 
 export interface NeighboursQuery {
@@ -3736,6 +3751,7 @@ export interface PlateTextWords {
   matches: Record<string, PlateTextWord>;
   tiers: Record<string, PlateTextWord>;
   agreements: Record<string, PlateTextWord>;
+  clearnesses: Record<string, PlateTextWord>;
   states: Record<string, PlateTextWord>;
   unavailable: Record<string, PlateTextWord>;
   controls: Record<string, PlateTextWord>;
@@ -4917,6 +4933,16 @@ export interface SidecarExportRequest {
   destination: string;
 }
 
+export interface SightingOpen {
+  image_id: string;
+  t: number | null;
+}
+
+export interface SightingPlace {
+  lat: number;
+  lon: number;
+}
+
 export interface SlotEdit {
   slot_id: string;
   image_id: string | null;
@@ -4978,6 +5004,11 @@ export interface SmartAlbums {
   total_capped: boolean;
   total_unknown: boolean;
   smart_albums: SmartAlbum[];
+}
+
+export interface SortOption {
+  id: string;
+  label: string;
 }
 
 export interface SourceRootGrant {
@@ -5546,6 +5577,13 @@ export interface TodayMemory {
   years: number | null;
 }
 
+export interface TogetherVehicle {
+  vehicle_id: string;
+  text: string;
+  together_count: number;
+  last_together: string | null;
+}
+
 export interface Track {
   track_id: string;
   title: string;
@@ -5795,30 +5833,87 @@ export interface Vehicle {
   redact_pending: boolean;
   vehicle_id: string;
   text: string;
+  sighting_count: number;
   photo_count: number;
+  video_count: number;
   first_seen: string | null;
   last_seen: string | null;
+  clearness: string;
+  has_places: boolean;
+  cover_kind: string;
   cover_image_id: string;
   cover_thumbnail_url: string;
 }
 
+export interface VehicleMap {
+  vehicle_id: string;
+  segments: MapPoint[][];
+  thinned: boolean;
+  note: string | null;
+}
+
+export interface VehicleMapQuery {
+  from: string | null;
+  to: string | null;
+}
+
+export interface VehicleNearby {
+  vehicle_id: string;
+  vehicles: NearbyVehicle[];
+  next_cursor: string | null;
+}
+
+export interface VehicleNearbyQuery {
+  radius_m: number;
+  cursor: string | null;
+  limit: number;
+}
+
 export interface VehiclePage {
   vehicles: Vehicle[];
+  sort_options: SortOption[];
   next_cursor: string | null;
 }
 
-export interface VehiclePhoto {
-  tile: PhotoTile;
-  readings: PlateTextReading[];
+export interface VehicleSighting {
+  redact: RedactBox[];
+  redact_pending: boolean;
+  sighting_id: string;
+  kind: string;
+  image_id: string;
+  thumbnail_url: string;
+  box: number[];
+  seen_at: string | null;
+  seen_utc: string | null;
+  video_t_s: number | null;
+  video_end_s: number | null;
+  place: SightingPlace | null;
+  reading: PlateTextReading;
+  open: SightingOpen;
 }
 
-export interface VehiclePhotos {
+export interface VehicleSightings {
   vehicle_id: string;
-  photos: VehiclePhoto[];
+  sightings: VehicleSighting[];
   next_cursor: string | null;
 }
 
-export interface VehiclePhotosQuery {
+export interface VehicleSightingsQuery {
+  order: string;
+  from: string | null;
+  to: string | null;
+  cursor: string | null;
+  limit: number;
+}
+
+export interface VehicleTogether {
+  vehicle_id: string;
+  vehicles: TogetherVehicle[];
+  next_cursor: string | null;
+}
+
+export interface VehicleTogetherQuery {
+  window_s: number;
   cursor: string | null;
   limit: number;
 }
@@ -6030,6 +6125,30 @@ export interface VideoPersonSpan {
   start_s: number;
   end_s: number;
   words: string;
+}
+
+export interface VideoPlate {
+  redact: RedactBox[];
+  redact_pending: boolean;
+  track_no: number;
+  class_name: string;
+  start_s: number;
+  end_s: number;
+  reading: VideoPlateReading;
+  still_url: string | null;
+  box: number[];
+}
+
+export interface VideoPlateReading {
+  text: string;
+  tier: string | null;
+  agreement: string;
+  texts: Record<string, string> | null;
+  reader: string | null;
+}
+
+export interface VideoPlates {
+  tracks: VideoPlate[];
 }
 
 export interface VideoReanalysisLoss {

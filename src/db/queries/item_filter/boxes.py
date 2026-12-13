@@ -1,9 +1,12 @@
 """The box-text predicate on ``box_state b`` (15b section 8, the match table).
 
-``exact``, ``fuzzy`` over a closed alphabet and the trigram form after its keep step are one
-equality on the stored folds, served by X33 ``ix_box_state_text (project_id, text_fold) WHERE
-text_fold IS NOT NULL``. A fragment is ``LIKE`` on rows the statement already bounds by item keys;
-its keys come from the fragment copy (X7), never from this predicate alone.
+``exact``, ``fuzzy`` over a closed alphabet and the near form are one equality on the stored look-alike key
+(``box_state.text_key``, a stored generated column, so the equality is an index condition of
+``ix_box_state_text_key (project_id, text_key)`` under row-level security; a function of ``text_fold`` would not
+be, being no leakproof). The trigram form after its keep step is one equality on the stored folds, served by X33
+``ix_box_state_text (project_id, text_fold) WHERE text_fold IS NOT NULL``. A fragment is ``LIKE`` on the key of rows
+the statement already bounds by item keys; its keys come from the fragment copy (X7), never from this predicate
+alone.
 """
 
 from __future__ import annotations
@@ -26,14 +29,17 @@ def box_text_predicate(q: BoxTextQuery, b: Binder, alias: str = 'b') -> str:
     """The conjunct of ``q`` over ``box_state`` aliased ``alias``.
 
     Raises:
-        ValueError: ``q`` is the trigram or near form, whose candidates must be read into ``folds`` first.
+        ValueError: ``q`` is the trigram or near form, whose candidates must be read first.
     """
+    if q.keys is not None:
+        return f'{alias}.text_key = ANY({b.bind(list(q.keys), cast="text[]")})'
     if q.folds is not None:
         return f'{alias}.text_fold = ANY({b.bind(list(q.folds), cast="text[]")})'
     if q.fragment is not None:
-        # A fold holds only letters and digits, so the fragment needs no LIKE escaping.
-        return f'{alias}.text_fold LIKE {b.bind(f"%{q.fragment}%")}'
-    msg = 'the trigram and near forms are read into folds before they become a predicate'
+        # A key holds only letters and digits, so the fragment needs no LIKE escaping. The fragment is a look-alike
+        # key; the rows it tests are bounded by item keys (the copy named them), so the LIKE is no scan.
+        return f'{alias}.text_key LIKE {b.bind(f"%{q.fragment}%")}'
+    msg = 'the trigram and near forms are read before they become a predicate'
     raise ValueError(msg)
 
 

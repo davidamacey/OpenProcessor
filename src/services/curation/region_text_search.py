@@ -67,6 +67,8 @@ class ResolvedBoxText:
     total_unknown: bool = False
     item_keys: tuple[int, ...] | None = None
     """For a fragment: the items its copy named (``None``: more than the list cap)."""
+    keys: tuple[str, ...] = ()
+    """The look-alike keys the search matched (the library reads the readings of videos by them)."""
 
 
 async def scope_with_box_text(
@@ -136,16 +138,20 @@ async def resolve_box_text(
 async def read_candidates(
     session: AsyncSession, project_id: uuid.UUID, q: BoxTextQuery
 ) -> ResolvedBoxText:
-    """``q`` ready for ``box_text_predicate``: a fragment names its items from the copy, the trigram
-    form keeps its candidates within distance 1, the near form takes the folds the deletion keys find.
-    The mode was checked by the caller. Runs inside the caller's ``project_tx``."""
+    """``q`` ready for ``box_text_predicate``: a fragment names its items from the copy (which holds look-alike keys),
+    the keys form stays a test of the stored key, the near form names the key tokens the deletion keys found, the trigram form
+    keeps its candidates within distance 1 by key. The mode was checked by the caller. Runs inside the caller's ``project_tx``."""
     if q.fragment is not None:
         keys = await fragment_item_keys(session, q.fragment)
         return ResolvedBoxText(q, item_keys=keys)
+    if q.keys is not None:
+        return ResolvedBoxText(q, keys=tuple(q.keys))
     if q.near is not None:
         key, edits = q.near
-        folds, capped = await near_folds(session, key, edits)
-        return ResolvedBoxText(BoxTextQuery(folds=tuple(sorted(folds))), total_unknown=capped)
+        tokens, capped = await near_folds(session, key, edits)
+        return ResolvedBoxText(
+            BoxTextQuery(keys=tuple(sorted(tokens))), total_unknown=capped, keys=tuple(tokens)
+        )
     if q.trigram is None:
         return ResolvedBoxText(q)
     key, threshold = q.trigram

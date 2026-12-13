@@ -166,6 +166,62 @@ async def redact_for_photos(
     return {k: PhotoRedaction(tuple(boxes[k]), pending[k]) for k in wanted}
 
 
+async def redact_for_frames(
+    session: AsyncSession,
+    project: uuid.UUID,
+    frames: Sequence[reads.Frame],
+    styles: Mapping[Kind, Style],
+) -> dict[reads.Frame, PhotoRedaction]:
+    """The boxes and the pending flag of each sampled frame of a video among ``frames`` (photo key and time: the
+    kept still of a frame is the picture), for ``styles`` (inside the caller's ``project_tx``). The frame's own
+    faces are boxes found on the picture; a vehicle's plate is placed as on a poster. A frame of a video the library
+    does not hold is pending; no statement runs for empty ``styles``, and a frame is always in the answer."""
+    wanted = sorted(set(frames))
+    if not wanted or not styles:
+        return {f: PhotoRedaction() for f in wanted}
+    keys = sorted({k for k, _ in wanted})
+    videos = await reads.video_rows(session, project, keys)
+    kinds = ledger_kinds(styles, video=True)
+    states = await reads.ledger_states(session, project, keys, kinds)
+    known = [f for f in wanted if f[0] in videos]
+    boxes: dict[reads.Frame, list[RedactBox]] = {f: [] for f in wanted}
+    pending = {f: f not in known or not is_settled(states.get(f[0], {}), kinds) for f in wanted}
+    if 'face' in styles and known:
+        for frame, found in (await reads.frame_faces_at(session, project, known)).items():
+            boxes[frame].extend(_exact('face', styles['face'], found))
+    if 'plate' in styles and known:
+        await _frame_plates(session, project, known, videos, styles, boxes, pending)
+    return {f: PhotoRedaction(tuple(boxes[f]), pending[f]) for f in wanted}
+
+
+async def _frame_plates(
+    session: AsyncSession,
+    project: uuid.UUID,
+    frames: Sequence[reads.Frame],
+    videos: Mapping[int, reads.VideoRow],
+    styles: Mapping[Kind, Style],
+    boxes: dict[reads.Frame, list[RedactBox]],
+    pending: dict[reads.Frame, bool],
+) -> None:
+    """Add the plate boxes at each frame's time; a frame whose tracks lack their per-sample boxes is pending."""
+    tracks = await reads.frame_tracks_at(session, project, frames, VEHICLE_CLASSES)
+    found = await reads.best_stills(
+        session,
+        project,
+        [r.best_still_box_key for rows in tracks.values() for r in rows if r.best_still_box_key],
+    )
+    for frame in frames:
+        vehicles = reads.vehicle_tracks_of(tracks.get(frame, []), found)
+        if has_no_samples(vehicles):
+            pending[frame] = True
+        samples = track_samples(
+            [], vehicles, frame_px=videos[frame[0]].frame_px, search_min_px=PLATE_VEHICLE_MIN_PX
+        )
+        boxes[frame].extend(
+            _wire(kind, style, box) for kind, style, box in boxes_at(samples, frame[1], styles)
+        )
+
+
 async def _poster_plates(
     session: AsyncSession,
     project: uuid.UUID,

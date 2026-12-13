@@ -1,6 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import VehiclePhotos from '$components/library/vehicles/VehiclePhotos.svelte';
+  import VehicleScreen from '$components/library/vehicles/VehicleScreen.svelte';
 </script>
 
-<VehiclePhotos vehicleId={page.params.vehicleId ?? ''} />
+{#key page.params.vehicleId}
+  <VehicleScreen vehicleId={page.params.vehicleId ?? ''} />
+{/key}

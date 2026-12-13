@@ -1,11 +1,14 @@
 <script lang="ts">
   /**
-   * Vehicles: the library's vehicles as cards, one per plate text, each with its cover photo, photo
-   * count and when it was last seen, like People for faces. A box narrows them by the plate text
-   * typed (a whole plate, a part of it, or one or two wrong characters: the library's own plate
-   * search; `ABC-123` is `ABC123`), and the sort is by photo count or by last seen. The list is
-   * paged by the served cursor and grows as it is scrolled. A card opens that vehicle's photos.
-   * While plate reading is off the server's own sentence says so.
+   * Vehicles: the library's vehicles as cards, one per plate text, each with its cover, its
+   * photos and videos, when it was last seen and how sure the reading is, like People for faces.
+   * A box narrows them by the plate text typed (a whole plate, a part of it, or one or two wrong
+   * characters: the library's own plate search; `ABC-123` is `ABC123`; a letter that looks like
+   * a digit finds both). The list is in plate order; the sorts it allows (by sightings, by time,
+   * by clearness, and for a close match by closeness) are the ones the server serves with the
+   * page, so they appear once a plate is searched. The list is paged by the served cursor and
+   * grows as it is scrolled. A card opens that vehicle. While plate reading is off, or a search
+   * is refused, the server's own sentence says so.
    */
   import { onMount } from 'svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -17,40 +20,37 @@
   import Segmented from '$components/ui/Segmented.svelte';
   import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import { structuredDetail } from '$lib/api_errors';
-  import type { Vehicle } from '$contracts/ts/libraryWire';
-  import {
-    getVehicles,
-    type VehicleMatch,
-    type VehicleSort,
-  } from '$lib/api_libraryVehicles';
+  import type { SortOption, Vehicle } from '$contracts/ts/libraryWire';
+  import { getVehicles, type VehicleMatch } from '$lib/api_libraryVehicles';
   import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { resolve } from '$app/paths';
   import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
-  import {
-    VEHICLE_SORTS,
-    sortOf,
-    vehicleDetail,
-    vehiclePath,
-  } from '$lib/library/vehiclesView';
+  import { vehicleDetail, vehiclePath } from '$lib/library/vehiclesView';
   import { createPager } from '$lib/pager.svelte';
   import { gridPack } from '$lib/virtual/pack';
   import CollectionCard from '../collections/CollectionCard.svelte';
   import CollectionGrid from '../collections/CollectionGrid.svelte';
 
-  let phase = $state<'loading' | 'off' | 'ready' | 'failed'>('loading');
+  let phase = $state<'loading' | 'off' | 'refused' | 'ready' | 'failed'>('loading');
   let failure = $state('');
   /** The box and the plate it was last applied with: the list follows the applied one. */
   let draft = $state('');
   let applied = $state('');
-  let sort = $state<VehicleSort>('count');
+  /** The sort the person picked, null for the order the server serves; and the sorts the last
+   *  page said the list allows. */
+  let picked = $state<string | null>(null);
+  let servedSorts = $state<readonly SortOption[]>([]);
   /** The match kinds in the order the wire lists them: the whole plate first. */
   const MATCHES: readonly VehicleMatch[] = ['exact', 'fragment', 'fuzzy'];
   let match = $state<VehicleMatch>('exact');
   let appliedMatch = $state<VehicleMatch>('exact');
   let offSentence = $state<string | null>(null);
+  /** The server's sentence when it refused the search (too short, too many plates, not supported). */
+  let refusedSentence = $state<string | null>(null);
   /** The served code of the refusal that says plate reading is off for the library. */
   const OFF = 'plate_text_off';
 
@@ -61,13 +61,16 @@
           cursor,
           q: applied,
           match: appliedMatch,
-          sort,
+          sort: picked,
         });
+        servedSorts = page.sort_options;
         return { items: page.vehicles, next_cursor: page.next_cursor };
       } catch (e) {
-        // Plate reading is off: the screen says so in the server's words, it did not fail.
+        // A refusal is the server's sentence, not a failure: plate reading is off, or the
+        // search cannot be taken as typed.
         const refusal = structuredDetail(e);
         if (refusal?.error === OFF) offSentence = refusal.message;
+        else if (refusal) refusedSentence = refusal.message;
         throw e;
       }
     },
@@ -81,9 +84,12 @@
   async function load(): Promise<void> {
     phase = 'loading';
     offSentence = null;
+    refusedSentence = null;
     await vehicles.loadFirst();
     if (offSentence !== null) {
       phase = 'off';
+    } else if (refusedSentence !== null) {
+      phase = 'refused';
     } else if (vehicles.error === null) {
       phase = 'ready';
     } else {
@@ -101,7 +107,7 @@
   $effect(() => {
     void applied;
     void appliedMatch;
-    void sort;
+    void picked;
     if (first) {
       first = false;
       return;
@@ -113,12 +119,14 @@
     e.preventDefault();
     applied = draft.trim();
     appliedMatch = match;
+    picked = null;
   }
   function clear(): void {
     draft = '';
     applied = '';
     match = 'exact';
     appliedMatch = 'exact';
+    picked = null;
   }
 </script>
 
@@ -189,13 +197,15 @@
           </Button>
         {/if}
       </form>
-      <Segmented
-        label="Sort by"
-        showLabel
-        value={sort}
-        options={VEHICLE_SORTS.map((s) => ({ value: s.value, label: s.label }))}
-        onchange={(v) => (sort = sortOf(v))}
-      />
+      {#if servedSorts.length > 1}
+        <Segmented
+          label="Sort by"
+          showLabel
+          value={picked ?? servedSorts[0]!.id}
+          options={servedSorts.map((o) => ({ value: o.id, label: o.label }))}
+          onchange={(v) => (picked = v)}
+        />
+      {/if}
     </div>
   {/if}
 
@@ -212,6 +222,12 @@
       icon="car"
       title="Plate text is off"
       description={offSentence ?? undefined}
+    />
+  {:else if phase === 'refused'}
+    <EmptyState
+      icon="car"
+      title="This search cannot be used"
+      description={refusedSentence ?? undefined}
     />
   {:else if vehicles.items.length === 0}
     <EmptyState
@@ -245,7 +261,29 @@
           redactPending={v.redact_pending}
           icon="car"
           testid="vehicle-card"
-        />
+        >
+          {#snippet extra()}
+            {@const clear = words.clearness(v.clearness)}
+            <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-fg-2">
+              <span title={clear.help} data-testid="vehicle-card-clearness">
+                {clear.label}
+              </span>
+              {#if v.cover_kind === 'video'}
+                <span class="inline-flex items-center gap-1" title="The cover is a video">
+                  <Icon name="video" size={12} />Video
+                </span>
+              {/if}
+              {#if v.has_places}
+                <span
+                  class="inline-flex items-center gap-1"
+                  title="Seen at a place on the map"
+                >
+                  <Icon name="location" size={12} />Has places
+                </span>
+              {/if}
+            </p>
+          {/snippet}
+        </CollectionCard>
       {/snippet}
     </VirtualList>
     {#if vehicles.hasMore}

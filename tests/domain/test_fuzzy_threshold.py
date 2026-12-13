@@ -229,20 +229,22 @@ def test_more_fresh_characters_never_lower_the_minimum() -> None:
 def test_fuzzy_on_a_closed_alphabet_is_the_variant_list_for_every_length() -> None:
     for n in range(1, VARIANT_MAX_KEY + 1):
         q = box_text_query('A' * n, 'fuzzy', {}, CODE_CHARSET)
-        assert q.folds is not None
+        assert q.keys is not None
         assert q.trigram is None
-        assert 'A' * n in q.folds
+        assert 'A' * n in q.keys
 
 
 def test_fuzzy_on_an_open_alphabet_is_the_trigram_form_or_refused() -> None:
     q = box_text_query('ab-12c', 'fuzzy', {}, '')
-    assert q.trigram == ('AB12C', trigram_threshold('AB12C'))
+    assert q.trigram == ('A812C', trigram_threshold('A812C')), (
+        'the key of the folded text, B read as 8'
+    )
     with pytest.raises(FuzzyNotSupportedError):
         box_text_query('ab', 'fuzzy', {}, '')
 
 
-def test_exact_and_fragment_forms_are_unchanged() -> None:
-    assert box_text_query('o-1x', 'exact', {'O': '0'}, '').folds == ('01X',)
+def test_exact_and_fragment_forms_are_the_key_of_the_fold() -> None:
+    assert box_text_query('o-1x', 'exact', {'O': '0'}, '').keys == ('01X',)
     assert box_text_query('o-1x', 'fragment', {'O': '0'}, '').fragment == '01X'
     with pytest.raises(TextTooShortError):
         box_text_query('ab', 'fragment', {}, '')
@@ -250,8 +252,8 @@ def test_exact_and_fragment_forms_are_unchanged() -> None:
         box_text_query('--', 'exact', {}, '')
 
 
-def test_the_keep_step_keeps_only_folds_within_distance_one() -> None:
-    assert kept_folds('AB12C', ['AB12C', 'AB13C', 'BA12C', 'XY12C', 'AB12CD', 'AB12C']) == (
+def test_the_keep_step_keeps_only_folds_whose_key_is_within_distance_one() -> None:
+    assert kept_folds('A812C', ['AB12C', 'AB13C', 'BA12C', 'XY12C', 'AB12CD', 'AB12C']) == (
         'AB12C',
         'AB12CD',
         'AB13C',

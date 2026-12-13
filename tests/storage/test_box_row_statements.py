@@ -90,7 +90,7 @@ def test_the_second_statement_returns_only_matching_boxes_of_the_page_items() ->
     bf = BoxPageFilter(states=('accepted',), text=BoxTextQuery(fragment='C12'), text_keys=(5, 3))
     sql = box_rows_statement(bf, b, keys=[7, 6])
     assert 'b.item_key = ANY(CAST(:bx0 AS bigint[]))' in sql
-    assert 'b.text_fold LIKE' in sql
+    assert 'b.text_key LIKE' in sql
     assert 'txt.' not in sql  # rows already bounded by the keys: only the LIKE
     assert sql.endswith('ORDER BY b.item_key DESC, b.ordinal')
     assert [7, 6] in b.params.values()

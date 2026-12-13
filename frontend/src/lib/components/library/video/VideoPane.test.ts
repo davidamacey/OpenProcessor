@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   postPlayback: vi.fn(),
   getVideoMoments: vi.fn(),
   getVideoPeople: vi.fn(),
+  getVideoPlates: vi.fn(),
   getVideoRedaction: vi.fn(),
 }));
 vi.mock('$lib/api_libraryVideo', () => api);
@@ -77,6 +78,7 @@ beforeEach(() => {
     next_from_s: null,
   });
   api.getVideoPeople.mockResolvedValue({ image_id: 'i1', people: [], note: '' });
+  api.getVideoPlates.mockResolvedValue({ tracks: [] });
   api.getVideoMoments.mockResolvedValue({
     image_id: 'i1',
     q: 'x',
@@ -126,6 +128,33 @@ describe('VideoPane', () => {
     await vi.waitFor(() =>
       expect(q(el, 'video-analysis-words')!.textContent).toBe('Analyzing this video.'),
     );
+  });
+
+  it('lists the plates read in the video under the player', async () => {
+    api.getVideo.mockResolvedValue(detail());
+    api.getVideoPlates.mockResolvedValue({
+      tracks: [
+        {
+          track_no: 1,
+          class_name: 'truck',
+          start_s: 5,
+          end_s: 9,
+          reading: {
+            text: 'AB-123-CD',
+            tier: 'confident',
+            agreement: 'agree',
+            texts: null,
+            reader: null,
+          },
+          still_url: null,
+          box: [0.1, 0.1, 0.2, 0.2],
+        },
+      ],
+    });
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await vi.waitFor(() => expect(q(el, 'video-plates')).not.toBeNull());
+    expect(api.getVideoPlates.mock.calls[0]![0]).toBe('i1');
+    expect(q(el, 'video-plates')!.textContent).toContain('AB-123-CD');
   });
 
   it('lists the moments only for the words of a search', async () => {

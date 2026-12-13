@@ -1,5 +1,6 @@
-"""``read_candidates``: the near form turns the folds ``txt.near_folds`` found into the equality the
-statement runs (the database half is ``tests/db/test_plate_text_library_search_plans.py``)."""
+"""``read_candidates``: the near form turns the key tokens ``txt.near_folds`` found into the stored folds that hold them
+(a test of the stored look-alike key, ``box_state.text_key``) the statement runs (the database half is
+``tests/db/test_plate_text_library_search_plans.py`` and ``tests/db/test_vehicle_analyst_plans.py``)."""
 
 from __future__ import annotations
 
@@ -29,13 +30,16 @@ async def _found(monkeypatch: pytest.MonkeyPatch, folds: list[str], capped: bool
         cast('AsyncSession', None), uuid.uuid4(), BoxTextQuery(near=('AB12CD', 2))
     )
     assert seen == [('AB12CD', 2)]
+    assert resolved.keys == tuple(folds)
     return resolved
 
 
 @pytest.mark.asyncio
-async def test_the_folds_found_become_a_sorted_equality(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_tokens_found_become_a_sorted_test_of_the_stored_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     resolved = await _found(monkeypatch, ['AB12CE', 'AB12CD', 'XB12CD'], False)
-    assert resolved.query == BoxTextQuery(folds=('AB12CD', 'AB12CE', 'XB12CD'))
+    assert resolved.query == BoxTextQuery(keys=('AB12CD', 'AB12CE', 'XB12CD'))
     assert not resolved.total_unknown
 
 
@@ -47,6 +51,6 @@ async def test_the_capped_probe_marks_the_total_unknown(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_no_fold_found_matches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_no_token_found_matches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     resolved = await _found(monkeypatch, [], False)
-    assert resolved.query.folds == ()
+    assert resolved.query.keys == ()

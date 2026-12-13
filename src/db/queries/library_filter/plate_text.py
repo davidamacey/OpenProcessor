@@ -5,7 +5,8 @@ by the deletion keys) or, for a fragment, the items its copy named
 (:func:`src.services.library.plate_readings_filter.resolve`); this family only binds them. The test is
 an uncorrelated ``IN`` over the photos of the matching boxes, read through ``ix_box_state_text`` (the
 folds) or the named items' own boxes (a fragment), so a rare plate is a hash semi-join of a few rows
-and not a probe per photo. A rejected box is no reading. Plate text has no rule field: a smart album
+and not a probe per photo; a video is held by the look-alike keys of its plate readings
+(``ix_video_still_boxes_key``). A rejected box is no reading. Plate text has no rule field: a smart album
 does not name a plate.
 """
 
@@ -20,6 +21,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.domain.library_filter import LibraryFilterSpec
@@ -30,16 +32,30 @@ FIELDS = frozenset({'plate_text', 'plate_text_match', 'plate_text_to_check'})
 RULE_FIELDS: tuple[RuleFieldSpecRow, ...] = ()
 
 
-def holding(q: BoxTextQuery, keys: tuple[int, ...] | None, project: uuid.UUID, b: Binder) -> str:
+def holding(
+    q: BoxTextQuery,
+    keys: tuple[int, ...] | None,
+    project: uuid.UUID,
+    b: Binder,
+    video_keys: Sequence[str] = (),
+) -> str:
     """``s.photo_key IN (...)``: the photos holding a live box whose text matches ``q`` (``keys``: the
-    items a fragment's copy named, which bound the fragment's ``LIKE``)."""
+    items a fragment's copy named, which bound the fragment's ``LIKE``), and the videos whose plate readings
+    hold one of ``video_keys`` (the look-alike keys, ``ix_video_still_boxes_key``)."""
     owner = b.bind(project, cast='uuid')
     named = '' if keys is None else f' AND i.item_key = ANY({b.bind(list(keys), cast="bigint[]")})'
-    return (
+    photos = (
         's.photo_key IN (SELECT i.photo_key FROM items i JOIN box_state bx ON bx.item_key = i.item_key '  # nosec B608  constant fragments; values are bound
         f"WHERE i.project_id = {owner} AND bx.project_id = {owner} AND bx.state <> 'rejected' "
         f'AND {box_text_predicate(q, b, "bx")}{named})'
     )
+    if not video_keys:
+        return photos
+    videos = (
+        's.photo_key IN (SELECT r.photo_key FROM video_still_boxes r '  # nosec B608  constant fragments; values are bound
+        f'WHERE r.project_id = {owner} AND r.text_key = ANY({b.bind(list(video_keys), cast="text[]")}))'
+    )
+    return f'({photos} OR {videos})'
 
 
 def to_check(project: uuid.UUID, b: Binder) -> str:
@@ -80,7 +96,7 @@ def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     if scope.box_text.fragment is not None and keys is None:
         msg = 'plate_text: a fragment that named more items than the list cap is refused earlier'
         raise ValueError(msg)
-    return [*found, holding(scope.box_text, keys, scope.project_id, b)]
+    return [*found, holding(scope.box_text, keys, scope.project_id, b, scope.box_text_video_keys)]
 
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
