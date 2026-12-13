@@ -19,11 +19,13 @@ import sys
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import greenlet
 import psycopg
 import pytest
+from fixtures import seed_cache, seed_policy
 from psycopg import sql
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine, make_url
@@ -61,6 +63,16 @@ BUILD_TIMEOUT_S = 600
 # record is not yet flushed), the visibility map stays empty, and the plan tests that expect an
 # index-only scan get a sequential one.
 #
+# ``scram_iterations=1``: a connection costs 16 ms of which 10 ms is hashing the password with the
+# default 4,096 iterations, and the services under test open one per transaction; it applies only to
+# passwords set from now on (https://www.postgresql.org/docs/18/runtime-config-connection.html), which
+# is why ``pg_server`` sets the superuser's again. ``maintenance_work_mem`` serves the VACUUM and the
+# index builds of the seeds (https://www.postgresql.org/docs/18/populate.html). ``wal_level=minimal``
+# logs no row data for a relation created or rewritten in the same transaction (index builds,
+# TRUNCATE) and needs ``max_wal_senders=0``, or the server refuses to start
+# (https://www.postgresql.org/docs/18/runtime-config-wal.html); nothing under tests/, src/ or scripts/
+# uses replication, slots, archiving or logical decoding.
+#
 # The data directory is RAM, so the WAL is RAM too, and ``max_wal_size`` is how much of it the server
 # keeps before it checkpoints and recycles segments. At 8 GB (a size meant for a disk) one worker
 # seeding the 500,000-photo plan libraries held 5.7 GB of WAL on top of 3 GB of data (measured on
@@ -89,6 +101,14 @@ SERVER_COMMAND = [
     'max_wal_size=1GB',
     '-c',
     'checkpoint_timeout=1h',
+    '-c',
+    'scram_iterations=1',
+    '-c',
+    'maintenance_work_mem=1GB',
+    '-c',
+    'wal_level=minimal',
+    '-c',
+    'max_wal_senders=0',
 ]
 URL_ENV = 'OP_TEST_DATABASE_URL'
 _PASSWORDS = {
@@ -224,6 +244,14 @@ def pg_server() -> Iterator[PgServer]:
         except psycopg.OperationalError as exc:
             msg = f'the test PostgreSQL at {server.host}:{server.port} is unreachable: {exc}'
             raise DatabaseUnavailable(msg) from exc
+        if holder is not None:
+            # the image's entrypoint set it with 4,096 iterations, before scram_iterations=1 applied
+            _run_as_super(
+                server,
+                sql.SQL('ALTER ROLE {} PASSWORD {}').format(
+                    sql.Identifier(server.super_user), sql.Literal(server.super_password)
+                ),
+            )
         yield server
     finally:
         if holder is not None:
@@ -243,6 +271,9 @@ class PgDatabase:
     settings: DatabaseSettings
     passwords: Mapping[str, str] = field(default_factory=lambda: dict(_PASSWORDS))
     """Per role; the throwaway databases use the test passwords, the gate's seeded one its own."""
+    seed: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    """The handle of the seed this database is a copy of (``fixtures.seed_cache``), read-only; empty when
+    the database is not a seeded copy."""
 
     def url(self, role: str) -> URL:
         user = self.server.super_user if role == 'super' else self.settings.user(role)
@@ -464,14 +495,76 @@ def _reads_seed_safely(fixtures: set[str]) -> bool:
     return bool(SEED_FIXTURES & fixtures) and not WIPES_PROJECTS & fixtures
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        '--seed-warm',
+        action='store_true',
+        default=False,
+        help='build the cached seed of every selected module that declares one and run no test body',
+    )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> bool | None:
+    """With ``--seed-warm`` a test's fixtures are set up (so its module's seed is built or found) and its
+    body is not run."""
+    return True if pyfuncitem.config.getoption('seed_warm') else None
+
+
+def pytest_report_header(config: pytest.Config) -> str | None:
+    """Which cache a db run uses, on its first line."""
+    from fixtures.db_xdist_grouping import selects_db
+
+    if not selects_db(config.option.markexpr):
+        return None
+    if os.environ.get(SEED_DATABASE_ENV) or os.environ.get(GATE_PROJECT_ENV):
+        return 'db seed cache: off (the chapter 2 gate variables are set)'
+    return seed_cache.choose_cache_server(
+        os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
+    ).header()
+
+
+SEED_FIXTURES_BY_ATTRIBUTE = (('pg', 'PG_SEED'), ('pg_module_own', 'PG_MODULE_OWN_SEED'))
+
+
+def _first_item_per_seed(items: list[pytest.Item]) -> list[pytest.Item]:
+    """For ``--seed-warm``: the first test of each module that needs each of its declared seeds."""
+    seen: set[tuple[int, str]] = set()
+    keep: list[pytest.Item] = []
+    for item in items:
+        module = getattr(item, 'module', None)
+        if module is None:
+            continue
+        names = set(getattr(item, 'fixturenames', ()))
+        for fixture, attribute in SEED_FIXTURES_BY_ATTRIBUTE:
+            key = (id(module), attribute)
+            if (
+                fixture in names
+                and getattr(module, attribute, None) is not None
+                and key not in seen
+            ):
+                seen.add(key)
+                if item not in keep:
+                    keep.append(item)
+    return keep
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """With ``OP_CH2_SEED_DATABASE`` set, run only the tests that read the seeded project.
+    """With ``--seed-warm``, keep one test for each seed to build. With ``OP_CH2_SEED_DATABASE`` set, run
+    only the tests that read the seeded project.
 
     The other tests of those files build their own data and some delete rows (``DELETE FROM
     item_state``, a project's deletion), which on the gate's one database would destroy the seed, and a
     module that uses ``pg_registry`` (``tests/db/test_ingest_record.py``) empties the registry before each
     test. They run in the wave sweep, on a copy of the template.
     """
+    if config.getoption('seed_warm'):
+        keep = _first_item_per_seed(items)
+        dropped = [i for i in items if i not in keep]
+        if dropped:
+            config.hook.pytest_deselected(items=dropped)
+            items[:] = keep
+        return
     if not os.environ.get(SEED_DATABASE_ENV):
         return
     keep = [i for i in items if _reads_seed_safely(set(getattr(i, 'fixturenames', ())))]
@@ -532,7 +625,7 @@ def pg(request: pytest.FixtureRequest, pg_server: PgServer) -> Iterator[PgDataba
         finally:
             _PROTECTED.pop(seeded, None)
         return
-    yield from _database_copy(request)
+    yield from _database_copy(request, _declared_seed(request, 'PG_SEED'))
 
 
 @pytest.fixture
@@ -573,27 +666,145 @@ def pg_module_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
 
     For a frame that writes rows with keys it picks itself (``base + g``): the module's ``pg`` is shared with
     the fixtures that draw keys from the identity sequences, and whichever the worker builds second collides
-    with the first (``pk_photo_state``), so the order xdist hands a worker its tests decides the run."""
-    yield from _database_copy(request)
+    with the first (``pk_photo_state``), so the order xdist hands a worker its tests decides the run.
+
+    A module that declares ``PG_MODULE_OWN_SEED`` gets a copy of that seed instead."""
+    yield from _database_copy(request, _declared_seed(request, 'PG_MODULE_OWN_SEED'))
 
 
-def _database_copy(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
+GATE_PROJECT_ENV = 'OP_CH2_SEED_PROJECT'
+
+
+def _declared_seed(request: pytest.FixtureRequest, attribute: str) -> seed_cache.Seed | None:
+    """The module's declared seed, unless the chapter 2 gate's variables are set: the gate reads its own
+    database and project, so the cache is not used at all."""
+    if os.environ.get(SEED_DATABASE_ENV) or os.environ.get(GATE_PROJECT_ENV):
+        return None
+    return seed_cache.declared_seed(request.module, attribute)
+
+
+@dataclass(frozen=True)
+class _SeedHost:
+    cache: seed_cache.SeedCache
+    server: PgServer
+    """The server the cached seeds and their copies live on: the seed server, or this run's own."""
+
+
+def _seed_image_ids() -> tuple[str, str]:
+    return seed_cache.docker_image_ids(seed_cache.SEED_CONTAINER, POSTGRES_IMAGE)
+
+
+def _server_image_id(server: PgServer) -> str:
+    """The image a run's own server runs; a server named by ``OP_TEST_DATABASE_URL`` has none we can read."""
+    container = server.container
+    if container is None:
+        return 'external'
+    return str(container.get_wrapped_container().image.id)
+
+
+def build_seed_host(
+    server: PgServer,
+    template: str,
+    secrets: Path,
+    choice: seed_cache.CacheChoice,
+    *,
+    run_id: str = _RUN_ID,
+    worker: str = 'main',
+) -> _SeedHost:
+    """The seed cache of a process: on the seed server when ``choice`` names one, else on ``server``, this
+    process's own, where the migrated ``template`` is the base."""
+    cache_server = _server_from_url(choice.url) if choice.url else server
+
+    def template_parts() -> dict[str, str]:
+        with psycopg.connect(server.conninfo(template), autocommit=True) as conn:
+            return seed_cache.fingerprint_parts(conn)
+
+    def build_base(name: str) -> None:
+        if choice.url is None:  # the run's own template is a migrated base already
+            seed_policy.retry_in_use(
+                lambda: _run_as_super(
+                    server,
+                    sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(
+                        sql.Identifier(name), sql.Identifier(template)
+                    ),
+                )
+            )
+            return
+        _run_as_super(cache_server, sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
+        migrate.upgrade(
+            _settings_for(cache_server, name, secrets), super_user=cache_server.super_user
+        )
+
+    setup = seed_cache.CacheSetup(
+        conninfo=cache_server.conninfo,
+        build_base=build_base,
+        template_parts=template_parts,
+        image_id=choice.image_id or _server_image_id(server),
+        server_command=SERVER_COMMAND,
+        run_id=run_id,
+        worker=worker,
+    )
+    return _SeedHost(seed_cache.SeedCache(setup), cache_server)
+
+
+@pytest.fixture(scope='session')
+def _seed_host(_pg_template: tuple[PgServer, str, Path]) -> _SeedHost:
+    """Where this process's seeded modules cache: the seed server when ``OP_TEST_SEED_SERVER_URL`` names a
+    running one on the current image, else this process's own server for the run (the same code path)."""
+    server, template, secrets = _pg_template
+    choice = seed_cache.choose_cache_server(
+        os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
+    )
+    return build_seed_host(
+        server,
+        template,
+        secrets,
+        choice,
+        worker=os.environ.get('PYTEST_XDIST_WORKER', 'main'),
+    )
+
+
+def _database_size(server: PgServer, name: str) -> int:
+    with psycopg.connect(server.conninfo()) as conn:
+        row = conn.execute('SELECT pg_database_size(%s)', (name,)).fetchone()
+    return int(row[0]) if row else 0
+
+
+def _database_copy(
+    request: pytest.FixtureRequest, seed: seed_cache.Seed | None = None
+) -> Iterator[PgDatabase]:
     server, template, secrets = request.getfixturevalue('_pg_template')
     worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
-    name = f'op_t_{_RUN_ID}_{worker}_{next(_counter)}'
-    _run_as_super(
-        server,
-        sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(
-            sql.Identifier(name), sql.Identifier(template)
-        ),
+    handle: Mapping[str, Any] = {}
+    if seed is None:
+        name = f'op_t_{_RUN_ID}_{worker}_{next(_counter)}'
+        # the run's template was read for its fingerprint: its backend may not have exited yet
+        seed_policy.retry_in_use(
+            lambda: _run_as_super(
+                server,
+                sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(
+                    sql.Identifier(name), sql.Identifier(template)
+                ),
+            )
+        )
+    else:
+        host: _SeedHost = request.getfixturevalue('_seed_host')
+        server = host.server
+        name = seed_policy.copy_name(_RUN_ID, worker, next(_counter))
+        handle = host.cache.copy_into(seed, name)
+    database = PgDatabase(
+        server, _settings_for(server, name, secrets), seed=MappingProxyType(dict(handle))
     )
-    database = PgDatabase(server, _settings_for(server, name, secrets))
     _PROTECTED[name] = _read_protected(database.conninfo('super'))
     install_scope_guard()
     try:
         yield database
     finally:
         _PROTECTED.pop(name, None)
+        if log := os.environ.get(seed_cache.SIZE_LOG_ENV):
+            seed_cache.append_size_line(
+                log, request.module.__name__, name, _database_size(server, name)
+            )
         _run_as_super(
             server,
             sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)),
