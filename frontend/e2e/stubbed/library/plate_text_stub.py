@@ -1,12 +1,12 @@
 """Stub data for plate text: a photo's plate readings (read, corrected, "not a plate"), the
 library's plate switch and display choices through the privacy settings, the served words, the plate filter of the photo
-lists, the Vehicles page and one vehicle's photos. Shaped like the wire models' examples
+lists, the Vehicles page and one vehicle's sightings. Shaped like the wire models' examples
 (`contracts/ts/libraryWire.ts`: `PlateTextReading`, `PhotoPlateTextReadings`,
 `PrivacySettings`, `PlateTextWords`).
 
 `serve_plates(stub)` serves the viewer (`viewer_stub.serve_viewer`) and this module's routes on top
 of it, and returns the `Plates` a test reads and changes. The vehicles routes answer the
-generated models `Vehicle`, `VehiclePage` and `VehiclePhotos`.
+generated models `Vehicle`, `VehiclePage`, `VehicleSightings` and `VehicleSighting`.
 """
 
 from __future__ import annotations
@@ -61,11 +61,36 @@ def vehicle(vehicle_id: str, text: str, count: int, last_seen: str | None = '202
         'Vehicle',
         vehicle_id=vehicle_id,
         text=text,
+        sighting_count=count,
         photo_count=count,
+        video_count=0,
+        clearness='confident',
+        has_places=False,
+        cover_kind='photo',
         first_seen=last_seen,
         last_seen=last_seen,
         cover_image_id=f'cover-{vehicle_id}',
         cover_thumbnail_url=f'{LIBRARY_PREFIX}/images/cover-{vehicle_id}/thumbnail',
+    )
+
+
+def _fold(text: str) -> str:
+    return ''.join(c for c in text.upper() if c.isalnum())
+
+
+def _sighting(row: dict[str, Any], i: int) -> dict[str, Any]:
+    """The i-th photo sighting of a vehicle: it opens the stub's photo `i` of June 2024."""
+    photo = tile('2024-06', i, 'June 2024')
+    return library_model(
+        'VehicleSighting',
+        sighting_id=f'p.{photo["image_id"]}.b1',
+        kind='photo',
+        image_id=photo['image_id'],
+        thumbnail_url=photo['thumbnail_url'],
+        seen_at=photo['taken_local'],
+        seen_utc=photo['taken_local'],
+        place=None,
+        open={'image_id': photo['image_id'], 't': None},
     )
 
 
@@ -271,41 +296,48 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
         if p.mode == 'off':
             return _refusal(400, 'plate_text_off', OFF_SENTENCE)
         rows = list(p.vehicles)
-        needle = ''.join(c for c in q.get('q', [''])[0].upper() if c.isalnum())
+        needle = _fold(q.get('q', [''])[0])
         if needle:
-            rows = [r for r in rows if needle in ''.join(c for c in r['text'] if c.isalnum())]
-        if q.get('sort', ['count'])[0] == 'last_seen':
+            rows = [r for r in rows if needle in _fold(r['text'])]
+        # As the server: plate order only without a search; a search also serves the aggregates.
+        sorts = ['plate', 'count', 'last_seen', 'first_seen', 'confidence'] if needle else ['plate']
+        sort = q.get('sort', ['plate'])[0]
+        if sort not in sorts:
+            return _refusal(400, 'vehicle_sort_needs_search', 'Add a plate to sort by this.')
+        if sort == 'last_seen':
             rows.sort(key=lambda r: r['last_seen'] or '', reverse=True)
+        elif sort == 'count':
+            rows.sort(key=lambda r: r['sighting_count'], reverse=True)
         else:
-            rows.sort(key=lambda r: r['photo_count'], reverse=True)
+            rows.sort(key=lambda r: _fold(r['text']))
         start = int(q.get('cursor', ['0'])[0])
         size = p.page_size or int(q.get('limit', ['100'])[0])
         chunk = rows[start : start + size]
         end = start + len(chunk)
         return library_model(
-            'VehiclePage', vehicles=chunk, next_cursor=str(end) if end < len(rows) else None
+            'VehiclePage',
+            vehicles=chunk,
+            sorts=sorts,
+            next_cursor=str(end) if end < len(rows) else None,
         )
 
     def one(_r: Any, m: Any) -> Any:
         return next(r for r in p.vehicles if r['vehicle_id'] == m.group(1))
 
-    def photos(request: Any, m: Any) -> Any:
+    def sightings(request: Any, m: Any) -> Any:
         row = one(request, m)
         q = _query(request)
         start = int(q.get('cursor', ['0'])[0])
         limit = int(q.get('limit', ['100'])[0])
-        end = min(row['photo_count'], start + limit)
+        end = min(row['sighting_count'], start + limit)
         return library_model(
-            'VehiclePhotos',
+            'VehicleSightings',
             vehicle_id=row['vehicle_id'],
-            next_cursor=str(end) if end < row['photo_count'] else None,
-            photos=[
-                library_model('VehiclePhoto', tile=tile('2024-06', i, 'June 2024'), readings=[])
-                for i in range(start, end)
-            ],
+            next_cursor=str(end) if end < row['sighting_count'] else None,
+            sightings=[_sighting(row, i) for i in range(start, end)],
         )
 
     stub.on('GET', r'/library/vehicles$', listing)
-    stub.on('GET', r'/library/vehicles/([^/]+)/photos$', photos)
+    stub.on('GET', r'/library/vehicles/([^/]+)/sightings$', sightings)
     stub.on('GET', r'/library/vehicles/([^/]+)$', one)
     return p
