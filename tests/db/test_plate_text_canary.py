@@ -89,10 +89,16 @@ COPY_TEXT_HOMES = {'public.text_lines', 'public.photo_search'}
 def tables_holding(conn: Any, stem: str, *, copy_text: bool = False) -> set[str]:
     """Every base table of the schemas with a text-bearing column that holds a plate marker of ``stem``
     (the world's own marker prefix, see ``marks``; the copy-text line's marker, the fourth, is left out), or
-    with ``copy_text`` only that marker, by a scan of each such column (the superuser sees every row, those
+    with ``copy_text`` only that marker (:func:`tables_matching`; the superuser sees every row, those
     of every other test's project too, which is why each world has a stem of its own)."""
     # the fragment copy holds the look-alike key of a reading, which is plate text too
     pattern = f'{stem}4' if copy_text else f'({stem}|{lookalike_key(stem)})[^4]'
+    return tables_matching(conn, pattern)
+
+
+def tables_matching(conn: Any, pattern: str) -> set[str]:
+    """Every base table of the schemas with a text-bearing column whose upper-cased text matches the regular
+    expression ``pattern``, by a scan of each such column."""
     columns: dict[str, list[str]] = {}
     listing = (
         'SELECT c.table_schema, c.table_name, c.column_name FROM information_schema.columns c '

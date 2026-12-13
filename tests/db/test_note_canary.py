@@ -25,7 +25,7 @@ import structlog
 from _storage_seed import analyser
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from test_plate_text_canary import tables_holding
+from test_plate_text_canary import tables_matching
 
 from src.core import logging as app_logging
 from src.db.repos import entity_words as words
@@ -129,7 +129,7 @@ async def _failing_write(world: dict[str, Any], marker: str) -> IntegrityError:
 
 def _holding(pg: Any, marker: str) -> set[str]:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return tables_holding(conn, marker.upper())
+        return tables_matching(conn, marker.upper())
 
 
 async def test_a_note_is_in_the_record_and_the_word_index_and_nowhere_else(
