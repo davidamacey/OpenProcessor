@@ -20,6 +20,8 @@ pub mod arcface;
 mod builder;
 mod error;
 pub mod exec;
+pub mod facemesh;
+pub mod graph;
 pub mod manifest;
 mod normalize;
 pub mod plan;
