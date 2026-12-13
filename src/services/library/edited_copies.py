@@ -27,6 +27,7 @@ import structlog
 
 from src.db.repos import library_edited_copies as repo
 from src.domain import edited_copies as rule
+from src.domain.near_dup import order_pair
 from src.services.core_encoder import encoder_name_of_space
 from src.services.library import stack_pass
 from src.services.library.stack_pass import Outcome
@@ -46,12 +47,16 @@ def matches(
     pairs: Iterable[repo.CandidatePair],
     cosines: Mapping[tuple[int, int], float],
     cut: float,
+    decisions: Mapping[tuple[int, int], str],
 ) -> dict[int, tuple[int, float]]:
     """Each edit's best original: the pairs whose first photo is an editing program's tag and whose
     second is none or the camera's own, chosen by capture time, then by ``cosines[(edit, other)]``
-    (:func:`~src.domain.edited_copies.best_original`)."""
+    (:func:`~src.domain.edited_copies.best_original`). A pair a person broke (a ``different`` verdict,
+    keyed as :func:`~src.domain.near_dup.order_pair` orders it) is no candidate: an unstack beats the rule."""
     candidates: dict[int, list[tuple[int, float, float]]] = {}
     for p in pairs:
+        if decisions.get(order_pair(p.photo_key, p.other_key)) == 'different':
+            continue
         cosine = cosines.get((p.photo_key, p.other_key))
         if cosine is not None and rule.is_edit_of(p.software, p.other_software, p.camera_model):
             candidates.setdefault(p.photo_key, []).append((p.other_key, cosine, p.gap_s))
@@ -102,10 +107,11 @@ async def stack_edited_copies(
         EditedCopyCutMissingError: the library's encoder has no measured cut (nothing is read or written).
     """
     cut = rule.edited_copy_cut(encoder_name_of_space(env.plan.space_key))
+    decisions = await stack_pass.live_verdicts(env)
     total = Outcome()
     async for page in stack_pass.page_keys(env, touched, repo.edit_keys_page):
         pairs = await _edit_pairs(env, page)
-        found = matches(pairs, await _cosines(env, pairs), cut)
+        found = matches(pairs, await _cosines(env, pairs), cut, decisions)
         if found:
             done = await stack_pass.apply(env, run_id, rule.EDITED_COPY, found)
             total = Outcome(
