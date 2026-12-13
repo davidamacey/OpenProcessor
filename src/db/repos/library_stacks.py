@@ -13,7 +13,8 @@ each one reads:
   ``ix_near_dup_members_group``.
 - ``group_of_lineage``: ``ix_near_dup_groups_lineage``; ``group_members``: ``ix_near_dup_members_group``.
 - ``member_facts``: ``photo_state``, ``photos`` and ``photo_signals`` by primary key, ``faces`` by
-  ``ix_faces_photo_key``.
+  ``ix_faces_photo_key``, and with ``traits`` ``photo_face_traits`` by primary key (one probe per member, one
+  statement per page of stacks).
 - ``set_auto_tops``: one ``UPDATE`` per batch by the groups' primary key.
 - ``groups_holding``, ``write_manual_group`` and ``delete_groups``: the groups of the named members by
   ``near_dup_members`` primary key, deleted by ``near_dup_groups`` primary key (their members cascade).
@@ -75,6 +76,9 @@ class MemberFacts:
     exposure: float | None
     face_sharpness: float | None
     face_side_px: int | None
+    closed_faces: int | None
+    """Main faces with closed eyes (``photo_face_traits``); ``None`` with no row, or when the counts were not read."""
+    smiling_faces: int | None
     shown: bool
     """In the default list: not trashed, hidden or archived."""
     pick_group: uuid.UUID | None
@@ -291,17 +295,33 @@ async def member_facts(
     photo_keys: Sequence[int],
     where: Sequence[str] = (),
     params: Mapping[str, Any] | None = None,
+    *,
+    traits: bool = False,
 ) -> dict[int, MemberFacts]:
     """The facts the tiers read for ``photo_keys`` (the ones ``where`` keeps, when given): size,
-    capture time, whole-photo sharpness and exposure, mean face sharpness, largest face side."""
+    capture time, whole-photo sharpness and exposure, mean face sharpness, largest face side. With
+    ``traits`` also the counts of closed and smiling main faces of ``photo_face_traits`` (a photo with
+    no row has ``None``): the caller asks for them only while the library serves expressions, so with
+    faces off or covered nothing of them is read."""
     keep = ''.join(f' AND {w}' for w in where)
+    counts = (
+        'ft.closed_faces, ft.smiling_faces'
+        if traits
+        else 'NULL AS closed_faces, NULL AS smiling_faces'
+    )
+    joined = (
+        'LEFT JOIN photo_face_traits ft ON ft.photo_key = s.photo_key AND ft.project_id = s.project_id '
+        if traits
+        else ''
+    )
     sql = (
         'SELECT s.photo_key, p.width * p.height AS pixels, s.taken_local, sg.sharpness, '  # nosec B608  constant fragments; values are bound
-        'sg.exposure, f.face_sharpness, f.face_side_px, '
+        f'sg.exposure, f.face_sharpness, f.face_side_px, {counts}, '
         '(s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived) AS shown, '
         's.stack_pick_group AS pick_group '
         'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
         'LEFT JOIN photo_signals sg ON sg.photo_key = s.photo_key '
+        f'{joined}'
         'LEFT JOIN LATERAL (SELECT avg(fc.sharpness) AS face_sharpness, max(fc.side_px) AS face_side_px '
         'FROM faces fc WHERE fc.photo_key = s.photo_key) f ON true '
         f'WHERE s.photo_key = ANY(:stk_keys){keep}'
@@ -316,6 +336,8 @@ async def member_facts(
             None if r.exposure is None else float(r.exposure),
             None if r.face_sharpness is None else float(r.face_sharpness),
             None if r.face_side_px is None else int(r.face_side_px),
+            None if r.closed_faces is None else int(r.closed_faces),
+            None if r.smiling_faces is None else int(r.smiling_faces),
             bool(r.shown),
             r.pick_group,
         )

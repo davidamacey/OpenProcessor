@@ -10,8 +10,12 @@ person applies, and a mark a person already set is never overwritten (``src/serv
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Final, Literal
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Final, Literal
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 UTILITY_LABEL: Final = 'Looks like a screenshot or a document'
@@ -24,6 +28,14 @@ _SENTENCES: Final = {
     EXPOSURE_LABEL: 'Parts of it are pure black or pure white',
 }
 """The plain sentence of the reasons that carry a measured value; the others are already a sentence."""
+_SUGGESTED_AS: Final = {
+    UTILITY_LABEL: 'a screenshot or a document',
+    BLUR_LABEL: 'blurry',
+    COPY_LABEL: 'a near-copy of a better photo',
+    BEST_LABEL: 'the best photo of a stack',
+}
+"""How the operations list words a reason a person accepted ("Rejected 12 photos suggested as blurry"). The exposure
+reason is not here: it is only ever added to a photo that is a reject for another reason, which is the one named."""
 
 type Role = Literal['top', 'copy'] | None
 """A photo's place in a stack of two or more photos in view; ``None``: in no stack."""
@@ -35,11 +47,15 @@ class Reason:
     label: str
     value: float | None = None
     threshold: float | None = None
+    cause: str | None = None
+    """Words for why the photo is blurry (``src/domain/blur_cause.py``), on the blur reason of a photo whose focus
+    map says. They only explain: the photo is a reject for the whole-picture sharpness, never for the cause."""
 
     @property
     def sentence(self) -> str:
         """The reason in plain words, without the measured value or the limit."""
-        return _SENTENCES.get(self.label, self.label)
+        base = _SENTENCES.get(self.label, self.label)
+        return base if self.cause is None else f'{base}. {self.cause}'
 
 
 @dataclass(frozen=True)
@@ -73,6 +89,23 @@ class Verdict:
     def earlier(self) -> bool:
         """Found by the utility or the blur pass, which come before the stacks in the list."""
         return any(r.label in (UTILITY_LABEL, BLUR_LABEL) for r in self.reasons)
+
+    def with_blur_cause(self, cause: str) -> Verdict:
+        """This verdict with ``cause`` on its blur reason (unchanged when it has none)."""
+        return replace(
+            self,
+            reasons=[replace(r, cause=cause) if r.label == BLUR_LABEL else r for r in self.reasons],
+        )
+
+
+def suggested_as(labels: Iterable[str]) -> str | None:
+    """The reasons of ``labels`` that are worded, in the order of :data:`_SUGGESTED_AS`, joined as "a or b"; ``None``
+    when none is."""
+    asked = set(labels)
+    words = [w for label, w in _SUGGESTED_AS.items() if label in asked]
+    if not words:
+        return None
+    return ', '.join(words[:-1]) + (' or ' if len(words) > 1 else '') + words[-1]
 
 
 def judge(facts: Facts, limits: Thresholds) -> Verdict:

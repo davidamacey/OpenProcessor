@@ -50,7 +50,13 @@ from src.schemas.curation.library_curate import (
 from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import rejection as job_rejection
-from src.services.library import annotations as photo_acts, culling_profile, query, timeline
+from src.services.library import (
+    annotations as photo_acts,
+    culling_profile,
+    expressions_access,
+    query,
+    timeline,
+)
 from src.services.library.stack_ranking import member_of
 from src.services.library.tiles import keyed_tiles_for
 from src.services.near_duplicates import pending
@@ -181,7 +187,8 @@ async def _stack(
     if group is None:
         raise _not_found(_wire(lineage))
     members = await repo.group_members(session, group.group_id)
-    facts = await repo.member_facts(session, members, view.where, view.params)
+    traits = await expressions_access.served(session, project)
+    facts = await repo.member_facts(session, members, view.where, view.params, traits=traits)
     if not facts:
         raise _not_found(_wire(lineage))
     keys = sorted(facts)

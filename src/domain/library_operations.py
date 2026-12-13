@@ -13,6 +13,7 @@ from src.domain import camera_clock as clock_words
 from src.domain.automation_words import operation_sentence as automation_sentence
 from src.domain.claim_builders_library_import import ACTOR_PREFIX as IMPORT_ACTOR_PREFIX
 from src.domain.cleanup_words import operation_sentence
+from src.domain.culling import suggested_as
 
 
 if TYPE_CHECKING:
@@ -238,7 +239,31 @@ _ANNOTATE_WORDS: dict[tuple[str, object], str] = {
 }
 
 
+_CULL_VERBS: dict[object, str] = {
+    'reject': 'Rejected',
+    'pick': 'Picked',
+    'mixed': 'Applied the culling suggestions to',
+}
+
+
+def _culled(params: Mapping[str, Any]) -> str | None:
+    """The line of an apply of culling suggestions (``params['reasons']`` holds the labels of the reasons the person
+    accepted), or ``None`` for any other change of marks."""
+    reasons = params.get('reasons')
+    asked = params.get('set')
+    if not isinstance(reasons, list) or not isinstance(asked, dict):
+        return None
+    why = suggested_as(r for r in reasons if isinstance(r, str))
+    verb = _CULL_VERBS.get(asked.get('pick'))
+    if why is None or verb is None:
+        return None
+    return f'{verb} {_photos(params)} suggested as {why}'
+
+
 def _annotate(params: Mapping[str, Any]) -> str:
+    culled = _culled(params)
+    if culled is not None:
+        return culled
     asked = params.get('set')
     if isinstance(asked, dict) and len(asked) == 1:
         ((field, value),) = asked.items()
