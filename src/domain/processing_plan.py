@@ -27,6 +27,7 @@ Branch = Literal[
     'embed_crops',
     'faces',
     'face_embed',
+    'expressions',
     'ocr',
     'region',
     'signals',
@@ -49,6 +50,7 @@ BRANCHES: tuple[Branch, ...] = get_args(Branch)
 
 REQUIRES: Mapping[Branch, tuple[Branch, ...]] = {
     'face_embed': ('faces',),
+    'expressions': ('faces',),
     'region': ('detect',),
 }
 
@@ -60,7 +62,7 @@ REQUIRES_ANY: Mapping[Branch, tuple[Branch, ...]] = {
 # Branches that may carry an ``if_detected`` condition. The condition itself needs ``detect``.
 CONDITIONAL: frozenset[Branch] = frozenset({'faces', 'ocr'})
 
-FACE_BRANCHES: frozenset[Branch] = frozenset({'faces', 'face_embed'})
+FACE_BRANCHES: frozenset[Branch] = frozenset({'faces', 'face_embed', 'expressions'})
 
 ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
     'analyze': frozenset({'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr'}),
@@ -77,6 +79,7 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
             'embed_crops',
             'faces',
             'face_embed',
+            'expressions',
             'ocr',
             'region',
             'signals',

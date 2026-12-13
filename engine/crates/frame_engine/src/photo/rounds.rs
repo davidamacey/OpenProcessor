@@ -74,6 +74,8 @@ pub(super) struct Work<'a, D: Device> {
     pub cancel: CancelToken,
     /// The oriented frame size.
     pub size: (u32, u32),
+    /// The photo's upright size, the units of the answer's pixel outputs (`photo_pixels`).
+    pub photo: (u32, u32),
     /// The derived files this photo writes, when its request carries `derived`.
     pub derived: Option<DerivedWork>,
 }

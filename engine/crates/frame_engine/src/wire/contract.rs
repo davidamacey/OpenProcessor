@@ -204,6 +204,10 @@ pub struct PlanRules {
     pub max_detectors: i64,
     /// The largest `max_det` a detector's `suppression` may ask for.
     pub suppression_max_det: i64,
+    /// The columns of `face_expressions`, in order.
+    pub expression_columns: Vec<String>,
+    /// The most `expressions.given` faces a plan names.
+    pub max_given_faces: usize,
 }
 
 impl Contract {
@@ -275,7 +279,7 @@ mod tests {
             ]
         );
         assert_eq!(c.inputs.iter().filter(|t| t.required).count(), 2);
-        assert_eq!(c.outputs.len(), 45);
+        assert_eq!(c.outputs.len(), 47);
         let size = c.tensor("size").expect("size");
         assert_eq!(
             (size.datatype.as_str(), size.shape.as_slice()),
@@ -301,6 +305,7 @@ mod tests {
                 "embed_crops",
                 "faces",
                 "face_embed",
+                "expressions",
                 "ocr",
                 "region",
                 "signals"

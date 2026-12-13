@@ -21,8 +21,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub use self::build::{CropVectors, EncoderModels, IngestPlan};
 pub use self::spec::{
     CROP_FILL, CropEmbedSpec, CropRecipe, DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec,
-    EmbedSpec, FaceSpec, FrameRecipe, LineReaderSpec, OCR_MAX_DET_SIDE, OcrSpec, RenditionFormat,
-    RenditionSpec, SuppressionSpec,
+    EmbedSpec, ExpressionSpec, FaceSpec, FrameRecipe, GivenFace, LineReaderSpec, OCR_MAX_DET_SIDE,
+    OcrSpec, RenditionFormat, RenditionSpec, SuppressionSpec,
 };
 
 /// The protocol version a plan names: `1`, written and read as the integer.
@@ -71,6 +71,8 @@ pub enum Branch {
     Faces,
     /// One vector per face (needs `faces`).
     FaceEmbed,
+    /// Eyes-closed and smile scores per face (needs `faces`, or the plan's `given` faces).
+    Expressions,
     /// Text lines.
     Ocr,
     /// The detector run inside each of the request's `boxes`.
@@ -81,13 +83,14 @@ pub enum Branch {
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Detect,
         Self::Pose,
         Self::EmbedFrame,
         Self::EmbedCrops,
         Self::Faces,
         Self::FaceEmbed,
+        Self::Expressions,
         Self::Ocr,
         Self::Region,
         Self::Signals,
@@ -103,6 +106,7 @@ impl Branch {
             Self::EmbedCrops => "embed_crops",
             Self::Faces => "faces",
             Self::FaceEmbed => "face_embed",
+            Self::Expressions => "expressions",
             Self::Ocr => "ocr",
             Self::Region => "region",
             Self::Signals => "signals",
@@ -204,6 +208,9 @@ pub struct EnginePlan {
     /// The face detector and recogniser, when `faces` runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faces: Option<FaceSpec>,
+    /// The face landmarker and blendshape model, when `expressions` runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expressions: Option<ExpressionSpec>,
     /// The text detector and recogniser, when `ocr` runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr: Option<OcrSpec>,

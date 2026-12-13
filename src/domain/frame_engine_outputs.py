@@ -47,6 +47,17 @@ FACE_BLUR_SUMS = 'face_blur_sums'
 FACE_OVERFLOW = 'face_overflow'
 FACE_EMBEDDINGS = 'face_embeddings'
 FACE_EMBEDDED = 'face_embedded'
+#: FP32 ``[n, 2]`` of the branch ``expressions``: per face, in the order of ``face_boxes`` (or of the
+#: plan's ``expressions.given``), the columns :data:`FACE_EXPRESSION_COLUMNS` (``eyes_closed`` = the lower
+#: of ``eyeBlinkLeft`` and ``eyeBlinkRight``, ``smile`` = the mean of ``mouthSmileLeft`` and
+#: ``mouthSmileRight``, each 0 to 1); NaN in the rows of the faces not judged.
+FACE_EXPRESSIONS = 'face_expressions'
+#: BOOL ``[n]`` of the branch ``expressions``: whether the face was judged (it has the detector's five
+#: points, both sides of its box are at least ``min_side_px``, and the landmarker found a face in its
+#: crop). A face not judged has no score: absent, never zero.
+FACE_EXPRESSED = 'face_expressed'
+#: The columns of :data:`FACE_EXPRESSIONS`, in order.
+FACE_EXPRESSION_COLUMNS = ('eyes_closed', 'smile')
 OCR_QUADS = 'ocr_quads'
 OCR_TEXTS = 'ocr_texts'
 OCR_SCORES = 'ocr_scores'
@@ -118,6 +129,8 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     FACE_OVERFLOW: 'INT32',
     FACE_EMBEDDINGS: 'FP32',
     FACE_EMBEDDED: 'BOOL',
+    FACE_EXPRESSIONS: 'FP32',
+    FACE_EXPRESSED: 'BOOL',
     OCR_QUADS: 'FP32',
     OCR_TEXTS: 'BYTES',
     OCR_SCORES: 'FP32',
@@ -166,6 +179,8 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     'faces': (FACE_BOXES, FACE_SCORES, FACE_LANDMARKS, FACE_BLUR_SUMS, FACE_OVERFLOW),
     # vectors [m, dim] of the faces marked in ``face_embedded`` [n] (a degenerate landmark set is not)
     'face_embed': (FACE_EMBEDDINGS, FACE_EMBEDDED),
+    # eyes-closed and smile per face, and which faces were judged (no landmark is answered)
+    'expressions': (FACE_EXPRESSIONS, FACE_EXPRESSED),
     # One row per text line, in reading order: ``ocr_quads`` [n, 8] (x, y of the top-left,
     # top-right, bottom-right, bottom-left corner, pixels of the oriented frame), ``ocr_texts`` [n],
     # ``ocr_scores`` [n] (mean probability of the decoded characters), ``ocr_char_min`` [n] (the

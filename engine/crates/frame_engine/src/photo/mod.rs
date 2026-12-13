@@ -46,6 +46,7 @@ pub mod cut;
 pub mod derived_files;
 mod derived_flow;
 pub mod device;
+mod expressions;
 mod faces;
 pub mod late;
 mod phases;
@@ -209,6 +210,7 @@ struct Runs {
     crops: bool,
     faces: bool,
     face_embed: bool,
+    expressions: bool,
     ocr: bool,
     derivatives: bool,
     signals: bool,
@@ -225,6 +227,7 @@ impl Runs {
             crops: derived.map_or(plan.crops == Crops::Inline, |d| d.crops),
             faces: plan.runs("faces") && plan.faces.is_some(),
             face_embed: plan.runs("face_embed") && plan.faces.is_some(),
+            expressions: plan.runs("expressions") && plan.expressions.is_some(),
             ocr: plan.runs("ocr") && plan.ocr.is_some(),
             derivatives: !plan.derivatives.is_empty(),
             signals: plan.runs("signals"),
@@ -312,6 +315,7 @@ impl Answers {
                 "embed_crops" => runs.embed_crops,
                 "faces" => runs.faces,
                 "face_embed" => runs.face_embed,
+                "expressions" => runs.expressions,
                 "ocr" => runs.ocr,
                 "derivatives" => runs.derivatives,
                 "signals" => runs.signals,
@@ -564,6 +568,7 @@ where
             cancel: request.cancel_token().clone(),
             request,
             size,
+            photo: source.photo_size,
             derived: self.derived_work(&photo)?,
         };
 

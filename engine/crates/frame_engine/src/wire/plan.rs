@@ -18,10 +18,12 @@ use super::contract::contract;
 use super::json::{Json, parse};
 
 mod detectors;
+mod expressions;
 mod line_reader;
 mod suppression;
 
 pub use self::detectors::{DetectorSpec, ExtraDetectorSpec, PoseSpec, RegionDetectorSpec};
+pub use self::expressions::{ExpressionSpec, GivenFace, MAX_GIVEN_FACES};
 pub use self::line_reader::LineReaderSpec;
 pub use self::suppression::SuppressionSpec;
 
@@ -234,6 +236,9 @@ pub struct EnginePlan {
     /// Face settings; present when `faces` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faces: Option<FaceSpec>,
+    /// Expression settings; present when `expressions` runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expressions: Option<ExpressionSpec>,
     /// OCR settings; present when `ocr` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ocr: Option<OcrSpec>,
@@ -714,6 +719,20 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
         return Err(PlanError::new(fault::MISSING_DEPENDENCY, "faces"));
     }
     check_settings(plan, "faces", plan.faces.is_some(), "faces")?;
+    check_settings(
+        plan,
+        "expressions",
+        plan.expressions.is_some(),
+        "expressions",
+    )?;
+    // ingest mode judges the faces branch's faces; backfill mode (`given`) judges stored ones instead
+    match plan.expressions.as_ref().map(|e| e.given.is_some()) {
+        Some(false) if !runs("faces") => {
+            return Err(PlanError::new(fault::MISSING_DEPENDENCY, "faces"));
+        }
+        Some(true) if runs("faces") => return Err(bad("expressions.given")),
+        _ => {}
+    }
     check_settings(plan, "ocr", plan.ocr.is_some(), "ocr")?;
     if runs("detect") && plan.detector.is_none() {
         return Err(PlanError::new(fault::MISSING_FIELD, "detector"));
@@ -742,7 +761,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     Ok(())
 }
 
-const TOP_FIELDS: [&str; 14] = [
+const TOP_FIELDS: [&str; 15] = [
     "version",
     "branches",
     "detector",
@@ -751,6 +770,7 @@ const TOP_FIELDS: [&str; 14] = [
     "embed_classes",
     "if_detected",
     "faces",
+    "expressions",
     "ocr",
     "crops",
     "derivatives",
@@ -820,6 +840,9 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
             .map(|(k, v)| class_ids(v, &format!("if_detected.{k}")).map(|ids| (k.clone(), ids)))
             .collect::<Parsed<_>>()?,
         faces: get(body, "faces").map(faces).transpose()?,
+        expressions: get(body, "expressions")
+            .map(expressions::expressions)
+            .transpose()?,
         ocr: get(body, "ocr").map(ocr).transpose()?,
         derivatives: renditions(rendition_list)?,
         more_detectors: get(body, "more_detectors")

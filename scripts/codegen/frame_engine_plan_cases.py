@@ -45,6 +45,14 @@ OCR = {
     'max_lines': 128,
     'det_side': 960,
 }
+#: The ``expressions`` branch's models (plan 17 section 3.2).
+EXPRESSIONS = {'landmarker': 'facemesh_v2', 'blendshapes': 'blendshape_v2'}
+#: Two stored faces of a backfill: one with the detector's five points, one a person drew.
+GIVEN_POINTS = [150, 180, 250, 180, 200, 230, 160, 280, 240, 280]
+GIVEN: list[dict[str, Any]] = [
+    {'box': [100, 120.5, 300, 330], 'landmarks': GIVEN_POINTS},
+    {'box': [400, 100, 480, 190]},
+]
 LINE_READER = {
     'model': 'line_reader',
     'height': 64,
@@ -1031,5 +1039,70 @@ def _suppression_cases() -> list[tuple[str, str, bool]]:
     return cases
 
 
+def _expressions(**over: Any) -> str:
+    """Faces then expressions (or, with ``given``, expressions alone), ``over`` applied to the
+    ``expressions`` object; a value of ``None`` removes the key."""
+    body = {k: v for k, v in {**EXPRESSIONS, **over}.items() if v is not None}
+    if 'given' in body:
+        return _plan(branches=['expressions'], detector=None, crops='none', expressions=body)
+    return _plan(
+        branches=['faces', 'expressions'],
+        detector=None,
+        crops='none',
+        faces=FACES,
+        expressions=body,
+    )
+
+
+def _expression_cases() -> list[tuple[str, str, bool]]:
+    given = GIVEN[0]
+    points = GIVEN_POINTS
+    return [
+        ('expressions_with_faces', _expressions(), False),
+        ('expressions_full', _expressions(batch=8, min_side_px=96), False),
+        ('expressions_judge_every_size', _expressions(min_side_px=0), False),
+        ('expressions_given', _expressions(given=GIVEN), False),
+        ('expressions_given_empty', _expressions(given=[]), False),
+        ('expressions_without_faces',
+         _plan(branches=['expressions'], detector=None, crops='none', expressions=EXPRESSIONS),
+         False),
+        ('expressions_settings_missing',
+         _plan(branches=['faces', 'expressions'], detector=None, crops='none', faces=FACES), False),
+        ('expressions_settings_without_branch',
+         _plan(branches=['faces'], detector=None, crops='none', faces=FACES,
+               expressions=EXPRESSIONS), False),
+        ('expressions_given_with_faces',
+         _plan(branches=['faces', 'expressions'], detector=None, crops='none', faces=FACES,
+               expressions={**EXPRESSIONS, 'given': GIVEN}), False),
+        ('expressions_unknown_field', _expressions(mesh=True), False),
+        ('expressions_landmarker_missing', _expressions(landmarker=None), False),
+        ('expressions_blendshapes_empty', _expressions(blendshapes=''), False),
+        ('expressions_batch_zero', _expressions(batch=0), False),
+        ('expressions_batch_a_float', _expressions(batch=2.0), False),
+        ('expressions_min_side_negative', _expressions(min_side_px=-1), False),
+        ('expressions_given_not_a_list', _expressions(given=given), False),
+        ('expressions_given_box_inverted', _expressions(given=[{'box': [300, 120, 100, 330]}]), False),
+        ('expressions_given_box_short', _expressions(given=[{'box': [100, 120, 300]}]), False),
+        ('expressions_given_box_negative', _expressions(given=[{'box': [-1, 120, 300, 330]}]), False),
+        ('expressions_given_box_missing', _expressions(given=[{'landmarks': points}]),
+         False),
+        ('expressions_given_landmarks_short',
+         _expressions(given=[{**given, 'landmarks': points[:8]}]), False),
+        ('expressions_given_landmarks_null', _expressions(given=[{**given, 'landmarks': None}]),
+         False),
+        ('expressions_given_landmark_a_bool',
+         _expressions(given=[{**given, 'landmarks': [True, *points[1:]]}]), False),
+        ('expressions_given_unknown_key', _expressions(given=[{**given, 'score': 0.9}]), False),
+        ('expressions_given_too_many', _expressions(given=[GIVEN[1]] * 513), False),
+    ]  # fmt: skip
+
+
 def _plain_cases() -> list[tuple[str, str, bool]]:
-    return [*_valid(), *_faults(), *_boundaries(), *_quirks(), *_suppression_cases()]
+    return [
+        *_valid(),
+        *_faults(),
+        *_boundaries(),
+        *_quirks(),
+        *_suppression_cases(),
+        *_expression_cases(),
+    ]

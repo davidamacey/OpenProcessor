@@ -209,6 +209,7 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
             Event::Warps(_) => "warps".into(),
             Event::ColourTable(_) => "colour table".into(),
             Event::Gather => "gather".into(),
+            Event::Upload(_) => "upload".into(),
             Event::Renditions(_) => "renditions".into(),
             Event::Call { model, .. } => format!("call {model}"),
         })
@@ -237,8 +238,16 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
     // round 2: one launch for the crop squares and the blur sums of the frame and each box
     assert_eq!(events[3], Event::Launch { writes: 1, blur: 4 });
     let text = b.flow.metrics.render();
-    // the ingest plan runs no face, text, rendition, signals, region or pose branch
-    let other = ["face_", "ocr_", "derivative_", "signals", "region", "pose"];
+    // the ingest plan runs no face, expression, text, rendition, signals, region or pose branch
+    let other = [
+        "face_",
+        "expression_",
+        "ocr_",
+        "derivative_",
+        "signals",
+        "region",
+        "pose",
+    ];
     for stage in clock::ALL
         .iter()
         .filter(|s| !other.iter().any(|o| s.starts_with(o)))
@@ -870,6 +879,8 @@ mod combined;
 mod derived;
 #[path = "tests_detectors.rs"]
 mod detectors;
+#[path = "tests_expressions.rs"]
+mod expressions;
 #[path = "faces_tests.rs"]
 mod faces;
 #[path = "host_tests.rs"]

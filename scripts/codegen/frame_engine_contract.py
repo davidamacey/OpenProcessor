@@ -94,6 +94,8 @@ SHAPES: dict[str, list[int]] = {
     'face_overflow': [1],
     'face_embeddings': [-1, -1],
     'face_embedded': [-1],
+    'face_expressions': [-1, 2],
+    'face_expressed': [-1],
     'ocr_quads': [-1, 8],
     'ocr_texts': [-1],
     'ocr_scores': [-1],
@@ -269,8 +271,9 @@ SERVER_MIN_PING_INTERVAL_MS = 10000
 STAGES: list[str] = [
     'queue', 'budget', 'decode', 'letterbox', 'detect', 'embed_frame', 'embed_crops',
     'embed_pe_frame', 'embed_pe_crops', 'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
-    'face_blur', 'ocr_prep', 'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode',
-    'derivative_render', 'derivative_jpeg', 'signals', 'region', 'pose',
+    'face_blur', 'expression_crop', 'expression_landmarks', 'expression_scores', 'ocr_prep',
+    'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode', 'derivative_render',
+    'derivative_jpeg', 'signals', 'region', 'pose',
 ]  # fmt: skip
 
 #: What each stage belongs to in a cost table: the plan branch whose work it is, ``always`` for the
@@ -291,6 +294,8 @@ STAGE_BRANCH: dict[str, str] = {
     'ocr_rec': 'ocr', 'ocr_decode': 'ocr',
     'derivative_render': 'derivatives', 'derivative_jpeg': 'derivatives',
     'signals': 'signals', 'region': 'region', 'pose': 'pose',
+    'expression_crop': 'expressions', 'expression_landmarks': 'expressions',
+    'expression_scores': 'expressions',
 }  # fmt: skip
 
 #: Every series of the engine's metrics endpoint (``engine/crates/frame_engine/src/metrics.rs``):
@@ -453,6 +458,8 @@ def render_protocol() -> dict[str, Any]:
             'max_detectors': wire.MAX_DETECTORS,
             'suppression_max_det': MAX_DET,
             'conditional_branches': sorted(CONDITIONAL),
+            'expression_columns': list(engine_out.FACE_EXPRESSION_COLUMNS),
+            'max_given_faces': wire.MAX_GIVEN_FACES,
             'json_rules': {
                 'version_is_the_integer': wire.PROTOCOL_VERSION,
                 'nan_and_infinity_literals': 'bad_json',

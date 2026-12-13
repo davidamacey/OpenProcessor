@@ -5446,6 +5446,41 @@
       "text": "{\"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"pose_model\", \"suppression\": {\"max_det\": 1}}, \"version\": 1}"
     },
     {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_with_faces",
+      "input": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\"}}",
+      "text": "{\"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"expressions\": {\"batch\": 16, \"blendshapes\": \"blendshape_v2\", \"landmarker\": \"facemesh_v2\", \"min_side_px\": 64}, \"faces\": {\"batch\": 32, \"coarse\": 0, \"detector\": \"scrfd\", \"input_size\": 640, \"max_faces\": 128, \"nms\": 0.4, \"overlap\": 0, \"recogniser\": \"arcface\", \"score_min\": 0.5, \"tile_side\": 0}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_full",
+      "input": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"batch\": 8, \"min_side_px\": 96}}",
+      "text": "{\"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"expressions\": {\"batch\": 8, \"blendshapes\": \"blendshape_v2\", \"landmarker\": \"facemesh_v2\", \"min_side_px\": 96}, \"faces\": {\"batch\": 32, \"coarse\": 0, \"detector\": \"scrfd\", \"input_size\": 640, \"max_faces\": 128, \"nms\": 0.4, \"overlap\": 0, \"recogniser\": \"arcface\", \"score_min\": 0.5, \"tile_side\": 0}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_judge_every_size",
+      "input": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"min_side_px\": 0}}",
+      "text": "{\"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"expressions\": {\"batch\": 16, \"blendshapes\": \"blendshape_v2\", \"landmarker\": \"facemesh_v2\", \"min_side_px\": 0}, \"faces\": {\"batch\": 32, \"coarse\": 0, \"detector\": \"scrfd\", \"input_size\": 640, \"max_faces\": 128, \"nms\": 0.4, \"overlap\": 0, \"recogniser\": \"arcface\", \"score_min\": 0.5, \"tile_side\": 0}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_given",
+      "input": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280, 240, 280]}, {\"box\": [400, 100, 480, 190]}]}}",
+      "text": "{\"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"batch\": 16, \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100.0, 120.5, 300.0, 330.0], \"landmarks\": [150.0, 180.0, 250.0, 180.0, 200.0, 230.0, 160.0, 280.0, 240.0, 280.0]}, {\"box\": [400.0, 100.0, 480.0, 190.0]}], \"landmarker\": \"facemesh_v2\", \"min_side_px\": 64}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_given_empty",
+      "input": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": []}}",
+      "text": "{\"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"batch\": 16, \"blendshapes\": \"blendshape_v2\", \"given\": [], \"landmarker\": \"facemesh_v2\", \"min_side_px\": 64}, \"version\": 1}"
+    },
+    {
       "derived_work": true,
       "has_boxes": false,
       "id": "no_branch_with_derived_work",

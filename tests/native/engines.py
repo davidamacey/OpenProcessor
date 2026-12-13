@@ -219,6 +219,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
     }
     every.update(detect)
     every.update(_face_tensors(plan))
+    every.update(_expression_tensors(plan))
     out: dict[str, Any] = {
         engine_out.SIZE: np.array(STUB_SIZE, np.int32),
         engine_out.FRAME: np.array([STUB_FRAME], np.int32),
@@ -260,6 +261,21 @@ def _face_tensors(plan: wire.EnginePlan) -> dict[str, Any]:
         ),
         engine_out.FACE_EMBEDDINGS: _vectors(n, FACE_DIM),
         engine_out.FACE_EMBEDDED: np.ones(n, np.bool_),
+    }
+
+
+def _expression_tensors(plan: wire.EnginePlan) -> dict[str, Any]:
+    """One row per face (the plan's ``given`` faces, else the stub's faces): ``[0.25, 0.75]`` for a face
+    with the detector's points, NaN (not judged) for one without (``expression_tensor`` in ``stub.rs``)."""
+    given = plan.expressions.given if plan.expressions is not None else None
+    if given is not None:
+        judged = [g.landmarks is not None for g in given]
+    else:
+        judged = [True] * len(_face_tensors(plan)[engine_out.FACE_SCORES])
+    rows = [[0.25, 0.75] if j else [np.nan, np.nan] for j in judged]
+    return {
+        engine_out.FACE_EXPRESSIONS: np.array(rows, np.float32).reshape(-1, 2),
+        engine_out.FACE_EXPRESSED: np.array(judged, np.bool_),
     }
 
 

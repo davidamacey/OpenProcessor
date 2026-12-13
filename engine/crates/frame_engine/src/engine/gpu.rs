@@ -40,8 +40,8 @@ use crate::kernels::{
 use crate::models::{Handoff, InProcess};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
-    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
-    Write,
+    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Upload, Warp,
+    WarpKind, Write,
 };
 use crate::photo::source::Origin;
 use crate::pipeline::{PipelineError, TensorCall, call_failure};
@@ -832,6 +832,25 @@ impl Device for Gpu {
         Ok(Arc::new(table))
     }
 
+    fn upload(&self, job: Upload<Input>, cancel: &CancelToken) -> JobResult<Input> {
+        self.finish.submit(cancel, move |t: &mut FinishThread| {
+            let Upload { slice, bytes } = job;
+            if bytes.len() > slice.slice.byte_len() {
+                return Err(GpuFault::Failed(format!(
+                    "{} bytes past a slice of {}",
+                    bytes.len(),
+                    slice.slice.byte_len()
+                )));
+            }
+            // after `slice` and `bytes`: on any way out the stream is waited for before they drop
+            let mut wait = WaitOnDrop::new(Arc::clone(&t.stream));
+            t.stream.copy_from_host(&slice.slice, 0, &bytes)?;
+            t.stream.synchronize()?;
+            wait.disarm();
+            Ok(slice)
+        })
+    }
+
     fn renditions(&self, job: RenditionJob<Frame>, cancel: &CancelToken) -> JobResult<Rendered> {
         let shared = Arc::clone(&self.shared);
         self.launch.submit(cancel, move |t: &mut LaunchThread| {
@@ -853,9 +872,9 @@ impl Device for Gpu {
         } = call;
         let answer = {
             let inputs = [InputTensor {
-                name: input.name,
+                name: input.name(),
                 datatype: InputSpec::DATATYPE,
-                shape: &input.shape,
+                shape: input.dims(),
                 slice: &slice.slice,
                 body: None,
             }];
