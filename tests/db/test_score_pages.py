@@ -21,6 +21,7 @@ import pytest
 from _item_read_support import PlanSession, sorted_rows
 from _plan_seed import PROBE_EVERY, library, neighbour, probe_rows, projection_rows, score_rows
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
 from src.db.repos import score_reads
@@ -42,40 +43,48 @@ coverage count was priced within a tenth of the scan as well. At a fifth the pro
 margin the estimate cannot flip."""
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'sp-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    other = neighbour(conn, NEIGHBOUR_SCORED_ROWS)
+    # a person validated every fifth item of the project (the model-disagreement tab's items);
+    # the registry names the classes the probe names
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 4)', (project,)
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) VALUES '
+        "(%s, 1, 'car', 'car'), (%s, 2, 'truck', 'truck'), (%s, 3, 'bus', 'bus')",
+        (project, project, project),
+    )
+    conn.execute(
+        'UPDATE item_state SET class_id = 1 + item_key %% 3, class_validated = item_key %% 5 = 0 '
+        'WHERE project_id = %s',
+        (project,),
+    )
+    # the project was probed in full, its neighbour in part: both are a minority of their table
+    probe_rows(conn, project)
+    probe_rows(conn, other, every=PROBE_EVERY)
+    score_rows(conn, project)
+    score_rows(conn, other)
+    projection_rows(conn, project)
+    projection_rows(conn, other)
+    # vacuumed as a live table is, so an index-only scan sees the visibility map
+    for table in ('items', 'item_state', *RESULT_TABLES):
+        conn.execute(f'VACUUM ANALYZE {table}')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', *RESULT_TABLES))
+
+
 @pytest.fixture(scope='module')
 def world(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'sp-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        other = neighbour(conn, NEIGHBOUR_SCORED_ROWS)
-        # a person validated every fifth item of the project (the model-disagreement tab's items);
-        # the registry names the classes the probe names
-        conn.execute(
-            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 4)', (project,)
-        )
-        conn.execute(
-            'INSERT INTO project_classes (project_id, class_id, name, name_key) VALUES '
-            "(%s, 1, 'car', 'car'), (%s, 2, 'truck', 'truck'), (%s, 3, 'bus', 'bus')",
-            (project, project, project),
-        )
-        conn.execute(
-            'UPDATE item_state SET class_id = 1 + item_key %% 3, class_validated = item_key %% 5 = 0 '
-            'WHERE project_id = %s',
-            (project,),
-        )
-        # the project was probed in full, its neighbour in part: both are a minority of their table
-        probe_rows(conn, project)
-        probe_rows(conn, other, every=PROBE_EVERY)
-        score_rows(conn, project)
-        score_rows(conn, other)
-        projection_rows(conn, project)
-        projection_rows(conn, other)
-        # vacuumed as a live table is, so an index-only scan sees the visibility map
-        for table in ('items', 'item_state', *RESULT_TABLES):
-            conn.execute(f'VACUUM ANALYZE {table}')
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 @pytest.fixture
