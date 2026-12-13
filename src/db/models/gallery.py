@@ -401,19 +401,7 @@ class PhotoFaceTrait(Base):
         check('judged', 'judged_faces >= 0'),
         check('closed', 'closed_faces BETWEEN 0 AND judged_faces'),
         check('smiling', 'smiling_faces BETWEEN 0 AND judged_faces'),
-        # the three library filters (``eyes`` closed or open, ``smiling``): each a range of one partial index
-        Index(
-            'ix_photo_face_traits_closed',
-            'project_id',
-            'photo_key',
-            postgresql_where=text('closed_faces > 0'),
-        ),
-        Index(
-            'ix_photo_face_traits_open',
-            'project_id',
-            'photo_key',
-            postgresql_where=text('judged_faces > 0 AND closed_faces = 0'),
-        ),
+        # the library's ``smiling`` filter: a range of one partial index
         Index(
             'ix_photo_face_traits_smiling',
             'project_id',

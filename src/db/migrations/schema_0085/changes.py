@@ -66,17 +66,9 @@ PHOTO_FOCUS_GRIDS: Final = Table(
 TABLES: Final = (PHOTO_FACE_TRAITS, PHOTO_FOCUS_GRIDS)
 
 #: Built with the tables (empty), so not concurrently. The project column's index is the foreign-key index of every
-#: project table; the three partial ones serve the library's ``eyes`` and ``smiling`` filters.
+#: project table; the partial one serves the library's ``smiling`` filter.
 INDEXES: Final = (
     'CREATE INDEX IF NOT EXISTS ix_photo_face_traits_project_id ON photo_face_traits (project_id)',
-    (
-        'CREATE INDEX IF NOT EXISTS ix_photo_face_traits_closed ON photo_face_traits (project_id, photo_key) '
-        'WHERE closed_faces > 0'
-    ),
-    (
-        'CREATE INDEX IF NOT EXISTS ix_photo_face_traits_open ON photo_face_traits (project_id, photo_key) '
-        'WHERE judged_faces > 0 AND closed_faces = 0'
-    ),
     (
         'CREATE INDEX IF NOT EXISTS ix_photo_face_traits_smiling ON photo_face_traits (project_id, photo_key) '
         'WHERE smiling_faces > 0'

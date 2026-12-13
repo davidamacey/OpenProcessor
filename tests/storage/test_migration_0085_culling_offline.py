@@ -129,11 +129,7 @@ def test_the_checks_are_named_and_say_what_the_plan_says() -> None:
 
 def test_the_partial_indexes_are_the_plans() -> None:
     up = _flat(upgrade_sql())
-    for name, where in (
-        ('ix_photo_face_traits_closed', 'closed_faces > 0'),
-        ('ix_photo_face_traits_open', 'judged_faces > 0 AND closed_faces = 0'),
-        ('ix_photo_face_traits_smiling', 'smiling_faces > 0'),
-    ):
+    for name, where in (('ix_photo_face_traits_smiling', 'smiling_faces > 0'),):
         assert (
             f'CREATE INDEX IF NOT EXISTS {name} ON photo_face_traits (project_id, photo_key) WHERE {where}'
             in up

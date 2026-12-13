@@ -25,8 +25,6 @@ DROPPED_COLUMNS = {'faces': ('eyes_open',)}
 ADDED_COLUMNS = {'faces': ('eyes_closed', 'smile')}
 
 PARTIAL_INDEXES = {
-    'ix_photo_face_traits_closed',
-    'ix_photo_face_traits_open',
     'ix_photo_face_traits_smiling',
 }
 PLAIN_INDEXES = {'ix_photo_face_traits_project_id', 'ix_photo_focus_grids_project_id'}
