@@ -4,10 +4,14 @@ A latency budget at 5 million photos needs 5 million rows; a real library of tha
 for a public test. This copies the rows of a SOURCE library (a normal ingest of lane L-S0's set) into a
 separate TARGET bench library ``--copies`` times: the photo rows (new content ids, new imohash, no
 SHA-256), their ``photo_state``, ``photo_capture``, ``photo_places``, ``photo_search`` and photo
-``membership_state`` rows. Copy ``c`` takes every time ``c`` whole years back and moves every position by
-a stable jitter of up to ``--jitter-deg`` degrees, so the months and the map cells spread out instead of
-piling up. Entities (people, albums, keywords) are shared with the source, not copied. The result is a
-LATENCY replica, never a quality claim: label every report "replica".
+``membership_state`` rows, and the still-photo faces with their ``face_state`` and, where the target already has
+the same space, their face and frame vectors. Copy ``c`` takes every time ``c`` whole years back and moves every
+position by a stable jitter of up to ``--jitter-deg`` degrees, so the months and the map cells spread out instead
+of piling up. A fixed share of the people (:data:`PERSON_SHARE_PCT` in a hundred, chosen by a stable hash of the
+person) is copied as new person entities in every copy, and the copy's faces of such a person go to the copy's
+person; the other people, and the albums and keywords, are shared with the source, not copied. A copied person's
+photo count is set from its copied faces. The result is a LATENCY replica, never a quality claim: label every
+report "replica". Events, memories and the grouping of people are built afterwards by the product's own jobs.
 
     library_build_scale_replica.py --source <library-slug> --project bench-<name> --copies 10
 
@@ -51,6 +55,8 @@ DEFAULT_JITTER_DEG: Final = 0.01
 DEFAULT_MAX_GB: Final = 100.0
 MAX_COMPACT_BATCHES: Final = 1_000
 PHOTO_TABLE: Final = 'photos'
+PERSON_SHARE_PCT: Final = 25
+VECTOR_TARGETS: Final = ('face', 'frame')
 
 
 class ReplicaError(RuntimeError):
@@ -88,6 +94,11 @@ PLAN: Final = (
     TableCopy('photo_places'),
     TableCopy('photo_search'),
     TableCopy(
+        'faces',
+        where='s.video_frame_key IS NULL',
+        null_columns=('person_item_key', 'video_frame_key', 'track_no'),
+    ),
+    TableCopy(
         'membership_state',
         where="s.subject_kind = 'photo'",
         join_key='subject_key',
@@ -95,6 +106,7 @@ PLAN: Final = (
     ),
 )  # fmt: skip
 ANALYZED: Final = tuple(spec.table for spec in PLAN)
+PEOPLE_TABLES: Final = ('entities', 'entity_state', 'face_state')
 
 
 def check_target(slug: str, kind: str, photos: int) -> None:
@@ -122,6 +134,21 @@ def replica_image_id(copy: int) -> str:
     return f"md5(op.image_id::text || ':{int(copy)}')::uuid"
 
 
+def replica_face_id(copy: int) -> str:
+    """SQL for the wire id of the replica of source face ``sf`` in copy ``copy``."""
+    return f"md5(sf.face_id::text || ':{int(copy)}')::uuid"
+
+
+def replica_entity_id(copy: int) -> str:
+    """SQL for the wire id of the replica of source person ``se`` in copy ``copy``."""
+    return f"md5(se.entity_id::text || ':{int(copy)}')::uuid"
+
+
+def person_in_share(alias: str) -> str:
+    """SQL: the person ``alias`` is one of the :data:`PERSON_SHARE_PCT` copied as new entities (a stable hash of its id)."""
+    return f'((hashtextextended({alias}.entity_id::text, 0) & 9223372036854775807) % 100) < {PERSON_SHARE_PCT}'
+
+
 def _jitter(column: str, limit: float, copy: int, deg: float) -> str:
     bound = f'{limit:g}'
     offset = f"(hashtextextended(s.photo_key::text || ':{int(copy)}:{column}', 0) % 2001)::float8 / 1000.0"
@@ -142,11 +169,19 @@ def column_expression(
         return f's.{column} - make_interval(years => {int(copy)})'
     if column in spec.jittered:
         return _jitter(column, spec.jittered[column], copy, deg)
-    if spec.table == PHOTO_TABLE and column == 'image_id':
-        return replica_image_id(copy).replace('op.', 's.')
-    if spec.table == PHOTO_TABLE and column == 'imohash':
-        return f"substring(sha256(s.imohash || '\\x{copy:02x}'::bytea) from 1 for 16)"
-    return f's.{column}'
+    return _table_expressions(copy).get((spec.table, column), f's.{column}')
+
+
+def _table_expressions(copy: int) -> dict[tuple[str, str], str]:
+    """The columns that take a new value in copy ``copy`` whatever the table's spec says: the wire ids and the hash."""
+    return {
+        ('faces', 'face_id'): replica_face_id(copy).replace('sf.', 's.'),
+        (PHOTO_TABLE, 'image_id'): replica_image_id(copy).replace('op.', 's.'),
+        (
+            PHOTO_TABLE,
+            'imohash',
+        ): f"substring(sha256(s.imohash || '\\x{copy:02x}'::bytea) from 1 for 16)",
+    }
 
 
 def build_select(
@@ -188,6 +223,62 @@ def build_select(
     )
 
 
+def _select_of(columns: Sequence[str], exprs: Mapping[str, str], tail: str) -> sql.Composed:
+    """``SELECT <expression of each column> AS <column> <tail>``; a column with no entry in ``exprs`` is ``s.<column>``."""
+    items = sql.SQL(', ').join(
+        sql.SQL('{} AS {}').format(sql.SQL(exprs.get(c, f's.{c}')), sql.Identifier(c))
+        for c in columns
+    )
+    return sql.SQL('SELECT {} {}').format(items, sql.SQL(tail))
+
+
+def build_person_select(
+    spec: str, columns: Sequence[str], *, copy: int, source: uuid.UUID, target: uuid.UUID
+) -> sql.Composed:
+    """The replica people of copy ``copy``: ``spec`` is ``entities`` or ``entity_state`` (a shared person has no replica)."""
+    new_id = replica_entity_id(copy)
+    exprs = {'project_id': f"'{target}'::uuid", 'cluster_uid': 'NULL'}
+    if spec == 'entities':
+        exprs['entity_id'] = new_id.replace('se.', 's.')
+        tail = (
+            f"FROM entities s WHERE s.project_id = '{source}' AND s.kind = 'person' "
+            f'AND {person_in_share("s")} ORDER BY s.entity_key'
+        )
+        return _select_of(columns, exprs, tail)
+    exprs.update(
+        entity_key='ne.entity_key',
+        parent_key='NULL',
+        cover_photo_key='NULL',
+        merged_into='NULL',
+        member_count='0',
+    )
+    tail = (
+        'FROM entity_state s JOIN entities se ON se.entity_key = s.entity_key '
+        f"JOIN entities ne ON ne.project_id = '{target}' AND ne.entity_id = {new_id} "
+        f"WHERE s.project_id = '{source}' AND se.kind = 'person' AND {person_in_share('se')} ORDER BY ne.entity_key"
+    )
+    return _select_of(columns, exprs, tail)
+
+
+def build_face_state_select(
+    columns: Sequence[str], *, copy: int, source: uuid.UUID, target: uuid.UUID
+) -> sql.Composed:
+    """The ``face_state`` of the replica faces of copy ``copy``; a face of a copied person goes to that person's replica."""
+    exprs = {
+        'face_key': 'nf.face_key',
+        'project_id': f"'{target}'::uuid",
+        'person_entity_key': f'CASE WHEN se.entity_key IS NULL THEN NULL WHEN {person_in_share("se")} THEN ne.entity_key ELSE s.person_entity_key END',
+    }
+    tail = (
+        'FROM face_state s JOIN faces sf ON sf.face_key = s.face_key '
+        f"JOIN faces nf ON nf.project_id = '{target}' AND nf.face_id = {replica_face_id(copy)} "
+        'LEFT JOIN entities se ON se.entity_key = s.person_entity_key '
+        f"LEFT JOIN entities ne ON ne.project_id = '{target}' AND ne.entity_id = {replica_entity_id(copy)} "
+        f"WHERE s.project_id = '{source}' ORDER BY nf.face_key"
+    )
+    return _select_of(columns, exprs, tail)
+
+
 def copy_columns(conn: Any, table: str) -> list[str]:
     """The writable columns of ``table`` (no identity, no generated column), in table order."""
     rows = conn.execute(
@@ -225,6 +316,90 @@ def project_row(conn: Any, slug: str) -> tuple[uuid.UUID, str, int]:
         'SELECT count(*) FROM photos WHERE project_id = %s', (row[0],)
     ).fetchone()[0]
     return uuid.UUID(str(row[0])), row[1], int(photos)
+
+
+def vector_pairs(
+    conn: Any, source: uuid.UUID, target: uuid.UUID
+) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """``(target kind, source table, target table)`` of every face or frame vector space that both libraries have,
+    and the ``kind:space`` names the target lacks (reported, never skipped silently)."""
+    from src.db import vector_ddl
+
+    def spaces(project: uuid.UUID) -> dict[tuple[str, str], str]:
+        rows = conn.execute(
+            'SELECT s.target, s.space_key, p.lock_key FROM embedding_spaces s JOIN projects p ON p.id = s.project_id '
+            'WHERE s.project_id = %s AND s.target = ANY(%s)',
+            (project, list(VECTOR_TARGETS)),
+        ).fetchall()
+        return {(t, k): vector_ddl.qualified(lock, t, k) for t, k, lock in rows}
+
+    there, here = spaces(source), spaces(target)
+    pairs = [(t, table, here[t, k]) for (t, k), table in there.items() if (t, k) in here]
+    missing = [f'{t}:{k}' for (t, k) in there if (t, k) not in here]
+    return pairs, missing
+
+
+def build_vector_select(
+    kind: str, table: str, *, copy: int, source: uuid.UUID, target: uuid.UUID
+) -> sql.Composed:
+    """The vectors of the replica faces (or photos) of copy ``copy``, keyed by the replica's key."""
+    if kind == 'face':
+        join = (
+            f"JOIN faces sf ON sf.face_key = s.subject_key AND sf.project_id = '{source}' "
+            f"JOIN faces nk ON nk.project_id = '{target}' AND nk.face_id = {replica_face_id(copy)}"
+        )
+        key = 'nk.face_key'
+    else:
+        join = (
+            f"JOIN photos op ON op.photo_key = s.subject_key AND op.project_id = '{source}' "
+            f"JOIN photos nk ON nk.project_id = '{target}' AND nk.image_id = {replica_image_id(copy)}"
+        )
+        key = 'nk.photo_key'
+    return sql.SQL(
+        'SELECT {key}, {project}::uuid, s.input_rev, s.embedding FROM {table} s {join}'
+    ).format(
+        key=sql.SQL(key),
+        project=sql.Literal(str(target)),
+        table=sql.SQL(table),
+        join=sql.SQL(join),
+    )
+
+
+VECTOR_COLUMNS: Final = ('subject_key', 'project_id', 'input_rev', 'embedding')
+
+
+def copy_people(
+    read: Any,
+    write: Any,
+    *,
+    copy: int,
+    source: uuid.UUID,
+    target: uuid.UUID,
+    written: dict[str, int],
+) -> None:
+    """The copied share of the people, then the ``face_state`` of the replica faces (which names them)."""
+    for table in ('entities', 'entity_state'):
+        cols = copy_columns(read, table)
+        select = build_person_select(table, cols, copy=copy, source=source, target=target)
+        written[table] += copy_one(read, write, select, table, cols)
+        write.commit()
+    cols = copy_columns(read, 'face_state')
+    select = build_face_state_select(cols, copy=copy, source=source, target=target)
+    written['face_state'] += copy_one(read, write, select, 'face_state', cols)
+
+
+def set_person_counts(write: Any, target: uuid.UUID) -> int:
+    """The photo count of every copied person, from its copied faces (assigned or confirmed): the replica's people list
+    sorts by it. Only the replica's own persons carry the target's project id, so the shared ones keep the source's."""
+    done = write.execute(
+        'UPDATE entity_state e SET member_count = c.n FROM (SELECT f.person_entity_key AS k, count(DISTINCT '
+        'faces.photo_key) AS n FROM face_state f JOIN faces ON faces.face_key = f.face_key WHERE f.project_id = %s '
+        "AND f.person_state IN ('assigned', 'confirmed') AND f.person_entity_key IS NOT NULL "
+        'GROUP BY f.person_entity_key) c WHERE e.entity_key = c.k AND e.project_id = %s',
+        (target, target),
+    )
+    write.commit()
+    return int(done.rowcount)
 
 
 def estimate_bytes(conn: Any, rows: int, copies: int) -> int:
@@ -265,7 +440,10 @@ def build(
             f'{max_bytes / 1e9:.1f}: state the free disk and raise it'
         )
     columns = {spec.table: copy_columns(read, spec.table) for spec in PLAN}
-    written = dict.fromkeys(ANALYZED, 0)
+    written = dict.fromkeys((*ANALYZED, *PEOPLE_TABLES), 0)
+    pairs, missing = vector_pairs(read, source, target)
+    if missing and log:
+        log(f'vector spaces the target lacks (not copied): {missing}')
     for copy in range(copies):
         for index, spec in enumerate(PLAN):
             select = build_select(
@@ -275,8 +453,16 @@ def build(
             if index == 0:
                 write.commit()  # the dependants find the replica photos by id on the other connection
         write.commit()
+        copy_people(read, write, copy=copy, source=source, target=target, written=written)
+        for kind, from_table, to_table in pairs:
+            select = build_vector_select(kind, from_table, copy=copy, source=source, target=target)
+            written[to_table] = written.get(to_table, 0) + copy_one(
+                read, write, select, to_table, VECTOR_COLUMNS
+            )
+        write.commit()
         if log:
             log(f'copy {copy + 1}/{copies}: {written[PHOTO_TABLE]} photos')
+    written['person_counts_set'] = set_person_counts(write, target)
     return written
 
 
@@ -333,7 +519,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             log=lambda m: sys.stderr.write(m + '\n'),
         )
         write.autocommit = True
-        for table in ANALYZED:
+        for table in (*ANALYZED, *PEOPLE_TABLES):
             write.execute(sql.SQL('ANALYZE {}').format(sql.Identifier(table)))
         target = project_row(read, a.project)[0]
     corrected = asyncio.run(run_with_engine(settle(target), 'op-scale-replica'))
