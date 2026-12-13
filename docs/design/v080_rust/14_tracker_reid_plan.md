@@ -486,12 +486,17 @@ tracker and is marked [P].
   from the tracker file: `batchSize`, `networkMode`, `onnxFile`, `modelEngineFile`, `tltEncodedModel`, `tltModelKey`
   and `useVPICropScaler` other than 0 are refused in our files with the reason "the encoder is a served model named by
   the tracker profile"; `inferDims`, `colorFormat`, `offsets`, `netScaleFactor` and `reidFeatureSize` must equal the
-  served model's manifest (input size, RGB, the identity transform when the model normalises in its graph, output
-  width) or the profile is refused at load, naming both values. A quantized encoder (E3) is a served model with its
+  served model's manifest (input size, RGB, the model's own normalisation, output width) or the profile is refused at
+  load, naming both values. The engine always feeds uint8; for a model that normalises in its graph, `offsets` and
+  `netScaleFactor` are compared against that normalisation (`offsets` = 255 x mean per channel, `netScaleFactor` =
+  1 / (255 x std) when the three std values agree), so NVIDIA's own tracker files stay valid (settled 13 Dec after the
+  TK5 review; a dedicated `reid` network whose manifest gives per-channel std is compared per channel or refused). A quantized encoder (E3) is a served model with its
   own precision; the tracker file's `networkMode: 2` stays refused.
 - **Cost.** One encoder call per detector frame per video with ReID (rows = ReID-eligible detections, capped by
-  `maxTargetsPerStream`), on the shared batcher; with `reidExtractionInterval` above 0 the rows are only the targets
-  due an extraction. Measured in R6 (section 8).
+  `maxTargetsPerStream`), on the shared batcher. Every ReID-eligible detection of a detector frame is embedded, because
+  association needs the detections' features and which targets are due an extraction is known only after the step;
+  `reidExtractionInterval` therefore governs the gallery update only (settled 13 Dec after the TK5 review). Only the
+  slots of detector frames are held for an encoder. Measured in R6 (section 8).
 
 ### 4.4 The filter (G3, G4, part of G5; TK1)
 
