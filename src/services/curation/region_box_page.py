@@ -12,8 +12,6 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.config.region_state import RegionStatus
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, visibility_clauses
 from src.db.queries.item_filter.boxes import (
@@ -28,6 +26,7 @@ from src.db.queries.item_filter.scope import Binder
 from src.db.queries.totals import count_items
 from src.db.repos.item_reads import ids_to_item_keys, resolve_scope
 from src.db.repos.item_records import ItemRecord, load_item_records
+from src.db.repos.region_page_reads import rows as run_rows, scalar as run_scalar
 from src.db.session import project_tx
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.wire_ids import parse_wire
@@ -96,10 +95,6 @@ def _after(cursor: str | None) -> int | None:
         msg = 'cursor is not one this route served'
         raise CursorError(msg)
     return after[0]
-
-
-async def _column(session: AsyncSession, sql: str, params: dict[str, Any]) -> list[Any]:
-    return list((await session.execute(text(sql), params)).all())
 
 
 @dataclass(frozen=True)
@@ -202,7 +197,7 @@ async def read_box_page(
     else:
         sql = box_items_statement(boxes, where.where, mine, after=after, limit=limit + 1)
     found = [
-        int(r[0]) for r in await _column(session, sql, {**where.params, **mine.params, **params})
+        int(r[0]) for r in await run_rows(session, sql, {**where.params, **mine.params, **params})
     ]
     keys, more = found[:limit], len(found) > limit
     rows = await _page_rows(session, boxes, keys, params, item_level=item_level)
@@ -279,7 +274,7 @@ async def _page_rows(
     binder = Binder(prefix='bx')
     sql = box_rows_statement(boxes, binder, keys=keys)
     return [
-        (int(r[0]), str(r[1])) for r in await _column(session, sql, {**binder.params, **params})
+        (int(r[0]), str(r[1])) for r in await run_rows(session, sql, {**binder.params, **params})
     ]
 
 
@@ -302,9 +297,7 @@ async def _totals(
     total = await count_items(session, project_id, items, cap=TOTAL_CAP)
     rows_binder = Binder(prefix='bx')
     sql = box_rows_count_statement(boxes, where.where, rows_binder, cap=TOTAL_CAP)
-    n = (
-        await session.execute(
-            text(sql), {**where.params, **rows_binder.params, 'flt_project': project_id}
-        )
-    ).scalar_one()
+    n = await run_scalar(
+        session, sql, {**where.params, **rows_binder.params, 'flt_project': project_id}
+    )
     return total, Total.of_count(int(n), TOTAL_CAP)
