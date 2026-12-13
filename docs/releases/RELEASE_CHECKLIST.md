@@ -120,9 +120,19 @@ the container with its log naming the variable, a graceful stop).
 |---|---|---|
 | home | fresh, `--layout home --footprint small` (also `tiny` on the constrained host, `standard` once for the throughput note) | every feature works with the front, API, workers and beat in one container; 8 containers |
 | scale | fresh, `--layout scale --footprint standard` | the split layout on the same images |
-| upgrade, `tiny` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `home`, the old `worker`, `worker-fast`, `api-py`, `jobs-beat` and stream workers are removed, no second address for `api-py`, data kept |
-| upgrade, `standard` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `scale`, no orphan, data kept |
+| upgrade, `tiny` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `home`, the old `worker`, `worker-fast`, `api-py`, `jobs-beat` and stream workers are removed, no second address for `api-py`, data kept; every class A row of the upgrade ledger carried (below) |
+| upgrade, `standard` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `scale`, no orphan, data kept; the same ledger checks |
 | switch | the home install, `layout set scale`, then `layout set home` | both directions with no data step and no leftover container |
+
+The upgrade rows are two steps. `acceptance_run.sh --upgrade-from v0.7.0 --prepare-only --install-dir DIR
+--project-name NAME --old-install-args "--footprint tiny --tiers core,cropwright,curation --port-base 4700"` installs
+the old release from its published installer and seeds the files 0.7.0 had no API for: three legacy detector folders
+holding only `model.plan` (an uploaded one with its source weights, a promoted one, one whose source is gone) listed in
+`OP_TRITON_PRELOAD`, and the retired `.env` lines. Make the owner key, then run the acceptance run with the same
+`--upgrade-from`, `--install-dir`, `--project-name` and the new release's `--installer-args`. The `upgrade_seed` phase
+fills the old install through its API, `upgrade_layout` upgrades it, and `upgrade_carry` runs one named check per class
+A row of `docs/releases/upgrade_0.7.0_to_0.8.0.md` (raw detector profile, `.env` names, plate detector and plate reads,
+search results, share link, phone, paused job, legacy models with `--repair`) and lists every failing check.
 
 Record each report with the go/no-go record.
 
