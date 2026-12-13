@@ -173,12 +173,19 @@ async def test_failures_are_the_queue_rows_the_run_left_failed(
         '/x/gone.jpg': 'decode_failed',
         '/x/bad.jpg': 'batch_error',
     }
-    paged = (
+    first = (
+        await client.get(url('rf-one', f'bulk/{run["run_id"]}/failures'), params={'limit': 1})
+    ).json()
+    assert (first['total'], len(first['items'])) == (2, 1)
+    assert first['next_cursor'] is not None
+    second = (
         await client.get(
-            url('rf-one', f'bulk/{run["run_id"]}/failures'), params={'offset': 1, 'limit': 1}
+            url('rf-one', f'bulk/{run["run_id"]}/failures'),
+            params={'limit': 1, 'cursor': first['next_cursor']},
         )
     ).json()
-    assert (paged['total'], len(paged['items'])) == (2, 1)
+    assert (second['total'], len(second['items']), second['next_cursor']) == (2, 1, None)
+    assert {first['items'][0]['path'], second['items'][0]['path']} == {'/x/gone.jpg', '/x/bad.jpg'}
 
 
 @pytest.mark.asyncio

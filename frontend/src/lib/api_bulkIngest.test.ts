@@ -43,13 +43,13 @@ describe('bulk ingest wrappers', () => {
     await getBulkIngestConfig();
     await listBulkIngests({ page: 2, page_size: 5 });
     await getBulkIngest('bulk_x');
-    await getBulkIngestFailures('bulk_x', { offset: 20, limit: 20 });
+    await getBulkIngestFailures('bulk_x', { cursor: 'c20', limit: 20 });
     const urls = f.mock.calls.map((c) => c[0]);
     expect(urls).toEqual([
       `${API_PREFIX}/ingest/bulk/config`,
       `${API_PREFIX}/ingest/bulk?page=2&page_size=5`,
       `${API_PREFIX}/ingest/bulk/bulk_x`,
-      `${API_PREFIX}/ingest/bulk/bulk_x/failures?offset=20&limit=20`,
+      `${API_PREFIX}/ingest/bulk/bulk_x/failures?cursor=c20&limit=20`,
     ]);
   });
 

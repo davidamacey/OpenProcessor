@@ -102,16 +102,56 @@ describe('following a run', () => {
         { path: '/data/source/a.jpg', error: 'cannot read', error_kind: 'decode_failed' },
       ],
       total: 2,
-      offset: 0,
+      next_cursor: null,
       limit: 20,
     });
     await ctl.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(deps.getBulkIngestFailures).toHaveBeenCalledWith(RUN_ID, {
-      offset: 0,
+      cursor: null,
       limit: 20,
     });
     expect(ctl.failures?.total).toBe(2);
+  });
+
+  it('pages the failures by the served cursor and steps back through the cursors it used', async () => {
+    const failed = runFixture({
+      status: 'completed_with_errors',
+      poll_after_s: null,
+      can_cancel: false,
+      can_resume: true,
+      progress: progressFixture({ failed: 3 }),
+    });
+    const { ctl, deps } = make([failed]);
+    deps.startBulkIngest.mockResolvedValue(failed);
+    const page = (path: string, next: string | null) => ({
+      items: [{ path, error: 'cannot read', error_kind: 'decode_failed' }],
+      total: 3,
+      next_cursor: next,
+      limit: 20,
+    });
+    deps.getBulkIngestFailures
+      .mockResolvedValueOnce(page('/a.jpg', 'c1'))
+      .mockResolvedValueOnce(page('/b.jpg', 'c2'))
+      .mockResolvedValueOnce(page('/a.jpg', 'c1'));
+    await ctl.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([ctl.hasPreviousFailures, ctl.hasNextFailures]).toEqual([false, true]);
+
+    await ctl.nextFailures();
+    expect(deps.getBulkIngestFailures).toHaveBeenLastCalledWith(RUN_ID, {
+      cursor: 'c1',
+      limit: 20,
+    });
+    expect(ctl.failures?.items[0].path).toBe('/b.jpg');
+    expect(ctl.hasPreviousFailures).toBe(true);
+
+    await ctl.previousFailures();
+    expect(deps.getBulkIngestFailures).toHaveBeenLastCalledWith(RUN_ID, {
+      cursor: null,
+      limit: 20,
+    });
+    expect(ctl.hasPreviousFailures).toBe(false);
   });
 });
 

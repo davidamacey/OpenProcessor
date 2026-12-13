@@ -319,11 +319,18 @@ def _real(rel: str) -> list[inv.Site]:
     return inv.scan_python(REPO / rel, REPO)
 
 
-def test_section_11_offset_site_is_found() -> None:
-    page = [s for s in _real('src/db/repos/ingest_sources.py') if s.site.endswith(':failures')]
-    assert page
-    assert 'offset' in page[0].flags
+def test_section_11_offset_site_is_found(tmp_path: Path) -> None:
+    src = tmp_path / 'src/db/repos/paged.py'
+    src.parent.mkdir(parents=True)
+    src.write_text(
+        'from sqlalchemy import select\n\n'
+        'def page(session, limit, offset):\n'
+        '    return session.execute(select(Row).order_by(Row.id).limit(limit).offset(offset))\n'
+    )
+    [site] = inv.scan_python(src, tmp_path)
+    assert 'offset' in site.flags
     assert not any('offset' in s.flags for s in _real('src/db/repos/cluster_card_reads.py'))
+    assert not any('offset' in s.flags for s in _real('src/db/repos/ingest_sources.py'))
 
 
 def test_section_11_connection_sites_are_found() -> None:

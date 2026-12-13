@@ -2000,7 +2000,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
 | GET | `/ingest/bulk/config` | | `BulkIngestConfig` (includes `preview`: the caps and the measured figures the estimate uses) |
 | POST | `/ingest/bulk/preview` | `BulkPreviewRequest`: exactly one of `folder`, `manifest`, `s3`, `source_id`; `extensions` (`extra='forbid'`) | `BulkPreview` (200): read-only; counts, bytes, extensions, size sample, estimate; `partial` with `stop_reason` when a cap or a client disconnect ended the walk |
 | GET | `/ingest/bulk/{run_id}` | | `BulkIngestRun` |
-| GET | `/ingest/bulk/{run_id}/failures` | query `offset`, `limit` | `BulkIngestFailurePage` |
+| GET | `/ingest/bulk/{run_id}/failures` | query `cursor`, `limit` | `BulkIngestFailurePage` (`items`, `total`, `next_cursor`, `limit`); 400 `cursor_invalid` |
 | POST | `/ingest/bulk/{run_id}/cancel` | | `BulkIngestRun` |
 
 - `IngestImageResponse`: `status` (`success`, `duplicate`, `failed`),

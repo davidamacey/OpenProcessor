@@ -9,10 +9,7 @@
   import Disclosure from '$components/ui/Disclosure.svelte';
   import SkipStages from '$components/processing/SkipStages.svelte';
   import { onDestroy, onMount } from 'svelte';
-  import {
-    BulkIngest,
-    FAILURES_PAGE_SIZE,
-  } from '$lib/ingest/bulkIngestController.svelte';
+  import { BulkIngest } from '$lib/ingest/bulkIngestController.svelte';
   import { findIngestShell } from '$lib/ingest/ingestShell.svelte';
   import { formatDuration } from '$lib/format/duration';
   import {
@@ -405,28 +402,21 @@
                 {/each}
               </ul>
             </ScrollRegion>
-            {#if controller.failures.total > FAILURES_PAGE_SIZE}
+            {#if controller.hasPreviousFailures || controller.hasNextFailures}
               <div class="flex gap-2 text-meta">
                 <button
                   class="btn btn-sm"
                   type="button"
-                  disabled={controller.failuresOffset === 0}
-                  onclick={() =>
-                    void controller.loadFailures(
-                      Math.max(0, controller.failuresOffset - FAILURES_PAGE_SIZE),
-                    )}
+                  disabled={!controller.hasPreviousFailures}
+                  onclick={() => void controller.previousFailures()}
                 >
                   Previous
                 </button>
                 <button
                   class="btn btn-sm"
                   type="button"
-                  disabled={controller.failuresOffset + FAILURES_PAGE_SIZE >=
-                    controller.failures.total}
-                  onclick={() =>
-                    void controller.loadFailures(
-                      controller.failuresOffset + FAILURES_PAGE_SIZE,
-                    )}
+                  disabled={!controller.hasNextFailures}
+                  onclick={() => void controller.nextFailures()}
                 >
                   Next
                 </button>

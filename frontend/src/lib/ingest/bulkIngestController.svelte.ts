@@ -26,7 +26,7 @@ import type {
   BulkSourceKind,
 } from '$lib/types_bulkIngest';
 
-export const FAILURES_PAGE_SIZE = 20;
+const FAILURES_PAGE_SIZE = 20;
 const RECENT_RUNS = 5;
 
 export interface BulkDeps {
@@ -66,7 +66,9 @@ export class BulkIngest {
   run = $state<BulkIngestRun | null>(null);
   recent = $state<BulkIngestRun[]>([]);
   failures = $state<BulkIngestFailurePage | null>(null);
-  failuresOffset = $state(0);
+  /** The cursor that read each failures page shown so far (`null` is the first page); the last is the
+   *  page on screen, so Previous steps back without the server paging backwards. */
+  failuresCursors = $state<(string | null)[]>([null]);
   actionError = $state<string | null>(null);
   loadError = $state<string | null>(null);
   busy = $state(false);
@@ -192,7 +194,7 @@ export class BulkIngest {
 
   async #finished(run: BulkIngestRun): Promise<void> {
     await this.refreshRecent();
-    if (run.progress.failed > 0) await this.loadFailures(0);
+    if (run.progress.failed > 0) await this.loadFailures();
     else this.failures = null;
   }
 
@@ -289,15 +291,39 @@ export class BulkIngest {
     }
   }
 
-  async loadFailures(offset: number): Promise<void> {
+  get hasPreviousFailures(): boolean {
+    return this.failuresCursors.length > 1;
+  }
+
+  get hasNextFailures(): boolean {
+    return this.failures?.next_cursor != null;
+  }
+
+  /** The first page of the run's failures. */
+  async loadFailures(): Promise<void> {
+    await this.#readFailures([null]);
+  }
+
+  async nextFailures(): Promise<void> {
+    const next = this.failures?.next_cursor;
+    if (next == null) return;
+    await this.#readFailures([...this.failuresCursors, next]);
+  }
+
+  async previousFailures(): Promise<void> {
+    if (!this.hasPreviousFailures) return;
+    await this.#readFailures(this.failuresCursors.slice(0, -1));
+  }
+
+  async #readFailures(cursors: (string | null)[]): Promise<void> {
     const current = this.run;
     if (!current) return;
     try {
       this.failures = await this.#deps.getBulkIngestFailures(current.run_id, {
-        offset,
+        cursor: cursors[cursors.length - 1],
         limit: FAILURES_PAGE_SIZE,
       });
-      this.failuresOffset = offset;
+      this.failuresCursors = cursors;
     } catch (e) {
       this.loadError = apiErrorText(e);
     }

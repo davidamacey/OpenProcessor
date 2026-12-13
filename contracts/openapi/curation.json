@@ -9471,9 +9471,16 @@
             "title": "Limit",
             "type": "integer"
           },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
           },
           "total": {
             "title": "Total",
@@ -9483,7 +9490,7 @@
         "required": [
           "items",
           "total",
-          "offset",
+          "next_cursor",
           "limit"
         ],
         "title": "BulkIngestFailurePage",
@@ -115754,7 +115761,7 @@
     },
     "/curation/projects/{project}/ingest/bulk/{run_id}/failures": {
       "get": {
-        "description": "The failed images of the run's latest attempt, with the reason for each.",
+        "description": "The failed images of the run's latest attempt, with the reason for each, by file path.\n\n``total`` counts every failed image of the run; ``next_cursor`` is the cursor of the next page\n(``null`` on the last), and a cursor this route did not serve is 400 ``cursor_invalid``.",
         "operationId": "get_bulk_ingest_failures_curation_projects__project__ingest_bulk__run_id__failures_get",
         "parameters": [
           {
@@ -115776,14 +115783,21 @@
             }
           },
           {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {

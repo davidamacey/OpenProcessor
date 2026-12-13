@@ -185,7 +185,7 @@ describe('bulk ingest contract', () => {
   it('list and failure page types', () => {
     pin<BulkIngestList>(['items', 'total', 'page', 'page_size'], 'BulkIngestList');
     pin<BulkIngestFailurePage>(
-      ['items', 'total', 'offset', 'limit'],
+      ['items', 'total', 'next_cursor', 'limit'],
       'BulkIngestFailurePage',
     );
     pin<BulkIngestFailure>(['path', 'error', 'error_kind'], 'BulkIngestFailure');
