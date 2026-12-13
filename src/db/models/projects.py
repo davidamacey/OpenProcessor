@@ -33,6 +33,7 @@ DEPLOYMENT_SETTING_KEYS = (
     'active_serving_profile',
     'upgrade_state',
     'triton_model_residency',
+    'opentranscribe_link',
 )
 
 

@@ -1,75 +1,119 @@
 """The frozen literals and statements of revision 0077 (the revision file only calls :mod:`apply`).
 
 The names are written out here and never imported from the live code, whose values may change again: a released
-revision must keep doing what it did. What is added (plan 13, ``docs/design/v080_rust/13_video_stage_choice_plan.md``
-sections 4.10 and 4.13):
+revision must keep doing what it did. What moves (plan 13, ``docs/design/v080_rust/13_video_stage_choice_plan.md``
+sections 4.2, 4.12 and 4.13):
 
-* ``video_still_boxes``: one row per box found in a kept still of a video, by the source that found it (the object
-  detector, the pose model, the SAM 3 prompt pass), with the class by name, the track the box belongs to, key points
-  and a mask outline where the source has them;
-* ``video_frames.still_sha256``: the SHA-256 (lower-case hex) of the kept still's bytes, which the landing of a still
-  in a labeling project checks the file against;
-* ``detections.track_no``: the track number of a still's box, so an item made from it joins ``video_object_tracks``;
-* ``photo_provenance.origin_t_s``: the time of the still in the video, shown with the origin of a copied photo.
+* the library's video choice (``project_settings.video_processing``) and the columns of a video that say what
+  it was asked to run, what its stored frames were made with, whether a re-analysis is open and which losses the
+  person confirmed for it and what an engine's last refusal of its tasks was made under (``library_videos``);
+* the partial index the nightly re-open pass reads (``ix_analysis_ledger_reopen``) and the ``project_state`` key it
+  keeps its place in (``video_reopen_cursor``);
+* the stages a stored analysis ran, for every video analysed before choices were recorded;
+* the reason of a video's skipped ``face_detector`` ledger row: ``faces_disabled`` becomes ``stage_off``, the one
+  spelling a photo's row already has.
 """
 
 from __future__ import annotations
 
 from typing import Final
 
-from src.db.migrations.schema_0010.ddl import PROJECT, Table, ck, closed_set, pk, uq
+from src.db.migrations.schema_0051.changes import swap_check
 
 
-STILL_BOX_SOURCES: Final = ('object', 'pose', 'open_vocab')
-
-VIDEO_STILL_BOXES: Final = Table(
-    'video_still_boxes',
-    (
-        'still_box_key bigint GENERATED ALWAYS AS IDENTITY',
-        PROJECT,
-        'photo_key bigint NOT NULL -> photos(photo_key) CASCADE',
-        'video_frame_key bigint NOT NULL -> video_frames(video_frame_key) CASCADE',
-        'source text NOT NULL',
-        'ordinal smallint NOT NULL',
-        'track_no integer NULL',
-        'class_name text NOT NULL',
-        'analyser_id integer NOT NULL -> analysers(analyser_id)',
-        'box real[] NOT NULL',
-        'score real NOT NULL',
-        'keypoints real[] NULL',
-        'mask_polygon real[] NULL',
-    ),
-    (
-        pk('still_box_key'),
-        uq('uq_video_still_boxes_frame_source', 'video_frame_key', 'source', 'ordinal'),
-        ck('source', closed_set('source', STILL_BOX_SOURCES)),
-        ck('box', 'cardinality(box) = 4'),
-        ck('keypoints', 'keypoints IS NULL OR cardinality(keypoints) % 3 = 0'),
-        ck('mask_polygon', 'mask_polygon IS NULL OR cardinality(mask_polygon) % 2 = 0'),
-    ),
+#: The ledger refusals a video's analysis can end in that a later night may re-open (plan 13 section 4.12).
+REOPEN_REASONS: Final = (
+    'video_choice_invalid',
+    'model_missing',
+    'video_engine_lacks_tasks',
+    'video_tasks_rejected',
+    'would_drop_outputs',
 )
+REOPEN_INDEX: Final = 'ix_analysis_ledger_reopen'
 
-#: The box's video, then its frame: the cascade of a deleted photo and the page read of a send (the stills of a
-#: video in frame order). The project column's index is the foreign-key index of every project table.
-INDEXES: Final = (
-    (
-        'CREATE INDEX IF NOT EXISTS ix_video_still_boxes_photo_frame ON video_still_boxes '
-        '(photo_key, video_frame_key)'
-    ),
-    'CREATE INDEX IF NOT EXISTS ix_video_still_boxes_project_id ON video_still_boxes (project_id)',
-)
+FACES_OFF_BEFORE: Final = 'faces_disabled'
+FACES_OFF_AFTER: Final = 'stage_off'
 
-#: Nullable columns without a default: catalog-only changes in PostgreSQL 18, no table is rewritten.
 ADD_COLUMNS: Final = (
-    'ALTER TABLE video_frames ADD COLUMN IF NOT EXISTS still_sha256 text NULL',
-    'ALTER TABLE detections ADD COLUMN IF NOT EXISTS track_no integer NULL',
-    'ALTER TABLE photo_provenance ADD COLUMN IF NOT EXISTS origin_t_s real NULL',
+    'ALTER TABLE project_settings ADD COLUMN IF NOT EXISTS video_processing jsonb NULL',
+    (
+        'ALTER TABLE library_videos '
+        'ADD COLUMN IF NOT EXISTS requested_choice jsonb NULL, '
+        'ADD COLUMN IF NOT EXISTS analysed_choice jsonb NULL, '
+        'ADD COLUMN IF NOT EXISTS analysed_stages text[] NULL, '
+        'ADD COLUMN IF NOT EXISTS sample_every_s real NULL, '
+        'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false, '
+        'ADD COLUMN IF NOT EXISTS confirmed_losses jsonb NULL, '
+        'ADD COLUMN IF NOT EXISTS refusal_basis text NULL'
+    ),
 )
 DROP_COLUMNS: Final = (
-    'ALTER TABLE photo_provenance DROP COLUMN IF EXISTS origin_t_s',
-    'ALTER TABLE detections DROP COLUMN IF EXISTS track_no',
-    'ALTER TABLE video_frames DROP COLUMN IF EXISTS still_sha256',
+    (
+        'ALTER TABLE library_videos '
+        'DROP COLUMN IF EXISTS refusal_basis, '
+        'DROP COLUMN IF EXISTS confirmed_losses, '
+        'DROP COLUMN IF EXISTS reanalyse_from_zero, '
+        'DROP COLUMN IF EXISTS sample_every_s, '
+        'DROP COLUMN IF EXISTS analysed_stages, '
+        'DROP COLUMN IF EXISTS analysed_choice, '
+        'DROP COLUMN IF EXISTS requested_choice'
+    ),
+    'ALTER TABLE project_settings DROP COLUMN IF EXISTS video_processing',
 )
-DROP_TABLE: Final = 'DROP TABLE IF EXISTS video_still_boxes'
-LOCK_TIMEOUT: Final = '60s'
-"""The longest the revision waits for a lock: ``db-migrate`` runs while the previous API and workers still serve."""
+
+_REASON_LIST: Final = ', '.join(f"'{r}'" for r in REOPEN_REASONS)
+CREATE_REOPEN_INDEX: Final = (
+    f'CREATE INDEX IF NOT EXISTS {REOPEN_INDEX} ON analysis_ledger (project_id, kind, photo_key) '
+    f"WHERE state IN ('failed', 'skipped') AND reason IN ({_REASON_LIST})"
+)
+DROP_REOPEN_INDEX: Final = f'DROP INDEX IF EXISTS {REOPEN_INDEX}'
+
+#: The video rows of the stored-stages move, in key ranges of ``library_videos.video_key`` (``:lo``, ``:hi``). What
+#: every analysis before choices were recorded ran: the object detector, the whole-frame vectors and the text, and the
+#: faces when the video's ``face_detector`` row says they ran, in the canonical stage order.
+STAGES_BOUNDS: Final = (
+    'SELECT min(video_key), max(video_key) FROM library_videos '
+    'WHERE analysed_at IS NOT NULL AND analysed_stages IS NULL'
+)
+STAGES_MOVE: Final = (
+    'UPDATE library_videos v SET analysed_stages = array_remove(ARRAY['
+    "'detect', "
+    'CASE WHEN EXISTS (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = v.photo_key '
+    "AND l.kind = 'face_detector' AND l.state = 'done') THEN 'faces' END, "
+    "'embed_frame', 'ocr'], NULL) "
+    'WHERE v.analysed_at IS NOT NULL AND v.analysed_stages IS NULL '
+    'AND v.video_key BETWEEN :lo AND :hi'
+)
+
+#: The video rows of the ledger move, in key ranges of the photo key (``:lo``, ``:hi``); ``:before`` and ``:after``
+#: are the reasons, so one pair of statements serves the upgrade and, reversed, the downgrade.
+LEDGER_BOUNDS: Final = (
+    'SELECT min(l.photo_key), max(l.photo_key) FROM analysis_ledger l JOIN photos p ON p.photo_key = l.photo_key '
+    "WHERE l.kind = 'face_detector' AND l.state = 'skipped' AND l.reason = :before "
+    "AND p.media_kind = 'video'"
+)
+LEDGER_MOVE: Final = (
+    'UPDATE analysis_ledger l SET reason = :after, updated_at = now() '
+    "WHERE l.kind = 'face_detector' AND l.state = 'skipped' AND l.reason = :before "
+    'AND l.photo_key BETWEEN :lo AND :hi '
+    "AND l.photo_key IN (SELECT photo_key FROM photos WHERE media_kind = 'video')"
+)
+
+#: The ``project_state`` keys the check allowed before this revision, and with the nightly re-open pass's cursor (a
+#: PostgreSQL row, not a Valkey key: Valkey is only the task broker).
+STATE_KEYS_BEFORE: Final = (
+    'cluster_refresh',
+    'region_drain',
+    'region_dependency_health',
+    'vlm_external_ack',
+    'open_vocab_gate',
+    'region_text_vote_marker',
+)
+CURSOR_KEY: Final = 'video_reopen_cursor'
+STATE_KEYS_AFTER: Final = (*STATE_KEYS_BEFORE, CURSOR_KEY)
+WIDEN_STATE_KEYS: Final = swap_check('project_state', 'key', 'key', STATE_KEYS_AFTER)
+#: The rows of the new key go first, so the old check validates.
+NARROW_STATE_KEYS: Final = (
+    f"DELETE FROM project_state WHERE key = '{CURSOR_KEY}'",  # nosec B608  constant
+    *swap_check('project_state', 'key', 'key', STATE_KEYS_BEFORE),
+)

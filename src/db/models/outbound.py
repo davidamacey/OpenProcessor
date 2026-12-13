@@ -1,4 +1,4 @@
-"""The burned copies of everything that leaves the account (plan 15 section 4.10; ``0080_privacy_and_video_reads``).
+"""The burned copies of everything that leaves the account (plan 15 section 4.10; ``0082_privacy_and_video_reads``).
 
 A copy is a server-made file with the blur or cover baked in: a share's pictures and video, a share download, a zip, a
 print export. Its key is the item, the privacy-setting revision, the styles, the box revision (``box_digest``) and the

@@ -38,7 +38,7 @@ from src.core.logging import get_logger
 from src.db.repos import reindex_reads as reads
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
-from src.domain.embedding_spaces import Role, Status, Target
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
 from src.domain.vector_index import RELIST_OUTCOMES_READ, in_relist_backoff, needs_index_work
 from src.services.embedding_spaces import reindex_runs, start
 from src.services.embedding_spaces.capacity import RecordCapacity
@@ -137,7 +137,8 @@ async def index_work(
 async def _start(
     session: AsyncSession, project_id: uuid.UUID, space: SpaceRow, mode: ReindexMode, key: str
 ) -> bool:
-    """Start one run; ``False`` when the space's job is busy (the next tick tries again)."""
+    """Start one run; ``False`` when the space's job is busy or the registry refuses the space (a typed refusal
+    is one warning line, the next tick asks again, and the project's other spaces still start)."""
     try:
         await start.build_again(
             session,
@@ -153,6 +154,15 @@ async def _start(
     except RequestRejectedError as busy:
         if not is_job_busy(busy):
             raise
+        return False
+    except EmbeddingSpaceError as refused:
+        logger.warning(
+            'embedding_backfill_refused',
+            space=space.space_key,
+            mode=mode.value,
+            code=refused.code,
+            detail=refused.detail,
+        )
         return False
     return True
 

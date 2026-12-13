@@ -1,10 +1,10 @@
-"""``0074_plate_text_names``: the policy table, the closed lists, the ledger kinds and the job kinds move, row-level
+"""``0076_plate_text_names``: the policy table, the closed lists, the ledger kinds and the job kinds move, row-level
 security still scopes the renamed table, and the downgrade moves everything back (database tier, pending the
 wave run):
 
 ``.venv/bin/python -m pytest tests/db/test_plate_text_names_migration.py -m db``
 
-The installed state is the fresh head with ``0074`` taken away by Alembic's downgrade; rows are seeded, the
+The installed state is the fresh head with ``0076`` taken away by Alembic's downgrade; rows are seeded, the
 upgrade runs and the rows are read back as the super user. The drift of the models against the migrated schema
 is ``tests/db/test_migrations.py``.
 """
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0073_plate_model_names'
+PREVIOUS = '0075_plate_model_names'
 
 
 def _downgrade_to(pg: PgDatabase, revision: str) -> None:
@@ -163,7 +163,7 @@ def test_the_upgrade_renames_the_table_the_kinds_and_the_keys_and_keeps_every_an
     assert sha == body_sha256(body)
     with psycopg.connect(pg_own.conninfo('super'), autocommit=True) as conn:
         assert conn.execute("SELECT to_regclass('identity_text_policies')").fetchone() == (None,)
-        # at the head (0080 renamed the table again and added the six display actions)
+        # at the head (0082 renamed the table again and added the six display actions)
         assert conn.execute("SELECT to_regclass('plate_text_policies')").fetchone() == (None,)
         names = {
             r[0]

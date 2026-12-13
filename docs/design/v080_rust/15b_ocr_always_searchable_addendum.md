@@ -1,7 +1,7 @@
 # Plan 15b: copy text is whole-photo text, always kept and always searchable (addendum to plan 15)
 
 Status: **plan only; nothing here is built.** Written 12 Dec 2026 against `int/v080` at `d42f7fa2f6` (worktree
-`.claude/worktrees/int-v080`), while PV0 (`lane/v8-pv-schema`, revisions `0079` and `0080`) was merging. Read plan 15
+`.claude/worktrees/int-v080`), while PV0 (`lane/v8-pv-schema`, revisions `0081` and `0082`) was merging. Read plan 15
 (`15_plates_vehicles_privacy_plan.md`) first; this file changes it where section 5 says, and adds one lane (section 6).
 Marks: **[E]** read in the code at that commit (file:line given), **[P]** this plan's design, **[U]** unknown until the
 lane reads it (the lane runs the `rg` given and stops if the answer changes the card). Lines move: the lane re-finds
@@ -108,7 +108,7 @@ rg -n "plate_text_searchable|lines_hidden|scrub_marked_lines|remove_lines_on_box
 
 | # | Site | Change |
 |---|---|---|
-| M1 | new `src/db/migrations/versions/00NN_copy_text_searchable.py` + `src/db/migrations/schema_00NN/{__init__,apply}.py` | NN = the next free number at merge time (`0081` after PV0's `0080`; the coordinator renumbers if plan 14 TK11a lands first; one head, `tests/db/_schema_head.py`). Upgrade: call `schema_0067.apply.downgrade_all()` (restores `op_photos_matching(tsquery)` with 0024's body, revokes it from `PUBLIC`, drops the two-argument form and both helpers: exactly the SQL 0067 already holds, so nothing is duplicated); then `op.execute(rebuild_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))` where `REBUILD_SCOPE` is `WHERE (<0067 object-text EXISTS>) OR (<0068 line-on-box EXISTS>)`, built from the two moved constants. Downgrade: run 0067's function steps (`QUERY_FUNCTION`, `DOC_FUNCTION`, the two-argument `op_photos_matching`, its revoke, the drop of the one-argument form) without its rebuild; the documents stay as they are (as 0068's downgrade does). `SET LOCAL lock_timeout` as 0077 and 0080 do [U: `rg -n lock_timeout src/db/migrations/schema_0080`] |
+| M1 | new `src/db/migrations/versions/00NN_copy_text_searchable.py` + `src/db/migrations/schema_00NN/{__init__,apply}.py` | NN = the next free number at merge time (`0083` after PV0's `0082`; the coordinator renumbers if plan 14 TK11a lands first; one head, `tests/db/_schema_head.py`). Upgrade: call `schema_0067.apply.downgrade_all()` (restores `op_photos_matching(tsquery)` with 0024's body, revokes it from `PUBLIC`, drops the two-argument form and both helpers: exactly the SQL 0067 already holds, so nothing is duplicated); then `op.execute(rebuild_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))` where `REBUILD_SCOPE` is `WHERE (<0067 object-text EXISTS>) OR (<0068 line-on-box EXISTS>)`, built from the two moved constants. Downgrade: run 0067's function steps (`QUERY_FUNCTION`, `DOC_FUNCTION`, the two-argument `op_photos_matching`, its revoke, the drop of the one-argument form) without its rebuild; the documents stay as they are (as 0068's downgrade does). `SET LOCAL lock_timeout` as 0079 and 0082 do [U: `rg -n lock_timeout src/db/migrations/schema_0082`] |
 | M2 | `src/db/migrations/schema_0067/apply.py:38, 89` | imports `WHERE_OBJECT_TEXT` from `search_copy`; the constant moves here, its SQL text byte-identical |
 | M3 | `src/db/migrations/schema_0068/apply.py:16, 21` | imports `WHERE_LINE_ON_BOX`; the constant moves here with the line predicate written out literally (the text `line_on_box(str(LINE_OVERLAP))` produced at `d42f7fa2f6`), byte-identical |
 

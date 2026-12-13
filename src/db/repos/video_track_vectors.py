@@ -3,7 +3,7 @@
 A track's vector lives in a ``video_track`` space of the embedding registry, in the space of the library's crop encoder, so
 it is comparable with the vector of a photo's box, with other tracks and, through that space's text tower, with text.
 The space's table is the one shape every space has (``src/db/vector_ddl.py``): one row per ``subject_key``, which is the
-track's ``video_object_tracks.track_key`` (revision 0078). The table has no foreign key to its subject, so the writers that
+track's ``video_object_tracks.track_key`` (revision 0080). The table has no foreign key to its subject, so the writers that
 delete a video's tracks delete their vectors in the same transaction (:func:`delete_for_videos`, the erasure job's
 statement in ``src/services/erasure/catalogue.py``).
 

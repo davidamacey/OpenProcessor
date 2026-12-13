@@ -10,7 +10,7 @@ import re
 from calendar_stub import ALBUM_ID, SENTENCE_NO_PHOTOS, SENTENCE_STALE_EVENT, serve_calendar
 from fixtures.wire import library_model
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import scroll_to_end
+from harness.waits import scroll_to_end, wait_for_write
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_places_search import hold
@@ -225,8 +225,7 @@ def test_take_out_of_album_sends_the_photo_ids_and_updates_the_count(stub, page,
     expect(page.get_by_text('1 photo taken out of the album')).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )
-    assert data.album_writes[-1][0] == 'remove'
-    assert len(data.album_writes[-1][1]) == 1
+    wait_for_write(page, data.album_writes, lambda w: w[0] == 'remove' and len(w[1]) == 1)
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('1 photo taken out of the album')).to_have_count(
         0, timeout=ACTION_TIMEOUT_MS
@@ -248,10 +247,10 @@ def test_add_photos_lists_the_candidates_pages_them_adds_the_chosen_and_undoes(s
     checks.first.check()
     page.get_by_test_id('add-photos-submit').click()
     expect(page.get_by_text('1 photo added to the album')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert data.album_writes[-1] == ('add', ['cand-0'])
+    wait_for_write(page, data.album_writes, lambda w: w == ('add', ['cand-0']))
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('1 photo taken out again')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert data.album_writes[-1] == ('remove', ['cand-0'])
+    wait_for_write(page, data.album_writes, lambda w: w == ('remove', ['cand-0']))
 
 
 def test_the_event_page_makes_the_album_of_the_calendar_entry_it_is_matched_with(

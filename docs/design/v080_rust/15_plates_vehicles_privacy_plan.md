@@ -65,13 +65,13 @@ different, and there is no blur or cover setting at all.
 | A reading | `box_texts` (PK `box_key, reader`; readers `ocr`, `line_reader`, `vote`, `vlm`), folded into `box_state.text`, `text_fold`, `text_tier` (`confident`, `partial`, `none`: `TEXT_TIERS`, `src/db/models/boxes.py:27`), `text_choice`, `text_disagreement` | no |
 | Search copy | `txt.item_box_text` (`folds`, `del_keys`, GIN trigram and GIN deletion keys; `src/db/sql/txt_search.sql`), written only by `txt.put_box_text` from `string_agg(box_state.text_fold)` (`src/db/repos/text_search.py:38`); owned by `op_text_owner` | no |
 | Video frames | `video_frames`: one row per sampled frame (every `SAMPLE_EVERY_S` = 2 s, `src/domain/video_analysis.py:21`; at most `MAX_FRAMES_PER_VIDEO` = 900), `still_key` set when the still is kept (a face, a poster candidate, the fallback, or every boxed still while `keep_stills` is on; `keep_stills` defaults to off, `video_choice.py:394`) | no |
-| Video still boxes | `video_still_boxes` (sources `object`, `pose`, `open_vocab`; migration 0077; `src/db/models/library_video.py`), only on kept stills | no |
+| Video still boxes | `video_still_boxes` (sources `object`, `pose`, `open_vocab`; migration 0079; `src/db/models/library_video.py`), only on kept stills | no |
 | Video object tracks | `video_object_tracks` (PK `photo_key, track_no`; `class_name`, `start_s`, `end_s`, `best_t_s`, `best_box`, `score`, `n_frames`; written from `TrackWrite`, `src/db/repos/video_frames.py:165`). One box per track (the best); no box per sample | no |
 | Video faces | `faces` rows with `video_frame_key` (index `fk_index('faces', 'video_frame_key', partial=True)`, `items.py:277`) on every sampled frame that held a face (the face pick keeps that still) | no |
 | GPS | photos: `photo_capture.lat/lon` (GiST `ix_photo_capture_location` on `point(lon, lat)`, `src/db/models/photos.py`); videos: `media_tracks` (one per video's own GPS track, GiST `ix_media_tracks_span` on its time range) + `media_track_points` (`t_utc`, `lat`, `lon`, `t_media_s`, `heading_deg`, `speed_mps`; index `ix_media_track_points_time (track_key, t_utc)`; `src/db/models/library.py`), timeline rules in `src/domain/video_track_time.py` | no |
 | Vectors | `vec.v<lock>_<code>_<space>` per embedding space (`src/db/vector_ddl.py`; targets in `src/domain/embedding_spaces.py`). Plan 14 TK11a adds the `video_track` target and `src/db/repos/video_track_vectors.py`: one appearance vector per object track in the crop encoder's space (plan 14 section 4.8) | no |
 | The analysis ledger | `analysis_ledger` (PK `photo_key, kind`; `state`, `reason`, `updated_at` moved on every change, `src/db/repos/analysers.py:365,435`); closed kind list `ANALYSER_KINDS` (`src/db/models/analysis.py:22`; `video_objects` already names the engine's object boxes) | no |
-| The policy | `plate_text_policies` (one row per project: `mode` `off`/`raw`, `raw_retention_days`, `revision`; renamed from `identity_text_policies` by 0074; model in `src/db/models/library_advanced.py`, repo `src/db/repos/plate_text_policies.py`) | **the only plate-named table** |
+| The policy | `plate_text_policies` (one row per project: `mode` `off`/`raw`, `raw_retention_days`, `revision`; renamed from `identity_text_policies` by 0076; model in `src/db/models/library_advanced.py`, repo `src/db/repos/plate_text_policies.py`) | **the only plate-named table** |
 
 So the owner's point holds for photos: there is no plate table, and the one plate-named table is a settings row.
 This plan turns that row into the general privacy row (section 4.2).
@@ -278,8 +278,8 @@ stage counts are served, `rg -n analysed_stages src/services/curation/processing
 
 ### 4.2 The privacy row and the display actions
 
-**Table** (migration 0078, PV0): `ALTER TABLE plate_text_policies RENAME TO privacy_policies` with its constraints,
-trigger and row policy renamed (follow `src/db/migrations/schema_0074/apply.py` and `changes.rename_table_block`);
+**Table** (migration 0080, PV0): `ALTER TABLE plate_text_policies RENAME TO privacy_policies` with its constraints,
+trigger and row policy renamed (follow `src/db/migrations/schema_0076/apply.py` and `changes.rename_table_block`);
 `mode` renamed `plate_mode` (values `off`, `raw` unchanged; check renamed); new columns, each
 `text NOT NULL DEFAULT 'show'` with `CHECK (... IN ('show','blur','hide'))`: `face_in_app`, `face_shares`,
 `face_exports`, `plate_in_app`, `plate_shares`, `plate_exports`.
@@ -345,13 +345,13 @@ less than one sampling interval in a video may have no box and is not covered; t
 
 ### 4.3 Video plates: storage
 
-All in migration 0078 (PV0). Names are final; PV4a, PV4b and PV5 write and read them. The tables 0077 created are
+All in migration 0080 (PV0). Names are final; PV4a, PV4b and PV5 write and read them. The tables 0079 created are
 unreleased and small, so a column added with a stored generated expression rewrites them cheaply; the migration sets
-`SET LOCAL lock_timeout` as `schema_0077/apply.py` does.
+`SET LOCAL lock_timeout` as `schema_0079/apply.py` does.
 
 **`video_still_boxes`** (existing):
 - source check gains `region` (`STILL_BOX_SOURCES = ('object', 'pose', 'open_vocab', 'region')`; drop and re-add the
-  check `NOT VALID` then `VALIDATE`, as 0074 did for its lists);
+  check `NOT VALID` then `VALIDATE`, as 0076 did for its lists);
 - `parent_still_box_key bigint NULL REFERENCES video_still_boxes(still_box_key) ON DELETE CASCADE`, with
   `CHECK ((source = 'region') = (parent_still_box_key IS NOT NULL))`; index `ix_video_still_boxes_parent
   (parent_still_box_key) WHERE parent_still_box_key IS NOT NULL`;
@@ -371,7 +371,7 @@ unreleased and small, so a column added with a stored generated expression rewri
 **`still_box_texts`** (new; the per-reader readings of a still box, general like `box_texts`):
 `still_box_key bigint REFERENCES video_still_boxes ON DELETE CASCADE`, `reader text CHECK (reader IN ('ocr',
 'line_reader'))`, PK `(still_box_key, reader)`; `project_id` (`project_column()`, forced row security as every project
-table of 0077); `analyser_id` FK `analysers`; `text`, `text_raw`, `confidence real`, `conf_char_min real`, `tier`
+table of 0079); `analyser_id` FK `analysers`; `text`, `text_raw`, `confidence real`, `conf_char_min real`, `tier`
 (check), `read_at timestamptz NOT NULL DEFAULT now()` (retention). `fk_index` on `project_id`; index
 `ix_still_box_texts_read (project_id, read_at)` (retention).
 
@@ -493,7 +493,7 @@ size named, failing on a sequential scan of `box_state`, `items`, `video_still_b
 
 | Id | Query | Index | Bound | Plan-test size |
 |---|---|---|---|---|
-| Q1 | Identity list: photo part grouped by `bx.text_fold` (today's `vehicles_sql`) `UNION ALL` video part grouped by `r.text_fold`, regrouped; sorts `count` (sightings), `last_seen`, `first_seen`, `confidence` (best tier rank, then `text_conf_char_min`), keyset on the aggregate, ties by fold; a search narrows by look-alike keys first | `ix_box_state_text`, `ix_box_state_text_key` (0079), `ix_video_still_boxes_text`, `ix_video_still_boxes_key` | page <= `MAX_PAGE`; budget: the first page in under 1 s as `op_app` at the size given (row W2a decides the shape, below) | 1M plate boxes, 50k folds |
+| Q1 | Identity list: photo part grouped by `bx.text_fold` (today's `vehicles_sql`) `UNION ALL` video part grouped by `r.text_fold`, regrouped; sorts `count` (sightings), `last_seen`, `first_seen`, `confidence` (best tier rank, then `text_conf_char_min`), keyset on the aggregate, ties by fold; a search narrows by look-alike keys first | `ix_box_state_text`, `ix_box_state_text_key` (0081), `ix_video_still_boxes_text`, `ix_video_still_boxes_key` | page <= `MAX_PAGE`; budget: the first page in under 1 s as `op_app` at the size given (row W2a decides the shape, below) | 1M plate boxes, 50k folds |
 | Q1n | Near search, `closest` sort: candidate keys from photo deletion keys (`txt.near_folds`) and video deletion keys (`ix_video_still_boxes_del_keys`, one probe per key as `near_folds` does), the entries holding them, ranked in Python by rapidfuzz distance between keys, then between strict folds, then fold; pages walk that ranked list (cursor = last `(key distance, fold distance, fold)`), stats for the page's folds by Q1 with `fold = ANY(:folds)` | as Q1 | candidates <= 200 (else 400 `plate_text_too_many`, as today) | as Q1 |
 | Q2 | Sightings of one identity, newest or oldest first, keyset `(seen_utc, kind, ref)` | `ix_box_state_text`, `ix_video_still_boxes_text`, PKs of `items`, `photo_capture`, `video_object_tracks` | 20k rows read per identity; beyond, 400 `vehicle_too_many_sightings` with the sentence to narrow by time (query params `from`, `to`) | identity with 20k sightings |
 | Q3 | Map of one identity: positioned sightings in time order, thinned server-side to <= 2,000 points, split where the gap exceeds 30 min | as Q2 | 2,000 points | as Q2 |
@@ -554,16 +554,16 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
   sites stay as they are; `LIBRARY_PLATE_PROFILE` gets no `text_confusables`. The word search document
   (`src/db/repos/search_copy.py:81`, `concat_ws(' ', bs.text, bs.text_fold)`) therefore needs no rebuild.
 - **SQL twin.** `txt.lookalike_key(fold text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE` =
-  `translate($1, 'OQDIZSGB', '00012568')`, created by 0079 as `op_text_owner` beside `txt.deletion_keys`. Both sides
+  `translate($1, 'OQDIZSGB', '00012568')`, created by 0081 as `op_text_owner` beside `txt.deletion_keys`. Both sides
   apply the same eight one-letter replacements to a string the fold already produced, so the twin is equal to
   `lookalike_key` on every input (the migration test asserts it per row on the fixtures and on generated strings).
 - **The search copy holds keys.** `_PUT_BOX_TEXT` (`src/db/repos/text_search.py:38`) aggregates
   `txt.lookalike_key(b.text_fold)` instead of `b.text_fold`, so `txt.item_box_text.folds` and `del_keys` are keys for
-  every project (workspaces too: the same query mapping makes it consistent, and only recall grows). 0079 refreshes the
+  every project (workspaces too: the same query mapping makes it consistent, and only recall grows). 0081 refreshes the
   existing copies in key ranges, as `op_text_owner` with `SET ROLE` in a chunked `DO` block with `COMMIT` per chunk,
   following `src/db/migrations/schema_0058/changes.py:100-135` (`backfill_sql`). Its downgrade rebuilds them from the
   unchanged `box_state.text_fold`, so the downgrade is exact.
-- **Exact search uses an expression index.** 0079 adds `ix_box_state_text_key ON box_state (project_id,
+- **Exact search uses an expression index.** 0081 adds `ix_box_state_text_key ON box_state (project_id,
   txt.lookalike_key(text_fold)) WHERE text_fold IS NOT NULL`, built `CONCURRENTLY` as `schema_0051/changes.py` builds
   its indexes. Every query that compares a searched text with stored folds compares keys instead:
   `src/db/queries/item_filter/boxes.py:32`, `src/db/queries/library_filter/plate_text.py`,
@@ -604,7 +604,7 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
 
 ### 4.8 "Is a vehicle following me": the rule, its storage and its sweep
 
-**Tables** (migration 0078, PV0). No plate text is stored in an alert; the text shown is read from the members'
+**Tables** (migration 0080, PV0). No plate text is stored in an alert; the text shown is read from the members'
 readings when the alert is served, so purge, retention and erasure of readings take it away.
 
 - `following_alerts`: `alert_key bigint identity PK`; `alert_id uuid NOT NULL UNIQUE` (server default `UUIDV7`,
@@ -744,7 +744,7 @@ action; a share download or share zip takes the stricter of `shares` and `export
 such box is sent as today (pictures) or by the rules of section 4.12 (video), with no copy. An item whose analysis is
 not settled under the rule of section 4.2 is pending with reason `waiting_for_analysis` and no copy is started.
 
-**Table** (migration 0078, PV0). `outbound_copies`: `copy_key bigint` identity PK; `copy_id uuid NOT NULL UNIQUE`
+**Table** (migration 0080, PV0). `outbound_copies`: `copy_key bigint` identity PK; `copy_id uuid NOT NULL UNIQUE`
 (server default `UUIDV7`, the wire id of a share video file); `project_id` (`project_column()`, forced row security);
 `photo_key bigint NOT NULL REFERENCES photos ON DELETE CASCADE`; `part text NOT NULL CHECK (part IN ('pictures',
 'video'))` (a video has both: its burned poster pictures and its burned file); `privacy_revision integer NOT NULL`;
@@ -1046,14 +1046,14 @@ only (no frontend wording of a decision).
 ## 7. Migrations
 
 One schema revision and one data revision, both in PV0, so every later lane codes against fixed names. Numbers are the
-next free ones after the head at merge time (`0078`, `0079` at `5071fba776`); plan 14's TK11a adds its own revision for
+next free ones after the head at merge time (`0080`, `0081` at `5071fba776`); plan 14's TK11a adds its own revision for
 the `video_track` target, and the coordinator renumbers whichever merges second (one head, `tests/db/test_migrations.py`).
 No other lane of this plan adds a migration: a lane that finds a missing column stops and reports.
 
-- `0078_privacy_and_video_reads`: section 4.2 (rename + display columns), 4.3 (still boxes, `still_box_texts`, track
-  columns, ledger kinds and index), 4.8 (following tables), 4.10 (`outbound_copies` with its checks and indexes). `SET LOCAL lock_timeout` as 0077. Downgrade reverses each
-  step (the rename back as 0074's downgrade does).
-- `0079_plate_lookalike_keys`: section 4.6 (`txt.lookalike_key`, the grant, `ix_box_state_text_key` built
+- `0080_privacy_and_video_reads`: section 4.2 (rename + display columns), 4.3 (still boxes, `still_box_texts`, track
+  columns, ledger kinds and index), 4.8 (following tables), 4.10 (`outbound_copies` with its checks and indexes). `SET LOCAL lock_timeout` as 0079. Downgrade reverses each
+  step (the rename back as 0076's downgrade does).
+- `0081_plate_lookalike_keys`: section 4.6 (`txt.lookalike_key`, the grant, `ix_box_state_text_key` built
   `CONCURRENTLY`, the chunked refresh of `txt.item_box_text`). Downgrade drops the index and rebuilds the copies from the
   strict folds.
 
@@ -1120,8 +1120,8 @@ rows W8 to W10; no lane builds an image.
 ### PV0 `v8-pv-schema` (wave A): the schema, the search keys, the privacy decision core, the registries
 
 - **Model, effort:** Sonnet, high.
-- **Files:** `src/db/migrations/versions/0078_privacy_and_video_reads.py` + `schema_0078/`,
-  `0079_plate_lookalike_keys.py` + `schema_0079/`; models in `src/db/models/library_advanced.py` (`PrivacyPolicy`
+- **Files:** `src/db/migrations/versions/0080_privacy_and_video_reads.py` + `schema_0080/`,
+  `0081_plate_lookalike_keys.py` + `schema_0081/`; models in `src/db/models/library_advanced.py` (`PrivacyPolicy`
   replaces `PlateTextPolicy`), `library_video.py` (still box and track columns, `StillBoxText`), new
   `src/db/models/following.py`, new `src/db/models/outbound.py` (`OutboundCopy`, section 4.10, with the closed lists
   `COPY_PARTS`, `COPY_STATES`, `COPY_METHODS`, `BURN_FALLBACKS` and the nine canonical `COPY_STYLES` that the checks
@@ -1145,13 +1145,13 @@ rows W8 to W10; no lane builds an image.
   docs-site`: `src/db/table_use.py:468`, `src/db/repos/item_records.py:34`, `tests/storage/test_item_records_offline.py`,
   `tests/parity/ledger/plate-names.tsv`, `scripts/validation/ch5_plan_tests.txt`,
   `docs-site/docs/developer-guide/data-model.mdx`, every importer of `src/db/repos/plate_text_policies.py`. Zero check:
-  the names appear only under `src/db/migrations/`, in `_released_names.py` and in the 0074 tests.
+  the names appear only under `src/db/migrations/`, in `_released_names.py` and in the 0076 tests.
 - **Red first:** `tests/domain/test_privacy_display.py` (every subject x surface x action; `text_served` needs `show`
   and the switch; a file through a share takes the stricter action; unknown action raises);
   `tests/domain/test_lookalike_key.py` (map valid and idempotent; `lookalike_key(fold('A8C-1O2')) ==
   lookalike_key(fold('ABC102'))`; `fold` itself unchanged); `tests/storage/test_plate_text_names_offline.py` gains the
-  privacy names (no `plate_text_policies` outside the allow-list above); `tests/db/test_migration_0078.py` and
-  `test_migration_0079.py` (upgrade, downgrade, one head; the twin equals `lookalike_key` per row; the refresh leaves
+  privacy names (no `plate_text_policies` outside the allow-list above); `tests/db/test_migration_0080.py` and
+  `test_migration_0081.py` (upgrade, downgrade, one head; the twin equals `lookalike_key` per row; the refresh leaves
   `box_state` untouched; `outbound_copies` refuses a style, part, method or fallback outside its list, a failed row
   without a reason and a video row without a ledger stamp, and goes with its photo) **pending wave run**.
 - **Checks:** ruff, mypy, hooks on touched files; `tests/db/test_migrations.py` one-head check if it runs offline [U].
@@ -1507,7 +1507,7 @@ follows in waves C to E. Rows that need the stack, GPU or real data:
 | W4 | A staged follow: a second car follows for 15 min with turns; it is flagged; ordinary traffic on the same drive is not | owner question 7 (later) | GPU 1 |
 | W5 | Faces and plates on Blur and on Hide: grid, viewer, poster and playback drawn covered in the app; a share's pictures (thumbnail, preview, full), its download and its zip, and a library zip carry burned-in pixels and no EXIF; the browser of a second account never receives an unburned share picture (network log); a pending copy shows the placeholder; a dataset export is unchanged | COCO images with faces and cars | e2e |
 | W6 | Screens at desktop and 430 px: Privacy, Vehicles analyst (each tab), Following, Plates panel, a covered video playing in the app, a share with a pending item, a shared video playing | as W1, W5 | e2e, viewed |
-| W7 | Timing of the follow-up per video, of the sweep per window and of 0079's refresh (owed, no lane claims a number) | W1 | coordinator |
+| W7 | Timing of the follow-up per video, of the sweep per window and of 0081's refresh (owed, no lane claims a number) | W1 | coordinator |
 | W8 | The burn-in verification of section 4.11: pixels, copied packets, A/V sync, fallbacks, resume | video set V (`phone_h264`, `phone_hevc`, `rot90`, `fps60`, PV11's `dashcam_h264`, `open_gop_h264`, `vfr_h264`) with synthetic track rows | GPU 0 or 1 via `oplock.sh`, `-p` test stack, `MEDIA_GPU_ID` set to that card |
 | W9 | The speed bar of section 4.11 (registered there): segment path at most 0.35 of the full path on the 1-minute clip, at most 0.10 on the 10-minute clip, medians of 3 | `dashcam_h264`, `dashcam_h264_long`; `phone_h264` recorded with no bar | as W8, exclusive card for the timings |
 | W10 | A joined `avc3` file plays through its junctions in Chromium, Firefox and WebKit; the registered rule of section 4.11 if one refuses | W8's outputs | e2e (Playwright), after W8 |

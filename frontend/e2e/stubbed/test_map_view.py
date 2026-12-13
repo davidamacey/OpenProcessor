@@ -142,7 +142,7 @@ def test_served_counts_and_a_cell_click_shows_the_summary_and_twelve_cards(stub,
     expect(page.get_by_test_id('cell-summary')).to_have_text(
         SUMMARY_TEXT, timeout=ACTION_TIMEOUT_MS
     )
-    assert len(page.get_by_test_id('cell-card').all()) == 12
+    expect(page.get_by_test_id('cell-card')).to_have_count(12)
     # The summary and the cards are asked once, for the served cell bounds.
     assert len(seen['summary']) == 1 and len(seen['images']) == 1
     assert seen['summary'][0]['filter']['geo_bbox'] == BOUNDS

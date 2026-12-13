@@ -412,16 +412,16 @@ ADDED_COLUMNS_0051 = graph.ADDED_COLUMNS
 ADDED_COLUMNS_0056 = playable_attempts.ADDED_COLUMNS
 # revision 0061: where a video's presentation starts on its container's timeline
 ADDED_COLUMNS_0061 = video_start_offset.ADDED_COLUMNS
-# revision 0075: a video's own choice and what its stored frames were made with
-ADDED_COLUMNS_0075 = video_processing.ADDED_COLUMNS
-# revision 0076: the key points of a pose item
-ADDED_COLUMNS_0076 = {'detections': ('keypoints',)}
-# revision 0077: a kept still's hash, a still box's track and a copied still's time
-ADDED_COLUMNS_0077 = still_boxes.ADDED_COLUMNS
-# revision 0078: the integer key of an object track
-ADDED_COLUMNS_0078 = track_vectors.ADDED_COLUMNS
-# revision 0080: the six display actions of the privacy row (and the plate readings and places of a video's tables)
-ADDED_COLUMNS_0080 = privacy_reads.ADDED_COLUMNS
+# revision 0077: a video's own choice and what its stored frames were made with
+ADDED_COLUMNS_0077 = video_processing.ADDED_COLUMNS
+# revision 0078: the key points of a pose item
+ADDED_COLUMNS_0078 = {'detections': ('keypoints',)}
+# revision 0079: a kept still's hash, a still box's track and a copied still's time
+ADDED_COLUMNS_0079 = still_boxes.ADDED_COLUMNS
+# revision 0080: the integer key of an object track
+ADDED_COLUMNS_0080 = track_vectors.ADDED_COLUMNS
+# revision 0082: the six display actions of the privacy row (and the plate readings and places of a video's tables)
+ADDED_COLUMNS_0082 = privacy_reads.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -439,18 +439,18 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0051.get(table, ()),  # 0051
         *ADDED_COLUMNS_0056.get(table, ()),  # 0056
         *ADDED_COLUMNS_0061.get(table, ()),  # 0061
-        *ADDED_COLUMNS_0075.get(table, ()),  # 0075
-        *ADDED_COLUMNS_0076.get(table, ()),  # 0076
         *ADDED_COLUMNS_0077.get(table, ()),  # 0077
         *ADDED_COLUMNS_0078.get(table, ()),  # 0078
+        *ADDED_COLUMNS_0079.get(table, ()),  # 0079
         *ADDED_COLUMNS_0080.get(table, ()),  # 0080
+        *ADDED_COLUMNS_0082.get(table, ()),  # 0082
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
         *motion.DROPPED_COLUMNS.get(table, ()),
         *colour.DROPPED_COLUMNS.get(table, ()),  # 0047 moves the colours to their own table
     )
-    renamed_table, old, new = privacy_reads.RENAMED_COLUMN  # 0080 renames a column in place
+    renamed_table, old, new = privacy_reads.RENAMED_COLUMN  # 0082 renames a column in place
     return tuple(
         new if (table, c) == (renamed_table, old) else c for c in added if c not in dropped
     )
@@ -459,18 +459,18 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
 COLUMNS_NOW = {
     **{t: _after_0041(t, c) for t, c in _COLUMNS_THROUGH_0035.items()},
     **video14.COLUMNS,
-    'video_frames': (*video14.COLUMNS['video_frames'], *ADDED_COLUMNS_0077['video_frames']),
-    # revision 0078 appends the track key to the object tracks, then 0080 the places of a track
+    'video_frames': (*video14.COLUMNS['video_frames'], *ADDED_COLUMNS_0079['video_frames']),
+    # revision 0080 appends the track key to the object tracks, then 0082 the places of a track
     'video_object_tracks': (
         *video14.COLUMNS['video_object_tracks'],
-        *ADDED_COLUMNS_0078['video_object_tracks'],
         *ADDED_COLUMNS_0080['video_object_tracks'],
+        *ADDED_COLUMNS_0082['video_object_tracks'],
     ),
     **still_boxes.COLUMNS,
-    # revision 0080 appends to the boxes of a kept still
+    # revision 0082 appends to the boxes of a kept still
     'video_still_boxes': (
         *still_boxes.COLUMNS['video_still_boxes'],
-        *ADDED_COLUMNS_0080['video_still_boxes'],
+        *ADDED_COLUMNS_0082['video_still_boxes'],
     ),
     **privacy_reads.COLUMNS,
     **motion.COLUMNS,

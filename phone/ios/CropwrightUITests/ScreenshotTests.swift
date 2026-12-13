@@ -3,7 +3,7 @@ import XCTest
 /// Takes every screen of this lane in every state, at the default and the largest text size, in portrait
 /// and landscape. Run by `scripts/screens.sh` (one run per simulator); the files go to `OP_SHOT_DIR`.
 @MainActor
-final class ScreenshotTests: CropwrightUITestCase {
+final class ScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
     let name: String
     let arguments: [String]
@@ -70,18 +70,6 @@ final class ScreenshotTests: CropwrightUITestCase {
         _ = app.sheets.firstMatch.waitForExistence(timeout: 5)
       },
     ]
-  }
-
-  private func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
-    let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
   }
 
   func testEveryScreenInEveryState() {

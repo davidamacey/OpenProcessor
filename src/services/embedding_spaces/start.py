@@ -203,9 +203,11 @@ async def build_again(
     requested_by: str,
     switch: bool = False,
 ) -> Started:
-    """Re-start a ``failed`` or ``building`` space (``build``) or fill a ``ready`` one (``backfill``).
+    """Re-start a ``failed`` or ``building`` space (``build``), fill a ``ready`` one (``backfill``) or rebuild
+    the index of a ``ready`` one (``relist``).
 
-    A second job for the same space is 409 ``job_busy`` from the job's exclusive scope
+    A ``relist`` writes no vector, so it has no size to estimate: the estimate counts the subjects of the record,
+    which a face space has none of. A second job for the same space is 409 ``job_busy`` from the job's exclusive scope
     (``<target>:<space_key>``).
     """
     async with project_tx(session, project_id):
@@ -218,7 +220,7 @@ async def build_again(
         raise EmbeddingSpaceError(
             'embedding_space_state', f'{key} is {row.status.value}; it cannot be built'
         )
-    estimate = await require_room(capacity, target, row.dim)
+    estimate = None if mode is ReindexMode.RELIST else await require_room(capacity, target, row.dim)
     return await _start(
         session,
         project_id,

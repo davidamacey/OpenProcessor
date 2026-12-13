@@ -33,8 +33,13 @@ def _as_owner(statement: str) -> None:
     op.execute('RESET ROLE')
 
 
-def upgrade_all() -> None:
+def install_current_body() -> None:
+    """Install the body in ``txt_search.sql`` as it is now (revision 0069 installs it again)."""
     _as_owner(_statement())
+
+
+def upgrade_all() -> None:
+    install_current_body()
 
 
 def downgrade_all() -> None:

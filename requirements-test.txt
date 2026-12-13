@@ -4,7 +4,7 @@
 #
 # NOT included here: the engine-build toolchain (requirements-export.txt, image-only),
 # pandas, matplotlib, seaborn,
-# open-clip-torch, ftfy, timm, huggingface_hub (lazy-imported, and no
+# open-clip-torch, timm, huggingface_hub (lazy-imported, and no
 # not-live test calls them -- see requirements.txt for their call sites).
 # faiss-cpu, umap-learn, hdbscan, imohash, onnxruntime, pycocotools and docker
 # are lazy-imported by src/ but exercised by not-live tests, so they ARE here.
@@ -41,6 +41,8 @@ ultralytics==8.4.220
 
 # transformers import site: src/utils/cache.py (CLIP tokenizer)
 transformers==5.24.1
+# ftfy import site: src/utils/cache.py (PE text cleaning before the tokenizer); `import src.main` needs it
+ftfy==6.3.1
 
 # cv2 import sites (scripts and tests only): scripts/bench/gpu_decode_bench.py,
 # scripts/curation/bakeoff/, scripts/validation/, tests/_image_helpers.py
@@ -48,6 +50,10 @@ opencv-python==5.1.0.95
 # PIL import sites: src/services/labeling/contact_sheet.py, region_overlay.py,
 # vlm_endpoint_probe.py and src/services/curation/probe_models.py, probe_predictions.py
 pillow==13.0.0
+# ultralytics' patched PIL.Image.open (utils/patches.py) imports pi_heif when a file does not decode as an image; with
+# no pi-heif installed it tries a pip install (off in CI) and raises ModuleNotFoundError instead of the decode error
+# the tests expect. The runtime images never reach that path, so no other manifest lists it.
+pi-heif==1.4.0
 
 numpy==2.5.5
 scipy==1.18.1

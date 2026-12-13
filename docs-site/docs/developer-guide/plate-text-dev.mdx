@@ -36,16 +36,16 @@ behavior in
   rows (`reader` `ocr` or `line_reader`, general like `box_texts`) and the folded reading sits on the box beside the
   generated keys (`text_fold`, `text`, `text_tier`, `text_choice`, `text_disagreement`, `text_reader`,
   `text_conf_char_min`). A video object track carries where and when it was seen (`start_utc`, `end_utc`, three
-  positions, `path_m`), its `sample_boxes` and its `best_still_box_key`. Revision 0080 creates all of it and the
+  positions, `path_m`), its `sample_boxes` and its `best_still_box_key`. Revision 0082 creates all of it and the
   analyzer kinds `video_track_places` and `video_object_reads`.
 - **Look-alike characters are a search key, not a merge.** `O Q D` read as `0`, `I` as `1`, `Z` as `2`, `S` as `5`, `G`
   as `6` and `B` as `8` (`PLATE_LOOKALIKES` in `src/config/library_plates.py`). The key of a fold is
-  `lookalike_key` in `src/domain/region_text.py`; its SQL twin is `txt.lookalike_key` (revision 0079), the same eight
+  `lookalike_key` in `src/domain/region_text.py`; its SQL twin is `txt.lookalike_key` (revision 0081), the same eight
   replacements over a string the fold already produced, so the two agree on every input. Stored folds, entries and
   the word-search document never change: two different real plates stay two entries (`ABD123` and `AB0123` are
   two vehicles) and only a search compares keys. The video rows carry the key and its two-edit deletion keys as
   generated columns (`text_key`, `text_del_keys`); the search copy `txt.item_box_text` holds keys instead of strict
-  folds (`_PUT_BOX_TEXT` in `src/db/repos/text_search.py` aggregates `txt.lookalike_key(text_fold)`, and 0079
+  folds (`_PUT_BOX_TEXT` in `src/db/repos/text_search.py` aggregates `txt.lookalike_key(text_fold)`, and 0081
   refreshed the existing copies in chunks); `box_state` has the expression index `ix_box_state_text_key`.
 - **Row-level security and the key.** `txt.lookalike_key` is not `LEAKPROOF` (only a superuser may set it), so a
   qual that calls it on a column is not an index condition for the application role; equality on the stored columns

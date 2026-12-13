@@ -1,10 +1,10 @@
-"""``0075_video_processing``: the columns and the re-open index appear, the stored stages of the videos analysed so
+"""``0077_video_processing``: the columns and the re-open index appear, the stored stages of the videos analysed so
 far are written, a video's skipped faces row says ``stage_off``, and the downgrade moves it back (database tier,
 pending the wave run):
 
 ``.venv/bin/python -m pytest tests/db/test_video_processing_migration.py -m db``
 
-The installed state is the fresh head with ``0075`` taken away by Alembic's downgrade; rows are seeded, the upgrade
+The installed state is the fresh head with ``0077`` taken away by Alembic's downgrade; rows are seeded, the upgrade
 runs and the rows are read back as the super user. The drift of the models against the migrated schema is
 ``tests/db/test_migrations.py``.
 """
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0074_plate_text_names'
+PREVIOUS = '0076_plate_text_names'
 VIDEO_COLUMNS = {
     'requested_choice',
     'analysed_choice',

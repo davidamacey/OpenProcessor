@@ -84,7 +84,7 @@ Index(
     ),
 )
 # The nightly pass that re-opens the refusals of a video's analysis (plan 13 section 4.2); the reasons are the frozen
-# list of ``0075_video_processing``.
+# list of ``0077_video_processing``.
 Index(
     'ix_analysis_ledger_reopen',
     AnalysisLedger.project_id,

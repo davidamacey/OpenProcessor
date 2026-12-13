@@ -304,7 +304,7 @@ NAMED_CHECKS |= video14.NAMED_CHECKS
 POLICIES |= video14.POLICIES
 UNPROTECTED |= video14.UNPROTECTED
 FOREIGN_KEYS |= video14.FOREIGN_KEYS
-# 0077: the boxes of a video's kept stills
+# 0079: the boxes of a video's kept stills
 TABLES |= still_boxes.TABLES
 UNIQUE_CONSTRAINTS |= still_boxes.UNIQUE_CONSTRAINTS
 PLAIN_INDEXES |= still_boxes.PLAIN_INDEXES
@@ -312,9 +312,9 @@ NAMED_CHECKS |= still_boxes.NAMED_CHECKS
 POLICIES |= still_boxes.POLICIES
 UNPROTECTED |= still_boxes.UNPROTECTED
 FOREIGN_KEYS |= still_boxes.FOREIGN_KEYS
-# 0078: the key of an object track (its column is in the whole-schema column plan) and its unique index
+# 0080: the key of an object track (its column is in the whole-schema column plan) and its unique index
 PLAIN_INDEXES |= track_vectors.PLAIN_INDEXES
-# 0079, 0080: the privacy row, the plate readings and places of a video, "is a vehicle following me", the burned copies
+# 0081, 0082: the privacy row, the plate readings and places of a video, "is a vehicle following me", the burned copies
 TABLES |= privacy_reads.TABLES
 UNIQUE_CONSTRAINTS |= privacy_reads.UNIQUE_CONSTRAINTS
 PARTIAL_INDEXES |= privacy_reads.PARTIAL_INDEXES

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections_stub import FAVOURITES_ID, PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -64,7 +65,9 @@ def test_a_new_album_is_made_and_opened(stub, page, app_url):
     dialog.get_by_test_id('album-sort').select_option('taken_desc')
     save.click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Winter', timeout=ACTION_TIMEOUT_MS)
-    (_, _, body) = c.writes[-1]
+    (_, _, body) = wait_for_write(
+        page, c.writes, lambda w: w[2] and w[2].get('sort') == 'taken_desc'
+    )
     assert body == {'title': 'Winter', 'description': None, 'sort': 'taken_desc'}
 
 
@@ -77,7 +80,9 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
     dialog.get_by_test_id('album-title').fill('Lisbon trip')
     dialog.get_by_test_id('album-save').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Lisbon trip')
-    assert c.writes[-1] == (
+    assert wait_for_write(
+        page, c.writes, lambda w: w[2] and w[2].get('title') == 'Lisbon trip'
+    ) == (
         'PATCH',
         PORTUGAL_ID,
         {
@@ -93,11 +98,11 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
     expect(confirm).to_contain_text('stay in the library')
     page.keyboard.press('Escape')
     expect(confirm).to_have_count(0)
-    assert c.writes[-1][0] == 'PATCH'
+    wait_for_write(page, c.writes, lambda w: w[0] == 'PATCH')
     page.get_by_test_id('delete-album').click()
     confirm.get_by_role('button', name='Delete album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Albums', timeout=ACTION_TIMEOUT_MS)
-    assert c.writes[-1] == ('DELETE', PORTUGAL_ID, None)
+    wait_for_write(page, c.writes, lambda w: w == ('DELETE', PORTUGAL_ID, None))
 
 
 def test_a_stale_edit_shows_the_served_refusal(stub, page, app_url):
@@ -123,7 +128,7 @@ def test_photos_selected_in_an_album_can_be_removed_with_undo(stub, page, app_ur
     page.get_by_test_id('select-month').first.click()
     page.get_by_test_id('remove-from-album').click()
     expect(page.get_by_text('removed from the album')).to_be_visible()
-    (method, path, body) = c.writes[-1]
+    (method, path, body) = wait_for_write(page, c.writes, lambda w: w[0] == 'REMOVE')
     assert (method, path) == ('REMOVE', PORTUGAL_ID)
     assert body['selection']['buckets']
     expect(page.get_by_role('button', name='Undo')).to_be_visible()

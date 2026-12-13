@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from sharing_stub import KEY_URL, PORTUGAL_ID, SHARE_ID, library_model, serve_people, serve_sharing
 from stub_data import LIBRARY_URL
@@ -62,14 +63,14 @@ def test_a_person_is_added_with_the_chosen_role_and_can_change_or_leave(stub, pa
     row = dialog.get_by_test_id('grant-row')
     expect(row).to_have_count(1)
     expect(row.first).to_contain_text('Sam')
-    assert s.writes[-1] == (
+    assert wait_for_write(page, s.writes, lambda w: w[:2] == ('POST', 'grants')) == (
         'POST',
         'grants',
         {'user_id': 'u-sam', 'group_id': None, 'role': 'contributor'},
     )
     row.get_by_test_id('grant-role').select_option('editor')
     expect(row.get_by_test_id('grant-role')).to_have_value('editor')
-    assert s.writes[-1][0] == 'PATCH'
+    wait_for_write(page, s.writes, lambda w: w[0] == 'PATCH')
     row.get_by_test_id('grant-remove').click()
     expect(dialog.get_by_test_id('grants-empty')).to_be_visible()
 
@@ -81,9 +82,9 @@ def test_what_they_see_is_served_and_a_refused_choice_is_off_with_its_reason(stu
     expect(keep).to_be_disabled()
     expect(keep).to_have_attribute('title', 'Your library keeps places private.')
     dialog.get_by_role('radio', name='No place').click()
-    assert s.writes[-1][2]['details'] == 'drop'
+    wait_for_write(page, s.writes, lambda w: w[2]['details'] == 'drop')
     dialog.get_by_test_id('share-comments').uncheck()
-    assert s.writes[-1][2]['comments_enabled'] is False
+    wait_for_write(page, s.writes, lambda w: w[2]['comments_enabled'] is False)
 
 
 def test_a_link_is_made_and_its_address_is_shown_once_with_copy(stub, page, app_url, context):
@@ -106,7 +107,7 @@ def test_a_link_is_made_and_its_address_is_shown_once_with_copy(stub, page, app_
     expect(dialog.get_by_test_id('link-created-sentence')).to_contain_text(
         'will not be shown again'
     )
-    body = s.writes[-1][2]
+    body = wait_for_write(page, s.writes, lambda w: w[2]['slug'] == 'portugal-2019')[2]
     assert body['slug'] == 'portugal-2019' and body['allow_upload'] is True
     assert body['upload_max_files'] == 200
     dialog.get_by_test_id('link-created-copy').click()
@@ -126,7 +127,7 @@ def test_the_links_page_revokes_after_asking_once(stub, page, app_url):
     confirm = page.get_by_role('dialog', name='Stop this link?')
     confirm.get_by_role('button', name='Stop the link').click()
     expect(page.get_by_text('stopped. Nobody can open it now.')).to_be_visible()
-    assert s.writes[-1] == ('DELETE', 'l-open', None)
+    wait_for_write(page, s.writes, lambda w: w == ('DELETE', 'l-open', None))
 
 
 def test_partners_are_added_and_revoked(stub, page, app_url):
@@ -139,7 +140,7 @@ def test_partners_are_added_and_revoked(stub, page, app_url):
     expect(form.get_by_test_id('partner-picked')).to_contain_text('Sam')
     form.get_by_test_id('partner-save').click()
     expect(page.get_by_test_id('partner-row')).to_have_count(2)
-    assert s.writes[-1][0:2] == ('POST', 'partners')
+    wait_for_write(page, s.writes, lambda w: w[0:2] == ('POST', 'partners'))
     page.get_by_test_id('partner-revoke').first.click()
     page.get_by_role('dialog', name='Stop sharing the library?').get_by_role(
         'button', name='Stop sharing'
@@ -169,4 +170,4 @@ def test_a_proposed_person_is_accepted_from_the_panel(stub, page, app_url):
     expect(page.get_by_test_id('person-link')).to_have_count(1)
     page.get_by_test_id('person-link-accept').click()
     expect(page.get_by_test_id('person-link-undo')).to_be_visible()
-    assert s.writes[-1] == ('POST', 'pl-1/accept', None)
+    wait_for_write(page, s.writes, lambda w: w == ('POST', 'pl-1/accept', None))

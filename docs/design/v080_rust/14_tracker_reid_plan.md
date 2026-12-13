@@ -143,7 +143,7 @@ What the parser refuses today, by line and reason (`config.rs`):
   box, score, `n_frames`), built in `video/sampling.rs` (`summary`). **No appearance vector leaves the engine.**
 - **What Python stores** (`src/services/library/video/analyse_window.py`, `src/db/repos/video_frames.py`
   `TrackWrite`, `WindowWrite`): `video_object_tracks` (one row per object track, no vector), `video_still_boxes`
-  (migration 0077, `track_no` per still box), `video_face_tracks` (face tracks from the stills' ArcFace vectors, made by
+  (migration 0079, `track_no` per still box), `video_face_tracks` (face tracks from the stills' ArcFace vectors, made by
   the tracks job). Video stills go through the photo engine for the whole-frame vector, faces, text and pose
   (`analyse_stills.py`); **no crop vector is made for a video's object boxes or tracks.**
 - **The embedding registry** (`src/domain/embedding_spaces.py` `Target`; `src/db/models/embeddings.py`

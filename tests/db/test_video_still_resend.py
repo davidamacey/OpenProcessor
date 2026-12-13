@@ -4,7 +4,7 @@ On a real record: a still photo is stored with two detected cars (as the still p
 still's boxes), a person gives both a class and the test holdout is frozen, then the same still is sent again with a
 moved box and a changed machine class (``Replaces(video_still=...)``, the origin of a send). The items keep their
 person's class and their holdout claim; the machine opinion of the re-send is the detector's, never validated.
-Pending the wave run (PostgreSQL 18 with the 0077 schema and the ``op_vector`` role); it is written against the
+Pending the wave run (PostgreSQL 18 with the 0079 schema and the ``op_vector`` role); it is written against the
 helpers of ``test_rerun_restores_state.py`` and ``test_holdout_freeze.py`` and has not run.
 """
 

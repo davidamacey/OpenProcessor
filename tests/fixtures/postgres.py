@@ -60,6 +60,13 @@ BUILD_TIMEOUT_S = 600
 # with it off VACUUM cannot mark the pages of a table it has just seen loaded all-visible (the commit
 # record is not yet flushed), the visibility map stays empty, and the plan tests that expect an
 # index-only scan get a sequential one.
+#
+# The data directory is RAM, so the WAL is RAM too, and ``max_wal_size`` is how much of it the server
+# keeps before it checkpoints and recycles segments. At 8 GB (a size meant for a disk) one worker
+# seeding the 500,000-photo plan libraries held 5.7 GB of WAL on top of 3 GB of data (measured on
+# 3 test files, two workers: 9.3 GB for one container); two such servers fill a 16 GB hosted runner,
+# which GitHub then shuts down ("The runner has received a shutdown signal", exit 143). 1 GB keeps
+# the WAL small, and a checkpoint on tmpfs is a copy in memory, so it stalls no worker.
 SHM_SIZE = '256m'
 PG_VOLUME = '/var/lib/postgresql'
 SERVER_COMMAND = [
@@ -79,7 +86,7 @@ SERVER_COMMAND = [
     '-c',
     'full_page_writes=off',
     '-c',
-    'max_wal_size=8GB',
+    'max_wal_size=1GB',
     '-c',
     'checkpoint_timeout=1h',
 ]
@@ -538,6 +545,26 @@ def pg_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
     the template's own copy (never the gate's seeded database).
     """
     yield from _database_copy(request)
+
+
+@pytest.fixture
+def pg_empty(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
+    """An empty database for ONE test, on the template's server and with its role passwords.
+
+    Not migrated: a test that must start from another revision than the head (an install of a released
+    version) upgrades it itself with ``migrate.upgrade(..., revision=...)``.
+    """
+    server, _template, secrets = request.getfixturevalue('_pg_template')
+    worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
+    name = f'op_e_{_RUN_ID}_{worker}_{next(_counter)}'
+    _run_as_super(server, sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
+    try:
+        yield PgDatabase(server, _settings_for(server, name, secrets))
+    finally:
+        _run_as_super(
+            server,
+            sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)),
+        )
 
 
 @pytest.fixture(scope='module')

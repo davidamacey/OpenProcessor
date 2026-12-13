@@ -74,7 +74,7 @@ class VideoFrame(Base):
     """The derived key of the kept still of the frame (a face tile is cut from it); ``NULL``: not kept."""
     still_sha256: Mapped[str | None]
     """The SHA-256 (lower-case hex) of the kept still's bytes: what its landing in a labeling project is checked
-    against (revision 0077 adds the column last); ``NULL`` for a still kept before it, and for a frame with none."""
+    against (revision 0079 adds the column last); ``NULL`` for a still kept before it, and for a frame with none."""
 
 
 class VideoStillBox(Base):
@@ -260,7 +260,7 @@ class VideoObjectTrack(Base):
     score: Mapped[float] = mapped_column(REAL)
     n_frames: Mapped[int] = mapped_column(Integer)
     track_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True))
-    """The track's integer key (revision 0078): the ``subject_key`` of its vector in a ``video_track`` space. Never
+    """The track's integer key (revision 0080): the ``subject_key`` of its vector in a ``video_track`` space. Never
     written: a track written again keeps it."""
     start_utc: Mapped[dt.datetime | None]
     end_utc: Mapped[dt.datetime | None]

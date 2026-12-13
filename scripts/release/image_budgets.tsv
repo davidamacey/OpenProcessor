@@ -10,6 +10,14 @@
 # artifacts_local/reports/chS/w34f.md section 2): server 183190000 -> 187584512, frame_engine 254350000 ->
 # 258697216, cropwright 82150000 -> 83211264, postgres 495000000 -> 499979264. The growth is features, not a slimming
 # regression (no Python or CUDA layer is in any of them); the values go down from here.
+# 8 Dec 2026, from the v0.7.0 release dry run (7c09b5da8): frame_engine 258697216 -> 258735104 (+37888: crate
+# versions 0.1.0 -> 0.7.0) and cropwright 83211264 -> 83224064 (+12800: the release-day UI fixes, account menu on
+# /projects, member section select). Features again, not a slimming regression.
+# 8 Dec 2026, postgres 499979264 -> 535684608 (+35705344, measured with image_footprint.py on a local build of
+# docker/postgres): the OS security refresh layer (libc, openssl, krb5, zstd, zlib, base-files, passwd) rewrites
+# those packages' files into a new layer above the digest-pinned base, whose lower layers keep the old copies. The
+# pgdg packages (server, libpq) and the locale data packages are held, which keeps the layer to 36 MB instead of
+# 60 MB (locales unheld: 560979456 total; the unheld upgrade that also pulled the server from pgdg: 637248000). Not a slimming regression.
 # export = 396000000: measured 9 Dec 2026 on a local build of the export target without TensorRT (359,484,928 bytes of layers
 # on top of the ml-base layers it shares with ml: the ModelOpt and ONNX tool delta 307,078,656, src, export/ and the model-repo
 # seed; the whole image is 8,452,595,371 bytes by `docker image inspect`, 13.2 GB as 0.7.0) plus about 10 %.
@@ -27,4 +35,4 @@ segmenter	-	748000000
 frame_engine	-	648715264
 server	-	195304448
 cropwright	-	83224064
-postgres	-	499979264
+postgres	-	535684608

@@ -1,4 +1,4 @@
-"""``0069_retire_detector_output`` removes ``"output": "fused"`` from a stored detector and leaves any other value
+"""``0071_retire_detector_output`` removes ``"output": "fused"`` from a stored detector and leaves any other value
 for the reader to refuse (offline: the body rewrite is a function)."""
 
 from __future__ import annotations
@@ -6,7 +6,7 @@ from __future__ import annotations
 import importlib
 
 
-migration = importlib.import_module('src.db.migrations.versions.0069_retire_detector_output')
+migration = importlib.import_module('src.db.migrations.versions.0071_retire_detector_output')
 
 
 def test_a_fused_output_is_removed_and_nothing_else_changes() -> None:

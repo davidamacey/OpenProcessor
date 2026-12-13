@@ -1,4 +1,4 @@
-"""Revision 0076_pose_and_prompt_stages with no database: the frozen lists, the body rewrites, the order of the
+"""Revision 0078_pose_and_prompt_stages with no database: the frozen lists, the body rewrites, the order of the
 statements and the model the column must match.
 
 The expectations are written here from the plan (``docs/design/v080_rust/13_video_stage_choice_plan.md`` sections
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import CheckConstraint
 
 from src.db.base import Base
-from src.db.migrations.schema_0076 import apply, changes
+from src.db.migrations.schema_0078 import apply, changes
 from src.db.models.items import Detection
 from src.db.repos.config_base import body_sha256
 from src.domain.processing_choice import resolve_choice, stored_form

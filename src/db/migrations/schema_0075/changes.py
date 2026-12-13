@@ -1,119 +1,106 @@
 """The frozen literals and statements of revision 0075 (the revision file only calls :mod:`apply`).
 
-The names are written out here and never imported from the live code, whose values may change again: a released
-revision must keep doing what it did. What moves (plan 13, ``docs/design/v080_rust/13_video_stage_choice_plan.md``
-sections 4.2, 4.12 and 4.13):
+The names, the old and new parameters of the library's plate reading analyser and the SQL are written out here
+and never imported from the live code, whose values may change again: a released revision must keep doing what
+it did. Every statement binds the names (``:old``, ``:new``), so one text serves both directions.
 
-* the library's video choice (``project_settings.video_processing``) and the columns of a video that say what
-  it was asked to run, what its stored frames were made with, whether a re-analysis is open and which losses the
-  person confirmed for it and what an engine's last refusal of its tasks was made under (``library_videos``);
-* the partial index the nightly re-open pass reads (``ix_analysis_ledger_reopen``) and the ``project_state`` key it
-  keeps its place in (``video_reopen_cursor``);
-* the stages a stored analysis ran, for every video analysed before choices were recorded;
-* the reason of a video's skipped ``face_detector`` ledger row: ``faces_disabled`` becomes ``stage_off``, the one
-  spelling a photo's row already has.
+What the revision moves, and why each is a stored model name that a decision reads:
+
+* ``analysers.name``: the identity of what ran, which the ledger rows point at. The library's reading analyser
+  hashes the reader's name into ``config_sha256`` (``readers.line``), so its hash is rewritten as well, or every
+  stored plate would be read again. The plate box analyser's parameters hold no model name, so only its ``name``
+  column changes and nothing is searched again.
+* ``region_boxes.detector`` and ``box_state.detector``: which detector made a box (a per-photo range each).
+* ``sum_box.detector`` and ``sum_deltas.detector``: the summaries are written by the application
+  (``src/domain/tallies.py``), never by a trigger on the box tables, so a moved box needs its own count moved.
+* ``model_suppression_settings.model_name``: a person's suppression change for the plate detector survives.
+* ``serving_reports.model``: the report of a running server; a row the new name already holds replaces the old.
+* ``config_revisions.body``: every JSON string value equal to a name (an ingest profile, a region profile).
+
+Stored text that merely quotes a name in a finished record (``region_text_runs.params``, ``jobs.result``) is left.
 """
 
 from __future__ import annotations
 
-from typing import Final
-
-from src.db.migrations.schema_0051.changes import swap_check
+from typing import Any, Final
 
 
-#: The ledger refusals a video's analysis can end in that a later night may re-open (plan 13 section 4.12).
-REOPEN_REASONS: Final = (
-    'video_choice_invalid',
-    'model_missing',
-    'video_engine_lacks_tasks',
-    'video_tasks_rejected',
-    'would_drop_outputs',
+RENAMED: Final = (
+    ('identity_text_detector', 'plate_detector'),
+    ('identity_text_reader', 'plate_reader'),
 )
-REOPEN_INDEX: Final = 'ix_analysis_ledger_reopen'
 
-FACES_OFF_BEFORE: Final = 'faces_disabled'
-FACES_OFF_AFTER: Final = 'stage_off'
+OLD_READ_SHA: Final = '319a75911e2ca8c79a6ce8ad86430e90726c3c0435be07d50a6a40b9aa15639a'
+NEW_READ_SHA: Final = '2f4039fbfc1fa87beb6067f2a7cf2b58ee4ffccba9942441a0fe1e322bee81ef'
+READ_KIND: Final = 'identity_text_read'
 
-ADD_COLUMNS: Final = (
-    'ALTER TABLE project_settings ADD COLUMN IF NOT EXISTS video_processing jsonb NULL',
+# The hash is SHA-256 of the canonical JSON (sorted keys, no spaces, ASCII) of ``read_params(
+# LIBRARY_PLATE_PROFILE, line_reader_installed=True)``; the parameters themselves are pinned in
+# ``tests/storage/test_plate_model_names_offline.py``.
+
+ANALYSER_NAMES = 'UPDATE analysers SET name = :new WHERE name = :old'
+ANALYSER_READ_HASH = (
+    'UPDATE analysers SET config_sha256 = :new_sha WHERE kind = :kind AND config_sha256 = :old_sha'
+)
+# A row of the new name left by an earlier run is kept.
+SETTINGS = (
+    'UPDATE model_suppression_settings SET model_name = :new WHERE model_name = :old '
+    'AND NOT EXISTS (SELECT 1 FROM model_suppression_settings WHERE model_name = :new)'
+)
+SERVING_UPDATE = (
+    'UPDATE serving_reports s SET model = :new WHERE s.model = :old AND NOT EXISTS '
+    '(SELECT 1 FROM serving_reports x WHERE x.server = s.server AND x.model = :new AND x.version = s.version)'
+)
+SERVING_DELETE = 'DELETE FROM serving_reports WHERE model = :old'
+SUM_BOX = (
+    'WITH moved AS (DELETE FROM sum_box WHERE detector = :old RETURNING project_id, state, n) '
+    'INSERT INTO sum_box (project_id, detector, state, n) SELECT project_id, :new, state, n FROM moved '
+    'ON CONFLICT (project_id, detector, state) DO UPDATE SET n = sum_box.n + EXCLUDED.n'
+)
+SUM_DELTAS = 'UPDATE sum_deltas SET detector = :new WHERE detector = :old'
+
+# (table, statement) moved in ranges of ``item_key``: ``:lo`` and ``:hi`` bound the key.
+RANGED: Final = (
     (
-        'ALTER TABLE library_videos '
-        'ADD COLUMN IF NOT EXISTS requested_choice jsonb NULL, '
-        'ADD COLUMN IF NOT EXISTS analysed_choice jsonb NULL, '
-        'ADD COLUMN IF NOT EXISTS analysed_stages text[] NULL, '
-        'ADD COLUMN IF NOT EXISTS sample_every_s real NULL, '
-        'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false, '
-        'ADD COLUMN IF NOT EXISTS confirmed_losses jsonb NULL, '
-        'ADD COLUMN IF NOT EXISTS refusal_basis text NULL'
+        'region_boxes',
+        'UPDATE region_boxes SET detector = :new WHERE detector = :old AND item_key BETWEEN :lo AND :hi',
+    ),
+    (
+        'box_state',
+        'UPDATE box_state SET detector = :new WHERE detector = :old AND item_key BETWEEN :lo AND :hi',
     ),
 )
-DROP_COLUMNS: Final = (
-    (
-        'ALTER TABLE library_videos '
-        'DROP COLUMN IF EXISTS refusal_basis, '
-        'DROP COLUMN IF EXISTS confirmed_losses, '
-        'DROP COLUMN IF EXISTS reanalyse_from_zero, '
-        'DROP COLUMN IF EXISTS sample_every_s, '
-        'DROP COLUMN IF EXISTS analysed_stages, '
-        'DROP COLUMN IF EXISTS analysed_choice, '
-        'DROP COLUMN IF EXISTS requested_choice'
-    ),
-    'ALTER TABLE project_settings DROP COLUMN IF EXISTS video_processing',
+RANGE_BOUNDS = 'SELECT min(item_key), max(item_key) FROM {table} WHERE detector = :old'
+
+CONFIG_SELECT = (
+    'SELECT config_id, revision, body FROM config_revisions '
+    'WHERE body::text LIKE :like_detector OR body::text LIKE :like_reader'
+)
+CONFIG_UPDATE = (
+    'UPDATE config_revisions SET body = CAST(:body AS jsonb), body_sha256 = :sha '
+    'WHERE config_id = :config_id AND revision = :revision'
 )
 
-_REASON_LIST: Final = ', '.join(f"'{r}'" for r in REOPEN_REASONS)
-CREATE_REOPEN_INDEX: Final = (
-    f'CREATE INDEX IF NOT EXISTS {REOPEN_INDEX} ON analysis_ledger (project_id, kind, photo_key) '
-    f"WHERE state IN ('failed', 'skipped') AND reason IN ({_REASON_LIST})"
-)
-DROP_REOPEN_INDEX: Final = f'DROP INDEX IF EXISTS {REOPEN_INDEX}'
 
-#: The video rows of the stored-stages move, in key ranges of ``library_videos.video_key`` (``:lo``, ``:hi``). What
-#: every analysis before choices were recorded ran: the object detector, the whole-frame vectors and the text, and the
-#: faces when the video's ``face_detector`` row says they ran, in the canonical stage order.
-STAGES_BOUNDS: Final = (
-    'SELECT min(video_key), max(video_key) FROM library_videos '
-    'WHERE analysed_at IS NOT NULL AND analysed_stages IS NULL'
-)
-STAGES_MOVE: Final = (
-    'UPDATE library_videos v SET analysed_stages = array_remove(ARRAY['
-    "'detect', "
-    'CASE WHEN EXISTS (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = v.photo_key '
-    "AND l.kind = 'face_detector' AND l.state = 'done') THEN 'faces' END, "
-    "'embed_frame', 'ocr'], NULL) "
-    'WHERE v.analysed_at IS NOT NULL AND v.analysed_stages IS NULL '
-    'AND v.video_key BETWEEN :lo AND :hi'
-)
+def rename_values(body: Any, pairs: tuple[tuple[str, str], ...]) -> Any | None:
+    """``body`` with every JSON string value that equals an old name replaced; ``None`` when nothing was.
 
-#: The video rows of the ledger move, in key ranges of the photo key (``:lo``, ``:hi``); ``:before`` and ``:after``
-#: are the reasons, so one pair of statements serves the upgrade and, reversed, the downgrade.
-LEDGER_BOUNDS: Final = (
-    'SELECT min(l.photo_key), max(l.photo_key) FROM analysis_ledger l JOIN photos p ON p.photo_key = l.photo_key '
-    "WHERE l.kind = 'face_detector' AND l.state = 'skipped' AND l.reason = :before "
-    "AND p.media_kind = 'video'"
-)
-LEDGER_MOVE: Final = (
-    'UPDATE analysis_ledger l SET reason = :after, updated_at = now() '
-    "WHERE l.kind = 'face_detector' AND l.state = 'skipped' AND l.reason = :before "
-    'AND l.photo_key BETWEEN :lo AND :hi '
-    "AND l.photo_key IN (SELECT photo_key FROM photos WHERE media_kind = 'video')"
-)
+    Keys and strings that merely contain a name are not touched."""
+    mapping = dict(pairs)
+    changed = False
 
-#: The ``project_state`` keys the check allowed before this revision, and with the nightly re-open pass's cursor (a
-#: PostgreSQL row, not a Valkey key: Valkey is only the task broker).
-STATE_KEYS_BEFORE: Final = (
-    'cluster_refresh',
-    'region_drain',
-    'region_dependency_health',
-    'vlm_external_ack',
-    'open_vocab_gate',
-    'region_text_vote_marker',
-)
-CURSOR_KEY: Final = 'video_reopen_cursor'
-STATE_KEYS_AFTER: Final = (*STATE_KEYS_BEFORE, CURSOR_KEY)
-WIDEN_STATE_KEYS: Final = swap_check('project_state', 'key', 'key', STATE_KEYS_AFTER)
-#: The rows of the new key go first, so the old check validates.
-NARROW_STATE_KEYS: Final = (
-    f"DELETE FROM project_state WHERE key = '{CURSOR_KEY}'",  # nosec B608  constant
-    *swap_check('project_state', 'key', 'key', STATE_KEYS_BEFORE),
-)
+    def walk(node: Any) -> Any:
+        nonlocal changed
+        if isinstance(node, str):
+            if node in mapping:
+                changed = True
+                return mapping[node]
+            return node
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if isinstance(node, dict):
+            return {key: walk(value) for key, value in node.items()}
+        return node
+
+    renamed = walk(body)
+    return renamed if changed else None

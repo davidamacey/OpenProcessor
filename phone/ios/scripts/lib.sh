@@ -134,7 +134,9 @@ sims_remove() {
 # Periphery, the Swift unused-code scanner (https://github.com/peripheryapp/periphery, MIT, the last open-source
 # release; the project moved to a commercial product in 2026, so the pin is deliberate). The Mac has no copy
 # and nothing is installed globally: the release binary is fetched into the run's scratch folder, checked against
-# the pinned digest and removed with it.
+# the pinned digest and removed with it. The index also depends on the Xcode compiler (CI: Xcode 26.6, the Mac: 27.2):
+# 27 stops counting a `$state` projection as a read, so a `// periphery:ignore` that one needs is superfluous on the
+# other (and fails strict). Keep a @State read and written by name in the type that owns it and use no ignore for it.
 PERIPHERY_VERSION=3.8.0
 PERIPHERY_SHA256=07d4e286e31dd79164df39097e0b59f533c94badbe18158464a455ea88a166d7
 
@@ -155,9 +157,10 @@ ensure_periphery() {
 }
 
 # summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
-# and the console; returns 1 unless something ran, nothing failed and nothing was skipped.
+# and the console; returns 1 unless something ran, nothing failed and nothing was skipped beyond the <expected_skips>
+# (default 0) that the caller counted as simulator device rows.
 summarise() {
-    local bundle=$1 label=$2 json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
+    local bundle=$1 label=$2 expected_skips=${3:-0} json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
     xcrun xcresulttool get test-results summary --path "$bundle" > "$json" 2> /dev/null \
         || die "no test summary in $bundle" 6
     total=$(plutil -extract totalTestCount raw -o - "$json" 2> /dev/null || echo 0)
@@ -165,5 +168,5 @@ summarise() {
     failed=$(plutil -extract failedTests raw -o - "$json" 2> /dev/null || echo 0)
     skipped=$(plutil -extract skippedTests raw -o - "$json" 2> /dev/null || echo 0)
     echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
-    [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
+    [[ $total -gt 0 && $failed -eq 0 && $skipped -eq $expected_skips ]]
 }

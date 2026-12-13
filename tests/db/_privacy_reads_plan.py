@@ -1,4 +1,4 @@
-"""The objects of revisions 0079_plate_lookalike_keys and 0080_privacy_and_video_reads (plan 15), written by hand.
+"""The objects of revisions 0081_plate_lookalike_keys and 0082_privacy_and_video_reads (plan 15), written by hand.
 
 Written out, not read from the models or the migrations, so a model and a migration that drift together still fail.
 ``tests/storage/test_privacy_reads_offline.py`` compares the revisions and the models with these sets;
@@ -18,7 +18,7 @@ TABLES = {
 }
 UNPROTECTED: set[str] = set()
 
-# the table 0080 renames (its name before, and at the head) and the column it renames in place
+# the table 0082 renames (its name before, and at the head) and the column it renames in place
 RENAMED_TABLE = ('plate_text_policies', 'privacy_policies')
 RENAMED_COLUMN = ('privacy_policies', 'mode', 'plate_mode')
 ACTION_COLUMNS = (
@@ -44,7 +44,7 @@ COLUMNS = {
     ),
 }  # fmt: skip
 
-# appended after 0077 (video_still_boxes, video_object_tracks) and renamed in place (privacy_policies)
+# appended after 0079 (video_still_boxes, video_object_tracks) and renamed in place (privacy_policies)
 ADDED_COLUMNS = {
     'video_still_boxes': (
         'parent_still_box_key', 'text', 'text_fold', 'text_tier', 'text_choice', 'text_disagreement',

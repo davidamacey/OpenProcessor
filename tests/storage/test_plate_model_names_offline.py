@@ -1,4 +1,4 @@
-"""Revision 0073_plate_model_names with no database: the frozen literals, the hashes and the statements.
+"""Revision 0075_plate_model_names with no database: the frozen literals, the hashes and the statements.
 
 The expectations are written here from the plan (``docs/design/v080_rust/plate_names_rename_plan.md`` section 4.1),
 never read from the revision. What needs a server (the rows moved, the analyser ids kept, the downgrade) is
@@ -13,7 +13,7 @@ import json
 import re
 from typing import Any
 
-from src.db.migrations.schema_0073 import apply, changes
+from src.db.migrations.schema_0075 import apply, changes
 
 
 OLD_READ_SHA = '319a75911e2ca8c79a6ce8ad86430e90726c3c0435be07d50a6a40b9aa15639a'

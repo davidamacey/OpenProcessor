@@ -28,8 +28,8 @@ https://www.postgresql.org/docs/18/sql-altertrigger.html), JSON functions (`json
 https://www.postgresql.org/docs/18/functions-json.html); Alembic operation reference (`op.execute`, `op.get_bind`;
 https://alembic.sqlalchemy.org/en/latest/ops.html); Celery task naming and beat (a renamed task is a new task name;
 messages for an unregistered name are rejected, https://docs.celeryq.dev/en/stable/userguide/tasks.html#names).
-Repo precedents: `0069_retire_detector_output` (config bodies rewritten, `body_sha256` recomputed, trigger
-`config_revisions_immutable` disabled for the statement), `0072_processing_from_policy` (ledger rows moved in key
+Repo precedents: `0071_retire_detector_output` (config bodies rewritten, `body_sha256` recomputed, trigger
+`config_revisions_immutable` disabled for the statement), `0074_processing_from_policy` (ledger rows moved in key
 ranges as the owner role, idempotent), `schema_0058/changes.py` (`swap_check` for closed lists),
 `migrate_retired_env` in `scripts/lib/retired_env.sh` (the 0.8.0 upgrade of an existing `.env`, `OLD|NEW` table,
 backup kept as `.env.pre-0.8.0`).
@@ -155,18 +155,18 @@ Name collisions checked: none of the new paths exists at `f530699708` (`frontend
 
 | Object | Old | New | Revision |
 |---|---|---|---|
-| model-name values in `analysers.name`, `region_boxes.detector`, `box_state.detector`, `sum_box.detector` (see 4.1), `model_suppression_settings.model_name`, `serving_reports.model`, JSON string values in `config_revisions.body` | `identity_text_detector`, `identity_text_reader` | `plate_detector`, `plate_reader` | 0073 |
-| `analysers.config_sha256` of the library read analyser | `319a75911e2ca8c79a6ce8ad86430e90726c3c0435be07d50a6a40b9aa15639a` | `2f4039fbfc1fa87beb6067f2a7cf2b58ee4ffccba9942441a0fe1e322bee81ef` | 0073 |
-| table | `identity_text_policies` | `plate_text_policies` | 0074 |
-| constraints | `pk_identity_text_policies`, `fk_identity_text_policies_project_id_projects`, `fk_identity_text_policies_updated_by_user_key_users`, `ck_identity_text_policies_mode`, `ck_identity_text_policies_raw_retention_days` | `pk_plate_text_policies`, `fk_plate_text_policies_project_id_projects`, `fk_plate_text_policies_updated_by_user_key_users`, `ck_plate_text_policies_mode`, `ck_plate_text_policies_raw_retention_days` | 0074 |
-| trigger, RLS policy | `identity_text_policies_updated_by`, `p_identity_text_policies_project` | `plate_text_policies_updated_by`, `p_plate_text_policies_project` | 0074 |
-| closed list `ck_analysers_kind` + rows | `identity_text_boxes`, `identity_text_read` | `plate_boxes`, `plate_read` | 0074 |
-| `analysers.name` of the read analyser | `identity_text_read` | `plate_read` | 0074 |
-| `analysis_ledger.kind` rows (primary-key column, no check) | `identity_text_boxes`, `identity_text_read` | `plate_boxes`, `plate_read` | 0074 |
-| closed list `ck_privacy_purges_kind` + rows; `ck_erasure_jobs_subject_kind` + rows | `identity_text` | `plate_text` | 0074 |
-| `jobs.kind` rows | `library_identity_text`, `identity_text_purge` | `library_plates`, `plate_text_purge` | 0074 |
-| `jobs.params` key (export jobs) | `include_identity_text` | `include_plate_text` | 0074 |
-| region profile bodies in `config_revisions.body` (kind `region_profile`) | keys `identity_text`, `_identity_text_comment` | `plate_text`, `_plate_text_comment` | 0074 |
+| model-name values in `analysers.name`, `region_boxes.detector`, `box_state.detector`, `sum_box.detector` (see 4.1), `model_suppression_settings.model_name`, `serving_reports.model`, JSON string values in `config_revisions.body` | `identity_text_detector`, `identity_text_reader` | `plate_detector`, `plate_reader` | 0075 |
+| `analysers.config_sha256` of the library read analyser | `319a75911e2ca8c79a6ce8ad86430e90726c3c0435be07d50a6a40b9aa15639a` | `2f4039fbfc1fa87beb6067f2a7cf2b58ee4ffccba9942441a0fe1e322bee81ef` | 0075 |
+| table | `identity_text_policies` | `plate_text_policies` | 0076 |
+| constraints | `pk_identity_text_policies`, `fk_identity_text_policies_project_id_projects`, `fk_identity_text_policies_updated_by_user_key_users`, `ck_identity_text_policies_mode`, `ck_identity_text_policies_raw_retention_days` | `pk_plate_text_policies`, `fk_plate_text_policies_project_id_projects`, `fk_plate_text_policies_updated_by_user_key_users`, `ck_plate_text_policies_mode`, `ck_plate_text_policies_raw_retention_days` | 0076 |
+| trigger, RLS policy | `identity_text_policies_updated_by`, `p_identity_text_policies_project` | `plate_text_policies_updated_by`, `p_plate_text_policies_project` | 0076 |
+| closed list `ck_analysers_kind` + rows | `identity_text_boxes`, `identity_text_read` | `plate_boxes`, `plate_read` | 0076 |
+| `analysers.name` of the read analyser | `identity_text_read` | `plate_read` | 0076 |
+| `analysis_ledger.kind` rows (primary-key column, no check) | `identity_text_boxes`, `identity_text_read` | `plate_boxes`, `plate_read` | 0076 |
+| closed list `ck_privacy_purges_kind` + rows; `ck_erasure_jobs_subject_kind` + rows | `identity_text` | `plate_text` | 0076 |
+| `jobs.kind` rows | `library_identity_text`, `identity_text_purge` | `library_plates`, `plate_text_purge` | 0076 |
+| `jobs.params` key (export jobs) | `include_identity_text` | `include_plate_text` | 0076 |
+| region profile bodies in `config_revisions.body` (kind `region_profile`) | keys `identity_text`, `_identity_text_comment` | `plate_text`, `_plate_text_comment` | 0076 |
 | SQLAlchemy | `IdentityTextPolicy`, `IDENTITY_TEXT_MODES` (`src/db/models/library_advanced.py`), `ANALYSER_KINDS`, `PURGE_KINDS`, `ERASURE_SUBJECT_KINDS`, `src/db/table_use.py` key | new names and values | C4 |
 
 Left as written (historical records, not read for decisions): `region_text_runs.params`, `privacy_purges.counts`,
@@ -200,24 +200,24 @@ No Prometheus metric carries the old name (checked).
 | advisory-lock numbers 108 and 112 | a running old worker and a new one must still exclude each other |
 | `examples/region_profiles/license_plate.json` file name | public example name; only its values change |
 
-New files that must spell the old names (the migration tables): `src/db/migrations/versions/0073_plate_model_names.py`,
-`0074_plate_text_names.py`, `schema_0073/`, `schema_0074/`, their tests, `src/config/retired_env.py`,
+New files that must spell the old names (the migration tables): `src/db/migrations/versions/0075_plate_model_names.py`,
+`0076_plate_text_names.py`, `schema_0075/`, `schema_0076/`, their tests, `src/config/retired_env.py`,
 `scripts/lib/retired_env.sh`, `contracts/json/retired_env.json`, `scripts/lib/model_renames.sh` and its test.
 
 ## 4. The two revisions
 
 Both follow the repo pattern `versions/00NN_name.py` + `schema_00NN/{__init__,changes,apply}.py`, frozen literal lists
 (never import a live constant whose value may change), upgrade and downgrade, idempotent on rerun. Set
-`tests/db/_schema_head.py` `HEAD = '0074_plate_text_names'`. If `int/v080` gained an `0073` before merge, the
+`tests/db/_schema_head.py` `HEAD = '0076_plate_text_names'`. If `int/v080` gained an `0075` before merge, the
 coordinator renumbers both.
 
-### 4.1 `0073_plate_model_names` (C2, data only, no DDL)
+### 4.1 `0075_plate_model_names` (C2, data only, no DDL)
 
 1. `RENAMED = (('identity_text_detector', 'plate_detector'), ('identity_text_reader', 'plate_reader'))`.
 2. `analysers`: inside the transaction, as the owner role, `ALTER TABLE analysers DISABLE TRIGGER analysers_immutable`;
    `UPDATE analysers SET name = new WHERE name = old` for both pairs; then the read-analyser hash:
    `UPDATE analysers SET config_sha256 = NEW_READ_SHA WHERE kind = 'identity_text_read' AND config_sha256 = OLD_READ_SHA`;
-   `ENABLE TRIGGER`. `schema_0073/changes.py` holds `READ_PARAMS_OLD` as a literal dict (the JSON below), builds
+   `ENABLE TRIGGER`. `schema_0075/changes.py` holds `READ_PARAMS_OLD` as a literal dict (the JSON below), builds
    `READ_PARAMS_NEW` by replacing `readers.line[0]`, and computes both hashes with its own copy of the canonical
    JSON rule (`json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=True)` + SHA-256). Pre-rename value,
    printed at `f530699708` by `read_params(LIBRARY_PLATE_PROFILE, line_reader_installed=True)`:
@@ -227,15 +227,15 @@ coordinator renumbers both.
    again. The box analyser's parameters hold no model name (only its `name` column changes), so nothing is
    searched again.
 3. `region_boxes.detector` and `box_state.detector`: `UPDATE ... SET detector = new WHERE detector = old`, in
-   `item_key` ranges as the owner role, one statement per range (the 0072 pattern). Then read how the summary
+   `item_key` ranges as the owner role, one statement per range (the 0074 pattern). Then read how the summary
    triggers of `sum_box` (`src/db/models/summaries.py`) treat an `UPDATE OF detector`: if they move the counts,
    do nothing more; if not, `UPDATE sum_box SET detector = new WHERE detector = old` (and the same for the second
    summary table with a `detector` column, `summaries.py:144`). State which in the module docstring.
 4. `model_suppression_settings.model_name`, `serving_reports.model`: plain `UPDATE` (a person's suppression change
    for the plate detector must survive).
 5. `config_revisions.body`: for each row whose body text contains an old name (`body::text LIKE '%identity_text_%'`),
-   replace every JSON *string value* equal to an old name (walk the JSON in Python, as 0069 does), recompute
-   `body_sha256` with `src.db.repos.config_base.body_sha256` (0069 precedent), trigger `config_revisions_immutable`
+   replace every JSON *string value* equal to an old name (walk the JSON in Python, as 0071 does), recompute
+   `body_sha256` with `src.db.repos.config_base.body_sha256` (0071 precedent), trigger `config_revisions_immutable`
    disabled for the statement.
 6. Before writing, `rg -n "identity_text_detector|identity_text_reader" src/services src/db` for any other stored
    use (for example the promoted-model table `models.name`, `src/db/models/training.py`); add a statement for each
@@ -244,12 +244,12 @@ coordinator renumbers both.
 
 Tests: `tests/storage/test_plate_model_names_offline.py` (no DB): the frozen dicts hash to the two constants, differ
 only in `readers.line[0]`, every statement names a frozen table, the downgrade is the mirror. Seen red first (write
-it before `schema_0073`). Lane proof, recorded in the commit body, not committed:
+it before `schema_0075`). Lane proof, recorded in the commit body, not committed:
 `config_sha256(read_params(LIBRARY_PLATE_PROFILE, line_reader_installed=True)) == NEW_READ_SHA` after the C2 rename.
-`tests/db/test_plate_model_names_migration.py` (marker `db`, pending wave): seed rows at 0072, upgrade, assert every
+`tests/db/test_plate_model_names_migration.py` (marker `db`, pending wave): seed rows at 0074, upgrade, assert every
 column above, the analyser ids unchanged, downgrade restores.
 
-### 4.2 `0074_plate_text_names` (C4)
+### 4.2 `0076_plate_text_names` (C4)
 
 1. `ALTER TABLE identity_text_policies RENAME TO plate_text_policies`; five `RENAME CONSTRAINT` (2.4);
    `ALTER TRIGGER identity_text_policies_updated_by ON plate_text_policies RENAME TO plate_text_policies_updated_by`;
@@ -257,11 +257,11 @@ column above, the analyser ids unchanged, downgrade restores.
    Grants, `FORCE ROW LEVEL SECURITY` and the primary-key index follow the rename (renaming the constraint renames
    its index).
 2. Closed lists with `swap_check` (`schema_0051/changes.py`): drop the check, update the rows, add the new check
-   `NOT VALID`, validate. Lists frozen in `schema_0074/changes.py` as the full old and new tuples of
+   `NOT VALID`, validate. Lists frozen in `schema_0076/changes.py` as the full old and new tuples of
    `ANALYSER_KINDS`, `PURGE_KINDS`, `ERASURE_SUBJECT_KINDS` (copy today's values; do not import). `analysers` rows
    need `analysers_immutable` disabled for the update; also `UPDATE analysers SET name = 'plate_read' WHERE name =
    'identity_text_read'`.
-3. `analysis_ledger.kind`: key ranges of `photo_key`, owner role, idempotent (0072 pattern).
+3. `analysis_ledger.kind`: key ranges of `photo_key`, owner role, idempotent (0074 pattern).
 4. `jobs`: `UPDATE jobs SET kind = ...` for both kinds (every row, so the jobs screen reads history with known
    kinds); `UPDATE jobs SET params = (params - 'include_identity_text') || jsonb_build_object('include_plate_text',
    params -> 'include_identity_text') WHERE params ? 'include_identity_text'`.
@@ -282,7 +282,7 @@ lists every released revision whose checksum covers that module; regenerate exac
 `released_revisions.py <revision>`. Proof in the commit body: the `CREATE TABLE` text of `IDENTITY_TEXT_POLICIES`
 rendered by `schema_0010.ddl` before and after is identical. The other live constants imported by released
 revisions (`PURGE_KINDS` in `0004`/`schema_0019`, `ERASURE_SUBJECT_KINDS` in `0019h`, `ANALYSER_KINDS` in
-`schema_0037`) keep their names; only their values change, which the checksum by design does not see and 0074
+`schema_0037`) keep their names; only their values change, which the checksum by design does not see and 0076
 swaps at head. Check after C4: `.venv/bin/python -c "import importlib, pkgutil, src.db.migrations as m;
 [importlib.import_module(n) for _, n, _ in pkgutil.walk_packages(m.__path__, m.__name__ + '.')]"` imports cleanly.
 
@@ -342,9 +342,9 @@ Each commit: hooks on, conventional message, cite the docs read in the body, tre
 | # | Message | Files | Verification (all light, in the lane) |
 |---|---|---|---|
 | C1 | `chore(codegen): stop treating plate, LPR and license plate words as leaks` | section 6 files; `.pre-commit-config.yaml` and `CONTRIBUTING.md` lines that describe the `plate_*` rule; `scripts/README.md` if it does | `check_naming_leaks.py` exit 0; `pytest tests/test_naming_leaks.py`; `cd frontend && npx vitest run src/lib/domainNeutral.scan.test.ts` |
-| C2 | `refactor(models): name the plate models plate_detector and plate_reader` | rows 1-8 of 2.1 and the C2 rows of 2.2 and 2.5: `models/`, `engine/crates/frame_engine` (`models/{mod,families}.rs`, `trt/needed.rs` `USER_SUPPLIED`, `trt/needed/tests.rs`, `front/tensor/families_tests.rs`, `models/tests/family.rs`, `tests/repository_configs.rs`, `tests/permodel_timing_device.rs`, `tests/trt_rows_fp16_device.rs`, `branches/ocr/slots.rs`), `engine/crates/vit_rs` (README, `src/cct/*.rs` comments, `tests/fixtures/make_cct_fixtures.py`, `tiny_cct/model.json` `converter.name`), `export/` (`model_sources.py`, `trt/sources/plate.py`, README), every Python literal of the two names (`src/config/identity_text.py`, `src/config/library_identity_text.py`, `src/services/system_capabilities.py`, `src/services/training/builtin_engines.py`, `src/services/curation/identity_text_words.py` help text), `examples/region_profiles/license_plate.json` values, `tests/_region_profile_fixture.py`, `scripts/lib/{model_groups,model_setup,config,compose_files,install_summary,cli_core}.sh`, `scripts/setup.sh`, compose preload defaults, `deploy/cloud/model-licences.tsv` and the two `user-data`/`vendor-data` copies, `scripts/codegen/frame_engine_{trt_goldens,contract}.py` + regenerated `engines_needed_cases.json`, `scripts/research/plates/`, `scripts/bench`, `scripts/validation`, the C2 tests, the docs lines naming the models, groups and source path (`INSTALLATION.md`, `docs/OCR.md`, `export/README.md`, `ATTRIBUTION.md`, the `[Unreleased]` bullet in `CHANGELOG.md`), revision 0073 + tests, `make contracts` (`frame_engine_v1.json`) | `CARGO_TARGET_DIR=/mnt/nvm/scratch/op-cargo/v8-plate-names CARGO_BUILD_JOBS=6 nice -n 10 cargo fmt/clippy -D warnings/test --locked -p frame_engine -p vit_rs` (device tests compile only); pytest `tests/export tests/installer/test_plate_*_group.py tests/installer/test_compose_model_preload.py tests/research_scripts tests/test_committed_model_configs.py tests/test_plan_models_region.py tests/curation/test_plate_example_profile.py tests/test_example_region_profiles.py tests/storage/test_plate_model_names_offline.py`; `make contracts-check PYTHON=.venv/bin/python`; the hash lane proof; `rg -n 'identity_text_(detector\|reader)'` hits only frozen paths, 0073 and `CHANGELOG` past sections |
+| C2 | `refactor(models): name the plate models plate_detector and plate_reader` | rows 1-8 of 2.1 and the C2 rows of 2.2 and 2.5: `models/`, `engine/crates/frame_engine` (`models/{mod,families}.rs`, `trt/needed.rs` `USER_SUPPLIED`, `trt/needed/tests.rs`, `front/tensor/families_tests.rs`, `models/tests/family.rs`, `tests/repository_configs.rs`, `tests/permodel_timing_device.rs`, `tests/trt_rows_fp16_device.rs`, `branches/ocr/slots.rs`), `engine/crates/vit_rs` (README, `src/cct/*.rs` comments, `tests/fixtures/make_cct_fixtures.py`, `tiny_cct/model.json` `converter.name`), `export/` (`model_sources.py`, `trt/sources/plate.py`, README), every Python literal of the two names (`src/config/identity_text.py`, `src/config/library_identity_text.py`, `src/services/system_capabilities.py`, `src/services/training/builtin_engines.py`, `src/services/curation/identity_text_words.py` help text), `examples/region_profiles/license_plate.json` values, `tests/_region_profile_fixture.py`, `scripts/lib/{model_groups,model_setup,config,compose_files,install_summary,cli_core}.sh`, `scripts/setup.sh`, compose preload defaults, `deploy/cloud/model-licences.tsv` and the two `user-data`/`vendor-data` copies, `scripts/codegen/frame_engine_{trt_goldens,contract}.py` + regenerated `engines_needed_cases.json`, `scripts/research/plates/`, `scripts/bench`, `scripts/validation`, the C2 tests, the docs lines naming the models, groups and source path (`INSTALLATION.md`, `docs/OCR.md`, `export/README.md`, `ATTRIBUTION.md`, the `[Unreleased]` bullet in `CHANGELOG.md`), revision 0075 + tests, `make contracts` (`frame_engine_v1.json`) | `CARGO_TARGET_DIR=/mnt/nvm/scratch/op-cargo/v8-plate-names CARGO_BUILD_JOBS=6 nice -n 10 cargo fmt/clippy -D warnings/test --locked -p frame_engine -p vit_rs` (device tests compile only); pytest `tests/export tests/installer/test_plate_*_group.py tests/installer/test_compose_model_preload.py tests/research_scripts tests/test_committed_model_configs.py tests/test_plan_models_region.py tests/curation/test_plate_example_profile.py tests/test_example_region_profiles.py tests/storage/test_plate_model_names_offline.py`; `make contracts-check PYTHON=.venv/bin/python`; the hash lane proof; `rg -n 'identity_text_(detector\|reader)'` hits only frozen paths, 0075 and `CHANGELOG` past sections |
 | C3 | `feat(installer): carry the plate model files and preload names over on upgrade` | `scripts/lib/model_renames.sh`, `setup-openprocessor.sh` (source + two calls), `tests/installer/test_model_renames.py`, `tests/installer/test_static.py` if it pins the sourced list | `pytest tests/installer/test_model_renames.py tests/installer/test_static.py`; shellcheck hook |
-| C4 | `refactor(plates): rename the identity text feature to plate text` | rows 9-11, 13, 14 of 2.1; C4 rows of 2.2; all of 2.3; 2.4 C4 rows; revision 0074 + tests; `schema_0020/tables.py` import fix and the regenerated `released_revisions.txt` lines (owner question 2); `tests/db/_schema_head.py`; the ingest-profile env retirements; Celery names; `src/core/logging.py`; `src/db/table_use.py`; `src/app/factory.py`; the whole frontend (types, routes folder, `projectPaths.ts` section and label, components, stores, URL keys in `libraryUrl.ts`, test ids, e2e); `engine/crates/op_phone_core/src/wire_contract.rs`; `make contracts` output; the docs that name routes, fields or error codes (`docs/CURATION.md`, `SECURITY.md`, `docs/design/curation_api_contract.md`, `docs-site/docs/guides/plate-text.mdx`, `docs-site/docs/developer-guide/plate-text-dev.mdx`, `README.md` if it lists them) because `check_docs_vs_code.py` fails on a route that does not exist. Leave every row-12 token untouched. One commit: the token is shared by DB, wire, frontend and docs, so any split leaves svelte-check or the docs check red. | pytest `-m 'not live and not families and not db and not native and not differential' -n 8 --no-cov` on the touched dirs only: `tests/curation tests/library tests/services tests/periodic tests/schemas tests/storage tests/scripts tests/erasure tests/sharing tests/domain tests/core tests/config tests/codegen tests/test_no_legacy_region_scalars.py`; `make contracts-check`; `scripts/docs/check_docs_vs_code.py`; `scripts/codegen/check_us_spelling.py`; `scripts/codegen/check_cited_paths.py`; `scripts/db/released_revisions.py --check`; the migration import check of section 4; `cargo test --locked -p op_phone_core`; frontend hooks (prettier, eslint, knip, svelte-check) + `npx vitest run` on the changed test files (`git diff --name-only HEAD~ -- frontend \| rg 'test\.ts$'`); mypy hook on touched files; `rg -n -i 'identity_text\|identity-text\|identitytext\|identity text'` outside section 3 shows only row-12 tokens |
+| C4 | `refactor(plates): rename the identity text feature to plate text` | rows 9-11, 13, 14 of 2.1; C4 rows of 2.2; all of 2.3; 2.4 C4 rows; revision 0076 + tests; `schema_0020/tables.py` import fix and the regenerated `released_revisions.txt` lines (owner question 2); `tests/db/_schema_head.py`; the ingest-profile env retirements; Celery names; `src/core/logging.py`; `src/db/table_use.py`; `src/app/factory.py`; the whole frontend (types, routes folder, `projectPaths.ts` section and label, components, stores, URL keys in `libraryUrl.ts`, test ids, e2e); `engine/crates/op_phone_core/src/wire_contract.rs`; `make contracts` output; the docs that name routes, fields or error codes (`docs/CURATION.md`, `SECURITY.md`, `docs/design/curation_api_contract.md`, `docs-site/docs/guides/plate-text.mdx`, `docs-site/docs/developer-guide/plate-text-dev.mdx`, `README.md` if it lists them) because `check_docs_vs_code.py` fails on a route that does not exist. Leave every row-12 token untouched. One commit: the token is shared by DB, wire, frontend and docs, so any split leaves svelte-check or the docs check red. | pytest `-m 'not live and not families and not db and not native and not differential' -n 8 --no-cov` on the touched dirs only: `tests/curation tests/library tests/services tests/periodic tests/schemas tests/storage tests/scripts tests/erasure tests/sharing tests/domain tests/core tests/config tests/codegen tests/test_no_legacy_region_scalars.py`; `make contracts-check`; `scripts/docs/check_docs_vs_code.py`; `scripts/codegen/check_us_spelling.py`; `scripts/codegen/check_cited_paths.py`; `scripts/db/released_revisions.py --check`; the migration import check of section 4; `cargo test --locked -p op_phone_core`; frontend hooks (prettier, eslint, knip, svelte-check) + `npx vitest run` on the changed test files (`git diff --name-only HEAD~ -- frontend \| rg 'test\.ts$'`); mypy hook on touched files; `rg -n -i 'identity_text\|identity-text\|identitytext\|identity text'` outside section 3 shows only row-12 tokens |
 | C5 | `refactor(cli): plate-text purge and OP_PLATE_TEXT_MAX_MODE` | row 12 and the C5 rows of 2.2 and 2.5: `src/config/plate_text.py` `CEILING_ENV`, `src/config/retired_env.py`, `scripts/lib/retired_env.sh`, `contracts/json/retired_env.json` (`make contracts`), `docker-compose.yml`, `env.template`, `openprocessor`, `scripts/lib/cli_core.sh`, `scripts/purge_plate_text.py`, `Dockerfile`, `pyproject.toml`, `CLAUDE.md`, `INSTALLATION.md`, `SECURITY.md`, `docs/CURATION.md`, docs-site pages naming the variable or the command, their tests | pytest `tests/installer/test_cli_plate_text.py tests/config/test_plate_text_ceiling.py tests/scripts/test_purge_plate_text.py tests/installer/test_retired_cropwright_env.py tests/compose` + the retired-env tests (`rg -l retired_env tests`); `make contracts-check`; docs check |
 | C6 | `docs(plates): plate names in the docs, research reports and changelog` | `docs/research/plate_reading_eval.md`, `docs/research/plate_detector_eval.md` (renamed; prose, paths and commands updated, quoted raw output untouched, one dated line at the top: "Names updated 11 Dec 2026: `identity_text_*` became `plate_*`; the runs used the old names; no number changed"), `docs/research/README.md` and the other research notes with a mention (same rule), every code comment citing the two old report paths, `docs/WHITEPAPER.md`, `docs/design/README.md`, live plans `docs/design/v080_rust/{00_plan,01_lane_cards,02_sources,07_deployment_layouts_plan,09_tensorrt_executor_plan,10_selectable_pipeline_plan}.md`, remaining `docs-site/docs` pages, `[Unreleased]` bullet in `CHANGELOG.md` (what was renamed, the upgrade step, the retired variables) | `check_docs_vs_code.py`, `check_cited_paths.py`, `check_us_spelling.py`, `check_naming_leaks.py`; the final gate below |
 
@@ -354,7 +354,7 @@ Each commit: hooks on, conventional message, cite the docs read in the body, tre
 rg -l -i 'identity_text|identity-text|identitytext|identity text' \
   -g '!src/db/migrations/versions/0019h_drop_core_globals.py' -g '!src/db/migrations/versions/0058_*' \
   -g '!src/db/migrations/versions/0059_*' -g '!src/db/migrations/versions/0060_*' -g '!src/db/migrations/versions/0067_*' \
-  -g '!src/db/migrations/versions/0073_*' -g '!src/db/migrations/versions/0074_*' \
+  -g '!src/db/migrations/versions/0075_*' -g '!src/db/migrations/versions/0076_*' \
   -g '!src/db/migrations/schema_00{19,20,36,58,59,67,73,74}/**' -g '!src/db/migrations/released_revisions.txt' \
   -g '!tests/db/test_migration_0058_*' -g '!tests/storage/test_migration_005*' -g '!tests/**/test_plate_*_migration.py' \
   -g '!tests/storage/test_plate_*_offline.py' -g '!src/config/retired_env.py' -g '!scripts/lib/retired_env.sh' \
@@ -374,9 +374,9 @@ rename bullet, and `rg -n -i 'identity.?text' docs/research` shows only the date
 | Row | What it proves |
 |---|---|
 | Offline suite, `--all-files` pre-commit and pre-push on the merged tree | nothing outside the touched dirs broke |
-| DB tier: `tests/db` (migrations up/down/drift and one head, `test_plate_*_migration.py`, the plate text plan tests as `op_app`, RLS) | 0073/0074 on PostgreSQL 18 |
+| DB tier: `tests/db` (migrations up/down/drift and one head, `test_plate_*_migration.py`, the plate text plan tests as `op_app`, RLS) | 0075/0076 on PostgreSQL 18 |
 | Discovery query on a copy of the op-cmp database after upgrade: every `text`/`jsonb` column searched for `identity_text`; hits only in the historical columns of 2.4 | no stored name was missed |
-| `scripts/codegen/dump_schema.py --compose-project <harness>` writes `engine/crates/op_db/schema/head.sql` at `0074_plate_text_names`; `cargo test -p op_db` DB tier | the Rust database tests load the new schema |
+| `scripts/codegen/dump_schema.py --compose-project <harness>` writes `engine/crates/op_db/schema/head.sql` at `0076_plate_text_names`; `cargo test -p op_db` DB tier | the Rust database tests load the new schema |
 | Installer upgrade on op-cmp: install `int/v080` `f530699708` with a detector supplied at the old path and a project with policy `off` and plate readings, then upgrade to the merged branch | detector copied and converted to `models/plate_detector`, plate finding on, `.env` renamed, preload rewritten, policy kept, ledger rows `plate_boxes`/`plate_read` done, **no photo searched or read again** (analyser ids and the read hash kept), purge CLI `plate-text purge --dry-run` counts |
 | Image rebuild: `api`/`ml` (purge script path), `export` (converter modules), `frame-engine` (Rust), `cropwright` | images build and start; image-vs-git audit |
 | GPU rows: `frame_engine` device tests `permodel_timing_device.rs` `plate_detector`/`plate_reader`, `trt_rows_fp16_device.rs`, `tests/gpu/test_gpu_line_reader.py` | the engine loads and runs both models under the new names |

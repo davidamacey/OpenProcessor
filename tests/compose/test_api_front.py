@@ -111,13 +111,14 @@ def _stages(text: str) -> list[str]:
 def test_the_server_image_is_multi_stage_slim_non_root_and_carries_exiftool() -> None:
     dockerfile = (REPO_ROOT / 'docker' / 'op-server' / 'Dockerfile').read_text()
     stages = _stages(dockerfile)
-    assert len(stages) == 2, stages
+    assert len(stages) == 3, stages
     assert all('@sha256:' in stage for stage in stages), 'every base is pinned by digest'
     assert all('slim' in stage.split(':', 1)[1] for stage in stages), 'slim bases'
-    runtime = dockerfile.split('AS build', 1)[1].split('FROM ', 1)[1]
+    runtime = dockerfile.rsplit('\nFROM ', 1)[1]
     assert re.search(r'^USER\s+(?!root)\S+', runtime, flags=re.M)
-    assert 'libimage-exiftool-perl' in runtime
-    # What the binary needs at run time: ExifTool and Perl (the package depends on perl),
+    assert 'libimage-exiftool-perl' not in dockerfile, 'ExifTool is the pinned release'
+    assert 'COPY --from=exiftool /opt/exiftool /opt/exiftool' in runtime
+    # What the binary needs at run time: Perl (ExifTool runs on it),
     # `setpriv` (util-linux) which starts every ExifTool child with --pdeathsig, and the CA
     # certificates rustls's platform verifier reads for S3 (debian slim ships none). No libssl:
     # TLS is rustls with ring, and Cargo.lock holds no openssl crate.

@@ -1,1 +1,1 @@
-"""Helpers of revision 0074_plate_text_names: the identity text feature is plate text in the database."""
+"""Helpers of revision 0074_processing_from_policy: the retired ingest-policy switches become a processing choice."""

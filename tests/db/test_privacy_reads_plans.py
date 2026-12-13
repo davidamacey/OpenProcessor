@@ -1,4 +1,4 @@
-"""Plans of the reads the new indexes of revisions 0079 and 0080 serve, as the application role (pending the wave run:
+"""Plans of the reads the new indexes of revisions 0081 and 0082 serve, as the application role (pending the wave run:
 needs PostgreSQL 18).
 
 Two projects of the same size (``ROWS``) side by side, so a project filter is selective, then ``EXPLAIN (ANALYZE, FORMAT
@@ -177,7 +177,7 @@ def _uses(plan: dict[str, Any], index: str, table: str) -> None:
     assert not found, f'a sequential scan of {table}: {json.dumps(plan)[:700]}'
 
 
-# --- the look-alike key of a stored fold on box_state (0079) -----------------------------------------
+# --- the look-alike key of a stored fold on box_state (0081) -----------------------------------------
 
 KEY_QUERY = (
     'SELECT b.item_key FROM box_state b WHERE b.project_id = %(p)s '
@@ -217,7 +217,7 @@ def test_the_strict_fold_read_of_box_state_is_still_an_index_condition(world) ->
     assert rows_read(plan, 'box_state') <= SMALL
 
 
-# --- the plate readings of a video (0080) -----------------------------------------------------------------
+# --- the plate readings of a video (0082) -----------------------------------------------------------------
 
 
 def test_a_video_plate_by_its_strict_fold_and_by_its_key_reads_its_matches_only(world) -> None:
@@ -270,7 +270,7 @@ def test_the_sweep_work_list_after_a_cursor_walks_the_ledger_index(world) -> Non
     assert rows_read(plan, 'analysis_ledger') <= 4 * 500
 
 
-# --- the alerts and the burned copies (0080) --------------------------------------------------------------
+# --- the alerts and the burned copies (0082) --------------------------------------------------------------
 
 
 def test_the_open_alerts_newest_first_are_a_page_of_the_open_index(world) -> None:

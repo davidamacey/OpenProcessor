@@ -69,7 +69,8 @@ A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.
 (`-n 12 --dist loadfile`). **Every pytest process, so every xdist worker, starts its own
 PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
 removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
-and `full_page_writes` are off, `/dev/shm` is 256 MB and `max_connections` 400
+and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
+is in RAM too: at 8 GB, two workers filled a 16 GB runner; the CI `db` job is 8 shards of two workers)
 (`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
 after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
 flake. Each worker migrates its own template database and each test module gets a copy of it.

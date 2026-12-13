@@ -26,7 +26,7 @@ def _open(page, app_url, path=PEOPLE_URL, viewport=DESKTOP, ready='person-tile')
 
 
 def _names(page):
-    return page.get_by_test_id('person-tile').locator('a span[title]').all_inner_texts()
+    return page.get_by_test_id('person-tile').locator('a span[title]')
 
 
 def _choose(page, *names):
@@ -43,7 +43,7 @@ def test_a_pinned_person_is_first_and_says_so(stub, page, app_url):
     v = serve_viewer9(stub)
     v.pinned.append(v.people.person('Hugo').id)
     _open(page, app_url)
-    assert _names(page)[0] == 'Hugo'
+    expect(_names(page).first).to_have_text('Hugo')
     first = page.get_by_test_id('person-tile').first
     expect(first.get_by_test_id('person-pinned')).to_have_text('Pinned')
     expect(first.get_by_role('link')).to_have_attribute('aria-label', re.compile(r', pinned$'))
@@ -61,7 +61,7 @@ def test_pinning_selected_people_applies_at_once_and_undo_unpins(stub, page, app
     expect(page.get_by_text('1 person pinned to the top')).to_be_visible()
     assert v.pinned == [v.people.person('Hugo').id]
     assert _patches(stub)[0]['pinned'] is True
-    assert _names(page)[0] == 'Hugo'
+    expect(_names(page).first).to_have_text('Hugo')
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('1 person unpinned')).to_be_visible()
     assert v.pinned == []
@@ -114,7 +114,8 @@ def test_the_banner_states_the_served_counts_and_shows_the_unnamed_people(stub, 
     expect(banner).to_contain_text('18 people to name')
     page.get_by_test_id('review-show-unnamed').click()
     expect(page.get_by_role('radio', name='Unnamed')).to_be_checked()
-    assert set(_names(page)) == {'Unnamed person'}
+    expect(_names(page).first).to_have_text('Unnamed person')
+    expect(_names(page).filter(has_not_text=re.compile('^Unnamed person$'))).to_have_count(0)
     stub.assert_fail_closed()
 
 

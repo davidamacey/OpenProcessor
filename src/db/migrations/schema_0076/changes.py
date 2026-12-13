@@ -1,144 +1,176 @@
-"""The frozen literals, statements and body rewrites of revision 0076 (the revision file only calls :mod:`apply`).
+"""The frozen literals and statements of revision 0076 (the revision file only calls :mod:`apply`).
 
-The names are written out here and never imported from the live code, whose values may change again: a released
-revision must keep doing what it did. What moves (plan 13, ``docs/design/v080_rust/13_video_stage_choice_plan.md``
-sections 4.6, 4.7 and 4.13):
+The names and the three closed lists are written out here and never imported from the live code, whose values
+may change again: a released revision must keep doing what it did. A statement that names an object binds or
+spells the old and the new side once, so one function serves the upgrade and, with the pairs reversed, the
+downgrade.
 
-* ``detections.keypoints``, the flat ``x, y, visibility`` triples of a pose item, with the check that its length is
-  a multiple of three;
-* the stored ``processing`` documents, which gain ``pose`` and ``open_vocab`` (the shape check of a stored choice
-  requires every key); a project whose active open-vocabulary set said ``run_on_ingest`` gets ``open_vocab`` on;
-* the key ``run_on_ingest``, which leaves every stored body of an open-vocabulary set (the stage replaces it).
+What moves (the plan is ``docs/design/v080_rust/plate_names_rename_plan.md`` section 4.2):
+
+* the table ``identity_text_policies`` with its constraints, trigger and row-level-security policy (the primary-key
+  index follows its constraint; the grants and ``FORCE ROW LEVEL SECURITY`` follow the table);
+* three closed lists with their rows: ``analysers.kind``, ``privacy_purges.kind``, ``erasure_jobs.subject_kind``;
+  the name of the reading analyser; the ledger rows of the two analyser kinds;
+* ``jobs.kind`` of the two job kinds and the ``include_identity_text`` key of the export jobs' parameters;
+* the keys of the stored region profiles.
+
+Stored text that quotes a name in a finished record (``privacy_purges.counts``, ``jobs.result``,
+``region_text_runs.params``, the ``idempotency_key`` of a finished job) is left as written.
 """
 
 from __future__ import annotations
 
 from typing import Any, Final
 
+from src.db.migrations.schema_0051.changes import swap_check
 
-KEYPOINTS_CHECK: Final = 'ck_detections_keypoints'
-LOCK_TIMEOUT: Final = '60s'
-"""The longest the revision waits for a lock: ``db-migrate`` runs while the previous API and workers still serve, so
-a lock that cannot be had fails the upgrade (which can be run again) instead of stalling the deployment."""
 
-#: The DDL, in the revision's transaction under ``SET LOCAL lock_timeout``. The ``ADD CONSTRAINT`` holds ``ACCESS
-#: EXCLUSIVE`` on ``detections`` until its transaction ends, so it is only added ``NOT VALID`` (no scan).
-ADD_KEYPOINTS: Final = (
-    'ALTER TABLE detections ADD COLUMN IF NOT EXISTS keypoints real[] NULL',
-    f'ALTER TABLE detections DROP CONSTRAINT IF EXISTS {KEYPOINTS_CHECK}',
+TABLE: Final = ('identity_text_policies', 'plate_text_policies')
+CONSTRAINTS: Final = (
+    ('pk_identity_text_policies', 'pk_plate_text_policies'),
     (
-        f'ALTER TABLE detections ADD CONSTRAINT {KEYPOINTS_CHECK} '
-        'CHECK (keypoints IS NULL OR cardinality(keypoints) % 3 = 0) NOT VALID'
+        'fk_identity_text_policies_project_id_projects',
+        'fk_plate_text_policies_project_id_projects',
+    ),
+    (
+        'fk_identity_text_policies_updated_by_user_key_users',
+        'fk_plate_text_policies_updated_by_user_key_users',
+    ),
+    ('ck_identity_text_policies_mode', 'ck_plate_text_policies_mode'),
+    (
+        'ck_identity_text_policies_raw_retention_days',
+        'ck_plate_text_policies_raw_retention_days',
     ),
 )
-#: The scan, run in an autocommit block after the DDL committed: ``VALIDATE CONSTRAINT`` takes ``SHARE UPDATE
-#: EXCLUSIVE``, which lets reads and writes go on.
-VALIDATE_KEYPOINTS: Final = f'ALTER TABLE detections VALIDATE CONSTRAINT {KEYPOINTS_CHECK}'
-DROP_KEYPOINTS: Final = (
-    f'ALTER TABLE detections DROP CONSTRAINT IF EXISTS {KEYPOINTS_CHECK}',
-    'ALTER TABLE detections DROP COLUMN IF EXISTS keypoints',
+TRIGGER: Final = ('identity_text_policies_updated_by', 'plate_text_policies_updated_by')
+POLICY: Final = ('p_identity_text_policies_project', 'p_plate_text_policies_project')
+
+ANALYSER_KINDS_OLD: Final = (
+    'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
+    'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
+    'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
+    'events', 'memories', 'exclusion_sweep', 'text_vote', 'meanings', 'signals',
+    'face_drawn', 'face_region_import', 'video_analysis', 'video_tracks', 'video_captions',
+    'video_highlight', 'video_objects', 'video_transcript', 'graph', 'identity_text_boxes',
+    'identity_text_read',
+)  # fmt: skip
+PURGE_KINDS_OLD: Final = ('faces', 'ocr', 'photos', 'person', 'project', 'identity_text')
+ERASURE_SUBJECT_KINDS_OLD: Final = (
+    'photo', 'person', 'project', 'identity_text', 'faces_all', 'text_all',
+)  # fmt: skip
+
+KIND_RENAMES: Final = (
+    ('identity_text_boxes', 'plate_boxes'),
+    ('identity_text_read', 'plate_read'),
+)
+SUBJECT_RENAMES: Final = (('identity_text', 'plate_text'),)
+JOB_KIND_RENAMES: Final = (
+    ('library_identity_text', 'library_plates'),
+    ('identity_text_purge', 'plate_text_purge'),
+)
+READ_ANALYSER_NAME: Final = ('identity_text_read', 'plate_read')
+PARAMS_KEY: Final = ('include_identity_text', 'include_plate_text')
+PROFILE_KEYS: Final = (
+    ('identity_text', 'plate_text'),
+    ('_identity_text_comment', '_plate_text_comment'),
 )
 
-RUN_ON_INGEST: Final = 'run_on_ingest'
 
-#: The stages of ``full`` for a project that never stored a choice (it reads as ``full``), as revision 0072 wrote
-#: them, with the two new keys off. ``faces`` is not stored (a library keeps it in its own setting).
-FULL_STAGES: Final = {
-    'library': (
-        '{"detect": true, "pose": false, "open_vocab": false, "region": true, "embed_crops": true, '
-        '"embed_frame": true, "ocr": true, "near_duplicates": true, "signals": true, '
-        '"clustering": true, "previews": false}'
+def renamed(values: tuple[str, ...], pairs: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
+    """``values`` with each name of ``pairs`` replaced by its partner, in place."""
+    mapping = dict(pairs)
+    return tuple(mapping.get(v, v) for v in values)
+
+
+ANALYSER_KINDS_NEW: Final = renamed(ANALYSER_KINDS_OLD, KIND_RENAMES)
+PURGE_KINDS_NEW: Final = renamed(PURGE_KINDS_OLD, SUBJECT_RENAMES)
+ERASURE_SUBJECT_KINDS_NEW: Final = renamed(ERASURE_SUBJECT_KINDS_OLD, SUBJECT_RENAMES)
+
+# (table, check name, column, old list, new list, the row renames of that column)
+CLOSED_LISTS: Final[
+    tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...], tuple[tuple[str, str], ...]], ...]
+] = (
+    ('analysers', 'kind', 'kind', ANALYSER_KINDS_OLD, ANALYSER_KINDS_NEW, KIND_RENAMES),
+    ('privacy_purges', 'kind', 'kind', PURGE_KINDS_OLD, PURGE_KINDS_NEW, SUBJECT_RENAMES),
+    (
+        'erasure_jobs',
+        'subject_kind',
+        'subject_kind',
+        ERASURE_SUBJECT_KINDS_OLD,
+        ERASURE_SUBJECT_KINDS_NEW,
+        SUBJECT_RENAMES,
     ),
-    'workspace': (
-        '{"detect": true, "pose": false, "open_vocab": false, "region": true, "embed_crops": true, '
-        '"embed_frame": true, "ocr": false, "near_duplicates": true, "signals": false, '
-        '"clustering": true, "previews": false}'
-    ),
-}
-
-#: One statement over ``project_settings`` (one row per project; the two ``full`` documents are filled in below). A stored object-shaped document gains the two
-#: keys (``pose`` off; ``open_vocab`` on for a project whose active set ran on ingest); a project with no stored
-#: choice and such a set gets the whole ``full`` document with ``open_vocab`` on; every other row is left alone, so a
-#: rerun changes nothing. A stored value that is no object is not repaired: the reader refuses it.
-_STAGES_UP: Final = """
-WITH prompts AS (
-    SELECT DISTINCT a.project_id FROM config_activations a
-    JOIN config_revisions r ON r.config_id = a.config_id AND r.revision = a.revision
-    WHERE a.axis = 'open_vocab' AND a.kind = 'open_vocab_set'
-      AND r.body @> '{"run_on_ingest": true}'::jsonb
-),
-base AS (
-    SELECT s.project_id, p.kind, s.processing,
-           (a.project_id IS NOT NULL) AS prompts_on
-    FROM project_settings s
-    JOIN projects p ON p.id = s.project_id
-    LEFT JOIN prompts a ON a.project_id = s.project_id
-    WHERE (jsonb_typeof(s.processing) = 'object'
-           AND jsonb_typeof(s.processing -> 'stages') = 'object'
-           AND NOT (s.processing -> 'stages' ? 'pose' AND s.processing -> 'stages' ? 'open_vocab'))
-       OR (s.processing IS NULL AND a.project_id IS NOT NULL)
-)
-UPDATE project_settings s SET
-    processing = jsonb_build_object(
-        'preset', CASE WHEN b.prompts_on THEN 'custom' ELSE COALESCE(s.processing ->> 'preset', 'custom') END,
-        'stages', COALESCE(s.processing -> 'stages',
-                           CASE WHEN b.kind = 'library' THEN '__LIBRARY__'::jsonb
-                                ELSE '__WORKSPACE__'::jsonb END)
-                  || jsonb_build_object(
-                      'pose', COALESCE((s.processing -> 'stages' ->> 'pose')::boolean, false),
-                      'open_vocab', b.prompts_on
-                                    OR COALESCE((s.processing -> 'stages' ->> 'open_vocab')::boolean, false))),
-    revision = s.revision + 1
-FROM base b WHERE b.project_id = s.project_id
-"""
-
-STAGES_UP: Final = _STAGES_UP.replace('__LIBRARY__', FULL_STAGES['library']).replace(
-    '__WORKSPACE__', FULL_STAGES['workspace']
 )
 
-#: The revisions that hold the key, read before the rewrite (``config_revisions`` is append-only by trigger).
-BODIES_WITH_KEY: Final = (
+
+def _flip(pair: tuple[str, str], up: bool) -> tuple[str, str]:
+    return pair if up else (pair[1], pair[0])
+
+
+def rename_table_block(*, up: bool) -> str:
+    """One guarded block (a rerun finds the old table gone and does nothing): the table, its constraints, its
+    trigger and its policy move to their new names, or back with ``up=False``."""
+    old, new = _flip(TABLE, up)
+    lines = [f'ALTER TABLE {old} RENAME TO {new};']
+    for pair in CONSTRAINTS:
+        a, b = _flip(pair, up)
+        lines.append(f'ALTER TABLE {new} RENAME CONSTRAINT {a} TO {b};')
+    a, b = _flip(TRIGGER, up)
+    lines.append(f'ALTER TRIGGER {a} ON {new} RENAME TO {b};')
+    a, b = _flip(POLICY, up)
+    lines.append(f'ALTER POLICY {a} ON {new} RENAME TO {b};')
+    body = '\n    '.join(lines)
+    return (
+        f"DO $$\nBEGIN\n  IF to_regclass('{old}') IS NOT NULL THEN\n    {body}\n  END IF;\nEND $$"
+    )
+
+
+def closed_list_statements(
+    table: str,
+    name: str,
+    column: str,
+    new_list: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Drop the check, move the rows, add the new check ``NOT VALID``, validate it (PostgreSQL 18 ALTER TABLE:
+    https://www.postgresql.org/docs/18/sql-altertable.html). The row update binds ``:old`` and ``:new`` per pair."""
+    drop, add, validate = swap_check(table, name, column, new_list)
+    update = f'UPDATE {table} SET {column} = :new WHERE {column} = :old'  # nosec B608  fixed names
+    return (drop, update, add, validate)
+
+
+ANALYSER_NAME = 'UPDATE analysers SET name = :new WHERE name = :old'
+LEDGER_BOUNDS = 'SELECT min(photo_key), max(photo_key) FROM analysis_ledger WHERE kind = :old'
+LEDGER_MOVE = (
+    'UPDATE analysis_ledger SET kind = :new WHERE kind = :old AND photo_key BETWEEN :lo AND :hi'
+)
+JOB_KIND = 'UPDATE jobs SET kind = :new WHERE kind = :old'
+JOB_PARAMS = (
+    'UPDATE jobs SET params = (params - CAST(:old AS text)) || jsonb_build_object(CAST(:new AS text), '
+    'params -> CAST(:old AS text)) WHERE params ? CAST(:old AS text)'
+)
+PROFILE_SELECT = (
     'SELECT r.config_id, r.revision, r.body FROM config_revisions r '
-    "JOIN config_documents d ON d.id = r.config_id WHERE d.kind = 'open_vocab_set' "
-    "AND r.body ? 'run_on_ingest'"
+    "JOIN config_documents d ON d.id = r.config_id WHERE d.kind = 'region_profile'"
 )
-ALL_BODIES: Final = (
-    'SELECT r.config_id, r.revision, r.body FROM config_revisions r '
-    "JOIN config_documents d ON d.id = r.config_id WHERE d.kind = 'open_vocab_set'"
-)
-UPDATE_BODY: Final = (
+PROFILE_UPDATE = (
     'UPDATE config_revisions SET body = CAST(:body AS jsonb), body_sha256 = :sha '
     'WHERE config_id = :config_id AND revision = :revision'
 )
-#: The ``(config_id, revision)`` of each set revision that is the active one of a project whose stored choice has
-#: ``open_vocab`` on: what ``run_on_ingest`` says again on the way down.
-ACTIVE_ON: Final = (
-    'SELECT DISTINCT a.config_id, a.revision FROM config_activations a '
-    'JOIN project_settings s ON s.project_id = a.project_id '
-    "WHERE a.axis = 'open_vocab' AND a.kind = 'open_vocab_set' "
-    "AND s.processing -> 'stages' ->> 'open_vocab' = 'true'"
-)
-
-#: Down: the two keys leave every stored object-shaped choice. The revision moves, so a client holding the old
-#: document is refused with a revision conflict instead of writing the new keys back.
-STAGES_DOWN: Final = """
-UPDATE project_settings SET
-    processing = jsonb_set(processing, '{stages}', (processing -> 'stages') - 'pose' - 'open_vocab'),
-    revision = revision + 1
-WHERE jsonb_typeof(processing) = 'object' AND jsonb_typeof(processing -> 'stages') = 'object'
-  AND (processing -> 'stages' ? 'pose' OR processing -> 'stages' ? 'open_vocab')
-"""
 
 
-def without_run_on_ingest(body: Any) -> dict[str, Any] | None:
-    """``body`` with the key removed; ``None`` when there is nothing to remove (a rerun changes nothing)."""
-    if not isinstance(body, dict) or RUN_ON_INGEST not in body:
+def rename_keys(body: Any, pairs: tuple[tuple[str, str], ...]) -> dict[str, Any] | None:
+    """``body`` with each top-level key of ``pairs`` replaced by its partner; ``None`` when nothing moved.
+
+    A body that already holds the new key keeps its value (the old key is dropped), so a rerun changes nothing."""
+    if not isinstance(body, dict):
         return None
-    return {k: v for k, v in body.items() if k != RUN_ON_INGEST}
-
-
-def with_run_on_ingest(body: Any, value: bool) -> dict[str, Any] | None:
-    """``body`` with ``run_on_ingest`` set to ``value``; ``None`` when it already says so."""
-    if not isinstance(body, dict) or body.get(RUN_ON_INGEST) is value:
+    mapping: dict[str, str] = dict(pairs)
+    if not any(key in mapping for key in body):
         return None
-    return {**body, RUN_ON_INGEST: value}
+    out: dict[str, Any] = {}
+    for key, value in body.items():
+        new = mapping.get(str(key), str(key))
+        if new in out or (new != key and new in body):
+            continue
+        out[new] = value
+    return out
