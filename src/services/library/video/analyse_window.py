@@ -194,6 +194,13 @@ class Carry:
     a box. Not part of the checkpoint: a stream that starts again numbers its tracks afresh, so the job clears it
     when a stream starts."""
 
+    def start_stream(self) -> None:
+        """A stream starts (again): the engine numbers its tracks afresh, so what the open tracks of the stream before
+        it collected, their samples and their best stills, is dropped. The still files stay kept, each named by its
+        frame row: at worst one extra still per track."""
+        self.track_samples.clear()
+        self.vehicle_picks.clear()
+
     def add_samples(self, t_s: float, tracked: Sequence[TrackBox], base: int) -> None:
         """Append this still's box of each tracked object to its track, up to ``MAX_FRAMES_PER_VIDEO`` per track."""
         for item in tracked:

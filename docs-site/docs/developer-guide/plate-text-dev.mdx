@@ -91,7 +91,8 @@ behavior in
   the poster, the fallback, a face, a box, another track's pick or the final pick of an ended track holds it, and
   the same window's transaction sets `video_frames.still_key` back to `NULL` for every deleted still (the poster
   candidates' superseded stills too, which closes the gap of a frame naming a deleted file). The picks are not in the
-  checkpoint: a resumed stream numbers its tracks afresh, so at worst one extra still stays kept per track. When the
+  checkpoint and `Carry.start_stream` drops them when a stream starts (the engine numbers its tracks afresh), so at
+  worst one extra still stays kept per track. When the
   engine ends a track its pick travels with it (`TrackWrite.best_still`); the window writes the `object` still box of
   that frame (`uq_video_still_boxes_frame_source`, the ordinal of the engine's answer; left alone when `keep_stills`
   already wrote it) and `video_object_tracks.best_still_box_key`. A run that keeps no stills for labeling still makes

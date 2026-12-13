@@ -509,7 +509,7 @@ async def _read_stream(
     names: dict[str, str] = {}
     window = _Window(ports, names)
     state.seen_events = 0
-    state.carry.track_samples.clear()
+    state.carry.start_stream()
     async with contextlib.aclosing(
         ports.engine.analyse(url, request, event_wait_s=wait_s)
     ) as events:

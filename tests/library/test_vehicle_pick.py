@@ -284,3 +284,23 @@ async def test_the_window_end_asks_for_picks_only_while_the_choice_runs_plates(
     with pytest.raises(_StopError):
         await analyse_job._window_end(ports, facts, state, window, end, 0, first=False)  # type: ignore[arg-type]
     assert seen['pick_vehicles'] is plates
+
+
+def test_a_stream_that_starts_again_drops_the_open_picks_and_samples_of_the_one_that_failed() -> (
+    None
+):
+    """The engine numbers its tracks afresh in a new stream, so an open pick of the old one would be taken for the
+    pick of a new track with the same number. The old picks' files stay kept (a frame row names each of them): at worst
+    one extra still per track."""
+    carry = Carry()
+    _assemble([_anchor(), _plain(100.0, _car(1, TALL))], [], carry)
+    assert carry.vehicle_picks
+    assert carry.track_samples
+
+    carry.start_stream()
+
+    assert carry.vehicle_picks == {}
+    assert carry.track_samples == {}
+    out = _assemble([_plain(200.0, _car(1, SMALL))], [], carry)
+    assert carry.vehicle_picks[1].key == 'k200.0'
+    assert 'k100.0' not in out.to_delete
