@@ -23,6 +23,7 @@ from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import BoxCreated, BoxMoved, BoxTextSet
 from src.domain.claims import ClaimDraft, Subject
 from src.domain.privacy_display import PrivacyValues
+from src.domain.region_text import lookalike_key
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -240,7 +241,7 @@ def planted(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, uuid.UUID]:
         conn.execute(
             'INSERT INTO photo_search (photo_key, project_id, doc) '
             "VALUES (%s, %s, to_tsvector('simple', %s))",
-            (photo_key, project, marks(project).line),
+            (photo_key, project, f'{marks(project).line} {marks(project).read}'),
         )
         row = conn.execute(
             'INSERT INTO erasure_jobs (project_id, subject_kind, state) '
@@ -261,10 +262,11 @@ SINKS = {
     "OR text_fold LIKE '%' || :m || '%'",
     'claims': "SELECT count(*) FROM claims WHERE payload::text LIKE '%' || :m || '%'",
     'photo_search': "SELECT count(*) FROM photo_search WHERE doc::text ~* (:m || '[1235-9]')",
-    'search_copy': 'SELECT count(*) FROM txt.fragment_items(:m, 10)',
+    'search_copy': 'SELECT count(*) FROM txt.fragment_items(:k, 10)',
 }
 """The sinks the purge reaches, each as a count of the rows that hold a plate marker of the stem (as the
-application role sees them: the copy is read through its function). The copy-text line's own marker, the
+application role sees them: the copy is read through its function, by the look-alike key the copy holds). The
+copy-text line's own marker, the
 fourth, is not plate text and is in :data:`COPY_TEXT`."""
 
 COPY_TEXT = {
@@ -278,7 +280,11 @@ purge leaves both."""
 async def _counts(project: uuid.UUID, queries: dict[str, str], marker: str) -> dict[str, int]:
     async with async_session_factory()() as session, project_tx(session, project):
         return {
-            name: int((await session.execute(text(q), {'m': marker})).scalar_one())
+            name: int(
+                (
+                    await session.execute(text(q), {'m': marker, 'k': lookalike_key(marker)})
+                ).scalar_one()
+            )
             for name, q in queries.items()
         }
 
