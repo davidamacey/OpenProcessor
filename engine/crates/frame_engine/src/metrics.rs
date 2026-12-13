@@ -67,6 +67,13 @@ pub struct ByContainer {
     pub container: String,
 }
 
+/// Label set of a series split by the kind of a memory lease.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByKind {
+    /// `weights` or `workspace`.
+    pub kind: String,
+}
+
 /// Label set of a series split by CUDA error code.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByCode {
@@ -142,6 +149,14 @@ pub struct Metrics {
     pub nvjpeg_in_use: Gauge,
     /// The most device bytes nvJPEG's lane buffers held since start.
     pub nvjpeg_peak: Gauge,
+    /// Device bytes the frame pool holds from the driver, in use or cached.
+    pub pool_reserved: Gauge,
+    /// The most device bytes the frame pool held at once.
+    pub pool_reserved_peak: Gauge,
+    /// Bytes on the memory ledger by lease kind (`weights`, `workspace`).
+    pub ledger_bytes: Family<ByKind, Gauge>,
+    /// Times the idle frame pool was trimmed.
+    pub pool_trims: Counter,
     /// The in-process models' series (v0.8.0 plan 6.5); empty while no model runs in process.
     pub models: ModelMetrics,
     /// The video service's series (`op_frame_engine_video_*`), fed when a video run ends.
@@ -301,6 +316,30 @@ fn register_request_series(registry: &mut Registry, m: &Metrics) {
         "Most device bytes the decode lanes' nvJPEG buffers held.",
         m.nvjpeg_peak.clone(),
     );
+    register(
+        registry,
+        "op_frame_engine_frame_pool_reserved_bytes",
+        "Device bytes the frame pool holds from the driver now, in use or cached.",
+        m.pool_reserved.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_frame_pool_reserved_peak_bytes",
+        "Most device bytes the frame pool held at once.",
+        m.pool_reserved_peak.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_frame_pool_trims",
+        "Times the idle frame pool was trimmed, giving its cached memory back to the driver.",
+        m.pool_trims.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_ledger_bytes",
+        "Bytes on the device memory ledger, by lease kind (weights or workspace).",
+        m.ledger_bytes.clone(),
+    );
 }
 
 impl Metrics {
@@ -329,6 +368,10 @@ impl Metrics {
             colour_table_bytes: Gauge::default(),
             nvjpeg_in_use: Gauge::default(),
             nvjpeg_peak: Gauge::default(),
+            pool_reserved: Gauge::default(),
+            pool_reserved_peak: Gauge::default(),
+            ledger_bytes: Family::default(),
+            pool_trims: Counter::default(),
             models: ModelMetrics::default(),
             video: VideoMetrics::default(),
             registry: Registry::default(),
@@ -599,6 +642,29 @@ mod tests {
                 "{} ({kind}) is missing:\n{text}",
                 family.name
             );
+        }
+    }
+
+    #[test]
+    fn the_pool_and_ledger_gauges_are_exposed() {
+        let m = Metrics::new();
+        m.pool_reserved.set(11);
+        m.pool_reserved_peak.set(13);
+        m.pool_trims.inc();
+        for (kind, v) in [("weights", 17), ("workspace", 19)] {
+            m.ledger_bytes
+                .get_or_create(&ByKind { kind: kind.into() })
+                .set(v);
+        }
+        let text = m.render();
+        for line in [
+            "op_frame_engine_frame_pool_reserved_bytes 11\n",
+            "op_frame_engine_frame_pool_reserved_peak_bytes 13\n",
+            "op_frame_engine_frame_pool_trims_total 1\n",
+            "op_frame_engine_ledger_bytes{kind=\"weights\"} 17\n",
+            "op_frame_engine_ledger_bytes{kind=\"workspace\"} 19\n",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
         }
     }
 
