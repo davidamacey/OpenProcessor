@@ -14,13 +14,12 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import update
-
 from src.clients.storage.roots import build_rooted_store
 from src.config.curation_accessors import get_curation_config
 from src.config.project_context import current_project, current_project_id
 from src.config.storage import storage_root_paths
 from src.db.models.datasets import DatasetUpload
+from src.db.repos import dataset_uploads
 from src.db.session import project_tx
 from src.domain.storage_keys import make_key
 from src.services.curation.dataset_import import limits
@@ -55,11 +54,7 @@ async def _set_status(
     session: AsyncSession, project: uuid.UUID, upload_id: uuid.UUID, status: str, **values: Any
 ) -> None:
     async with project_tx(session, project):
-        await session.execute(
-            update(DatasetUpload)
-            .where(DatasetUpload.id == upload_id)
-            .values(status=status, **values)
-        )
+        await dataset_uploads.set_status(session, upload_id, status, **values)
 
 
 async def receive_and_queue(
@@ -91,10 +86,8 @@ async def receive_and_queue(
         size, digest = await receive_to_file(stream, path)
 
         async def received(rows: AsyncSession, job: JobRow) -> None:
-            await rows.execute(
-                update(DatasetUpload)
-                .where(DatasetUpload.id == upload_id)
-                .values(size_bytes=size, sha256=digest, status='received', extract_job_id=job.id)
+            await dataset_uploads.mark_received(
+                rows, upload_id, size=size, digest=digest, job_id=job.id
             )
 
         started = await jobs.start_job(
@@ -132,15 +125,11 @@ async def run_extract(ctx: JobContext) -> dict[str, Any]:
         )
     except ArchiveInvalidError:
         async with ctx.session() as session:
-            await session.execute(
-                update(DatasetUpload).where(DatasetUpload.id == upload_id).values(status='failed')
-            )
+            await dataset_uploads.set_status(session, upload_id, 'failed')
         path.unlink(missing_ok=True)
         raise
     async with ctx.session() as session:
-        await session.execute(
-            update(DatasetUpload).where(DatasetUpload.id == upload_id).values(status='extracted')
-        )
+        await dataset_uploads.set_status(session, upload_id, 'extracted')
     path.unlink(missing_ok=True)
     return {
         'upload_id': str(upload_id),

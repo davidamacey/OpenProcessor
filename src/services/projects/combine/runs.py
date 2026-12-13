@@ -10,9 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
-
 from src.db.models.datasets import CombineRun, CombineSource
+from src.db.repos import combine_runs
 from src.db.session import deployment_tx, rebound_project
 
 
@@ -78,18 +77,8 @@ async def insert_rows(
 async def find(session: AsyncSession, wanted: uuid.UUID) -> CombineRunRow | None:
     """The run of job ``wanted``; ``None`` when there is no such run."""
     async with deployment_tx(session, 'a combine route finds the target project of a job'):
-        run = (
-            await session.execute(select(CombineRun).where(CombineRun.job_id == wanted))
-        ).scalar_one_or_none()
+        run = await combine_runs.find_run(session, wanted)
         if run is None:
             return None
-        slugs = (
-            await session.execute(
-                select(CombineSource.source_slug)
-                .where(CombineSource.job_id == wanted)
-                .order_by(CombineSource.position)
-            )
-        ).scalars()
-        return CombineRunRow(
-            run.job_id, run.target_project_id, dict(run.class_mapping), list(slugs)
-        )
+        slugs = await combine_runs.source_slugs(session, wanted)
+        return CombineRunRow(run.job_id, run.target_project_id, dict(run.class_mapping), slugs)

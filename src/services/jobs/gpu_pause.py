@@ -6,21 +6,16 @@ The document is written by the arbiter tick and by ``openprocessor vlm use``
 
 from __future__ import annotations
 
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.db.models import DeploymentSetting
+from src.db.repos import gpu_arbiter
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import gpu_arbiter_state as state
 
 
 async def _document() -> object:
     async with async_session_factory()() as session, deployment_tx(session, 'gpu pause state'):
-        return (
-            await session.execute(
-                select(DeploymentSetting.value).where(DeploymentSetting.key == state.KEY)
-            )
-        ).scalar_one_or_none()
+        return await gpu_arbiter.read_value_async(session)
 
 
 async def training_claim_reason() -> str | None:

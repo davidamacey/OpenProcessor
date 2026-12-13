@@ -216,3 +216,13 @@ async def pending_region_counts(
     counts = dict.fromkeys(pending, 0)
     counts.update({r.status: int(r.n) for r in rows})
     return counts
+
+
+async def count_project_items(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """How many ``items`` rows the project holds."""
+    return int(
+        await session.scalar(
+            select(func.count()).select_from(Item).where(Item.project_id == project_id)
+        )
+        or 0
+    )

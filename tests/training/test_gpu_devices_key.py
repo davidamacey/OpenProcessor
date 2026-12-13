@@ -12,7 +12,6 @@ from sqlalchemy import inspect
 from src.db.base import Base
 from src.db.models.jobs import GpuDevice, GpuReservation
 from src.db.repos import gpu_devices
-from src.tasks.runtime import inventory
 
 
 def test_the_key_is_card_and_host() -> None:
@@ -32,4 +31,4 @@ def test_the_upsert_conflicts_on_card_and_host_and_never_rewrites_the_host() -> 
 
 
 def test_the_heartbeat_touches_only_the_rows_of_its_own_host() -> None:
-    assert 'host = :host' in str(inventory._TOUCH_DEVICES)
+    assert 'host = :host' in str(gpu_devices._TOUCH)

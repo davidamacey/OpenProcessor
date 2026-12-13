@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, tuple_
 
 from src.db.models.jobs import GpuDevice
 
@@ -19,6 +19,7 @@ from src.db.models.jobs import GpuDevice
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
 
@@ -55,8 +56,18 @@ UPSERT = text(
 )
 
 
+_TOUCH = text(
+    'UPDATE gpu_devices SET seen_at = now() WHERE host = :host AND gpu_uuid = ANY(:uuids)'
+)
+
+
 def upsert(session: Session, cards: Sequence[Card]) -> None:
     session.execute(UPSERT, [vars(c) for c in cards])
+
+
+def touch_seen(session: Session, host: str, uuids: Sequence[str]) -> None:
+    """Mark the cards of ``host`` named by ``uuids`` as seen now."""
+    session.execute(_TOUCH, {'host': host, 'uuids': list(uuids)})
 
 
 def on_host(session: Session, host: str) -> list[Card]:
@@ -81,6 +92,14 @@ def at_positions(session: Session, positions: Sequence[int]) -> list[Card]:
         .order_by(GpuDevice.gpu_uuid, GpuDevice.seen_at.desc())
     )
     return _cards(found.scalars())
+
+
+async def nvml_indexes(session: AsyncSession, cards: Sequence[tuple[str, str]]) -> list[int]:
+    """The ``nvml_index`` of each ``(gpu_uuid, host)`` card that has a row."""
+    found = await session.execute(
+        select(GpuDevice.nvml_index).where(tuple_(GpuDevice.gpu_uuid, GpuDevice.host).in_(cards))
+    )
+    return list(found.scalars())
 
 
 def _cards(rows: Iterable[GpuDevice]) -> list[Card]:

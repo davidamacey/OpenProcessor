@@ -16,20 +16,21 @@ timestamp is young.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import redis
 from kombu.exceptions import KombuError
-from sqlalchemy import select, tuple_
 
 from src.clients import task_queue
 from src.config.env import env_str
 from src.config.queue import TaskQueues
-from src.db.models.jobs import GpuDevice, WorkerCapability
-from src.db.repos import worker_liveness
+from src.db.repos import gpu_devices, worker_liveness
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.gpu_order import host_id_at, parse_order
 
+
+if TYPE_CHECKING:
+    from src.db.models.jobs import WorkerCapability
 
 INSPECT_TIMEOUT_S = 1.0
 BROKER_ERRORS = (task_queue.QueueUnavailable, KombuError, redis.RedisError, OSError)
@@ -52,10 +53,7 @@ async def consumer_hosts(queue: str = TaskQueues.GPU_TRAIN) -> set[str]:
 
 async def _capabilities(queue: str) -> list[WorkerCapability]:
     async with async_session_factory()() as session, deployment_tx(session, 'trainer capabilities'):
-        found = await session.execute(
-            select(WorkerCapability).where(WorkerCapability.queue == queue)
-        )
-        return list(found.scalars())
+        return await worker_liveness.queue_capabilities(session, queue)
 
 
 async def read_trainer_gpu_order(queue: str = TaskQueues.GPU_TRAIN) -> list[int] | None:
@@ -74,12 +72,7 @@ async def read_trainer_gpu_order(queue: str = TaskQueues.GPU_TRAIN) -> list[int]
     if not rows:
         return None
     async with async_session_factory()() as session, deployment_tx(session, 'trainer gpu order'):
-        found = await session.execute(
-            select(GpuDevice.nvml_index).where(
-                tuple_(GpuDevice.gpu_uuid, GpuDevice.host).in_(cards)
-            )
-        )
-        positions = list(found.scalars())
+        positions = await gpu_devices.nvml_indexes(session, cards)
     order = parse_order(env_str('OP_TRAIN_GPU_ORDER'))
     return sorted(host_id_at(order, position) for position in positions)
 

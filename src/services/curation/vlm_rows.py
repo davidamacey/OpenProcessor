@@ -14,8 +14,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func
-
+from src.db.repos.vlm_work import database_clock
 from src.domain.fold_class import _VLM_WIRE_SOURCE
 from src.domain.ingest_class_sources import OPEN_VOCAB_TARGET_CLASS_SOURCE
 from src.domain.wire_ids import parse_dashed
@@ -76,7 +75,7 @@ def opinion_row(
         'proposed_class': proposed_class,
         'empty_reason': empty_reason,
         'via': via,
-        'created_at': func.now(),
+        'created_at': database_clock(),
     }
 
 
