@@ -9,7 +9,7 @@ model name, deployment-wide (no project, no row security: the same data as ``ser
 is the model's own value, so a row says only what differs, and a new export of the model keeps the user's
 choices. ``PUT /models/{name}/suppression`` writes it, ingest and ``/detect`` read it.
 
-A new table, so no existing row is rewritten. The unique key on ``model_name`` is the index of both
+A new table, so no existing row is rewritten; a replay of the revision leaves a table it finds as it is. The unique key on ``model_name`` is the index of both
 statements (the read by name and the upsert's arbiter); the integer key is the identity every table has and
 nothing outside refers to. The bounds are checks so a value no route accepts can never be stored.
 
@@ -21,6 +21,7 @@ https://www.postgresql.org/docs/18/sql-insert.html); Alembic operations
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from alembic import op
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, Table, ck, pk, uq
@@ -54,7 +55,15 @@ MODEL_SUPPRESSION_SETTINGS = Table(
 
 
 def upgrade() -> None:
-    op.execute(MODEL_SUPPRESSION_SETTINGS.create_sql())
+    # the installed-database catch-up replays a revision over a database that already holds it; ``CREATE TABLE`` of
+    # the shared builder has no ``IF NOT EXISTS`` form, so the revision asks the catalogue first
+    if op.get_context().as_sql or (
+        op.get_bind()
+        .execute(sa.text('SELECT to_regclass(:name)'), {'name': MODEL_SUPPRESSION_SETTINGS.name})
+        .scalar()
+        is None
+    ):
+        op.execute(MODEL_SUPPRESSION_SETTINGS.create_sql())
 
 
 def downgrade() -> None:
