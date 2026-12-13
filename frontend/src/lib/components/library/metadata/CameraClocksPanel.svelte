@@ -7,6 +7,7 @@
    * suggest the offset. The files are never written, and an edit is one operation the toast can undo.
    */
   import Button from '$components/ui/Button.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -33,6 +34,7 @@
   let cameras = $state.raw<Camera[]>([]);
   let cursor = $state<string | null>(null);
   let loadingMore = $state(false);
+  let moreError = $state<unknown>(null);
   let editing = $state<{ id: string; seconds: number } | null>(null);
   let picking = $state<Pick | null>(null);
   let suggestion = $state<ClockFromPair | null>(null);
@@ -59,10 +61,11 @@
 
   async function more(): Promise<void> {
     loadingMore = true;
+    moreError = null;
     try {
       await load(true);
     } catch (e) {
-      toastStore.error(apiErrorText(e));
+      moreError = e;
     } finally {
       loadingMore = false;
     }
@@ -225,11 +228,17 @@
       {/each}
     </ul>
     {#if cursor}
-      <div class="mt-3">
-        <Button loading={loadingMore} onclick={() => void more()}>
-          Show more cameras
-        </Button>
-      </div>
+      <InfiniteFooter
+        shown={cameras.length}
+        total={0}
+        capped={false}
+        unknown
+        noun="cameras"
+        loading={loadingMore}
+        error={moreError}
+        testid="camera-clocks-more"
+        onmore={more}
+      />
     {/if}
   {/if}
 </Section>
