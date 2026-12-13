@@ -6,7 +6,7 @@
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import type { TodayMemory } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
@@ -30,11 +30,11 @@
     class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-card bg-surface-2"
   >
     {#if memory.cover_url}
-      <img
-        src={resolveApiUrl(memory.cover_url)}
-        alt=""
-        loading="lazy"
-        class="size-full object-cover"
+      <CoveredPicture
+        src={memory.cover_url}
+        boxes={memory.redact}
+        pending={memory.redact_pending}
+        class="size-full"
       />
     {:else}
       <Icon name="memories" size={24} class="text-fg-3" />

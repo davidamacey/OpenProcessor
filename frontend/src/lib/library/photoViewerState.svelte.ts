@@ -12,7 +12,11 @@
  * the context they were read in, so an answer read for another list (a filter changed under it)
  * can never fill this one.
  */
-import type { PhotoDetail, PhotoNeighbours } from '$contracts/ts/libraryWire';
+import type {
+  PhotoDetail,
+  PhotoNeighbours,
+  PictureRedaction,
+} from '$contracts/ts/libraryWire';
 import { getPhotoDetail, getPhotoNeighbours } from '$lib/api_libraryMetadata';
 import {
   MAX_NEIGHBOUR_REACH,
@@ -33,7 +37,12 @@ export interface StripTile {
   id: string;
   /** The served thumbnail (with its `c` cache key); absent until a read serves one for the photo. */
   thumbUrl: string | undefined;
+  /** What is drawn over the thumbnail (the served blur and cover). */
+  redact: PictureRedaction;
 }
+
+/** A photo whose redaction nothing served is covered whole. */
+const UNKNOWN: PictureRedaction = { redact: [], redact_pending: true };
 
 export class PhotoViewerState {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
@@ -58,6 +67,9 @@ export class PhotoViewerState {
    *  photo's new `c` is never mixed with an old one. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a read cache: `strip` is the reactive output
   readonly #thumbs = new Map<string, string>();
+  /** What is drawn over each thumbnail of `#thumbs`, kept and dropped with it. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a read cache: `strip` is the reactive output
+  readonly #redactions = new Map<string, PictureRedaction>();
   /** Bumped whenever the kept answers are dropped; a read started before that may not keep its answer. */
   #epoch = 0;
   #ctrl = new AbortController();
@@ -160,8 +172,13 @@ export class PhotoViewerState {
       if (signal.aborted) return false;
       this.detail = loaded;
       // The open photo's own tile: the neighbours serve no thumbnail for the photo they were read for.
-      if (!this.#thumbs.has(loaded.image_id))
+      if (!this.#thumbs.has(loaded.image_id)) {
         this.#thumbs.set(loaded.image_id, loaded.preview_url);
+        this.#redactions.set(loaded.image_id, {
+          redact: loaded.redact,
+          redact_pending: loaded.redact_pending,
+        });
+      }
       this.status = 'ready';
       return true;
     } catch (e) {
@@ -207,6 +224,7 @@ export class PhotoViewerState {
   #forget(): void {
     this.#held.clear();
     this.#thumbs.clear();
+    this.#redactions.clear();
     this.#epoch++;
   }
 
@@ -235,9 +253,19 @@ export class PhotoViewerState {
     const kind = kindHeld(id, this.#held.values()) ?? 'photo';
     this.#held.set(id, read);
     const { before, after, before_thumbnail_urls: bu, after_thumbnail_urls: au } = read.n;
-    before.forEach((other, i) => this.#thumbs.set(other, bu[i] ?? ''));
-    after.forEach((other, i) => this.#thumbs.set(other, au[i] ?? ''));
-    for (const [other, derived] of around(id, kind, this.#thumbs.get(id) ?? '', read)) {
+    before.forEach((other, i) => {
+      this.#thumbs.set(other, bu[i] ?? '');
+      this.#redactions.set(other, read.n.before_redactions[i] ?? UNKNOWN);
+    });
+    after.forEach((other, i) => {
+      this.#thumbs.set(other, au[i] ?? '');
+      this.#redactions.set(other, read.n.after_redactions[i] ?? UNKNOWN);
+    });
+    const own = {
+      thumbnailUrl: this.#thumbs.get(id) ?? '',
+      redaction: this.#redactions.get(id) ?? UNKNOWN,
+    };
+    for (const [other, derived] of around(id, kind, own, read)) {
       const held = this.#held.get(other);
       if (!held || fill(derived) >= fill(held)) this.#held.set(other, derived);
     }
@@ -259,7 +287,11 @@ export class PhotoViewerState {
   }
 
   #tile(id: string): StripTile {
-    return { id, thumbUrl: this.#thumbs.get(id) || undefined };
+    return {
+      id,
+      thumbUrl: this.#thumbs.get(id) || undefined,
+      redact: this.#redactions.get(id) ?? UNKNOWN,
+    };
   }
 
   #rebuild(id: string): void {

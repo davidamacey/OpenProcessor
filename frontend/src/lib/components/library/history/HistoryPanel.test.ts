@@ -122,6 +122,34 @@ describe('HistoryPanel', () => {
     expect(q('history-more-photos')).toBeNull();
   });
 
+  it('draws the served blur and cover over each photo of a row, and covers one that is pending', async () => {
+    api.getLibraryOperations.mockResolvedValue(page([row(2)]));
+    api.getLibraryOperation.mockResolvedValue({
+      ...row(2),
+      photos: [
+        {
+          ...tile(1),
+          redact: [{ kind: 'face', style: 'blur', box: [0.2, 0.2, 0.4, 0.4] }],
+          redact_pending: false,
+        },
+        { ...tile(2), redact: [], redact_pending: true },
+      ],
+      next_cursor: null,
+    });
+    mountUi(HistoryPanel, { onclose: vi.fn() });
+    await settle();
+    q('history-open')!.click();
+    await settle();
+    const [covered, pending] = [...q('history-photos')!.querySelectorAll('li')];
+    const img = covered!.querySelector('img')!;
+    Object.defineProperty(img, 'naturalWidth', { value: 1500 });
+    Object.defineProperty(img, 'naturalHeight', { value: 1000 });
+    img.dispatchEvent(new Event('load'));
+    flushSync();
+    expect(covered!.querySelectorAll('[data-testid="redact-box"]')).toHaveLength(1);
+    expect(pending!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+  });
+
   it('Mine asks the server for the caller own operations', async () => {
     api.getLibraryOperations.mockResolvedValue(page([row(3)]));
     mountUi(HistoryPanel, { onclose: vi.fn() });

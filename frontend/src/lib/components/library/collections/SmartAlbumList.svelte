@@ -107,6 +107,8 @@
             ? count(a)
             : `${count(a)} · ${wordsOf(ALBUM_KIND_LABELS, a.kind)}`}
           coverUrl={a.cover_url}
+          redact={a.redact}
+          redactPending={a.redact_pending}
           icon="smart-album"
           testid="smart-album-card"
         />

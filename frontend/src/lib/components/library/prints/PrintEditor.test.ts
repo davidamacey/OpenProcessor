@@ -61,6 +61,8 @@ const slot = (id: string, over: Partial<PrintSlot> = {}): PrintSlot => ({
   ppi_words: 'May look soft at this size.',
   locked: false,
   stale: false,
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 const page = (

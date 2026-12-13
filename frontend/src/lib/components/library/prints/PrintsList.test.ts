@@ -49,6 +49,8 @@ const card = (over: Partial<PrintCard> = {}): PrintCard => ({
   output_status: null,
   created_at: '2026-06-10T10:00:00Z',
   updated_at: '2026-06-11T10:00:00Z',
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 

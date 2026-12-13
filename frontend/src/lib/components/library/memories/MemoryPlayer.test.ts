@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import MemoryPlayer from './MemoryPlayer.svelte';
+import { getVideoRedaction } from '$lib/api_libraryVideo';
 import { clipSources } from './clipSources';
 import { warmPictures } from './pictureWarmup';
 import { cropTransform } from './timelineFrames';
@@ -9,9 +10,25 @@ import type { TimelineDocument } from '$contracts/ts/libraryWire';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./pictureWarmup', () => ({ warmPictures: vi.fn() }));
+vi.mock('$lib/api_libraryVideo', () => ({ getVideoRedaction: vi.fn() }));
 vi.mock('./clipSources', () => ({
   clipSources: vi.fn().mockResolvedValue({ v1: { hls: null, file: '/v1/file.mp4' } }),
 }));
+
+/** The served spans of a video with nothing to cover. */
+const NO_SPANS = { interval_s: 2, spans: [], pending: false, next_from_s: null };
+
+beforeEach(() => {
+  vi.mocked(getVideoRedaction).mockResolvedValue(NO_SPANS);
+});
+
+/** Lets the files and the spans of the clip shots arrive. */
+const settleClips = async () => {
+  for (let i = 0; i < 6; i++) {
+    await tick();
+    await Promise.resolve();
+  }
+};
 
 /** The served cover of the clip's video: nothing to blur, nothing pending. */
 const CLEAR_V1 = new Map([['v1', { redact: [], redact_pending: false }]]);
@@ -96,7 +113,7 @@ describe('MemoryPlayer with a clip shot', () => {
   const props = {
     timeline: clipTimeline,
     previewUrls: {},
-    aspects: new Map(),
+    aspects: new Map([['v1', 1.5]]),
     alts: new Map(),
     covers: CLEAR_V1,
     musicLabel: 'Dawn',
@@ -116,8 +133,7 @@ describe('MemoryPlayer with a clip shot', () => {
 
   it('shows the clip only during its shot and sets it to the span at the playhead', async () => {
     const el = mountUi(MemoryPlayer, props);
-    await tick();
-    await Promise.resolve();
+    await settleClips();
     expect(el.querySelector('[data-testid="stage-clip"]')).toBeNull();
     await seekTo(el, 5);
     const clip = el.querySelector<HTMLVideoElement>('[data-testid="stage-clip"]')!;
@@ -128,26 +144,75 @@ describe('MemoryPlayer with a clip shot', () => {
     expect(el.querySelector('[data-testid="stage-clip"]')).toBeNull();
   });
 
-  it('plays no clip of a video that carries a served cover, or waits for one', async () => {
-    for (const cover of [
-      {
-        redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
-        redact_pending: false,
-      },
-      { redact: [], redact_pending: true },
+  it('plays no clip while the cover of the video is pending or its aspect is unknown', async () => {
+    for (const changed of [
+      { covers: new Map([['v1', { redact: [], redact_pending: true }]]) },
+      { aspects: new Map() },
+      { covers: new Map() },
     ]) {
-      const el = mountUi(MemoryPlayer, { ...props, covers: new Map([['v1', cover]]) });
-      await tick();
-      await Promise.resolve();
+      const el = mountUi(MemoryPlayer, { ...props, ...changed });
+      await settleClips();
       await seekTo(el, 5);
       expect(el.querySelector('[data-testid="stage-clip"]')).toBeNull();
     }
   });
 
+  it('plays no clip until every span of its video is read, and none when they are pending or fail', async () => {
+    const reads: (() => void)[] = [
+      () =>
+        vi.mocked(getVideoRedaction).mockResolvedValue({ ...NO_SPANS, pending: true }),
+      () => vi.mocked(getVideoRedaction).mockRejectedValue(new Error('down')),
+      () => vi.mocked(getVideoRedaction).mockReturnValue(new Promise(() => undefined)),
+    ];
+    for (const arrange of reads) {
+      arrange();
+      const el = mountUi(MemoryPlayer, props);
+      await settleClips();
+      await seekTo(el, 5);
+      expect(el.querySelector('[data-testid="stage-clip"]')).toBeNull();
+    }
+  });
+
+  it('draws the served spans over the playing clip at its own time, and covers it until the frame is there', async () => {
+    const face = {
+      kind: 'face',
+      style: 'blur',
+      t0_s: 11,
+      t1_s: 13,
+      box: [0.2, 0.2, 0.4, 0.4],
+    };
+    const late = {
+      kind: 'plate',
+      style: 'cover',
+      t0_s: 13,
+      t1_s: 14,
+      box: [0.5, 0.5, 0.7, 0.6],
+    };
+    vi.mocked(getVideoRedaction).mockResolvedValue({ ...NO_SPANS, spans: [face, late] });
+    const el = mountUi(MemoryPlayer, props);
+    await settleClips();
+    await seekTo(el, 5);
+    const clip = el.querySelector<HTMLVideoElement>('[data-testid="stage-clip"]')!;
+    expect(clip.currentTime).toBeCloseTo(12);
+    // the frame asked for has not been shown yet: the whole clip is covered
+    expect(el.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-testid="redact-box"]')).toHaveLength(0);
+    clip.dispatchEvent(new Event('seeked'));
+    await tick();
+    expect(el.querySelector('[data-testid="redact-pending"]')).toBeNull();
+    const drawn = [...el.querySelectorAll<HTMLElement>('[data-testid="redact-box"]')];
+    expect(drawn.map((d) => d.dataset.kind)).toEqual(['face']);
+    // the playhead moves on inside the shot: the later span replaces the earlier one
+    await seekTo(el, 6.5);
+    clip.dispatchEvent(new Event('seeked'));
+    await tick();
+    const later = [...el.querySelectorAll<HTMLElement>('[data-testid="redact-box"]')];
+    expect(later.map((d) => d.dataset.kind)).toEqual(['plate']);
+  });
+
   it('plays and pauses the clip with the slideshow', async () => {
     const el = mountUi(MemoryPlayer, props);
-    await tick();
-    await Promise.resolve();
+    await settleClips();
     await seekTo(el, 5);
     el.querySelector<HTMLButtonElement>('[data-testid="player-toggle"]')!.click();
     await tick();
@@ -391,7 +456,7 @@ describe('MemoryPlayer plays a clip from the prepared stream, and falls back', (
   const props = {
     timeline: streamTimeline,
     previewUrls: {},
-    aspects: new Map(),
+    aspects: new Map([['v1', 1.5]]),
     alts: new Map(),
     covers: CLEAR_V1,
     musicLabel: null,
@@ -410,8 +475,7 @@ describe('MemoryPlayer plays a clip from the prepared stream, and falls back', (
 
   it('puts the prepared stream on the stage, not the original file', async () => {
     const el = mountUi(MemoryPlayer, props);
-    await tick();
-    await Promise.resolve();
+    await settleClips();
     const slider = el.querySelector<HTMLInputElement>('[data-testid="player-position"]')!;
     slider.value = '1';
     slider.dispatchEvent(new Event('input', { bubbles: true }));
@@ -423,8 +487,7 @@ describe('MemoryPlayer plays a clip from the prepared stream, and falls back', (
 
   it('turns to the plain file when the stream fails, and to the still when the file fails', async () => {
     const el = mountUi(MemoryPlayer, props);
-    await tick();
-    await Promise.resolve();
+    await settleClips();
     const slider = el.querySelector<HTMLInputElement>('[data-testid="player-position"]')!;
     slider.value = '1';
     slider.dispatchEvent(new Event('input', { bubbles: true }));
@@ -462,7 +525,7 @@ describe('MemoryPlayer leaves nothing playing', () => {
   const props = {
     timeline: endTimeline,
     previewUrls: {},
-    aspects: new Map(),
+    aspects: new Map([['v1', 1.5]]),
     alts: new Map(),
     covers: CLEAR_V1,
     musicLabel: 'Dawn',
@@ -568,8 +631,7 @@ describe('MemoryPlayer leaves nothing playing', () => {
     document.body.appendChild(target);
     const instance = mount(MemoryPlayer, { target, props });
     flushSync();
-    await tick();
-    await Promise.resolve();
+    await settleClips();
     const music = target.querySelector<HTMLAudioElement>('[data-testid="player-audio"]')!;
     const slider = target.querySelector<HTMLInputElement>(
       '[data-testid="player-position"]',

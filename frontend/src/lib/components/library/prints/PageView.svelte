@@ -9,6 +9,8 @@
    * from an attribute, so they are a picture of words and not words the control shows (WCAG 2.2 SC 2.5.3
    * Label in Name: the name of the control has to contain the text it shows).
    */
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { PrintPage, PrintSlot } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
@@ -55,23 +57,29 @@
 {#snippet picture(slot: PrintSlot)}
   {#if slot.thumb_url && !slot.stale}
     {#if slot.fit === 'whole'}
-      <img
-        src={resolveApiUrl(slot.thumb_url)}
-        alt=""
-        class="size-full bg-fg-1 object-contain"
-        draggable="false"
+      <CoveredPicture
+        src={slot.thumb_url}
+        boxes={slot.redact}
+        pending={slot.redact_pending}
+        fit="contain"
+        class="size-full bg-fg-1"
       />
     {:else}
       {@const img = fillImagePx(slot.box_mm, slot.crop, scale)}
-      <img
-        src={resolveApiUrl(slot.thumb_url)}
-        alt=""
+      <div
         class="pointer-events-none absolute max-w-none"
         style="left:{px(img.left)};top:{px(img.top)};width:{px(img.width)};height:{px(
           img.height,
         )}"
-        draggable="false"
-      />
+      >
+        <img
+          src={resolveApiUrl(slot.thumb_url)}
+          alt=""
+          class="size-full"
+          draggable="false"
+        />
+        <RedactLayer boxes={slot.redact} pending={slot.redact_pending} />
+      </div>
     {/if}
   {:else}
     <span class="flex size-full items-center justify-center text-fg-3">

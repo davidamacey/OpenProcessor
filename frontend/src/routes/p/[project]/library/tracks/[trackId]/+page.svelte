@@ -21,7 +21,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { VideoAlong } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { getTrackVideos } from '$lib/api_libraryVideo';
   import { plural } from '$lib/format/plural';
@@ -238,12 +238,11 @@
                       data-testid="photo-along"
                       data-image-id={photo.image_id}
                     >
-                      <img
-                        src={resolveApiUrl(photo.thumbnail_url)}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        class="aspect-square w-full rounded-chip bg-surface-2 object-cover"
+                      <CoveredPicture
+                        src={photo.thumbnail_url}
+                        boxes={photo.redact}
+                        pending={photo.redact_pending}
+                        class="aspect-square w-full rounded-chip bg-surface-2"
                       />
                       <span class="tabular-nums">
                         Photo taken {formatUtc(Date.parse(photo.taken_utc))}

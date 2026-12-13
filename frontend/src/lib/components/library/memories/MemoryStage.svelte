@@ -8,7 +8,8 @@
    * over the first shot of a chapter. Which motion, cell, slide or title a shot has is the server's;
    * nothing is chosen here. The served blur and cover of each photo are drawn in the photo's own
    * rectangle (through the same transform as the picture), and a photo the server did not describe,
-   * or whose boxes are pending, is covered whole. With reduced motion the pictures hold still and every change between
+   * or whose boxes are pending, is covered whole. A playing clip has the served spans of its video drawn
+   * over it at its own time, and is covered whole until the frame asked for is on screen. With reduced motion the pictures hold still and every change between
    * shots is a crossfade (https://developer.mozilla.org/docs/Web/CSS/@media/prefers-reduced-motion).
    */
   import '@videojs/html/media/hlsjs-video';
@@ -17,7 +18,11 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
-  import type { MemoryPhoto, TimelineDocument } from '$contracts/ts/libraryWire';
+  import type {
+    MemoryPhoto,
+    RedactSpan,
+    TimelineDocument,
+  } from '$contracts/ts/libraryWire';
   import { cropTransform, isWholePhoto, type Frame } from './timelineFrames';
   import type { ClipElement } from './clipPlayback';
   import { presetFacts } from './memoryWords';
@@ -38,7 +43,15 @@
     /** What the clip is: a plain file, or the prepared HLS stream. */
     clipMedia?: 'video' | 'hls';
     video?: ClipElement | undefined;
+    /** The served blur and cover spans of the playing clip's video, and its aspect. */
+    clipSpans?: readonly RedactSpan[];
+    clipAspect?: number;
+    /** The video's time the frame on screen is at; unset until the clip shows the frame asked for, and
+     *  the whole clip is then covered. */
+    clipTime?: number;
     onclipready?: () => void;
+    /** The clip finished a seek: the frame on screen is the one asked for. */
+    onclipseeked?: () => void;
     /** The clip could not be played (the player then tries the next way, or shows the still). */
     onclipfailed?: () => void;
   }
@@ -53,7 +66,11 @@
     clipSrc = null,
     clipMedia = 'video',
     video = $bindable(),
+    clipSpans = [],
+    clipAspect,
+    clipTime,
     onclipready,
+    onclipseeked,
     onclipfailed,
   }: Props = $props();
 
@@ -230,6 +247,7 @@
         muted
         aria-hidden="true"
         onloadedmetadata={onclipready}
+        onseeked={onclipseeked}
         onerror={onclipfailed}
         data-testid="stage-clip"
       ></hlsjs-video>
@@ -244,10 +262,18 @@
         muted
         aria-hidden="true"
         onloadedmetadata={onclipready}
+        onseeked={onclipseeked}
         onerror={onclipfailed}
         data-testid="stage-clip"
       ></video>
     {/if}
+    <RedactLayer
+      spans={clipSpans}
+      time={clipTime}
+      pending={clipTime === undefined}
+      aspect={clipAspect}
+      fit="contain"
+    />
   {/if}
   {#if picture.failure}
     <div
