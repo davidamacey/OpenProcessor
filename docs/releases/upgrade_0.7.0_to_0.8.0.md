@@ -51,7 +51,7 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | Triton engines (`model.plan`) are replaced by the engine's own weights (`model.safetensors`, `model.json`) | A | the upgrade runs every model group of the install's tiers: each checkpoint is fetched from its publisher, checked against its pinned SHA-256 and converted (`model_setup_run_groups`, `tests/installer/test_model_setup.py`) | None, with internet access (next row) |
 | The model files come from their publishers, not from this project's release | C | a 0.7.0 model cache holds the release's ONNX files, not the publishers' checkpoints, so the first 0.8.0 install of each group downloads them once | The upgrade needs internet access. With none, a model group fails and the summary names it; the engine cannot serve it until `./openprocessor models install` runs with access |
 | The plate models are `plate_detector` and `plate_reader` (were `identity_text_detector`, `identity_text_reader`) | A | `migrate_model_renames` copies the supplied detector (the old copy stays), moves the model folders and renames the preload list; revisions `0075` and `0076` rename the stored names. `tests/installer/test_model_renames.py`, `tests/installer/test_plate_detector_group.py` | None |
-| A detector you uploaded (`POST /models/upload`) or a model you promoted from a training run in 0.7.0 | C (B follow-up) | its folder holds only a 0.7.0 engine, which 0.8.0 cannot load, and no step converts it. An uploaded model keeps its checkpoint in `pytorch_models/`, a promoted one in its training run | Before the upgrade, take such a model out of `OP_TRITON_PRELOAD` (renamed `OP_MODEL_PRELOAD` by the upgrade; the engine refuses to start with a preloaded model it cannot load). After it, convert an uploaded model with `POST /models/{model_name}/export`, and promote a trained run again with `POST /curation/projects/{project}/train/promote/{job_id}` and `"overwrite": true` (the new version is served) |
+| A detector you uploaded (`POST /models/upload`) or a model you promoted from a training run in 0.7.0 | A (C when the source file is gone) | its folder holds only a 0.7.0 engine, which 0.8.0 cannot load. The installer takes each such model out of `OP_MODEL_PRELOAD` before the start and, once the stack is healthy, converts it again in the same version folder (`scripts/lib/legacy_models.sh`, `export/convert_legacy.py`): an uploaded model from its checkpoint in `pytorch_models/`, a promoted one from the checkpoint of the run behind its live promotion; a converted model goes back into the list. `tests/installer/test_legacy_models.py`, `tests/export/test_convert_legacy.py`, `tests/models/test_upgrade_in_place.py`, `tests/promote/test_promoted_artifact_key.py` | None, unless the install summary names a model whose source file is gone: upload it again with `POST /models/upload`, or promote the run again with `POST /curation/projects/{project}/train/promote/{job_id}` and `"overwrite": true`; `./setup-openprocessor.sh --repair` retries |
 | Old engine files (`model.plan`) stay in `models/` | A (not read) | none | Optional: delete them to free disk |
 
 ## Database (applied by `db-migrate` on the first start)
@@ -111,9 +111,9 @@ What you may have to do:
 - **Internet access during the upgrade.** Every model is now the publisher's own file, downloaded and converted on
   your machine; a 0.7.0 install does not hold those files yet. Without access a model group fails and the summary
   names it: run `./openprocessor models install` when access is back.
-- **Detectors you uploaded or promoted in 0.7.0 must be converted again.** Before upgrading, take them out of
-  `OP_TRITON_PRELOAD`. After it, `POST /models/{model_name}/export` for an uploaded model, or promote the training
-  run again with `"overwrite": true`.
+- **Detectors you uploaded or promoted in 0.7.0** are converted by the upgrade. Only a model whose source file is gone
+  is named in the install summary: upload it again, or promote the run again with `"overwrite": true`;
+  `./setup-openprocessor.sh --repair` retries.
 - **Upgrade the server before the phone apps.** A 0.7.0 phone app keeps working with a 0.8.0 server; a 0.8.0 phone
   app cannot report to a 0.7.0 server.
 - **Scripts and clients of the API**: identity text is plate text in routes, fields and error codes; removed request

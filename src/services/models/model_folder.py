@@ -76,6 +76,37 @@ def place_native(built: Path, version_dir: Path) -> None:
         raise
 
 
+def place_native_over(built: Path, version_dir: Path) -> None:
+    """Add the converted pair to a version folder that exists and holds no converted model.
+
+    The 0.8.0 upgrade of a model a person uploaded or promoted in 0.7.0: its version folder holds
+    only the old engine (``model.plan``). The version number stays, so the rows that name it stay
+    true, and the old file is not touched. Same order as :func:`place_native` (manifest last); a
+    failure removes what this call wrote and nothing else.
+
+    Raises:
+        FileNotFoundError: ``version_dir`` is not a folder.
+        FileExistsError: ``version_dir`` already holds a converted model.
+    """
+    if not version_dir.is_dir():
+        raise FileNotFoundError(f'{version_dir} is not a model version folder')
+    if is_native_model(version_dir):
+        raise FileExistsError(f'{version_dir} already holds a converted model')
+    written: list[Path] = []
+    try:
+        for name in (WEIGHTS_FILE, MANIFEST_FILE):
+            staging = version_dir / f'.{name}.partial'
+            written.append(staging)
+            shutil.copyfile(built / name, staging)
+            final = version_dir / name
+            written.append(final)
+            staging.replace(final)
+    except BaseException:
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+
+
 def roll_back(
     model_dir: Path, version_dir: Path, saved: Mapping[str, bytes], *, keep_folder: bool
 ) -> None:

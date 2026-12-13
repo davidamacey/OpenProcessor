@@ -4573,6 +4573,8 @@ EOF
         source "${OP_DIR}/scripts/lib/retired_env.sh"
         # shellcheck source=scripts/lib/model_renames.sh
         source "${OP_DIR}/scripts/lib/model_renames.sh"
+        # shellcheck source=scripts/lib/legacy_models.sh
+        source "${OP_DIR}/scripts/lib/legacy_models.sh"
         # shellcheck source=scripts/lib/segmenter_weights.sh
         source "${OP_DIR}/scripts/lib/segmenter_weights.sh"
         # shellcheck source=scripts/lib/cropwright_access.sh
@@ -5000,6 +5002,13 @@ EOF
         # Commit: every check that can refuse has passed. From here the new configuration stays whatever
         # happens next (model setup and the start have their own repair path: --repair).
         _OP_UNDO_DIR=""
+        # A detector uploaded or promoted in 0.7.0 has only an engine this release cannot load, and the engine
+        # refuses to start with one in its preload list: take it out now, convert it once the stack is healthy.
+        if [[ "$OP_DRY_RUN" == 1 ]]; then
+            legacy_models_hold "$OP_DIR" --dry-run
+        else
+            legacy_models_hold "$OP_DIR"
+        fi
         if [[ "$OP_NO_START" == 1 ]]; then
             log_info "--no-start: configuration and images are ready; nothing was started"
             HEALTH_RESULT="not-started"
@@ -5041,6 +5050,15 @@ EOF
         _has_tier video && log_info "video engine: it builds its TensorRT models on the first start (a few minutes); ./openprocessor status shows it healthy when it is ready"
         local health_rc=0
         run_health || health_rc=1
+        if [[ "$OP_DRY_RUN" != 1 && "$health_rc" == 0 ]]; then
+            log_step "Detectors uploaded or promoted in 0.7.0"
+            legacy_models_convert "$OP_DIR"
+            if [[ "$LEGACY_MODELS_RESTORED" == 1 ]]; then
+                log_info "restarting the engine so it loads the converted detectors"
+                dc up -d --no-deps frame-engine || log_warn "the engine did not restart: ./openprocessor restart frame-engine loads the converted detectors"
+                run_health || health_rc=1
+            fi
+        fi
         if [[ "$OP_SAMPLE_DATA" == 1 ]]; then
             log_step "Sample data (public COCO subset)"
             if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then

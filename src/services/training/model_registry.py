@@ -8,11 +8,13 @@ a deployment transaction of their own and return plain values; callers hold no s
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
-from src.db.repos import models as repo, projects as projects_repo
+from src.db.repos import models as repo, projects as projects_repo, training_runs as runs_repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.domain.wire_ids import parse_dashed
 from src.services.projects import membership
+from src.services.training.run_wire import checkpoint_path_of
 
 
 if TYPE_CHECKING:
@@ -85,6 +87,42 @@ async def owned_shares(slug: str) -> list[tuple[repo.LiveModel, list[str]]]:
         return list(grouped.values())
 
     return await _read('models a project shares', work)
+
+
+class PromotedSource(NamedTuple):
+    """Where a promoted model's training run left its checkpoint, and which version is served."""
+
+    version: int
+    checkpoint_path: str | None
+    project_slug: str
+    run_job_id: str | None
+
+
+async def promoted_source(triton_name: str) -> PromotedSource | None:
+    """The live promotion of ``triton_name`` with the checkpoint path its run recorded.
+
+    ``None`` when no project holds a live promotion of the name. ``checkpoint_path`` is ``None``
+    when the run or its record is gone (the 0.8.0 upgrade then cannot convert the model again).
+    """
+
+    async def work(session: AsyncSession) -> PromotedSource | None:
+        live = await repo.get_live(session, triton_name)
+        if live is None:
+            return None
+        run_id = None if live.run_job_id is None else parse_dashed(live.run_job_id)
+        run = (
+            None
+            if run_id is None
+            else await session.run_sync(lambda sync: runs_repo.get(sync, run_id))
+        )
+        return PromotedSource(
+            live.promotion.triton_version,
+            None if run is None else checkpoint_path_of(run),
+            live.owner_slug,
+            live.run_job_id,
+        )
+
+    return await _read('the run behind a promoted model', work)
 
 
 async def all_live() -> list[repo.LiveModel]:

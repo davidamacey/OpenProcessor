@@ -43,7 +43,7 @@ def new_model(project, name: str, labels=('car', 'truck')) -> repo.NewModel:
         family='yolo26',
         task='detect',
         labels=labels,
-        artifact_storage_key=f'models/{name}/1/model.plan',
+        artifact_storage_key=f'models/{name}/1/model.safetensors',
         created_by='test',
     )
 

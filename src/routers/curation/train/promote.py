@@ -28,9 +28,9 @@ REQUESTED_BY = 'api'
     response_model=PromoteJobStatus,
     status_code=202,
     responses={
-        409: {'description': 'a promote of this Triton model name is already active (`job_busy`)'},
+        409: {'description': 'a promote of this model name is already active (`job_busy`)'},
         422: {'model': PromoteGateFailedResponse},
-        503: {'description': 'The model-export worker, which builds the engine, is not running'},
+        503: {'description': 'The model-export worker, which converts the model, is not running'},
     },
 )
 async def promote_run_job(
@@ -48,27 +48,28 @@ async def promote_run_job(
     ] = False,
     _job_key: JobStartKey = None,
 ) -> PromoteJobStatus:
-    """Promote a finished training run into the Triton model repo, as a job.
+    """Promote a finished training run into the model repository, as a job.
 
     Every 4xx a caller can fix is answered here, before anything is queued; the
-    engine build, load and warm-up (minutes) run as a ``promote`` job on the
-    model-export worker, the image that carries TensorRT. Poll
+    conversion, load and warm-up (minutes) run as a ``promote`` job on the
+    model-export worker. Poll
     ``GET {api_prefix}/train/promote/{job_id}/jobs/{promote_id}`` with the
     returned ``promote_id``: ``queued`` -> ``exporting`` -> ``building`` ->
     ``loading`` -> ``warming`` -> ``done`` | ``failed``.
 
     The job checks the run's ONNX export (the NMS-free ``[300, 6]`` head),
-    builds its TensorRT engine, places it as
-    ``models/<triton_name>/<version>/model.plan``, stores the ``models`` and
-    ``promotions`` rows (the previous live promotion of the name is superseded),
-    writes ``config.pbtxt`` and ``labels.txt`` from the stored labels and
-    POSTs Triton's load endpoint. A promote that fails leaves no new version
-    and no model folder without one.
+    converts the run's checkpoint to the frame engine's own format, places
+    ``model.safetensors`` and ``model.json`` as
+    ``models/<name>/<version>/``, stores the ``models`` and ``promotions``
+    rows (the previous live promotion of the name is superseded), writes
+    ``config.pbtxt`` and ``labels.txt`` from the stored labels, and the frame
+    engine loads and warms the model. A promote that fails leaves no new
+    version and no model folder without one.
 
     Errors:
         404: job not found, or its ONNX export hasn't been written
         409: ``job_busy``: a promote of this name is already queued or running;
-              or a Triton model with this name already exists (use
+              or a model with this name already exists (use
               ``overwrite=true`` to clobber)
         422: status.json shows the run isn't in a promote-ready state, or
               the promote gate failed. The ``detail`` body always matches
@@ -78,7 +79,7 @@ async def promote_run_job(
               ``force_allowed`` says whether resubmitting with
               ``force=true`` can get past this specific failure.
         503: no model-export worker consumes ``gpu_export``, so nothing would
-              build the engine
+              convert the model
     """
     if force and not payload.force:
         payload = payload.model_copy(update={'force': True})

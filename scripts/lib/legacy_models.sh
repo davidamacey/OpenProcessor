@@ -1,0 +1,209 @@
+#!/bin/bash
+# =============================================================================
+# legacy_models.sh - the 0.8.0 upgrade of detectors uploaded or promoted in 0.7.0
+# =============================================================================
+# Sourced by setup-openprocessor.sh next to model_renames.sh (needs model_groups.sh sourced first, and dc() for the
+# conversion). A detector made by POST /models/upload or by promoting a training run has, in 0.7.0, only a
+# TensorRT engine (models/NAME/VERSION/model.plan), which the 0.8.0 engine cannot load, and the engine refuses to
+# start when a model it cannot load is in OP_MODEL_PRELOAD. So the upgrade does two things:
+#
+#   1. legacy_models_hold (before the engine starts): every model whose served (highest) version holds only a
+#      model.plan, and that no model group installs, is taken out of OP_MODEL_PRELOAD (the .env is kept as
+#      .env.pre-0.8.0, as for every other upgrade edit) and written to .install/legacy_models.tsv with whether it
+#      was preloaded.
+#   2. legacy_models_convert (once the stack is healthy, because a promoted model's checkpoint is found through the
+#      database): export/convert_legacy.py in the model-export-worker image converts each again, in the SAME version
+#      folder (same version number, the old engine file stays), from the weights the upload kept or from the
+#      checkpoint of the run behind the live promotion. A converted model that was preloaded goes back into
+#      OP_MODEL_PRELOAD. A model that cannot be converted stays out of the list and is named by
+#      legacy_models_summary with what to do.
+#
+# Nothing here is a compatibility shim: it moves data once and is deleted with the other 0.8.0 upgrade code.
+# State file rows: NAME<TAB>held|failed|skipped<TAB>1 if it was in OP_MODEL_PRELOAD<TAB>detail.
+
+[[ -n "${_LEGACY_MODELS_SH_LOADED:-}" ]] && return 0
+_LEGACY_MODELS_SH_LOADED=1
+
+# Set to 1 by legacy_models_convert when it put a model back into OP_MODEL_PRELOAD: the caller restarts the engine.
+# shellcheck disable=SC2034  # read by setup-openprocessor.sh
+LEGACY_MODELS_RESTORED=0
+
+_lm_say() { echo "[INFO] legacy models: $*" >&2; }
+_lm_warn() { echo "[WARN] legacy models: $*" >&2; }
+
+_lm_state() { echo "${1}/.install/legacy_models.tsv"; }
+
+# _lm_preload_names ROOT -> the names of the last OP_MODEL_PRELOAD assignment of ROOT/.env, one per line.
+_lm_preload_names() {
+    [[ -f "${1}/.env" ]] || return 0
+    awk '
+        { i = index($0, "=") }
+        i > 1 && substr($0, 1, i - 1) == "OP_MODEL_PRELOAD" { v = substr($0, i + 1); seen = 1 }
+        END {
+            if (!seen) exit
+            gsub(/["\047]/, "", v); n = split(v, tok, ",")
+            for (j = 1; j <= n; j++) if (tok[j] != "") print tok[j]
+        }
+    ' "${1}/.env"
+}
+
+# _lm_edit_preload ROOT drop|add NAME -- rewrite the OP_MODEL_PRELOAD line (the last assignment) of ROOT/.env: drop or
+# add one whole comma-separated name. The first edit keeps .env.pre-0.8.0 (mode 600), the one the other upgrade
+# edits keep.
+_lm_edit_preload() {
+    local root="$1" op="$2" name="$3" file tmp
+    file="${root}/.env"
+    [[ -f "$file" ]] || return 0
+    tmp="$(mktemp "${file}.XXXXXX")"
+    awk -v op="$op" -v name="$name" '
+        { lines[NR] = $0; i = index($0, "="); if (i > 1 && substr($0, 1, i - 1) == "OP_MODEL_PRELOAD") last = NR }
+        END {
+            for (r = 1; r <= NR; r++) {
+                if (r != last) { print lines[r]; continue }
+                i = index(lines[r], "="); v = substr(lines[r], i + 1)
+                q = ""; if (v ~ /^["\047]/) { q = substr(v, 1, 1); v = substr(v, 2) }
+                if (q != "" && v ~ /["\047]$/) v = substr(v, 1, length(v) - 1)
+                m = split(v, tok, ","); out = ""; found = 0
+                for (j = 1; j <= m; j++) {
+                    if (tok[j] == "") continue
+                    if (tok[j] == name) { found = 1; if (op == "drop") continue }
+                    out = out (out == "" ? "" : ",") tok[j]
+                }
+                if (op == "add" && !found) out = out (out == "" ? "" : ",") name
+                print substr(lines[r], 1, i) q out q
+            }
+        }
+    ' "$file" > "$tmp"
+    if cmp -s "$file" "$tmp"; then
+        rm -f -- "$tmp"
+        return 0
+    fi
+    if [[ ! -e "${file}.pre-0.8.0" ]]; then
+        (
+            umask 077
+            cp -p -- "$file" "${file}.pre-0.8.0"
+        )
+        chmod 600 "${file}.pre-0.8.0"
+    fi
+    cat -- "$tmp" > "$file"
+    rm -f -- "$tmp"
+}
+
+# _lm_set ROOT NAME STATE PRELOADED DETAIL -- upsert one row of the state file; STATE remove drops it.
+_lm_set() {
+    local file tmp
+    file="$(_lm_state "$1")"
+    mkdir -p -- "$(dirname -- "$file")"
+    tmp="$(mktemp "${file}.XXXXXX")"
+    {
+        [[ -f "$file" ]] && awk -F'\t' -v n="$2" '$1 != n' "$file"
+        [[ "$3" == remove ]] || printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5"
+    } > "$tmp" || true
+    mv -- "$tmp" "$file"
+}
+
+# _lm_field ROOT NAME N -- field N of NAME's row (empty without a row).
+_lm_field() {
+    local file
+    file="$(_lm_state "$1")"
+    [[ -f "$file" ]] || return 0
+    awk -F'\t' -v n="$2" -v f="$3" '$1 == n { print $f }' "$file"
+}
+
+# legacy_models_find ROOT -> the models whose served (highest) version holds a model.plan and no converted model
+# (model.json and model.safetensors), except the ones a model group installs (the groups convert those).
+legacy_models_find() {
+    local root="$1" dir name top group model
+    local -A own=()
+    for group in "${MODEL_SETUP_ALL_GROUPS[@]}"; do
+        for model in $(model_setup_group_models "$group"); do
+            own["$model"]=1
+        done
+    done
+    for dir in "${root}"/models/*/; do
+        [[ -d "$dir" ]] || continue
+        name="$(basename -- "$dir")"
+        [[ -z "${own[$name]:-}" ]] || continue
+        top="$(find "$dir" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+' -printf '%f\n' | sort -n | tail -n 1)"
+        [[ -n "$top" && -f "${dir}${top}/model.plan" ]] || continue
+        [[ -f "${dir}${top}/model.json" && -f "${dir}${top}/model.safetensors" ]] && continue
+        echo "$name"
+    done
+}
+
+# legacy_models_hold ROOT [--dry-run] -- take the found models out of OP_MODEL_PRELOAD and record them.
+legacy_models_hold() {
+    local root="$1" dry=no name was prior
+    [[ "${2:-}" == --dry-run ]] && dry=yes
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        was=0
+        _lm_preload_names "$root" | grep -qx -- "$name" && was=1
+        prior="$(_lm_field "$root" "$name" 3)"
+        [[ "$prior" == 1 ]] && was=1
+        if [[ "$dry" == yes ]]; then
+            _lm_say "DRY: ${name} holds only a 0.7.0 engine; it would be converted again once the stack is healthy$([[ $was == 1 ]] && echo ", and be out of OP_MODEL_PRELOAD until then")"
+            continue
+        fi
+        [[ "$was" == 0 ]] || _lm_edit_preload "$root" drop "$name"
+        _lm_set "$root" "$name" held "$was" "waiting for the conversion"
+        _lm_say "${name} holds only a 0.7.0 engine, which this release cannot load: it is converted again once the stack is healthy$([[ $was == 1 ]] && echo " (out of OP_MODEL_PRELOAD until then)")"
+    done < <(legacy_models_find "$root")
+}
+
+# legacy_models_convert ROOT -- convert every recorded model that is not converted yet. Needs dc() and the stack up.
+# Sets LEGACY_MODELS_RESTORED=1 when a model went back into OP_MODEL_PRELOAD. Never fails the install: what is
+# left is named by legacy_models_summary.
+legacy_models_convert() {
+    local root="$1" file log out status name detail was
+    local -a names=()
+    LEGACY_MODELS_RESTORED=0
+    file="$(_lm_state "$root")"
+    [[ -s "$file" ]] || return 0
+    mapfile -t names < <(cut -f1 "$file")
+    ((${#names[@]})) || return 0
+    mkdir -p -- "${root}/.install/logs"
+    log="${root}/.install/logs/legacy_models.log"
+    _lm_say "converting again: ${names[*]}"
+    out="$(dc run --rm --no-deps -T --entrypoint python model-export-worker /app/export/convert_legacy.py "${names[@]}" 2> "$log")" || true
+    for name in "${names[@]}"; do
+        status="$(awk -F'\t' -v n="$name" '$2 == n && ($1 == "converted" || $1 == "failed" || $1 == "skipped") { print $1 }' <<< "$out" | tail -n 1)"
+        detail="$(awk -F'\t' -v n="$name" '$2 == n && ($1 == "converted" || $1 == "failed" || $1 == "skipped") { print $3 }' <<< "$out" | tail -n 1)"
+        was="$(_lm_field "$root" "$name" 3)"
+        case "$status" in
+            converted)
+                [[ "$was" != 1 ]] || {
+                    _lm_edit_preload "$root" add "$name"
+                    # shellcheck disable=SC2034  # read by setup-openprocessor.sh
+                    LEGACY_MODELS_RESTORED=1
+                }
+                _lm_set "$root" "$name" remove "$was" ""
+                _lm_say "${name} is converted (version ${detail}, in place)$([[ $was == 1 ]] && echo "; back in OP_MODEL_PRELOAD")"
+                ;;
+            failed | skipped)
+                _lm_set "$root" "$name" "$status" "$was" "$detail"
+                _lm_warn "${name}: ${detail}"
+                ;;
+            *)
+                _lm_set "$root" "$name" failed "$was" "the conversion did not run (see ${log})"
+                _lm_warn "${name}: the conversion did not run (see ${log})"
+                ;;
+        esac
+    done
+}
+
+# legacy_models_summary ROOT -- the installer's summary lines for what is still not converted.
+legacy_models_summary() {
+    local file name state was detail
+    file="$(_lm_state "$1")"
+    [[ -s "$file" ]] || return 0
+    echo ""
+    echo "  Detectors from 0.7.0 that are not converted (this release cannot load a 0.7.0 engine; they stay out of OP_MODEL_PRELOAD):"
+    while IFS=$'\t' read -r name state was detail; do
+        case "$state" in
+            held) echo "    ${name}: not converted yet; run ./setup-openprocessor.sh --repair once the stack is healthy" ;;
+            *) echo "    ${name}: ${detail}" ;;
+        esac
+    done < "$file"
+    echo "    after fixing one, ./setup-openprocessor.sh --repair converts it and puts it back into OP_MODEL_PRELOAD"
+}

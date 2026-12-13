@@ -82,8 +82,14 @@ def sweep_staged_uploads(
     return removed
 
 
-async def _convert(
-    source: Path, scratch: Path, *, name: str, version: int, cancelled: Callable[[], bool]
+async def convert_source(
+    source: Path,
+    scratch: Path,
+    *,
+    name: str,
+    version: int,
+    cancelled: Callable[[], bool],
+    source_url: str | None = None,
 ) -> Path | None:
     """Convert ``source`` into ``scratch``; the folder, or ``None`` when the job was cancelled.
 
@@ -93,7 +99,7 @@ async def _convert(
     """
     built = scratch / _CONVERTED
     cmd = convert_run.convert_command(
-        source, built, name=name, version=version, source_url=f'upload:{name}'
+        source, built, name=name, version=version, source_url=source_url or f'upload:{name}'
     )
     result = await convert_run.run_convert(cmd, cancelled=cancelled)
     if result.cancelled:
@@ -145,7 +151,7 @@ async def build_model(
         model_dir = models_dir / name
         version = model_folder.next_version(model_dir)
         with tempfile.TemporaryDirectory(prefix='op-export-') as scratch:
-            built = await _convert(
+            built = await convert_source(
                 source, Path(scratch), name=name, version=version, cancelled=cancelled
             )
             if built is None:

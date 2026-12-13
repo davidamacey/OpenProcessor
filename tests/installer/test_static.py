@@ -191,6 +191,7 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"',
         'source "${OP_DIR}/scripts/lib/retired_env.sh"',
         'source "${OP_DIR}/scripts/lib/model_renames.sh"',
+        'source "${OP_DIR}/scripts/lib/legacy_models.sh"',
         'source "${OP_DIR}/scripts/lib/cropwright_access.sh"',
         'source "${OP_DIR}/scripts/lib/data_dir.sh"',
         'source "${OP_DIR}/scripts/lib/backup_nas.sh"',
