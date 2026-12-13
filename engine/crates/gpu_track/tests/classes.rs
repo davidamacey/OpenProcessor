@@ -12,7 +12,7 @@ use gpu_track::config::TrackerConfig;
 use gpu_track::ids::IdSource;
 use gpu_track::profile::Profile;
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
-use gpu_track::visual::{Localization, Visual};
+use gpu_track::visual::{Localization, NoVisual, Visual};
 
 /// The classes of the detector the tests stand in for: person is class 0, car class 1; the face class
 /// follows them.
@@ -430,4 +430,139 @@ fn trackers_that_share_an_id_source_never_repeat_an_id() {
     got.dedup();
     // Each tracker made one target; they have the ids 1 and 2.
     assert_eq!(got, vec![1, 2]);
+}
+
+/// A tracker file the modes can run (the aspect-ratio filter, the cascade, no visual tracker).
+fn mode_file(reid_type: u32, extra: &str) -> String {
+    format!(
+        "%YAML:1.0
+BaseConfig:
+  minDetectorConfidence: 0.05
+  checkClassMatch: 1
+TargetManagement:
+  maxTargetsPerStream: 150
+  minIouDiff4NewTarget: 0.7
+  probationAge: 1
+  maxShadowTrackingAge: 20
+  earlyTerminationAge: 1
+DataAssociator:
+  associationMatcherType: 1
+  minMatchingScore4Overall: 0.3
+  minMatchingScore4SizeSimilarity: 0.3
+  minMatchingScore4Iou: 0.2
+  matchingScoreWeight4SizeSimilarity: 0.2
+  matchingScoreWeight4Iou: 0.4
+{reid_scoring}{extra}  tentativeDetectorConfidence: 0.3
+  minMatchingScore4TentativeIou: 0.5
+StateEstimator:
+  stateEstimatorType: 2
+  useAspectRatio: 1
+  noiseWeightVar4Loc: 0.05
+  noiseWeightVar4Vel: 0.00625
+ReID:
+  reidType: {reid_type}
+  reidFeatureSize: 3
+  reidHistorySize: 5
+",
+        reid_scoring = if reid_type == 0 {
+            ""
+        } else {
+            "  matchingScoreWeight4ReidSimilarity: 0.4\n  minMatchingScore4ReidSimilarity: 0.5\n"
+        }
+    )
+}
+
+/// A person group in `mode` (with its tracker file) beside a cascade default group.
+fn mode_trackers(test: &str, mode: &str, lines: &str, file: String) -> ClassTrackers {
+    let text = format!(
+        "
+[[group]]
+name = \"person\"
+classes = [\"person\"]
+mode = \"{mode}\"
+tracker = \"person.yml\"
+{lines}
+
+[[group]]
+name = \"default\"
+mode = \"cascade\"
+tracker = \"default.yml\"
+"
+    );
+    let files = [
+        ("person.yml", file),
+        ("default.yml", tracker_file(1, 150, "")),
+    ];
+    let profile = profile(test, &files, &text);
+    ClassTrackers::new(&profile, &labels(), FACE).expect("the groups resolve")
+}
+
+fn feature(cosine_to_x: f32) -> Feature {
+    let rest = (1.0 - cosine_to_x * cosine_to_x).sqrt();
+    Feature::new(vec![cosine_to_x, rest, 0.0], 3).expect("a valid feature")
+}
+
+fn weak(left: f32, class_id: i32, confidence: f32) -> Detection {
+    Detection {
+        confidence,
+        ..det(left, 100.0, class_id)
+    }
+}
+
+#[test]
+fn a_bytetrack_group_keeps_a_track_through_weak_detections_beside_a_cascade_group() {
+    let mut trackers = mode_trackers("bytetrack", "bytetrack", "", mode_file(0, ""));
+    let car = det(400.0, 100.0, CAR);
+    let mut person_id = None;
+    for _ in 0..4 {
+        let result = step(&mut trackers, &[weak(100.0, PERSON, 0.9), car]);
+        person_id = result
+            .reports
+            .iter()
+            .find(|r| r.class_id == PERSON)
+            .map(|r| r.id)
+            .or(person_id);
+    }
+    let person_id = person_id.expect("the person is confirmed");
+    // Its score drops under the confident threshold: the second pass keeps the track.
+    for _ in 0..3 {
+        let result = step(&mut trackers, &[weak(100.0, PERSON, 0.3), car]);
+        let ids: Vec<u64> = result
+            .reports
+            .iter()
+            .filter(|r| r.class_id == PERSON)
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(ids, [person_id]);
+    }
+    assert!(trackers.live() >= 2);
+}
+
+#[test]
+fn a_deepsort_group_is_gated_by_the_files_mahalanobis_threshold() {
+    let run = |test: &str, extra: &str| {
+        let mut trackers =
+            mode_trackers(test, "deepsort", "reid = \"encoder\"", mode_file(1, extra));
+        let mut last = FrameResult::default();
+        for _ in 0..6 {
+            last = step_features(&mut trackers, &[det(100.0, 100.0, PERSON)]);
+        }
+        assert_eq!(ids(&last).len(), 1);
+        // 30 px aside: overlap passes every floor, the distance is several noise widths.
+        step_features(&mut trackers, &[det(130.0, 100.0, PERSON)])
+    };
+    assert!(
+        run("deep_gated", "  thresholdMahalanobis: 9.4877\n")
+            .reports
+            .is_empty()
+    );
+    assert_eq!(run("deep_open", "").reports.len(), 1);
+}
+
+fn step_features(trackers: &mut ClassTrackers, detections: &[Detection]) -> FrameResult {
+    let features = detections.iter().map(|_| Some(feature(1.0))).collect();
+    let mut visuals: Vec<Option<NoVisual>> = vec![None, None];
+    trackers
+        .step_with(detections, features, |_| true, &mut visuals)
+        .expect("the frame steps")
 }

@@ -1,0 +1,28 @@
+# Arm A7 (plan 14 section 7.4): ByteTrack for person, vehicle and long vehicle, with the paper's thresholds (track_thresh 0.5, low 0.1, new track 0.6, match 0.8).
+# Groups and class names as arm A2 (groups_tuned.toml); faces and every other class go to the default group, which keeps arm A0's values (a cascade).
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "bytetrack"
+tracker = "bytetrack_group.yml"
+mode_params = { track_thresh = 0.5, low_thresh = 0.1, new_track_thresh = 0.6, match_thresh = 0.8 }
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "bytetrack"
+tracker = "bytetrack_group.yml"
+mode_params = { track_thresh = 0.5, low_thresh = 0.1, new_track_thresh = 0.6, match_thresh = 0.8 }
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "bytetrack"
+tracker = "bytetrack_group.yml"
+mode_params = { track_thresh = 0.5, low_thresh = 0.1, new_track_thresh = 0.6, match_thresh = 0.8 }
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

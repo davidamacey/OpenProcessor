@@ -15,6 +15,11 @@
 //! its own settings. A group never sees another group's detections or targets, and each group has its
 //! own cap `maxTargetsPerStream`.
 //!
+//! A group's association mode ([`crate::profile::Mode`]) picks its tracker: the cascade ([`SortTracker`], with an optional
+//! visual tracker) or one of the standalone modes of [`crate::modes`] (`NvDeepSORT`-equivalent,
+//! `ByteTrack`, `BoT-SORT`), which have no visual tracker and are stepped with the same detections, features
+//! and `ran` rule. A mode group's refusals are checked before any group moves, like the cascade's.
+//!
 //! A step takes, besides the detections, one appearance feature per detection (`None` where a
 //! detection has none) and one visual tracker per group (`None` for a group without): a group's
 //! correlation filter may differ in feature size from another's, and its filters hold only its own
@@ -24,10 +29,15 @@
 
 use std::sync::Arc;
 
-use crate::appearance::Feature;
+use crate::appearance::{AppearanceError, Feature};
+use crate::config::TrackerConfig;
 use crate::ids::IdSource;
 use crate::lifecycle::LifecycleError;
-use crate::profile::{Mode, Profile, ProfileError};
+use crate::modes::botsort::BotSort;
+use crate::modes::bytetrack::ByteTrack;
+use crate::modes::deepsort::DeepSort;
+use crate::modes::{FeatureTracker, ModeError};
+use crate::profile::{ModeSettings, Profile, ProfileError};
 use crate::sort::{Detection, FrameResult, ReidInputError, SortTracker, StepError};
 use crate::visual::{NoVisual, Visual};
 
@@ -37,6 +47,14 @@ pub enum ClassesError {
     /// The profile cannot be resolved against the detector's labels.
     #[error(transparent)]
     Profile(#[from] ProfileError),
+    /// A group's mode refuses its settings.
+    #[error("group `{group}`: {error}")]
+    Mode {
+        /// The group's name.
+        group: String,
+        /// Why.
+        error: ModeError,
+    },
     /// The face class id is one of the detector's class ids, or not an id at all.
     #[error(
         "the face class id {face_class} must come after the detector's {labels} class ids: a face box would otherwise share a class with an object"
@@ -82,6 +100,21 @@ pub enum FrameInputError {
         /// Groups of the profile.
         groups: usize,
     },
+    /// A group refuses a visual tracker: its mode has none.
+    #[error("group `{group}` has no visual tracker, but one was given")]
+    UnexpectedVisual {
+        /// The group's name.
+        group: String,
+    },
+    /// A mode group's tracker refused the frame while stepping, after earlier groups may have moved
+    /// (a defect of the mode, not of the input), so the stream should be restarted.
+    #[error("group `{group}`: {error}")]
+    Mode {
+        /// The group's name.
+        group: String,
+        /// The mode's own error.
+        error: ModeError,
+    },
     /// A group refuses its detections' features.
     #[error("group `{group}`: {error}")]
     Group {
@@ -121,12 +154,24 @@ pub struct GroupExpiryError {
 #[derive(Debug)]
 enum GroupTracker {
     Cascade(SortTracker),
+    DeepSort(DeepSort),
+    ByteTrack(ByteTrack),
+    BotSort(BotSort),
+}
+
+/// Why a group's step failed.
+enum GroupStepError<E> {
+    Cascade(StepError<E>),
+    Mode(ModeError),
 }
 
 impl GroupTracker {
-    fn sort(&self) -> &SortTracker {
+    fn live(&self) -> usize {
         match self {
-            Self::Cascade(tracker) => tracker,
+            Self::Cascade(tracker) => tracker.live(),
+            Self::DeepSort(tracker) => tracker.live(),
+            Self::ByteTrack(tracker) => tracker.live(),
+            Self::BotSort(tracker) => tracker.live(),
         }
     }
 
@@ -136,24 +181,32 @@ impl GroupTracker {
         features: &[Option<Feature>],
         ran: &impl Fn(i32) -> bool,
         visual: Option<&mut V>,
-    ) -> Result<FrameResult, StepError<V::Error>> {
+    ) -> Result<FrameResult, GroupStepError<V::Error>> {
         let plain = features.iter().all(Option::is_none);
+        let cascade = |tracker: &mut SortTracker| match (visual, plain) {
+            (Some(visual), true) => tracker
+                .step_with_classes(detections, ran, visual)
+                .map_err(StepError::Visual),
+            (Some(visual), false) => tracker.step_features_with(detections, features, ran, visual),
+            (None, true) => Ok(tracker.step_classes(detections, ran)),
+            (None, false) => tracker
+                .step_features_with(detections, features, ran, &mut NoVisual)
+                .map_err(|error| match error {
+                    StepError::Input(input) => StepError::Input(input),
+                    StepError::Visual(never) => match never {},
+                }),
+        };
         match self {
-            Self::Cascade(tracker) => match (visual, plain) {
-                (Some(visual), true) => tracker
-                    .step_with_classes(detections, ran, visual)
-                    .map_err(StepError::Visual),
-                (Some(visual), false) => {
-                    tracker.step_features_with(detections, features, ran, visual)
-                }
-                (None, true) => Ok(tracker.step_classes(detections, ran)),
-                (None, false) => tracker
-                    .step_features_with(detections, features, ran, &mut NoVisual)
-                    .map_err(|error| match error {
-                        StepError::Input(input) => StepError::Input(input),
-                        StepError::Visual(never) => match never {},
-                    }),
-            },
+            Self::Cascade(tracker) => cascade(tracker).map_err(GroupStepError::Cascade),
+            Self::DeepSort(tracker) => tracker
+                .step_classes(detections, features, ran)
+                .map_err(GroupStepError::Mode),
+            Self::BotSort(tracker) => tracker
+                .step_classes(detections, features, ran)
+                .map_err(GroupStepError::Mode),
+            Self::ByteTrack(tracker) => tracker
+                .step_classes(detections, ran)
+                .map_err(GroupStepError::Mode),
         }
     }
 
@@ -166,6 +219,9 @@ impl GroupTracker {
                 Some(visual) => tracker.step_predict_only_with(visual),
                 None => Ok(tracker.step_predict_only()),
             },
+            Self::DeepSort(tracker) => Ok(tracker.step_predict_only()),
+            Self::BotSort(tracker) => Ok(tracker.step_predict_only()),
+            Self::ByteTrack(tracker) => Ok(tracker.step_predict_only()),
         }
     }
 }
@@ -174,6 +230,52 @@ impl GroupTracker {
 struct Group {
     name: String,
     tracker: GroupTracker,
+    /// The group's tracker file, for the expiry check (every mode's lifecycle comes from it).
+    config: TrackerConfig,
+    /// The feature size the group's appearance term takes; `None` for a group with no appearance term.
+    feature_dim: Option<usize>,
+}
+
+impl Group {
+    /// Checks the group's share of a frame's features before any group moves.
+    fn check_input(
+        &self,
+        detections: usize,
+        features: &[Option<Feature>],
+    ) -> Result<(), ReidInputError> {
+        match &self.tracker {
+            GroupTracker::Cascade(tracker) => tracker.check_input(detections, features),
+            _ => check_mode_features(self.feature_dim, detections, features),
+        }
+    }
+}
+
+/// A mode group takes a feature only of its encoder's size, and none when it has no appearance term.
+fn check_mode_features(
+    feature_dim: Option<usize>,
+    detections: usize,
+    features: &[Option<Feature>],
+) -> Result<(), ReidInputError> {
+    if features.len() != detections {
+        return Err(ReidInputError::Count {
+            detections,
+            features: features.len(),
+        });
+    }
+    for feature in features.iter().flatten() {
+        match feature_dim {
+            None => return Err(ReidInputError::Off),
+            Some(expected) if feature.dim() != expected => {
+                return Err(AppearanceError::Dimension {
+                    expected,
+                    got: feature.dim(),
+                }
+                .into());
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// What one group is stepped with: the detections routed to it, where each came from in the frame,
@@ -218,16 +320,40 @@ impl ClassTrackers {
         let groups = profile
             .groups()
             .iter()
-            .map(|group| Group {
-                name: group.name.clone(),
-                tracker: match group.mode {
-                    Mode::Cascade => GroupTracker::Cascade(SortTracker::with_ids(
-                        group.tracker.clone(),
-                        Arc::clone(&ids),
-                    )),
-                },
+            .map(|group| {
+                let mode_error = |error| ClassesError::Mode {
+                    group: group.name.clone(),
+                    error,
+                };
+                let ids = Arc::clone(&ids);
+                let (tracker, feature_dim) = match group.settings {
+                    ModeSettings::Cascade => (
+                        GroupTracker::Cascade(SortTracker::with_ids(group.tracker.clone(), ids)),
+                        None,
+                    ),
+                    ModeSettings::DeepSort(params) => (
+                        GroupTracker::DeepSort(
+                            DeepSort::new(&group.tracker, params, ids).map_err(mode_error)?,
+                        ),
+                        Some(params.feature_dim),
+                    ),
+                    ModeSettings::ByteTrack(params) => (
+                        GroupTracker::ByteTrack(ByteTrack::new(params, ids).map_err(mode_error)?),
+                        None,
+                    ),
+                    ModeSettings::BotSort(params) => (
+                        GroupTracker::BotSort(BotSort::new(params, ids).map_err(mode_error)?),
+                        params.feature_dim,
+                    ),
+                };
+                Ok(Group {
+                    name: group.name.clone(),
+                    tracker,
+                    config: group.tracker.clone(),
+                    feature_dim,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, ClassesError>>()?;
         Ok(Self {
             groups,
             label_groups: resolution.label_groups,
@@ -239,7 +365,7 @@ impl ClassTrackers {
     /// Targets held over all groups, shadow-tracked ones included.
     #[must_use]
     pub fn live(&self) -> usize {
-        self.groups.iter().map(|g| g.tracker.sort().live()).sum()
+        self.groups.iter().map(|g| g.tracker.live()).sum()
     }
 
     /// Checks the video service's safety-net expiry against every group's shadow age.
@@ -250,9 +376,7 @@ impl ClassTrackers {
     pub fn check_expiry(&self, expiry_frames: u32) -> Result<(), GroupExpiryError> {
         for group in &self.groups {
             group
-                .tracker
-                .sort()
-                .config()
+                .config
                 .check_expiry(expiry_frames)
                 .map_err(|source| GroupExpiryError {
                     group: group.name.clone(),
@@ -295,12 +419,10 @@ impl ClassTrackers {
         ran: impl Fn(i32) -> bool,
         visuals: &mut [Option<V>],
     ) -> Result<FrameResult, ClassStepError<V::Error>> {
-        self.check_visuals(visuals.len())?;
+        self.check_visuals(visuals)?;
         let routed = self.route(detections, features)?;
         for (group, part) in self.groups.iter().zip(&routed) {
             group
-                .tracker
-                .sort()
                 .check_input(part.detections.len(), &part.features)
                 .map_err(|error| {
                     ClassStepError::Input(FrameInputError::Group {
@@ -315,14 +437,20 @@ impl ClassTrackers {
                 .tracker
                 .step(&part.detections, &part.features, &ran, visual.as_mut())
                 .map_err(|error| match error {
-                    StepError::Input(error) => ClassStepError::Input(FrameInputError::Group {
-                        group: group.name.clone(),
-                        error,
-                    }),
-                    StepError::Visual(error) => ClassStepError::Visual {
+                    GroupStepError::Cascade(StepError::Input(error)) => {
+                        ClassStepError::Input(FrameInputError::Group {
+                            group: group.name.clone(),
+                            error,
+                        })
+                    }
+                    GroupStepError::Cascade(StepError::Visual(error)) => ClassStepError::Visual {
                         group: group.name.clone(),
                         error,
                     },
+                    GroupStepError::Mode(error) => ClassStepError::Input(FrameInputError::Mode {
+                        group: group.name.clone(),
+                        error,
+                    }),
                 })?;
             merged.add(result, &part.from);
         }
@@ -351,7 +479,7 @@ impl ClassTrackers {
         &mut self,
         visuals: &mut [Option<V>],
     ) -> Result<FrameResult, ClassStepError<V::Error>> {
-        self.check_visuals(visuals.len())?;
+        self.check_visuals(visuals)?;
         let mut merged = Merged::default();
         for (group, visual) in self.groups.iter_mut().zip(visuals) {
             let result = group
@@ -366,15 +494,24 @@ impl ClassTrackers {
         Ok(merged.finish())
     }
 
-    fn check_visuals<E>(&self, given: usize) -> Result<(), ClassStepError<E>> {
-        if given == self.groups.len() {
-            Ok(())
-        } else {
-            Err(ClassStepError::Input(FrameInputError::VisualCount {
-                given,
+    fn check_visuals<V: Visual>(
+        &self,
+        visuals: &[Option<V>],
+    ) -> Result<(), ClassStepError<V::Error>> {
+        if visuals.len() != self.groups.len() {
+            return Err(ClassStepError::Input(FrameInputError::VisualCount {
+                given: visuals.len(),
                 groups: self.groups.len(),
-            }))
+            }));
         }
+        for (group, visual) in self.groups.iter().zip(visuals) {
+            if visual.is_some() && !matches!(group.tracker, GroupTracker::Cascade(_)) {
+                return Err(ClassStepError::Input(FrameInputError::UnexpectedVisual {
+                    group: group.name.clone(),
+                }));
+            }
+        }
+        Ok(())
     }
 
     /// The index of the group that takes a class id.

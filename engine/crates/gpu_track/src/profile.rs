@@ -10,12 +10,19 @@
 //! [[group]]
 //! name = "person"                    # unique; "default" takes every class no other group names
 //! classes = ["person"]               # class NAMES, never indices; "face" is the face class
-//! mode = "cascade"                   # the association mode (only the cascade is built so far)
+//! mode = "cascade"                   # the association mode: cascade | deepsort | bytetrack | botsort
 //! tracker = "person_group.yml"       # NVIDIA-format settings, relative to the profile file
 //! reid = "encoder_model"             # optional: the served model that makes the appearance feature
 //! crop = "box_rule"                  # with `reid`: box_rule | letterbox | squash | { rect = { height, width } }
 //! rules = "adopted"                  # the tracking rules over the file's keys (plan 05 section 3.5)
 //! ```
+//!
+//! A mode other than the cascade keeps its thresholds in `mode_params` (an inline table of the mode's
+//! own names, the papers' published defaults where a key is left out); the rest of its settings
+//! (lifecycle, target cap, class match, the `ReID` feature size and history, `thresholdMahalanobis`)
+//! are the tracker file's keys. `bytetrack` takes no visual tracker and no encoder, `deepsort` needs an
+//! encoder and `reidType: 1`, `botsort` takes no visual tracker and an optional encoder; none of the three
+//! has target re-association, and a file that turns it on is refused.
 //!
 //! A group's `rules` is not a key of NVIDIA's format: `adopted` counts frames the detector skipped
 //! toward a target's age and turns the recovery stage on, `previous` leaves the file's keys alone.
@@ -27,10 +34,16 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::config::{ConfigError, TrackerConfig};
+use crate::config::{ConfigError, ReidType, TrackerConfig, VisualTrackerType};
+use crate::ids::IdSource;
+use crate::modes::ModeError;
+use crate::modes::botsort::{BotSort, BotSortParams};
+use crate::modes::bytetrack::{ByteTrack, ByteTrackParams};
+use crate::modes::deepsort::{DeepSort, DeepSortParams};
 
 /// The name of the group that takes every class no other group names.
 pub const DEFAULT_GROUP: &str = "default";
@@ -94,13 +107,51 @@ pub enum ProfileError {
     },
 }
 
-/// A group's association mode. Only the cascade exists here; the other modes join this enum with
-/// their trackers (plan 14 section 4.5).
+/// A group's association mode (plan 14 section 4.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// The `NvSORT` and `NvDCF` equivalent cascade (greedy association, the recovery stage).
     Cascade,
+    /// The `NvDeepSORT`-equivalent: Mahalanobis gate, the cascade, an appearance term.
+    #[serde(rename = "deepsort")]
+    DeepSort,
+    /// `ByteTrack`: two passes, confident then weak detections.
+    #[serde(rename = "bytetrack")]
+    ByteTrack,
+    /// `BoT-SORT`: `ByteTrack`'s passes with a fused overlap and appearance cost.
+    #[serde(rename = "botsort")]
+    BotSort,
+}
+
+/// A group's mode with its settings: the profile's `mode_params` over the papers' defaults, and the
+/// tracker file's keys the mode reads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ModeSettings {
+    /// The cascade reads the tracker file alone ([`crate::sort::SortTracker`]).
+    Cascade,
+    /// See [`DeepSortParams`].
+    DeepSort(DeepSortParams),
+    /// See [`ByteTrackParams`].
+    ByteTrack(ByteTrackParams),
+    /// See [`BotSortParams`].
+    BotSort(BotSortParams),
+}
+
+impl ModeSettings {
+    /// Builds a throwaway tracker to have the mode's own constructor judge the settings and the file.
+    ///
+    /// # Errors
+    /// The constructor's [`ModeError`].
+    pub fn check(&self, tracker: &TrackerConfig) -> Result<(), ModeError> {
+        let ids = Arc::new(IdSource::new());
+        match *self {
+            Self::Cascade => Ok(()),
+            Self::DeepSort(params) => DeepSort::new(tracker, params, ids).map(drop),
+            Self::ByteTrack(params) => ByteTrack::new(params, ids).map(drop),
+            Self::BotSort(params) => BotSort::new(params, ids).map(drop),
+        }
+    }
 }
 
 /// The tracking rules over a tracker file's keys (plan 05 section 3.5).
@@ -155,8 +206,8 @@ pub struct Group {
     pub classes: Vec<String>,
     /// The association mode.
     pub mode: Mode,
-    /// The mode's own parameters, as the profile gave them (empty for the cascade).
-    pub mode_params: toml::Table,
+    /// The mode's settings, checked by the mode's own constructor.
+    pub settings: ModeSettings,
     /// The tracker file, resolved against the profile's folder.
     pub tracker_file: PathBuf,
     /// The tracker file's settings with the group's [`TrackingRules`] applied.
@@ -330,11 +381,12 @@ fn read_group(value: toml::Value, position: usize, dir: &Path) -> Result<Group, 
         })?;
     check_keep_aspect(&raw, &tracker, &label)?;
     raw.rules.apply(&mut tracker);
+    let settings = mode_settings(&raw, &tracker, &label)?;
     Ok(Group {
         name: raw.name,
         classes: raw.classes,
         mode: raw.mode,
-        mode_params: raw.mode_params,
+        settings,
         tracker_file,
         tracker,
         rules: raw.rules,
@@ -377,11 +429,10 @@ fn check_group(raw: &RawGroup, label: &str) -> Result<(), ProfileError> {
             return bad(&format!("class `{class}` is listed twice"));
         }
     }
-    match raw.mode {
-        Mode::Cascade if !raw.mode_params.is_empty() => {
-            return bad("mode_params: the cascade takes no mode parameters");
-        }
-        Mode::Cascade => {}
+    if !raw.mode_params.is_empty() && matches!(raw.mode, Mode::Cascade | Mode::DeepSort) {
+        return bad(
+            "mode_params: this mode takes no mode parameters (the cascade and deepsort read the tracker file alone)",
+        );
     }
     check_encoder(raw, label)
 }
@@ -455,4 +506,138 @@ fn tracker_path(file: &str, dir: &Path, label: &str) -> Result<PathBuf, ProfileE
         ));
     }
     Ok(dir.join(path))
+}
+
+/// The overrides a profile may give `ByteTrack`; a key left out is the paper's default.
+#[expect(
+    clippy::struct_field_names,
+    reason = "the keys are the reference implementation's own names"
+)]
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ByteTable {
+    track_thresh: Option<f32>,
+    low_thresh: Option<f32>,
+    new_track_thresh: Option<f32>,
+    match_thresh: Option<f32>,
+    second_match_thresh: Option<f32>,
+    unconfirmed_match_thresh: Option<f32>,
+}
+
+/// The overrides a profile may give `BoT-SORT`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct BotTable {
+    track_high_thresh: Option<f32>,
+    track_low_thresh: Option<f32>,
+    new_track_thresh: Option<f32>,
+    match_thresh: Option<f32>,
+    second_match_thresh: Option<f32>,
+    unconfirmed_match_thresh: Option<f32>,
+    proximity_thresh: Option<f32>,
+    appearance_thresh: Option<f32>,
+    alpha: Option<f32>,
+}
+
+fn table<T: serde::de::DeserializeOwned>(raw: &RawGroup, label: &str) -> Result<T, ProfileError> {
+    toml::Value::Table(raw.mode_params.clone())
+        .try_into()
+        .map_err(|e: toml::de::Error| group_error(label, &format!("mode_params: {}", e.message())))
+}
+
+/// The mode's settings out of the profile's `mode_params` and the tracker file, with every setting
+/// the mode cannot use refused and the mode's own constructor consulted.
+fn mode_settings(
+    raw: &RawGroup,
+    tracker: &TrackerConfig,
+    label: &str,
+) -> Result<ModeSettings, ProfileError> {
+    if raw.mode == Mode::Cascade {
+        return Ok(ModeSettings::Cascade);
+    }
+    let bad = |reason: &str| Err(group_error(label, reason));
+    if tracker.trajectory.enable_reassoc {
+        return bad("this mode has no target re-association: enableReAssoc is the cascade's");
+    }
+    if tracker.visual.tracker != VisualTrackerType::None {
+        return bad("this mode has no visual tracker: visualTrackerType must be 0");
+    }
+    let reid_type = tracker.reid.reid_type;
+    let lifecycle = tracker.lifecycle_params();
+    let max_targets = tracker.targets.max_targets_per_stream as usize;
+    let check_class_match = tracker.base.check_class_match;
+    let settings = match raw.mode {
+        Mode::Cascade => return Ok(ModeSettings::Cascade),
+        Mode::DeepSort => {
+            if raw.reid.is_none() || reid_type != ReidType::NvDeepSort {
+                return bad(
+                    "deepsort scores pairs on appearance: it needs a ReID encoder (`reid`) and the tracker file's reidType: 1",
+                );
+            }
+            let Ok(interval) = u32::try_from(tracker.trajectory.reid_extraction_interval) else {
+                return bad("deepsort needs reidExtractionInterval from 0");
+            };
+            ModeSettings::DeepSort(DeepSortParams {
+                feature_dim: tracker.reid.feature_size,
+                history: tracker.reid.history_size,
+                weight_reid: tracker.association.weight_reid_similarity,
+                min_reid: tracker.association.min_reid_similarity,
+                mahalanobis: tracker.association.threshold_mahalanobis,
+                gallery_interval: interval,
+            })
+        }
+        Mode::ByteTrack => {
+            if raw.reid.is_some() || reid_type.is_on() {
+                return bad("bytetrack has no appearance term: no ReID encoder and reidType 0");
+            }
+            let t: ByteTable = table(raw, label)?;
+            let d = ByteTrackParams::default();
+            ModeSettings::ByteTrack(ByteTrackParams {
+                track_thresh: t.track_thresh.unwrap_or(d.track_thresh),
+                low_thresh: t.low_thresh.unwrap_or(d.low_thresh),
+                new_track_thresh: t.new_track_thresh.unwrap_or(d.new_track_thresh),
+                match_thresh: t.match_thresh.unwrap_or(d.match_thresh),
+                second_match_thresh: t.second_match_thresh.unwrap_or(d.second_match_thresh),
+                unconfirmed_match_thresh: t
+                    .unconfirmed_match_thresh
+                    .unwrap_or(d.unconfirmed_match_thresh),
+                lifecycle,
+                max_targets,
+                check_class_match,
+            })
+        }
+        Mode::BotSort => {
+            let with_encoder = raw.reid.is_some();
+            if with_encoder != (reid_type == ReidType::NvDeepSort)
+                || (!with_encoder && reid_type.is_on())
+            {
+                return bad(
+                    "botsort takes an encoder with the tracker file's reidType: 1, or neither (reidType 0)",
+                );
+            }
+            let t: BotTable = table(raw, label)?;
+            let d = BotSortParams::default();
+            ModeSettings::BotSort(BotSortParams {
+                track_high_thresh: t.track_high_thresh.unwrap_or(d.track_high_thresh),
+                track_low_thresh: t.track_low_thresh.unwrap_or(d.track_low_thresh),
+                new_track_thresh: t.new_track_thresh.unwrap_or(d.new_track_thresh),
+                match_thresh: t.match_thresh.unwrap_or(d.match_thresh),
+                second_match_thresh: t.second_match_thresh.unwrap_or(d.second_match_thresh),
+                unconfirmed_match_thresh: t
+                    .unconfirmed_match_thresh
+                    .unwrap_or(d.unconfirmed_match_thresh),
+                proximity_thresh: t.proximity_thresh.unwrap_or(d.proximity_thresh),
+                appearance_thresh: t.appearance_thresh.unwrap_or(d.appearance_thresh),
+                alpha: t.alpha.unwrap_or(d.alpha),
+                feature_dim: with_encoder.then_some(tracker.reid.feature_size),
+                lifecycle,
+                max_targets,
+                check_class_match,
+            })
+        }
+    };
+    settings
+        .check(tracker)
+        .map_err(|error| group_error(label, &error.to_string()))?;
+    Ok(settings)
 }
