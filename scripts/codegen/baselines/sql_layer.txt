@@ -58,8 +58,6 @@ src/services/phone/marks_job.py (execute)	1	executes a statement outside src/db:
 src/services/phone/marks_job.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/phone/view.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/phone/view.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/services/projects/combine/job.py (core builder)	1	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
-src/services/projects/combine/job.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/projects/combine/runs.py (core builder)	2	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
 src/services/projects/combine/runs.py (execute)	3	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/serving_router.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
