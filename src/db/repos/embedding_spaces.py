@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy.engine import Row
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
@@ -503,3 +504,18 @@ def ready_engine_contracts(session: Session) -> dict[str, dict[str, Any]]:
     )
     # not ``dict(rows)``: a Result has ``keys()``, so ``dict`` would read it as a mapping
     return {row[0]: row[1] for row in rows}
+
+
+async def project_id_and_epoch(session: AsyncSession, slug: str) -> Row | None:
+    """``(id, config_epoch)`` of the project ``slug``, or ``None``."""
+    return (
+        await session.execute(select(Project.id, Project.config_epoch).where(Project.slug == slug))
+    ).one_or_none()
+
+
+async def config_epoch_of(session: AsyncSession, slug: str) -> int | None:
+    """``config_epoch`` of the project ``slug``, or ``None``."""
+    epoch: int | None = await session.scalar(
+        select(Project.config_epoch).where(Project.slug == slug)
+    )
+    return epoch

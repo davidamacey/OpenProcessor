@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.db.repos import embedding_spaces as repo
+from src.db.repos import embedding_reindex_runs as reindex_runs, embedding_spaces as repo
 from src.db.session import async_session_factory
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
-from src.services.embedding_spaces import reindex_runs, spaces
+from src.services.embedding_spaces import spaces
 from src.services.jobs.bound import bound_job_project
 from src.services.models.model_wait import ModelWaitCancelledError, retry_while_models_load
 from src.services.vector_index.build import VectorIndexError

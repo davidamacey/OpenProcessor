@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
+from src.db.repos import cluster_partitions
 from src.services.clustering.assign import serving_partition_id
 
 
@@ -23,8 +22,7 @@ async def serving_cluster_partition(
     partition_id = await serving_partition_id(session, project=project, target=target)
     if partition_id is None:
         return None
-    row = await session.execute(
-        text('SELECT 1 FROM partition_clusters WHERE partition_id = :p AND cluster_uid = :u'),
-        {'p': partition_id, 'u': cluster_uid},
+    held = await cluster_partitions.holds_cluster(
+        session, partition_id=partition_id, cluster_uid=cluster_uid
     )
-    return partition_id if row.first() is not None else None
+    return partition_id if held else None

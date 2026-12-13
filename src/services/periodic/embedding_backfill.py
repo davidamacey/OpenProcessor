@@ -35,12 +35,12 @@ from typing import TYPE_CHECKING
 from src.config.advisory_locks import EMBEDDING_BACKFILL
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.db.repos import reindex_reads as reads
+from src.db.repos import embedding_reindex_runs as reindex_runs, reindex_reads as reads
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
 from src.domain.vector_index import RELIST_OUTCOMES_READ, in_relist_backoff, needs_index_work
-from src.services.embedding_spaces import reindex_runs, start
+from src.services.embedding_spaces import start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
 from src.services.embedding_spaces.reindex import ReindexMode

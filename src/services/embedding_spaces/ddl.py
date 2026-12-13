@@ -17,8 +17,6 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
 from src.config.database import DatabaseSettings
 from src.db import vector_ddl
 from src.db.engine import new_vector_async_engine
@@ -62,21 +60,18 @@ async def _make_space_table(
     """One space inside a transaction the lock retry may run again: it looks before it creates, so
     a try that was rolled back leaves nothing and a try after another process made the table only
     checks it. ``True`` when this call made the table."""
-    if await _exists(conn, vector_ddl.qualified_of(lock_key, space)):
+    if await vector_ddl.table_exists(conn, vector_ddl.qualified_of(lock_key, space)):
         await _require_row_security(conn, lock_key, space)
         await _ensure_size_triggers(conn, lock_key, space)
         return False
-    for statement in vector_ddl.create_statements(
-        lock_key, space.target, space.space_key, space.dim, app_role=app_role
-    ):
-        await conn.execute(text(statement))
+    await vector_ddl.run_statements(
+        conn,
+        vector_ddl.create_statements(
+            lock_key, space.target, space.space_key, space.dim, app_role=app_role
+        ),
+    )
     await _require_row_security(conn, lock_key, space)
     return True
-
-
-async def _exists(conn: AsyncConnection, table: str) -> bool:
-    found = await conn.execute(text('SELECT to_regclass(:name) IS NOT NULL'), {'name': table})
-    return bool(found.scalar_one())
 
 
 async def _ensure_size_triggers(conn: AsyncConnection, lock_key: int, space: SpaceRow) -> None:
@@ -84,23 +79,13 @@ async def _ensure_size_triggers(conn: AsyncConnection, lock_key: int, space: Spa
     table, so a table that has them is left alone). Its rows are counted by the next reconcile run."""
     statements = vector_ddl.size_statements(lock_key, space.target, space.space_key)
     table = vector_ddl.qualified_of(lock_key, space)
-    held = await conn.execute(
-        text(
-            'SELECT count(*) FROM pg_trigger WHERE tgrelid = CAST(:name AS regclass) '
-            "AND NOT tgisinternal AND tgname LIKE 'size\\_counter\\_%'"
-        ),
-        {'name': table},
-    )
-    if statements and held.scalar_one() < len(statements):
-        for statement in statements:
-            await conn.execute(text(statement))
+    held = await vector_ddl.size_trigger_count(conn, table)
+    if statements and held < len(statements):
+        await vector_ddl.run_statements(conn, statements)
 
 
 async def _require_row_security(conn: AsyncConnection, lock_key: int, space: SpaceRow) -> None:
-    flags = await conn.execute(
-        text(vector_ddl.row_security_flags(lock_key, space.target, space.space_key))
-    )
-    if flags.scalar_one() is not True:
+    if not await vector_ddl.row_security_forced(conn, lock_key, space.target, space.space_key):
         msg = (
             f'vector table {vector_ddl.qualified_of(lock_key, space)} does not have row-level '
             'security enabled and forced'

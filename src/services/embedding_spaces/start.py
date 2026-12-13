@@ -9,11 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.repos import embedding_spaces as repo
+from src.db.repos import embedding_reindex_runs as reindex_runs, embedding_spaces as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target, space_key
 from src.domain.job_states import TERMINAL
-from src.services.embedding_spaces import engine_state, reindex_runs, spaces
+from src.services.embedding_spaces import engine_state, spaces
 from src.services.embedding_spaces.capacity import SpaceCapacity, require_room
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
 from src.services.jobs.service import cancel_job, start_job
