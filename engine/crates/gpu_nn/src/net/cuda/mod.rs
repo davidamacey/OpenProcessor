@@ -16,7 +16,7 @@
 //!   arena allocation and is aligned for its element type; [`super::Program::validate`] proved every view
 //!   lies inside its buffer and [`lower`] checked every buffer lies inside the arena.
 //! - [`Runner`] and [`Bound`] launch the ops: the `conv`, `yolo` and `norm` launchers and, once the runner
-//!   has `with_transformer` (the `gelu` and `attn` launchers), `with_linear` (the cuBLASLt products),
+//!   has `with_transformer` (the `gelu`, `attn` and `elementwise` launchers), `with_linear` (the cuBLASLt products),
 //!   `with_obb` (the oriented-box area) or `with_clip` (the CLIP family's `clip` area), which check
 //!   every view against the shape before they launch.
 //!
@@ -85,7 +85,7 @@ pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
     LowerError, MaxBlurOp, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans,
-    WindowOp, launches,
+    TransposeOp, WindowOp, launches,
 };
 pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};

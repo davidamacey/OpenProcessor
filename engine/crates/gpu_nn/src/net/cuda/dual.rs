@@ -709,7 +709,7 @@ fn capture(
 }
 
 /// A runner with the launchers the steps of `programs` need (a trunk session loads one runner for the
-/// tails of every shape it serves): cuBLASLt for a linear layer, multiplied at `math`, the `gelu` and `attn` areas for the
+/// tails of every shape it serves): cuBLASLt for a linear layer, multiplied at `math`, the `gelu`, `attn` and `elementwise` areas for the
 /// transformer steps, the `clip` area for a gate product (the FP32 rerun's), the `obb` area for the
 /// oriented-box steps, the `convmma` area for an FP16 session (`fp`: the program's FP16 form) and the
 /// `ocr16` area when that form has a pooling window, a global pool or a gate product, the `vit16` area
@@ -732,7 +732,12 @@ pub(super) fn runner_for(
     let transformer = steps.clone().any(|s| {
         matches!(
             s,
-            Step::Gelu(_) | Step::Rope(_) | Step::Sdpa(_) | Step::AddRows(_) | Step::SetRows(_)
+            Step::Gelu(_)
+                | Step::Rope(_)
+                | Step::Sdpa(_)
+                | Step::AddRows(_)
+                | Step::SetRows(_)
+                | Step::Transpose(_)
         )
     });
     let gated = steps.clone().any(|s| matches!(s, Step::ChannelScale(_)));

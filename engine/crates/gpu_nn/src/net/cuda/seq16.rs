@@ -15,7 +15,7 @@
 
 use super::clip_ops::ScaleOp;
 use super::heads::AvgPoolOp;
-use super::lower::{GeluOp, LayerNormOp, LinearOp, RopeOp, RowsOp, SdpaOp, WindowOp};
+use super::lower::{GeluOp, LayerNormOp, LinearOp, RopeOp, RowsOp, SdpaOp, TransposeOp, WindowOp};
 use super::run::{CudaRunError, check_areas};
 use super::run16::Pass;
 use super::views::Table;
@@ -94,6 +94,18 @@ impl Pass<'_> {
             .transformer()?
             .gelu
             .erf::<u16>(self.runner.stream(), &mut x)?;
+        Ok(())
+    }
+
+    pub(super) fn transpose(&self, table: &mut Table, t: &TransposeOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[t.src].view();
+        let mut dst = table.u16_write[t.dst].view_mut();
+        self.runner.transformer()?.elementwise.nhwc_to_nchw::<u16>(
+            self.runner.stream(),
+            &src,
+            &mut dst,
+            super::transformer::transpose_map(t),
+        )?;
         Ok(())
     }
 

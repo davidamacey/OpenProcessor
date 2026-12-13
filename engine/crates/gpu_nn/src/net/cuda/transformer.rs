@@ -1,4 +1,4 @@
-//! The launchers of the vision-transformer steps: the `gelu` and `attn` areas, loaded by
+//! The launchers of the vision-transformer steps: the `gelu`, `attn` and `elementwise` areas, loaded by
 //! [`super::Runner::with_transformer`] so a detection-only runner needs none of them built (the
 //! cuBLASLt linear layer is the runner's own, [`super::Runner::with_linear`], because the
 //! classification head needs it without them). Layer norm and L2 normalisation come from the `norm` area, which every
@@ -13,24 +13,26 @@
 
 use cudakit::cudarc::driver::CudaView;
 
-use super::lower::{GeluOp, L2NormOp, LayerNormOp, LinearOp, RopeOp, RowsOp, SdpaOp};
+use super::lower::{GeluOp, L2NormOp, LayerNormOp, LinearOp, RopeOp, RowsOp, SdpaOp, TransposeOp};
 use super::run::{CudaRunError, Runner, check_areas};
 use super::views::Table;
 use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
 use crate::kernels::attn::{Attn, Operand, SdpaOperands, Target};
+use crate::kernels::elementwise::{Elementwise, FeatureMap};
 use crate::kernels::gelu::Gelu;
 use crate::kernels::linear::LinearOperands;
 use crate::kernels::norm::LayerNormParams;
 
 /// The areas a transformer program needs besides the runner's own.
-pub(super) const AREAS: [NnKernels; 2] = [NnKernels::Gelu, NnKernels::Attn];
+pub(super) const AREAS: [NnKernels; 3] = [NnKernels::Gelu, NnKernels::Attn, NnKernels::Elementwise];
 
 /// The loaded launchers of the transformer steps.
 #[derive(Debug)]
 pub(super) struct Transformer {
     pub(super) gelu: Gelu,
     pub(super) attn: Attn,
+    pub(super) elementwise: Elementwise,
 }
 
 impl Transformer {
@@ -40,6 +42,7 @@ impl Transformer {
         Ok(Self {
             gelu: Gelu::load(runtime)?,
             attn: Attn::load(runtime)?,
+            elementwise: Elementwise::load(runtime)?,
         })
     }
 }
@@ -114,6 +117,32 @@ pub(super) fn gelu(runner: &Runner, table: &mut Table, g: GeluOp) -> Result<(), 
         .transformer()?
         .gelu
         .erf::<f32>(runner.stream(), &mut x)?;
+    Ok(())
+}
+
+/// The map of one image of a transpose: one row of `tokens` pixels of `c` channels, whose NCHW
+/// form is the token buffer with its axes swapped.
+pub(super) fn transpose_map(t: &TransposeOp) -> FeatureMap {
+    FeatureMap {
+        c: t.c,
+        h: 1,
+        w: t.tokens,
+    }
+}
+
+pub(super) fn transpose(
+    runner: &Runner,
+    table: &mut Table,
+    t: &TransposeOp,
+) -> Result<(), CudaRunError> {
+    let src = table.f32_read[t.src].view();
+    let mut dst = table.f32_write[t.dst].view_mut();
+    runner.transformer()?.elementwise.nhwc_to_nchw::<f32>(
+        runner.stream(),
+        &src,
+        &mut dst,
+        transpose_map(t),
+    )?;
     Ok(())
 }
 

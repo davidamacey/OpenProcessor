@@ -3,10 +3,10 @@
 
 use super::lower::{
     GeluOp, L2NormOp, LayerNormOp, LinearOp, LowerError, MATMUL_ALIGNMENT, Places, Pools, Roles,
-    RopeOp, RowsOp, SdpaOp, operand, refuse, whole_buffer,
+    RopeOp, RowsOp, SdpaOp, TransposeOp, operand, refuse, whole_buffer,
 };
 use crate::net::View;
-use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
+use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa, Transpose};
 use crate::shape::{LinearShape, RopeShape, RowsShape, SdpaShape};
 
 pub(super) fn linear(
@@ -95,6 +95,22 @@ pub(super) fn gelu(
     whole_buffer(at, step, g.x, g.rows)?;
     Ok(GeluOp {
         x: roles.write.slot(at.view(g.x)),
+    })
+}
+
+pub(super) fn transpose(
+    at: &Places<'_>,
+    roles: Roles<'_>,
+    step: usize,
+    t: &Transpose,
+) -> Result<TransposeOp, LowerError> {
+    whole_buffer(at, step, t.src, t.rows)?;
+    whole_buffer(at, step, t.dst, t.src.c)?;
+    Ok(TransposeOp {
+        src: roles.read.slot(at.view(t.src)),
+        dst: roles.write.slot(at.view(t.dst)),
+        tokens: t.rows,
+        c: t.src.c,
     })
 }
 

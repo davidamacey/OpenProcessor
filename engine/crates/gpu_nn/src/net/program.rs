@@ -282,6 +282,8 @@ pub enum Step {
     SetRows(super::vit::Rows),
     /// L2 normalisation of every token.
     L2Norm(super::vit::L2Norm),
+    /// The token and channel axes swapped.
+    Transpose(super::vit::Transpose),
     /// The mean of a map's pixels per channel.
     GlobalPool(GlobalPool),
     /// Softmax over the channels of every token.
@@ -577,7 +579,8 @@ impl Program {
             | Step::Sdpa(_)
             | Step::AddRows(_)
             | Step::SetRows(_)
-            | Step::L2Norm(_) => self.check_vit(step, s),
+            | Step::L2Norm(_)
+            | Step::Transpose(_) => self.check_vit(step, s),
             Step::BoxDecode(d) => self.check_box_decode(step, d),
             Step::AnchorDecode(d) => self.check_anchor_decode(step, d),
             Step::Nms(n) => self.check_nms(step, n),
@@ -899,6 +902,7 @@ impl Step {
             Self::LayerNorm(n) => vec![n.src.buf, n.dst.buf],
             Self::L2Norm(n) => vec![n.src.buf, n.dst.buf],
             Self::Gelu(g) => vec![g.x.buf],
+            Self::Transpose(t) => vec![t.src.buf, t.dst.buf],
             Self::Rope(r) => vec![r.x.buf],
             Self::Sdpa(a) => vec![a.q.buf, a.k.buf, a.v.buf, a.out.buf],
             Self::GlobalPool(p) => vec![p.src.buf, p.dst.buf],

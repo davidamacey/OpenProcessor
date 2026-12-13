@@ -21,7 +21,7 @@ use super::fused_ops::{DwPairOp, SeGateOp};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
-use super::lower_vit::{gelu, l2_norm, layer_norm, linear, rope, rows, sdpa};
+use super::lower_vit::{gelu, l2_norm, layer_norm, linear, rope, rows, sdpa, transpose};
 use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
 use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
@@ -271,6 +271,20 @@ pub struct GeluOp {
     pub x: usize,
 }
 
+/// The token and channel axes of a whole buffer swapped (`nhwc_to_nchw` over a map of one row of
+/// `tokens` pixels).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransposeOp {
+    /// The tokens, index into the read pool of the format.
+    pub src: usize,
+    /// The transpose, index into the write pool of the format.
+    pub dst: usize,
+    /// Tokens per image of `src`.
+    pub tokens: usize,
+    /// Channels of `src`.
+    pub c: usize,
+}
+
 /// The half-split rotary embedding in place.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RopeOp {
@@ -384,6 +398,8 @@ pub enum Op {
     Rows(RowsOp),
     /// `norm_l2_f32`.
     L2Norm(L2NormOp),
+    /// `elementwise_nhwc_to_nchw_f32`.
+    Transpose(TransposeOp),
     /// `yolo_avgpool_f32`.
     AvgPool(AvgPoolOp),
     /// `norm_softmax_f32`.
@@ -456,6 +472,8 @@ pub enum Op {
     SdpaFlash16(SdpaOp),
     /// `attn_addrows_f16` or `attn_setrows_f16`.
     Rows16(RowsOp),
+    /// `elementwise_nhwc_to_nchw_f16`.
+    Transpose16(TransposeOp),
     /// One cuBLASLt product per image with FP16 operands and FP32 accumulation.
     Linear16(LinearOp),
     /// [`Op::Linear16`] with the bias and then GELU in the product's epilogue (the tanh
@@ -697,6 +715,7 @@ pub(super) fn lower_step(
         Step::AddRows(r) => Op::Rows(rows(at, Roles::f32(pools), r, true)),
         Step::SetRows(r) => Op::Rows(rows(at, Roles::f32(pools), r, false)),
         Step::L2Norm(n) => Op::L2Norm(l2_norm(at, pools, index, n)?),
+        Step::Transpose(t) => Op::Transpose(transpose(at, Roles::f32(pools), index, t)?),
         Step::GlobalPool(p) => Op::AvgPool(avg_pool(at, Roles::f32(pools), p)),
         Step::Softmax(x) => Op::Softmax(softmax(at, pools, index, x)?),
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
@@ -738,7 +757,7 @@ pub(super) fn whole_buffer(
     } else {
         Err(refuse(
             step,
-            "a norm or GELU launcher takes a whole buffer, not a channel or row range",
+            "a norm, GELU or transpose launcher takes a whole buffer, not a channel or row range",
         ))
     }
 }
