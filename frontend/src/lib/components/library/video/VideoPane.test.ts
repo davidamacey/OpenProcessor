@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   postPlayback: vi.fn(),
   getVideoMoments: vi.fn(),
   getVideoPeople: vi.fn(),
+  getVideoRedaction: vi.fn(),
 }));
 vi.mock('$lib/api_libraryVideo', () => api);
 
@@ -68,6 +69,12 @@ beforeEach(() => {
     retry_after_s: null,
     can_retry: false,
     note: 'This video cannot be played here.',
+  });
+  api.getVideoRedaction.mockResolvedValue({
+    interval_s: 2,
+    spans: [],
+    pending: false,
+    next_from_s: null,
   });
   api.getVideoPeople.mockResolvedValue({ image_id: 'i1', people: [], note: '' });
   api.getVideoMoments.mockResolvedValue({

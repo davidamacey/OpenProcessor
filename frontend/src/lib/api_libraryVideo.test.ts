@@ -7,6 +7,7 @@ import {
   getVideo,
   getVideoMoments,
   getVideoPeople,
+  getVideoRedaction,
   getVideoTrack,
   moveTracks,
   postPlayback,
@@ -79,6 +80,16 @@ describe('moments and people routes', () => {
     expect(call(1).url.pathname).toBe(
       '/curation/projects/holiday/library/videos/i%201/people',
     );
+  });
+});
+
+describe('the redaction route', () => {
+  it('reads one page of the spans from the second the page starts at', async () => {
+    await getVideoRedaction('i 1', 1800);
+    expect(call().url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/i%201/redaction',
+    );
+    expect(call().url.searchParams.get('from_s')).toBe('1800');
   });
 });
 

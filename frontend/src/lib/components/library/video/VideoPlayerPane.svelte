@@ -4,13 +4,18 @@
    * is prepared, a failed preparation with its retry. The server decides what to play and every
    * sentence (`PlaybackController`); this places them. The served poster, storyboard and caption
    * tracks of the video go to the player. The viewer, the video page and the map page all use it.
+   * The served blur and cover spans (`GET {L}/videos/{image_id}/redaction`) are drawn over the
+   * player at the playhead; the player gets its source only once every span is read, and the video
+   * stays covered while the server says its boxes are pending or the read failed.
    */
   import { onMount, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import VideoPlayer from '$components/ui/VideoPlayer.svelte';
   import type { VideoDetail } from '$contracts/ts/libraryWire';
+  import { createVideoRedaction } from '$lib/privacy/videoRedaction.svelte';
   import { PlaybackController } from './playbackController.svelte';
 
   interface Props {
@@ -27,6 +32,9 @@
   let player = $state<VideoPlayer>();
   let frame: HTMLElement;
   let loadedDuration = $state<number | null>(null);
+  // The playhead in served seconds; unset until the player has played or sought.
+  let time = $state<number>();
+  const redaction = createVideoRedaction(untrack(() => imageId));
   const controller = new PlaybackController({
     video: untrack(() => video),
     imageId: untrack(() => imageId),
@@ -48,9 +56,19 @@
     clampTo = controller.clampTo;
   });
 
+  // A video with spans is covered until the player has said where it is: its poster is not a
+  // frame the spans were made for.
+  const covered = $derived(
+    redaction.status !== 'ready' || (redaction.spans.length > 0 && time === undefined),
+  );
+
   onMount(() => {
     void controller.start();
-    return () => controller.destroy();
+    void redaction.load();
+    return () => {
+      controller.destroy();
+      redaction.dispose();
+    };
   });
 
   /** Moves the playhead (held at the part that is ready). */
@@ -75,10 +93,10 @@
   }
 </script>
 
-<div bind:this={frame}>
+<div class="relative" bind:this={frame}>
   <VideoPlayer
     bind:this={player}
-    src={controller.src}
+    src={redaction.status === 'ready' ? controller.src : null}
     media={controller.media}
     width={video.width}
     height={video.height}
@@ -89,7 +107,10 @@
     poster={video.poster_url}
     storyboard={video.storyboard_url}
     captions={video.captions}
-    {ontime}
+    ontime={(t) => {
+      time = t;
+      ontime?.(t);
+    }}
     onmetadata={(m) => {
       loadedDuration = Number.isFinite(m.duration) ? m.duration : null;
       controller.onmetadata(m);
@@ -97,7 +118,22 @@
     }}
     onfailed={() => controller.onfailed()}
   />
+  <RedactLayer spans={redaction.spans} {time} pending={covered} />
 </div>
+
+{#if redaction.status === 'failed'}
+  <ErrorState
+    title="The cover for this video did not load"
+    message={redaction.error ?? undefined}
+    onretry={() => void redaction.load()}
+  />
+{:else if redaction.status === 'pending'}
+  <div data-testid="redaction-pending">
+    <Button size="sm" icon="refresh-cw" onclick={() => void redaction.load()}>
+      Check again
+    </Button>
+  </div>
+{/if}
 
 {#if controller.status === 'failed'}
   <ErrorState

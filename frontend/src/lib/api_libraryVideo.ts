@@ -21,6 +21,7 @@ import type {
   VideoDetail,
   VideoMoments,
   VideoPeople,
+  VideoRedaction,
   VideoTrack,
 } from '$contracts/ts/libraryWire';
 
@@ -41,6 +42,20 @@ export function getVideoTrack(
 ): Promise<VideoTrack> {
   return apiFetch<VideoTrack>(
     `${scoped()}/library/videos/${id(imageId)}/track`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/videos/{image_id}/redaction?from_s=`: one page of the blur and cover spans the player
+ *  draws while the video plays; `next_from_s` is the `from_s` of the next page. */
+export function getVideoRedaction(
+  imageId: string,
+  fromS: number,
+  signal?: AbortSignal,
+): Promise<VideoRedaction> {
+  return apiFetch<VideoRedaction>(
+    `${scoped()}/library/videos/${id(imageId)}/redaction${qs({ from_s: fromS })}`,
     {},
     signal,
   );
