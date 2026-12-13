@@ -20,116 +20,26 @@ An encoder with no measured cut refuses the pass (:class:`EditedCopyCutMissingEr
 
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 import structlog
 
-from src.db.repos import library_edited_copies as repo, photo_locks
+from src.db.repos import library_edited_copies as repo
 from src.domain import edited_copies as rule
-from src.domain.near_dup import DEFAULT_MAX_GROUP_SIZE
 from src.services.core_encoder import encoder_name_of_space
+from src.services.library import stack_pass
+from src.services.library.stack_pass import Outcome
 from src.services.near_duplicates.vectors import fetch_members
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Collection, Iterable, Iterator, Mapping, Sequence
+    import uuid
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from src.services.near_duplicates.runs import Env
 
 log = structlog.get_logger(__name__)
-
-KEYS_PER_PAGE = 200
-"""Photos read per statement: each brings the photos of its two-second window (a burst's frames)."""
-
-
-@dataclass(frozen=True)
-class NewStack:
-    """A group to write: the original and each edit with its cosine to it."""
-
-    original: int
-    edits: tuple[tuple[int, float], ...]
-
-
-@dataclass(frozen=True)
-class Join:
-    """``photo_key`` joins the group of its partner (``partner`` is the photo already in it)."""
-
-    photo_key: int
-    partner: int
-    group_id: uuid.UUID
-    pair_cosine: float
-
-
-@dataclass(frozen=True)
-class Plan:
-    stacks: tuple[NewStack, ...] = ()
-    joins: tuple[Join, ...] = ()
-
-    @property
-    def empty(self) -> bool:
-        return not self.stacks and not self.joins
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What a pass did: stacks made, photos joined to a stack that existed, photos looked at."""
-
-    stacks: int = 0
-    joined: int = 0
-    edits: int = 0
-
-
-def plan_stacks(best: Mapping[int, tuple[int, float]], held: Mapping[int, repo.Held]) -> Plan:
-    """What to write for the matches ``edit -> (original, cosine)`` given the groups the photos are in.
-
-    Two photos in one group are done. An edit in no group and an original in none make one stack per
-    original (all its edits together); an original in a group takes its edits in; an edit in a
-    near-copy group takes its original in (an edit already stacked with another original keeps that
-    stack). Two photos in different groups are left alone.
-    """
-    by_original: dict[int, list[tuple[int, float]]] = {}
-    for edit, (original, cosine) in sorted(best.items()):
-        by_original.setdefault(original, []).append((edit, cosine))
-    stacks: list[NewStack] = []
-    joins: list[Join] = []
-    for original, edits in sorted(by_original.items()):
-        home = held.get(original)
-        loose = [(e, c) for e, c in edits if e not in held]
-        if home is None and loose:
-            stacks.append(NewStack(original, tuple(loose)))
-            continue
-        if home is not None:
-            joins.extend(Join(e, original, home.group_id, c) for e, c in loose)
-            continue
-        for edit, cosine in edits:
-            there = held[edit]
-            if there.reason == rule.NEAR_COPY:
-                joins.append(Join(original, edit, there.group_id, cosine))
-                break
-    return Plan(tuple(stacks), tuple(joins))
-
-
-def _chunks(keys: Sequence[int]) -> Iterator[list[int]]:
-    for start in range(0, len(keys), KEYS_PER_PAGE):
-        yield list(keys[start : start + KEYS_PER_PAGE])
-
-
-async def _page_keys(env: Env, touched: Collection[int] | None) -> AsyncIterator[list[int]]:
-    if touched is not None:
-        for page in _chunks(sorted(touched)):
-            yield page
-        return
-    after: int | None = None
-    while True:
-        async with env.scope() as session:
-            page = await repo.edit_keys_page(session, env.project_id, after, KEYS_PER_PAGE)
-        if not page:
-            return
-        yield page
-        after = page[-1]
 
 
 def matches(
@@ -180,51 +90,6 @@ async def _cosines(env: Env, pairs: Sequence[repo.CandidatePair]) -> dict[tuple[
     }
 
 
-async def _apply(env: Env, run_id: uuid.UUID, best: Mapping[int, tuple[int, float]]) -> Outcome:
-    """Plan and write one page: the groups are read and the photos locked in one transaction, the
-    vectors of the representatives that photos join are read before it."""
-    keys = sorted({*best, *(o for o, _c in best.values())})
-    async with env.scope() as session:
-        held = await repo.memberships(session, run_id, keys)
-    plan = plan_stacks(best, held)
-    if plan.empty:
-        return Outcome()
-    reps = {h.group_id: h.representative_id for h in held.values()}
-    docs = await fetch_members(
-        env,
-        [*(j.photo_key for j in plan.joins), *(reps[j.group_id] for j in plan.joins)],
-    )
-    stacked = joined = 0
-    async with env.scope() as session:
-        await photo_locks.lock_photos(session, [*keys, *(reps[j.group_id] for j in plan.joins)])
-        now = await repo.memberships(session, run_id, keys)
-        if now != held:
-            return Outcome()  # another writer moved a group: the next pass plans again
-        for stack in plan.stacks:
-            await repo.write_edited_group(session, run_id, stack.original, dict(stack.edits))
-            stacked += 1
-        for j in plan.joins:
-            home = now[j.partner]
-            rep = reps[j.group_id]
-            if (
-                home.member_count >= DEFAULT_MAX_GROUP_SIZE
-                or j.photo_key not in docs
-                or rep not in docs
-            ):
-                continue
-            await repo.join_group(
-                session,
-                run_id,
-                j.group_id,
-                j.photo_key,
-                cosine_to_rep=float(np.dot(docs[j.photo_key].vector, docs[rep].vector)),
-                pair_cosine=j.pair_cosine,
-                reset_top=home.reason == rule.NEAR_COPY,
-            )
-            joined += 1
-    return Outcome(stacks=stacked, joined=joined, edits=len(best))
-
-
 async def stack_edited_copies(
     env: Env, run_id: uuid.UUID, touched: Collection[int] | None
 ) -> Outcome:
@@ -238,11 +103,11 @@ async def stack_edited_copies(
     """
     cut = rule.edited_copy_cut(encoder_name_of_space(env.plan.space_key))
     total = Outcome()
-    async for page in _page_keys(env, touched):
+    async for page in stack_pass.page_keys(env, touched, repo.edit_keys_page):
         pairs = await _edit_pairs(env, page)
         found = matches(pairs, await _cosines(env, pairs), cut)
         if found:
-            done = await _apply(env, run_id, found)
+            done = await stack_pass.apply(env, run_id, rule.EDITED_COPY, found)
             total = Outcome(
                 total.stacks + done.stacks, total.joined + done.joined, total.edits + done.edits
             )

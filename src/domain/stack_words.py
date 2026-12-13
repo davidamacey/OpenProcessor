@@ -8,6 +8,7 @@ from typing import Final
 REASON_LABELS: Final[dict[str, str]] = {
     'near_copy': 'Near copies',
     'edited_copy': 'Edited copy',
+    'raw_pair': 'RAW and JPEG',
 }
 ORIGINAL_LABEL: Final = 'The unedited original'
 """Served with the member that stands for an edited-copy stack: it has no editing program's tag."""

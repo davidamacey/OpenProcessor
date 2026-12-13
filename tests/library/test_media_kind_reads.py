@@ -146,6 +146,14 @@ _put(
     'CANDIDATES_SQL',
 )
 _put(
+    _repo('library_raw_pairs'),
+    'photo_only',
+    'a RAW and its JPEG are two stills of one shot; a video of the same second is neither',
+    'RAW_KEYS_SQL',
+    'CANDIDATES_SQL',
+    'FACTS_SQL',
+)
+_put(
     _repo('library_culling'),
     'photo_only',
     'the blur cull is a pick-and-reject pass over stills; a video poster sharpness is not a still blur',
