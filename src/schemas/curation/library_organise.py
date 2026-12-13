@@ -28,6 +28,7 @@ from src.domain.colours import index_of
 from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
 from src.domain.title_words import MAX_TITLE_CHARS
+from src.schemas.curation.privacy_display import RedactBox
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
@@ -348,6 +349,8 @@ class PhotoTile(LibraryResponse):
         duration_s=None,
         duration_words=None,
         preview_url=None,
+        redact=[],
+        redact_pending=False,
     )
 
     image_id: str
@@ -363,7 +366,9 @@ class PhotoTile(LibraryResponse):
         default=None, description='Photos in the stack the `stack` badge shows; null if none.'
     )
     motion_url: str | None = Field(
-        default=None, description='The clip of a Live or motion photo, for hover play; else null.'
+        default=None,
+        description='The clip of a Live or motion photo, for hover play; else null. Null too while the '
+        'in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.',
     )
     panorama: Literal['equirectangular'] | None = Field(
         default=None,
@@ -378,6 +383,16 @@ class PhotoTile(LibraryResponse):
     duration_s: float | None = Field(default=None, description='Length of a video; else null.')
     duration_words: str | None = Field(default=None, description='`duration_s` as `1:02`.')
     preview_url: str | None = Field(default=None, description='Silent hover preview, once made.')
+    redact: list[RedactBox] = Field(
+        default_factory=list,
+        description='The boxes to blur or cover while the in-app display action of faces or plates is '
+        '`blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.',
+    )
+    redact_pending: bool = Field(
+        default=False,
+        description='True while the analysis that finds the boxes of a covered subject has not settled: '
+        'draw a placeholder instead of the picture.',
+    )
 
 
 class PlaceRef(LibraryResponse):

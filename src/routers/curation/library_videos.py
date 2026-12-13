@@ -40,9 +40,28 @@ from src.services.library.video import storyboard_files
 from src.services.library.video.detail import read_video_detail
 from src.services.library.video.files import CACHE_CONTROL, find_video_file
 from src.services.library.video.track import read_track_videos, read_video_track
+from src.services.privacy.redact_boxes import surface_styles
 
 
 _LIBRARY = [Depends(require_library)]
+
+
+async def _refuse_while_covered() -> None:
+    """The scrubbing previews are pictures with no box of their own: while the in-app display action of faces or
+    plates is `blur` or `hide` they are not served (the scrubber shows none).
+
+    Raises:
+        HTTPException: 404 ``playable_not_ready`` with the sentence.
+    """
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        covered = bool(await surface_styles(session, project))
+    if covered:
+        raise api_error(
+            404,
+            'playable_not_ready',
+            'scrubbing previews are not shown while faces or plates are blurred or covered',
+        )
 
 
 @router.get(
@@ -151,7 +170,9 @@ async def get_track_videos_route(
 async def get_video_storyboard_route(image_id: str) -> Response:
     """The scrubbing previews as a WebVTT metadata track: one cue per tile, its text the relative URL of the
     sheet with the tile's `#xywh=` rectangle. 404 for an id this library does not hold (a locked or trashed
-    video included), and `playable_not_ready` until the previews were made."""
+    video included), and `playable_not_ready` until the previews were made and while faces or plates are
+    blurred or covered."""
+    await _refuse_while_covered()
     found = await storyboard_files.read(
         async_session_factory(), current_project_id(), wire_uuid('video', image_id)
     )
@@ -173,7 +194,9 @@ async def get_video_storyboard_route(image_id: str) -> Response:
 )
 async def get_video_storyboard_sheet_route(image_id: str, sheet: str, request: Request) -> Response:
     """One JPEG sheet of the storyboard (`<n>.jpg`, ten tiles by ten). 404 for a video this library does not
-    hold, for a name that is not one of its sheets and for a sheet the store no longer has."""
+    hold, for a name that is not one of its sheets, for a sheet the store no longer has, and
+    (`playable_not_ready`) while faces or plates are blurred or covered."""
+    await _refuse_while_covered()
     found = await storyboard_files.read(
         async_session_factory(), current_project_id(), wire_uuid('video', image_id)
     )

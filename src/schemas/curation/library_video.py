@@ -323,7 +323,8 @@ class VideoDetail(LibraryResponse):
     )
     storyboard_url: str | None = Field(
         default=None,
-        description='The WebVTT metadata track of the scrubbing previews; null until made.',
+        description='The WebVTT metadata track of the scrubbing previews; null until made, and null while the '
+        'in-app display action of faces or plates is `blur` or `hide`.',
     )
     captions: list[CaptionTrack] = Field(
         default_factory=list, max_length=MAX_CAPTION_TRACKS, description='Caption tracks, if any.'

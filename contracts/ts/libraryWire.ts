@@ -1048,6 +1048,8 @@ export interface CullingSuggestion {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   suggest: string;
   reasons: CullingReason[];
 }
@@ -1332,6 +1334,8 @@ export interface ExclusionCandidatePhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   evidence: CandidateEvidence[];
 }
 
@@ -1569,6 +1573,8 @@ export interface FeaturedPhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   years_ago: number;
 }
 
@@ -2508,6 +2514,8 @@ export interface MemoryCandidate {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   mark: string | null;
 }
 
@@ -2585,6 +2593,8 @@ export interface MemoryPhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   moment: VideoMoment | null;
   role: string;
   caption: string | null;
@@ -2660,6 +2670,8 @@ export interface MomentTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   moment: VideoMoment | null;
 }
 
@@ -3226,6 +3238,9 @@ export interface PhotoDetail {
   hdr_kind: string | null;
   hdr_label: string | null;
   phone_hints: PhotoHint[];
+  redact: RedactBox[];
+  redact_pending: boolean;
+  faces_hidden: boolean;
 }
 
 export interface PhotoFaceDrawRequest {
@@ -3316,11 +3331,13 @@ export interface PhotoPlateText {
   state: string;
   count: number;
   to_check: number;
+  hidden: boolean;
 }
 
 export interface PhotoPlateTextReadings {
   image_id: string;
   readings: PlateTextReading[];
+  hidden: boolean;
 }
 
 export interface PhotoRow {
@@ -3386,6 +3403,8 @@ export interface PhotoTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
 }
 
 export interface PhotoV2DeleteLine {
@@ -3655,6 +3674,8 @@ export interface PrintCandidate {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   ppi: number;
   ppi_level: string;
   ppi_words: string;
@@ -4282,6 +4303,8 @@ export interface SearchTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   moment: VideoMoment | null;
   score: number;
 }
@@ -4818,6 +4841,8 @@ export interface StackMember {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   rank: number;
   score: number;
   contributions: Record<string, number>;
@@ -5449,6 +5474,8 @@ export interface TrashTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   trashed_at: string;
   days_left: number;
 }
@@ -5795,6 +5822,10 @@ export interface VideoRedaction {
   spans: RedactSpan[];
   pending: boolean;
   next_from_s: number | null;
+}
+
+export interface VideoRedactionQuery {
+  from_s: number;
 }
 
 export interface VideoRow {

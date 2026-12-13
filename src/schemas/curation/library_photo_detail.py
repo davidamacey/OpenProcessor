@@ -32,6 +32,7 @@ from src.schemas.curation.library_organise import (
     collect_wire_models,
 )
 from src.schemas.curation.phone_hints import PhotoHint
+from src.schemas.curation.privacy_display import RedactBox
 from src.schemas.curation.wire_base import LibraryResponse, example, sample
 
 
@@ -60,7 +61,7 @@ class PhotoPlateText(LibraryResponse):
     """What the plate reading found in a photo, for the info panel's one line. The readings
     themselves come from `GET {L}/photos/{image_id}/plate_text`."""
 
-    model_config = example(state='done', count=2, to_check=1)
+    model_config = example(state='done', count=2, to_check=1, hidden=False)
 
     state: PlateTextState = Field(
         description='`off` while plate reading is off for the library, `pending` until the photo '
@@ -69,6 +70,11 @@ class PhotoPlateText(LibraryResponse):
     count: int = Field(ge=0, description='Readings of the photo; 0 while `off`.')
     to_check: int = Field(
         ge=0, description='Readings whose two readers disagree: the person is asked to check them.'
+    )
+    hidden: bool = Field(
+        default=False,
+        description='True while the in-app display action of plates is `blur` or `hide`: `count` and `to_check` '
+        'are 0 and no reading is served.',
     )
 
 
@@ -212,6 +218,9 @@ class PhotoDetail(LibraryResponse):
         hdr_kind='gain_map',
         hdr_label=phone_words.HDR_KIND_WORDS['gain_map'],
         phone_hints=[sample(PhotoHint)],
+        redact=[],
+        redact_pending=False,
+        faces_hidden=False,
     )
 
     image_id: str
@@ -271,6 +280,21 @@ class PhotoDetail(LibraryResponse):
         default_factory=list,
         description="What phones read in the photo, after the server's own values and never merged "
         'into them; empty when none.',
+    )
+    redact: list[RedactBox] = Field(
+        default_factory=list,
+        description='The boxes to blur or cover while the in-app display action of faces or plates is '
+        '`blur` or `hide`; empty under `show`. A video carries the boxes of its poster frame.',
+    )
+    redact_pending: bool = Field(
+        default=False,
+        description='True while the analysis that finds the boxes of a covered subject has not settled: '
+        'draw a placeholder instead of the picture.',
+    )
+    faces_hidden: bool = Field(
+        default=False,
+        description='True while the in-app display action of faces is `blur` or `hide`: `faces` and `people` '
+        'are empty.',
     )
 
 

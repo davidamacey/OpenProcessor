@@ -13,6 +13,7 @@ from src.domain.video_codec import facts_of_row, probe_specs
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import VideoDetail
 from src.services.library.video.detail import probe_type, read_video_detail
+from src.services.privacy import redact_boxes
 
 
 PROJECT = uuid.uuid4()
@@ -131,6 +132,21 @@ async def test_the_storyboard_is_linked_only_once_a_whole_one_is_recorded(world:
     url = (await _detail()).storyboard_url
     assert url is not None
     assert url.endswith(f'/library/videos/{to_wire(IMAGE_ID)}/storyboard.vtt')
+
+
+async def test_the_storyboard_is_not_linked_while_faces_or_plates_are_covered(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scrubbing sheets are pictures with no box of their own, so a covered subject withholds them."""
+    world.video = video_row(
+        storyboard={'interval_s': 2.0, 'tile_w': 160, 'tile_h': 90, 'tiles': 50, 'sheets': ['k']}
+    )
+
+    async def covered(*_a: Any) -> dict[str, str]:
+        return {'face': 'blur'}
+
+    monkeypatch.setattr(redact_boxes, 'surface_styles', covered)
+    assert (await _detail()).storyboard_url is None
 
 
 async def test_a_ninety_degree_clip_is_taller_than_wide_and_says_so(world: World) -> None:

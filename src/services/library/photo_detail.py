@@ -56,6 +56,7 @@ from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
 from src.services.library.plate_readings import photo_summary
 from src.services.phone.hints import served_hints
+from src.services.privacy.redact_boxes import redact_for_photos, surface_styles
 
 
 if TYPE_CHECKING:
@@ -316,8 +317,15 @@ async def read_photo_detail(
     groups = (await photo_groups(session, project, [photo_key])).get(photo_key, {})
     group = groups.get('dedup') or groups.get('leak')
     local = base['taken_local']
-    people, faces = await _people_and_faces(
-        session, project, photo_key, None if local is None else local.date()
+    styles = await surface_styles(session, project)
+    redaction = (await redact_for_photos(session, project, [photo_key], styles))[photo_key]
+    faces_hidden = 'face' in styles
+    people, faces = (
+        ([], [])
+        if faces_hidden
+        else await _people_and_faces(
+            session, project, photo_key, None if local is None else local.date()
+        )
     )
     prefix = project_api_base()
     ocr, has_text_lines = await info_text(session, project, photo_key)
@@ -344,7 +352,7 @@ async def read_photo_detail(
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
         text=photo_text(*await reads.text_read(session, photo_key), ocr, base['media_kind']),
-        plate_text=await photo_summary(session, project, photo_key),
+        plate_text=await photo_summary(session, project, photo_key, hidden='plate' in styles),
         title=base['title'],
         caption=base['caption'],
         keywords=[(c['path'] or c['name']) for c in collections if c['kind'] == 'keyword'],
@@ -369,6 +377,9 @@ async def read_photo_detail(
         phone_hints=await served_hints(session, project, photo_key),
         hdr_kind=base['hdr_kind'],
         hdr_label=hdr_words(base['hdr_kind']),
+        redact=list(redaction.boxes),
+        redact_pending=redaction.pending,
+        faces_hidden=faces_hidden,
     )
 
 
