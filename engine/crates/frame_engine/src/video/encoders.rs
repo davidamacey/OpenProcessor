@@ -27,6 +27,7 @@ use gpu_track::config::{ColorFormat, InputOrder, TrackerConfig};
 use gpu_track::profile::{Crop, FACE_CLASS, Group, Profile};
 
 use super::models::latest_version;
+use super::vectors::{TrackVectors, VectorRule, VectorSource};
 use crate::branches::InputSpec;
 use crate::branches::embed::{self, INPUT};
 use crate::branches::faces::align;
@@ -234,40 +235,134 @@ fn served_shape(root: &Path, name: &str, kind: EncoderKind) -> Result<EncoderFac
     })
 }
 
-/// The encoders of a profile's groups, one entry per group in the profile's order.
+/// The encoders of a profile's groups, one entry per group in the profile's order, and the library's
+/// crop encoder the track vectors are made in (plan 14 section 4.8).
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct TrackEncoders(Vec<Option<GroupEncoder>>);
+pub struct TrackEncoders {
+    groups: Vec<Option<GroupEncoder>>,
+    crop: Option<GroupEncoder>,
+}
 
 impl TrackEncoders {
-    /// The encoders of a profile's groups, one entry per group in the profile's order.
+    /// The encoders of a profile's groups, one entry per group in the profile's order, and no crop
+    /// encoder.
     #[must_use]
     pub fn new(groups: Vec<Option<GroupEncoder>>) -> Self {
-        Self(groups)
+        Self { groups, crop: None }
+    }
+
+    /// The same encoders with `crop` as the crop encoder of the track vectors.
+    #[must_use]
+    pub fn with_crop(mut self, crop: Option<GroupEncoder>) -> Self {
+        self.crop = crop;
+        self
     }
 
     /// The encoder of group `index` of the profile, when it has one.
     #[must_use]
     pub fn of(&self, index: usize) -> Option<&GroupEncoder> {
-        self.0.get(index).and_then(Option::as_ref)
+        self.groups.get(index).and_then(Option::as_ref)
+    }
+
+    /// The crop encoder the track vectors are made in, when the profile names one.
+    #[must_use]
+    pub fn crop(&self) -> Option<&GroupEncoder> {
+        self.crop.as_ref()
     }
 
     /// Whether any group has an encoder.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.0.iter().any(Option::is_some)
+        self.groups.iter().any(Option::is_some)
     }
 
-    /// The names of the encoder models, once each, in the profile's order.
+    /// The names of the encoder models, the crop encoder included, once each, in the profile's
+    /// order.
     #[must_use]
     pub fn models(&self) -> Vec<&str> {
         let mut names: Vec<&str> = Vec::new();
-        for encoder in self.0.iter().flatten() {
+        for encoder in self.groups.iter().flatten().chain(&self.crop) {
             if !names.contains(&encoder.model.as_str()) {
                 names.push(&encoder.model);
             }
         }
         names
     }
+
+    /// How the tracks of `group`, number `index` of the profile, get their vector: from the
+    /// tracker's gallery when the group's encoder is the crop encoder cut by the box rule (its
+    /// features are the search features), else from a crop of the track made by the crop encoder.
+    /// `None` for a group with no encoder, no feature output or the faces' own, and for a profile
+    /// with no crop encoder: a track's vector is only ever in the crop encoder's space.
+    #[must_use]
+    pub fn vector_rule(&self, index: usize, group: &Group) -> Option<VectorRule> {
+        let encoder = self.of(index)?;
+        let crop = self.crop.as_ref()?;
+        if is_face_group(group) || !group.tracker.reid.output_tensor {
+            return None;
+        }
+        let source = if encoder.model == crop.model && encoder.cut == Cut::BoxRule {
+            VectorSource::Gallery
+        } else {
+            VectorSource::CropEncoder
+        };
+        Some(VectorRule {
+            source,
+            model: crop.model.clone(),
+        })
+    }
+
+    /// The vector rule of each class a video can have a track of, by class name: the labels of its
+    /// detector through the profile's groups. A face never has a track vector.
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal when the profile cannot be resolved against the labels.
+    pub fn track_vectors(
+        &self,
+        profile: &Profile,
+        labels: &[String],
+    ) -> Result<TrackVectors, String> {
+        let resolution = profile.resolve(labels).map_err(|e| e.to_string())?;
+        let groups = profile.groups();
+        Ok(TrackVectors::new(
+            labels
+                .iter()
+                .zip(&resolution.label_groups)
+                .filter_map(|(label, &index)| {
+                    self.vector_rule(index, groups.get(index)?)
+                        .map(|rule| (label.clone(), rule))
+                }),
+        ))
+    }
+}
+
+/// The library's crop encoder, checked against the served model: a PE tower or a MobileCLIP tower
+/// with a square input, cut by the photo path's box rule so a track's vector is made as a photo's
+/// box vector is.
+///
+/// # Errors
+///
+/// The text naming `crop_encoder` and the model when it is not in the repository, not an encoder of
+/// those families or has no square input.
+pub fn plan_crop_encoder(root: &Path, model: &str) -> Result<GroupEncoder, String> {
+    let refuse = |why: String| format!("crop_encoder `{model}`: {why}");
+    let facts = read_facts(root, model).map_err(refuse)?;
+    let (height, width) = facts.input;
+    if !matches!(facts.kind, EncoderKind::Pe | EncoderKind::MobileClip) || height != width {
+        return Err(refuse(format!(
+            "the crop encoder is a PE or MobileCLIP image tower with a square input, and this is {:?} at {height}x{width}",
+            facts.kind
+        )));
+    }
+    Ok(GroupEncoder {
+        model: model.to_owned(),
+        kind: facts.kind,
+        cut: Cut::BoxRule,
+        input: facts.input,
+        feature_size: facts.feature_size,
+        batch: (facts.max_batch as usize).clamp(1, MAX_ROWS),
+    })
 }
 
 /// Every group of `profile` checked against the encoders of the repository at `root`.
@@ -288,7 +383,11 @@ pub fn plan_profile(profile: &Profile, root: &Path) -> Result<TrackEncoders, Str
             }
         });
     }
-    Ok(TrackEncoders(planned))
+    let crop = profile
+        .crop_encoder()
+        .map(|model| plan_crop_encoder(root, model))
+        .transpose()?;
+    Ok(TrackEncoders::new(planned).with_crop(crop))
 }
 
 /// How a group's detections are cut for its encoder.

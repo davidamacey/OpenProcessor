@@ -18,6 +18,7 @@ use super::proto::AnalyseRequest;
 use super::service::{AnalyseError, Analysers, RunContext, TaskRefusal};
 use super::settings::OBJECT_THRESHOLD;
 use super::stage::{StageError, StagePair};
+use super::vectors::TrackVectors;
 
 /// The most object detectors one engine runs (the default and those loaded through `LoadModel`).
 pub const MAX_VIDEO_DETECTORS: usize = 8;
@@ -268,6 +269,13 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
 
     fn max_shadow_tracking_age(&self, request: &AnalyseRequest) -> u32 {
         counted_shadow_age(&self.book.shared, request.run_objects, request.want_faces)
+    }
+
+    fn track_vectors(&self, request: &AnalyseRequest) -> Result<TrackVectors, String> {
+        let shared = &self.book.shared;
+        shared
+            .encoders
+            .track_vectors(&shared.profile, &self.labels(request))
     }
 
     async fn load_model(&self, name: &str) -> Result<bool, TaskRefusal> {

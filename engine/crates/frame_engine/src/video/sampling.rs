@@ -17,6 +17,7 @@ use gpu_track::lifecycle::{ExpiryNet, LifecycleError, TRACK_EXPIRY_FRAMES};
 use super::proto::{
     AnalyseRequest, Box as ProtoBox, Still, TrackEnded, TrackedBox, WindowCounters, WindowEnd,
 };
+use super::vectors::{TrackVectors, VectorRule, VectorSource};
 
 /// A window closes at this much media time, or at [`WINDOW_MAX_STILLS`] stills, whichever comes
 /// first. The numbers of `WINDOW_MAX_S` and `WINDOW_MAX_FRAMES` in `src/domain/video_analysis.py`.
@@ -261,6 +262,9 @@ pub struct FrameObs {
     pub features: Vec<(u64, Feature)>,
     /// The summary of the gallery of each target in `terminated` that had one: the track vector.
     pub ended_appearance: Vec<(u64, Feature)>,
+    /// The vector the crop encoder made of each target this frame (a group whose track vector is
+    /// not its gallery's).
+    pub track_vectors: Vec<(u64, Feature)>,
     /// Decoder errors reported since the previous frame.
     pub decode_errors: u32,
 }
@@ -317,12 +321,14 @@ struct Track {
     best_t_s: f64,
     best_box: ProtoBox,
     best_confidence: f32,
-    /// The latest appearance feature the tracker reported for the target.
+    /// How the track gets its vector, `None` for a class that has none.
+    rule: Option<VectorRule>,
+    /// The latest vector: the tracker's feature of a gallery track, the crop encoder's of any other.
     appearance: Option<Feature>,
 }
 
 impl Track {
-    fn summary(&self) -> TrackEnded {
+    fn summary(&self, vector: Option<Feature>) -> TrackEnded {
         let mut ended = TrackEnded {
             track_no: self.no,
             class_name: self.class_name.clone(),
@@ -335,6 +341,10 @@ impl Track {
             ended.best_t_s = self.best_t_s;
             ended.best_box = Some(self.best_box);
             ended.score = self.best_confidence;
+        }
+        if let (Some(vector), Some(rule)) = (vector, &self.rule) {
+            ended.appearance = vector.as_slice().to_vec();
+            ended.appearance_model.clone_from(&rule.model);
         }
         ended
     }
@@ -363,8 +373,8 @@ pub struct TrackBook {
     live: BTreeMap<u64, Track>,
     /// The latest track number of every target seen.
     numbers: BTreeMap<u64, u32>,
-    /// The appearance vector of each track that ended and had one, by track number, until taken.
-    vectors: Vec<(u32, Feature)>,
+    /// How each class's tracks get their vector.
+    rules: TrackVectors,
 }
 
 impl TrackBook {
@@ -377,30 +387,48 @@ impl TrackBook {
             next_track_no: 1,
             live: BTreeMap::new(),
             numbers: BTreeMap::new(),
-            vectors: Vec::new(),
+            rules: TrackVectors::default(),
         })
     }
 
-    /// Keeps the latest feature of a live target.
+    /// Keeps the latest feature of a live target of a gallery track; the feature of any other track
+    /// is only its tracker's and never its vector.
     fn observe_feature(&mut self, target_id: u64, feature: &Feature) {
-        if let Some(track) = self.live.get_mut(&target_id) {
+        self.keep(target_id, feature, VectorSource::Gallery);
+    }
+
+    /// Keeps the latest crop-encoder vector of a live target of a crop-encoder track.
+    fn observe_vector(&mut self, target_id: u64, vector: &Feature) {
+        self.keep(target_id, vector, VectorSource::CropEncoder);
+    }
+
+    fn keep(&mut self, target_id: u64, feature: &Feature, source: VectorSource) {
+        if let Some(track) = self.live.get_mut(&target_id)
+            && track
+                .rule
+                .as_ref()
+                .is_some_and(|rule| rule.source == source)
+        {
             track.appearance = Some(feature.clone());
         }
     }
 
-    /// The track ends: its summary, and its appearance vector (the tracker's gallery summary when
-    /// it gave one, else the latest feature) kept for [`WindowBuilder::take_track_vectors`].
-    fn close_track(&mut self, track: Track, summary: Option<Feature>) -> TrackEnded {
-        if let Some(vector) = summary.or_else(|| track.appearance.clone()) {
-            self.vectors.push((track.no, vector));
-        }
-        track.summary()
+    /// The track ends: its summary with its appearance vector, the tracker's gallery summary of a
+    /// gallery track (else its latest feature) or the latest crop-encoder vector of any other.
+    fn close_track(track: Track, summary: Option<Feature>) -> TrackEnded {
+        let vector = match track.rule.as_ref().map(|rule| rule.source) {
+            Some(VectorSource::Gallery) => summary.or_else(|| track.appearance.clone()),
+            Some(VectorSource::CropEncoder) => track.appearance.clone(),
+            None => None,
+        };
+        track.summary(vector)
     }
 
     fn observe(&mut self, s: &Sighting<'_>, frame_no: u64) -> u32 {
         self.net.observe(s.target_id, frame_no);
         let next = &mut self.next_track_no;
         let numbers = &mut self.numbers;
+        let rules = &self.rules;
         let track = self.live.entry(s.target_id).or_insert_with(|| {
             // Each track number ends once: a target the safety net ended that shows again (which
             // the expiry rule makes the tracker's own mistake) starts a new track.
@@ -417,6 +445,7 @@ impl TrackBook {
                 best_t_s: 0.0,
                 best_box: ProtoBox::default(),
                 best_confidence: 0.0,
+                rule: rules.of(s.class_name).cloned(),
                 appearance: None,
             }
         });
@@ -443,7 +472,7 @@ impl TrackBook {
     fn end(&mut self, target_id: u64, summary: Option<Feature>) -> Option<TrackEnded> {
         self.net.end(target_id);
         let track = self.live.remove(&target_id)?;
-        Some(self.close_track(track, summary))
+        Some(Self::close_track(track, summary))
     }
 
     fn reap(&mut self, frame_no: u64) -> Vec<TrackEnded> {
@@ -463,7 +492,7 @@ impl TrackBook {
             .collect();
         let mut out: Vec<TrackEnded> = tracks
             .into_iter()
-            .map(|track| self.close_track(track, None))
+            .map(|track| Self::close_track(track, None))
             .collect();
         out.sort_by_key(|t| t.track_no);
         out
@@ -560,11 +589,10 @@ impl WindowBuilder {
         })
     }
 
-    /// The appearance vector of each track that ended since the last call, by track number: the
-    /// tracker's gallery summary of the target (`outputReidTensor`), or its latest feature when the
-    /// safety net or the end of the stream ended it. Tracks of groups with no encoder have none.
-    pub fn take_track_vectors(&mut self) -> Vec<(u32, Feature)> {
-        std::mem::take(&mut self.tracks.vectors)
+    /// Says which classes' tracks have an appearance vector and where it comes from; the
+    /// [`TrackEnded`] of a track of any other class carries none.
+    pub fn set_track_vectors(&mut self, rules: TrackVectors) {
+        self.tracks.rules = rules;
     }
 
     /// The decoder's name, reported in every window's counters.
@@ -668,6 +696,9 @@ impl WindowBuilder {
         if let Some(window) = self.window.as_mut() {
             for (id, feature) in &frame.features {
                 self.tracks.observe_feature(*id, feature);
+            }
+            for (id, vector) in &frame.track_vectors {
+                self.tracks.observe_vector(*id, vector);
             }
             for id in &frame.terminated {
                 let summary = frame

@@ -626,3 +626,140 @@ fn a_profile_is_planned_group_by_group_against_the_repositorys_encoders() {
         plan_profile(&profile_with(80), Path::new("/nonexistent-root")).expect_err("no repository");
     assert!(missing.contains("pe_tiny"), "{missing}");
 }
+
+// ---- the track vector rule (plan 14 section 4.8) ----------------------------------------------------------
+
+fn encoder_of(model: &str, kind: EncoderKind, cut: Cut, feature_size: usize) -> GroupEncoder {
+    GroupEncoder {
+        model: model.to_owned(),
+        kind,
+        cut,
+        input: (224, 224),
+        feature_size,
+        batch: 32,
+    }
+}
+
+fn with_output(mut group: Group, output: bool) -> Group {
+    group.tracker.reid.output_tensor = output;
+    group
+}
+
+/// Two groups, a vehicle one whose encoder is `vehicle_model`, and the default.
+fn encoders_of(vehicle_model: &str, cut: Cut, crop: Option<&str>) -> TrackEncoders {
+    TrackEncoders::new(vec![
+        Some(encoder_of(vehicle_model, EncoderKind::Pe, cut, 4)),
+        None,
+    ])
+    .with_crop(crop.map(|m| encoder_of(m, EncoderKind::Pe, Cut::BoxRule, 4)))
+}
+
+#[test]
+fn a_group_whose_encoder_is_the_crop_encoder_by_the_box_rule_has_its_vector_from_the_gallery() {
+    let group = with_output(vehicle(Crop::BoxRule), true);
+    let rule = encoders_of("pe_crop_encoder", Cut::BoxRule, Some("pe_crop_encoder"))
+        .vector_rule(0, &group)
+        .expect("a rule");
+    assert_eq!(rule.source, VectorSource::Gallery);
+    assert_eq!(rule.model, "pe_crop_encoder");
+}
+
+#[test]
+fn any_other_group_with_an_encoder_has_the_vector_made_by_the_crop_encoder() {
+    let group = with_output(vehicle(Crop::BoxRule), true);
+    for (model, cut) in [
+        ("pe_b16", Cut::BoxRule),
+        ("pe_crop_encoder", Cut::Letterbox),
+    ] {
+        let rule = encoders_of(model, cut, Some("pe_crop_encoder"))
+            .vector_rule(0, &group)
+            .expect("a rule");
+        assert_eq!(rule.source, VectorSource::CropEncoder, "{model} {cut:?}");
+        assert_eq!(rule.model, "pe_crop_encoder");
+    }
+}
+
+#[test]
+fn a_group_without_an_encoder_a_feature_output_or_a_crop_encoder_or_a_face_group_has_no_vector() {
+    let with = with_output(vehicle(Crop::BoxRule), true);
+    let encoders = encoders_of("pe_b16", Cut::BoxRule, Some("pe_crop_encoder"));
+    assert_eq!(encoders.vector_rule(1, &with), None, "no encoder");
+    let silent = with_output(vehicle(Crop::BoxRule), false);
+    assert_eq!(encoders.vector_rule(0, &silent), None, "no feature output");
+    let none = encoders_of("pe_b16", Cut::BoxRule, None);
+    assert_eq!(none.vector_rule(0, &with), None, "no crop encoder");
+    let face = with_output(face_group(Crop::BoxRule, "pe_b16"), true);
+    assert_eq!(encoders.vector_rule(0, &face), None, "a face group");
+}
+
+#[test]
+fn the_plan_of_a_video_names_each_label_by_name_and_never_a_face() {
+    let profile = crate::video::test_support::profile_of(
+        "crop_encoder = \"pe_crop_encoder\"\n\
+         [[group]]\nname = \"vehicle\"\nclasses = [\"car\"]\nmode = \"cascade\"\ntracker = \"v.yml\"\n\
+         reid = \"pe_b16\"\ncrop = \"box_rule\"\n\
+         [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n",
+        &[
+            ("v.yml", &format!("{}  outputReidTensor: 1\n", pe_yaml())),
+            ("d.yml", "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n"),
+        ],
+    );
+    let encoders = TrackEncoders::new(vec![
+        Some(encoder_of("pe_b16", EncoderKind::Pe, Cut::BoxRule, 1024)),
+        None,
+    ])
+    .with_crop(Some(encoder_of(
+        "pe_crop_encoder",
+        EncoderKind::Pe,
+        Cut::BoxRule,
+        1024,
+    )));
+    let labels = ["person".to_owned(), "car".to_owned()];
+    let plan = encoders
+        .track_vectors(&profile, &labels)
+        .expect("the labels resolve");
+    assert_eq!(plan.of("person"), None);
+    assert_eq!(plan.of("face"), None);
+    let car = plan.of("car").expect("the vehicle group");
+    assert_eq!(car.source, VectorSource::CropEncoder);
+    assert_eq!(car.model, "pe_crop_encoder");
+}
+
+#[test]
+fn a_profile_plans_its_crop_encoder_against_the_repository_and_lists_it_once() {
+    let dir = repository(
+        "pe_tiny",
+        &config_text("pe_tiny", "3, 32, 32", 80, 16),
+        &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
+    );
+    let profile = |crop: &str| {
+        crate::video::test_support::profile_of(
+            &format!(
+                "crop_encoder = \"{crop}\"\n[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n"
+            ),
+            &[("d.yml", "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n")],
+        )
+    };
+    let planned = plan_profile(&profile("pe_tiny"), dir.path()).expect("a crop encoder");
+    let crop = planned.crop().expect("planned");
+    assert_eq!(
+        (crop.model.as_str(), crop.cut, crop.feature_size),
+        ("pe_tiny", Cut::BoxRule, 80)
+    );
+    assert_eq!(planned.models(), ["pe_tiny"]);
+    let missing = plan_profile(&profile("absent"), dir.path()).expect_err("not in the repository");
+    assert!(
+        missing.contains("crop_encoder") && missing.contains("absent"),
+        "{missing}"
+    );
+    let wide = repository(
+        "pe_wide",
+        &config_text("pe_wide", "3, 32, 48", 80, 16),
+        &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
+    );
+    let refused = plan_profile(&profile("pe_wide"), wide.path()).expect_err("not square");
+    assert!(
+        refused.contains("crop_encoder") && refused.contains("square"),
+        "{refused}"
+    );
+}

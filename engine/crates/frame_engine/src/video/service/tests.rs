@@ -431,6 +431,10 @@ impl Analysers for StubAnalysers {
     fn max_shadow_tracking_age(&self, _request: &AnalyseRequest) -> u32 {
         51
     }
+
+    fn track_vectors(&self, _request: &AnalyseRequest) -> Result<TrackVectors, String> {
+        Ok(TrackVectors::default())
+    }
 }
 
 struct Rig {

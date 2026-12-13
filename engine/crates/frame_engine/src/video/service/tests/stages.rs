@@ -305,6 +305,10 @@ impl Analysers for ScriptAnalysers {
     fn max_shadow_tracking_age(&self, _request: &AnalyseRequest) -> u32 {
         51
     }
+
+    fn track_vectors(&self, _request: &AnalyseRequest) -> Result<TrackVectors, String> {
+        Ok(TrackVectors::default())
+    }
 }
 
 fn analyser_config(visual: bool) -> AnalyserConfig {

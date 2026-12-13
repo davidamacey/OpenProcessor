@@ -264,6 +264,8 @@ pub struct HostTrack {
     fences: FenceLog,
     embeds: EmbedLog,
     width: usize,
+    /// The width of the vectors of the models that answer another width.
+    widths: Vec<(String, usize)>,
     delay: std::time::Duration,
     first_delay: std::time::Duration,
     output: EmbedOutput,
@@ -287,6 +289,7 @@ impl Default for HostTrack {
             fences: FenceLog::default(),
             embeds: EmbedLog::default(),
             width: 2,
+            widths: Vec::new(),
             delay: std::time::Duration::ZERO,
             first_delay: std::time::Duration::ZERO,
             output: EmbedOutput::default(),
@@ -314,6 +317,13 @@ impl HostTrack {
             width,
             ..Self::default()
         }
+    }
+
+    /// The same track side whose encoder `model` answers `width` values a crop.
+    #[must_use]
+    pub fn model_width(mut self, model: &str, width: usize) -> Self {
+        self.widths.push((model.to_owned(), width));
+        self
     }
 
     /// The same track side whose every encoder call takes `delay` to be written.
@@ -372,17 +382,22 @@ impl TrackCard for HostTrack {
                     rois,
                     shape: call.call.input.shape,
                 });
-                let mut values = vec![0.0; rows * self.width];
+                let width = self
+                    .widths
+                    .iter()
+                    .find(|(model, _)| model == call.model)
+                    .map_or(self.width, |(_, width)| *width);
+                let mut values = vec![0.0; rows * width];
                 match self.output {
                     EmbedOutput::UnitVectors => {
                         for row in 0..rows {
-                            values[row * self.width + row % self.width] = 1.0;
+                            values[row * width + row % width] = 1.0;
                         }
                     }
                     EmbedOutput::Zeros => {}
                     EmbedOutput::NotANumber => values.fill(f32::NAN),
                 }
-                let shape = [rows as i64, self.width as i64];
+                let shape = [rows as i64, width as i64];
                 Answer::given(Ok(vec![tensor(call.outputs[0], &shape, &values)]))
             })
             .collect();

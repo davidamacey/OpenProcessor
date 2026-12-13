@@ -167,8 +167,17 @@ this is what the service adds.
   the same batcher as the detector calls, so crops of several videos batch together. The features go to the tracker with
   the detections. The slot of a detector frame is kept until the crops are written and then released by event, as the
   correlation filter's reads are.
-- **Output.** The per-object features and the ended tracks' gallery summaries reach `sampling.rs`'s track state
-  (`WindowBuilder::take_track_vectors`); they are not on the wire yet.
+- **Track vectors.** A profile may name the library's crop encoder (`crop_encoder = "<model>"`, a PE or MobileCLIP
+  tower with a square input, loaded at start like the group encoders). A track of a group that reports its features
+  (`outputReidTensor: 1`) then ends with one vector in that encoder's space on `TrackEnded.appearance`, and the
+  model's name on `appearance_model`. When the group's own encoder is the crop encoder cut by the box rule, the vector
+  is the tracker's gallery summary of the target (else its latest feature when the safety net or the end of the video
+  ended it). For any other group the crop encoder is called from the held slot, after the step, for each target whose
+  best box is better than the one its last vector was made from (the score the track's best box uses), at most once
+  every `reidExtractionInterval + 1` detector frames (`-1`: the first only), and the last vector is kept; the
+  dedicated encoder's feature never becomes the vector. Faces, groups with no encoder or no feature output, and
+  profiles with no `crop_encoder` give none. The worker stores a vector only when `appearance_model` is the model of
+  the library's track space.
 
 ## Sibling convolution fusion
 

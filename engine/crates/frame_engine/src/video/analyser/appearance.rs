@@ -31,7 +31,7 @@ pub(super) struct Cutout {
 
 impl<T: TrackCard> TrackHalf<T> {
     /// The group that takes a detection of class `class_id`.
-    fn group_of(&self, class_id: i32) -> Option<usize> {
+    pub(super) fn group_of(&self, class_id: i32) -> Option<usize> {
         if class_id == self.config.face_class() {
             return Some(self.resolution.face_group);
         }
@@ -83,6 +83,27 @@ impl<T: TrackCard> TrackHalf<T> {
                 planned.push((encoder, crops));
             }
         }
+        for (detection, feature) in self.embedded(from, &planned)? {
+            features[detection] = feature;
+        }
+        Ok(features)
+    }
+
+    /// One encoder call per planned crop set (a call holds at most the encoder's batch), written
+    /// from the held slot and submitted together through the shared queues, waited for once within
+    /// the answer bound: the feature of each crop by the detection it was cut for. A zero vector
+    /// is no feature (one warning a video); a non-finite value is the encoder's fault.
+    ///
+    /// # Errors
+    ///
+    /// [`StageError::Fault`] for an answer that is malformed or has a non-finite value, naming the
+    /// encoder, or when crops are planned and the frame is not held; the card's own errors.
+    pub(super) fn embedded(
+        &mut self,
+        from: Option<&mut Lease<T::Memory>>,
+        planned: &[(&GroupEncoder, Crops)],
+    ) -> Result<Vec<(usize, Option<Feature>)>, StageError> {
+        let mut features = Vec::new();
         if planned.is_empty() {
             return Ok(features);
         }
@@ -101,7 +122,7 @@ impl<T: TrackCard> TrackHalf<T> {
             .collect();
         let answers = self.card.embed(from, &calls, &self.halt)?;
         let mut outputs = wait_answers(answers, self.answer_bound, &self.halt)?.into_iter();
-        for (encoder, crops) in &planned {
+        for (encoder, crops) in planned {
             let mut row = 0;
             for call in &crops.calls {
                 let output = outputs.next().ok_or_else(|| {
@@ -125,14 +146,15 @@ impl<T: TrackCard> TrackHalf<T> {
                 for (i, values) in values.chunks(dim).enumerate() {
                     // the encoder L2-normalises in its tail, so a zero vector is a crop it saw
                     // nothing in: that detection has no feature
-                    features[crops.rows[row + i]] = Feature::new(values.to_vec(), dim).ok();
-                    if features[crops.rows[row + i]].is_none() && !self.warned_zero {
+                    let feature = Feature::new(values.to_vec(), dim).ok();
+                    if feature.is_none() && !self.warned_zero {
                         self.warned_zero = true;
                         tracing::warn!(
                             model = %encoder.model,
                             "an encoder answered a zero vector for a crop; the detection has no feature"
                         );
                     }
+                    features.push((crops.rows[row + i], feature));
                 }
                 row += rows;
             }
