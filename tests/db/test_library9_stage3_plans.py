@@ -15,15 +15,21 @@ from typing import Any
 import psycopg
 import pytest
 from _library9_frame import (
+    LIBRARY_TABLES,
+    SEED_PROJECT,
     assert_plan,
     explain,
     explain_sql as _explain,
-    library_planner as _library_planner,
-    make_planner,
+    library_frame,
     named as _named,
+    planner_frame,
+    planner_tables,
+    seed_library,
+    seed_planner,
     seeded_registry,
 )
 from _plan_seed import analyse
+from fixtures.seed_cache import Seed
 
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts
 from src.domain.library_filter import LibraryFilterSpec
@@ -33,8 +39,6 @@ from src.services.library import query
 pytestmark = pytest.mark.db
 
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
-library_planner = pytest.fixture(scope='module', name='library_planner')(_library_planner)
 
 
 IMPORT_ITEMS = 30_000
@@ -191,24 +195,32 @@ POINTS = 4_417_512
 """The landmark rows of Overture release 2026-11-18.0 (note RN9a): the planned scale of ``geo_points``."""
 
 
+def _load_points(conn: Any) -> None:
+    """``geo_points`` filled to the planned scale with positions spread over the globe, analysed."""
+    conn.execute('DELETE FROM geo_points')
+    conn.execute(
+        'INSERT INTO geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) '
+        "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g::bigint * 7919) %% 14000) / 100.0, "
+        "-180 + ((g::bigint * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
+        'FROM generate_series(1, %(n)s) g',
+        {'n': POINTS},
+    )
+    analyse(conn, 'geo_points')
+
+
 @pytest.fixture(scope='module')
-def points_planner(pg):
-    """``geo_points`` filled to the planned scale with positions spread over the globe, analysed. The table is
-    shared reference data, so the rows go away when the module ends."""
+def points_planner(pg, library_planner):
+    """The connection of the library's database, whose ``geo_points`` the library recipe filled. The table is
+    shared reference data: a database that is not a cached copy (the gate's own) has the rows removed when
+    the module ends, and the gate's own project, which the recipe never ran on, is filled here."""
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.execute('DELETE FROM geo_points')
-        conn.execute(
-            'INSERT INTO geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) '
-            "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g::bigint * 7919) %% 14000) / 100.0, "
-            "-180 + ((g::bigint * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
-            'FROM generate_series(1, %(n)s) g',
-            {'n': POINTS},
-        )
-        analyse(conn, 'geo_points')
+        if SEED_PROJECT:
+            _load_points(conn)
         yield conn
-        conn.execute('DELETE FROM geo_points')
+        if not pg.seed:
+            conn.execute('DELETE FROM geo_points')
 
 
 def test_pl1_the_nearest_landmark_walks_the_gist_index_per_position(points_planner) -> None:
@@ -415,3 +427,29 @@ def test_mp1_the_motion_photo_work_list_pages_photos_by_the_project_key_index(
     assert 'ix_photos_project_photo' in plan, plan
     for table in ('photos', 'analysis_ledger'):
         assert f'Seq Scan on {table}' not in plan, plan
+
+
+def _seed_planner(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+def _seed_library(conn: Any) -> dict[str, str]:
+    handle = seed_library(conn)
+    _load_points(conn)
+    return handle
+
+
+PG_MODULE_OWN_SEED = Seed(_seed_planner, defer_foreign_keys=planner_tables(SEEDED))
+"""Keep after the last loader: the tables are those of every loader above."""
+
+PG_SEED = Seed(_seed_library, defer_foreign_keys=(*LIBRARY_TABLES, 'geo_points'))
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)
+
+
+@pytest.fixture(scope='module')
+def library_planner(pg: Any) -> Any:
+    yield from library_frame(pg, PG_SEED)

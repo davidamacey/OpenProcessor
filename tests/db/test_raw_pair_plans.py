@@ -11,7 +11,15 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain, make_planner, named as _named, seeded_registry
+from _library9_frame import (
+    explain,
+    named as _named,
+    planner_frame,
+    planner_tables,
+    seed_planner,
+    seeded_registry,
+)
+from fixtures.seed_cache import Seed
 
 from src.db.repos.library_raw_pairs import (
     CANDIDATES_PER_PHOTO,
@@ -25,7 +33,6 @@ from src.db.repos.library_raw_pairs import (
 pytestmark = pytest.mark.db
 
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
 PHOTOS = 100_000
 
 
@@ -100,3 +107,16 @@ def test_rp3_the_facts_of_the_named_photos_are_primary_key_reads(planner) -> Non
     assert 'Seq Scan on photo_state' not in found, found
     assert 'Seq Scan on photos' not in found, found
     assert 'Seq Scan on photo_capture' not in found, found
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=planner_tables(SEEDED))
+"""Keep last: the tables are those of every loader above."""
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)
