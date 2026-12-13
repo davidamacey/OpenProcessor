@@ -260,6 +260,13 @@ def retired_slugs_sync(session: Session) -> list[str]:
     return list(session.execute(stmt).scalars().all())
 
 
+async def id_for_slug(session: AsyncSession, slug: str) -> uuid.UUID | None:
+    """The id of the project with this slug, ``None`` when no row carries it."""
+    return (
+        await session.execute(select(Project.id).where(Project.slug == slug))
+    ).scalar_one_or_none()
+
+
 async def get_by_slug(session: AsyncSession, slug: str) -> ProjectRow | None:
     return await session.run_sync(get_by_slug_sync, slug)
 
