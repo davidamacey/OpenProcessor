@@ -140,6 +140,7 @@ class _Db:
         self.text_analyser = 0
         self.face_analyser = 0
         self.box_analysers: BoxAnalysers | None = None
+        self.object_analyser: int | None = None
         self.values = library_settings.LibraryValues()
 
     async def open(self) -> None:
@@ -174,18 +175,25 @@ class _Db:
 
     async def open_boxes(self, plan: RunChoice, pose: wire.PoseSpec | None) -> None:
         """The analyser of each source whose boxes this run writes: the objects of the detector the engine runs
-        and the people of the pose model, only while the choice keeps stills for labeling."""
-        if not plan.choice.keep_stills:
+        and the people of the pose model, only while the choice keeps stills for labeling. The object analyser alone
+        is also made while the choice runs ``plates`` without keeping stills: the best still of a vehicle track has
+        its ``object`` box written under it."""
+        keep = plan.choice.keep_stills
+        reads_plates = plan.choice.runs('plates')
+        if not keep and not reads_plates:
             return
         by_source: dict[str, int] = {}
         async with self._ctx.session() as session:
             if plan.tasks.object_model is not None:
-                by_source['object'] = await video_object_analyser(session, plan.tasks.object_model)
-            if pose is not None:
+                self.object_analyser = await video_object_analyser(session, plan.tasks.object_model)
+                if keep:
+                    by_source['object'] = self.object_analyser
+            if pose is not None and keep:
                 by_source['pose'] = await get_or_create_analyser(
                     session, kind='detector', name=pose.model, version='', params=pose.to_json()
                 )
-        self.box_analysers = BoxAnalysers(by_source)
+        if keep:
+            self.box_analysers = BoxAnalysers(by_source)
 
     async def facts(self) -> repo.VideoJobFacts | None:
         async with self._ctx.session() as session:
@@ -216,6 +224,7 @@ class _Db:
                 self.spaces,
                 text_analyser=self.text_analyser,
                 box_analysers=self.box_analysers,
+                object_analyser=self.object_analyser,
             )
             if write.start is not None and write.start.reset:
                 await record_ledger(

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from src.tasks.runtime.context import ClientFactory, JobContext
+    from src.tasks.runtime.job_task import Ended
 
 Handler = Callable[['JobContext'], Awaitable[Any]]
 
@@ -34,19 +35,25 @@ def register_job(
     handler: Handler,
     *,
     client_factories: Mapping[str, ClientFactory] | None = None,
+    after_end: Callable[[Ended], None] | None = None,
 ) -> Any:
     """Register ``handler`` as the task of ``kind`` and return the Celery task.
 
     ``client_factories`` maps a name to an async factory the handler reaches through
     ``await ctx.client(name)``; a factory is injected here by the image's own handler
-    module, because this package never imports a client (review R-2).
+    module, because this package never imports a client (review R-2). ``after_end`` is called with what the job ended
+    as once its terminal state is written, so its exclusive group is free: a job cannot start another job of its own
+    group from inside its run. It is not called for a delivery that claimed nothing or died with its message
+    requeued, and what it raises is the task's failure, so a hook of a finished job catches what it can survive.
     """
     spec = KINDS[kind]
     _ensure_inventory_writer(spec.queue)
     run = partial(run_job, spec, handler, dict(client_factories or {}))
 
     def task(job_id: str) -> None:
-        run(job_id)
+        ended = run(job_id)
+        if after_end is not None and ended is not None:
+            after_end(ended)
 
     task.__name__ = f'run_{spec.name}'
     task.__qualname__ = task.__name__

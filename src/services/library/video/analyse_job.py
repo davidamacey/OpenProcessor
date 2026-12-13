@@ -407,10 +407,13 @@ def _objects(still: pb.Still) -> list[StillBox]:
 
 
 def _tracked_boxes(still: pb.Still) -> list[TrackBox]:
-    """The boxes of the still's objects that have a track (``0`` is the engine's no track)."""
+    """The boxes of the still's objects that have a track (``0`` is the engine's no track), each with its class, its
+    place among the still's objects and its score."""
     return [
-        TrackBox(o.track_no, (o.box.x1, o.box.y1, o.box.x2, o.box.y2))
-        for o in still.objects
+        TrackBox(
+            o.track_no, (o.box.x1, o.box.y1, o.box.x2, o.box.y2), o.class_name, ordinal, o.score
+        )
+        for ordinal, o in enumerate(still.objects)
         if o.track_no
     ]
 
@@ -439,7 +442,14 @@ class _Window:
             boxes = await self._registry_boxes([*_objects(still), *analysis.pose])
         self.stills.append(
             EngineStill(
-                still.t_s, still.jpeg, _tracked_faces(still), analysis, boxes, _tracked_boxes(still)
+                still.t_s,
+                still.jpeg,
+                _tracked_faces(still),
+                analysis,
+                boxes,
+                _tracked_boxes(still),
+                still.width,
+                still.height,
             )
         )
 
@@ -468,6 +478,7 @@ async def _window_end(
         still_key=ports.still_key,
         keep_stills=ports.plan.choice.keep_stills,
         keep_every_still=ports.plan.choice.runs('open_vocab'),
+        pick_vehicles=ports.plan.choice.runs('plates'),
     )
     await _store(ports, facts, state, assembled, first=first)
 
@@ -498,7 +509,7 @@ async def _read_stream(
     names: dict[str, str] = {}
     window = _Window(ports, names)
     state.seen_events = 0
-    state.carry.track_samples.clear()
+    state.carry.start_stream()
     async with contextlib.aclosing(
         ports.engine.analyse(url, request, event_wait_s=wait_s)
     ) as events:

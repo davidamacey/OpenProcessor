@@ -92,20 +92,20 @@ describe('viewports', () => {
     expect(rect.top + rect.height).toBeCloseTo(STAGE.height);
   });
 
-  it('centres the photo on an axis where it is smaller than the pane', () => {
+  it('centers the photo on an axis where it is smaller than the pane', () => {
     const wide = { width: 4000, height: 500 };
     const vp = clampViewport({ cx: 0.5, cy: 0.9, rel: 1.5 }, wide, STAGE, 1);
     expect(vp.cy).toBe(0.5);
   });
 
-  it('zooms about the centre by a factor, clamped', () => {
+  it('zooms about the center by a factor, clamped', () => {
     expect(zoomedBy(FIT, 2, PHOTO, STAGE, 1).rel).toBe(2);
     expect(zoomedBy(FIT, 0.5, PHOTO, STAGE, 1)).toEqual(FIT);
   });
 });
 
 describe('true size on a target', () => {
-  it('centres true size on the middle of a box at pixel ratio 1', () => {
+  it('centers true size on the middle of a box at pixel ratio 1', () => {
     const vp = focusViewport([0.4, 0.4, 0.6, 0.5], PHOTO, STAGE, 1);
     expect(vp.cx).toBeCloseTo(0.5);
     expect(vp.cy).toBeCloseTo(0.45);
@@ -124,7 +124,7 @@ describe('true size on a target', () => {
     expect(rect.top).toBeCloseTo(0);
   });
 
-  it('centres on a given point', () => {
+  it('centers on a given point', () => {
     const vp = trueSizeAt(0.5, 0.5, PHOTO, STAGE, 1);
     const rect = photoRect(vp, PHOTO, STAGE);
     expect(rect.left + rect.width / 2).toBeCloseTo(STAGE.width / 2);
@@ -141,7 +141,7 @@ describe('targets', () => {
 });
 
 describe('the photo rectangle', () => {
-  it('is the fitted photo, centred, at fit', () => {
+  it('is the fitted photo, centered, at fit', () => {
     const rect = photoRect(FIT, PHOTO, STAGE);
     expect(rect.width).toBeCloseTo(1000);
     expect(rect.height).toBeCloseTo(750);

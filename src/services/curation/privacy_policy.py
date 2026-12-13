@@ -8,8 +8,8 @@ not be above the deployment ceiling (``OP_PLATE_TEXT_MAX_MODE``); the mode it ge
 through :func:`change_policy` has the purge job (``plate_text_purge``) queued in the same request; a library that turns
 ``off`` any other way (the deployment ceiling) is found by the periodic check
 (:mod:`src.services.periodic.plate_text_purge`); a workspace is purged by ``./openprocessor plate-text purge``. A
-library that turns back on has its plate pass started, so the photos and videos that arrived while plates were off
-are read. A library's face switch (``faces_enabled``) is served here read only: it is changed through the library
+library that turns back on has its plate passes started (the photo pass and the video follow-up pass), so the photos and
+videos that arrived while plates were off are read. A library's face switch (``faces_enabled``) is served here read only: it is changed through the library
 settings.
 """
 
@@ -44,6 +44,7 @@ from src.services.curation.plate_text_mode import project_is_library
 from src.services.jobs.service import start_job
 from src.services.library import plate_job
 from src.services.library.settings import read_values
+from src.services.library.video import objects_job
 from src.services.system_capabilities import plate_text_status
 
 
@@ -153,14 +154,17 @@ async def _start_purge(session: AsyncSession, project_id: uuid.UUID) -> str | No
 
 
 async def _start_plate_passes(project_id: uuid.UUID, revision: int) -> None:
-    """The plate pass of a library that turned plates back on. The write is committed, so a start that fails (a
-    queue that is down) does not undo it; the next photo run's end starts the pass again."""
-    try:
-        await plate_job.start_for_mode_on(project_id, revision)
-    except (RequestRejectedError, SQLAlchemyError, OSError) as exc:
-        logger.warning(
-            'plate_pass_not_started', job=plate_job.JOB_KIND, revision=revision, error=str(exc)
-        )
+    """The plate passes of a library that turned plates back on: the photo pass and the video follow-up pass, each on
+    its own (one that cannot start does not stop the other). The write is committed, so a start that fails (a queue
+    that is down) does not undo it; the next photo run's or video analysis' end starts the pass again."""
+    for kind, start in (
+        (plate_job.JOB_KIND, plate_job.start_for_mode_on),
+        (objects_job.JOB_KIND, objects_job.start_for_mode_on),
+    ):
+        try:
+            await start(project_id, revision)
+        except (RequestRejectedError, SQLAlchemyError, OSError) as exc:
+            logger.warning('plate_pass_not_started', job=kind, revision=revision, error=str(exc))
 
 
 async def change_policy(

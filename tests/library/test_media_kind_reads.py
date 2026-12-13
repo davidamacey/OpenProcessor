@@ -285,6 +285,14 @@ _put(
     'ANALYSIS_SQL',
 )
 _put(
+    _repo('video_plate_reads'),
+    'video_aware',
+    "the video follow-up pass reads one video's vehicle tracks by the tracks' photo key (a key the pass took from "
+    'the analyzed videos of library_videos); the photos row gives the video public id the plate cuts are filed under '
+    '(L-PV4B)',
+    '_VEHICLES',
+)
+_put(
     _repo('video_prepare_reads'),
     'video_aware',
     'L-TP: the lists of the videos the app is about to show, and the nightly list of analyzed videos with no '

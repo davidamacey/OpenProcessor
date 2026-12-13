@@ -80,8 +80,49 @@ behavior in
 - **Re-analysis keeps it honest.** `reset_for_analysis` forgets both follow-up ledger rows (`video_track_places`,
   `video_object_reads`) of the videos it resets, and `replace_still_boxes` forgets `video_object_reads` when a window
   rewrites the `object` boxes (their `region` rows go with them by cascade). The forget lives in the repository
-  functions, so no caller can skip it. Plate reading on the stills is added to the same pass by plan 15's video-plates
-  card.
+  functions, so no caller can skip it.
+
+### Video plates (plan 15)
+
+- **The best still of a vehicle track.** While the video's choice runs `plates`, `Carry.vehicle_picks`
+  (`analyse_window.py`) keeps for each open track whose class is a vehicle (`VEHICLE_CLASSES`, compared in lower case)
+  the sampled still where the track's box is tallest in native pixels (a tie: the higher score, then the earlier
+  still). The still is kept as a poster candidate is. A pick a taller one replaces is deleted after the commit unless
+  the poster, the fallback, a face, a box, another track's pick or the final pick of an ended track holds it, and
+  the same window's transaction sets `video_frames.still_key` back to `NULL` for every deleted still (the poster
+  candidates' superseded stills too, which closes the gap of a frame naming a deleted file). The picks are not in the
+  checkpoint and `Carry.start_stream` drops them when a stream starts (the engine numbers its tracks afresh), so at
+  worst one extra still stays kept per track. When the
+  engine ends a track its pick travels with it (`TrackWrite.best_still`); the window writes the `object` still box of
+  that frame (`uq_video_still_boxes_frame_source`, the ordinal of the engine's answer; left alone when `keep_stills`
+  already wrote it) and `video_object_tracks.best_still_box_key`. A run that keeps no stills for labeling still makes
+  the object analyzer for this.
+- **Step 2 of the pass.** After step 1, while the library's `plates` stage is on and the plate detector is
+  installed, `library_video_objects` takes the analyzed videos whose analysis ran `plates` and whose
+  `video_object_reads` ledger row is not `done` for the current analyzer (`video_plate_reads.videos_needing_reads`).
+  `video_plates.read_video` reads each vehicle track's best still from the store, groups the tracks that share a still
+  and calls the plate detector once per still, on the whole still and on a cut of each vehicle at least
+  `PLATE_VEHICLE_MIN_PX` long (`RegionDetector.detect_batch_multi`), with the pure steps the photo pass uses
+  (`src/domain/plate_finds.py`). The best `BOXES_PER_VEHICLE` plates of a vehicle become `region` still boxes under
+  its `object` box (their ordinals continue through the still, which the unique index needs); plates at least
+  `PLATE_READ_MIN_PX` high are read by both readers from cuts of the still (`read_item` on a `ReadableItem` named by
+  the video's id and the still's key, as a video face is cut) and stored in `still_box_texts`; the fold under
+  `fold_context` puts the winning reading on the box.
+- **One transaction per video, none across an engine call.** The stills are searched and read first. Then one
+  transaction locks the video's row, the privacy row (`plate_mode_for_share`) and the vehicle boxes `FOR SHARE`,
+  replaces the video's plates (`replace_region_boxes`: the old `region` rows go with their readings by the cascade)
+  and settles the ledger row with the photo pass's reasons (`no_vehicle`, `no_plate`, `below_read_floor`;
+  `file_missing` for a kept still that is gone). A rewound analysis, a plate mode that turned `off` or a vehicle box a
+  window rewrote while the engine worked writes nothing and leaves the row open. An engine that is down raises and
+  the job retries; it never records "nothing found" it did not look for. The analyzer of the ledger row is made from
+  both parameter sets of the photo pass (`video_plates.params_of`), so a changed detector, floor, reader or text rule
+  reads the videos again.
+- **The two passes hand over.** `library_plates` and `library_video_objects` are in one exclusive group, so a pass
+  cannot start the other while it runs (the start answers `job_busy`). The task wrapper calls the hook of
+  `register_job(..., after_end=...)` once the job's terminal state is written
+  (`region_chain.after_pass`): a pass that completed starts the other when its `wants_run` says work waits. A
+  start that finds the group busy again is not an error, because each pass's work list is the ledger and the next
+  trigger finds the same work. Turning plate reading back on starts both (`privacy_policy._start_plate_passes`).
 
 ## Privacy rules a change must keep
 

@@ -76,6 +76,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             w.waiting[late_key] = late_photo
         return w.tracks.get(key, 0)
 
+    async def plates_off(_s: Any, _p: Any) -> str:
+        return job.STAGE_OFF
+
+    monkeypatch.setattr(job, '_plates_skip', plates_off)
     monkeypatch.setattr(job, 'bound_job_project', bound)
     monkeypatch.setattr(job.track_places, 'places_analyser', analyser)
     monkeypatch.setattr(job, 'library_scope', scope)

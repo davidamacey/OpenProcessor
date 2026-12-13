@@ -41,6 +41,7 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'starts': [],
         'available': True,
         'passes': [],
+        'video_passes': [],
         'faces_enabled': True,
     }
 
@@ -73,6 +74,12 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             raise state['pass_error']
         return True
 
+    async def video_passes(project: uuid.UUID, revision: int) -> bool:
+        state['video_passes'].append((project, revision))
+        if state.get('video_pass_error') is not None:
+            raise state['video_pass_error']
+        return True
+
     async def values(_session: object, _project: uuid.UUID) -> Any:
         return SimpleNamespace(faces_enabled=state['faces_enabled'])
 
@@ -93,6 +100,7 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(service, 'put_policy', put)
     monkeypatch.setattr(service, 'read_values', values)
     monkeypatch.setattr(service.plate_job, 'start_for_mode_on', passes)
+    monkeypatch.setattr(service.objects_job, 'start_for_mode_on', video_passes)
     return state
 
 
@@ -206,6 +214,39 @@ async def test_a_library_turned_off_queues_its_purge_and_names_the_job(
     assert start[2] == {'requested_by': 'api'}
     assert policy.purge_job_id == str(JOB)
     assert policy.effective_mode == 'off'
+
+
+@pytest.mark.asyncio
+async def test_turning_plates_back_on_starts_the_video_pass_too_with_the_same_revision(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('off', None, 4)
+    await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    assert stand_ins['video_passes'] == [(PROJECT, 5)]
+
+
+@pytest.mark.asyncio
+async def test_a_plate_pass_that_cannot_start_does_not_stop_the_video_pass(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('off', None, 4)
+    stand_ins['pass_error'] = RequestRejectedError(503, {'error': 'queue_unavailable'})
+    await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    assert stand_ins['video_passes'] == [(PROJECT, 5)]
+
+
+@pytest.mark.asyncio
+async def test_a_video_pass_that_cannot_start_leaves_the_write_in_place(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('off', None, 4)
+    stand_ins['video_pass_error'] = RequestRejectedError(503, {'error': 'queue_unavailable'})
+    policy = await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    assert policy.plate_mode == 'raw'
+    assert stand_ins['passes'] == [(PROJECT, 5)]
 
 
 @pytest.mark.asyncio
@@ -431,6 +472,7 @@ async def test_the_plate_pass_starts_only_when_a_library_goes_from_off_to_on(
     stand_ins['row'], stand_ins['library'] = before, library
     await service.change_policy(None, PROJECT, update(mode, revision=1))  # type: ignore[arg-type]
     assert stand_ins['passes'] == []
+    assert stand_ins['video_passes'] == []
 
 
 @pytest.mark.asyncio
