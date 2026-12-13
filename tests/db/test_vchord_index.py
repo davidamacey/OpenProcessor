@@ -29,7 +29,15 @@ import numpy as np
 import psycopg
 import pytest
 from _app_plan import as_app, check_no_jit
-from _vector_world import new_project, service_env
+from _vector_world import (
+    WORLD_TABLES,
+    late_world_seed,
+    new_project,
+    recipe_env,
+    search_world_seed,
+    world_from_handle,
+)
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import reindex_reads, vector_search
 from src.db.session import async_session_factory, project_tx
@@ -40,6 +48,7 @@ from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 from src.services.periodic.embedding_backfill import index_work
 from src.services.vector_index import paths
 from src.services.vector_index.build import build_index
+from src.services.vector_index.statements import index_options
 
 
 if TYPE_CHECKING:
@@ -47,7 +56,6 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 
-pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 DOCKERFILE = Path(__file__).resolve().parents[2] / 'docker' / 'postgres' / 'Dockerfile'
@@ -122,12 +130,9 @@ def test_the_tick_finds_a_filled_space_with_no_index_and_its_relist_run_builds_o
 
 
 @pytest.fixture(scope='module')
-def item_index(pg: PgDatabase, search_world: World) -> str:
-    """The item space's table with a vchordrq index of 16 lists (built once for the plan tests)."""
-    table = search_world.item_space.vector_table
-    with service_env(pg):
-        asyncio.run(build_index(table, VectorIndexSpec(lists=16, build_threads=2)))
-    return table
+def item_index(search_world: World) -> str:
+    """The item space's table with a vchordrq index of 16 lists (built by the seed, once for the plan tests)."""
+    return search_world.item_space.vector_table
 
 
 def _app_plan(
@@ -257,30 +262,65 @@ def _text(v: np.ndarray) -> str:
     return '[' + ','.join(f'{x:.5f}' for x in v) + ']'
 
 
-@pytest.fixture(scope='module')
-def recall_table(pg: PgDatabase) -> tuple[str, np.ndarray, np.ndarray]:
-    """A plain table of seeded vectors with a vchordrq index of 64 lists, built with the product's
-    options, and the queries (held out of the table)."""
+def _recall_data() -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(20261205)
     data = _mixture(rng, ROWS + QUERIES)
-    table, queries = data[:ROWS], data[ROWS:]
-    spec = VectorIndexSpec(lists=CLUSTERS, build_threads=2)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('DROP TABLE IF EXISTS recall_vectors')
-        conn.execute(
-            f'CREATE TABLE recall_vectors (k bigint PRIMARY KEY, grp int NOT NULL, '
-            f'embedding halfvec({DIM}) NOT NULL)'
-        )
-        with conn.cursor().copy('COPY recall_vectors (k, grp, embedding) FROM STDIN') as copy:
-            for i, v in enumerate(table):
-                copy.write_row((i, i % 32, _text(v)))
-        from src.services.vector_index.statements import index_options
+    return data[:ROWS], data[ROWS:]
 
-        conn.execute(
-            'CREATE INDEX recall_rq ON recall_vectors USING vchordrq (embedding halfvec_cosine_ops) '
-            f'WITH (options = $${index_options(spec)}\n$$)'
+
+def _recall_seed(conn: psycopg.Connection[Any]) -> None:
+    """A plain table of seeded vectors with a vchordrq index of 64 lists, built with the product's
+    options."""
+    table, _ = _recall_data()
+    spec = VectorIndexSpec(lists=CLUSTERS, build_threads=2)
+    conn.execute('DROP TABLE IF EXISTS recall_vectors')
+    conn.execute(
+        f'CREATE TABLE recall_vectors (k bigint PRIMARY KEY, grp int NOT NULL, '
+        f'embedding halfvec({DIM}) NOT NULL)'
+    )
+    with conn.cursor().copy('COPY recall_vectors (k, grp, embedding) FROM STDIN') as copy:
+        for i, v in enumerate(table):
+            copy.write_row((i, i % 32, _text(v)))
+    conn.execute(
+        'CREATE INDEX recall_rq ON recall_vectors USING vchordrq (embedding halfvec_cosine_ops) '
+        f'WITH (options = $${index_options(spec)}\n$$)'
+    )
+    conn.execute('ANALYZE recall_vectors')
+
+
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    """Both worlds, the item index of the search world, and the recall table."""
+    search = search_world_seed(conn)
+    late = late_world_seed(conn)
+    with recipe_env(conn):
+        asyncio.run(
+            build_index(
+                world_from_handle(search).item_space.vector_table,
+                VectorIndexSpec(lists=16, build_threads=2),
+            )
         )
-        conn.execute('ANALYZE recall_vectors')
+    _recall_seed(conn)
+    return {'search': search, 'late': late}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+
+
+@pytest.fixture(scope='module')
+def search_world(pg: PgDatabase) -> World:
+    return world_from_handle(seed_handle(pg, PG_SEED)['search'])
+
+
+@pytest.fixture(scope='module')
+def late_world(pg: PgDatabase) -> World:
+    return world_from_handle(seed_handle(pg, PG_SEED)['late'])
+
+
+@pytest.fixture(scope='module')
+def recall_table(pg: PgDatabase) -> tuple[str, np.ndarray, np.ndarray]:
+    """The seeded vectors of the recall table, and the queries (held out of the table)."""
+    seed_handle(pg, PG_SEED)
+    table, queries = _recall_data()
     return 'recall_vectors', table, queries
 
 

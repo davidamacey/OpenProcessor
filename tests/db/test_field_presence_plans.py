@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -24,7 +24,17 @@ import pytest
 from _item_read_support import PlanSession, seed_items
 from _plan_seed import probe_rows, projection_rows, score_rows
 from _research_seed import make_partition
-from _vector_world import ROWS, _More, _space, new_project, service_env
+from _vector_world import (
+    ROWS,
+    WORLD_TABLES,
+    _More,
+    _space,
+    new_project,
+    recipe_env,
+    search_world_seed,
+    world_from_handle,
+)
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos.field_presence import fields_present
 from src.db.repos.review_counts import has_item_scores, has_probe_predictions
@@ -32,10 +42,11 @@ from src.domain.embedding_spaces import Target
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from _vector_world import World
     from fixtures.postgres import PgDatabase
 
-pytest_plugins = ['_vector_world']
 pytestmark = pytest.mark.db
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
@@ -123,8 +134,73 @@ def _seeded_context(conn: psycopg.Connection[Any], project: uuid.UUID) -> Ctx:
     )
 
 
+def _ctx_handle(ctx: Ctx) -> dict[str, Any]:
+    return {**asdict(ctx), 'project': str(ctx.project), 'partition': str(ctx.partition)}
+
+
+def _ctx_from_handle(fields: Mapping[str, Any]) -> Ctx:
+    return Ctx(
+        uuid.UUID(fields['project']),
+        uuid.UUID(fields['partition']),
+        fields['vector_field'],
+        fields['vector_table'],
+        carries=fields['carries'],
+    )
+
+
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    handle = search_world_seed(conn)
+    world = world_from_handle(handle)
+    partition = _score_the_world(conn, world)
+    with recipe_env(conn):
+        bare = new_project()
+        bare_space = _space(bare, Target.ITEM)
+        partition_bare = make_partition(conn, bare)
+    seed_items(conn, bare, ROWS)
+    conn.execute('UPDATE item_state SET class_confidence = NULL WHERE project_id = %s', (bare,))
+    for table in ('item_state', 'item_scores', 'probe_predictions', 'item_projections'):
+        conn.execute(f'ANALYZE {table}')
+    conn.execute('ANALYZE cluster_memberships')
+    conn.execute(f'ANALYZE {world.item_space.vector_table}')
+    return {
+        **handle,
+        'contexts': [
+            _ctx_handle(
+                Ctx(
+                    world.project,
+                    partition,
+                    world.item_space.vector_field,
+                    world.item_space.vector_table,
+                    carries=True,
+                )
+            ),
+            _ctx_handle(
+                Ctx(
+                    bare,
+                    partition_bare,
+                    bare_space.vector_field,
+                    bare_space.vector_table,
+                    carries=False,
+                )
+            ),
+        ],
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        *WORLD_TABLES,
+        'item_scores',
+        'probe_predictions',
+        'item_projections',
+        'cluster_memberships',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
-def planner(pg: PgDatabase, request: pytest.FixtureRequest) -> Any:
+def planner(pg: PgDatabase) -> Any:
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -135,37 +211,8 @@ def planner(pg: PgDatabase, request: pytest.FixtureRequest) -> Any:
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, [_seeded_context(conn, row[0])]
             return
-        world: World = request.getfixturevalue('search_world')
-        partition = _score_the_world(conn, world)
-        with service_env(pg):
-            bare = new_project()
-            bare_space = _space(bare, Target.ITEM)
-            partition_bare = make_partition(conn, bare)
-        seed_items(conn, bare, ROWS)
-        conn.execute('UPDATE item_state SET class_confidence = NULL WHERE project_id = %s', (bare,))
-        for table in ('item_state', 'item_scores', 'probe_predictions', 'item_projections'):
-            conn.execute(f'ANALYZE {table}')
-        conn.execute('ANALYZE cluster_memberships')
-        conn.execute(f'ANALYZE {world.item_space.vector_table}')
-        yield (
-            conn,
-            [
-                Ctx(
-                    world.project,
-                    partition,
-                    world.item_space.vector_field,
-                    world.item_space.vector_table,
-                    carries=True,
-                ),
-                Ctx(
-                    bare,
-                    partition_bare,
-                    bare_space.vector_field,
-                    bare_space.vector_table,
-                    carries=False,
-                ),
-            ],
-        )
+        handle = seed_handle(pg, PG_SEED)
+        yield conn, [_ctx_from_handle(fields) for fields in handle['contexts']]
 
 
 FIELDS = [

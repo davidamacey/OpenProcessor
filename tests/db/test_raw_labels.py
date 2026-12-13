@@ -18,8 +18,16 @@ import _storage_seed as seed
 import psycopg
 import pytest
 from _item_read_support import seed_items
-from _vector_world import World, _no_scan_of, _plan_run
+from _vector_world import (
+    WORLD_TABLES,
+    World,
+    _no_scan_of,
+    _plan_run,
+    search_world_seed,
+    world_from_handle,
+)
 from fixtures.job_rows import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
@@ -39,56 +47,70 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 
-pytest_plugins = ['_vector_world']
 pytestmark = pytest.mark.db
 
 QUEUE = ItemFilter(review_tab='new_class_proposals')
 
 
-@pytest.fixture(scope='module')
-def labelled(pg: PgDatabase, search_world: World) -> World:
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     """Raw labels on a tenth of the items (one in twenty matched, the rest unmatched), a pending
     proposal on one in a hundred, and a cluster row for each of the fifty labels."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        analyser = seed.analyser(conn, 'vlm', 'plan-raw-labels')
-        conn.execute(
-            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
-            "class_name, raw_label) SELECT item_key, project_id, 'vlm', %s, "
-            "CASE WHEN item_key %% 20 = 0 THEN 'matched' ELSE 'unmatched' END, "
-            "CASE WHEN item_key %% 20 = 0 THEN 'car' END, 'label ' || ((item_key / 10) %% 50) "
-            'FROM item_state WHERE project_id = %s AND item_key %% 10 = 0',
-            (analyser, search_world.project),
-        )
-        conn.execute(
-            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
-            "proposed_class) SELECT item_key, project_id, 'vlm', %s, 'new_class_pending', "
-            "'proposal ' || (item_key %% 7) FROM item_state WHERE project_id = %s "
-            'AND item_key %% 100 = 1',
-            (analyser, search_world.project),
-        )
-        conn.execute(
-            "UPDATE item_state SET class_source = 'vlm_new_class_pending', class_id = NULL "
-            'WHERE project_id = %s AND item_key %% 100 = 1',
-            (search_world.project,),
-        )
-        conn.execute(
-            'INSERT INTO raw_label_clusters (project_id, raw_label, analyser_id, label_cluster_id, '
-            "cluster_name, distance) SELECT %s, 'label ' || g, %s, g %% 10, 'cluster ' || (g %% 10), 0 "
-            'FROM generate_series(0, 49) g',
-            (search_world.project, analyser),
-        )
-        # every item has a classifier opinion without a raw label, as in a library: the labelled ones
-        # are a tenth of the table, so the partial index is the way to them
-        conn.execute(
-            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
-            "class_name) SELECT item_key, project_id, 'classifier', %s, 'model', 'car' "
-            'FROM item_state WHERE project_id = %s',
-            (seed.analyser(conn, 'classifier', 'plan-raw-labels-cls'), search_world.project),
-        )
-        conn.execute('ANALYZE class_opinions')
-        conn.execute('ANALYZE raw_label_clusters')
-        conn.execute('ANALYZE item_state')
-    return search_world
+    handle = search_world_seed(conn)
+    project = uuid.UUID(handle['project'])
+    analyser = seed.analyser(conn, 'vlm', 'plan-raw-labels')
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        "class_name, raw_label) SELECT item_key, project_id, 'vlm', %s, "
+        "CASE WHEN item_key %% 20 = 0 THEN 'matched' ELSE 'unmatched' END, "
+        "CASE WHEN item_key %% 20 = 0 THEN 'car' END, 'label ' || ((item_key / 10) %% 50) "
+        'FROM item_state WHERE project_id = %s AND item_key %% 10 = 0',
+        (analyser, project),
+    )
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        "proposed_class) SELECT item_key, project_id, 'vlm', %s, 'new_class_pending', "
+        "'proposal ' || (item_key %% 7) FROM item_state WHERE project_id = %s "
+        'AND item_key %% 100 = 1',
+        (analyser, project),
+    )
+    conn.execute(
+        "UPDATE item_state SET class_source = 'vlm_new_class_pending', class_id = NULL "
+        'WHERE project_id = %s AND item_key %% 100 = 1',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO raw_label_clusters (project_id, raw_label, analyser_id, label_cluster_id, '
+        "cluster_name, distance) SELECT %s, 'label ' || g, %s, g %% 10, 'cluster ' || (g %% 10), 0 "
+        'FROM generate_series(0, 49) g',
+        (project, analyser),
+    )
+    # every item has a classifier opinion without a raw label, as in a library: the labelled ones
+    # are a tenth of the table, so the partial index is the way to them
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        "class_name) SELECT item_key, project_id, 'classifier', %s, 'model', 'car' "
+        'FROM item_state WHERE project_id = %s',
+        (seed.analyser(conn, 'classifier', 'plan-raw-labels-cls'), project),
+    )
+    conn.execute('ANALYZE class_opinions')
+    conn.execute('ANALYZE raw_label_clusters')
+    conn.execute('ANALYZE item_state')
+    return handle
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        *WORLD_TABLES,
+        'class_opinions',
+        'raw_label_clusters',
+    ),
+)
+
+
+@pytest.fixture(scope='module')
+def labelled(pg: PgDatabase) -> World:
+    return world_from_handle(seed_handle(pg, PG_SEED))
 
 
 def _queue_where(world: World) -> Any:
