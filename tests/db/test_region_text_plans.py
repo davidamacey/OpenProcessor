@@ -18,6 +18,7 @@ import pytest
 from _app_plan import APP_ROLE, TEXT_OWNER, app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.boxes import box_text_predicate
 from src.db.queries.item_filter.scope import Binder
@@ -28,6 +29,36 @@ from src.domain.region_text import BoxTextQuery, distance1_variants, trigram_thr
 pytestmark = pytest.mark.db
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'txtplan-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    other = neighbour(conn)
+    # two boxes an item, every text different, as stored ones are; the fragment copy of each item
+    # holds the texts of its boxes, so the project's rows and another's sit in both tables
+    for owner in (project, other):
+        conn.execute(
+            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, '
+            "text_fold, ordinal) SELECT i.project_id, i.item_key, 'b' || o, "
+            "'{0.1,0.1,0.2,0.2}'::real[], 'accepted', 'det' || (i.item_key %% 3), "
+            'upper(md5(i.item_key::text || o)), o FROM items i CROSS JOIN generate_series(0, 1) o '
+            'WHERE i.project_id = %s',
+            (owner,),
+        )
+        conn.execute(
+            'INSERT INTO txt.item_box_text (item_key, project_id, folds) SELECT item_key, '
+            'project_id, upper(substr(md5(item_key::text), 1, 8)) || upper(substr(md5(item_key::text '
+            "|| 'x'), 1, 8)) FROM items WHERE project_id = %s",
+            (owner,),
+        )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photos', 'items', 'item_state', 'box_state', 'item_box_text')
+)
 
 
 @pytest.fixture(scope='module')
@@ -42,28 +73,7 @@ def planner(pg: Any) -> Any:
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = make_project(conn, f'txtplan-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        other = neighbour(conn)
-        # two boxes an item, every text different, as stored ones are; the fragment copy of each item
-        # holds the texts of its boxes, so the project's rows and another's sit in both tables
-        for owner in (project, other):
-            conn.execute(
-                'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, '
-                "text_fold, ordinal) SELECT i.project_id, i.item_key, 'b' || o, "
-                "'{0.1,0.1,0.2,0.2}'::real[], 'accepted', 'det' || (i.item_key %% 3), "
-                'upper(md5(i.item_key::text || o)), o FROM items i CROSS JOIN generate_series(0, 1) o '
-                'WHERE i.project_id = %s',
-                (owner,),
-            )
-            conn.execute(
-                'INSERT INTO txt.item_box_text (item_key, project_id, folds) SELECT item_key, '
-                'project_id, upper(substr(md5(item_key::text), 1, 8)) || upper(substr(md5(item_key::text '
-                "|| 'x'), 1, 8)) FROM items WHERE project_id = %s",
-                (owner,),
-            )
-        conn.execute('ANALYZE')
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _plan(conn: Any, sql: str, params: dict[str, Any], *, role: str = APP_ROLE) -> str:

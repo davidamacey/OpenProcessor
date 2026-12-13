@@ -19,6 +19,7 @@ import pytest
 from _app_plan import app_explain
 from _candidate_world import PROFILE, build_world
 from _item_read_support import seed_plan_world, seeded_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, visibility_clauses
 from src.db.repos.cohort_counts import grouped_item_counts, grouped_statement
@@ -193,11 +194,18 @@ async def test_a_grouped_count_over_its_budget_answers_none_not_a_partial_matrix
 # --- plans -----------------------------------------------------------------------------------
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(seed_plan_world(conn))}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('items', 'item_state', 'photos'))
+
+
 @pytest.fixture(scope='module')
 def plans(pg: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         seeded = seeded_project(conn)
-        yield conn, (seed_plan_world(conn) if seeded is None else seeded)
+        yield conn, (uuid.UUID(seed_handle(pg, PG_SEED)['project']) if seeded is None else seeded)
 
 
 def test_the_grouped_count_by_class_reads_the_item_state_index_of_its_project(plans: Any) -> None:

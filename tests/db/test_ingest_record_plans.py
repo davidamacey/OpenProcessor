@@ -19,6 +19,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -35,6 +36,26 @@ pytestmark = pytest.mark.db
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    neighbour(conn)
+    # the attach read joins claims to the wanted items: with no claims the planner starts from the
+    # empty table (the earlier tests of the old module happened to leave rows there)
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, photo_key, '
+        "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
+        "'plan-seed', gen_random_uuid(), 'excluded', 'item', photo_key, crop_id, "
+        '\'{0.1,0.1,0.5,0.5}\', 1, \'{"reason": "x"}\' FROM items WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'claims'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -47,20 +68,7 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        neighbour(conn)
-        # the attach read joins claims to the wanted items: with no claims the planner starts from the
-        # empty table (the earlier tests of the old module happened to leave rows there)
-        conn.execute(
-            'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, photo_key, '
-            "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
-            "'plan-seed', gen_random_uuid(), 'excluded', 'item', photo_key, crop_id, "
-            '\'{0.1,0.1,0.5,0.5}\', 1, \'{"reason": "x"}\' FROM items WHERE project_id = %s',
-            (project,),
-        )
-        conn.execute('ANALYZE')
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _explain(conn: Any, statement: Any) -> str:

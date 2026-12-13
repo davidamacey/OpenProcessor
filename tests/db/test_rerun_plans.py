@@ -19,6 +19,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
@@ -38,10 +39,40 @@ class Planned:
         self.conn, self.project, self.det = conn, project, det
 
 
-@pytest.fixture(scope='module')
-def planned(pg):
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     from _research_seed import make_project
 
+    project = make_project(conn, f'rr-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = detections_and_results(conn, project)
+    boxes(conn, project, det)
+    ledger(conn, project, det, 'open_vocab', open_every=20)
+    conn.execute("UPDATE analysis_ledger SET state = 'pending' WHERE photo_key % 20 = 1")
+    neighbour(conn, results=True)
+    analyse(
+        conn,
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'item_region_results',
+        'analysis_ledger',
+        'box_state',
+    )
+    return {'project': str(project), 'det': det}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'detections', 'item_region_results', 'analysis_ledger',
+        'box_state', 'region_boxes', 'analysers',
+    ),
+)  # fmt: skip
+
+
+@pytest.fixture(scope='module')
+def planned(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -57,23 +88,8 @@ def planned(pg):
             assert found, 'the seed project has no detection'
             det = found[0]
         else:
-            project = make_project(conn, f'rr-{uuid.uuid4().hex[:8]}')
-            library(conn, project)
-            det = detections_and_results(conn, project)
-            boxes(conn, project, det)
-            ledger(conn, project, det, 'open_vocab', open_every=20)
-            conn.execute("UPDATE analysis_ledger SET state = 'pending' WHERE photo_key % 20 = 1")
-            neighbour(conn, results=True)
-            analyse(
-                conn,
-                'photos',
-                'items',
-                'item_state',
-                'detections',
-                'item_region_results',
-                'analysis_ledger',
-                'box_state',
-            )
+            handle = seed_handle(pg, PG_SEED)
+            project, det = uuid.UUID(handle['project']), handle['det']
         yield Planned(conn, project, det)
 
 

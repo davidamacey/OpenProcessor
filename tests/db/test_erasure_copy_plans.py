@@ -21,6 +21,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse, photos_only, training_exports
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import backup_runs as backup_repo, erasure as repo, erasure_kept as kept_repo
@@ -34,43 +35,63 @@ IDS = 500
 SLUG = 'src-lib'
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    library = seed.seed_library(conn)
+    trained = make_project(conn, f'copy-a-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'copy-b-{uuid.uuid4().hex[:8]}')
+    for project in (trained, other):
+        photos_only(conn, project, PER_PROJECT)
+        conn.execute(
+            'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
+            "origin_image_id) SELECT photo_key, project_id, 'combine', "
+            'CASE WHEN photo_key %% 10 = 0 THEN NULL ELSE %s END, '
+            'CASE WHEN photo_key %% 10 = 0 THEN NULL ELSE gen_random_uuid() END '
+            'FROM photos WHERE project_id = %s ORDER BY photo_key',
+            (SLUG, project),
+        )
+    training_exports(conn, trained, PER_PROJECT)
+    analyse(conn, 'photos', 'photo_provenance', 'photo_state')
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 97 = 0 LIMIT %s',
+            (trained, IDS),
+        )
+    ]
+    ids = [
+        str(r[0])
+        for r in conn.execute(
+            'SELECT origin_image_id FROM photo_provenance WHERE photo_key = ANY(%s) '
+            'AND origin_image_id IS NOT NULL',
+            (keys,),
+        )
+    ]
+    return {'library': str(library), 'trained': str(trained), 'keys': keys, 'ids': ids}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'photo_provenance', 'dataset_exports',
+        'dataset_export_photos', 'dataset_imports', 'training_runs', 'models', 'jobs',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any) -> Any:
     """``(connection, library, trained project, photo keys, origin image ids)``."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        library = seed.seed_library(conn)
-        trained = make_project(conn, f'copy-a-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'copy-b-{uuid.uuid4().hex[:8]}')
-        for project in (trained, other):
-            photos_only(conn, project, PER_PROJECT)
-            conn.execute(
-                'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
-                "origin_image_id) SELECT photo_key, project_id, 'combine', "
-                'CASE WHEN photo_key %% 10 = 0 THEN NULL ELSE %s END, '
-                'CASE WHEN photo_key %% 10 = 0 THEN NULL ELSE gen_random_uuid() END '
-                'FROM photos WHERE project_id = %s ORDER BY photo_key',
-                (SLUG, project),
-            )
-        training_exports(conn, trained, PER_PROJECT)
-        analyse(conn, 'photos', 'photo_provenance', 'photo_state')
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 97 = 0 LIMIT %s',
-                (trained, IDS),
-            )
-        ]
-        ids = [
-            r[0]
-            for r in conn.execute(
-                'SELECT origin_image_id FROM photo_provenance WHERE photo_key = ANY(%s) '
-                'AND origin_image_id IS NOT NULL',
-                (keys,),
-            )
-        ]
-        yield conn, library, trained, keys, ids
+        yield (
+            conn,
+            uuid.UUID(handle['library']),
+            uuid.UUID(handle['trained']),
+            list(handle['keys']),
+            [uuid.UUID(i) for i in handle['ids']],
+        )
 
 
 def _plan(conn: Any, statement: Any, params: dict[str, Any] | None = None) -> str:
