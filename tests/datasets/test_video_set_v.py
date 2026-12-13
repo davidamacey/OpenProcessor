@@ -1311,3 +1311,40 @@ def test_a_short_film_still_gives_twenty_caption_windows_by_overlapping_more() -
     starts = pick_windows(cues, 20, CAPTION_WINDOW_S)
     assert len(starts) == 20
     assert starts == sorted(starts)
+
+
+def _after(args: list[str], flag: str) -> str:
+    return args[args.index(flag) + 1]
+
+
+def test_the_burn_in_clips_are_closed_gop_open_gop_and_variable_frame_rate_encodes() -> None:
+    dash = vs_ffmpeg.dashcam_h264('/r/s.mkv', 60.0, 600.0, '/r/d.mp4', 2)
+    assert dash[5:11] == ['-ss', '60', '-t', '600', '-i', '/r/s.mkv']
+    for flag, value in (
+        ('-profile:v', 'main'), ('-bf', '0'), ('-g', '60'), ('-keyint_min', '60'), ('-sc_threshold', '0'),
+        ('-x264-params', 'open-gop=0'), ('-c:a', 'aac'), ('-pix_fmt', 'yuv420p'),
+    ):  # fmt: skip
+        assert _after(dash, flag) == value, flag
+    assert 'pad=1920:1080' in _after(dash, '-vf')
+    assert _after(dash, '-vf').endswith('fps=30')
+    open_gop = vs_ffmpeg.open_gop_h264('/r/s.mkv', 120.0, 20.0, '/r/o.mp4', 2)
+    assert _after(open_gop, '-x264-params') == 'open-gop=1'
+    assert _after(open_gop, '-bf') == '3'
+    vfr = vs_ffmpeg.vfr_h264('/r/s.mkv', 150.0, 20.0, '/r/v.mp4', 2)
+    assert _after(vfr, '-fps_mode') == 'passthrough'
+    assert "select='not(eq(mod(n,7),3))'" in _after(vfr, '-vf')
+
+
+def test_the_planner_derives_the_four_burn_in_clips_from_the_film(tmp_path: Path) -> None:
+    film = {'id': 'sintel_1080p', 'source_id': 'blender', 'kind': 'source', 'path': 'films/sintel.mkv',
+            'facts': {'duration_s': 888.0}}  # fmt: skip
+    planner = vs_derive.DerivePlanner(
+        [film], tmp_path, encoder='libsvtav1', threads=2, font='/f.ttf', films={}
+    )
+    jobs = {j.op: j for j in planner.burn_clips()}
+    assert set(jobs) == {'dashcam_h264', 'dashcam_h264_long', 'open_gop_h264', 'vfr_h264'}
+    assert jobs['dashcam_h264'].rel == 'derived/burn/dashcam_h264.mp4'
+    assert jobs['dashcam_h264'].args[7:9] == ['-t', '60']
+    assert jobs['dashcam_h264_long'].args[7:9] == ['-t', '600']
+    assert all(j.inputs == ['sintel_1080p'] for j in jobs.values())
+    assert all(j.args[-1] == str(tmp_path / j.rel) for j in jobs.values())

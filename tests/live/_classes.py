@@ -75,6 +75,13 @@ UNSURE = frozenset(
         'test_live_regions',
         'test_live_seed_from_detector',
         'test_live_served_facts',
+        # The video burn-in on the GPU (plan 15 section 4.11): ffmpeg inside the media-transcode worker; serial,
+        # so each clip burns once per session (one report cache) and the card is not shared.
+        'test_video_burn_fallbacks',
+        'test_video_burn_packets',
+        'test_video_burn_pixels',
+        'test_video_burn_resume',
+        'test_video_burn_sync',
     }
 )
 

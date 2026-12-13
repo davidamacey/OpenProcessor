@@ -9,6 +9,8 @@ What lives here, and nowhere else (``tests/library/test_gpu_media_guard.py`` fai
 
 * the NVENC argument family (:func:`nvenc_args`: preset ``p5``, ``-rc vbr`` with a ``-cq`` target and a bounded
   ``-maxrate``/``-bufsize``) and the only CPU encoder arguments (:data:`CPU_ENCODE`, ``libx264``);
+* the burn-in's encoder arguments (:func:`burn_args`): a re-encoded part matched to the source's profile, level,
+  entropy mode and B-frames with a single IDR at its start, or the whole video for the full path;
 * the decode arguments (:func:`plan_decode`): ``-hwaccel cuda`` for a stream NVDEC takes, with the frames kept on
   the card (``-hwaccel_output_format cuda``, for GPU filters such as ``scale_cuda``) or handed back to system memory
   (a CPU filter graph, the memory render's clips);
@@ -30,7 +32,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from prometheus_client import Counter
 
 from src.core.logging import get_logger
-from src.domain.video_codec import H264_FOURCCS, HEVC_FOURCCS
+from src.domain.video_codec import H264_FOURCCS, HEVC_FOURCCS, TRANSCODE_BITRATE
 
 
 if TYPE_CHECKING:
@@ -90,6 +92,52 @@ def render_args(encoder: Encoder) -> list[str]:
     ``-maxrate 20M``). ``video.encoder_check`` encodes with the NVENC form at start-up, so a combination the card
     refuses fails there and not in every render."""
     return encode_args(encoder, cq=21, maxrate='20M', bufsize='40M')
+
+
+#: ffprobe's H.264 profile name -> ``h264_nvenc``'s ``-profile:v`` (``ffmpeg -h encoder=h264_nvenc``); NVENC encodes
+#: 8-bit 4:2:0 only, so these three are all a burned part can match.
+_BURN_PROFILES: Final = {'Constrained Baseline': 'baseline', 'Main': 'main', 'High': 'high'}
+#: The quality of a burned part or a burned whole video (``-rc vbr -cq``), under the transcode's rate bound.
+BURN_CQ: Final = 19
+
+
+def _level_text(level: int) -> str:
+    """``level_idc`` as NVENC's ``-level`` names it (``31`` is ``3.1``; ``9`` is level 1b of Baseline)."""
+    return '1b' if level == 9 else f'{level // 10}.{level % 10}'
+
+
+def burn_args(
+    *, profile: str | None, level: int | None, b_frames: int, frames: int | None
+) -> list[str]:
+    """The ``h264_nvenc`` arguments of the video burn-in (plan 15 section 4.11).
+
+    ``frames`` set: a part that replaces a run of the source's GOPs and is joined between copied ones. It takes the
+    source's ``profile`` and ``level``, the entropy coder its profile allows (``cavlc`` for Baseline, else
+    ``cabac``), the source's B-frames without B-frames as references (``-b_ref_mode disabled``), and one IDR at its
+    start and no other (``-g`` of the part's frames, ``-forced-idr 1``, ``-no-scenecut 1``). ``frames`` ``None``: the
+    whole video encoded once, High profile and NVENC's own GOP. Both at ``-cq`` :data:`BURN_CQ` under the transcode's
+    rate bound (ffmpeg-codecs, "NVENC"; NVIDIA, "Using FFmpeg with NVIDIA GPU Hardware Acceleration", Video Codec SDK
+    13.0).
+
+    Raises:
+        ValueError: ``profile`` is not one NVENC can match, or ``level`` is missing for a part.
+    """
+    common = ['-c:v', 'h264_nvenc', '-preset', 'p5', '-pix_fmt', 'yuv420p']
+    rate = [
+        '-rc', 'vbr', '-cq', str(BURN_CQ),
+        '-maxrate', str(TRANSCODE_BITRATE), '-bufsize', str(2 * TRANSCODE_BITRATE),
+    ]  # fmt: skip
+    if frames is None:
+        return [*common, '-profile:v', 'high', *rate]
+    if profile not in _BURN_PROFILES or level is None:
+        raise ValueError(f'NVENC cannot match a part of profile {profile!r} at level {level!r}')
+    named = _BURN_PROFILES[profile]
+    coder = 'cavlc' if named == 'baseline' else 'cabac'
+    b = ['-bf', '0'] if b_frames <= 0 else ['-bf', str(b_frames), '-b_ref_mode', 'disabled']
+    return [
+        *common, '-profile:v', named, '-level', _level_text(level), '-coder', coder, *b,
+        '-g', str(frames), '-forced-idr', '1', '-no-scenecut', '1', *rate,
+    ]  # fmt: skip
 
 
 def _hex(text: str) -> int:
