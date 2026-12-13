@@ -56,6 +56,19 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
 }
 
 
+LIBRARY_RESIDENCY: Final = {'OP_MODEL_ON_DEMAND': 'true', 'OP_MODEL_IDLE_UNLOAD_S': '300'}
+"""The residency of an install without the ``curation`` tier: every model loads on first use and unloads after 300 idle
+seconds (docs/design/v080_rust/19_library_gpu_memory_plan.md, mechanism 1). Twin of ``LIBRARY_ON_DEMAND`` and
+``LIBRARY_IDLE_UNLOAD_S`` in ``scripts/lib/footprint.sh``."""
+
+
+def residency_for(tiers: str) -> dict[str, str]:
+    """The ``.env`` lines the residency of an install with these tiers (comma or space separated) sets: the library
+    residency when the list is recorded and has no ``curation`` tier, else none (the footprint's cells decide)."""
+    listed = [t for t in tiers.replace(',', ' ').split() if t]
+    return {} if not listed or 'curation' in listed else dict(LIBRARY_RESIDENCY)
+
+
 def footprint() -> str:
     """``OP_FOOTPRINT``; ``standard`` when unset. An unknown value raises ``EnvError`` naming the variable."""
     return env_choice('OP_FOOTPRINT', FOOTPRINTS, DEFAULT_FOOTPRINT)

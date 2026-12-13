@@ -9,6 +9,7 @@
   "frame_engine_budget_mib": 630,
   "frame_engine_lanes": 1,
   "frame_engine_workers": 1,
+  "vram_budget_mib": 14336,
   "models": "all",
   "notes": "All models with balanced parallelism. Good for most workloads."
 }

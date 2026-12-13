@@ -35,7 +35,9 @@ lane D1's staged per-video pipeline; [`17_culling_and_photo_quality_plan.md`](v0
 plans culling and photo quality (eyes closed and smile, jump to the face, compare, why blurry, RAW+JPEG stacks, camera
 clocks, tags in exported copies, the undo list, box quality in projects);
 [`17a_landmarker_op_inventory.md`](v080_rust/17a_landmarker_op_inventory.md) maps every op of its face landmarker
-graphs to the `gpu_nn` blocks and carries the card for the one missing step, a transpose. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+graphs to the `gpu_nn` blocks and carries the card for the one missing step, a transpose;
+[`19_library_gpu_memory_plan.md`](v080_rust/19_library_gpu_memory_plan.md) sizes and loads a library-only install by what it
+runs (profile `library`, on-demand models, memory budgets per profile). This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 

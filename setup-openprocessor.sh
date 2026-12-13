@@ -42,7 +42,8 @@
 #   OP_GPU_PLAN / --gpu-plan         engine=1,segmenter=0,vlm=2,trainer=0,video=0 (engine=0+2: PE encoder on both)
 #   --executor                       auto|rust|tensorrt: the executor of the models' networks (OP_FRAME_ENGINE_EXECUTOR);
 #                                    rust skips the TensorRT engine build
-#   GPU_PROFILE / --profile          minimal|small|standard|full
+#   GPU_PROFILE / --profile          minimal|small|standard|library|full (library: chosen by the installer for an
+#                                    install without the curation tier)
 #   OP_FOOTPRINT / --footprint       auto|tiny|small|standard: how much of the host the install may use
 #                                    (default auto on a fresh install: the largest the RAM and the free VRAM
 #                                    of the engine's card hold; a re-run keeps the installed one)
@@ -1035,6 +1036,7 @@ __op_define() {
             micro) echo 3 ;;
             minimal) echo 8 ;;
             small) echo 10 ;;
+            library) echo 5 ;;
             full) echo 17 ;;
             *) echo 12 ;;
         esac
@@ -1045,7 +1047,9 @@ __op_define() {
     _profile_min_free_gb() { case "$1" in full) echo 40 ;; *) echo 12 ;; esac; }
     _profile_for_free_gb() { if (($1 >= $(_profile_min_free_gb full))); then echo full; elif (($1 >= 16)); then echo standard; elif (($1 >= 12)); then echo small; else echo minimal; fi; }
 
-    # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; mirrors
+    # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; the `library` profile (an install
+    # without the curation tier) is lean: its 512 MiB region gives each of its 8 workers the 64 MiB window the largest
+    # first round of model inputs needs. Mirrors
     # "frame_engine_*" in config_templates/profiles/*.json. A profile without room for the working
     # sizes runs the engine at its smallest sizes with one decode lane and one worker; those sizes
     # hold one photo of the engine's largest frame (OP_FRAME_ENGINE_MAX_MEGAPIXELS, 100; a larger photo
@@ -1054,6 +1058,7 @@ __op_define() {
     _frame_engine_sizes_for_profile() {
         case "$1" in
             full) echo "1024 4096 2048 16 16" ;;
+            library) echo "512 1536 1024 8 8" ;;
             *) echo "64 727 630 1 1" ;;
         esac
     }
@@ -1472,6 +1477,13 @@ __op_define() {
         # installer never picks it silently.
         local curation_on=0 pe_in=0 mc_in=0 mc_need enc_need
         [[ ",$final," == *",curation,"* ]] && curation_on=1
+        # An install without the curation tier runs the photo-library stages only, so the card does not size it: the
+        # lean `library` profile replaces the standard and full profiles (a smaller card's profile and the footprint's
+        # cap stay, and --profile wins). Its models then load on demand (residency_lines).
+        if ((curation_on == 0)) && [[ -z "$profile_ovr" && ("$profile" == standard || "$profile" == full) ]]; then
+            profile=library
+            tn=$(_engine_need_gb "$profile")
+        fi
         mc_need="$(mobileclip_need_gb)"
         if [[ -z "$enc_sets" ]]; then
             if ((curation_on == 1 || free[tri] >= tn + pe_need)); then
@@ -2188,6 +2200,11 @@ __op_define() {
             key="${line%%=*}"
             [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
         done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))" "$LAYOUT")
+        # An install without the curation tier loads its models on demand whatever the footprint says; with the
+        # tier the footprint's cells above stand (which also resets a library install that gained the tier).
+        while IFS= read -r line; do
+            env_set_default "${line%%=*}" "${line#*=}"
+        done < <(residency_lines "$SELECTED_TIERS")
         if [[ "$LAYOUT" == home ]]; then
             # Compose renders one device id for the combined container (a list takes one variable), so the app side
             # shares one card: faiss and the media workers' NVDEC and NVENC follow API_GPU_ID.
@@ -3391,7 +3408,8 @@ Usage: setup-openprocessor.sh [options]
                           unattended run without it leaves the tier off
   --gpu-plan K=V,...      override placement: engine=1,segmenter=0,vlm=2,trainer=0,video=0
                           (engine=0+2 also runs the PE image encoder on GPU 2)
-  --profile NAME          minimal|small|standard|full (the engine's model profile)
+  --profile NAME          minimal|small|standard|library|full (the engine's model profile; the installer picks
+                          library for an install without the curation tier)
   --footprint auto|tiny|small|standard
                           how much of the host the install uses: tiny is a laptop (7 GiB RAM for Docker,
                           3.2 GiB free VRAM), small a homelab (14 GiB, 7 GiB), standard a workstation
@@ -3815,8 +3833,8 @@ EOF
         if [[ -n "$OP_PORT_BASE" ]] && { [[ ! "$OP_PORT_BASE" =~ ^[0-9]+$ ]] || ((OP_PORT_BASE < 1024 || OP_PORT_BASE > 64951)); }; then
             die "--port-base must be a number in 1024..64951 (Cropwright sits at N+584)" "$EXIT_USAGE"
         fi
-        if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|full)$ ]]; then
-            die "--profile must be minimal, small, standard or full" "$EXIT_USAGE"
+        if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|library|full)$ ]]; then
+            die "--profile must be minimal, small, standard, library or full" "$EXIT_USAGE"
         fi
         if [[ -n "$FOOTPRINT_FLAG" && ! "$FOOTPRINT_FLAG" =~ ^(auto|tiny|small|standard)$ ]]; then
             die "--footprint must be auto, tiny, small or standard" "$EXIT_USAGE"
@@ -4723,14 +4741,21 @@ EOF
         SELECTED_TIERS="$(tiers_close_dependencies "$(plan_get "$plan" tiers)")"
         video_licence_gate
         VLM_PICK="$(plan_get "$plan" VLM_CATALOG_ID)"
-        local key val
+        local key val profile_flip=0 installed_profile installed_lib=0 planned_lib=0
+        # Adding or dropping the curation tier moves the install between the `library` profile and the card's own
+        # standard or full: the installed profile and its engine sizes are not kept across that change, like across a
+        # footprint change. A smaller profile (a small card's, or one asked for with --profile) is kept as ever.
+        installed_profile="$(read_env_var "$ENV_FILE" GPU_PROFILE || true)"
+        [[ "$installed_profile" == library ]] && installed_lib=1
+        [[ "$(plan_get "$plan" GPU_PROFILE)" == library ]] && planned_lib=1
+        [[ "$installed_profile" =~ ^(standard|library|full)$ ]] && ((installed_lib != planned_lib)) && profile_flip=1
         for key in FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
             OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE VIDEO_ENGINE_0_GPU_ID \
             OP_FRAME_ENGINE_INPUT_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
             val="$(plan_get "$plan" "$key")"
             # a re-run keeps installed values: free VRAM now includes this install's own services (#411)
-            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! ("$FOOTPRINT_CHANGED" == 1 && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
+            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! (("$FOOTPRINT_CHANGED" == 1 || "$profile_flip" == 1) && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
                 || [[ "$key" == SEGMENTER_* && "$OP_GPU_PLAN" != *segmenter=* && " $(tiers_close_dependencies "$(plan_get "$plan" tiers)") " != *" segmenter "* ]]; }; then
                 continue
             fi

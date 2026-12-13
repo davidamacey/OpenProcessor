@@ -82,6 +82,7 @@ _gpu_plan_placement() {
         micro) primary_mib=3072 ;;
         minimal) primary_mib=8192 ;;
         small) primary_mib=10240 ;;
+        library) primary_mib=5120 ;;
         full) primary_mib=17408 ;;
         *) primary_mib=12288 ;;
     esac

@@ -567,7 +567,7 @@ Model Commands:
 
 Configuration:
   profile [name]      Show/switch GPU profile
-                      Options: minimal, small, standard, full
+                      Options: minimal, small, standard, library, full
   footprint [show]    Show the install's footprint (tiny, small or standard), its layout and the
                       values in force
   footprint set auto|tiny|small|standard
