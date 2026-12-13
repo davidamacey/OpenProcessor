@@ -66,6 +66,75 @@ def test_a_photo_membership_select_remaps_the_subject_and_keeps_photo_rows_only(
     assert 'op.photo_key = s."subject_key"' in text
 
 
+def test_a_face_select_follows_the_replica_photo_and_leaves_no_item_or_video_link() -> None:
+    spec = next(s for s in rep.PLAN if s.table == 'faces')
+    text = rep.build_select(
+        spec,
+        ['photo_key', 'face_id', 'person_item_key', 'track_no', 'bbox'],
+        copy=2,
+        source=SRC,
+        target=DST,
+    ).as_string()
+    assert 'np.photo_key AS "photo_key"' in text
+    assert 'md5(s.face_id::text || \':2\')::uuid AS "face_id"' in text
+    assert 'NULL AS "person_item_key"' in text
+    assert 'NULL AS "track_no"' in text
+    assert 's.bbox AS "bbox"' in text
+    assert 's.video_frame_key IS NULL' in text
+
+
+def test_the_copied_people_are_a_fixed_share_chosen_by_a_stable_hash_of_the_person() -> None:
+    cols = ['entity_id', 'project_id', 'kind', 'cluster_uid']
+    text = rep.build_person_select('entities', cols, copy=1, source=SRC, target=DST).as_string()
+    assert 'md5(s.entity_id::text || \':1\')::uuid AS "entity_id"' in text
+    assert 'NULL AS "cluster_uid"' in text
+    assert "s.kind = 'person'" in text
+    assert f'% 100) < {rep.PERSON_SHARE_PCT}' in text
+    state = rep.build_person_select(
+        'entity_state',
+        ['entity_key', 'parent_key', 'member_count', 'name'],
+        copy=1,
+        source=SRC,
+        target=DST,
+    ).as_string()
+    assert 'ne.entity_key AS "entity_key"' in state
+    assert 'NULL AS "parent_key"' in state
+    assert '0 AS "member_count"' in state
+    assert 's.name AS "name"' in state
+    assert "ne.entity_id = md5(se.entity_id::text || ':1')::uuid" in state
+
+
+def test_a_face_of_a_copied_person_goes_to_the_replica_person_and_any_other_keeps_the_source_person() -> (
+    None
+):
+    text = rep.build_face_state_select(
+        ['face_key', 'project_id', 'person_entity_key', 'person_state'],
+        copy=0,
+        source=SRC,
+        target=DST,
+    ).as_string()
+    assert 'nf.face_key AS "face_key"' in text
+    assert "nf.face_id = md5(sf.face_id::text || ':0')::uuid" in text
+    assert 'WHEN se.entity_key IS NULL THEN NULL' in text
+    assert (
+        f'% 100) < {rep.PERSON_SHARE_PCT} THEN ne.entity_key ELSE s.person_entity_key END' in text
+    )
+    assert 's.person_state AS "person_state"' in text
+
+
+def test_a_vector_select_rekeys_a_face_vector_by_face_and_a_frame_vector_by_photo() -> None:
+    face = rep.build_vector_select('face', 'vec.v1_x_k', copy=1, source=SRC, target=DST).as_string()
+    assert 'nk.face_key' in face
+    assert 'FROM vec.v1_x_k s' in face
+    assert "nk.face_id = md5(sf.face_id::text || ':1')::uuid" in face
+    frame = rep.build_vector_select(
+        'frame', 'vec.v1_f_k', copy=1, source=SRC, target=DST
+    ).as_string()
+    assert 'nk.photo_key' in frame
+    assert "nk.image_id = md5(op.image_id::text || ':1')::uuid" in frame
+    assert rep.VECTOR_COLUMNS == ('subject_key', 'project_id', 'input_rev', 'embedding')
+
+
 def test_percentiles_are_nearest_rank_and_the_verdict_uses_the_worst_repetition() -> None:
     values = list(range(1, 101))
     assert bench.percentile(values, 0.5) == 50
@@ -198,6 +267,75 @@ def test_a_build_copies_every_table_with_new_ids_shifted_dates_and_clamped_posit
                 read, write, source_slug='lib-base', target_slug='bench-replica', copies=1,
                 deg=0.01, max_bytes=10**12,
             )  # fmt: skip
+
+
+@pytest.mark.db
+def test_a_build_copies_the_still_faces_and_a_share_of_the_people(pg) -> None:
+    with (
+        psycopg.connect(pg.conninfo('super'), autocommit=True) as read,
+        psycopg.connect(pg.conninfo('super')) as write,
+    ):
+        src = _seed_source(read, 'lib-faces')
+        dst = _seed_source(read, 'bench-faces')
+        _fill(read, src)
+        analyser = _one(read, "SELECT analyser_id FROM analysers WHERE name = 'p'")[0]
+        read.execute(
+            "INSERT INTO entities (project_id, kind) SELECT %s, 'person' FROM generate_series(1, 40)",
+            (src,),
+        )
+        read.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+            "SELECT entity_key, project_id, kind, 'p' || entity_key, 'named', 1, now() FROM entities WHERE project_id = %s",
+            (src,),
+        )
+        read.execute(
+            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox) SELECT project_id, photo_key, '
+            'gen_random_uuid(), %s, ARRAY[0.1, 0.1, 0.4, 0.4]::real[] FROM photos WHERE project_id = %s',
+            (analyser, src),
+        )
+        read.execute(
+            'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) SELECT f.face_key, f.project_id, '
+            "(SELECT min(entity_key) + f.face_key % 40 FROM entities WHERE project_id = f.project_id), 'assigned' "
+            'FROM faces f WHERE f.project_id = %s',
+            (src,),
+        )
+        written = rep.build(
+            read, write, source_slug='lib-faces', target_slug='bench-faces', copies=2,
+            deg=0.01, max_bytes=10**12,
+        )  # fmt: skip
+        assert written['faces'] == written['face_state'] == 2 * PHOTOS
+        faces = _one(
+            read,
+            'SELECT count(*), count(DISTINCT face_id) FROM faces WHERE project_id = %s',
+            (dst,),
+        )
+        assert faces == (2 * PHOTOS, 2 * PHOTOS)
+        people = _one(
+            read, "SELECT count(*) FROM entities WHERE project_id = %s AND kind = 'person'", (dst,)
+        )[0]
+        assert 0 < people < 2 * 40
+        replica = _one(
+            read,
+            'SELECT count(*) FROM face_state f JOIN entities e ON e.entity_key = f.person_entity_key '
+            'WHERE f.project_id = %s AND e.project_id = %s',
+            (dst, dst),
+        )[0]
+        shared = _one(
+            read,
+            'SELECT count(*) FROM face_state f JOIN entities e ON e.entity_key = f.person_entity_key '
+            'WHERE f.project_id = %s AND e.project_id = %s',
+            (dst, src),
+        )[0]
+        assert replica > 0
+        assert shared > 0
+        assert replica + shared == 2 * PHOTOS
+        assert written['person_counts_set'] == people
+        assert (
+            _one(read, 'SELECT min(member_count) FROM entity_state WHERE project_id = %s', (dst,))[
+                0
+            ]
+            > 0
+        )
 
 
 @pytest.mark.db
