@@ -45,7 +45,6 @@ from _library9_frame import (
     library_frame,
     named as _named,
     planner_frame,
-    planner_tables,
     psycopg_style as _psycopg,
     seed_library,
     seed_planner,
@@ -1449,8 +1448,8 @@ def _seed_planner(conn: Any) -> dict[str, str]:
     return seed_planner(conn, SEEDED)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed_planner, defer_foreign_keys=planner_tables(SEEDED))
-"""Keep after the last loader: the tables are those of every loader above. A database of its own: the
+PG_MODULE_OWN_SEED = Seed(_seed_planner)
+"""A database of its own: the
 frame's hand-written keys (1..N and 1,000,001..) cannot meet the keys the people library, the utility
 library or ``library_planner`` draw from the sequences in the module's ``pg``."""
 

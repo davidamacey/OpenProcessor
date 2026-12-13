@@ -33,7 +33,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return video_plans.seed_video_world(conn)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 def test_the_frames_a_window_supersedes_are_cleared_by_the_videos_frame_index(world) -> None:

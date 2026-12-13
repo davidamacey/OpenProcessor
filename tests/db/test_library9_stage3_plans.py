@@ -23,7 +23,6 @@ from _library9_frame import (
     library_frame,
     named as _named,
     planner_frame,
-    planner_tables,
     seed_library,
     seed_planner,
     seeded_registry,
@@ -439,8 +438,7 @@ def _seed_library(conn: Any) -> dict[str, str]:
     return handle
 
 
-PG_MODULE_OWN_SEED = Seed(_seed_planner, defer_foreign_keys=planner_tables(SEEDED))
-"""Keep after the last loader: the tables are those of every loader above."""
+PG_MODULE_OWN_SEED = Seed(_seed_planner)
 
 PG_SEED = Seed(_seed_library, defer_foreign_keys=(*LIBRARY_TABLES, 'geo_points'))
 

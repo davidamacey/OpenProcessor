@@ -27,7 +27,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return video_plans.seed_video_world(conn)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 def test_the_work_list_walks_the_videos_of_the_project_in_key_order_and_probes_the_ledger_by_key(

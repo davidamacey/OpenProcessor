@@ -24,7 +24,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return video_plans.seed_video_world(conn)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 def test_the_person_moments_of_a_page_of_videos_read_the_tracks_by_the_primary_key_and_the_rest_by_key(

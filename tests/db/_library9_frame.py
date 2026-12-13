@@ -76,7 +76,12 @@ def advance_identities(conn: Any, tables: set[str]) -> None:
 
 def seed_planner(conn: Any, loaders: list[tuple[str, Loader]]) -> dict[str, str]:
     """The recipe body of the ``planner`` frame: a project beside a neighbour that holds as many rows,
-    every seeded table analysed, the planner on its defaults. Returns the handle ``planner_frame`` reads."""
+    every seeded table analysed, the planner on its defaults. Returns the handle ``planner_frame`` reads.
+
+    The loaders run under ``session_replication_role = replica``, which fires no foreign-key trigger, and
+    a module loads only the tables its statements read: a ledger or state row names a photo no loader
+    writes. A recipe over this frame therefore declares no ``defer_foreign_keys``: the keys stay in place
+    as before, while re-adding deferred keys validates every row and refuses the frame."""
     project = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
     other = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
     conn.execute('SET session_replication_role = replica')
@@ -89,11 +94,6 @@ def seed_planner(conn: Any, loaders: list[tuple[str, Loader]]) -> dict[str, str]
     # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
     vacuum(conn, *sorted({table for table, _ in loaders}))
     return {'p': str(project)}
-
-
-def planner_tables(loaders: list[tuple[str, Loader]]) -> tuple[str, ...]:
-    """The tables a ``planner`` recipe loads: its ``defer_foreign_keys``."""
-    return tuple(sorted({table for table, _ in loaders}))
 
 
 def planner_frame(db: Any, seed: Seed) -> Iterator[tuple[Any, dict[str, Any]]]:

@@ -15,7 +15,7 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain, planner_frame, planner_tables, seed_planner, seeded_registry
+from _library9_frame import explain, planner_frame, seed_planner, seeded_registry
 from fixtures.seed_cache import Seed
 from sqlalchemy.dialects import postgresql
 
@@ -147,8 +147,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return seed_planner(conn, SEEDED)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=planner_tables(SEEDED))
-"""Keep last: the tables are those of every loader above."""
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 @pytest.fixture(scope='module')
