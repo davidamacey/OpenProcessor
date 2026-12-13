@@ -239,11 +239,11 @@ def restore_command(server: Server, database: str, dump: Path) -> list[str]:
 def _bootstrap_roles(server: Server) -> None:
     """Create or refresh the application's roles on the server, under the runner's own lock."""
     with open_maintenance(server) as conn:
-        conn.execute('SELECT pg_advisory_lock(%s, %s)', ROLES_LOCK)
+        databases.advisory_lock(conn, ROLES_LOCK)
         try:
             roles.ensure_roles(conn, server.settings)
         finally:
-            conn.execute('SELECT pg_advisory_unlock(%s, %s)', ROLES_LOCK)
+            databases.advisory_unlock(conn, ROLES_LOCK)
 
 
 def _run_pg_restore(server: Server, database: str, dump: Path, timeout_s: float) -> None:
