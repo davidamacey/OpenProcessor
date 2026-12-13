@@ -1,0 +1,2 @@
+# Lane v8-cq-sweep: A-C1 moves from product_path to mesh_parity (plan 17 section 3.3), its bars to the expressions profile
+tests/research_scripts/test_product_path.py::test_a_c1_normalises_by_the_inter_ocular_distance	python: tests/research_scripts/test_mesh_parity.py::test_a_c1_normalises_by_mediapipes_inter_ocular_distance

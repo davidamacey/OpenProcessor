@@ -3,8 +3,8 @@
 What is checked: the Eyeblink8 tag truth (closed only when both eyes are fully closed, open only outside a blink,
 an eye not seen left out), the canvases of the native run and the face-size sweep, that Q3 eyes scores Q0's own
 scoring halves with the frozen cut and counts SCRFD misses apart, the smile filter, the pooled frames, the burst
-pick (open eyes first, then the sharpest face), crop parity normalised by the inter-ocular distance, and that a
-wire with no ``expressions`` branch is refused rather than guessed.
+pick (open eyes first, then the sharpest face), and that a wire with no ``expressions`` branch is refused rather
+than guessed. Crop parity (A-C1) is ``mesh_parity``'s, tested in ``test_mesh_parity.py``.
 """
 
 from __future__ import annotations
@@ -154,26 +154,10 @@ def test_qb_bursts_pads_each_blink_by_half_a_second() -> None:
     assert pp.qb_bursts(alone, CUT)['open_on_top'] == 0
 
 
-def test_a_c1_normalises_by_the_inter_ocular_distance() -> None:
-    theirs = np.zeros((478, 2))
-    theirs[eyes.EYE_CORNERS[0]] = [0.0, 0.0]
-    theirs[eyes.EYE_CORNERS[1]] = [100.0, 0.0]
-    ours = theirs + np.array([1.0, 0.0])  # 1 px everywhere: 0.01 of the distance
-    row = {'judged': True, 'eyes_closed': 0.1, 'mesh': ours.tolist(),
-           'mediapipe': {'points': theirs.tolist(), 'closed': 0.2}}  # fmt: skip
-    result = pp.a_c1([row], CUT)
-    assert result['nme_median'] == pytest.approx(0.01)
-    assert result['decision_agreement'] == 1.0
-    assert result['passes']
-    far = {**row, 'mesh': (theirs + np.array([3.0, 0.0])).tolist()}
-    assert not pp.a_c1([far], CUT)['passes']
-
-
 def test_a_wire_with_no_expressions_branch_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.domain import frame_engine_wire as wire
 
     monkeypatch.delattr(wire, 'ExpressionSpec', raising=False)
-    monkeypatch.delattr(wire, 'FACE_MESH', raising=False)
     with pytest.raises(pp.RowError, match='no expressions branch'):
         pp.expression_plan()
     with pytest.raises(pp.RowError, match='no FACE_MESH output'):
