@@ -26,6 +26,8 @@ EVENT_ID = uuid.UUID('00000000-0000-4000-8000-0000000000e1')
 """The event the plan tests list: photo ``n`` is in event ``n % EVENTS + 1``, so it holds a 200th of the library."""
 BLURRY_EVERY = 10
 BLUR_MAX = 100.0
+CLOSED_EVERY = 10
+SMILING_EVERY = 7
 
 
 def undated_and_summary(conn: Any, project: uuid.UUID) -> None:
@@ -75,6 +77,18 @@ def events_and_sharpness(conn: Any, project: uuid.UUID) -> None:
     analyse(conn, 'entities', 'entity_state', 'membership_state', 'photo_signals')
 
 
+def face_traits(conn: Any, project: uuid.UUID) -> None:
+    """An expressions row for every photo: two main faces judged on every photo, one in :data:`CLOSED_EVERY` with a
+    closed face, one in :data:`SMILING_EVERY` with a smiling one (the partial indexes of the three filters)."""
+    conn.execute(
+        'INSERT INTO photo_face_traits (photo_key, project_id, analyser_id, judged_faces, closed_faces, '
+        'smiling_faces) SELECT photo_key, project_id, %s, 2, (photo_key %% %s = 0)::int, '
+        '(photo_key %% %s = 0)::int FROM photo_state WHERE project_id = %s ORDER BY photo_key',
+        (analyser(conn, 'face_expressions'), CLOSED_EVERY, SMILING_EVERY, project),
+    )
+    analyse(conn, 'photo_face_traits')
+
+
 def seed_library_query(conn: Any) -> uuid.UUID:
     """The library under test (its id), with its neighbour beside it."""
     project = seed.seed_library(conn)
@@ -84,9 +98,12 @@ def seed_library_query(conn: Any) -> uuid.UUID:
 
 __all__ = [
     'BLUR_MAX',
+    'CLOSED_EVERY',
     'EVENT_ID',
+    'SMILING_EVERY',
     'UNDATED_EVERY',
     'events_and_sharpness',
+    'face_traits',
     'seed_library_query',
     'undated_and_summary',
 ]

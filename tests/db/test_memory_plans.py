@@ -319,6 +319,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 reads.photo_facts(session, project, photos),
             )
             await step(
+                'face traits',
+                'pk_photo_face_traits',
+                reads.face_traits(session, project, photos),
+            )
+            await step(
                 'photo weights',
                 'pk_photo_state|ix_photo_state_added',
                 reads.photo_weights(session, project, e.weight_sql, params, photos),

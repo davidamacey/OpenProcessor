@@ -80,7 +80,7 @@ Every model is a `model.safetensors` and a `model.json` under `models/<name>/<ve
 MediaPipe's own landmarker crop (`landmark_crop` in `branches/faces/align.rs`: the box grown by 1.5,
 turned so the eyes are level, warped by `faces_warp.cu` into a 256 by 256 slot turned 180 degrees, as the
 lowered landmarker reads it); `facemesh_v2` answers 478 points and a presence score; the host takes
-MediaPipe's 146-point subset back to frame pixels, centres and scales it and writes it into a slice
+MediaPipe's 146-point subset back to frame pixels, centers and scales it and writes it into a slice
 (`Device::upload`, one wait), and `blendshape_v2` answers the 52 scores, reduced by name to
 `eyes_closed` (the lower blink) and `smile` (the mean of the two smiles). A face is judged when it has the
 detector's five points, both sides of its box are at least `min_side_px` (64 by default, photo pixels)

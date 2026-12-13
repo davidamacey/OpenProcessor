@@ -48,6 +48,7 @@ const TEXT_TERMS = [
   'text',
   'smart_album',
   'quality',
+  'eyes',
   'plate_text',
   'plate_text_match',
   'media_kind',
@@ -60,6 +61,7 @@ const FLAG_TERMS = [
   'not_in_album',
   'has_location',
   'collapse_stacks',
+  'smiling',
   'plate_text_to_check',
 ] as const satisfies readonly FilterKey[];
 const LIST_TERMS = [

@@ -81,6 +81,8 @@ export const NO_FILTER: LibraryFilter = {
   visibility: 'default',
   collapse_stacks: null,
   quality: null,
+  eyes: null,
+  smiling: null,
   event: null,
   trip: null,
   folder: null,

@@ -32,6 +32,7 @@ import Download from '@lucide/svelte/icons/download';
 import Ellipsis from '@lucide/svelte/icons/ellipsis';
 import ExternalLink from '@lucide/svelte/icons/external-link';
 import Eye from '@lucide/svelte/icons/eye';
+import EyeClosed from '@lucide/svelte/icons/eye-closed';
 import EyeOff from '@lucide/svelte/icons/eye-off';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
 import Funnel from '@lucide/svelte/icons/funnel';
@@ -99,6 +100,7 @@ import UserRound from '@lucide/svelte/icons/user-round';
 import UserRoundX from '@lucide/svelte/icons/user-round-x';
 import CirclePlay from '@lucide/svelte/icons/circle-play';
 import FileImage from '@lucide/svelte/icons/file-image';
+import Smile from '@lucide/svelte/icons/smile';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import LocateFixed from '@lucide/svelte/icons/locate-fixed';
 import Play from '@lucide/svelte/icons/play';
@@ -168,8 +170,10 @@ export const ICONS = {
   ellipsis: Ellipsis,
   'external-link': ExternalLink,
   eye: Eye,
+  'eye-closed': EyeClosed,
   'eye-off': EyeOff,
   'folder-open': FolderOpen,
+  smile: Smile,
   funnel: Funnel,
   group: Group,
   hand: Hand,

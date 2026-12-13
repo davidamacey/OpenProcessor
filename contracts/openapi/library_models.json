@@ -8648,6 +8648,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -8965,6 +8982,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -10180,6 +10210,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -10497,6 +10544,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -11910,6 +11970,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -12250,6 +12327,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -14320,6 +14410,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -14655,6 +14762,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -19032,6 +19152,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -19342,6 +19479,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -25800,6 +25950,23 @@
             "description": "Find photos like this one.",
             "title": "Example Image Id"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -26155,6 +26322,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -28591,6 +28771,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -28908,6 +29105,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -32462,6 +32672,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -32803,6 +33030,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -39620,6 +39860,23 @@
             "description": "Find photos like this one.",
             "title": "Example Image Id"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -39964,6 +40221,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -45620,6 +45890,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -45937,6 +46224,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -47393,6 +47693,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -47713,6 +48030,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -48125,6 +48455,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -48457,6 +48804,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -48848,6 +49208,23 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
+          "eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Eyes"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -49175,6 +49552,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [

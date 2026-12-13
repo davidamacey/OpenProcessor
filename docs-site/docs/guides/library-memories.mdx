@@ -32,6 +32,12 @@ people over the years, "the last time with ...", first visits to a country, year
 repeating calendar entry, and once a week a good photo you have not opened for a year. A memory is
 not shown twice in 30 days. Nothing is made about a person you hide or block.
 
+A cover or best shot is not a photo where a main face has closed eyes, as long as an open-eyed photo of
+similar quality exists (profile switch `selection.eyes_open_cover`, on by default). The profile can also
+weigh smiles in a photo's quality (`selection.quality_smile`, 0 by default, so scores are unchanged until you
+raise it). Both read the eye and smile scores stored with the faces, so they apply only while face recognition
+is on and the faces action for the app is `show`.
+
 Type words to make one yourself ("the beach in summer"): the library finds the photos nearest to the
 words. The words leave the machine only when you have switched on a hosted model, and then only as text.
 

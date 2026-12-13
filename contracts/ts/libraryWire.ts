@@ -1002,6 +1002,8 @@ export interface ColourPhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -1157,6 +1159,8 @@ export interface CullingSuggestionsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -1355,6 +1359,8 @@ export interface EventsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -1597,6 +1603,8 @@ export interface FacetsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -2148,6 +2156,8 @@ export interface LibraryFilter {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -2827,6 +2837,8 @@ export interface NeighboursQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -3164,6 +3176,8 @@ export interface PersonPhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -3577,6 +3591,8 @@ export interface PlacesQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -4346,6 +4362,8 @@ export interface SearchQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -4993,6 +5011,8 @@ export interface StacksQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -5188,6 +5208,8 @@ export interface TimelineBucketsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -5251,6 +5273,8 @@ export interface TimelineLocateQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -5314,6 +5338,8 @@ export interface TimelinePhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  eyes: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;

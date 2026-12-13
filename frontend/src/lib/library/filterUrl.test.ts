@@ -95,6 +95,8 @@ describe('writing a filter back into an address', () => {
       ...NO_FILTER,
       class_name: ['dog'],
       quality: 'low',
+      eyes: 'closed',
+      smiling: false,
       folder: 'source/nas/2019',
       colour: ['red'],
       size_min_bytes: 1048576,

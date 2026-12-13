@@ -29,6 +29,7 @@ from src.db.queries.library_filter import (
     collections,
     colour,
     events,
+    expressions,
     folders,
     location,
     media,
@@ -125,6 +126,9 @@ FAMILIES: dict[str, LibraryFamily] = {
     'stacks': LibraryFamily(stacks.FIELDS, stacks.clauses, stacks.condition, stacks.RULE_FIELDS),
     'quality': LibraryFamily(
         quality.FIELDS, quality.clauses, quality.condition, quality.RULE_FIELDS
+    ),
+    'expressions': LibraryFamily(
+        expressions.FIELDS, expressions.clauses, expressions.condition, expressions.RULE_FIELDS
     ),
     'calendar': LibraryFamily(
         calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
