@@ -50,9 +50,9 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0092_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0092_and_a_later_one_may_follow() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0093_outbound_fallback_check' == HEAD
+    assert module.revision == '0093_outbound_fallback_check' != HEAD
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0092_box_state_text_key'
     named = {

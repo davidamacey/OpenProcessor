@@ -1,0 +1,123 @@
+# Upgrading from 0.7.0 to 0.8.0: what changes and who carries it
+
+This ledger lists every change between the tag `v0.7.0` and 0.8.0 that an install of 0.7.0 meets when its owner
+runs `./openprocessor upgrade`, and says for each one who carries it over:
+
+- **A**: the upgrade does it (an installer step, a database revision or a refusal with a clear message), and a test
+  proves it.
+- **B**: the upgrade did not do it but can; fixed in 0.8.0 (the commit is named) or planned as a follow-up.
+- **C**: a real break. Nothing the upgrade can do keeps the old behaviour; the owner is told in the changelog, the
+  release notes and the docs, and the row says what to do.
+
+The rule behind it: an owner who upgrades keeps the library, the settings, the profiles, the phones and the shares,
+with no step to take, unless a row of class C says otherwise. There is no compatibility code in the app: the upgrade
+moves the data, the settings and the files once.
+
+How the upgrade runs: `./openprocessor upgrade` runs the new release's installer over the install. In order it
+backs up the release files and `.env`, upgrades `.env` (`scripts/lib/retired_env.sh`, `migrate_retired_env`), carries
+the plate model files over (`scripts/lib/model_renames.sh`), refuses any setting it cannot carry, plans the GPUs and
+the layout, installs the model files (`model_setup_run_groups`), starts the services (the `db-migrate` service applies
+the database revisions first) and checks health. Documents read: Alembic "Operation Reference"
+(https://alembic.sqlalchemy.org/en/latest/ops.html), PostgreSQL 18 ALTER TABLE
+(https://www.postgresql.org/docs/18/sql-altertable.html), Keep a Changelog 1.1.0
+(https://keepachangelog.com/en/1.1.0/), Docker Compose `up --remove-orphans`
+(https://docs.docker.com/reference/cli/docker/compose/up/).
+
+## Settings (`.env`)
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| Triton-era names renamed to the engine's names (`OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`, `OP_TRITON_IDLE_UNLOAD_S`, `OP_TRITON_MODEL_REPO`, `OP_HOME_TRITON_MEM_RESERVATION`, `TRITON_GPU_ID`, `OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`) | A | `migrate_retired_env` renames each and keeps the value; the old file stays as `.env.pre-0.8.0`. `tests/installer/test_env_upgrade.py` | None |
+| Settings of parts that are gone removed (Triton's address, image and ports, the Python segmenter's pool, the model-server settings of the frame engine, `OP_ONNX_ASSET_SOURCE`, the split home layout's limits and grace) | A | `migrate_retired_env` deletes them. `tests/installer/test_env_upgrade.py` | None |
+| Plate text names (`OP_IDENTITY_TEXT_MAX_MODE`, `OP_INGEST_PRIMARY_IDENTITY_TEXT`, `OP_INGEST_SECONDARY_IDENTITY_TEXT`) | A | renamed to the `PLATE_TEXT` names. `tests/installer/test_env_upgrade.py`, `tests/config/test_retired_env_model_names.py` | None |
+| `OP_INGEST_PRIMARY_DETECTOR_OUTPUT`, `OP_INGEST_SECONDARY_DETECTOR_OUTPUT`, `OP_TRT_BUILD_TARGET`, `OP_TRT_WORKSPACE_GB` | B, fixed | The app refuses each at start, but the installer left them, so the new containers stopped after the upgrade. The upgrade now removes them. `tests/installer/test_env_upgrade.py`; `test_every_name_retired_since_v070_is_carried_or_refused_by_the_upgrade` there holds the rule for every name retired since | None |
+| `OP_REGION_DETECTION_IDENTITY_TEXT`, `OP_REGION_DETECTION_DETECTOR_OUTPUT` | B, fixed | Read by 0.7.0 through the region detection settings, then silently ignored by 0.8.0. The upgrade now renames the first to `OP_REGION_DETECTION_PLATE_TEXT` and removes the second, and the app refuses both if left. `tests/installer/test_env_upgrade.py::test_the_region_detection_settings_of_v070_are_carried_not_dropped`, `tests/config/test_retired_env_model_names.py` | None |
+| A setting the installer cannot carry | A | `refuse_retired_env` stops the upgrade before anything is changed and names the replacement | Edit the line it names, run the upgrade again |
+| Layout: 0.8.0 adds `OP_LAYOUT` | A | the installer derives it from the footprint (`tiny`, `small`: `home`; `standard`: `scale`) and writes `OP_HOME_APP_MEM_LIMIT`. `tests/installer/test_env_upgrade.py::test_the_installer_rerun_gives_a_v070_home_install_its_layout_and_its_new_limits`, acceptance phase `upgrade_layout` | None |
+| GPU placement key `triton` of `--gpu-plan` is `engine` | A for the install (the kept placement is read from `FRAME_ENGINE_GPU_ID`), C for a script | the installer refuses `--gpu-plan triton=N` naming the keys it takes | A script that passes `--gpu-plan triton=N` must pass `engine=N` |
+
+## Services and images
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| `triton-server`, `triton-sdk`, and the home layout's `worker` and `worker-fast` are gone; `engine-build` is new | A | the start runs `docker compose up -d --remove-orphans` after `compose_stop_inactive`. `tests/installer/test_compose_stop_inactive.py`, acceptance phase `upgrade_layout` (no `worker` or `worker-fast` left) | None |
+| The Triton image stays in Docker's image store | A (nothing runs it) | none needed | Optional: `docker image rm` the old Triton image to free disk |
+| The segmenter is the Rust `op-segmenter` and reads SAM 3 files from `${OP_MODEL_CACHE_DIR}/sam3` | A | the installer fetches and checks them with the install's HuggingFace token (`scripts/lib/segmenter_weights.sh`, `tests/installer/test_segmenter_weights.py`) | Keep the token the 0.7.0 install used (`HF_TOKEN_FILE`) |
+
+## Model files
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| Triton engines (`model.plan`) are replaced by the engine's own weights (`model.safetensors`, `model.json`) | A | the upgrade runs every model group of the install's tiers: each checkpoint is fetched from its publisher, checked against its pinned SHA-256 and converted (`model_setup_run_groups`, `tests/installer/test_model_setup.py`) | None, with internet access (next row) |
+| The model files come from their publishers, not from this project's release | C | a 0.7.0 model cache holds the release's ONNX files, not the publishers' checkpoints, so the first 0.8.0 install of each group downloads them once | The upgrade needs internet access. With none, a model group fails and the summary names it; the engine cannot serve it until `./openprocessor models install` runs with access |
+| The plate models are `plate_detector` and `plate_reader` (were `identity_text_detector`, `identity_text_reader`) | A | `migrate_model_renames` copies the supplied detector (the old copy stays), moves the model folders and renames the preload list; revisions `0075` and `0076` rename the stored names. `tests/installer/test_model_renames.py`, `tests/installer/test_plate_detector_group.py` | None |
+| A detector you uploaded (`POST /models/upload`) or a model you promoted from a training run in 0.7.0 | C (B follow-up) | its folder holds only a 0.7.0 engine, which 0.8.0 cannot load, and no step converts it. An uploaded model keeps its checkpoint in `pytorch_models/`, a promoted one in its training run | Before the upgrade, take such a model out of `OP_TRITON_PRELOAD` (renamed `OP_MODEL_PRELOAD` by the upgrade; the engine refuses to start with a preloaded model it cannot load). After it, convert an uploaded model with `POST /models/{model_name}/export`, and promote a trained run again with `POST /curation/projects/{project}/train/promote/{job_id}` and `"overwrite": true` (the new version is served) |
+| Old engine files (`model.plan`) stay in `models/` | A (not read) | none | Optional: delete them to free disk |
+
+## Database (applied by `db-migrate` on the first start)
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| A restore point of the data before the database changes | A | the upgrade runs the install's own `backup now` first and stops, changing nothing, when it fails (an install with no backup place gets a warning) | Run `./openprocessor backup init` before upgrading if you have no backup place |
+| The schema of 0.7.0 (head `0070_transcript_link_key`) reaches the 0.8.0 head | A | revisions `0071` to the head. `tests/db/test_upgrade_from_release.py` (pending the wave run) | None |
+| Ingest profile: `"output": "fused"` on a detector removed | A | revision `0071_retire_detector_output`. `tests/domain/test_retire_detector_output_revision.py` | None |
+| Ingest profile: `"output": "raw"` on a detector | B, fixed | Before: the profile could not be read or used after the upgrade until saved again (the old upgrade note). Now revision `0094_raw_detector_output` removes the key (every detector answers boxes suppressed inside the model, which is what `raw` asked for) and appends a sentence to each changed revision's description, so the profile's history says what the upgrade did. `tests/domain/test_raw_detector_output_revision.py`, `tests/db/test_raw_detector_output_migration.py` (pending the wave run) | None. The suppression settings of each model are on `GET /models/{model_name}/suppression` |
+| Ingest policy `embedding.mode` `lazy` and `none`, `clustering.automatic` | A | revision `0074_processing_from_policy` moves them into the project's processing choice. `tests/db/test_processing_from_policy_migration.py` | None |
+| Open-vocabulary set `run_on_ingest` | A | revision `0078_pose_and_prompt_stages` turns the `open_vocab` stage on for a project whose active set ran on ingest. `tests/db/test_pose_and_prompt_stages_migration.py`, `tests/domain/test_pose_and_prompt_stages_revision.py` | None |
+| Region profile flag `identity_text` is `plate_text`; the plate policy table, analyser kinds, job kinds and export option move with it | A | revisions `0075_plate_model_names`, `0076_plate_text_names`; stored plate readings keep their analyser hash, so nothing is read again. `tests/db/test_plate_model_names_migration.py`, `tests/db/test_plate_text_names_migration.py` | None |
+| The plate policy becomes the privacy row, every display action `show` | A | revision `0082_privacy_and_video_reads`. `tests/db/test_migration_0082.py` | None |
+| The word search reads every text of a photo, plate lines included | A | revision `0086_copy_text_searchable` remakes the affected search documents. `tests/db/test_migration_0086.py` | Optional: lines a 0.7.0 plate purge deleted come back only when the photo's text is read again (reprocess the `ocr` scope) |
+| Jobs that were queued or paused at the upgrade | A | their rows keep their kind (renamed by `0076` where needed) and resume (`auto_resume`) | Let long jobs finish first, as for any upgrade |
+| A restore point taken by 0.7.0 | A by design | the restore checks the dump's revision is in the chain, restores it and runs the revisions up to the head (`src/services/backup/dump_restore.py`); no test restores a 0.7.0 dump yet (proposed) | None |
+
+## API, command line and clients
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| Cropwright, the web app | A | ships in the same release | Reload the browser tab after the upgrade |
+| Identity text is plate text on the wire: routes under `/plate_text/` and `/library/photos/{image_id}/plate_text`, fields `plate_text*`, error codes `plate_text_*`, export option `include_plate_text`, job kinds `library_plates` and `plate_text_purge` | C | the old routes answer 404 and the old fields 422 | A script or client of your own uses the new names |
+| Request fields that are gone answer 422: `formats` of model upload and export, `embedded_nms` of a model test, `fp16` of promote, `output` of an ingest detector, `clustering` of the ingest policy, `run_on_ingest` of an open-vocabulary set, `embedding.mode` `lazy` and `none` | C | refused with the field named | Drop the field (the processing choice replaces the policy switches) |
+| `GET /models/status` loses `triton_trt` and `triton_trt_end2end` and gains `served` | C | — | A monitor that read the old fields reads `served` |
+| Three lists page by cursor: bulk ingest failures, cluster representatives, dataset import entries (`next_cursor` replaces `offset` or `page`) | C | — | Follow `next_cursor` |
+| Command line: the command `identity-text purge` is `plate-text purge`; the command `download status` and the make targets `download-face-models` and `download-paddleocr` are gone | C | — | Update scripts that call them |
+| `/health` and `/ready` keep their `triton` entry, which reports the frame engine | A | — | None |
+
+## Phones
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| A phone app of 0.7.0 against a 0.8.0 server | A | every route the 0.7.0 phone app calls is served by 0.8.0 and the fields it reads are kept (checked against `contracts/openapi/`); its device report lacks the new pass fields, which default to an idle pass (revision `0083_phone_pass_progress`) | None. The "uploading N of M" status needs the 0.8.0 app |
+| A phone app of 0.8.0 against a 0.7.0 server | C | 0.7.0 refuses the new fields of the device report (unknown fields are refused) and the app cannot read the server's phone list | Upgrade the server first, then the phone apps |
+| Paired phones and their tokens | A | the device rows are kept; `0083` adds columns with defaults | None |
+
+## Shares
+
+| Change | Class | Step and test | Your action |
+|---|---|---|---|
+| Share links and shared albums made in 0.7.0 | A | no share route or table is removed | None |
+| Covers (blur) of faces and plates apply in the app only; shares, zips and print exports send the plain picture, as 0.7.0 did | A | the outbound switch is off; nothing to carry | None |
+
+## Release notes: upgrade
+
+Copy this section into the GitHub release.
+
+**Upgrading from 0.7.0.** Run `./openprocessor upgrade`. It upgrades `.env` (the old file is kept as
+`.env.pre-0.8.0`), carries the plate model files over, installs the new model files, moves the database to 0.8.0 and
+keeps your layout. Your library, settings, profiles, paired phones and shares carry over. Take a backup first if the
+data matters.
+
+What you may have to do:
+
+- **Internet access during the upgrade.** Every model is now the publisher's own file, downloaded and converted on
+  your machine; a 0.7.0 install does not hold those files yet. Without access a model group fails and the summary
+  names it: run `./openprocessor models install` when access is back.
+- **Detectors you uploaded or promoted in 0.7.0 must be converted again.** Before upgrading, take them out of
+  `OP_TRITON_PRELOAD`. After it, `POST /models/{model_name}/export` for an uploaded model, or promote the training
+  run again with `"overwrite": true`.
+- **Upgrade the server before the phone apps.** A 0.7.0 phone app keeps working with a 0.8.0 server; a 0.8.0 phone
+  app cannot report to a 0.7.0 server.
+- **Scripts and clients of the API**: identity text is plate text in routes, fields and error codes; removed request
+  fields answer 422; three lists page by cursor; `--gpu-plan triton=N` is `engine=N`; the command
+  `identity-text purge` is `plate-text purge`.
+
+The full list, with what the upgrade does for each change: `docs/releases/upgrade_0.7.0_to_0.8.0.md`.

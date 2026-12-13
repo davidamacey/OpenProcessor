@@ -51,6 +51,10 @@ OP_FRAME_ENGINE_TRITON_DEVICE_ID=0
 OP_FRAME_ENGINE_TRANSPORT=cuda
 OP_FRAME_ENGINE_INSTANCE=fe0
 OP_FRAME_ENGINE_NATIVE_FAMILIES=yolo,pe,clip,plate,faces,ocr
+OP_INGEST_PRIMARY_DETECTOR_OUTPUT=fused
+OP_INGEST_SECONDARY_DETECTOR_OUTPUT=raw
+OP_TRT_BUILD_TARGET=small
+OP_TRT_WORKSPACE_GB=4
 # OP_TRITON_PRELOAD=a-comment-is-left-alone
 """
 
@@ -81,7 +85,26 @@ STRIPPED = (
     'OP_FRAME_ENGINE_TRANSPORT',
     'OP_FRAME_ENGINE_INSTANCE',
     'OP_FRAME_ENGINE_NATIVE_FAMILIES',
+    'OP_INGEST_PRIMARY_DETECTOR_OUTPUT',
+    'OP_INGEST_SECONDARY_DETECTOR_OUTPUT',
+    'OP_TRT_BUILD_TARGET',
+    'OP_TRT_WORKSPACE_GB',
 )
+
+# The names v0.7.0 already refused at start (its contracts/json/retired_env.json): a running 0.7.0 install holds
+# none of them, so its upgrade has nothing to carry for them. Frozen: the release does not change.
+RETIRED_BY_V070 = frozenset({
+    'GEMMA_CROP_CACHE_DIR', 'GPU_IMAGE_PREP_MODEL', 'OCR_PIPELINE_MODEL', 'OP_BACKBONE_EMBEDDING_DIM',
+    'OP_CLUSTER_REFRESH_AUTO_LABEL', 'OP_CLUSTER_REFRESH_GROWTH_THRESHOLD', 'OP_CLUSTER_REFRESH_MAX_DEFERRAL_S',
+    'OP_CLUSTER_REFRESH_RETRY_BACKOFF_S', 'OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE',
+    'OP_CROP_CACHE_DIR', 'OP_CROP_CACHE_MAX_BYTES', 'OP_CROP_DUP_THRESHOLD', 'OP_DB_BACKUP_DIR',
+    'OP_DB_BACKUP_INTERVAL_H', 'OP_DB_BACKUP_KEEP', 'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS',
+    'OP_GPU_ARBITER_TRAINER_CONTAINER', 'OP_INGEST_GPU_DECODE', 'OP_INGEST_GPU_MIN_MEGAPIXELS', 'OP_INGEST_INFLIGHT_MB',
+    'OP_INGEST_PRIMARY_FEATURE_OUTPUT', 'OP_INGEST_READ_THREADS', 'OP_INGEST_SECONDARY_FEATURE_OUTPUT',
+    'OP_LOAD_PROFILE', 'OP_MAX_REFINE_MEMBERS', 'OP_OPEN_VOCAB_STALE_S', 'OP_PE_TEXT_BACKEND', 'OP_PE_TEXT_ONNX_PATH',
+    'OP_PE_TEXT_ORT_THREADS', 'OP_REGION_DETECTION_FEATURE_OUTPUT', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL',
+    'OP_SEARCH_IMAGE_MAX_PIXELS', 'OP_TRITON_URL',
+})  # fmt: skip
 
 
 def _sh(script: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -92,6 +115,15 @@ def _sh(script: str, *args: str) -> subprocess.CompletedProcess[str]:
         check=False,
         timeout=30,
     )
+
+
+def _shell_list(name: str) -> dict[str, str]:
+    """An array of ``retired_env.sh`` as NAME -> what follows the ``|`` (empty for a bare name)."""
+    done = _sh(f'printf "%s\\n" "${{{name}[@]}}"')
+    assert done.returncode == 0, done.stderr
+    return {
+        line.split('|', 1)[0]: line.partition('|')[2] for line in done.stdout.splitlines() if line
+    }
 
 
 def _keys(path: Path) -> dict[str, str]:
@@ -321,3 +353,34 @@ def test_the_installer_rerun_gives_a_v070_home_install_its_layout_and_its_new_li
         assert gone not in keys
     assert keys['OP_HOME_APP_MEM_LIMIT'] == '4352m'
     assert keys['OP_HOME_BACKUP_MEM_LIMIT'] == '768m'
+
+
+def test_every_name_retired_since_v070_is_carried_or_refused_by_the_upgrade() -> None:
+    """The app refuses to start with any name of ``RETIRED_ENV``. A name a 0.7.0 install may still set must be
+    renamed or removed by the upgrade, or refused by the installer before it starts anything: otherwise the upgrade
+    runs to the end and the new containers stop on the setting."""
+    from src.config.retired_env import RETIRED_ENV
+
+    renamed = _shell_list('RETIRED_RENAMED_ENV')
+    stripped = set(_shell_list('RETIRED_STRIPPED_ENV'))
+    refused = set(_shell_list('RETIRED_REMOVED_ENV'))
+    since = {name: was for name, was in RETIRED_ENV.items() if name not in RETIRED_BY_V070}
+    for name, was in since.items():
+        if was.startswith('removed:'):
+            assert name in stripped | refused, f'{name}: neither removed by the upgrade nor refused'
+        else:
+            assert renamed.get(name) == was, f'{name}: the upgrade does not rename it to {was}'
+    assert stripped <= refused, 'a name the upgrade removes is still refused when left by hand'
+
+
+def test_the_region_detection_settings_of_v070_are_carried_not_dropped(tmp_path: Path) -> None:
+    """0.7.0 read both through the region detection settings (``OP_REGION_DETECTION_<FIELD>``); 0.8.0 renamed the
+    plate flag and dropped the output field, so without the upgrade the first would silently do nothing."""
+    env = tmp_path / '.env'
+    env.write_text(
+        'OP_REGION_DETECTION_IDENTITY_TEXT=true\nOP_REGION_DETECTION_DETECTOR_OUTPUT=fused\n'
+    )
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 2
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert _keys(env) == {'OP_REGION_DETECTION_PLATE_TEXT': 'true'}
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0

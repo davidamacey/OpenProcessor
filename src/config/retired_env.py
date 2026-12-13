@@ -79,6 +79,7 @@ RETIRED_ENV: dict[str, str] = {
     'OP_INGEST_SECONDARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     'OP_INGEST_PRIMARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
+    'OP_REGION_DETECTION_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_REGION_DETECTION_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     # The open_vocab_drain job is exclusive per project, so no drain's pending stamp is ever reclaimed.
     'OP_OPEN_VOCAB_STALE_S': f'{_REMOVED} one exclusive open_vocab_drain job takes every pending image',
@@ -207,6 +208,7 @@ RETIRED_ENV: dict[str, str] = {
     'OP_IDENTITY_TEXT_MAX_MODE': 'OP_PLATE_TEXT_MAX_MODE',
     'OP_INGEST_PRIMARY_IDENTITY_TEXT': 'OP_INGEST_PRIMARY_PLATE_TEXT',
     'OP_INGEST_SECONDARY_IDENTITY_TEXT': 'OP_INGEST_SECONDARY_PLATE_TEXT',
+    'OP_REGION_DETECTION_IDENTITY_TEXT': 'OP_REGION_DETECTION_PLATE_TEXT',
     # The video tracker is one profile file: its class groups, each group's tracker settings and rules.
     **dict.fromkeys(
         ('OP_VIDEO_TRACKER', 'OP_VIDEO_TRACKER_FEATURE_LEVEL', 'OP_VIDEO_FACE_TRACKING'),

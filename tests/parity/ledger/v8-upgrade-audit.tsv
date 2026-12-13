@@ -1,0 +1,2 @@
+# Lane v8-upgrade-audit: the offline test of 0093_outbound_fallback_check, renamed when 0094_raw_detector_output became the head (the revision no longer is the one head).
+tests/storage/test_migration_0093_outbound_fallback_offline.py::test_the_revision_chains_on_0092_and_is_the_one_head	python: tests/storage/test_migration_0093_outbound_fallback_offline.py::test_the_revision_chains_on_0092_and_a_later_one_may_follow

@@ -1076,7 +1076,10 @@ gets a warning and no restore point (run `./openprocessor backup init`).
 An upgrade also fetches every model file that no longer matches the release, with the same code as `models install`, before it checks
 health. If a fetch fails, the upgrade still completes: the engine keeps serving the old
 files, the summary ends with `STALE model groups` and the command `./openprocessor models repair --only
-<group>`, and `./openprocessor models status` lists the model as `[STALE]` until it is fetched.
+<group>`, and `./openprocessor models status` lists the model as `[STALE]` until it is fetched. From 0.7.0
+there are no old files the engine can read (0.7.0 kept TensorRT engines), so a group that fails is not served
+until it is fetched: the upgrade from 0.7.0 needs internet access. What else the move from 0.7.0 carries, and the
+few steps it leaves to you, are in [`docs/releases/upgrade_0.7.0_to_0.8.0.md`](docs/releases/upgrade_0.7.0_to_0.8.0.md).
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the

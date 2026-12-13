@@ -57,6 +57,14 @@ RETIRED_REMOVED_ENV=(
     "OP_HOME_FAST_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
     "OP_HOME_API_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
     "OP_HOME_CURATION_QUEUES|the curation tier is derived from COMPOSE_PROFILES as OP_HOME_CURATION; set the tier with the installer"
+    "OP_INGEST_PRIMARY_DETECTOR_OUTPUT|every detector answers fused rows; the suppression is set per model on the model routes"
+    "OP_INGEST_SECONDARY_DETECTOR_OUTPUT|every detector answers fused rows; the suppression is set per model on the model routes"
+    "OP_REGION_DETECTION_DETECTOR_OUTPUT|every detector answers fused rows; the suppression is set per model on the model routes"
+    "OP_TRT_BUILD_TARGET|no TensorRT engine is built; a model is converted natively into weights the frame engine loads"
+    "OP_TRT_WORKSPACE_GB|no TensorRT engine is built; a model is converted natively into weights the frame engine loads"
+    "OP_VIDEO_TRACKER|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
+    "OP_VIDEO_TRACKER_FEATURE_LEVEL|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
+    "OP_VIDEO_FACE_TRACKING|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
 )
 
 # Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
@@ -74,6 +82,7 @@ RETIRED_RENAMED_ENV=(
     "OP_IDENTITY_TEXT_MAX_MODE|OP_PLATE_TEXT_MAX_MODE"
     "OP_INGEST_PRIMARY_IDENTITY_TEXT|OP_INGEST_PRIMARY_PLATE_TEXT"
     "OP_INGEST_SECONDARY_IDENTITY_TEXT|OP_INGEST_SECONDARY_PLATE_TEXT"
+    "OP_REGION_DETECTION_IDENTITY_TEXT|OP_REGION_DETECTION_PLATE_TEXT"
 )
 
 # The removed names the upgrade deletes from an existing .env: each only configured a part that no
@@ -104,6 +113,11 @@ RETIRED_STRIPPED_ENV=(
     OP_HOME_FAST_MEM_LIMIT
     OP_HOME_API_MEM_LIMIT
     OP_HOME_CURATION_QUEUES
+    OP_INGEST_PRIMARY_DETECTOR_OUTPUT
+    OP_INGEST_SECONDARY_DETECTOR_OUTPUT
+    OP_REGION_DETECTION_DETECTOR_OUTPUT
+    OP_TRT_BUILD_TARGET
+    OP_TRT_WORKSPACE_GB
 )
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)
