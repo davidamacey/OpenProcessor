@@ -57,7 +57,7 @@ use frame_engine::video::service::{Decoders, Sources};
 use frame_engine::video::stage::{Halt, decoder_estimate, ring_target, surface_bytes};
 use frame_engine::video::wiring::{Resources, start};
 use gpu_track::BBox;
-use gpu_track::dcf::Dcf;
+use gpu_track::dcf::{Dcf, DcfParams};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory, ReadsDone};
@@ -234,18 +234,16 @@ fn replay_capture_through_the_trackers() {
         let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
         let mut track = GpuTrack::new(&s.card);
         let mut shown = Shown::default();
-        let params = s
-            .config
-            .dcf
-            .clone()
+        let group = s.config.profile.default_group();
+        let params = DcfParams::from_config(&group.tracker)
             .expect("the shipped config has the visual tracker");
         let mut dcf = Dcf::new(track.backend(params).expect("a backend"));
         let mut sort = SortTracker::new({
-            let mut c = s.config.tracker.clone();
+            let mut c = group.tracker.clone();
             c.visual.tracker = gpu_track::config::VisualTrackerType::None;
             c
         });
-        let mut dcf_tracker = SortTracker::new(s.config.tracker.clone());
+        let mut dcf_tracker = SortTracker::new(group.tracker.clone());
         let mut k = 0usize;
         let (frames, _) = decode_clip(path, *rotation, |frame, geometry| {
             let line = lines.get(k).ok_or_else(|| {
@@ -609,7 +607,8 @@ fn vram_per_slot_parts() {
             .expect("still");
     }
     step("one still each");
-    let params = s.config.dcf.clone().expect("the visual tracker");
+    let params = DcfParams::from_config(&s.config.profile.default_group().tracker)
+        .expect("the visual tracker");
     let backends: Vec<_> = pixels
         .iter_mut()
         .map(|_| {
@@ -646,7 +645,7 @@ fn vram_base_parts() {
     for (name, width, height) in [("1080p", 1920, 1080), ("4K", 3840, 2160)] {
         let size = FrameSize { width, height };
         for w in [1, 2, 4] {
-            let slots = ring_target(w, s.config.interval, s.config.dcf.is_some());
+            let slots = ring_target(w, s.config.interval, true);
             println!(
                 "{name} W {w}: {slots} ring slots, {:.1} MiB",
                 mib(slots * rgb_bytes(size))

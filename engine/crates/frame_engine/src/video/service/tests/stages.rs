@@ -2,6 +2,7 @@
 //! section 9.2, tests 6 to 10): cancel latency, a stage that dies, every slot and call released on
 //! every way a run ends, the stop's precedence over the fault it causes, and the stall bound.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::time::Instant;
 
@@ -15,10 +16,11 @@ use crate::video::analyser::{
 };
 use crate::video::metrics::{DecodeTotals, StageClock};
 use crate::video::ring::{Lease, SlotMemory};
-use crate::video::settings::VideoSettings;
+use crate::video::settings::{DetectorInputs, TrackerProfile};
 use crate::video::stage::{Answer, Bounds, POLL, Responder, StagePair};
+use crate::video::test_support::SHIPPED_PROFILES;
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, yolo};
-use crate::video::wiring::tracker_config;
+use crate::video::wiring::tracker_profile;
 use crate::wire::plan::FaceSpec;
 
 /// How the scripted card answers a call.
@@ -306,11 +308,11 @@ impl Analysers for ScriptAnalysers {
 }
 
 fn analyser_config(visual: bool) -> AnalyserConfig {
-    let settings = VideoSettings::read(&|name| {
-        (name == "OP_VIDEO_TRACKER" && !visual).then(|| "sort".to_owned())
-    })
-    .expect("settings");
-    let (tracker, dcf) = tracker_config(&settings).expect("tracker");
+    let profile = tracker_profile(
+        &TrackerProfile::Shipped(if visual { "default" } else { "sort" }.to_owned()),
+        Path::new(SHIPPED_PROFILES),
+    )
+    .expect("the shipped profile");
     AnalyserConfig {
         objects: Some(ObjectModel {
             name: "yolo".into(),
@@ -336,9 +338,9 @@ fn analyser_config(visual: bool) -> AnalyserConfig {
         labels: vec!["person".into(), "car".into()],
         interval: 0,
         faces_interval: 0,
-        tracker,
-        dcf,
-        inputs: settings.inputs,
+        profile: Arc::new(profile),
+        encoders: Arc::default(),
+        inputs: DetectorInputs::default(),
     }
 }
 

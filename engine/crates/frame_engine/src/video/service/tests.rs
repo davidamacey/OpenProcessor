@@ -274,6 +274,7 @@ impl FrameSink for StubDecode {
             }],
             terminated: Vec::new(),
             decode_errors: std::mem::take(&mut self.pending),
+            ..FrameObs::default()
         };
         self.tx
             .send(Next::Frame { obs, still, jpeg })

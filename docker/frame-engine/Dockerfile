@@ -152,6 +152,8 @@ COPY --from=wheels /trt-libs /opt/nvidia/lib
 COPY --from=wheels /trt-doc/LICENSE.txt /usr/share/doc/tensorrt/LICENSE.txt
 COPY docker/frame-engine/LICENSING.txt /usr/share/doc/openprocessor/LICENSING.txt
 COPY --from=build /out/op-frame-engine /usr/local/bin/op-frame-engine
+# the tracker profiles OP_VIDEO_TRACKER_PROFILE names (engine/crates/frame_engine/configs/tracker/)
+COPY --from=build /repo/engine/crates/frame_engine/configs/tracker /usr/share/openprocessor/tracker-profiles
 # The recogniser's dictionary belongs to the model build; the engine reads it at start
 # (`ocr::ctc::DICTIONARY_PATH`) and refuses to start without it.
 COPY models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt /app/ocr/ppocrv6_dict.txt

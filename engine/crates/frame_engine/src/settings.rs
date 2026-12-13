@@ -858,6 +858,22 @@ mod tests {
     }
 
     #[test]
+    fn the_three_retired_tracker_variables_refuse_the_start_naming_the_profile() {
+        for name in [
+            "OP_VIDEO_TRACKER",
+            "OP_VIDEO_TRACKER_FEATURE_LEVEL",
+            "OP_VIDEO_FACE_TRACKING",
+        ] {
+            let text = refusal(&[(name, "sort")]);
+            assert!(
+                text.contains(&format!("{name} was removed"))
+                    && text.contains("OP_VIDEO_TRACKER_PROFILE"),
+                "{name}: {text}"
+            );
+        }
+    }
+
+    #[test]
     fn python_number_syntax_is_followed_exactly() {
         assert_eq!(parse_py_int("1_000"), Some(1000));
         assert_eq!(parse_py_int("-7"), Some(-7));

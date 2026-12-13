@@ -40,8 +40,7 @@ use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
-use gpu_track::config::VisualTrackerType;
-use gpu_track::dcf::DcfParams;
+use gpu_track::profile::Profile;
 
 pub const MIB: u64 = 1 << 20;
 
@@ -225,52 +224,85 @@ pub fn settings_with(clips_root: &Path, slots: Option<u32>) -> VideoSettings {
     .expect("settings")
 }
 
+/// The folder of the profiles the engine image ships, in the checkout.
+pub fn shipped_profiles() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/tracker")
+}
+
+/// `key: value` of a tracker file with the value replaced, the line's comment kept.
+fn with_key(text: &str, key: &str, value: &str) -> String {
+    let prefix = format!("  {key}:");
+    let line = text
+        .lines()
+        .find(|l| l.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("OP_GATE_ARM: {key} is not a key of the shipped group file"));
+    let comment = line
+        .find('#')
+        .map_or(String::new(), |at| format!("    {}", &line[at..]));
+    text.replace(line, &format!("{prefix} {value}{comment}"))
+}
+
 /// `OP_GATE_ARM`, comma separated `key=value` settings applied over the product's, for one arm of a
 /// face-recall run (plan 05 section 3.5): `early` and `probation` (`earlyTerminationAge`,
-/// `probationAge`), `age_skipped` (0 or 1), `face_interval` (frames the face detector skips), `min_conf`, `new_iou`, `shadow` (`minTrackerConfidence`,
-/// `minIouDiff4NewTarget`, `maxShadowTrackingAge`), `face_score` (the face
-/// detector's threshold); `recover`, `last_seen` (0 or 1) and `max_age` (the tracker's recovery
-/// stage, `gpu_track::sort`); `interval` (frames both detectors skip, plan 05 VS8),
-/// `tracker` (`sort` turns the visual tracker off, VS9) and `level` (`featureImgSizeLevel`).
+/// `probationAge`), `min_conf`, `new_iou`, `shadow` (`minTrackerConfidence`,
+/// `minIouDiff4NewTarget`, `maxShadowTrackingAge`), `face_score` (the face detector's threshold),
+/// `rules` (`adopted` or `previous`: the profile's tracking rules, which hold the skipped-frame age
+/// and the recovery stage), `face_interval` (frames the face detector skips), `interval` (frames
+/// both detectors skip, plan 05 VS8), `tracker` (`sort` turns the visual tracker off, VS9) and
+/// `level` (`featureImgSizeLevel`). The arm's tracker file is the shipped default group's with the
+/// keys changed, in one default group.
 pub fn apply_arm(config: &mut AnalyserConfig) {
     let Ok(arm) = std::env::var("OP_GATE_ARM") else {
         return;
     };
+    let shipped = shipped_profiles();
+    let mut file = "default_group.yml";
+    let mut rules = "adopted";
+    let mut keys: Vec<(&str, String)> = Vec::new();
     for setting in arm.split(',').filter(|s| !s.is_empty()) {
         let (key, value) = setting.split_once('=').expect("key=value");
         match key {
-            "early" => config.tracker.targets.early_termination_age = value.parse().expect("u32"),
-            "probation" => config.tracker.targets.probation_age = value.parse().expect("u32"),
-            "age_skipped" => config.tracker.targets.age_skipped_frames = value == "1",
-            "min_conf" => {
-                config.tracker.targets.min_tracker_confidence = value.parse().expect("f32");
+            "early" => keys.push(("earlyTerminationAge", value.to_owned())),
+            "probation" => keys.push(("probationAge", value.to_owned())),
+            "min_conf" => keys.push(("minTrackerConfidence", value.to_owned())),
+            "new_iou" => keys.push(("minIouDiff4NewTarget", value.to_owned())),
+            "shadow" => keys.push(("maxShadowTrackingAge", value.to_owned())),
+            "level" => keys.push(("featureImgSizeLevel", value.to_owned())),
+            "rules" => {
+                assert!(
+                    matches!(value, "adopted" | "previous"),
+                    "OP_GATE_ARM: rules"
+                );
+                rules = if value == "adopted" {
+                    "adopted"
+                } else {
+                    "previous"
+                };
             }
-            "new_iou" => {
-                config.tracker.targets.min_iou_diff_for_new_target = value.parse().expect("f32");
-            }
-            "shadow" => {
-                config.tracker.targets.max_shadow_tracking_age = value.parse().expect("u32");
+            "tracker" => {
+                assert_eq!(value, "sort", "OP_GATE_ARM: tracker=sort");
+                file = "sort_group.yml";
             }
             "face_interval" => config.faces_interval = value.parse().expect("u32"),
             "face_score" => config.faces.spec.score_min = value.parse().expect("f64"),
-            "recover" => config.tracker.targets.recovery.by_overlap = value == "1",
-            "last_seen" => config.tracker.targets.recovery.where_last_seen = value == "1",
-            "max_age" => config.tracker.targets.recovery.max_age = value.parse().expect("u32"),
             "interval" => {
                 config.interval = value.parse().expect("u32");
                 config.faces_interval = config.interval;
             }
-            "tracker" => {
-                assert_eq!(value, "sort", "OP_GATE_ARM: tracker=sort");
-                config.tracker.visual.tracker = VisualTrackerType::None;
-                config.dcf = None;
-            }
-            "level" => {
-                config.tracker.visual.feature_img_size_level = value.parse().expect("u32");
-                config.dcf = Some(DcfParams::from_config(&config.tracker).expect("dcf"));
-            }
             other => panic!("OP_GATE_ARM: unknown key {other}"),
         }
     }
+    let mut text = std::fs::read_to_string(shipped.join(file)).expect("the shipped group file");
+    for (key, value) in &keys {
+        text = with_key(&text, key, value);
+    }
+    let dir = std::env::temp_dir().join(format!("op-gate-arm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder for the arm");
+    std::fs::write(dir.join("group.yml"), text).expect("the arm's group file");
+    let profile = format!(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"group.yml\"\nrules = \"{rules}\"\n"
+    );
+    config.profile = Arc::new(Profile::parse(&profile, &dir).expect("the arm's profile"));
+    std::fs::remove_dir_all(&dir).expect("remove the arm's folder");
     println!("arm settings: {arm}");
 }

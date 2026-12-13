@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use gpu_track::appearance::Feature;
 use gpu_track::lifecycle::{ExpiryNet, LifecycleError, TRACK_EXPIRY_FRAMES};
 
 use super::proto::{
@@ -255,6 +256,11 @@ pub struct FrameObs {
     pub objects: Vec<ObjectObs>,
     /// Target ids the tracker ended at this frame.
     pub terminated: Vec<u64>,
+    /// The appearance feature each reported target took at this frame, by target id (a profile
+    /// group with an encoder and `outputReidTensor`).
+    pub features: Vec<(u64, Feature)>,
+    /// The summary of the gallery of each target in `terminated` that had one: the track vector.
+    pub ended_appearance: Vec<(u64, Feature)>,
     /// Decoder errors reported since the previous frame.
     pub decode_errors: u32,
 }
@@ -311,6 +317,8 @@ struct Track {
     best_t_s: f64,
     best_box: ProtoBox,
     best_confidence: f32,
+    /// The latest appearance feature the tracker reported for the target.
+    appearance: Option<Feature>,
 }
 
 impl Track {
@@ -355,6 +363,8 @@ pub struct TrackBook {
     live: BTreeMap<u64, Track>,
     /// The latest track number of every target seen.
     numbers: BTreeMap<u64, u32>,
+    /// The appearance vector of each track that ended and had one, by track number, until taken.
+    vectors: Vec<(u32, Feature)>,
 }
 
 impl TrackBook {
@@ -367,7 +377,24 @@ impl TrackBook {
             next_track_no: 1,
             live: BTreeMap::new(),
             numbers: BTreeMap::new(),
+            vectors: Vec::new(),
         })
+    }
+
+    /// Keeps the latest feature of a live target.
+    fn observe_feature(&mut self, target_id: u64, feature: &Feature) {
+        if let Some(track) = self.live.get_mut(&target_id) {
+            track.appearance = Some(feature.clone());
+        }
+    }
+
+    /// The track ends: its summary, and its appearance vector (the tracker's gallery summary when
+    /// it gave one, else the latest feature) kept for [`WindowBuilder::take_track_vectors`].
+    fn close_track(&mut self, track: Track, summary: Option<Feature>) -> TrackEnded {
+        if let Some(vector) = summary.or_else(|| track.appearance.clone()) {
+            self.vectors.push((track.no, vector));
+        }
+        track.summary()
     }
 
     fn observe(&mut self, s: &Sighting<'_>, frame_no: u64) -> u32 {
@@ -390,6 +417,7 @@ impl TrackBook {
                 best_t_s: 0.0,
                 best_box: ProtoBox::default(),
                 best_confidence: 0.0,
+                appearance: None,
             }
         });
         track.end_s = s.t_s;
@@ -412,9 +440,10 @@ impl TrackBook {
     }
 
     /// Ends the target if it is live; `None` when it is not (never seen, or already ended).
-    fn end(&mut self, target_id: u64) -> Option<TrackEnded> {
+    fn end(&mut self, target_id: u64, summary: Option<Feature>) -> Option<TrackEnded> {
         self.net.end(target_id);
-        self.live.remove(&target_id).map(|t| t.summary())
+        let track = self.live.remove(&target_id)?;
+        Some(self.close_track(track, summary))
     }
 
     fn reap(&mut self, frame_no: u64) -> Vec<TrackEnded> {
@@ -428,9 +457,13 @@ impl TrackBook {
     }
 
     fn collect(&mut self, ids: Vec<u64>) -> Vec<TrackEnded> {
-        let mut out: Vec<TrackEnded> = ids
+        let tracks: Vec<Track> = ids
             .into_iter()
-            .filter_map(|id| self.live.remove(&id).map(|t| t.summary()))
+            .filter_map(|id| self.live.remove(&id))
+            .collect();
+        let mut out: Vec<TrackEnded> = tracks
+            .into_iter()
+            .map(|track| self.close_track(track, None))
             .collect();
         out.sort_by_key(|t| t.track_no);
         out
@@ -525,6 +558,13 @@ impl WindowBuilder {
             last_t_s: 0.0,
             closed: false,
         })
+    }
+
+    /// The appearance vector of each track that ended since the last call, by track number: the
+    /// tracker's gallery summary of the target (`outputReidTensor`), or its latest feature when the
+    /// safety net or the end of the stream ended it. Tracks of groups with no encoder have none.
+    pub fn take_track_vectors(&mut self) -> Vec<(u32, Feature)> {
+        std::mem::take(&mut self.tracks.vectors)
     }
 
     /// The decoder's name, reported in every window's counters.
@@ -626,8 +666,16 @@ impl WindowBuilder {
 
         // The window is open: `get_or_insert_with` above made it.
         if let Some(window) = self.window.as_mut() {
+            for (id, feature) in &frame.features {
+                self.tracks.observe_feature(*id, feature);
+            }
             for id in &frame.terminated {
-                if let Some(ended) = self.tracks.end(*id) {
+                let summary = frame
+                    .ended_appearance
+                    .iter()
+                    .find(|(target, _)| target == id)
+                    .map(|(_, feature)| feature.clone());
+                if let Some(ended) = self.tracks.end(*id, summary) {
                     window.tracks.push(ended);
                 }
             }

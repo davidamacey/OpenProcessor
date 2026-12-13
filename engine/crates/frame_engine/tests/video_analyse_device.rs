@@ -21,17 +21,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use frame_engine::repository::ModelRepository;
-use frame_engine::video::analyser::AnalyserConfig;
+use frame_engine::video::analyser::{AnalyserConfig, visual_params};
 use frame_engine::video::card::Card;
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, StatusRequest, analyse_event};
 use frame_engine::video::sampling::{FrameObs, FrameSize, StillOutcome};
 use frame_engine::video::service::{Decoders, Sources};
+use frame_engine::video::settings::{TrackerProfile, VideoSettings};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_runtime::CudaDevice;
-use gpu_track::config::VisualTrackerType;
 use gpu_track::dcf::device::DcfKernels;
 use gpu_video::session::NvdecFactory;
 use tokio::net::TcpListener;
@@ -39,7 +39,7 @@ use tokio::net::TcpListener;
 mod video_rig;
 
 use video_rig::drive::{drive, pair};
-use video_rig::{clips, load_models, models_dir, rig, settings};
+use video_rig::{clips, load_models, models_dir, rig, settings, shipped_profiles};
 
 /// Records one line per frame: what the analysis made of it.
 struct Recorder<'a> {
@@ -178,16 +178,26 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
         .build()
         .expect("runtime");
     load_models(&rt, &rig, &video);
-    let mut config = analyser_config(&video, &models).expect("detector facts");
-    // OP_VIDEO_TEST_DCF=0 runs the same clips on the tracker without the visual part
-    if std::env::var("OP_VIDEO_TEST_DCF").is_ok_and(|v| v == "0") {
-        config.tracker.visual.tracker = VisualTrackerType::None;
-        config.dcf = None;
-    }
-    let visual = config.dcf.is_some().then(|| {
-        let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
-        Arc::new(DcfKernels::load(runtime).expect("the track kernels"))
-    });
+    // OP_VIDEO_TEST_DCF=0 runs the same clips on the tracker without the visual part: the shipped
+    // sort profile
+    let profile = if std::env::var("OP_VIDEO_TEST_DCF").is_ok_and(|v| v == "0") {
+        "sort"
+    } else {
+        "default"
+    };
+    let video = VideoSettings {
+        tracker_profile: TrackerProfile::Shipped(profile.to_owned()),
+        ..video
+    };
+    let config = analyser_config(&video, &models, &shipped_profiles()).expect("detector facts");
+    let visual = visual_params(&config.profile)
+        .expect("the filter's tables")
+        .iter()
+        .any(Option::is_some)
+        .then(|| {
+            let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
+            Arc::new(DcfKernels::load(runtime).expect("the track kernels"))
+        });
     let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), visual).expect("card"));
     let mut lines = Vec::new();
     for (i, (path, rotation)) in clips().iter().enumerate() {

@@ -12,7 +12,9 @@ use crate::video::proto::AnalyseRequest;
 use crate::video::ring::Lease;
 use crate::video::sampling::ObjectObs;
 use crate::video::stage::Answer;
-use crate::video::test_support::{HostBuf, HostSlots, HostTrack, tensor, yolo};
+use crate::video::test_support::{
+    HostBuf, HostSlots, HostTrack, shipped_profile_with, tensor, yolo,
+};
 
 const W: u32 = 640;
 const H: u32 = 480;
@@ -253,8 +255,6 @@ fn config(interval: u32) -> Arc<AnalyserConfig> {
 }
 
 fn config_with(interval: u32, faces_interval: u32) -> Arc<AnalyserConfig> {
-    let mut tracker = TrackerConfig::default();
-    tracker.targets.probation_age = 1;
     Arc::new(AnalyserConfig {
         objects: Some(ObjectModel {
             name: "yolo".into(),
@@ -280,8 +280,8 @@ fn config_with(interval: u32, faces_interval: u32) -> Arc<AnalyserConfig> {
         labels: vec!["person".into(), "car".into()],
         interval,
         faces_interval,
-        tracker,
-        dcf: None,
+        profile: crate::video::test_support::profile("TargetManagement:\n  probationAge: 1\n"),
+        encoders: Arc::default(),
         inputs: crate::video::settings::DetectorInputs::default(),
     })
 }
@@ -547,18 +547,9 @@ fn a_rotated_video_is_detected_in_its_shown_size() {
 }
 
 /// The shipped tracker configuration, the one the engine runs: it selects the correlation filter.
-fn shipped_tracker() -> TrackerConfig {
-    TrackerConfig::parse(include_str!(
-        "../../../../../video_engine/configs/tracker_nvdcf_perf.yml"
-    ))
-    .expect("the shipped configuration parses")
-}
-
 fn visual_config(interval: u32) -> Arc<AnalyserConfig> {
     let mut c = (*config(interval)).clone();
-    c.tracker = shipped_tracker();
-    c.tracker.targets.probation_age = 1;
-    c.dcf = Some(DcfParams::from_config(&c.tracker).expect("the shipped configuration has it"));
+    c.profile = shipped_profile_with(&[("probationAge", "1")]);
     Arc::new(c)
 }
 
@@ -749,9 +740,7 @@ fn the_visual_tracker_holds_a_target_on_its_object_after_the_detector_stops_seei
 
 #[test]
 fn without_the_visual_tracker_the_unseen_target_goes_to_shadow_mode_and_is_not_reported() {
-    let mut config = (*config(1)).clone();
-    config.tracker.targets.probation_age = 1;
-    let mut a = moving(Arc::new(config), 4);
+    let mut a = moving(config(1), 4);
     let reported = lefts(&mut a, 14);
     assert!(
         reported[7..].iter().all(Option::is_none),
@@ -798,7 +787,9 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
         step: 0,
     };
     let mut cfg = (*config_with(1, 0)).clone();
-    cfg.tracker.targets.max_shadow_tracking_age = 2;
+    cfg.profile = crate::video::test_support::profile(
+        "TargetManagement:\n  probationAge: 1\n  maxShadowTrackingAge: 2\n",
+    );
     let mut a = Driver::new(stub, Arc::new(cfg), &faces(true)).expect("an analyser");
     let mut person_frames = 0;
     for _ in 0..40 {
@@ -864,6 +855,7 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
 mod convert_done;
 mod fences;
 mod golden;
+mod groups;
 mod inputs;
 mod lookahead;
 mod tasks;

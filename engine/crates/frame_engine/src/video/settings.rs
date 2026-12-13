@@ -2,10 +2,11 @@
 //!
 //! The service is opt-in: it listens only when `OP_VIDEO_ENGINE_PORT` is set. The slot counts keep
 //! the names the C++ engine's entrypoint read; the models default to the ones its configs named
-//! (YOLO26 small and SCRFD 10G). The object detector's frame interval and the tracker are settings
-//! (plan 05 L-s); what else the C++ engine fixed in its configs is fixed here as constants: the
+//! (YOLO26 small and SCRFD 10G). The object detector's frame interval and the tracker profile are
+//! settings (plan 05 L-s, plan 14 section 4.7); what else the C++ engine fixed in its configs is fixed here as constants: the
 //! detectors' thresholds, the idle bound and the drain.
 
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use crate::models::config::valid_name;
@@ -19,9 +20,7 @@ const MEDIA_ROOTS: &str = "OP_VIDEO_MEDIA_ROOTS";
 const OBJECT_MODEL: &str = "OP_VIDEO_OBJECT_MODEL";
 const FACE_MODEL: &str = "OP_VIDEO_FACE_MODEL";
 const OBJECT_INTERVAL: &str = "OP_VIDEO_OBJECT_INTERVAL";
-const TRACKER: &str = "OP_VIDEO_TRACKER";
-const TRACKING_RULES: &str = "OP_VIDEO_FACE_TRACKING";
-const FEATURE_LEVEL: &str = "OP_VIDEO_TRACKER_FEATURE_LEVEL";
+const TRACKER_PROFILE: &str = "OP_VIDEO_TRACKER_PROFILE";
 const DETECTOR_SHAPES: &str = "OP_VIDEO_DETECTOR_SHAPES";
 const FACE_INPUT: &str = "OP_VIDEO_FACE_INPUT";
 const DECODE_AHEAD: &str = "OP_VIDEO_DECODE_AHEAD";
@@ -37,6 +36,8 @@ pub const FACE_THRESHOLD: f32 = 0.5;
 const DEFAULT_OBJECT_INTERVAL: u32 = 1;
 const DEFAULT_SLOTS: u32 = 16;
 const DEFAULT_FRESH_SLOTS: u32 = 2;
+/// The shipped profile a deployment that names none tracks with.
+const DEFAULT_TRACKER_PROFILE: &str = "default";
 const DEFAULT_OBJECT_MODEL: &str = "yolo26_small_trt";
 const DEFAULT_FACE_MODEL: &str = "scrfd_10g_bnkps_uint8";
 /// The largest interval: at 30 frames a second, a detector run every fifth frame.
@@ -52,23 +53,13 @@ pub const DRAIN: Duration = Duration::from_secs(30);
 /// Events a run may have in flight to its client.
 pub const EVENT_QUEUE: usize = 8;
 
-/// The multi-object tracker (`OP_VIDEO_TRACKER`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrackerKind {
-    /// The `NvDCF`-equivalent: the tracker file's keys with its correlation-filter visual tracker.
-    Nvdcf,
-    /// The `NvSORT`-equivalent: the same keys with no visual tracker (`visualTrackerType: 0`).
-    Sort,
-}
-
-/// The tracking rules over the tracker file's keys (`OP_VIDEO_FACE_TRACKING`; plan 05 section 3.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrackingRules {
-    /// Arm Y3: skipped frames count toward a target's age and the recovery stage runs (by
-    /// overlap and where last seen, within its age bound). The default.
-    Adopted,
-    /// Arm B0: the tracker file's keys alone, as before the video gate.
-    Previous,
+/// Where the tracker profile comes from (`OP_VIDEO_TRACKER_PROFILE`; plan 14 section 4.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrackerProfile {
+    /// A profile the engine image ships, by its file's name without `.toml`.
+    Shipped(String),
+    /// A profile file at an absolute path.
+    File(PathBuf),
 }
 
 /// The input shapes of the video's detectors (`OP_VIDEO_DETECTOR_SHAPES`; plan 06a F1).
@@ -129,12 +120,8 @@ pub struct VideoSettings {
     pub face_model: String,
     /// Frames the object detector skips between two runs, 0 to 4.
     pub object_interval: u32,
-    /// The tracker.
-    pub tracker: TrackerKind,
-    /// The tracking rules over the file's keys.
-    pub tracking_rules: TrackingRules,
-    /// The visual tracker's `featureImgSizeLevel` (1 to 5); `None` keeps the tracker file's.
-    pub feature_level: Option<u32>,
+    /// The tracker profile: the class groups, each group's tracker settings, rules and encoder.
+    pub tracker_profile: TrackerProfile,
     /// The detectors' input shapes.
     pub inputs: DetectorInputs,
     /// Pictures NVDEC works ahead of the display, 0 to 4: the parser's `ulMaxDisplayDelay`, an arm
@@ -153,9 +140,7 @@ impl Default for VideoSettings {
             object_model: DEFAULT_OBJECT_MODEL.to_owned(),
             face_model: DEFAULT_FACE_MODEL.to_owned(),
             object_interval: DEFAULT_OBJECT_INTERVAL,
-            tracker: TrackerKind::Nvdcf,
-            tracking_rules: TrackingRules::Adopted,
-            feature_level: None,
+            tracker_profile: TrackerProfile::Shipped(DEFAULT_TRACKER_PROFILE.to_owned()),
             inputs: DetectorInputs::default(),
             decode_ahead: 0,
         }
@@ -185,7 +170,6 @@ impl VideoSettings {
             .raw(MEDIA_ROOTS)
             .unwrap_or_else(|| DEFAULT_MEDIA_ROOTS.to_owned());
         let media_roots = read_roots(&roots)?;
-        let (tracker, feature_level) = read_tracker(&env)?;
         Ok(Self {
             port,
             slots,
@@ -199,9 +183,7 @@ impl VideoSettings {
                 0,
                 MAX_OBJECT_INTERVAL,
             )?,
-            tracker,
-            tracking_rules: read_tracking_rules(&env)?,
-            feature_level,
+            tracker_profile: read_tracker_profile(&env)?,
             inputs: read_inputs(&env)?,
             decode_ahead: env.int(DECODE_AHEAD, 0, 0, MAX_DECODE_AHEAD)?,
         })
@@ -245,40 +227,25 @@ fn read_inputs(env: &Env<'_>) -> Result<DetectorInputs, SettingsError> {
     Ok(DetectorInputs { objects, faces })
 }
 
-fn read_tracker(env: &Env<'_>) -> Result<(TrackerKind, Option<u32>), SettingsError> {
-    let raw = env.raw(TRACKER);
-    let tracker = match raw.as_deref().map(str::to_lowercase).as_deref() {
-        None | Some("nvdcf") => TrackerKind::Nvdcf,
-        Some("sort") => TrackerKind::Sort,
-        Some(_) => {
-            return refuse(format!(
-                "{TRACKER}={}: expected nvdcf or sort",
-                repr_str(raw.as_deref().unwrap_or_default())
-            ));
+fn read_tracker_profile(env: &Env<'_>) -> Result<TrackerProfile, SettingsError> {
+    let Some(raw) = env.raw(TRACKER_PROFILE) else {
+        return Ok(TrackerProfile::Shipped(DEFAULT_TRACKER_PROFILE.to_owned()));
+    };
+    if raw.starts_with('/') {
+        let clean = !raw.contains('\0') && raw.len() > 1 && !raw.ends_with('/');
+        let plain = Path::new(&raw)
+            .components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+        if clean && plain {
+            return Ok(TrackerProfile::File(PathBuf::from(raw)));
         }
-    };
-    let feature_level = match env.raw(FEATURE_LEVEL) {
-        None => None,
-        Some(_) => Some(env.int(FEATURE_LEVEL, 0u32, 1, 5)?),
-    };
-    if feature_level.is_some() && tracker == TrackerKind::Sort {
-        return refuse(format!(
-            "{FEATURE_LEVEL} sets the visual tracker's feature size, and {TRACKER}=sort has no visual tracker"
-        ));
+    } else if valid_name(&raw) && !raw.contains("..") {
+        return Ok(TrackerProfile::Shipped(raw));
     }
-    Ok((tracker, feature_level))
-}
-
-fn read_tracking_rules(env: &Env<'_>) -> Result<TrackingRules, SettingsError> {
-    let raw = env.raw(TRACKING_RULES);
-    match raw.as_deref().map(str::to_lowercase).as_deref() {
-        None | Some("adopted") => Ok(TrackingRules::Adopted),
-        Some("previous") => Ok(TrackingRules::Previous),
-        Some(_) => refuse(format!(
-            "{TRACKING_RULES}={}: expected adopted or previous",
-            repr_str(raw.as_deref().unwrap_or_default())
-        )),
-    }
+    refuse(format!(
+        "{TRACKER_PROFILE}={}: expected the name of a shipped profile (letters, digits, '_' and '-') or the absolute path of a profile file",
+        repr_str(&raw)
+    ))
 }
 
 fn read_roots(raw: &str) -> Result<Vec<String>, SettingsError> {

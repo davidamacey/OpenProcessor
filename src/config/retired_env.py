@@ -207,6 +207,13 @@ RETIRED_ENV: dict[str, str] = {
     'OP_IDENTITY_TEXT_MAX_MODE': 'OP_PLATE_TEXT_MAX_MODE',
     'OP_INGEST_PRIMARY_IDENTITY_TEXT': 'OP_INGEST_PRIMARY_PLATE_TEXT',
     'OP_INGEST_SECONDARY_IDENTITY_TEXT': 'OP_INGEST_SECONDARY_PLATE_TEXT',
+    # The video tracker is one profile file: its class groups, each group's tracker settings and rules.
+    **dict.fromkeys(
+        ('OP_VIDEO_TRACKER', 'OP_VIDEO_TRACKER_FEATURE_LEVEL', 'OP_VIDEO_FACE_TRACKING'),
+        f'{_REMOVED} the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped '
+        'profile or a file, and the shipped sort and previous profiles are the old sort tracker and '
+        'previous tracking rules',
+    ),
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
     **dict.fromkeys(
         ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),

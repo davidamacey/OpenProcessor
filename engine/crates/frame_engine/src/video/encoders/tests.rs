@@ -1,0 +1,539 @@
+use std::path::Path;
+
+use gpu_track::config::TrackerConfig;
+use gpu_track::profile::{Crop, Group};
+
+use super::*;
+use crate::geometry::letterbox_rect;
+
+/// A tracker file with the appearance feature on: the encoder's output width, input and
+/// normalisation as the keys state them.
+fn tracker_yaml(
+    size: u32,
+    dims: &str,
+    order: u32,
+    color: u32,
+    offsets: &str,
+    scale: &str,
+) -> String {
+    format!(
+        "%YAML:1.0
+ReID:
+  reidType: 1
+  reidFeatureSize: {size}
+  reidHistorySize: 4
+  inferDims: {dims}
+  inputOrder: {order}
+  colorFormat: {color}
+  offsets: {offsets}
+  netScaleFactor: {scale}
+  keepAspc: 0
+"
+    )
+}
+
+fn group(name: &str, classes: &[&str], crop: Crop, yaml: &str, reid: Option<&str>) -> Group {
+    let base = crate::video::test_support::profile("")
+        .default_group()
+        .clone();
+    Group {
+        name: name.to_owned(),
+        classes: classes.iter().map(|c| (*c).to_owned()).collect(),
+        tracker: TrackerConfig::parse(yaml).expect("a tracker file"),
+        reid: reid.map(str::to_owned),
+        crop,
+        ..base
+    }
+}
+
+fn pe_facts(side: u32) -> EncoderFacts {
+    EncoderFacts {
+        kind: EncoderKind::Pe,
+        input: (side, side),
+        feature_size: 1024,
+        max_batch: 32,
+        normalisation: Some(([127.5; 3], 1.0 / 127.5)),
+        buckets: vec![(side, side), (256, 192)],
+    }
+}
+
+fn pe_yaml() -> String {
+    tracker_yaml(
+        1024,
+        "[3, 224, 224]",
+        0,
+        0,
+        "[127.5, 127.5, 127.5]",
+        "0.0078431373",
+    )
+}
+
+fn vehicle(crop: Crop) -> Group {
+    group(
+        "vehicle",
+        &["car"],
+        crop,
+        &pe_yaml(),
+        Some("pe_crop_encoder"),
+    )
+}
+
+fn subject(detection: usize, rect: [i64; 4]) -> Subject {
+    Subject {
+        detection,
+        rect,
+        landmarks: None,
+    }
+}
+
+#[test]
+fn a_box_rule_crop_is_the_photo_paths_crop_of_the_same_boxes() {
+    let encoder = plan_group(&vehicle(Crop::BoxRule), &pe_facts(224)).expect("a plan");
+    assert_eq!(encoder.cut, Cut::BoxRule);
+    let rects = [[10, 20, 110, 60], [0, 0, 50, 200], [5, 5, 400, 380]];
+    let subjects: Vec<Subject> = rects
+        .iter()
+        .enumerate()
+        .map(|(i, r)| subject(i * 2, *r))
+        .collect();
+    let crops = encoder.crops(&subjects).expect("crops");
+    let spec = CropEmbedSpec {
+        model: "pe_crop_encoder".into(),
+        size: 224,
+        batch: 32,
+        crop_recipe: "letterbox".into(),
+        fill: 128,
+    };
+    let photo = embed::crop_plan(&spec, &[None], &rects, None, &[]).expect("the photo's plan");
+    assert_eq!(crops.rows, [0, 2, 4], "the detections the rows are");
+    assert_eq!(crops.calls.len(), photo.chunks.len());
+    for (call, chunk) in crops.calls.iter().zip(&photo.chunks) {
+        assert_eq!(call.input, chunk.input);
+        assert_eq!(call.fill, chunk.fill);
+        assert_eq!(call.cut, CallCut::Resamples(chunk.resamples.clone()));
+    }
+}
+
+#[test]
+fn crops_go_to_the_encoder_in_calls_of_its_batch() {
+    let mut facts = pe_facts(224);
+    facts.max_batch = 2;
+    let encoder = plan_group(&vehicle(Crop::BoxRule), &facts).expect("a plan");
+    let subjects: Vec<Subject> = (0..5).map(|i| subject(i, [0, 0, 40, 40])).collect();
+    let crops = encoder.crops(&subjects).expect("crops");
+    let sizes: Vec<i64> = crops.calls.iter().map(|c| c.input.shape[0]).collect();
+    assert_eq!(sizes, [2, 2, 1]);
+}
+
+fn rect_facts() -> EncoderFacts {
+    EncoderFacts {
+        input: (256, 192),
+        ..pe_facts(224)
+    }
+}
+
+fn rect_group(crop: Crop) -> Group {
+    group(
+        "person",
+        &["person"],
+        crop,
+        &tracker_yaml(
+            1024,
+            "[3, 256, 192]",
+            0,
+            0,
+            "[127.5, 127.5, 127.5]",
+            "0.0078431373",
+        ),
+        Some("pe_b16_crop_encoder"),
+    )
+}
+
+#[test]
+fn a_squash_stretches_the_box_over_the_rectangular_input_and_a_letterbox_keeps_its_aspect() {
+    let squash = plan_group(&rect_group(Crop::Squash), &rect_facts()).expect("squash");
+    let letterbox = plan_group(&rect_group(Crop::Letterbox), &rect_facts()).expect("letterbox");
+    let subjects = [subject(0, [100, 100, 300, 140])];
+    let CallCut::Resamples(squashed) = &squash.crops(&subjects).expect("crops").calls[0].cut else {
+        panic!("resamples");
+    };
+    assert_eq!(squashed[0].size, [192, 256]);
+    assert_eq!(squashed[0].window, [0, 0, 192, 256]);
+    assert_eq!(squashed[0].dst_offset, 0);
+    let call = &letterbox.crops(&subjects).expect("crops").calls[0];
+    assert_eq!(call.input.shape, [1, 3, 256, 192]);
+    let CallCut::Resamples(fitted) = &call.cut else {
+        panic!("resamples");
+    };
+    let g = letterbox_rect(200, 40, 192, 256).expect("a fit");
+    assert_eq!(fitted[0].size, [g.new_w, g.new_h]);
+    assert!(g.new_h < 256, "the wide box leaves margin above and below");
+    assert_eq!(
+        fitted[0].dst_offset,
+        usize::try_from(g.top * 192 + g.left).expect("offset")
+    );
+}
+
+#[test]
+fn a_rect_crop_needs_the_model_input_and_for_a_pe_tower_its_bucket() {
+    let rect = Crop::Rect {
+        height: 256,
+        width: 192,
+    };
+    plan_group(&rect_group(rect), &rect_facts()).expect("the model is served at that bucket");
+    let wrong_input = plan_group(&rect_group(rect), &pe_facts(224)).expect_err("a 224 square");
+    assert!(
+        wrong_input.contains("rect 256x192") && wrong_input.contains("224x224"),
+        "{wrong_input}"
+    );
+    let mut no_bucket = rect_facts();
+    no_bucket.buckets = vec![(224, 224)];
+    let refused = plan_group(&rect_group(rect), &no_bucket).expect_err("no such bucket");
+    assert!(
+        refused.contains("pe_b16_crop_encoder")
+            && refused.contains("256x192")
+            && refused.contains("bucket"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn box_rule_is_the_photo_crop_for_a_square_library_encoder_only() {
+    let err =
+        plan_group(&rect_group(Crop::BoxRule), &rect_facts()).expect_err("a non-square input");
+    assert!(err.contains("box_rule") && err.contains("256x192"), "{err}");
+    let mut reid = rect_facts();
+    reid.kind = EncoderKind::Reid;
+    reid.normalisation = None;
+    let err = plan_group(&rect_group(Crop::BoxRule), &reid).expect_err("a dedicated network");
+    assert!(err.contains("dedicated ReID"), "{err}");
+}
+
+#[test]
+fn a_tracker_file_that_disagrees_with_the_served_model_is_refused_naming_both_values() {
+    let facts = pe_facts(224);
+    let with = |yaml: String| {
+        group(
+            "vehicle",
+            &["car"],
+            Crop::BoxRule,
+            &yaml,
+            Some("pe_crop_encoder"),
+        )
+    };
+    let ok = pe_yaml();
+    assert!(plan_group(&with(ok), &facts).is_ok());
+    let cases = [
+        (
+            tracker_yaml(
+                512,
+                "[3, 224, 224]",
+                0,
+                0,
+                "[127.5, 127.5, 127.5]",
+                "0.0078431373",
+            ),
+            ["reidFeatureSize", "512", "1024"],
+        ),
+        (
+            tracker_yaml(
+                1024,
+                "[3, 192, 256]",
+                0,
+                0,
+                "[127.5, 127.5, 127.5]",
+                "0.0078431373",
+            ),
+            ["inferDims", "192", "224"],
+        ),
+        (
+            tracker_yaml(
+                1024,
+                "[224, 224, 3]",
+                0,
+                0,
+                "[127.5, 127.5, 127.5]",
+                "0.0078431373",
+            ),
+            ["inferDims", "NCHW", "[3, 224, 224]"],
+        ),
+        (
+            tracker_yaml(
+                1024,
+                "[3, 224, 224]",
+                0,
+                1,
+                "[127.5, 127.5, 127.5]",
+                "0.0078431373",
+            ),
+            ["colorFormat", "BGR", "RGB"],
+        ),
+        (
+            tracker_yaml(1024, "[3, 224, 224]", 0, 0, "[0, 0, 0]", "0.0078431373"),
+            ["offsets", "[0.0, 0.0, 0.0]", "127.5"],
+        ),
+        (
+            tracker_yaml(
+                1024,
+                "[3, 224, 224]",
+                0,
+                0,
+                "[127.5, 127.5, 127.5]",
+                "0.00392",
+            ),
+            ["netScaleFactor", "0.00392", "0.00784"],
+        ),
+    ];
+    for (yaml, words) in cases {
+        let err = plan_group(&with(yaml), &facts).expect_err("a disagreement");
+        for word in words {
+            assert!(err.contains(word), "{word} is not in: {err}");
+        }
+        assert!(
+            err.contains("group `vehicle`") && err.contains("pe_crop_encoder"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn a_dedicated_reid_network_is_not_compared_on_normalisation() {
+    let mut facts = rect_facts();
+    facts.kind = EncoderKind::Reid;
+    facts.normalisation = None;
+    let yaml = tracker_yaml(1024, "[3, 256, 192]", 0, 0, "[0, 0, 0]", "1.0");
+    let g = group("person", &["person"], Crop::Squash, &yaml, Some("reid_net"));
+    plan_group(&g, &facts).expect("its engine holds the normalisation");
+}
+
+#[test]
+fn a_group_names_an_encoder_exactly_when_its_file_turns_the_feature_on() {
+    check_reid_switch(&vehicle(Crop::BoxRule)).expect("both");
+    let none = group(
+        "default",
+        &[],
+        Crop::BoxRule,
+        "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n",
+        None,
+    );
+    check_reid_switch(&none).expect("neither");
+    let mut named = none;
+    named.reid = Some("pe_crop_encoder".into());
+    let err = check_reid_switch(&named).expect_err("a model and reidType 0");
+    assert!(
+        err.contains("group `default`") && err.contains("pe_crop_encoder"),
+        "{err}"
+    );
+    let mut unnamed = vehicle(Crop::BoxRule);
+    unnamed.reid = None;
+    let err = check_reid_switch(&unnamed).expect_err("reidType 1 and no model");
+    assert!(err.contains("names no encoder"), "{err}");
+}
+
+fn face_facts() -> EncoderFacts {
+    EncoderFacts {
+        kind: EncoderKind::ArcFace,
+        input: (112, 112),
+        feature_size: 512,
+        max_batch: 128,
+        normalisation: Some(([127.5; 3], 1.0 / 127.5)),
+        buckets: Vec::new(),
+    }
+}
+
+fn face_group(crop: Crop, reid: &str) -> Group {
+    group(
+        "face",
+        &["face"],
+        crop,
+        &tracker_yaml(
+            512,
+            "[3, 112, 112]",
+            0,
+            0,
+            "[127.5, 127.5, 127.5]",
+            "0.0078431373",
+        ),
+        Some(reid),
+    )
+}
+
+/// Five landmarks of an upright face, frame pixels.
+const FACE: [f32; 10] = [38.3, 51.7, 73.5, 51.5, 56.0, 71.7, 41.5, 92.4, 70.7, 92.2];
+
+#[test]
+fn a_face_groups_crops_are_the_warp_of_its_landmarks() {
+    let encoder = plan_group(
+        &face_group(Crop::BoxRule, "arcface_w600k_r50"),
+        &face_facts(),
+    )
+    .expect("a face plan");
+    assert_eq!(encoder.cut, Cut::FaceWarp);
+    let mut upright = subject(7, [0, 0, 112, 112]);
+    upright.landmarks = Some(FACE);
+    let crops = encoder.crops(&[upright]).expect("crops");
+    assert_eq!(crops.rows, [7]);
+    let CallCut::Warps(warps) = &crops.calls[0].cut else {
+        panic!("warps");
+    };
+    let expected = align::warp_params(&FACE).expect("a warp");
+    assert_eq!(warps.inv, [expected.inv]);
+    assert_eq!(warps.taps, [expected.taps]);
+    assert_eq!(crops.calls[0].input.shape, [1, 3, 112, 112]);
+    let mut lost = subject(8, [0, 0, 10, 10]);
+    lost.landmarks = Some(FACE);
+    lost.landmarks.as_mut().expect("landmarks")[0] = f32::NAN;
+    assert!(
+        encoder.crops(&[lost]).is_err(),
+        "a non-finite landmark is refused"
+    );
+    assert!(
+        encoder.crops(&[subject(9, [0, 0, 10, 10])]).is_err(),
+        "a face without landmarks is refused"
+    );
+}
+
+#[test]
+fn a_face_group_takes_the_face_recogniser_and_the_recogniser_only_a_face_group() {
+    let err = plan_group(
+        &face_group(Crop::BoxRule, "pe_crop_encoder"),
+        &pe_facts(224),
+    )
+    .expect_err("a PE tower for faces");
+    assert!(
+        err.contains("face group") && err.contains("pe_crop_encoder"),
+        "{err}"
+    );
+    let mut recogniser = pe_facts(224);
+    recogniser.kind = EncoderKind::ArcFace;
+    let err = plan_group(&vehicle(Crop::BoxRule), &recogniser).expect_err("a vehicle on ArcFace");
+    assert!(err.contains("face"), "{err}");
+    let err = plan_group(
+        &face_group(Crop::Squash, "arcface_w600k_r50"),
+        &face_facts(),
+    )
+    .expect_err("a squash of a face");
+    assert!(err.contains("box_rule"), "{err}");
+}
+
+/// A repository folder of the encoder `name`: its config and a manifest.
+fn repository(name: &str, config: &str, manifest: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("a folder");
+    let model = dir.path().join(name);
+    std::fs::create_dir_all(model.join("1")).expect("a version");
+    std::fs::write(model.join("config.pbtxt"), config).expect("a config");
+    std::fs::write(model.join("1/model.json"), manifest).expect("a manifest");
+    dir
+}
+
+fn config_text(name: &str, input: &str, output: u32, max_batch: u32) -> String {
+    format!(
+        "name: \"{name}\"\nplatform: \"tensorrt_plan\"\nmax_batch_size: {max_batch}\n\
+         input [ {{ name: \"images\" data_type: TYPE_UINT8 dims: [ {input} ] }} ]\n\
+         output [ {{ name: \"image_embeddings\" data_type: TYPE_FP32 dims: [ {output} ] }} ]\n"
+    )
+}
+
+fn fixture(relative: &str) -> String {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(relative);
+    std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()))
+}
+
+#[test]
+fn a_pe_tower_s_facts_are_its_configs_input_and_output_and_its_specs_buckets() {
+    let dir = repository(
+        "pe_tiny",
+        &config_text("pe_tiny", "3, 32, 32", 80, 16),
+        &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
+    );
+    let facts = read_facts(dir.path(), "pe_tiny").expect("facts");
+    assert_eq!(facts.kind, EncoderKind::Pe);
+    assert_eq!(
+        (facts.input, facts.feature_size, facts.max_batch),
+        ((32, 32), 80, 16)
+    );
+    assert!(facts.buckets.contains(&(32, 32)));
+    assert_eq!(facts.normalisation, Some(([127.5; 3], 1.0 / 127.5)));
+}
+
+#[test]
+fn a_recognisers_normalisation_is_the_one_its_manifest_folded() {
+    let dir = repository(
+        "arcface_tiny",
+        &config_text("arcface_tiny", "3, 32, 32", 512, 8).replace("images", "input"),
+        &fixture("faces_rs/tests/fixtures/tiny_arcface/model.json"),
+    );
+    let facts = read_facts(dir.path(), "arcface_tiny").expect("facts");
+    assert_eq!(facts.kind, EncoderKind::ArcFace);
+    assert_eq!(facts.normalisation, Some(([127.5; 3], 1.0 / 127.5)));
+}
+
+#[test]
+fn a_model_that_is_not_an_appearance_encoder_or_has_no_files_is_refused_by_name() {
+    let dir = repository(
+        "yolo_x",
+        &config_text("yolo_x", "3, 640, 640", 10, 1),
+        r#"{"architecture": "yolo11"}"#,
+    );
+    let err = read_facts(dir.path(), "yolo_x").expect_err("a detector");
+    assert!(
+        err.contains("yolo_x") && err.contains("not an appearance encoder"),
+        "{err}"
+    );
+    let err = read_facts(dir.path(), "absent").expect_err("no folder");
+    assert!(err.contains("absent"), "{err}");
+    let flat = repository(
+        "pe_flat",
+        &config_text("pe_flat", "3, 224", 80, 1),
+        &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
+    );
+    let err = read_facts(flat.path(), "pe_flat").expect_err("a two dimensional input");
+    assert!(err.contains("[3, height, width]"), "{err}");
+}
+
+#[test]
+fn a_profile_is_planned_group_by_group_against_the_repositorys_encoders() {
+    let dir = repository(
+        "pe_tiny",
+        &config_text("pe_tiny", "3, 32, 32", 80, 16),
+        &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
+    );
+    let profile_with = |size: u32| {
+        crate::video::test_support::profile_of(
+            "[[group]]\nname = \"vehicle\"\nclasses = [\"car\"]\nmode = \"cascade\"\ntracker = \"v.yml\"\n\
+             reid = \"pe_tiny\"\ncrop = \"box_rule\"\n\
+             [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n",
+            &[
+                (
+                    "v.yml",
+                    &tracker_yaml(
+                        size,
+                        "[3, 32, 32]",
+                        0,
+                        0,
+                        "[127.5, 127.5, 127.5]",
+                        "0.0078431373",
+                    ),
+                ),
+                ("d.yml", "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n"),
+            ],
+        )
+    };
+    let planned = plan_profile(&profile_with(80), dir.path()).expect("the widths agree");
+    assert_eq!(planned.models(), ["pe_tiny"]);
+    assert!(planned.of(0).is_some() && planned.of(1).is_none());
+    assert!(planned.any());
+    let refused = plan_profile(&profile_with(1024), dir.path()).expect_err("a wider tracker file");
+    assert!(
+        refused.contains("group `vehicle`")
+            && refused.contains("reidFeatureSize")
+            && refused.contains("1024")
+            && refused.contains("80"),
+        "{refused}"
+    );
+    let missing =
+        plan_profile(&profile_with(80), Path::new("/nonexistent-root")).expect_err("no repository");
+    assert!(missing.contains("pe_tiny"), "{missing}");
+}

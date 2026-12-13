@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
+use gpu_track::profile::Profile;
 
-use super::analyser::TrackCard;
+use super::analyser::{EmbedCall, TrackCard};
+use super::encoders::CallCut;
 use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::FrameSize;
 use super::service::AnalyseError;
+use super::stage::{Answer, Halt, StageError};
 
 /// Slots on the host: a shown frame is an RGB frame, a host reader needs no fence; the slots
 /// alive are counted, and slots and charges share a cap (unbounded by default).
@@ -236,11 +239,41 @@ pub fn held(slot: &Lease<HostSlots>) -> &RgbFrame {
     slot.buf().frame.as_ref().expect("a converted slot")
 }
 
+/// An appearance-encoder call as the host track side saw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbedSeen {
+    /// The encoder's name.
+    pub model: String,
+    /// The crops of the call.
+    pub rows: usize,
+    /// The frame rectangle each resampled crop is cut from (none for a face warp).
+    pub rois: Vec<[i64; 4]>,
+    /// The input shape.
+    pub shape: [i64; 4],
+}
+
+/// The calls the host track side's encoder stub got, in order.
+pub type EmbedLog = Arc<Mutex<Vec<EmbedSeen>>>;
+
 /// The track side's card on the host: the correlation filter's host backend over host slots. Each
-/// step releases its slot with a numbered fence, as the card's does with its event.
-#[derive(Debug, Default)]
+/// step releases its slot with a numbered fence, as the card's does with its event. Its encoder
+/// answers every crop with a unit vector of `width` values (row `r` is axis `r % width`) and notes
+/// the call in [`EmbedLog`]; each embed releases the slot with a fence of its own.
+#[derive(Debug)]
 pub struct HostTrack {
     fences: FenceLog,
+    embeds: EmbedLog,
+    width: usize,
+}
+
+impl Default for HostTrack {
+    fn default() -> Self {
+        Self {
+            fences: FenceLog::default(),
+            embeds: EmbedLog::default(),
+            width: 2,
+        }
+    }
 }
 
 impl HostTrack {
@@ -249,6 +282,18 @@ impl HostTrack {
     pub fn observed(fences: &FenceLog) -> Self {
         Self {
             fences: fences.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// A host track side whose encoder calls are noted in `log`, answering `width` values a crop,
+    /// and whose fences are numbered in `fences`.
+    #[must_use]
+    pub fn embedding(log: &EmbedLog, fences: &FenceLog, width: usize) -> Self {
+        Self {
+            fences: fences.clone(),
+            embeds: Arc::clone(log),
+            width,
         }
     }
 }
@@ -259,6 +304,39 @@ impl TrackCard for HostTrack {
 
     fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
         Ok(CpuBackend::new(params))
+    }
+
+    fn embed(
+        &mut self,
+        from: &mut Lease<HostSlots>,
+        calls: &[EmbedCall<'_>],
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
+        let mut seen = self.embeds.lock().expect("log");
+        let answers = calls
+            .iter()
+            .map(|call| {
+                let rows = usize::try_from(call.call.input.shape[0]).unwrap_or(0);
+                let rois = match &call.call.cut {
+                    CallCut::Resamples(resamples) => resamples.iter().map(|r| r.roi).collect(),
+                    CallCut::Warps(_) => Vec::new(),
+                };
+                seen.push(EmbedSeen {
+                    model: call.model.to_owned(),
+                    rows,
+                    rois,
+                    shape: call.call.input.shape,
+                });
+                let mut values = vec![0.0; rows * self.width];
+                for row in 0..rows {
+                    values[row * self.width + row % self.width] = 1.0;
+                }
+                let shape = [rows as i64, self.width as i64];
+                Answer::given(Ok(vec![tensor(call.outputs[0], &shape, &values)]))
+            })
+            .collect();
+        from.add_reader(Release::After(self.fences.issue()));
+        Ok(answers)
     }
 
     fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {
@@ -299,4 +377,68 @@ pub fn yolo(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
         values[i * 6..(i + 1) * 6].copy_from_slice(r);
     }
     vec![tensor("output0", &[1, 300, 6], &values)]
+}
+
+/// The folder of the profiles the engine image ships.
+pub const SHIPPED_PROFILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/configs/tracker");
+
+/// A profile of one cascade group, `default`, over the tracker file `yaml`.
+///
+/// # Panics
+///
+/// When the file or the profile does not parse.
+#[must_use]
+pub fn profile(yaml: &str) -> Arc<Profile> {
+    profile_of(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"t.yml\"\nrules = \"previous\"\n",
+        &[("t.yml", yaml)],
+    )
+}
+
+/// The profile `toml` over the tracker files `files` (name, text), parsed from a folder made for it.
+///
+/// # Panics
+///
+/// When a file cannot be written or the profile does not parse.
+#[must_use]
+pub fn profile_of(toml: &str, files: &[(&str, &str)]) -> Arc<Profile> {
+    let dir = tempfile::tempdir().expect("a folder");
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).expect("a tracker file");
+    }
+    Arc::new(Profile::parse(toml, dir.path()).expect("a profile"))
+}
+
+/// The shipped group file with each `key: value` line of `edits` given its value.
+///
+/// # Panics
+///
+/// When a key is not in the file.
+#[must_use]
+pub fn shipped_group_with(edits: &[(&str, &str)]) -> String {
+    let mut text = std::fs::read_to_string(format!("{SHIPPED_PROFILES}/default_group.yml"))
+        .expect("the shipped group file");
+    for (key, value) in edits {
+        let prefix = format!("  {key}:");
+        let line = text
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{key} is not in the shipped group file"))
+            .to_owned();
+        let comment = line
+            .find('#')
+            .map_or(String::new(), |at| format!("    {}", &line[at..]));
+        text = text.replace(&line, &format!("{prefix} {value}{comment}"));
+    }
+    text
+}
+
+/// The shipped default profile, the correlation filter's tracker included, with `edits` made in its
+/// group file.
+#[must_use]
+pub fn shipped_profile_with(edits: &[(&str, &str)]) -> Arc<Profile> {
+    profile_of(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"t.yml\"\nrules = \"adopted\"\n",
+        &[("t.yml", &shipped_group_with(edits))],
+    )
 }

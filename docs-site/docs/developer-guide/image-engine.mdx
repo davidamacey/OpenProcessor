@@ -142,6 +142,34 @@ The video path is in the engine (NVDEC decode, the resident detector and face se
 nvJPEG stills) but the compose `video-engine-*` services still run the DeepStream engine until the native video path
 passes its gate.
 
+## Video tracker profiles
+
+The video service tracks with one profile file per deployment, `OP_VIDEO_TRACKER_PROFILE` (a shipped name from
+`engine/crates/frame_engine/configs/tracker/`, which the image copies to
+`/usr/share/openprocessor/tracker-profiles/`, or an absolute path). It replaces `OP_VIDEO_TRACKER`,
+`OP_VIDEO_TRACKER_FEATURE_LEVEL` and `OP_VIDEO_FACE_TRACKING`, which the engine refuses to start with
+(`contracts/json/retired_env.json`). The profile's format and the trackers are
+`gpu_track::profile` and `gpu_track::classes` ([plan 14](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/14_tracker_reid_plan.md));
+this is what the service adds.
+
+- **Per video.** `AnalyserConfig` carries the profile; each video builds `ClassTrackers` over its detector's labels
+  (a profile the labels cannot be resolved against refuses the video before it takes a slot,
+  `tracker_profile_refused`) and one correlation filter per group whose tracker file selects it.
+- **Appearance.** A group that names an encoder (`reid = "<model>"`) is checked at start by
+  `video/encoders.rs` against the served model (its `config.pbtxt` input and output, its `model.json` family):
+  `reidFeatureSize`, `inferDims` with `inputOrder`, `colorFormat`, `offsets` and `netScaleFactor` must state what the
+  model takes, a `rect` crop needs the model's input and, for a PE tower, a bucket of its spec, and `reidType` must
+  agree with naming an encoder. A refusal names the group and both values. The encoders load at start beside the
+  detectors, `Status` lists them, and a video is refused with `model_not_loaded` while one is missing.
+- **On the track thread.** After a detector frame's answers are settled, the detections of each group with an
+  encoder are cut as that group's `crop` says (`box_rule` is the photo path's `crop_plan`, a face group's crops are
+  the `ArcFace` warp of the face's landmarks), written from the held slot by `TrackCard::embed` and submitted through
+  the same batcher as the detector calls, so crops of several videos batch together. The features go to the tracker with
+  the detections. The slot of a detector frame is kept until the crops are written and then released by event, as the
+  correlation filter's reads are.
+- **Output.** The per-object features and the ended tracks' gallery summaries reach `sampling.rs`'s track state
+  (`WindowBuilder::take_track_vectors`); they are not on the wire yet.
+
 ## Sibling convolution fusion
 
 Convolutions that read the same input with the same kernel, stride and activation, and write side by side in one

@@ -30,12 +30,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendTimeoutError, Sender};
-use gpu_track::config::TrackerConfig;
-use gpu_track::dcf::{Dcf, DcfParams};
-use gpu_track::sort::{Detection, FrameResult, SortTracker};
+use gpu_track::appearance::Feature;
+use gpu_track::classes::{ClassStepError, ClassTrackers};
+use gpu_track::dcf::Dcf;
+use gpu_track::profile::{Profile, Resolution};
+use gpu_track::sort::{Detection, FrameResult};
+use gpu_track::visual::NoVisual;
 use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, ReadsDone};
 
+use super::encoders::{Crops, GroupEncoder, Subject, TrackEncoders};
 use super::metrics::{DecodeTotals, StageClock, StageName};
 use super::proto::AnalyseRequest;
 use super::ring::{
@@ -49,9 +53,10 @@ use super::settings::DetectorInputs;
 use super::stage::{
     Answered, Answers, BASE_SLOTS, Bounds, DecodeStage, EndOfStream, Flow, Halt, Next, POLL, Ran,
     Shown, StageError, StagePair, Ticket, TrackStage, cause_of, decoder_estimate, lookahead,
-    retry_busy, ring_target, surface_bytes, ticket_cap,
+    retry_busy, ring_target, surface_bytes, ticket_cap, wait_answers,
 };
 use super::stills;
+use crate::branches::embed;
 use crate::branches::{detect, faces};
 use crate::wire::plan::FaceSpec;
 
@@ -90,19 +95,20 @@ pub struct AnalyserConfig {
     /// Frames the face detector skips between two runs (the faces' own interval, plan 05 section
     /// 3.5); equal to `interval` runs both detectors on the same frames.
     pub faces_interval: u32,
-    /// The tracker's settings.
-    pub tracker: TrackerConfig,
-    /// The correlation-filter tracker's tables when `tracker` selects it (`visualTrackerType`): the
-    /// tracker then looks at every frame, so every frame is converted, not only those a detector
-    /// runs on.
-    pub dcf: Option<DcfParams>,
+    /// The tracker profile (plan 14 section 4.6): the class groups, each with its tracker file. A
+    /// group whose file selects the correlation-filter tracker (`visualTrackerType`) looks at every
+    /// frame, so every frame is then converted, not only those a detector runs on.
+    pub profile: Arc<Profile>,
+    /// The appearance encoder of each group of the profile that has one, checked against the served
+    /// models (plan 14 section 4.3).
+    pub encoders: Arc<TrackEncoders>,
     /// The input shapes of the two detectors (plan 06a F1).
     pub inputs: DetectorInputs,
 }
 
 impl AnalyserConfig {
     /// The tracker class id of a face box: one past the object classes.
-    fn face_class(&self) -> i32 {
+    pub(super) fn face_class(&self) -> i32 {
         i32::try_from(self.labels.len()).unwrap_or(i32::MAX)
     }
 }
@@ -132,7 +138,9 @@ struct DecodeHalf<F: FrontCard> {
     front: F,
     config: Arc<AnalyserConfig>,
     want_faces: bool,
-    visual: bool,
+    /// A slot outlives its frame's calls: a group has a correlation filter that reads every frame,
+    /// or an appearance encoder that reads the slot of each detector frame on the track side.
+    holds: bool,
     container: FrameSize,
     rotation: i32,
     schedule: StillSchedule,
@@ -160,8 +168,11 @@ struct DecodeHalf<F: FrontCard> {
 struct TrackHalf<T: TrackCard> {
     card: T,
     config: Arc<AnalyserConfig>,
-    tracker: SortTracker,
-    visual: Option<Dcf<T::Backend>>,
+    trackers: ClassTrackers,
+    /// Which group takes each class of this video's detector, and the faces.
+    resolution: Resolution,
+    /// One entry per group of the profile: that group's correlation filter, when its file has one.
+    visuals: Vec<Option<Dcf<T::Backend>>>,
     tickets: Receiver<Flow<T::Memory>>,
     releaser: Releaser<T::Memory>,
     progress: Arc<Progress>,
@@ -233,18 +244,16 @@ where
     let (tx, rx) = crossbeam_channel::bounded(ticket_cap(config.interval));
     // a video with no detector has nothing to track: no correlation filter, no tracker work
     let detects = config.objects.is_some() || request.want_faces;
-    let visual = config
-        .dcf
-        .clone()
-        .filter(|_| detects)
-        .map(|params| track.backend(params).map(Dcf::new))
-        .transpose()
-        .map_err(|e| StageError::Fault(e.0))?;
+    let groups::Opened {
+        trackers,
+        resolution,
+        visuals,
+    } = groups::open(&config, detects, &mut track)?;
     let decode = DecodeHalf {
         front,
         config: Arc::clone(&config),
         want_faces: request.want_faces,
-        visual: visual.is_some(),
+        holds: visuals.iter().any(Option::is_some) || (detects && config.encoders.any()),
         container,
         rotation: request.rotation_deg,
         schedule: if detects {
@@ -273,9 +282,10 @@ where
     };
     let track = TrackHalf {
         card: track,
-        tracker: SortTracker::new(config.tracker.clone()),
+        trackers,
+        resolution,
         config,
-        visual,
+        visuals,
         tickets: rx,
         releaser,
         progress,
@@ -325,7 +335,7 @@ impl<F: FrontCard> DecodeHalf<F> {
             self.detector_frames += 1;
             let w = lookahead((self.active_videos)());
             self.ring
-                .set_target(ring_target(w, self.config.interval, self.visual));
+                .set_target(ring_target(w, self.config.interval, self.holds));
         }
         let seq = self.frame_no;
         self.frame_no += 1;
@@ -338,7 +348,7 @@ impl<F: FrontCard> DecodeHalf<F> {
         };
         // a video with no detector converts a frame only for a still that is due on it
         let still_due = !ran.any() && self.schedule.due(t_s, false);
-        let mut slot = if ran.any() || self.visual || still_due {
+        let mut slot = if ran.any() || self.holds || still_due {
             let started = Instant::now();
             let slot = self.slot(frame, &geometry, reads)?;
             self.clock.add(StageName::Convert, started.elapsed());
@@ -359,7 +369,7 @@ impl<F: FrontCard> DecodeHalf<F> {
             Some(from) => self.still(from, t_s, ran.any()),
             None => (StillOutcome::None, Vec::new()),
         };
-        if !self.visual
+        if !self.holds
             && let Some(from) = slot.take()
         {
             // the resamples and the still read it on streams the next convert orders after
@@ -645,31 +655,44 @@ impl<T: TrackCard> TrackHalf<T> {
         }
         self.next_seq += 1;
         let size = shown.geometry.shown;
-        let found = match answers {
+        let settled = match answers {
             Some(answers) => {
                 let started = Instant::now();
                 let answered = answers.wait_all(self.answer_bound, &self.halt)?;
-                let found = self
+                let settled = self
                     .settle(&answered, size)
                     .map_err(|e| StageError::Fault(e.0))?;
                 self.clock.add(StageName::Answers, started.elapsed());
                 self.clock.blocking();
-                found
+                settled
             }
-            None => Vec::new(),
+            None => Settled::default(),
         };
+        // the crops of this frame's detections go to their groups' encoders, from the held slot,
+        // before the tracker steps: its association reads the features
         let started = Instant::now();
-        let result = self
-            .step(slot.as_mut(), &found, shown.ran)
+        let features = self.features(slot.as_mut(), &settled)?;
+        if features.iter().any(Option::is_some) {
+            self.clock.add(StageName::Answers, started.elapsed());
+            self.clock.blocking();
+        }
+        let found = settled.found;
+        let started = Instant::now();
+        let mut result = self
+            .step(slot.as_mut(), &found, features, shown.ran)
             .map_err(|e| StageError::Fault(e.0))?;
         self.clock.add(StageName::Track, started.elapsed());
-        if self.visual.is_some() {
+        if self.visuals.iter().any(Option::is_some) {
             self.clock.blocking();
         }
         if let Some(slot) = slot {
             slot.release();
         }
         self.progress.bump();
+        let (appearance, ended_appearance) = (
+            std::mem::take(&mut result.features),
+            std::mem::take(&mut result.ended_appearance),
+        );
         let obs = self.observation(&found, result, size, shown.ran.any());
         Ok(Next::Frame {
             obs: FrameObs {
@@ -678,6 +701,8 @@ impl<T: TrackCard> TrackHalf<T> {
                 inferred: obs.inferred,
                 objects: obs.objects,
                 terminated: obs.terminated,
+                features: appearance,
+                ended_appearance,
                 decode_errors: shown.decode_errors,
             },
             still,
@@ -707,13 +732,10 @@ impl<T: TrackCard> TrackStage for TrackHalf<T> {
 }
 
 impl<T: TrackCard> TrackHalf<T> {
-    /// The detections of a frame's answers, in frame pixels: the objects, then the faces.
-    fn settle(
-        &self,
-        answered: &Answered,
-        shown: FrameSize,
-    ) -> Result<Vec<Detection>, AnalyseError> {
-        let mut found = Vec::new();
+    /// The detections of a frame's answers, in frame pixels: the objects, then the faces, each with
+    /// the rectangle and landmarks its appearance crop is cut from.
+    fn settle(&self, answered: &Answered, shown: FrameSize) -> Result<Settled, AnalyseError> {
+        let mut settled = Settled::default();
         if let Some((outputs, canvas)) = &answered.objects {
             let model = self.config.objects.as_ref().ok_or_else(|| {
                 AnalyseError("an object detector answered for a video that runs none".into())
@@ -721,43 +743,60 @@ impl<T: TrackCard> TrackHalf<T> {
             let boxes = detect::settle(outputs, &canvas.letterbox, shown.width, shown.height)
                 .map_err(AnalyseError)?;
             let classes = self.config.labels.len();
-            found.extend(
-                boxes
-                    .frame_boxes()
-                    .into_iter()
-                    .zip(&boxes.scores)
-                    .zip(&boxes.classes)
-                    .filter(|&((_, score), &class)| {
-                        *score >= model.threshold
-                            && usize::try_from(class).is_ok_and(|c| c < classes)
-                    })
-                    .filter_map(|((b, &score), &class)| detection(b, class, score, shown)),
-            );
+            for (i, (b, (&score, &class))) in boxes
+                .frame_boxes()
+                .into_iter()
+                .zip(boxes.scores.iter().zip(&boxes.classes))
+                .enumerate()
+            {
+                if score < model.threshold || !usize::try_from(class).is_ok_and(|c| c < classes) {
+                    continue;
+                }
+                if let Some(d) = detection(b, class, score, shown) {
+                    settled.push(
+                        d,
+                        Cutout {
+                            rect: boxes.rects[i],
+                            landmarks: None,
+                        },
+                    );
+                }
+            }
         }
         if let Some((outputs, calls)) = &answered.faces {
             let spec = &self.config.faces.spec;
             let faces = faces::settle(spec, shown.width, shown.height, calls, outputs)
                 .map_err(AnalyseError)?;
             let class = self.config.face_class();
-            found.extend(
-                faces
-                    .dets
-                    .boxes
-                    .iter()
-                    .zip(&faces.dets.scores)
-                    .filter_map(|(b, &score)| detection(b.map(f64::from), class, score, shown)),
-            );
+            for ((b, &score), landmarks) in faces
+                .dets
+                .boxes
+                .iter()
+                .zip(&faces.dets.scores)
+                .zip(&faces.dets.landmarks)
+            {
+                if let Some(d) = detection(b.map(f64::from), class, score, shown) {
+                    settled.push(
+                        d,
+                        Cutout {
+                            rect: face_rect(b, shown),
+                            landmarks: Some(*landmarks),
+                        },
+                    );
+                }
+            }
         }
-        Ok(found)
+        Ok(settled)
     }
 
-    /// One tracker step on the resident frame: with the visual tracker when the configuration has
-    /// one (it localizes every target on this frame and learns from the boxes the step settles on),
-    /// else on the boxes alone. `found` is empty on a frame no detector ran on.
+    /// One step of every group on the resident frame: each group with a correlation filter
+    /// localizes its targets on this frame and learns from the boxes the step settles on, the
+    /// others work on the boxes alone. `found` is empty on a frame no detector ran on.
     fn step(
         &mut self,
         from: Option<&mut Lease<T::Memory>>,
         found: &[Detection],
+        features: Vec<Option<Feature>>,
         ran: Ran,
     ) -> Result<FrameResult, AnalyseError> {
         let face_class = self.config.face_class();
@@ -769,39 +808,57 @@ impl<T: TrackCard> TrackHalf<T> {
                 ran.objects
             }
         };
-        let Some(dcf) = self.visual.as_mut() else {
-            return Ok(if detected {
-                self.tracker.step_classes(found, ran_class)
-            } else {
-                self.tracker.step_predict_only()
-            });
-        };
+        if self.visuals.iter().all(Option::is_none) {
+            if !detected {
+                return Ok(self.trackers.step_predict_only());
+            }
+            let mut none: Vec<Option<NoVisual>> = self.visuals.iter().map(|_| None).collect();
+            return self
+                .trackers
+                .step_with(found, features, ran_class, &mut none)
+                .map_err(|e| class_fault(&e));
+        }
         let from =
             from.ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
         self.card.await_convert(from)?;
-        let tracker = &mut self.tracker;
+        let (trackers, visuals) = (&mut self.trackers, &mut self.visuals);
         let result = self.card.step_with(from, |frame| {
-            let mut view = dcf.frame(frame);
+            let mut views: Vec<_> = visuals
+                .iter_mut()
+                .map(|visual| visual.as_mut().map(|dcf| dcf.frame(frame)))
+                .collect();
             if detected {
-                tracker.step_with_classes(found, ran_class, &mut view)
+                trackers.step_with(found, features, ran_class, &mut views)
             } else {
-                tracker.step_predict_only_with(&mut view)
+                trackers.step_predict_only_with(&mut views)
             }
         });
-        match self.card.release_of_step(dcf.backend()) {
-            Ok(release) => from.add_reader(release),
+        let released = self.release_visuals(from);
+        match (result, released) {
+            (Ok(result), Ok(())) => Ok(result),
+            (Ok(_), Err(released)) => Err(released),
             // the step's own error is the cause; the release's is only logged
-            Err(released) => {
-                return Err(match result {
-                    Err(step) => {
-                        tracing::error!("the step's release failed too: {released}");
-                        fault(step)
-                    }
-                    Ok(_) => released,
-                });
+            (Err(step), Ok(())) => Err(class_fault(&step)),
+            (Err(step), Err(released)) => {
+                tracing::error!("the step's release failed too: {released}");
+                Err(class_fault(&step))
             }
         }
-        result.map_err(fault)
+    }
+
+    /// Hands the fence of each group's reads of the slot to the slot, so its next writer waits for
+    /// them on the card.
+    fn release_visuals(&self, from: &mut Lease<T::Memory>) -> Result<(), AnalyseError> {
+        let mut failed = None;
+        for dcf in self.visuals.iter().flatten() {
+            match self.card.release_of_step(dcf.backend()) {
+                Ok(release) => from.add_reader(release),
+                Err(e) => {
+                    failed.get_or_insert(e);
+                }
+            }
+        }
+        failed.map_or(Ok(()), Err)
     }
 
     /// The boxes of a frame: each reported target (at the box of the detection it was matched to
@@ -865,12 +922,23 @@ fn fault(e: impl std::fmt::Display) -> AnalyseError {
     AnalyseError(e.to_string())
 }
 
+fn class_fault<E: std::fmt::Display>(e: &ClassStepError<E>) -> AnalyseError {
+    match e {
+        ClassStepError::Input(input) => fault(input),
+        ClassStepError::Visual { group, error } => fault(format!("group `{group}`: {error}")),
+    }
+}
+
+mod appearance;
 mod boxes;
 mod cards;
+mod groups;
 mod inputs;
 
-use boxes::{clamp_box, detection, obs};
-pub use cards::{DeviceCall, FrontCard, TrackCard};
+use appearance::{Cutout, Settled};
+use boxes::{clamp_box, detection, face_rect, obs};
+pub use cards::{DeviceCall, EmbedCall, FrontCard, TrackCard};
+pub use groups::visual_params;
 pub use inputs::{face_calls, object_canvas};
 
 #[cfg(test)]

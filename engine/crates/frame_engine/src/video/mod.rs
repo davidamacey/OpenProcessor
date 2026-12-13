@@ -40,6 +40,7 @@ pub mod canvases;
 pub mod card;
 pub mod convert;
 pub mod device;
+pub mod encoders;
 pub mod kernel;
 pub mod metrics;
 pub mod models;

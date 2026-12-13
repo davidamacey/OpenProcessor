@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,10 +40,11 @@ use crate::video::sampling::{FrameSize, Geometry};
 use crate::video::service::{
     AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, TASKS_VERSION, VideoService,
 };
-use crate::video::settings::VideoSettings;
+use crate::video::settings::{DetectorInputs, TrackerProfile};
 use crate::video::stage::{Answer, Bounds, Halt, Next, StageError, StagePair};
+use crate::video::test_support::SHIPPED_PROFILES;
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held};
-use crate::video::wiring::tracker_config;
+use crate::video::wiring::tracker_profile;
 use crate::wire::plan::FaceSpec;
 
 const FIXTURE: &str = include_str!("golden_clips.txt");
@@ -544,11 +546,11 @@ impl Detectors for GoldenDetectors {
 
 /// The settings of a clip: the shipped tracker with the service's rules, stub detector names.
 pub fn config(clip: &Clip) -> AnalyserConfig {
-    let settings = VideoSettings::read(&|name| {
-        (name == "OP_VIDEO_TRACKER" && !clip.visual).then(|| "sort".to_owned())
-    })
-    .expect("settings");
-    let (tracker, dcf) = tracker_config(&settings).expect("tracker");
+    let profile = tracker_profile(
+        &TrackerProfile::Shipped(if clip.visual { "default" } else { "sort" }.to_owned()),
+        Path::new(SHIPPED_PROFILES),
+    )
+    .expect("the shipped profile");
     AnalyserConfig {
         objects: Some(ObjectModel {
             name: "yolo".into(),
@@ -574,9 +576,9 @@ pub fn config(clip: &Clip) -> AnalyserConfig {
         labels: vec!["person".into(), "car".into()],
         interval: clip.interval,
         faces_interval: clip.interval,
-        tracker,
-        dcf,
-        inputs: settings.inputs,
+        profile: Arc::new(profile),
+        encoders: Arc::default(),
+        inputs: DetectorInputs::default(),
     }
 }
 

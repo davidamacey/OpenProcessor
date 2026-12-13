@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::video::ring::Release;
+use crate::video::stage::{Answer, Halt, StageError};
 use crate::video::test_support::{FenceLog, HostFence, held};
 use gpu_track::dcf::{DcfParams, Raw, Request, RgbFrame, Update, VisualBackend};
 
@@ -101,6 +102,15 @@ impl TrackCard for Refusing {
             params,
             fails: self.step_fails,
         })
+    }
+
+    fn embed(
+        &mut self,
+        _from: &mut Lease<HostSlots>,
+        _calls: &[EmbedCall<'_>],
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
+        Err(StageError::Fault("this track side embeds nothing".into()))
     }
 
     fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {
