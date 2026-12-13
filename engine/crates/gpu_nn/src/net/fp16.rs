@@ -23,7 +23,7 @@
 //!   kernel, the two-product form (three FP16 scratch buffers and a zero bias), or the FP32 kernel on
 //!   FP32 scratch between two casts.
 //! - A cast to FP32 flags a value that is not finite and a cast to FP16 one that does not fit, in the
-//!   one overflow word of the pass; the caller reruns such a batch in FP32.
+//!   one overflow word per image of the pass; the session fails those images (`fp16_non_finite`).
 //!
 //! The rewritten program is an ordinary [`Program`] (its steps name the twins and scratch), so its
 //! lifetimes, validation and the island's lowering are the existing ones; the casts and the scratch

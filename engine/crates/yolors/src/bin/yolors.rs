@@ -87,9 +87,9 @@ enum Command {
     /// `device` (name), `compute_capability`, `driver`, `cudakit`, `warmup`, `samples`;
     /// `replay_median_ms`, `replay_p10_ms`, `replay_p90_ms` and `replay_ms_per_image` (CUDA events
     /// around the graph launch only, input already on the card); `run_median_ms`, `run_p10_ms`,
-    /// `run_p90_ms` and `run_ms_per_image` (the full run: upload, replay, overflow flag, read-back,
-    /// FP32 rerun; host clock); `fp16_reruns` (images rerun in FP32 over the timed full runs); `input` (`pseudo-random`, or the
-    /// `--inputs` file with its row count).
+    /// `run_p90_ms` and `run_ms_per_image` (the full run: upload, replay, overflow flag, read-back;
+    /// host clock; a batch whose FP16 pass is not finite stops the bench with `fp16_non_finite`);
+    /// `input` (`pseudo-random`, or the `--inputs` file with its row count).
     /// Times are milliseconds per batch, the median and percentiles of `--samples` runs after
     /// `--warmup` discarded ones. Needs a binary built with the `kernels` feature.
     Bench {

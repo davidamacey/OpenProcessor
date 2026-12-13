@@ -127,8 +127,8 @@ impl Runner {
     }
 
     /// [`Self::copy_input_from_device`] that leaves every part's [`Consumed`] alone: the caller
-    /// keeps the parts' slots held past the copy (a launched batch may read them again for its
-    /// FP32 rerun) and reports the read itself, with an event of [`Self::record_read`], once it
+    /// keeps the parts' slots held past the copy (a launched batch may read them again to fill a
+    /// crowded image) and reports the read itself, with an event of [`Self::record_read`], once it
     /// no longer needs them.
     ///
     /// # Errors
@@ -205,46 +205,6 @@ impl Runner {
             at += part.bytes;
         }
         input.len = total;
-        Ok(())
-    }
-}
-
-impl Runner {
-    /// Copies the `images` (positions in a batch of `per_image` bytes each) of `from`, in that
-    /// order, to the front of `to` on the runner's stream (device to device), and sets `to`'s
-    /// length: the input of an FP32 rerun of the images of a batch that overflowed FP16.
-    ///
-    /// # Errors
-    ///
-    /// [`CudaRunError::Operands`] for an image outside what `from` holds or more than `to` holds;
-    /// [`CudaRunError::Driver`] on a failed copy.
-    pub fn gather_images(
-        &self,
-        from: &DeviceInput,
-        (images, per_image): (&[usize], usize),
-        to: &mut DeviceInput,
-    ) -> Result<(), CudaRunError> {
-        let total = images.len() * per_image;
-        if total > to.buffer.len() {
-            return Err(CudaRunError::Operands(format!(
-                "{} images of {per_image} bytes for a buffer of {}",
-                images.len(),
-                to.buffer.len()
-            )));
-        }
-        for (at, image) in images.iter().enumerate() {
-            let range = image * per_image..(image + 1) * per_image;
-            if range.end > from.len {
-                return Err(CudaRunError::Operands(format!(
-                    "image {image} of {per_image} bytes outside the {} bytes uploaded",
-                    from.len
-                )));
-            }
-            let source = from.buffer.slice(range);
-            let mut dst = to.buffer.slice_mut(at * per_image..(at + 1) * per_image);
-            self.stream.memcpy_dtod(&source, &mut dst)?;
-        }
-        to.len = total;
         Ok(())
     }
 }

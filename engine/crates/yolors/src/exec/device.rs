@@ -8,9 +8,9 @@
 //! Every batch size is run once and captured as a CUDA graph when the session loads; `run(b)`
 //! uploads the input and replays the graph of `b`. A session built for FP16 captures only the FP16
 //! graphs, lowered from the FP16 form of the program ([`gpu_nn::net::fp16`]) with the dense weights
-//! uploaded as FP16; its arena is planned for FP16. An image whose casts flagged a value FP16 cannot
-//! hold is rerun alone in FP32, eagerly ([`Outcome::fell_back`]), and the other images of the batch
-//! keep their FP16 rows. All of it is
+//! uploaded as FP16 (no FP32 copy beside them); its arena is planned for FP16. A batch in which an
+//! image's casts flagged a value FP16 cannot hold fails naming that image
+//! ([`PrecisionError::NonFinite`], `fp16_non_finite`); the caller fails it alone. All of it is
 //! [`gpu_nn::net::cuda::PrecisionSessions`], shared with the face networks. The kernel areas are
 //! checked before anything is allocated, and a binary without them refuses
 //! ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
@@ -110,8 +110,8 @@ impl DeviceSession {
 
     /// [`Self::new`] at `precision`. FP16 also builds the FP16 graphs: the dense convolutions run on
     /// the tensor cores with the tiles of `tiles` (the heuristic where it holds no measured one) and
-    /// the dense weights are uploaded as FP16; only the FP16 graphs are captured, and an image that
-    /// overflows is rerun in FP32 eagerly ([`Self::run_at`]).
+    /// the dense weights are uploaded as FP16; only the FP16 graphs are captured, and a batch with
+    /// an image that overflows fails naming it ([`Self::run_at`]).
     ///
     /// # Errors
     ///
@@ -283,15 +283,15 @@ impl DeviceSession {
         Ok(self.run_at(self.precision, batch, input)?.answers)
     }
 
-    /// [`Self::run`] at `precision`. An image whose FP16 casts flagged a value FP16 cannot hold is
-    /// rerun alone in FP32 and the batch says so in [`Outcome::fell_back`]: a typed result, never an
-    /// FP16 answer computed from infinities.
+    /// [`Self::run`] at `precision`, which must be the session's.
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Session`] for an empty or too large batch, an input of the wrong size, or FP16
-    /// asked of a session not built for it; [`DeviceError::Session`] when a launch, the copy or the
-    /// replay fails.
+    /// [`DeviceError::Session`] for an empty or too large batch, an input of the wrong size, or a
+    /// precision the session does not serve; [`PrecisionError::NonFinite`] (in
+    /// [`DeviceError::Session`]) naming the images whose FP16 casts flagged a value FP16 cannot
+    /// hold, never an answer computed from infinities; [`DeviceError::Session`] when a launch, the
+    /// copy or the replay fails.
     pub fn run_at(
         &mut self,
         precision: Precision,
@@ -342,8 +342,6 @@ impl DeviceSession {
         Outcome {
             answers: Answer::split(&self.shape, &run.rows, batch),
             precision: run.precision,
-            fell_back: run.fell_back,
-            reran: run.reran,
         }
     }
 }

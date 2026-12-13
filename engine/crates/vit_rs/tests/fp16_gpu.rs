@@ -5,7 +5,7 @@
 //! the switch every test returns at once. Bars: every image's embedding at FP16 has cosine at least
 //! [`COSINE_BAR`] with its FP32 embedding; the plate reader reads the same slots at both precisions on at least 99% of its crops; an
 //! image alone and the same image in a batch have the same bits at FP16; no image of the photo sets
-//! overflows ([`Outcome::fell_back`] is false: a rerun would hide a broken FP16 graph).
+//! overflows (a run that is not finite fails with `fp16_non_finite`, and the test with it).
 //!
 //! Real weights are named by environment: `OP_FP16_PE_DIR`, `OP_FP16_MCI_DIR`, `OP_FP16_CCT_DIR` (a
 //! converted folder each) with `OP_FP16_INPUTS` (a folder of `photos<side>.u8` files, 16 planar
@@ -162,15 +162,14 @@ fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> Option<
         };
         let pixels = 3 * side * side;
         let (mut a, mut b) = (Vec::new(), Vec::new());
-        let mut reran = 0;
         for chunk in bytes.chunks(8 * pixels) {
             let k = chunk.len() / pixels;
             a.extend(full.run(hw, k, chunk).expect("FP32 batch"));
-            let out = half.run_at(hw, k, chunk).expect("FP16 batch");
-            reran += out.reran;
+            let out = half
+                .run_at(hw, k, chunk)
+                .expect("FP16 batch: no photo may overflow FP16");
             b.extend(out.rows);
         }
-        assert_eq!(reran, 0, "no photo may overflow FP16");
         report(&format!("pe {side}"), &cosines(&a, &b, n));
         let mut alone = Vec::new();
         for image in bytes.chunks(pixels) {
@@ -233,15 +232,14 @@ fn mci_agree(card: &Card, dir: &std::path::Path, (side, bytes, n): (usize, &[u8]
     let (mut full, mut half) = mci_pair(card, dir);
     let pixels = 3 * side * side;
     let (mut a, mut b) = (Vec::new(), Vec::new());
-    let mut reran = 0;
     for chunk in bytes.chunks(8 * pixels) {
         let k = chunk.len() / pixels;
         a.extend(full.run_image(k, chunk).expect("FP32 batch"));
-        let out = half.run_image_at(k, chunk).expect("FP16 batch");
-        reran += out.reran;
+        let out = half
+            .run_image_at(k, chunk)
+            .expect("FP16 batch: no photo may overflow FP16");
         b.extend(out.rows);
     }
-    assert_eq!(reran, 0, "no photo may overflow FP16");
     report("mobileclip", &cosines(&a, &b, n));
     let mut alone = Vec::new();
     for image in bytes.chunks(pixels) {
@@ -319,12 +317,13 @@ fn cct_agree(card: &Card, dir: &std::path::Path, bytes: &[u8]) {
     let (mut full, mut half, spec) = cct_pair(card, dir);
     let pixels = 3 * spec.input_height * spec.input_width;
     let n = bytes.len() / pixels;
-    let (mut same, mut reran, mut seen) = (0, 0, 0);
+    let (mut same, mut seen) = (0, 0);
     for chunk in bytes.chunks(8 * pixels) {
         let k = chunk.len() / pixels;
         let a = full.read(k, chunk).expect("FP32 reads");
-        let out = half.run_at(k, chunk).expect("FP16 batch");
-        reran += out.reran;
+        let out = half
+            .run_at(k, chunk)
+            .expect("FP16 batch: no crop may overflow FP16");
         for (i, row) in out.rows.chunks(out.rows.len() / k).enumerate() {
             let b = vit_rs::cct::decode::read(row, spec.classes).expect("decodes");
             if a[i].indices == b.indices {
@@ -340,12 +339,9 @@ fn cct_agree(card: &Card, dir: &std::path::Path, bytes: &[u8]) {
         }
         seen += k;
     }
-    let share = same as f64 / n as f64;
-    eprintln!(
-        "plates: {same} of {n} read the same slots at FP16 and FP32 ({share:.4}), {reran} reran"
-    );
+    let share = f64::from(same) / n as f64;
+    eprintln!("plates: {same} of {n} read the same slots at FP16 and FP32 ({share:.4})");
     assert!(share >= SLOTS_IDENTICAL, "{share} below {SLOTS_IDENTICAL}");
-    assert_eq!(reran, 0);
 }
 
 #[test]

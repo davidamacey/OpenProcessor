@@ -26,8 +26,8 @@
 //! per batch size at load and replays it (card P2.3); the weights are replayed through aliases on
 //! the session's own stream. The FP16 programs (the `convmma` kernels) are lowered by `lower16`
 //! from an [`crate::net::fp16::Fp16Program`] and run by the same `Bound` and graphs; the casts set
-//! one overflow word per image, and only the images that flagged a value FP16 cannot hold are
-//! rerun in FP32, eagerly, by [`PrecisionSessions`].
+//! one overflow word per image, and [`PrecisionSessions`] fails the images that flagged a value
+//! FP16 cannot hold ([`PrecisionError::NonFinite`]).
 //!
 //! Docs read: cudarc 0.19.10 `driver::safe::core` (`CudaSlice`, `CudaView`, `CudaStream::
 //! upgrade_device_ptr` ("Useful in conjunction with `CudaSlice::leak()`"), `CudaSlice::leak`,
@@ -71,9 +71,9 @@ mod views;
 pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use dual::{
-    Attempt, CompactOutcome, LoadReport, Model, Outcome, PendingRun, PrecisionError,
-    PrecisionSessions, SessionOptions, SessionShape, Started, at_precision, session_arena_bytes,
-    shared_arena_bytes,
+    CompactOutcome, FP16_NON_FINITE, LoadReport, Model, Outcome, PendingRun, PrecisionError,
+    PrecisionSessions, SessionOptions, SessionShape, Started, resident_weights,
+    session_arena_bytes, shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
 pub use fused_ops::{DwPairOp, GateConvOp, PointwiseOp, SeGateOp};

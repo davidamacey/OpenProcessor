@@ -1,6 +1,6 @@
 //! A model whose weights are valid FP16 values but whose activations overflow FP16: the session must
 //! load (its eager pass runs before the graph capture), flag the overflowed images at the FP16 pass
-//! and answer them from the FP32 rerun, never fault. Before the fix the end-to-end head's box-row
+//! and fail them with `fp16_non_finite` naming each, never fault and never answer them. Before the fix the end-to-end head's box-row
 //! kernel trapped on the top-k pad id the NaN scores leave (`CUDA_ERROR_LAUNCH_FAILED` at load).
 //!
 //! The overflow is planted by scaling the first two convolutions until the largest weight of each
@@ -16,7 +16,7 @@ mod device_support;
 use std::path::PathBuf;
 
 use device_support::{Card, card};
-use gpu_nn::net::cuda::{Model, PrecisionSessions};
+use gpu_nn::net::cuda::{Model, PrecisionError, PrecisionSessions};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::{Tiles, TuneTable};
 use gpu_runtime::ModelId;
@@ -91,18 +91,23 @@ fn open_planted(card: &Card, real: &Real) -> PrecisionSessions {
 }
 
 #[test]
-fn a_model_whose_activations_overflow_fp16_loads_and_is_answered_by_the_fp32_rerun() {
+fn a_model_whose_activations_overflow_fp16_loads_and_fails_every_planted_image() {
     let Some(real) = real() else { return };
     let Some(card) = card() else { return };
     let mut session = open_planted(&card, &real);
     let image = 3 * real.hw.0 * real.hw.1;
     let batch = 3.min(real.source.len() / image);
-    let out = session
+    let refused = session
         .run_at(Precision::Fp16, batch, &real.source[..batch * image])
-        .expect("the batch is answered");
-    assert_eq!(out.reran, batch, "every planted image reran in FP32");
-    assert!(
-        out.rows.iter().all(|v| v.is_finite()),
-        "the FP32 rerun's rows are finite"
-    );
+        .expect_err("no answer from infinities");
+    match refused {
+        PrecisionError::NonFinite { images } => {
+            assert_eq!(
+                images,
+                (0..batch).collect::<Vec<_>>(),
+                "every planted image"
+            );
+        }
+        other => panic!("expected fp16_non_finite, got {other}"),
+    }
 }

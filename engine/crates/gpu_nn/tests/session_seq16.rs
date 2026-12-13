@@ -116,8 +116,9 @@ fn compare(card: &Card, program: &Program, name: &str, bound: f32) {
     let mut fp16 = open(card, program, &format!("{name}16"), true);
     let input = images(program, 3);
     let want = fp32.run_at(Precision::Fp32, 3, &input).expect("FP32");
-    let got = fp16.run_at(Precision::Fp16, 3, &input).expect("FP16");
-    assert!(!got.fell_back, "no value left FP16's range");
+    let got = fp16
+        .run_at(Precision::Fp16, 3, &input)
+        .expect("FP16, no value left its range");
     let diff = max_abs(&want.rows, &got.rows);
     eprintln!("{name}: max abs {diff:.3e} over {} values", want.rows.len());
     assert!(diff > 0.0, "{name}: the FP16 session ran the FP32 kernels");

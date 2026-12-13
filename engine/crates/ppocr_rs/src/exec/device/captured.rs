@@ -2,9 +2,9 @@
 //! at FP32 or at FP16, every batch size a captured CUDA graph (card F3 of plan 12).
 //!
 //! Each shape is lowered at the session's precision ([`Network::lower`]) and loaded as the faces and
-//! detection families load theirs. At FP16 the dense weights are uploaded as FP16 beside the FP32
-//! tensors the rerun reads, the graphs are FP16 only, and an image whose casts flagged a value FP16
-//! cannot hold is rerun in FP32 eagerly. At FP32 the graphs hold the forward the eager runner
+//! detection families load theirs. At FP16 the dense weights are uploaded as FP16 (no FP32 copy
+//! beside them), the graphs are FP16 only, and a batch in which an image's casts flagged a value
+//! FP16 cannot hold fails naming it. At FP32 the graphs hold the forward the eager runner
 //! launched, step for step (the reference precision of the OCR networks, no TF32), so a replay
 //! answers the bytes an eager run did. Every shape's session runs on the one arena of the session,
 //! sized for the largest shape the network takes, so they run one at a time. The weights are the

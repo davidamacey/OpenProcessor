@@ -13,7 +13,7 @@
 //! Dense convolution weights are rounded to FP16 here (the device holds them as FP16 bits); a
 //! convolution whose input has a channel count that is not a multiple of 8 has no tensor-core kernel and
 //! is refused, as the device lowering refuses it. A step whose FP16 result is not finite sets the
-//! overflow flag, and the run ends with [`HostError::Fp16Overflow`]: the caller reruns the batch in FP32.
+//! overflow flag, and the run ends with [`HostError::Fp16Overflow`]: the batch has no FP16 answer.
 
 use half::f16;
 

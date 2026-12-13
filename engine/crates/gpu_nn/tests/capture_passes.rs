@@ -359,8 +359,9 @@ fn replays_equal_eager(card: &Card, program: &Program, name: &str, fp16: bool) {
     for batch in [1, 2, 5, MAX_BATCH] {
         let part = &input[..batch * one];
         let want = eager(card, program, name, fp16, batch, part);
-        let got = session.run_at(precision, batch, part).expect("a replay");
-        assert!(!got.fell_back, "{name}: batch {batch} overflowed");
+        let got = session
+            .run_at(precision, batch, part)
+            .expect("a replay, no value left FP16's range");
         assert_eq!(
             bits(&got.rows),
             bits(&want),

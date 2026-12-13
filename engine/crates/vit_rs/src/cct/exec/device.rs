@@ -75,7 +75,7 @@ impl DeviceSession {
     }
 
     /// [`Self::new`] at `precision`: at FP16 the graphs are captured at FP16 only and a crop whose
-    /// casts flagged a value FP16 cannot hold is rerun alone in FP32 ([`Outcome::fell_back`]).
+    /// casts flagged a value FP16 cannot hold fails its batch naming it (`fp16_non_finite`).
     ///
     /// # Errors
     ///
@@ -152,7 +152,7 @@ impl DeviceSession {
         Ok(self.run_at(batch, input)?.rows)
     }
 
-    /// [`Self::run`] with what the precision came to ([`Outcome::fell_back`]).
+    /// [`Self::run`] with the precision the rows were computed in ([`Outcome::precision`]).
     ///
     /// # Errors
     ///

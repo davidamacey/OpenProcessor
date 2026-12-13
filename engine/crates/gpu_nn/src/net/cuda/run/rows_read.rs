@@ -11,8 +11,8 @@
 //! launches run on that stream after the replay and before the copy, and one wait ends the read.
 //! A row list is a set, in no order. An image with more rows at or above the floor than `cap` in
 //! some key is read whole, the way a full read would have: [`ImageRows::Whole`]. An image the FP16
-//! casts flagged is not an answer at all ([`CompactRead::images`] holds `None` for it): the caller
-//! reruns it in FP32 and reads that rerun whole, as it does for a full read.
+//! casts flagged is not an answer at all ([`CompactRead::images`] holds `None` for it): the session
+//! fails it, as it does for a full read.
 //!
 //! The copy goes through the session's one pinned block ([`Readback`]), which is large enough: a
 //! compact read is smaller than the full read the block was sized for.
@@ -55,7 +55,7 @@ pub struct KeptRows {
 pub enum ImageRows {
     /// The rows at or above the floor; no row of this image is above the floor but absent.
     Kept(KeptRows),
-    /// Every row of the image (a crowd above the cap, or an FP32 rerun).
+    /// Every row of the image (a crowd above the cap).
     Whole(Vec<f32>),
 }
 

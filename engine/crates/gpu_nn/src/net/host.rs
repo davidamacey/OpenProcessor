@@ -41,9 +41,9 @@ pub enum HostError {
     /// The weights, offsets or input do not fit the program.
     #[error("{0}")]
     Operands(String),
-    /// An FP16 step produced a value that is not finite (a sum past 65504): the batch needs the FP32
-    /// path. A typed result, never a silently wrong answer.
-    #[error("an FP16 activation overflowed; rerun the batch in FP32")]
+    /// An FP16 step produced a value that is not finite (a sum past 65504): the batch has no
+    /// answer. A typed result, never a silently wrong answer.
+    #[error("fp16_non_finite: an FP16 activation of the batch is not finite")]
     Fp16Overflow,
 }
 

@@ -1,14 +1,13 @@
 //! Launched batches on a card (plan 16 V4): batches launched two at a time and finished later answer
 //! exactly what the one-at-a-time run answers, to the bit, at batch 1, 3 and 8, FP32 and FP16, and
-//! with a planted FP16 overflow that forces the FP32 rerun at the finish (the batch launched after
-//! it has already replaced the session's input, so the rerun must copy its own input again from the
-//! calls' slots). Two batches are in flight at once: the session counts two, and the first batch's
-//! copies out are seen still pending on the card when the second is queued behind them.
+//! with a planted FP16 overflow that fails each batch at the finish naming every image
+//! (`fp16_non_finite`), as the one-at-a-time run does. Two batches are in flight at once: the
+//! session counts two, and the first batch's copies out are seen still pending on the card when the
+//! second is queued behind them.
 //!
 //! The overflow is planted by scaling the weights of the first two convolutions until the largest
-//! of each is 32,000 (still an FP16 value): every image then overflows FP16 while FP32 stays finite,
-//! so each planted batch is answered by the FP32 rerun of its own input. (A batch that reruns only
-//! some images is `gpu_nn`'s `session_streams` test.)
+//! of each is 32,000 (still an FP16 value): every image then overflows FP16. (A batch in which only
+//! some images overflow is `gpu_nn`'s `session_streams` test.)
 //!
 //! Pending wave run: needs `--features kernels`, `CUDAKIT_REQUIRE_GPU=1`, `OP_REAL_MODEL_DIR` (a
 //! converted YOLO26s or YOLO11s) and `OP_REAL_INPUT` (`n * 3 * h * w` planar `uint8` bytes at the
@@ -23,7 +22,7 @@ use std::sync::Arc;
 use cudakit::cudarc::driver::{CudaSlice, DevicePtr};
 use device_support::{Card, card, rows};
 use gpu_nn::net::cuda::{
-    Consumed, DeviceSource, Model, Outcome, PendingRun, PrecisionSessions, Started,
+    Consumed, DeviceSource, Model, Outcome, PendingRun, PrecisionError, PrecisionSessions, Started,
 };
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::{Tiles, TuneTable};
@@ -153,13 +152,20 @@ impl Slot {
     }
 }
 
-fn bits(o: &Outcome) -> (Vec<u32>, Precision, bool, usize) {
-    (
-        o.rows.iter().map(|v| v.to_bits()).collect(),
-        o.precision,
-        o.fell_back,
-        o.reran,
-    )
+/// A batch's answer to the bit, or the images it names as not finite.
+type Answer = Result<(Vec<u32>, Precision), Vec<usize>>;
+
+fn bits(run: Result<Outcome, PrecisionError>) -> Answer {
+    match run {
+        Ok(o) => Ok((o.rows.iter().map(|v| v.to_bits()).collect(), o.precision)),
+        Err(PrecisionError::NonFinite { images }) => Err(images),
+        Err(other) => panic!("{other}"),
+    }
+}
+
+/// The images an answer names as not finite.
+fn failed(answer: &Answer) -> usize {
+    answer.as_ref().err().map_or(0, Vec::len)
 }
 
 fn queued(started: Started<Outcome>) -> PendingRun {
@@ -173,7 +179,7 @@ fn queued(started: Started<Outcome>) -> PendingRun {
 #[derive(Default)]
 struct Seen {
     overlapped: usize,
-    reran: usize,
+    failed: usize,
 }
 
 /// Runs `ROUNDS` batches of `batch` one at a time, then launched two at a time, and asserts the
@@ -188,13 +194,9 @@ fn compare(
     let slots: Vec<Slot> = (0..ROUNDS)
         .map(|round| Slot::new(card, &batch_bytes(real, (round, batch), planted)))
         .collect();
-    let want: Vec<Outcome> = slots
+    let want: Vec<Answer> = slots
         .iter()
-        .map(|slot| {
-            session
-                .run_from_device_at(precision, batch, &[slot.part(card)])
-                .expect("one at a time")
-        })
+        .map(|slot| bits(session.run_from_device_at(precision, batch, &[slot.part(card)])))
         .collect();
     let fresh: Vec<Slot> = (0..ROUNDS)
         .map(|round| Slot::new(card, &batch_bytes(real, (round, batch), planted)))
@@ -218,24 +220,19 @@ fn compare(
         }
         flying.push_back(pending);
         if flying.len() == 2 {
-            got.push(
-                session
-                    .finish(flying.pop_front().expect("one"))
-                    .expect("finished"),
-            );
+            got.push(bits(session.finish(flying.pop_front().expect("one"))));
         }
     }
     while let Some(pending) = flying.pop_front() {
-        got.push(session.finish(pending).expect("finished"));
+        got.push(bits(session.finish(pending)));
     }
     assert_eq!(session.in_flight(), 0);
     for (round, (g, w)) in got.iter().zip(&want).enumerate() {
         assert_eq!(
-            bits(g),
-            bits(w),
+            g, w,
             "{precision:?} batch {batch} planted {planted} round {round}"
         );
-        seen.reran += g.reran;
+        seen.failed += failed(g);
     }
     for slot in &fresh {
         let read = slot
@@ -245,8 +242,8 @@ fn compare(
         assert!(read.is_complete(), "the read is over once the batch landed");
     }
     eprintln!(
-        "{precision:?} batch {batch} planted {planted}: {ROUNDS} batches identical, images rerun {}",
-        got.iter().map(|o| o.reran).sum::<usize>()
+        "{precision:?} batch {batch} planted {planted}: {ROUNDS} batches identical, images failed {}",
+        got.iter().map(failed).sum::<usize>()
     );
 }
 
@@ -268,7 +265,7 @@ fn launched_batches_answer_the_one_at_a_time_run_to_the_bit_with_two_in_flight()
         }
     }
     assert_eq!(
-        seen.reran, 0,
+        seen.failed, 0,
         "real pixels do not overflow the unboosted model"
     );
     let mut planted = open(&card, &real, Precision::Fp16, true);
@@ -282,7 +279,10 @@ fn launched_batches_answer_the_one_at_a_time_run_to_the_bit_with_two_in_flight()
             &mut reruns,
         );
     }
-    assert!(reruns.reran > 0, "the planted overflow forced FP32 reruns");
+    assert!(
+        reruns.failed > 0,
+        "the planted overflow failed its images with fp16_non_finite"
+    );
     seen.overlapped += reruns.overlapped;
     eprintln!(
         "batches still pending on the card when the next was queued: {}",

@@ -1,15 +1,15 @@
 //! Launched SCRFD batches on a card (plan 16 V4): the compact read the video path asks for, and the
 //! full read, launched two at a time and finished later, answer exactly what the one-at-a-time run
-//! answers, at batch 1, 3 and 8, FP32 and FP16, with a planted FP16 overflow that forces the FP32
-//! rerun at the finish, and with a cap so low that images are read whole (the finish replays the
-//! batch on its own input, which the next batch has replaced by then). Two batches are in flight at
-//! once: the session counts two.
+//! answers, at batch 1, 3 and 8, FP32 and FP16, with a planted FP16 overflow that fails each batch
+//! at the finish naming every image (`fp16_non_finite`), and with a cap so low that images are read
+//! whole (the finish replays the batch on its own input, which the next batch has replaced by
+//! then). Two batches are in flight at once: the session counts two.
 //!
 //! The overflow is planted by scaling the weights of the first two convolutions until the largest
-//! of each is 32,000 (still an FP16 value): every image then overflows FP16 while FP32 stays finite,
-//! so each planted batch is answered by the FP32 rerun of its own input. A compact read is a set of
-//! cells in the warps' order, so the kept cells are compared sorted by cell index, each with its
-//! values to the bit. (A batch that reruns only some images is `gpu_nn`'s `session_streams` test.)
+//! of each is 32,000 (still an FP16 value): every image then overflows FP16. A compact read is a
+//! set of cells in the warps' order, so the kept cells are compared sorted by cell index, each with
+//! its values to the bit. (A batch in which only some images overflow is `gpu_nn`'s
+//! `session_streams` test.)
 //!
 //! Pending wave run: needs `--features kernels`, `CUDAKIT_REQUIRE_GPU=1`, `OP_REAL_MODEL_DIR` (a
 //! converted SCRFD 10G) and `OP_REAL_INPUT` (`n * 3 * 640 * 640` planar `uint8` bytes); without them
@@ -30,7 +30,7 @@ use faces_rs::recipe::{Recipe, build};
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::weights;
 use gpu_nn::net::cuda::{
-    CompactOutcome, Consumed, DeviceSource, ImageRows, Model, Outcome, PendingRun,
+    CompactOutcome, Consumed, DeviceSource, ImageRows, Model, Outcome, PendingRun, PrecisionError,
     PrecisionSessions, Started,
 };
 use gpu_nn::net::fp16::Precision;
@@ -201,22 +201,21 @@ fn image_bits(image: &ImageRows) -> Bits {
     }
 }
 
-/// The comparable form of an answer, compact or full.
+/// The comparable form of an answer, compact or full; `failed` names the images of a batch that
+/// failed with `fp16_non_finite` (then no image has rows).
 #[derive(Debug, PartialEq)]
 struct Answer {
     images: Vec<Bits>,
-    precision: Precision,
-    fell_back: bool,
-    reran: usize,
+    precision: Option<Precision>,
+    failed: Vec<usize>,
 }
 
 impl From<CompactOutcome> for Answer {
     fn from(o: CompactOutcome) -> Self {
         Self {
             images: o.images.iter().map(image_bits).collect(),
-            precision: o.precision,
-            fell_back: o.fell_back,
-            reran: o.reran,
+            precision: Some(o.precision),
+            failed: Vec::new(),
         }
     }
 }
@@ -225,10 +224,22 @@ impl From<Outcome> for Answer {
     fn from(o: Outcome) -> Self {
         Self {
             images: vec![Bits::Whole(o.rows.iter().map(|x| x.to_bits()).collect())],
-            precision: o.precision,
-            fell_back: o.fell_back,
-            reran: o.reran,
+            precision: Some(o.precision),
+            failed: Vec::new(),
         }
+    }
+}
+
+/// The answer of a run, or the images it named as not finite.
+fn answer<T: Into<Answer>>(run: Result<T, PrecisionError>) -> Answer {
+    match run {
+        Ok(o) => o.into(),
+        Err(PrecisionError::NonFinite { images }) => Answer {
+            images: Vec::new(),
+            precision: None,
+            failed: images,
+        },
+        Err(other) => panic!("{other}"),
     }
 }
 
@@ -245,14 +256,8 @@ fn one_step(
     part: DeviceSource,
 ) -> Answer {
     match read {
-        Read::Compact => session
-            .run_compact_from_device_at(precision, batch, &[part])
-            .expect("one step")
-            .into(),
-        Read::Full => session
-            .run_from_device_at(precision, batch, &[part])
-            .expect("one step")
-            .into(),
+        Read::Compact => answer(session.run_compact_from_device_at(precision, batch, &[part])),
+        Read::Full => answer(session.run_from_device_at(precision, batch, &[part])),
     }
 }
 
@@ -282,15 +287,15 @@ fn launch(
 
 fn finish(session: &mut PrecisionSessions, read: Read, pending: PendingRun) -> Answer {
     match read {
-        Read::Compact => session.finish_compact(pending).expect("finished").into(),
-        Read::Full => session.finish(pending).expect("finished").into(),
+        Read::Compact => answer(session.finish_compact(pending)),
+        Read::Full => answer(session.finish(pending)),
     }
 }
 
 /// What the rows came to.
 #[derive(Default)]
 struct Seen {
-    reran: usize,
+    failed: usize,
     whole: usize,
 }
 
@@ -331,7 +336,7 @@ fn compare(
             g, w,
             "{read:?} {precision:?} batch {batch} planted {planted} round {round}"
         );
-        seen.reran += g.reran;
+        seen.failed += g.failed.len();
         seen.whole += g
             .images
             .iter()
@@ -344,8 +349,8 @@ fn compare(
     }
     eprintln!(
         "{read:?} {precision:?} batch {batch} planted {planted}: {ROUNDS} batches identical, \
-         images rerun {}, whole {}",
-        seen.reran, seen.whole
+         images failed {}, whole {}",
+        seen.failed, seen.whole
     );
     seen
 }
@@ -364,26 +369,29 @@ fn launched_compact_and_full_reads_answer_the_one_at_a_time_run_to_the_bit() {
             for read in [Read::Compact, Read::Full] {
                 let seen = compare(&card, &real, &mut session, (read, precision, batch, false));
                 assert_eq!(
-                    seen.reran, 0,
+                    seen.failed, 0,
                     "real pixels do not overflow the unboosted model"
                 );
             }
         }
     }
     let mut planted = open(&card, &real, (Precision::Fp16, true), (FLOOR, CAP));
-    let mut reran = 0;
+    let mut failed = 0;
     for batch in BATCHES {
         for read in [Read::Compact, Read::Full] {
-            reran += compare(
+            failed += compare(
                 &card,
                 &real,
                 &mut planted,
                 (read, Precision::Fp16, batch, true),
             )
-            .reran;
+            .failed;
         }
     }
-    assert!(reran > 0, "the planted overflow forced FP32 reruns");
+    assert!(
+        failed > 0,
+        "the planted overflow failed its images with fp16_non_finite"
+    );
 }
 
 #[test]

@@ -21,7 +21,6 @@ use crate::models::rows::RowsRun;
 use crate::models::rows_precision::RowsNet;
 use crate::models::trt::detect::DetectorTails;
 use crate::models::trt::embed::{Rows, RowsPlacement, RowsTails, TrtRowsPlacement, rows_lease};
-use crate::models::trt::engine_dir::Expected;
 use crate::models::trt::faces::FaceTails;
 use crate::models::trt::{Found, TrtHost, TrtSide, find_engine, precision_name};
 use crate::models::yolo::{DetectRun, has_tensorrt_form};
@@ -231,7 +230,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
                 served,
             });
         }
-        let (Some(engine), Some(expected)) = (found.current, found.expected) else {
+        let Some(engine) = found.current else {
             return Err(failed(format!("{name}: a current engine was not kept")));
         };
         let tails = tails().map_err(failed)?;
@@ -239,10 +238,6 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         let lease = tails
             .lease(&engine.record, at.max_batch, guard)
             .map_err(|e| failed(format!("{name}: {}: {e}", engine.dir.display())))?;
-        let rerun = guard.then(|| Expected {
-            precision: "fp32".to_owned(),
-            ..expected
-        });
         Ok(Placement {
             served,
             resolution,
@@ -250,7 +245,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
                 engine,
                 tails,
                 lease,
-                rerun,
+                guard,
                 governor: Arc::clone(governor),
             })),
         })
@@ -432,16 +427,10 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             });
         };
         let served = Some(self.served(at, Executor::TensorRt, Some(precision)));
-        let (Some(expected), guard) = (found.expected, precision == Precision::Fp16) else {
-            return Err(failed(format!("{name}: a current engine was not kept")));
-        };
+        let guard = precision == Precision::Fp16;
         let at_engine = |e: String| failed(format!("{name}: {}: {e}", engine.dir.display()));
         let tails = Arc::new(RowsTails::of(&engine.record, shapes, kind).map_err(at_engine)?);
         let lease = rows_lease(&engine.record, &tails, at.max_batch, guard).map_err(at_engine)?;
-        let rerun = guard.then(|| Expected {
-            precision: "fp32".to_owned(),
-            ..expected
-        });
         Ok(RowsPlacement {
             served,
             resolution,
@@ -449,7 +438,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
                 engine,
                 tails,
                 lease,
-                rerun,
+                guard,
                 governor: Arc::clone(governor),
             })),
         })

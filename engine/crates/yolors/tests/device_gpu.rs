@@ -196,13 +196,12 @@ fn the_device_answers_are_the_host_answers_for_the_segmentation_and_pose_models(
 }
 
 /// The FP16 device session on the tiny model with every channel count a multiple of 8: the rows are
-/// the host FP16 emulation's, an image alone is an image in a batch (the same bits), the session
-/// serves FP32 on request, and a session built for FP32 refuses FP16.
+/// the host FP16 emulation's, an image alone is an image in a batch (the same bits), and a session
+/// serves its own precision only: the FP16 one refuses FP32 and the FP32 one refuses FP16.
 ///
 /// Pending wave run: needs `--features kernels` with the `convmma` area built, a card of compute
-/// capability 8.0 or newer and `CUDAKIT_REQUIRE_GPU=1`. The overflow rerun on a card needs a
-/// fixture whose weights overflow an activation (the host's `an_overflowing_batch_is_rerun_in_fp32`
-/// boosts one in memory, which a file-backed session cannot): owed beside it.
+/// capability 8.0 or newer and `CUDAKIT_REQUIRE_GPU=1`. The overflow on a card is
+/// `device_planted_overflow_gpu`.
 #[test]
 fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
     let Some(card) = card() else { return };
@@ -215,7 +214,6 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
     let want = host
         .run_at(Precision::Fp16, 2, &image)
         .expect("host FP16 run");
-    assert!(!want.fell_back);
     let files = ModelFiles {
         folder: &dir,
         manifest: &manifest,
@@ -243,7 +241,7 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
     };
     assert_eq!(device.arena_bytes() as u64, largest(Precision::Fp16));
     let got = device.run_at(Precision::Fp16, 2, &image).expect("device");
-    assert!(!got.fell_back && got.precision == Precision::Fp16);
+    assert_eq!(got.precision, Precision::Fp16);
     for (i, (g, w)) in rows(&got.answers)
         .iter()
         .zip(rows(&want.answers))
@@ -259,9 +257,10 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
         alone.answers[0], got.answers[0],
         "BI-1 through the FP16 graphs"
     );
-    let fp32 = device.run_at(Precision::Fp32, 2, &image).expect("FP32");
-    assert_eq!(fp32.precision, Precision::Fp32);
-    assert!(!fp32.fell_back);
+    assert!(
+        device.run_at(Precision::Fp32, 2, &image).is_err(),
+        "one precision per loaded model"
+    );
     let mut plain = DeviceSession::new(
         &card.runtime,
         (&card.store, &ModelId::new("tiny_w8_fp32")),
@@ -304,7 +303,6 @@ fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
     let got = device
         .run_from_device_at(Precision::Fp32, 2, &parts)
         .expect("from the card");
-    assert!(!got.fell_back);
     for (i, (g, w)) in rows(&got.answers).iter().zip(&want).enumerate() {
         assert_same_rows(&format!("image {i}"), g, w);
     }

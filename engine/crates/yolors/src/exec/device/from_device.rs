@@ -1,6 +1,6 @@
 //! [`DeviceSession::run_at`] on images that are already on the card (card P2.4): the region slices
 //! a kernel of the frame engine wrote, copied device to device into the session's input and then
-//! replayed as a captured graph, at the requested precision with the FP32 rerun on an overflow.
+//! replayed as a captured graph, at the session's precision.
 //! [`DeviceSession::launch_from_device_at`] splits that run in two, so the caller can queue the
 //! next batch before it waits for this one (plan 16 V4; `gpu_nn::net::cuda::PrecisionSessions`).
 
@@ -58,8 +58,9 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Session`] when the pass, the copy or the FP32 rerun failed, or `pending`
-    /// was launched with another read.
+    /// [`DeviceError::Session`] when the pass or the copy failed, an image's FP16 pass is not
+    /// finite ([`gpu_nn::net::cuda::PrecisionError::NonFinite`]), or `pending` was launched with
+    /// another read.
     pub fn finish(&mut self, pending: PendingRun) -> Result<Outcome, DeviceError> {
         let batch = pending.batch();
         let run = self.sessions.finish(pending)?;
