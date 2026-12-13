@@ -300,3 +300,50 @@ def test_the_purges_find_a_project_that_holds_only_a_hint(pg: Any) -> None:
     faces, text = _run(listed())
     assert world.project in faces
     assert world.project in text
+
+
+def _seed_expressions(pg: Any, world: World) -> None:
+    """Scores on the faces, a counts row and a ``face_expressions`` ledger row for each photo (plan 17 section 3.7)."""
+    from _storage_seed import analyser
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        judge = analyser(conn, 'face_expressions', 'purge-test')
+        conn.execute(
+            'UPDATE faces SET eyes_closed = 0.9, smile = 0.1 WHERE project_id = %s',
+            (world.project,),
+        )
+        for photo in world.photos:
+            conn.execute(
+                'INSERT INTO photo_face_traits (photo_key, project_id, analyser_id, judged_faces, '
+                'closed_faces, smiling_faces) VALUES (%s, %s, %s, 1, 1, 0)',
+                (photo, world.project, judge),
+            )
+            conn.execute(
+                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+                "VALUES (%s, %s, 'face_expressions', %s, 'done')",
+                (photo, world.project, judge),
+            )
+
+
+@pytest.mark.parametrize('chunk', [1000, 1])
+def test_faces_all_removes_the_scores_the_counts_and_the_ledger_rows_of_the_expressions(
+    pg: Any, monkeypatch: pytest.MonkeyPatch, chunk: int
+) -> None:
+    monkeypatch.setattr(runner, 'CHUNK', chunk)
+    world: World = _world(pg, f'purge-faces-expr-{chunk}')
+    other: World = _world(pg, f'purge-faces-expr-other-{chunk}')
+    _seed_expressions(pg, world)
+    _seed_expressions(pg, other)
+    job = _job(pg, world.project)
+
+    done = _run(purges.erase_all_faces(job, world.project))
+
+    assert done['face_traits'] == len(world.photos)
+    for table, kind in (('photo_face_traits', None), ('analysis_ledger', 'face_expressions')):
+        where = 'project_id = %s' + ('' if kind is None else f" AND kind = '{kind}'")
+        ((left,),) = _rows(pg, f'SELECT count(*) FROM {table} WHERE {where}', world.project)
+        assert left == 0, table
+        ((kept,),) = _rows(pg, f'SELECT count(*) FROM {table} WHERE {where}', other.project)
+        assert kept == len(other.photos), table
+    assert _audit(pg, 'faces')[-1]['face_traits'] == len(world.photos)
+    assert _counts(pg, world.project)['photos'] == 3

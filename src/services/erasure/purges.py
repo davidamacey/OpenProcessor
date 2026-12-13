@@ -2,8 +2,10 @@
 
 ``faces_all``: every face of the project, then every person entity of it. A chunk of at most
 ``runner.CHUNK`` faces is one transaction in the guard of the project's row (the faces locked
-``FOR UPDATE`` at rank 7, their vectors, claims, person operations and explicit entries, then the rows;
-their crop files go after the commit), then chunks of person entities (their operations, the
+``FOR UPDATE`` at rank 7, their vectors, claims, person operations and explicit entries, then the rows, which hold the
+blink and smile scores; their crop files go after the commit). The same chunk deletes up to ``runner.CHUNK``
+``photo_face_traits`` rows (the counts made from those scores, which a photo with no face has too) and the
+``face_expressions`` ledger rows of their photos, so a later switch-on judges the faces again. Then chunks of person entities (their operations, the
 smart-album clauses that name them, the entity rows), then the phone hints of the faces' kind (the capture
 quality a phone read in a face). The photos stay.
 
@@ -36,7 +38,15 @@ if TYPE_CHECKING:
 
     from src.db.repos.projects import ProjectRow
 
-FACE_COUNTS = ('faces', 'persons', 'operations', 'smart_albums', 'files', 'phone_hints')
+FACE_COUNTS = (
+    'faces',
+    'persons',
+    'operations',
+    'smart_albums',
+    'files',
+    'phone_hints',
+    'face_traits',
+)
 STOPPED_FACES_ON = 'faces_on'
 """The ``stopped`` value of a library's purge that met its face switch turned back on."""
 TEXT_COUNTS = ('text_lines', 'phone_hints')
@@ -47,12 +57,23 @@ async def _face_chunk(project: ProjectRow, row: repo.JobRow) -> tuple[repo.JobRo
     async with async_session_factory()() as session, deployment_tx(session, runner.REASON):
         await repo.set_guard(session, row.id)
         faces = await purge_repo.lock_first_faces(session, project.id, runner.CHUNK)
-        if not faces:
+        traits = await purge_repo.delete_face_traits(session, project.id, runner.CHUNK)
+        if not faces and not traits:
             return row, False
-        moved, entries = await runner.take_faces(
-            session, project, faces, [], keep_faces=False, every_operation=True
+        await purge_repo.forget_expressions_read(session, project.id, traits)
+        moved, entries = (
+            await runner.take_faces(
+                session, project, faces, [], keep_faces=False, every_operation=True
+            )
+            if faces
+            else ({'faces': 0, 'operations': 0}, [])
         )
-        counts = runner.added(row.counts, faces=moved['faces'], operations=moved['operations'])
+        counts = runner.added(
+            row.counts,
+            faces=moved['faces'],
+            operations=moved['operations'],
+            face_traits=len(traits),
+        )
         await repo.finish_chunk(session, project.id, row.id, counts, entries)
     pending = (*row.pending_files, *entries)
     return repo.JobRow(row.id, row.project_id, row.state, counts, pending), True
