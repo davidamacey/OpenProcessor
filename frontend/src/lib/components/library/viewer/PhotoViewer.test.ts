@@ -402,7 +402,7 @@ describe('the viewer picture and the photos beside it', () => {
 describe('the deep-zoom viewer', () => {
   const TARGETS = [
     { kind: 'face', box: [0.4, 0.4, 0.6, 0.5], label: 'Sharpest face' },
-    { kind: 'subject', box: [0.1, 0.1, 0.9, 0.9], label: 'Main subject: car' },
+    { kind: 'subject', box: [0.1, 0.1, 0.9, 0.9], label: 'Main subject: dog' },
   ];
   const click = (testid: string) =>
     document.querySelector<HTMLElement>(`[data-testid=${testid}]`)!.click();
@@ -493,7 +493,7 @@ describe('the deep-zoom viewer', () => {
     flushSync();
     expect(
       document.querySelector('[data-testid=viewer-focus-label]')!.textContent!.trim(),
-    ).toBe('Main subject: car');
+    ).toBe('Main subject: dog');
     click('viewer-focus');
     flushSync();
     expect(

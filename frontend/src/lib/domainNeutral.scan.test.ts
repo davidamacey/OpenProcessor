@@ -65,6 +65,8 @@ const VEHICLE_FEATURE_FILES: readonly string[] = [
   'lib/components/library/viewer/DrawPlateDialog.svelte',
   'lib/components/library/viewer/DrawPlateDialog.test.ts',
   'lib/components/library/viewer/PhotoViewer.svelte',
+  'lib/components/library/viewer/ViewerPicture.svelte',
+  'lib/components/library/viewer/ViewerToolbar.svelte',
   'lib/components/ui/iconRegistry.ts',
   'lib/library/navEntries.ts',
   'lib/library/plateReadings.svelte.test.ts',
@@ -83,6 +85,8 @@ const ALLOWED: Record<string, string> = {
   'lib/domainNeutral.scan.test.ts': 'this file: it spells out the patterns it scans for',
   'lib/test/fixtures/trainRun.ts':
     "real served fixtures captured verbatim from a live train run (see the file header) — the class names in its per-class table are that deployment's own registry, not domain fiction",
+  'lib/test/fixtures/processingVideoServed.json':
+    "a served response captured verbatim: the setting descriptions are the backend's own text about reading the plates on vehicles in videos (a first-class library feature, owner decision of 6 December 2026)",
   ...Object.fromEntries(VEHICLE_FEATURE_FILES.map((f) => [f, VEHICLE_FEATURE_REASON])),
 };
 
