@@ -371,7 +371,7 @@ class LibrarySettings(LibraryResponse):
     plate_text_mode: PlateTextMode = Field(
         description='The plate reading mode in force: `raw` reads and stores the text of plates, `off` '
         "reads none (the lower of the library's own choice and the deployment ceiling). It is changed "
-        'with `PUT {P}/plate_text/policy`, never here; read only.'
+        'with `PUT {P}/privacy`, never here; read only.'
     )
     plate_text_available: bool = Field(
         description='Whether plates can be read here: the plate detector is installed and the '
