@@ -3,6 +3,7 @@
    * What the memory holds: why the memory was made and what it is about, its chapters with their photos (each opens
    * in the viewer; a video opens at its highlight, with that frame and its time shown) and the cover marked, as the server serves them.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { resolve } from '$app/paths';
   import FrameTileView from '$components/library/FrameTileView.svelte';
   import MomentBadge from '$components/library/MomentBadge.svelte';
@@ -58,6 +59,11 @@
                   class="aspect-square w-full bg-surface-2 object-cover"
                 />
               {/if}
+              <RedactLayer
+                boxes={photo.redact}
+                pending={photo.redact_pending}
+                aspect={photo.aspect}
+              />
               {#if photo.moment}<MomentBadge moment={photo.moment} />{/if}
             </a>
             {#if photo.role === 'cover'}

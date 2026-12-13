@@ -89,6 +89,7 @@ const SCANNED_FILES = [
   'lib/api_libraryPoints.ts',
   'lib/api_libraryVideo.ts',
   'lib/api_plateText.ts',
+  'lib/api_privacy.ts',
   'lib/api_libraryExclusions.ts',
   'lib/api_libraryThings.ts',
   'lib/api_librarySettings.ts',

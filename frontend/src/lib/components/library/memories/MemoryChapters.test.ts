@@ -104,4 +104,38 @@ describe('MemoryChapters', () => {
     expect(photo!.querySelector('img')!.getAttribute('src')).toContain('/t/p1');
     expect(photo!.querySelector('[data-testid="tile-moment"]')).toBeNull();
   });
+
+  it('draws the served blur on a chapter photo, and covers one whose boxes are pending', () => {
+    const photo = (id: string, over: object) => ({
+      ...momentTile(id),
+      role: 'member',
+      redact: [],
+      redact_pending: false,
+      ...over,
+    });
+    const el = mountUi(MemoryChapters, {
+      memory: {
+        chapters: [
+          {
+            idx: 0,
+            title: 'Day',
+            caption: null,
+            photos: [
+              photo('a', {
+                redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
+              }),
+              photo('b', { redact_pending: true }),
+            ],
+          },
+        ],
+        meanings: [],
+        why: [],
+        about: [],
+        reasons: [],
+      } as unknown as Memory,
+    });
+    const tiles = [...el.querySelectorAll('[data-testid="chapter-photo"]')];
+    expect(tiles[0]!.querySelector('[data-testid="redact-box"]')).not.toBeNull();
+    expect(tiles[1]!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+  });
 });

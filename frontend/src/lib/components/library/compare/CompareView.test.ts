@@ -20,9 +20,11 @@ interface Made {
 }
 const stages = vi.hoisted(() => ({ made: [] as Made[] }));
 vi.mock('$components/library/viewer/DeepZoomStage.svelte', () => ({
-  default: function Stage(_anchor: unknown, props: Record<string, unknown>) {
+  default: function Stage(anchor: unknown, props: Record<string, unknown>) {
     const rec: Made = { props, calls: [] };
     stages.made.push(rec);
+    // The real stage mounts its overlay snippet in the photo's rectangle.
+    (props.overlay as ((a: unknown) => void) | undefined)?.(anchor);
     return {
       show: (vp: unknown) => rec.calls.push(['show', vp]),
       showFocus: (box: unknown) => rec.calls.push(['showFocus', box]),
@@ -112,6 +114,25 @@ describe('the panes', () => {
   it('gives every pane the stage overlay slot', async () => {
     await open(2);
     for (const made of stages.made) expect(typeof made.props.overlay).toBe('function');
+  });
+
+  it('draws the blur and cover each photo is served with, in its own pane only', async () => {
+    api.get.mockResolvedValue({
+      members: [
+        member(1, {
+          redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.2, 0.3] }],
+        }),
+        member(2, { redact_pending: true }),
+        member(3),
+      ],
+    });
+    mountUi(CompareView, { imageIds: ['p1', 'p2', 'p3'], onclose: vi.fn() });
+    await settle();
+    const panes = [...document.querySelectorAll('[data-testid=compare-pane]')];
+    const drawn = (el: Element, id: string) =>
+      el.querySelectorAll(`[data-testid=${id}]`).length;
+    expect(panes.map((p) => drawn(p, 'redact-box'))).toEqual([1, 0, 0]);
+    expect(panes.map((p) => drawn(p, 'redact-pending'))).toEqual([0, 1, 0]);
   });
 });
 

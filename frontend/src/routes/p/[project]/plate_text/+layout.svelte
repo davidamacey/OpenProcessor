@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Plate text: the groups of items that carry one text, a search by reading, and the
-   * privacy mode. Each is its own route, so reload and Back work; the photos of one group
+   * privacy settings. Each is its own route, so reload and Back work; the photos of one group
    * belong to the Groups tab.
    *
    * Docs read: SvelteKit routing, nested layouts (svelte.dev/docs/kit/routing#layout).
@@ -11,7 +11,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
-  import { createPolicyController } from '$lib/plateText/policyController.svelte';
+  import { createPrivacyController } from '$lib/privacy/privacyController.svelte';
   import { projectHref } from '$lib/projectPaths';
 
   let { children } = $props();
@@ -22,12 +22,12 @@
     { id: 'privacy', path: '/plate_text/privacy', label: 'Privacy' },
   ] as const;
   // With text not stored, Groups and Search can only be empty: only Privacy stays open.
-  const policy = createPolicyController();
+  const privacy = createPrivacyController();
   onMount(() => {
-    void policy.load();
-    return () => policy.dispose();
+    void privacy.load();
+    return () => privacy.dispose();
   });
-  const stored = $derived(policy.policy?.effective_mode !== 'off');
+  const stored = $derived(privacy.settings?.effective_mode !== 'off');
   const current = $derived(
     TABS.find((t) => t.id !== 'groups' && page.url.pathname.endsWith(t.path))?.id ??
       'groups',

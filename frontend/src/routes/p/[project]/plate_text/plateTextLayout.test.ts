@@ -6,30 +6,31 @@ import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { mountUi, snip } from '$lib/test/mountUi';
 
-const api = vi.hoisted(() => ({
-  getPlateTextPolicy: vi.fn(),
-  putPlateTextPolicy: vi.fn(),
-}));
-vi.mock('$lib/api_plateText', () => api);
+const api = vi.hoisted(() => ({ getPrivacy: vi.fn(), putPrivacy: vi.fn() }));
+vi.mock('$lib/api_privacy', () => api);
 vi.mock('$app/state', () => ({
   page: { url: new URL('http://x/p/default/plate_text') },
 }));
 
 import Layout from './+layout.svelte';
 
-const policy = (effective_mode: string) => ({
-  mode: effective_mode,
+const privacy = (effective_mode: string) => ({
+  plate_mode: effective_mode,
   ceiling: 'raw',
   effective_mode,
   modes_offered: ['off', 'raw'],
   raw_retention_days: null,
+  faces: { in_app: 'show', shares: 'show', exports: 'show' },
+  plates: { in_app: 'show', shares: 'show', exports: 'show' },
+  faces_enabled: null,
   revision: 1,
+  purge_job_id: null,
 });
 
 async function tabs(mode: string): Promise<Record<string, string | null>> {
-  api.getPlateTextPolicy.mockResolvedValue(policy(mode));
+  api.getPrivacy.mockResolvedValue(privacy(mode));
   const el = mountUi(Layout, { children: snip('<p>body</p>') });
-  await vi.waitFor(() => expect(api.getPlateTextPolicy).toHaveBeenCalled());
+  await vi.waitFor(() => expect(api.getPrivacy).toHaveBeenCalled());
   await new Promise((r) => setTimeout(r));
   flushSync();
   return Object.fromEntries(

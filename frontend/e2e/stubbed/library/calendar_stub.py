@@ -24,7 +24,7 @@ from fixtures.contract import job
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections_stub import serve_collections
 from encoder_stub import serve_encoder
-from fixtures.wire import library_model, plate_text_policy
+from fixtures.wire import library_model, privacy_settings
 from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX, serve_library, tile
 from stub_places_search import suggestions
@@ -642,8 +642,8 @@ def _serve_settings(stub: Any, data: CalendarData) -> None:
     serve_holiday_places(stub)
     stub.on('PATCH', r'/library/settings$', patch)
     stub.on('GET', r'/library/meanings/status$', lambda *_: data.things)
-    # The Privacy section reads the text policy for the days it keeps a reading.
-    stub.on('GET', r'/plate_text/policy$', lambda *_: plate_text_policy())
+    # The Privacy section reads the privacy settings.
+    stub.on('GET', r'/privacy$', lambda *_: privacy_settings())
     stub.on(
         'GET',
         r'/library/search/suggest$',

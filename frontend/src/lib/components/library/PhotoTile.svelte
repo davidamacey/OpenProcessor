@@ -16,13 +16,16 @@
    * selects, and the viewer plays the clip on a press. A Live Photo plays the address its served
    * playback plan gives (`motion/playback`), asked at the first hover, and plays nothing when the
    * plan has no clip a browser can open as it is; the viewer says why. A video found by what is in it (a search hit, a class, a person, a rule) says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
-   * its poster exists the tile shows a video mark in place of a broken picture.
+   * its poster exists the tile shows a video mark in place of a broken picture. The served blur
+   * and cover boxes of the faces and plates are drawn over the picture (`RedactLayer`), and a tile
+   * still waiting for them is covered.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
   import FrameTileView from '$components/library/FrameTileView.svelte';
   import MomentBadge from '$components/library/MomentBadge.svelte';
   import { openMotionPlayback } from '$components/library/bundles/motionPlayback';
   import type { PlaybackController } from '$components/library/video/playbackController.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import { ICONS, type IconName } from '$components/ui/iconRegistry';
   import type { PhotoTile as Tile, VideoMoment } from '$contracts/ts/libraryWire';
@@ -69,7 +72,10 @@
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
   const isVideo = $derived(photo.media_kind === 'video');
-  const clip = $derived(photo.motion_url ?? photo.preview_url);
+  // A moving preview has no served boxes for its later frames: a tile that carries a blur or a
+  // cover, or waits for one, plays nothing.
+  const covered = $derived(photo.redact.length > 0 || photo.redact_pending);
+  const clip = $derived(covered ? null : (photo.motion_url ?? photo.preview_url));
   // A Live Photo's clip is the plan's address, asked once at the first hover; a video's is its preview.
   let plan = $state<PlaybackController | null>(null);
   let asked = false;
@@ -166,6 +172,7 @@
         data-testid="tile-clip"
       ></video>
     {/if}
+    <RedactLayer boxes={photo.redact} pending={photo.redact_pending} />
   </button>
   {#if selected}
     <span

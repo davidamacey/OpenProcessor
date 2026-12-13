@@ -1,14 +1,13 @@
 <script lang="ts">
   /**
    * One photo of a compare: a deep-zoom stage, its number, and under it what the server said about
-   * it (when it was taken, the facts that decide a keep, where the key `e` zooms to). The stage's
-   * overlay slot is passed through, so the privacy layer of the viewer covers every pane the same
-   * way. The pane draws and zooms; the compare view decides what follows what.
+   * it (when it was taken, the facts that decide a keep, where the key `e` zooms to). The served
+   * blur and cover of the photo are drawn in the stage's overlay, so they follow the zoom in every
+   * pane the same way as in the viewer. The pane draws and zooms; the compare view decides what
+   * follows what.
    */
-  import type { Snippet } from 'svelte';
-  import DeepZoomStage, {
-    type StageOverlay,
-  } from '$components/library/viewer/DeepZoomStage.svelte';
+  import DeepZoomStage from '$components/library/viewer/DeepZoomStage.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import type { CompareMember } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { formatLocalTime } from '$lib/library/metadataFormat';
@@ -26,7 +25,6 @@
     onfocus: () => void;
     onviewport: (viewport: Viewport) => void;
     ongesture: () => void;
-    overlay?: Snippet<[StageOverlay, CompareMember]>;
   }
   let {
     member,
@@ -37,7 +35,6 @@
     onfocus,
     onviewport,
     ongesture,
-    overlay,
   }: Props = $props();
 
   let stage: DeepZoomStage | undefined = $state();
@@ -65,8 +62,8 @@
   }
 </script>
 
-{#snippet stageOverlay(o: StageOverlay)}
-  {@render overlay?.(o, member)}
+{#snippet stageOverlay()}
+  <RedactLayer boxes={member.redact} pending={member.redact_pending} />
 {/snippet}
 
 <section

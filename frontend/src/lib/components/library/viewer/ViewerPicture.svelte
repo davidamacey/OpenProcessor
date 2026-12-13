@@ -2,7 +2,8 @@
   /**
    * The flat picture of the photo viewer: the deep-zoom stage with the layers a photo can carry,
    * mounted in the stage's overlay so each follows every zoom and pan: the Live Photo motion, the
-   * selectable text, the box drawn for a missed face or plate, the faces and the plates. The
+   * selectable text, the box drawn for a missed face or plate, the faces and the plates, and the
+   * served blur and cover of what the person chose to cover (last, so nothing shows through). The
    * edited version of a photo is drawn as one picture; every other photo is its served pyramid.
    * A picture that does not load shows the typed reason with Retry.
    */
@@ -15,6 +16,7 @@
   import DrawFace from '$components/library/viewer/DrawFace.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import type { PhotoDetail, PlateTextReading } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
@@ -147,6 +149,7 @@
       {#if plates}
         <PlateBoxes readings={plates} />
       {/if}
+      <RedactLayer boxes={detail.redact} pending={detail.redact_pending} />
     {/snippet}
   </DeepZoomStage>
 {/key}

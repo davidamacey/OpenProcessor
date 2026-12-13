@@ -5,6 +5,7 @@
    * what it would erase (the served counts and, when a trained model still uses copies, the
    * served sentence about it), then asks once.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import { tick } from 'svelte';
@@ -400,14 +401,23 @@
             data-image-id={p.image_id}
             onclick={() => toggle(p.image_id)}
           >
-            <img
-              src={resolveApiUrl(p.thumbnail_url)}
-              alt=""
-              loading="lazy"
-              class="aspect-square w-full object-cover {on
+            <span
+              class="relative block aspect-square w-full {on
                 ? 'scale-90 rounded-control'
                 : ''}"
-            />
+            >
+              <img
+                src={resolveApiUrl(p.thumbnail_url)}
+                alt=""
+                loading="lazy"
+                class="size-full object-cover"
+              />
+              <RedactLayer
+                boxes={p.redact}
+                pending={p.redact_pending}
+                aspect={p.aspect}
+              />
+            </span>
             <span
               class="absolute top-2 left-2 text-fg-1 {on
                 ? 'text-accent-text'

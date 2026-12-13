@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
-  getPlateTextPolicy,
   getPlateTextWords,
   listPlateTextGroups,
   listPhotosOfText,
-  putPlateTextPolicy,
 } from '$lib/api_plateText';
 
 const fetchMock = vi.fn();
@@ -30,29 +28,6 @@ describe('the words route', () => {
   it('reads the served words from the project scope', async () => {
     await getPlateTextWords();
     expect(call().url.pathname).toBe('/curation/projects/shop/plate_text/words');
-  });
-});
-
-describe('the privacy policy routes', () => {
-  it('reads the policy from the project scope, not the library scope', async () => {
-    await getPlateTextPolicy();
-    expect(call().url.pathname).toBe('/curation/projects/shop/plate_text/policy');
-  });
-
-  it('writes the policy as a PUT of the picked mode and the revision last read', async () => {
-    await putPlateTextPolicy({
-      mode: 'raw',
-      raw_retention_days: 90,
-      expected_revision: 3,
-    });
-    const { url, init } = call();
-    expect(url.pathname).toBe('/curation/projects/shop/plate_text/policy');
-    expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({
-      mode: 'raw',
-      raw_retention_days: 90,
-      expected_revision: 3,
-    });
   });
 });
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Reads the privacy mode and draws its content only while text is on. While the effective mode
+   * Reads the privacy settings and draws its content only while text is on. While the effective mode
    * is off the page shows that nothing is stored, and nothing a screen kept from an earlier
    * answer is drawn.
    */
@@ -8,26 +8,26 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import OffNotice from './OffNotice.svelte';
-  import { createPolicyController } from '$lib/plateText/policyController.svelte';
+  import { createPrivacyController } from '$lib/privacy/privacyController.svelte';
 
   let { children }: { children: Snippet } = $props();
 
-  const policy = createPolicyController();
+  const privacy = createPrivacyController();
   onMount(() => {
-    void policy.load();
-    return () => policy.dispose();
+    void privacy.load();
+    return () => privacy.dispose();
   });
 </script>
 
-{#if policy.error}
+{#if privacy.error}
   <ErrorState
     title="The privacy setting did not load"
-    message={policy.error}
-    onretry={() => void policy.load()}
+    message={privacy.error}
+    onretry={() => void privacy.load()}
   />
-{:else if !policy.policy}
+{:else if !privacy.settings}
   <Skeleton block class="h-40" />
-{:else if policy.policy.effective_mode === 'off'}
+{:else if privacy.settings.effective_mode === 'off'}
   <OffNotice />
 {:else}
   {@render children()}

@@ -6,6 +6,7 @@
    * yourself is never overwritten. The limits and weights open in a drawer. Two to four ticked
    * photos open side by side in the compare view.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import CompareView from '$components/library/compare/CompareView.svelte';
@@ -198,7 +199,7 @@
                 href={resolve(
                   libraryHref(`/library/photo/${encodeURIComponent(s.image_id)}`) as '/',
                 )}
-                class="block overflow-hidden rounded-card bg-surface-2"
+                class="relative block overflow-hidden rounded-card bg-surface-2"
                 aria-label="Open {s.alt}"
                 data-testid="culling-photo"
                 data-image-id={s.image_id}
@@ -209,6 +210,11 @@
                   alt={s.alt}
                   loading="lazy"
                   class="aspect-[4/3] w-full object-cover"
+                />
+                <RedactLayer
+                  boxes={s.redact}
+                  pending={s.redact_pending}
+                  aspect={s.aspect}
                 />
               </a>
               <label class="flex items-center gap-2 text-meta text-fg-2 touch:min-h-11">

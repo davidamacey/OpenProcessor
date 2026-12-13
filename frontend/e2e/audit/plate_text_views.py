@@ -155,8 +155,8 @@ def build() -> list[Any]:
                 State(
                     'full',
                     served(
-                        policy=wire.plate_text_policy(
-                            mode='off', ceiling='off', effective_mode='off'
+                        policy=wire.privacy_settings(
+                            plate_mode='off', ceiling='off', effective_mode='off'
                         )
                     ),
                     '[data-testid=privacy-mode]',

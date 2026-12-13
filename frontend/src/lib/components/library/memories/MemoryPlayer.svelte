@@ -11,7 +11,7 @@
    */
   import { onDestroy, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
-  import type { TimelineDocument } from '$contracts/ts/libraryWire';
+  import type { MemoryPhoto, TimelineDocument } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { musicAudioUrl } from '$lib/api_libraryMemories';
   import { releasesMedia } from '$lib/library/mediaRelease';
@@ -35,12 +35,13 @@
     previewUrls: Record<string, string>;
     aspects: ReadonlyMap<string, number>;
     alts: ReadonlyMap<string, string>;
+    covers: ReadonlyMap<string, Pick<MemoryPhoto, 'redact' | 'redact_pending'>>;
     /** The chosen track as a person reads it ("Dawn, A. Artist"), or null for no music. */
     musicLabel: string | null;
     /** Opens where the track is chosen; shown beside "No music chosen" when there is a handler. */
     onchoosemusic?: () => void;
   }
-  let { timeline, previewUrls, aspects, alts, musicLabel, onchoosemusic }: Props =
+  let { timeline, previewUrls, aspects, alts, covers, musicLabel, onchoosemusic }: Props =
     $props();
 
   const length = $derived(totalDuration(timeline));
@@ -58,8 +59,16 @@
   let clips = $state.raw<Record<string, ClipSource>>({});
   let clipFailed = $state.raw<Record<string, ClipFailure>>({});
   let video: ClipElement | undefined = $state();
+  // A moving clip has no served boxes for its later frames: a video that carries a blur or a cover,
+  // or whose boxes are not all there, shows its still, which the stage covers.
+  const clipCovered = $derived.by(() => {
+    const cover = moment ? covers.get(moment.imageId) : undefined;
+    return !cover || cover.redact.length > 0 || cover.redact_pending;
+  });
   const clip = $derived(
-    moment ? clipTarget(clips[moment.imageId], clipFailed[moment.imageId]) : null,
+    moment && !clipCovered
+      ? clipTarget(clips[moment.imageId], clipFailed[moment.imageId])
+      : null,
   );
   const clipSrc = $derived(clip?.url ?? null);
 
@@ -202,6 +211,7 @@
       {previewUrls}
       {aspects}
       {alts}
+      {covers}
       {reduced}
       {clipSrc}
       clipMedia={clip?.media}

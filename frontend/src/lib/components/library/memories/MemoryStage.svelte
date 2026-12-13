@@ -6,15 +6,18 @@
    * blurred fill when a rectangle has another shape than the output (the render does the same). A
    * shot that shares its frame is drawn in a cell next to its neighbours; the chapter's title stands
    * over the first shot of a chapter. Which motion, cell, slide or title a shot has is the server's;
-   * nothing is chosen here. With reduced motion the pictures hold still and every change between
+   * nothing is chosen here. The served blur and cover of each photo are drawn in the photo's own
+   * rectangle (through the same transform as the picture), and a photo the server did not describe,
+   * or whose boxes are pending, is covered whole. With reduced motion the pictures hold still and every change between
    * shots is a crossfade (https://developer.mozilla.org/docs/Web/CSS/@media/prefers-reduced-motion).
    */
   import '@videojs/html/media/hlsjs-video';
   import { resolveApiUrl } from '$lib/api';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
-  import type { TimelineDocument } from '$contracts/ts/libraryWire';
+  import type { MemoryPhoto, TimelineDocument } from '$contracts/ts/libraryWire';
   import { cropTransform, isWholePhoto, type Frame } from './timelineFrames';
   import type { ClipElement } from './clipPlayback';
   import { presetFacts } from './memoryWords';
@@ -27,6 +30,8 @@
     /** Width over height of each photo of the memory. */
     aspects: ReadonlyMap<string, number>;
     alts: ReadonlyMap<string, string>;
+    /** The blur and cover served for each photo of the memory. */
+    covers: ReadonlyMap<string, Pick<MemoryPhoto, 'redact' | 'redact_pending'>>;
     reduced?: boolean;
     /** The file a clip shot plays now, or null (the still shows). The player drives the element. */
     clipSrc?: string | null;
@@ -43,6 +48,7 @@
     previewUrls,
     aspects,
     alts,
+    covers,
     reduced = false,
     clipSrc = null,
     clipMedia = 'video',
@@ -73,7 +79,12 @@
   function shotView(index: number, progress: number, frameAspect: number) {
     const item = timeline.items[index]!;
     const aspect = aspects.get(item.image_id) ?? null;
+    const cover = covers.get(item.image_id);
     return {
+      boxes: cover?.redact ?? [],
+      // A photo nobody described to this stage is covered whole.
+      pending: cover?.redact_pending ?? true,
+      aspect,
       item,
       src: previewUrls[item.image_id] ? resolveApiUrl(previewUrls[item.image_id]!) : null,
       alt: alts.get(item.image_id) ?? '',
@@ -102,6 +113,12 @@
         data-motion={v.item.motion.kind}
         onerror={failed}
       />
+      <RedactLayer
+        boxes={v.boxes}
+        pending={v.pending || v.aspect === null}
+        aspect={v.aspect ?? undefined}
+        fit="contain"
+      />
     {:else}
       <img
         src={v.src}
@@ -112,6 +129,12 @@
         data-motion={v.item.motion.kind}
         onerror={failed}
       />
+      <div
+        class="pointer-events-none absolute top-0 left-0 size-full max-w-none origin-top-left"
+        style:transform={v.transform}
+      >
+        <RedactLayer boxes={v.boxes} pending={v.pending} />
+      </div>
     {/if}
   {/if}
   {#if v.item.caption}
