@@ -334,6 +334,7 @@ def test_section_11_offset_site_is_found(tmp_path: Path) -> None:
         'src/db/repos/ingest_sources.py',
         'src/db/repos/training_runs.py',
         'src/db/repos/near_dup.py',
+        'src/db/repos/records.py',
         'src/services/curation/dataset_import/rows.py',
     ):
         assert not any('offset' in s.flags for s in _real(rel)), rel

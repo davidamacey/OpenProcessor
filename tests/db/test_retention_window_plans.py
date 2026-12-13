@@ -1,6 +1,7 @@
 """Plans of the retention deletes that rank by a window instead of ``OFFSET`` (pending the wave run: needs PostgreSQL 18).
 
-``near_dup.prune_runs_statement`` picks the runs past the newest ``keep`` of a level by ``row_number() OVER (...)``. Run as the application role under row-level security (``_app_plan``),
+``near_dup.prune_runs_statement`` and ``records.prune_group_statement`` pick the rows past the newest ``keep`` of
+a group by ``row_number() OVER (...)``. Run as the application role under row-level security (``_app_plan``),
 against a project of 2,000 rows beside other projects' 20,000: each plan must read the project's rows by an
 index, hold no sequential scan of the table, no OFFSET and no JIT section.
 """
@@ -17,7 +18,9 @@ from _app_plan import app_explain
 from _research_seed import make_profile, make_project
 from sqlalchemy.dialects import postgresql
 
+from src.db.models.datasets import LabelOperation
 from src.db.repos.near_dup import prune_runs_statement
+from src.db.repos.records import prune_group_statement
 
 
 pytestmark = pytest.mark.db
@@ -46,7 +49,13 @@ def seeded(pg):
                 "now() - g * interval '1 minute', now() FROM generate_series(1, %(n)s) g",
                 {'p': owner, 'c': cfg, 'r': rev, 'n': n},
             )
+            conn.execute(
+                'INSERT INTO label_operations (project_id, kind, status, params, created_by) '
+                "SELECT %(p)s, 'class_set', 'applied', '{}'::jsonb, 'person' FROM generate_series(1, %(n)s)",
+                {'p': owner, 'n': n},
+            )
         conn.execute('ANALYZE near_dup_runs')
+        conn.execute('ANALYZE label_operations')
         yield conn, project
 
 
@@ -70,6 +79,12 @@ def _nodes(plan: dict[str, Any]):
     ('relation', 'build'),
     [
         ('near_dup_runs', lambda project: prune_runs_statement(project, 'item', 3)),
+        (
+            'label_operations',
+            lambda project: prune_group_statement(
+                project, keep=500, group=LabelOperation.created_by == 'person'
+            ),
+        ),
     ],
 )
 def test_the_retention_delete_ranks_the_projects_rows_by_index_without_offset(
