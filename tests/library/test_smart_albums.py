@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, exact_count_sql, rule_fields
+from src.db.repos import library_smart_albums
 from src.db.repos.photo_reads import PictureRef
 from src.db.session import async_session_factory, project_tx
 from src.domain.holidays import holiday_token
@@ -64,7 +65,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         calls['statements'].append((str(statement), params, budget_ms))
         return calls.get('answer')
 
-    monkeypatch.setattr(smart_albums, 'rows_in_budget', rows)
+    monkeypatch.setattr(library_smart_albums, 'rows_in_budget', rows)
     monkeypatch.setattr(
         query,
         'library_scope',
