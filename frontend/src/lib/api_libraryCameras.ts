@@ -2,7 +2,7 @@
  * The camera clocks (`{prefix}/library/cameras...`): the bodies of the library, the seconds each clock is
  * off, and the offset a pair of photos shows. Wire models are the generated `contracts/ts/libraryWire.ts`.
  */
-import { apiFetch, scoped } from '$lib/api';
+import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   CameraClockEdit,
   CameraClockResult,
@@ -16,8 +16,7 @@ export function getCameras(
   cursor?: string | null,
   signal?: AbortSignal,
 ): Promise<Cameras> {
-  const q = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-  return apiFetch<Cameras>(`${scoped()}/library/cameras${q}`, {}, signal);
+  return apiFetch<Cameras>(`${scoped()}/library/cameras${qs({ cursor })}`, {}, signal);
 }
 
 /** `PUT {L}/cameras/{camera_id}/clock`: the whole clock of a body; `dry_run` counts and writes nothing. */
