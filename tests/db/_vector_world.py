@@ -299,32 +299,29 @@ def late_world_seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
         return world_handle(_build_late(conn))
 
 
-def _declared_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World | None:
+def _declared_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World:
     declared = declared_seed(request.module, 'PG_SEED')
-    return None if declared is None else world_from_handle(seed_handle(pg, declared))
+    if declared is None:
+        msg = f'{request.module.__name__} uses a cached world and must declare PG_SEED'
+        raise TypeError(msg)
+    return world_from_handle(seed_handle(pg, declared))
 
 
 @pytest.fixture(scope='module')
 def search_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World:
     """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for
     each; ``NEIGHBOUR_ROWS`` items of another project sit in the same tables. No test of a module
-    changes its rows: a test that does asks for ``scratch_world``. A module that declares ``PG_SEED`` with
-    ``search_world_seed`` gets the world of its cached copy; one that declares none builds it."""
-    if (declared := _declared_world(request, pg)) is not None:
-        return declared
-    with service_env(pg), _super_conn(pg) as conn:
-        return _build_search(conn)
+    changes its rows: a test that does asks for ``scratch_world``. The module declares ``PG_SEED`` with
+    ``search_world_seed`` and gets the world of its cached copy."""
+    return _declared_world(request, pg)
 
 
 @pytest.fixture(scope='module')
 def late_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World:
     """A project of ``LATE_ROWS`` items created AFTER another project's (its keys are the later ones), with
-    the vector tables vacuumed as a live table is, so an index-only scan sees the visibility map. A module
-    that declares ``PG_SEED`` with ``late_world_seed`` gets the world of its cached copy."""
-    if (declared := _declared_world(request, pg)) is not None:
-        return declared
-    with service_env(pg), _super_conn(pg) as conn:
-        return _build_late(conn)
+    the vector tables vacuumed as a live table is, so an index-only scan sees the visibility map. The
+    module declares ``PG_SEED`` with ``late_world_seed``."""
+    return _declared_world(request, pg)
 
 
 @pytest.fixture
