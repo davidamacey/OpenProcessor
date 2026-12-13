@@ -67,6 +67,8 @@ Every model is a `model.safetensors` and a `model.json` under `models/<name>/<ve
 | `yolo26_small_trt` | Detector (YOLO26) | 16 | 2 |
 | `scrfd_10g_bnkps_uint8` / `scrfd_10g_bnkps` | Face detector (uint8 input builds are the engine's) | 16 | 1 |
 | `arcface_w600k_r50_uint8` / `arcface_w600k_r50` | Face recognition, 512-d | 128 | 1 |
+| `facemesh_v2` | Face landmarker (MediaPipe FaceMesh V2, 256 by 256 crop, 478 points and a presence logit) | 32 | 1 |
+| `blendshape_v2` | Face blendshapes (52 scores from 146 landmark points); the engine reads eyes closed and smile from them | 64 | 1 |
 | `pe_image_encoder`, `pe_crop_encoder` | PE-Core frame and crop vectors (two spaces) | 32 | 1 |
 | `pe_text_encoder` | PE-Core text tower | 32 | 1 |
 | `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | MobileCLIP2 pair | 64 | 1 and 2 |

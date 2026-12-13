@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 LIB = 'scripts/lib/model_setup.sh'
 FP32_FACE_MODELS = {'scrfd_10g_bnkps', 'arcface_w600k_r50'}
 UINT8_FACE_MODELS = {'scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8'}
-FACE_MODELS = FP32_FACE_MODELS | UINT8_FACE_MODELS
+EXPRESSION_MODELS = {'facemesh_v2', 'blendshape_v2'}
+FACE_MODELS = FP32_FACE_MODELS | UINT8_FACE_MODELS | EXPRESSION_MODELS
 
 
 def _source(extra: str) -> str:
@@ -448,9 +449,11 @@ def test_running_only_the_faces_group_with_faces_off_fails_without_touching_dock
     assert not (tmp_path / 'dc.log').exists()
 
 
-def test_the_faces_group_installs_the_uint8_models_the_frame_engine_runs(bash) -> None:
+def test_the_faces_group_installs_the_uint8_models_the_frame_engine_runs(
+    bash,
+) -> None:
     models = bash(_source('model_setup_group_models faces')).stdout.split()
-    assert set(models) == UINT8_FACE_MODELS
+    assert set(models) == UINT8_FACE_MODELS | EXPRESSION_MODELS
 
 
 def test_the_uint8_face_models_are_required_and_generate_a_config(bash) -> None:
