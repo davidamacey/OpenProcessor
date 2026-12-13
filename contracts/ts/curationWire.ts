@@ -16,21 +16,22 @@ export interface BackfillEmbed {
 export interface BackfillFilter {
   all_images: boolean;
   missing_status: boolean;
-  analysis_pending: ('faces' | 'ocr' | 'signals' | 'pose')[];
-  analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose')[];
+  analysis_pending: ('faces' | 'ocr' | 'signals' | 'pose' | 'expressions' | 'focus')[];
+  analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose' | 'expressions' | 'focus')[];
+  analysis_absent: ('expressions' | 'focus')[];
   open_vocab_status: 'not_run'[];
 }
 
 export interface BackfillReprocess {
   targets: BackfillTargets;
-  scopes: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed' | 'faces' | 'ocr' | 'signals')[];
+  scopes: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed' | 'faces' | 'expressions' | 'ocr' | 'signals' | 'focus')[];
   region_mode: 'redetect' | 'reverify';
   embed: BackfillEmbed;
   dry_run: boolean;
 }
 
 export interface BackfillStep {
-  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   sentence: string;
   suggested_reprocess: BackfillReprocess | null;
   action: 'near_duplicates_run' | 'cluster_run' | null;
@@ -176,7 +177,7 @@ export interface FeatureEffect {
   label: string;
   available: boolean;
   sentence: string | null;
-  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
 }
 
 export interface IngestBatchConfig {
@@ -511,6 +512,7 @@ export interface ProcessingStages {
   embed_crops: boolean;
   embed_frame: boolean;
   faces: boolean;
+  expressions: boolean;
   ocr: boolean;
   plates: boolean;
   near_duplicates: boolean;
@@ -560,6 +562,7 @@ export interface StageOverride {
   embed_crops: boolean | null;
   embed_frame: boolean | null;
   faces: boolean | null;
+  expressions: boolean | null;
   ocr: boolean | null;
   plates: boolean | null;
   near_duplicates: boolean | null;
@@ -569,15 +572,15 @@ export interface StageOverride {
 }
 
 export interface StageRow {
-  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   label: string;
   description: string;
   on: boolean;
   available: boolean;
   unavailable_reason: string | null;
-  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
 }
 

@@ -10,6 +10,7 @@
       "embed_crops": true,
       "embed_frame": true,
       "faces": true,
+      "expressions": true,
       "ocr": true,
       "plates": true,
       "near_duplicates": true,
@@ -100,6 +101,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -189,6 +202,7 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -211,6 +225,7 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -233,6 +248,7 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": true,
+          "expressions": true,
           "ocr": true,
           "plates": false,
           "near_duplicates": true,
@@ -255,6 +271,7 @@
           "embed_crops": false,
           "embed_frame": true,
           "faces": true,
+          "expressions": false,
           "ocr": true,
           "plates": false,
           "near_duplicates": true,
@@ -302,6 +319,13 @@
         "available": true,
         "sentence": null,
         "needs": ["faces"]
+      },
+      {
+        "feature": "eye_and_smile",
+        "label": "Blinks and smiles",
+        "available": true,
+        "sentence": null,
+        "needs": ["expressions"]
       },
       {
         "feature": "text_search",
@@ -408,6 +432,7 @@
       "embed_crops": true,
       "embed_frame": true,
       "faces": false,
+      "expressions": false,
       "ocr": true,
       "plates": true,
       "near_duplicates": true,
@@ -498,6 +523,18 @@
         "unavailable_reason": "Face recognition is off for this server.",
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Face recognition is off for this server.",
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -587,6 +624,7 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -609,6 +647,7 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -631,6 +670,7 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": false,
+          "expressions": false,
           "ocr": true,
           "plates": false,
           "near_duplicates": true,
@@ -653,6 +693,7 @@
           "embed_crops": false,
           "embed_frame": true,
           "faces": false,
+          "expressions": false,
           "ocr": true,
           "plates": false,
           "near_duplicates": true,
@@ -700,6 +741,13 @@
         "available": false,
         "sentence": "Faces are not found in new photos, so People does not grow.",
         "needs": ["faces"]
+      },
+      {
+        "feature": "eye_and_smile",
+        "label": "Blinks and smiles",
+        "available": false,
+        "sentence": "Closed eyes and smiles are not measured on the faces of new photos.",
+        "needs": ["expressions"]
       },
       {
         "feature": "text_search",
@@ -806,6 +854,7 @@
       "embed_crops": true,
       "embed_frame": false,
       "faces": false,
+      "expressions": false,
       "ocr": false,
       "plates": false,
       "near_duplicates": false,
@@ -896,6 +945,18 @@
         "unavailable_reason": "Faces is not available for this kind of project.",
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Blinks and smiles is not available for this kind of project.",
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -985,6 +1046,7 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -1007,6 +1069,7 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -1029,6 +1092,7 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": true,
@@ -1156,6 +1220,7 @@
       "embed_crops": true,
       "embed_frame": true,
       "faces": true,
+      "expressions": true,
       "ocr": true,
       "plates": true,
       "near_duplicates": true,
@@ -1246,6 +1311,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1335,6 +1412,7 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -1357,6 +1435,7 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
           "plates": false,
           "near_duplicates": false,
@@ -1379,6 +1458,7 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": true,
+          "expressions": true,
           "ocr": true,
           "plates": false,
           "near_duplicates": true,
@@ -1401,6 +1481,7 @@
           "embed_crops": false,
           "embed_frame": true,
           "faces": true,
+          "expressions": false,
           "ocr": true,
           "plates": false,
           "near_duplicates": true,
@@ -1448,6 +1529,13 @@
         "available": true,
         "sentence": null,
         "needs": ["faces"]
+      },
+      {
+        "feature": "eye_and_smile",
+        "label": "Blinks and smiles",
+        "available": true,
+        "sentence": null,
+        "needs": ["expressions"]
       },
       {
         "feature": "text_search",
@@ -1552,6 +1640,7 @@
               "missing_status": false,
               "analysis_pending": [],
               "analysis_skipped": [],
+              "analysis_absent": [],
               "open_vocab_status": []
             }
           },
@@ -1577,10 +1666,37 @@
               "missing_status": false,
               "analysis_pending": [],
               "analysis_skipped": ["faces"],
+              "analysis_absent": [],
               "open_vocab_status": []
             }
           },
           "scopes": ["faces"],
+          "region_mode": "redetect",
+          "embed": {
+            "only_missing": false,
+            "parts": null
+          },
+          "dry_run": false
+        },
+        "action": null,
+        "near_duplicates_request": null,
+        "cluster_request": null
+      },
+      {
+        "stage": "expressions",
+        "sentence": "Measure closed eyes and smiles on the faces found before.",
+        "suggested_reprocess": {
+          "targets": {
+            "filter": {
+              "all_images": false,
+              "missing_status": false,
+              "analysis_pending": [],
+              "analysis_skipped": ["expressions"],
+              "analysis_absent": ["expressions"],
+              "open_vocab_status": []
+            }
+          },
+          "scopes": ["expressions"],
           "region_mode": "redetect",
           "embed": {
             "only_missing": false,

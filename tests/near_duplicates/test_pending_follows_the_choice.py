@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from src.domain.processing_choice import STAGES
+from src.domain.processing_choice import FAMILIES, STAGES
 from src.services.near_duplicates import pending
 
 
@@ -53,7 +53,11 @@ def _stages(**off: bool) -> dict[str, Any]:
     """A stored custom choice with every stored stage key, as the full preset runs them: ``pose``,
     ``open_vocab`` and ``previews`` are in no preset, so they are off. Built from ``STAGES`` so a stage
     added later cannot leave the document short of a key (a short document is malformed and still marks)."""
-    stages = {s: s not in {'pose', 'open_vocab', 'previews'} for s in STAGES if s != 'faces'}
+    stages = {
+        s: s not in {'pose', 'open_vocab', 'previews'}
+        for s in STAGES
+        if s not in FAMILIES['library'].switched
+    }
     return {'preset': 'custom', 'stages': {**stages, **off}}
 
 

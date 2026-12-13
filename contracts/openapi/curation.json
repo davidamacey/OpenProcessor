@@ -6282,13 +6282,26 @@
             "title": "All Images",
             "type": "boolean"
           },
+          "analysis_absent": {
+            "items": {
+              "enum": [
+                "expressions",
+                "focus"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Absent",
+            "type": "array"
+          },
           "analysis_pending": {
             "items": {
               "enum": [
                 "faces",
                 "ocr",
                 "signals",
-                "pose"
+                "pose",
+                "expressions",
+                "focus"
               ],
               "type": "string"
             },
@@ -6301,7 +6314,9 @@
                 "faces",
                 "ocr",
                 "signals",
-                "pose"
+                "pose",
+                "expressions",
+                "focus"
               ],
               "type": "string"
             },
@@ -6355,8 +6370,10 @@
                 "region",
                 "embed",
                 "faces",
+                "expressions",
                 "ocr",
-                "signals"
+                "signals",
+                "focus"
               ],
               "type": "string"
             },
@@ -6429,6 +6446,7 @@
               "embed_crops",
               "embed_frame",
               "faces",
+              "expressions",
               "ocr",
               "plates",
               "near_duplicates",
@@ -27374,6 +27392,7 @@
                 "embed_crops",
                 "embed_frame",
                 "faces",
+                "expressions",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -59945,6 +59964,10 @@
             "title": "Embed Frame",
             "type": "boolean"
           },
+          "expressions": {
+            "title": "Expressions",
+            "type": "boolean"
+          },
           "faces": {
             "title": "Faces",
             "type": "boolean"
@@ -59990,6 +60013,7 @@
           "embed_crops",
           "embed_frame",
           "faces",
+          "expressions",
           "ocr",
           "plates",
           "near_duplicates",
@@ -68683,13 +68707,26 @@
             "title": "All Images",
             "type": "boolean"
           },
+          "analysis_absent": {
+            "items": {
+              "enum": [
+                "expressions",
+                "focus"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Absent",
+            "type": "array"
+          },
           "analysis_pending": {
             "items": {
               "enum": [
                 "faces",
                 "ocr",
                 "signals",
-                "pose"
+                "pose",
+                "expressions",
+                "focus"
               ],
               "type": "string"
             },
@@ -68702,7 +68739,9 @@
                 "faces",
                 "ocr",
                 "signals",
-                "pose"
+                "pose",
+                "expressions",
+                "focus"
               ],
               "type": "string"
             },
@@ -69444,8 +69483,10 @@
                 "vlm",
                 "embed",
                 "faces",
+                "expressions",
                 "ocr",
-                "signals"
+                "signals",
+                "focus"
               ],
               "type": "string"
             },
@@ -69514,8 +69555,10 @@
                 "vlm",
                 "embed",
                 "faces",
+                "expressions",
                 "ocr",
-                "signals"
+                "signals",
+                "focus"
               ],
               "type": "string"
             },
@@ -69560,8 +69603,10 @@
                 "vlm",
                 "embed",
                 "faces",
+                "expressions",
                 "ocr",
-                "signals"
+                "signals",
+                "focus"
               ],
               "type": "string"
             },
@@ -69639,8 +69684,10 @@
               "vlm",
               "embed",
               "faces",
+              "expressions",
               "ocr",
-              "signals"
+              "signals",
+              "focus"
             ],
             "title": "Scope",
             "type": "string"
@@ -81389,6 +81436,17 @@
             ],
             "title": "Embed Frame"
           },
+          "expressions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expressions"
+          },
           "faces": {
             "anyOf": [
               {
@@ -81519,6 +81577,7 @@
                 "embed_crops",
                 "embed_frame",
                 "faces",
+                "expressions",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -81542,6 +81601,7 @@
                 "embed_crops",
                 "embed_frame",
                 "faces",
+                "expressions",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -81565,6 +81625,7 @@
                 "embed_crops",
                 "embed_frame",
                 "faces",
+                "expressions",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -81602,6 +81663,7 @@
               "embed_crops",
               "embed_frame",
               "faces",
+              "expressions",
               "ocr",
               "plates",
               "near_duplicates",

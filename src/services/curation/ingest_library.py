@@ -365,7 +365,7 @@ def _need(analyser: int | None, what: str) -> int:
     return analyser
 
 
-def _focus_part(
+def focus_outcome(
     photo: LibraryPhoto, analyser: int | None, rows: list[dict[str, Any]]
 ) -> list[LedgerEntry]:
     """The focus-grid outcome of a photo beside its signals: its row (appended to ``rows``) and ledger entry. A
@@ -399,6 +399,17 @@ def _focus_part(
             )
         ]
     return []
+
+
+async def store_focus(
+    session: AsyncSession, project: uuid.UUID, photos: Sequence[LibraryPhoto], analyser: int
+) -> list[LedgerEntry]:
+    """Write only the focus grids of ``photos`` (the ``focus`` scope of the reprocess: the sharpness of these photos
+    is already stored and stays as it is); the ledger entries for the caller to record."""
+    rows: list[dict[str, Any]] = []
+    ledger = [e for p in photos for e in focus_outcome(p, analyser, rows)]
+    await upsert_results(session, project, [ResultWrite('photo_focus_grids', rows)])
+    return ledger
 
 
 def library_rows(
@@ -458,7 +469,7 @@ def library_rows(
                 }
             )
             colours[photo.photo_key] = () if values is None else values.colours or ()
-        ledger += _focus_part(photo, analysers.focus, focus)
+        ledger += focus_outcome(photo, analysers.focus, focus)
         if faces_part:
             status = photo.answer.faces_status
             reason = photo.answer.faces_reason if status == 'failed' else None

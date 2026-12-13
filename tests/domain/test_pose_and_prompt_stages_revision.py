@@ -108,7 +108,9 @@ def test_the_frozen_full_documents_are_what_the_live_full_preset_stores() -> Non
     kinds: tuple[ChoiceKind, ...] = ('library', 'workspace')
     for kind in kinds:
         live = resolve_choice(kind, preset='full', allowed=faces_switch(False))
-        assert json.loads(changes.FULL_STAGES[kind]) == stored_form(live)['stages'], kind
+        # ``expressions`` (plan 17) came after this revision: its own revision adds the key
+        stored = {k: v for k, v in stored_form(live)['stages'].items() if k != 'expressions'}
+        assert json.loads(changes.FULL_STAGES[kind]) == stored, kind
 
 
 def test_the_column_and_the_check_are_the_ones_of_the_model() -> None:

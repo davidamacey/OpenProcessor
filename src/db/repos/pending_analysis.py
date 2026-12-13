@@ -12,6 +12,7 @@ application role):
 * ``P1`` :data:`WAITING_AMONG` the keys of a chunk of photos whose row of one kind is ``pending`` or
   ``skipped``/``stage_off``: ``analysis_ledger_pkey`` (``photo_key``, ``kind``). A row skipped for any other reason
   (``faces_kept``, a photo the stage cannot read) is never waiting;
+* ``P1b`` the same for the kinds that also wait with no row at all: :mod:`src.db.repos.absent_analysis`;
 * ``P2`` :data:`HAS_PENDING` whether the project holds any such row: ``ix_analysis_ledger_open``;
 * ``P3`` the next photos above a mark with a ``pending`` row is
   :func:`~src.db.repos.rerun_reads.photos_in_ledger_states` (``ix_analysis_ledger_open`` in photo order).
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, String, bindparam, text
 
+from src.db.repos.absent_analysis import counts_absent, waiting_or_absent_among
 from src.domain.staged_analysis import STAGE_OFF_REASON
 
 
@@ -45,7 +47,11 @@ HAS_PENDING = text(
 async def waiting_among(
     session: AsyncSession, project_id: uuid.UUID, kind: str, photo_keys: Sequence[int]
 ) -> set[int]:
-    """The photos among ``photo_keys`` whose ledger row of ``kind`` is ``pending`` or ``skipped`` for ``stage_off``."""
+    """The photos among ``photo_keys`` whose ledger row of ``kind`` is ``pending`` or ``skipped`` for ``stage_off``; for
+    a kind that also counts a photo with no row (:func:`~src.db.repos.absent_analysis.counts_absent`), the photos with
+    none too, once the analysis can work on them."""
+    if counts_absent(kind):
+        return await waiting_or_absent_among(session, project_id, kind, photo_keys)
     keys = sorted(set(photo_keys))
     if not keys:
         return set()

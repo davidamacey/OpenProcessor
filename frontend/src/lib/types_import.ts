@@ -440,16 +440,22 @@ export type ReprocessScope =
   | 'vlm'
   | 'embed'
   | 'faces'
+  | 'expressions'
   | 'ocr'
-  | 'signals';
+  | 'signals'
+  | 'focus';
 /** The analyses a staged ingest can leave pending or a run can skip (`ReprocessFilter.analysis_pending`, `analysis_skipped`). */
-export type AnalysisScope = 'faces' | 'ocr' | 'signals' | 'pose';
+export type AnalysisScope =
+  'faces' | 'ocr' | 'signals' | 'pose' | 'expressions' | 'focus';
+/** The analyses a photo stored before they existed has no ledger entry for (`ReprocessFilter.analysis_absent`). */
+export type AbsentScope = 'expressions' | 'focus';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter
  *  (`ItemFilter`, `types_itemFilter.ts`). */
 export interface ReprocessFilter extends ItemFilter {
   all_images?: boolean;
+  analysis_absent?: AbsentScope[];
   analysis_pending?: AnalysisScope[];
   analysis_skipped?: AnalysisScope[];
   detector?: string[];

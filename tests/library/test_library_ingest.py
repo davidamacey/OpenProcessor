@@ -26,6 +26,7 @@ from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED
+from src.domain.focus_grid import cell_edges, grid_shape, quantise
 from src.services.curation import ingest_gpu_decode, ingest_index, ingest_library
 from src.services.curation.ingest_gpu_decode import EngineFailure, EngineStaged
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
@@ -103,6 +104,18 @@ def _colour_counts() -> np.ndarray:
 COLOUR_COUNTS = _colour_counts()
 
 
+def _sharpness_grid() -> np.ndarray:
+    """The grid of the 1024 x 768 picture: every cell its own pixels and a variance of 25 (sums 0 and 25 * pixels)."""
+    rows, cols = grid_shape(1024, 768)
+    xs, ys = cell_edges(cols, 1024), cell_edges(rows, 768)
+    cells = [
+        [n := (xs[c + 1] - xs[c]) * (ys[r + 1] - ys[r]), 0, n * 25]
+        for r in range(rows)
+        for c in range(cols)
+    ]
+    return np.array(cells, np.int64).reshape(rows, cols, 3)
+
+
 def _answer(
     plan: wire.EnginePlan,
     *,
@@ -129,6 +142,9 @@ def _answer(
                 engine_out.FACE_EMBEDDED: np.ones(faces, np.bool_),
             }
         )
+    if plan.runs('expressions') and failed != 'expressions':
+        out[engine_out.FACE_EXPRESSIONS] = np.array([[0.9, 0.1], [0.1, 0.9]], np.float32)[:faces]
+        out[engine_out.FACE_EXPRESSED] = np.ones(faces, np.bool_)
     if plan.runs('ocr') and failed != 'ocr':
         quads = np.array(
             [[100, 100, 500, 100, 500, 200, 100, 200], [100, 300, 300, 300, 300, 400, 100, 400]],
@@ -147,6 +163,7 @@ def _answer(
     if plan.runs('signals') and failed != 'signals':
         out[engine_out.QUALITY_SUMS] = QUALITY_SUMS
         out[engine_out.COLOUR_COUNTS] = COLOUR_COUNTS
+        out[engine_out.SHARPNESS_GRID] = _sharpness_grid()
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 
@@ -464,7 +481,9 @@ def _library_answer(**kw: Any) -> LibraryAnswer:
         ),  # type: ignore[arg-type]
         library=True,
     )
-    return library_answer(_answer(plan, **kw), W, H, faces_on=True)
+    return library_answer(
+        _answer(plan, **kw), W, H, faces_on=True, expressions_on=plan.runs('expressions')
+    )
 
 
 def _photo(seed: str, answer: LibraryAnswer | None) -> PreparedImage:
@@ -706,7 +725,8 @@ def _rows_of(answer: LibraryAnswer) -> Any:
     from src.services.curation.ingest_library import LibraryAnalysers, LibraryPhoto, library_rows
 
     return library_rows(
-        [LibraryPhoto(7, 'ab' * 16, W, H, answer)], LibraryAnalysers(1, 2, 3, 4, focus=5)
+        [LibraryPhoto(7, 'ab' * 16, W, H, answer)],
+        LibraryAnalysers(1, 2, 3, 4, expressions=6, focus=5),
     )
 
 
@@ -927,3 +947,43 @@ async def test_a_stored_photo_the_detector_ran_on_now_loses_its_stage_off_row(
     await commit_group(_service(), [again])
     assert _ledger(record_rows, 'detector').get(key) != ('skipped', 'stage_off')
     assert _ledger(record_rows, 'text_reader') == {key: ('done', None)}
+
+
+@pytest.mark.asyncio
+async def test_a_library_photo_stores_the_blink_and_smile_scores_the_counts_and_the_focus_grid(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    photo = _photo('expr', _library_answer())
+    await commit_group(_service(), [photo])
+    key = record_rows.photo_keys[photo.ctx.image_id]
+    assert [f['eyes_closed'] for f in writes.faces] == pytest.approx([0.9, 0.1])
+    assert [f['smile'] for f in writes.faces] == pytest.approx([0.1, 0.9])
+    expressions = record_rows.analysers[
+        ('face_expressions', 'frame_engine_face_expressions', str(wire.PROTOCOL_VERSION))
+    ]
+    assert writes.traits == [
+        {
+            'photo_key': key,
+            'analyser_id': expressions,
+            'judged_faces': 2,
+            'closed_faces': 1,
+            'smiling_faces': 1,
+        }
+    ]
+    [grid] = writes.focus
+    assert (grid['photo_key'], grid['cols'], grid['rows']) == (key, 32, 24)
+    assert len(grid['grid']) == 32 * 24
+    assert set(grid['grid']) == {quantise(25.0)}
+    names = [name for name, _ in record_rows.calls]
+    assert names.index('upsert_faces') < names.index('upsert_signals')
+
+
+@pytest.mark.asyncio
+async def test_a_failed_expressions_branch_keeps_the_faces_without_scores_and_writes_no_counts(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    photo = _photo('exprfail', _library_answer(failed='expressions'))
+    await commit_group(_service(), [photo])
+    assert len(writes.faces) == 2
+    assert all('eyes_closed' not in f for f in writes.faces)
+    assert writes.traits == []

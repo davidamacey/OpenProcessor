@@ -402,3 +402,43 @@ def test_an_answer_that_is_not_about_signals_has_no_grid_row() -> None:
     rows = _rows(answer)
     assert rows.focus == []
     assert _ledger(rows, 'focus_grid') == []
+
+
+@pytest.mark.asyncio
+async def test_the_focus_scope_writes_only_the_grid_and_leaves_the_signals_row_alone(
+    recorder: _Recorder,
+) -> None:
+    photo = _photo(_lib(_signals_answer(_grid(400.0)), W, H, faces_on=False))
+    ledger = await ingest_library.store_focus(object(), object(), [photo], 6)  # type: ignore[arg-type]
+    assert [w.table for w in recorder.writes] == ['photo_focus_grids']
+    assert ledger == [LedgerEntry(7, 'focus_grid', 6, 'done')]
+
+
+# -- landmarks are never stored or logged (plan 17 section 3.7, item 7) -------------------------------
+
+
+def test_the_engine_answers_two_scores_per_face_and_no_landmark() -> None:
+    assert engine_out.BRANCH_OUTPUTS['expressions'] == (
+        engine_out.FACE_EXPRESSIONS,
+        engine_out.FACE_EXPRESSED,
+    )
+    assert engine_out.FACE_EXPRESSION_COLUMNS == ('eyes_closed', 'smile')
+
+
+def test_a_face_row_holds_the_scores_and_the_detectors_five_points_and_nothing_of_the_mesh() -> (
+    None
+):
+    row = _rows(_lib(_answer(), W, H, faces_on=True, expressions_on=True)).faces[0]
+    assert set(row) - {'eyes_closed', 'smile'} == {
+        'face_id', 'photo_key', 'analyser_id', 'bbox', 'landmarks', 'det_score', 'quality',
+        'sharpness', 'yaw_deg', 'side_px', 'person_item_key',
+    }  # fmt: skip
+    assert len(row['landmarks']) == 10
+
+
+def test_the_columns_of_the_stored_tables_name_no_mesh_or_blendshape() -> None:
+    from src.db.models.gallery import PhotoFaceTrait
+    from src.db.models.items import Face
+
+    columns = {c.name for t in (Face, PhotoFaceTrait) for c in t.__table__.columns}
+    assert not [c for c in columns if 'mesh' in c or 'blendshape' in c or 'landmark_478' in c]

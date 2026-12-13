@@ -27,6 +27,7 @@ STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
     'embed_crops': 'Object vectors',
     'embed_frame': 'Whole-photo vectors',
     'faces': 'Faces',
+    'expressions': 'Blinks and smiles',
     'ocr': 'Text in photos',
     'plates': 'Plates',
     'near_duplicates': 'Duplicate stacks',
@@ -42,6 +43,10 @@ STAGE_DESCRIPTIONS: Final[Mapping[ProcessingStage, str]] = {
     'embed_crops': 'Each detected object gets a vector, which clusters and AI labeling use.',
     'embed_frame': 'Each new photo gets one vector, which search by meaning uses.',
     'faces': 'Faces are found in new photos and grouped into people.',
+    'expressions': (
+        'Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. '
+        'It needs faces.'
+    ),
     'ocr': 'Text in new photos is read so it can be searched.',
     'plates': 'Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.',
     'near_duplicates': 'New photos are grouped with the photos that look almost the same.',
@@ -74,6 +79,7 @@ FEATURE_LABELS: Final[Mapping[str, str]] = {
     'things': 'Things in photos',
     'near_duplicate_stacks': 'Duplicate stacks',
     'people': 'People',
+    'eye_and_smile': 'Blinks and smiles',
     'text_search': 'Text in photos',
     'colours_culling': 'Colors, sharpness, culling',
     'objects': 'Objects and labels',
@@ -88,6 +94,7 @@ FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'things': 'Things in photos are not found in new photos: whole-photo vectors are off.',
     'near_duplicate_stacks': 'New photos are not grouped into duplicate stacks.',
     'people': 'Faces are not found in new photos, so People does not grow.',
+    'eye_and_smile': 'Closed eyes and smiles are not measured on the faces of new photos.',
     'text_search': 'Text in new photos is not read, so it cannot be searched.',
     'colours_culling': 'Colors and sharpness are not measured for new photos.',
     'objects': 'Objects are not detected in new photos.',
@@ -133,7 +140,8 @@ BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'faces': 'Find faces in the photos stored while faces were off.',
     'ocr': 'Read the text of the photos stored while text reading was off.',
     'near_duplicates': 'Group the photos stored before into duplicate stacks.',
-    'signals': 'Measure colors and sharpness of the photos stored without them.',
+    'expressions': 'Measure closed eyes and smiles on the faces found before.',
+    'signals': 'Measure colors, sharpness and the focus map of the photos stored without them.',
     'clustering': 'Place the objects stored before into clusters.',
 }
 

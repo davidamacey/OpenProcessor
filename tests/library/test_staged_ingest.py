@@ -26,7 +26,9 @@ from src.services.curation.ingest_library import (
 )
 
 
-FULL = ('detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'signals')
+FULL = (
+    'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'expressions', 'ocr', 'signals',
+)  # fmt: skip
 STAGED = ('detect', 'embed_frame', 'embed_crops', 'signals')
 
 

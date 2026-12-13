@@ -61,6 +61,7 @@ EVERYTHING = (
     'embed_crops',
     'faces',
     'face_embed',
+    'expressions',
     'ocr',
     'signals',
 )

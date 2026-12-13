@@ -16,7 +16,7 @@ from src.config.footprint import staged_ingest
 from src.db.session import project_tx
 from src.domain import processing_words as words
 from src.domain.processing_choice import FAMILIES, KIND_ALLOWED, STAGES, ProcessingChoice
-from src.domain.stage_choice import DISABLED_REASON
+from src.domain.stage_choice import DISABLED_REASON, switch_of
 from src.schemas.curation.processing import (
     AlwaysPart,
     BackfillStep,
@@ -81,7 +81,7 @@ def _unavailable(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingS
         if stage not in KIND_ALLOWED[choice.kind]:
             out[stage] = words.refusal('stage_not_supported', stage)
         else:
-            switch = FAMILIES[choice.kind].switched.get(stage)
+            switch = switch_of(FAMILIES[choice.kind], stage)
             if switch is not None and switch not in facts.allowed:
                 out[stage] = words.refusal(DISABLED_REASON[switch], stage)
     return out
