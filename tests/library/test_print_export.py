@@ -18,6 +18,7 @@ from src.clients import print_engine
 from src.db.repos import print_documents, print_outputs
 from src.db.repos.photos import PhotoRow
 from src.domain.job_failure import JobFailedError
+from src.domain.redaction import Styles
 from src.services.curation.derived_files import CropCut, DerivedBusyError, DerivedPhoto
 from src.services.library.prints import export_job, render_document, stale
 from src.services.library.render import crops
@@ -476,6 +477,11 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) ->
     monkeypatch.setattr(print_outputs, 'mark_output_done', mark_done)
     monkeypatch.setattr(print_outputs, 'mark_output_failed', mark_failed)
     monkeypatch.setattr(stale, 'stale_print_keys', stale_keys)
+
+    async def every_style_show(_session: Any, _project: Any, _sends: str) -> Any:
+        return Styles(), 0
+
+    monkeypatch.setattr(export_job.outbound, 'send_styles', every_style_show)
     monkeypatch.setattr(export_job, 'load_photos', photos)
     monkeypatch.setattr(export_job, 'photo_names', names)
     monkeypatch.setattr(export_job, 'eligibility', rules)

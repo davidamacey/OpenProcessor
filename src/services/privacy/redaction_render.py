@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 COVER_FILL: Final = (0, 0, 0)
 FULL_QUALITY: Final = 90
+PRINT_QUALITY: Final = 95
 JPEG: Final = 'JPEG'
 
 
@@ -65,6 +66,27 @@ def _encode(frame: Image.Image, quality: int, icc_profile: bytes | None) -> byte
     return out.getvalue()
 
 
+def _open_upright(frame_bytes: bytes) -> tuple[Image.Image, bytes | None]:
+    try:
+        with Image.open(io.BytesIO(frame_bytes)) as opened:
+            icc_profile = opened.info.get('icc_profile')
+            return ImageOps.exif_transpose(opened).convert('RGB'), icc_profile
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise FrameUnreadableError(str(exc)) from exc
+
+
+def burn_crop(crop_bytes: bytes, boxes: Sequence[Covered]) -> bytes:
+    """A crop file (a slot of a print) with the boxes drawn on, as one JPEG with no EXIF and its colour profile kept.
+    The boxes are in the crop's own coordinates (:func:`src.domain.redaction.in_crop`).
+
+    Raises:
+        FrameUnreadableError: the bytes are not a picture.
+    """
+    frame, icc_profile = _open_upright(crop_bytes)
+    _burn(frame, boxes)
+    return _encode(frame, PRINT_QUALITY, icc_profile)
+
+
 def burn_frame(frame_bytes: bytes, boxes: Sequence[Covered]) -> dict[str, bytes]:
     """The files of one picture copy by name (``full.jpg`` and one per rendition), cut from the burned frame.
 
@@ -74,12 +96,7 @@ def burn_frame(frame_bytes: bytes, boxes: Sequence[Covered]) -> dict[str, bytes]
     Raises:
         FrameUnreadableError: the bytes are not a picture.
     """
-    try:
-        with Image.open(io.BytesIO(frame_bytes)) as opened:
-            icc_profile = opened.info.get('icc_profile')
-            frame = ImageOps.exif_transpose(opened).convert('RGB')
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise FrameUnreadableError(str(exc)) from exc
+    frame, icc_profile = _open_upright(frame_bytes)
     _burn(frame, boxes)
     files = {f'{FULL}.jpg': _encode(frame, FULL_QUALITY, icc_profile)}
     for rendition in sorted(RENDITIONS, key=lambda r: -r.long_side):
