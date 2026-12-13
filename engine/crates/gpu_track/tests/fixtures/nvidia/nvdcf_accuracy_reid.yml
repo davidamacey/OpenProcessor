@@ -1,7 +1,8 @@
 %YAML:1.0
-# The ReID block and the re-association switches of NVIDIA's NvDCF accuracy sample, as the Gst-nvtracker page
-# (DeepStream 9.2) shows them: key names and values only, written from the page. Target re-association is not
-# built yet, so this file is refused at reidType.
+# The ReID block and the TrajectoryManagement block of NVIDIA's NvDCF accuracy sample, as the Gst-nvtracker page
+# (DeepStream 9.2, "Target Re-Association", read 12 Dec 2026) shows them: key names and values only, written from the
+# page. The page says the values are tuned for one detector; the ReID block's model keys are left out (the encoder is a
+# served model, plan 14 section 4.3).
 ReID:
   reidType: 2    # need customization
   reidHistorySize: 148
@@ -15,4 +16,17 @@ ReID:
 TrajectoryManagement:
   useUniqueID: 0
   enableReAssoc: 1
+  minMatchingScore4Overall: 0
+  minTrackletMatchingScore: 0.5644
+  matchingScoreWeight4TrackletSimilarity: 1.0
+  minTrajectoryLength4Projection: 36
+  prepLength4TrajectoryProjection: 50
+  trajectoryProjectionLength: 94
+  maxAngle4TrackletMatching: 106
+  minSpeedSimilarity4TrackletMatching: 0.0967
+  minBboxSizeSimilarity4TrackletMatching: 0.5577
+  maxTrackletMatchingTimeSearchRange: 20
+  trajectoryProjectionProcessNoiseScale: 0.0100
+  trajectoryProjectionMeasurementNoiseScale: 100
+  trackletSpacialSearchRegionScale: 0.2598
   reidExtractionInterval: 2

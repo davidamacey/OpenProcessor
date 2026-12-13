@@ -9,8 +9,8 @@
 //!
 //! `VisualTracker` is the `NvDCF`-equivalent's group ([`VisualConfig`]; keys and defaults from the
 //! same page, "`NvDCF` Visual Tracker"); `ReID` is the appearance group ([`ReidConfig`]) and
-//! `TrajectoryManagement` reads `useUniqueID` and `reidExtractionInterval`, refusing the re-association
-//! keys until that is built. A key the file leaves out takes the documented default.
+//! `TrajectoryManagement` reads the keys of the gallery (`reidExtractionInterval`) and of target
+//! re-association ([`TrajectoryConfig`]). A key the file leaves out takes the documented default.
 
 mod association;
 mod base;
@@ -219,6 +219,7 @@ impl TrackerConfig {
         }
         config.estimator.check()?;
         config.reid.check(&config.association)?;
+        config.trajectory.check(&config.reid)?;
         Ok(config)
     }
 
@@ -265,20 +266,30 @@ impl TrackerConfig {
         }
     }
 
-    /// Checks the video service's expiry against this tracker's shadow age (a target in shadow
-    /// tracking must not be ended by the safety net, which would split one object in two).
+    /// Checks the video service's expiry against this tracker's shadow age and, with re-association
+    /// on, the frames a target that ended is still held (a target in shadow tracking or held for
+    /// re-association must not be ended by the safety net, which would split one object in two).
     ///
     /// # Errors
     /// [`LifecycleError::ExpiryNotAboveShadowAge`] when `expiry_frames` does not exceed
-    /// `maxShadowTrackingAge`.
+    /// `maxShadowTrackingAge`, [`LifecycleError::ExpiryNotAboveReassociationWindow`] when it does not
+    /// exceed that plus `maxTrackletMatchingTimeSearchRange`.
     pub fn check_expiry(&self, expiry_frames: u32) -> Result<(), LifecycleError> {
         let max_shadow = self.targets.max_shadow_tracking_age;
-        if expiry_exceeds_shadow_age(expiry_frames, max_shadow) {
-            Ok(())
-        } else {
-            Err(LifecycleError::ExpiryNotAboveShadowAge {
+        if !expiry_exceeds_shadow_age(expiry_frames, max_shadow) {
+            return Err(LifecycleError::ExpiryNotAboveShadowAge {
                 expiry: expiry_frames,
                 max_shadow,
+            });
+        }
+        let search_range = self.trajectory.hold_frames();
+        if expiry_exceeds_shadow_age(expiry_frames, max_shadow.saturating_add(search_range)) {
+            Ok(())
+        } else {
+            Err(LifecycleError::ExpiryNotAboveReassociationWindow {
+                expiry: expiry_frames,
+                max_shadow,
+                search_range,
             })
         }
     }
