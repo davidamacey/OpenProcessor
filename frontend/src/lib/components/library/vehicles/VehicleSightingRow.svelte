@@ -2,12 +2,13 @@
   /**
    * One sighting of a plate: its picture, the time it was seen (a video also says when in the
    * video), what was read and how sure the readers are (the server's words), and a pin when the
-   * sighting has a position. The whole row is a link that opens the photo, or the video at the
+   * sighting has a position. The served blur and cover are drawn over the picture. The whole row is a link that opens the photo, or the video at the
    * second the vehicle came into view.
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { formatClock } from '$components/library/video/VideoRouteMap.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { VehicleSighting } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
@@ -64,6 +65,7 @@
         style:height="{(y2 - y1) * 100}%"
         data-testid="sighting-plate-box"
       ></span>
+      <RedactLayer boxes={sighting.redact} pending={sighting.redact_pending} />
     </span>
     {#if isVideo}
       <span

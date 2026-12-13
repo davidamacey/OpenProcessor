@@ -2,10 +2,11 @@
   /**
    * The plates read in one video, by vehicle track: the plate text, how sure the readers are (the
    * server's words), when the vehicle is in view and the kept still the plate was read on with
-   * the plate box drawn on it. Pressing a plate moves the player to the second the vehicle came
+   * the plate box drawn on it, under the served blur and cover. Pressing a plate moves the player to the second the vehicle came
    * into view. Nothing is drawn while plate reading is off or no plate was read in the video.
    */
   import { onMount } from 'svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -104,6 +105,7 @@
                     style:height="{(y2 - y1) * 100}%"
                     data-testid="video-plate-box"
                   ></span>
+                  <RedactLayer boxes={p.redact} pending={p.redact_pending} />
                 </span>
               {:else}
                 <Icon name="car" size={24} class="text-fg-3" />

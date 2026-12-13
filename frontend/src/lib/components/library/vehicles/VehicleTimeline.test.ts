@@ -35,6 +35,8 @@ const sighting = (over: Partial<VehicleSighting> = {}): VehicleSighting => ({
   place: null,
   reading,
   open: { image_id: 'img1', t: null },
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 const video = sighting({
@@ -79,6 +81,30 @@ describe('VehicleTimeline', () => {
     expect(photo!.querySelector('[data-testid="sighting-place"]')).toBeNull();
     const box = photo!.querySelector<HTMLElement>('[data-testid="sighting-plate-box"]')!;
     expect([box.style.left, box.style.top]).toEqual(['40%', '50%']);
+  });
+
+  it('draws the served cover over the thumbnail of a photo and of a video, and covers a picture whose boxes are not all there', async () => {
+    api.getVehicleSightings.mockResolvedValue(
+      page(
+        sighting({
+          redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.3] }],
+        }),
+        video,
+        sighting({ sighting_id: 'p.c2.b1', redact_pending: true }),
+      ),
+    );
+    const el = mountUi(VehicleTimeline, {
+      vehicleId: 'AB123CD',
+      plate: 'AB-123-CD',
+      count: 3,
+    });
+    await vi.waitFor(() => expect(api.getVehicleSightings).toHaveBeenCalled());
+    await settle();
+    const [covered, plain, pending] = rows(el);
+    const box = covered!.querySelector<HTMLElement>('[data-testid="redact-box"]')!;
+    expect([box.dataset.kind, box.dataset.style]).toEqual(['face', 'blur']);
+    expect(plain!.querySelector('[data-testid="redact-box"]')).toBeNull();
+    expect(pending!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
   });
 
   it('reads the list again in the other order', async () => {

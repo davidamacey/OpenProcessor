@@ -22,6 +22,8 @@ const plate = (over: Partial<VideoPlate> = {}): VideoPlate => ({
   },
   still_url: '/curation/projects/holiday/library/videos/v1/still?t_ms=4000',
   box: [0.42, 0.55, 0.61, 0.63],
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 const plates = (...tracks: VideoPlate[]): VideoPlates => ({ tracks });
@@ -62,6 +64,29 @@ describe('VideoPlatesPanel', () => {
     expect(box.style.left).toBe('42%');
     expect(box.style.top).toBe('55%');
     expect(rows(el)[1]!.querySelector('img')).toBeNull();
+  });
+
+  it('draws the served cover over the kept still, and covers the whole still while the boxes are not all there', async () => {
+    api.getVideoPlates.mockResolvedValue(
+      plates(
+        plate({
+          redact: [{ kind: 'plate', style: 'cover', box: [0.4, 0.5, 0.65, 0.66] }],
+        }),
+        plate({ track_no: 4, redact_pending: true }),
+        plate({ track_no: 5, still_url: null }),
+      ),
+    );
+    const el = mountUi(VideoPlatesPanel, { imageId: 'v1', onseek: vi.fn() });
+    await vi.waitFor(() => expect(rows(el).length).toBe(3));
+    const [covered, pending, plain] = rows(el);
+    const drawn = covered!.querySelector<HTMLElement>('[data-testid="redact-box"]')!;
+    expect([drawn.dataset.kind, drawn.dataset.style, drawn.style.left]).toEqual([
+      'plate',
+      'cover',
+      '40%',
+    ]);
+    expect(pending!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+    expect(plain!.querySelector('[data-testid="redact-box"]')).toBeNull();
   });
 
   it('moves the player to the second the vehicle came into view', async () => {
