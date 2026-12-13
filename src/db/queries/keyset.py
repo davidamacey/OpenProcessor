@@ -172,6 +172,24 @@ def keyset_clause(sort: SortSpec, after: Sequence[Any] | None, seg: Segment = 'v
     return Keyset(' AND '.join(parts), params)
 
 
+def range_after(leading: Sequence[tuple[str, str]], last: tuple[str, str]) -> str:
+    """The rows after a cursor over an index's own columns, as ``a >= :a AND (a > :a OR b > :b)``: the
+    first condition is the index's range, the second the exact position inside it, so the planner reads
+    an index condition where a row comparison over the same columns is a filter under row-level
+    security (``docs/performance/rls_and_query_plans.md``). Each column is an ``(expression,
+    placeholder)`` pair, the placeholder any SQL expression of a bound value; ``leading`` are the
+    columns compared as one row, ``last`` the column that breaks the tie. Ascending order only."""
+    if not leading:
+        msg = 'a range keyset needs at least one leading column'
+        raise ValueError(msg)
+    exprs = ', '.join(e for e, _ in leading)
+    marks = ', '.join(m for _, m in leading)
+    if len(leading) > 1:
+        exprs, marks = f'({exprs})', f'({marks})'
+    tie_expr, tie_mark = last
+    return f'{exprs} >= {marks} AND ({exprs} > {marks} OR {tie_expr} > {tie_mark})'
+
+
 def before_clause(sort: SortSpec, values: Sequence[Any]) -> Keyset:
     """The rows that sort strictly before the row holding ``values``, across both segments:
     what a locate counts and what the cursor of the page starting at the row is read from."""
@@ -244,5 +262,6 @@ __all__ = [
     'keyset_clause',
     'order_by',
     'order_terms',
+    'range_after',
     'sort_spec',
 ]

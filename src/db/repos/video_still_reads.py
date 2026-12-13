@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 
+from src.db.queries.keyset import range_after
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -32,19 +34,19 @@ _VIDEOS_AMONG = text(
     "SELECT photo_key FROM photos WHERE photo_key = ANY(:keys) AND media_kind = 'video'"
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 
+_STILLS_AFTER = range_after([('f.photo_key', ':after_photo')], ('f.t_s', 'CAST(:after_t AS real)'))
 _STILLS = text(
-    """
+    f"""
     SELECT f.video_frame_key, f.photo_key, p.image_id, f.t_s, f.still_key, f.still_sha256
     FROM video_frames f JOIN photos p ON p.photo_key = f.photo_key
     WHERE f.photo_key = ANY(:videos)
       AND f.still_key IS NOT NULL AND f.still_sha256 IS NOT NULL
-      AND f.photo_key >= :after_photo
-      AND (f.photo_key > :after_photo OR f.t_s > CAST(:after_t AS real))
+      AND {_STILLS_AFTER}
       AND EXISTS (SELECT 1 FROM video_still_boxes b
                   WHERE b.video_frame_key = f.video_frame_key AND b.source = ANY(:sources))
     ORDER BY f.photo_key, f.t_s
     LIMIT :limit
-    """
+    """  # nosec B608  constant fragment; every value is bound
 ).bindparams(
     bindparam('videos', type_=ARRAY(BigInteger())),
     bindparam('sources', type_=ARRAY(Text())),

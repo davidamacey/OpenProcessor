@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.queries.keyset import range_after
 from src.db.queries.totals import rows_in_budget
 from src.db.repos.library_statistics import FOLDER_PREFIX, UPLOADED_PREFIX
 from src.domain.wire_ids import to_wire
@@ -141,15 +142,14 @@ _DUPLICATES = (
     'WHERE starts_with(p.storage_key, r.key)){after} '
     'ORDER BY f.source_id, f.image_id, f.file_key'
 )
-_AFTER = (
-    ' AND (f.source_id, f.image_id) >= (:a_source, :a_image)'
-    ' AND ((f.source_id, f.image_id) > (:a_source, :a_image) OR f.file_key > :a_file)'
+_AFTER = ' AND ' + range_after(
+    [('f.source_id', ':a_source'), ('f.image_id', ':a_image')], ('f.file_key', ':a_file')
 )
-"""The keyset after a file, as ``a >= :a AND (a > :a OR b > :b)`` over the index's own columns: the first
-condition is the range of ``ix_ingest_source_files_image`` (which does not hold ``file_key``), the second the
-exact position inside it. One row comparison over all three ordering columns is not used: its estimate was a
-single row, which made a sequential scan of every file the cheapest plan whatever the page size, where the
-range's estimate lets the ``LIMIT`` stop the index scan early."""
+"""The keyset after a file (:func:`~src.db.queries.keyset.range_after`): the first condition is the range of
+``ix_ingest_source_files_image`` (which does not hold ``file_key``), the second the exact position inside it.
+One row comparison over all three ordering columns is not used: its estimate was a single row, which made a
+sequential scan of every file the cheapest plan whatever the page size, where the range's estimate lets the
+``LIMIT`` stop the index scan early."""
 
 
 @dataclass(frozen=True)
