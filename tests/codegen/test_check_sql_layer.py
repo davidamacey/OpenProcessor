@@ -92,6 +92,14 @@ def test_a_planted_violation_fails(
                 'def f(s: Session):\n    return s.execute(items.stmt())\n'
             ),
         ),
+        # a function named execute of another project module is not a session's execute
+        (
+            'src/services/a.py',
+            (
+                'from src.db.repos import items\nfrom src.services import job_common\n\n'
+                'async def f(ctx):\n    return await job_common.execute(ctx, mode="x")\n'
+            ),
+        ),
         # httpx-style stream on a module that never touches the database
         (
             'src/clients/a.py',

@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased
 from src.db.models.classes import ProjectClass
 from src.db.models.item_state import ItemStateRow
 from src.db.models.items import Detection, Item, ItemRegionResult
+from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
 from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_uuid, to_wire
@@ -23,8 +24,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy import ColumnElement, Select
     from sqlalchemy.ext.asyncio import AsyncSession
-
-CHUNK = 4000
 
 
 @dataclass(frozen=True)
@@ -38,19 +37,14 @@ async def insert_items(
 ) -> dict[str, int]:
     """The wire id to ``item_key`` of the items stored now; an item that exists is left alone."""
     stored: dict[str, int] = {}
-    for start in range(0, len(items), CHUNK):
+    rows = [
+        {'project_id': project_id, 'photo_key': i.photo_key, 'crop_id': to_uuid(i.crop_id)}
+        for i in items
+    ]
+    for chunk in chunked_rows(rows):
         result = await session.execute(
             pg_insert(Item)
-            .values(
-                [
-                    {
-                        'project_id': project_id,
-                        'photo_key': i.photo_key,
-                        'crop_id': to_uuid(i.crop_id),
-                    }
-                    for i in items[start : start + CHUNK]
-                ]
-            )
+            .values(chunk)
             .on_conflict_do_nothing(index_elements=['project_id', 'crop_id'])
             .returning(Item.item_key, Item.crop_id)
         )

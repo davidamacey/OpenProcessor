@@ -65,6 +65,7 @@ _DOC_SQL = """
     ) bx ON true
     {scope}
     """
+# upsert kept as written: already guarded by IS DISTINCT FROM on the document, which is computed in SQL (INSERT ... SELECT)
 _REFRESH_SQL = (
     'INSERT INTO photo_search (photo_key, project_id, doc)'  # nosec B608  constant fragments
     + _DOC_SQL
@@ -113,6 +114,7 @@ def rebuild_documents_sql(config: str, *, scope: str = 'WHERE true') -> str:
 # released and their files never change, so an upgrade from nothing must run this text and not the writer's
 # current one (:func:`rebuild_documents_sql`); ``0086_copy_text_searchable`` then moves the documents to the
 # current statement.
+# upsert kept as written: the statement a released revision ran: it never changes
 _RELEASED_REBUILD_SQL = (
     'INSERT INTO photo_search (photo_key, project_id, doc)\n'
     '    SELECT p.photo_key, p.project_id,\n'

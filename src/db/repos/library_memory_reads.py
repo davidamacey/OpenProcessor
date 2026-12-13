@@ -350,6 +350,7 @@ async def event_rows(
     limit: int,
 ) -> list[EventRow]:
     """A page of events or trips (``kind``), newest first, after a keyset position."""
+    # row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
     sql = (
         'SELECT d.entity_key, e.kind, d.start_local, d.end_local, d.photo_count, d.place_label, '
         'd.away_from_home, d.parent_trip_key FROM event_details d '

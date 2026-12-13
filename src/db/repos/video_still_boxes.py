@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ARRAY, BigInteger, bindparam, delete, insert, text
 
 from src.db.models.library_video import VideoStillBox
+from src.db.params import chunked_rows
 from src.db.repos.analysers import VIDEO_READS_KIND, forget_ledger_kinds
 from src.db.repos.upserts import any_of, upsert_distinct
 
@@ -190,8 +191,6 @@ async def store_best_stills(
 _DROP_REGIONS = text(
     'DELETE FROM video_still_boxes WHERE parent_still_box_key = ANY(:parents)'
 ).bindparams(bindparam('parents', type_=ARRAY(BigInteger())))
-REGION_INSERT_CHUNK = 2_000
-"""Plates per insert statement: twelve columns each, under the 65,535 parameters of the wire protocol."""
 
 
 async def replace_region_boxes(
@@ -206,28 +205,27 @@ async def replace_region_boxes(
     """Replace the plates under the vehicle boxes ``parents`` by ``plates``: the old ``region`` rows go (with their
     readings, by the cascade of ``parent_still_box_key``), the new ones are inserted; the key of each new row by
     ``(vehicle box key, ordinal)``. One delete by ``ix_video_still_boxes_parent`` and one insert per
-    :data:`REGION_INSERT_CHUNK` plates."""
+    parameter-limit's worth of plates."""
     if parents:
         await session.execute(_DROP_REGIONS, {'parents': sorted(parents)})
     keys: dict[tuple[int, int], int] = {}
-    for start in range(0, len(plates), REGION_INSERT_CHUNK):
-        chunk = plates[start : start + REGION_INSERT_CHUNK]
-        rows = [
-            {
-                'project_id': project,
-                'photo_key': photo_key,
-                'video_frame_key': p.frame_key,
-                'source': REGION_SOURCE,
-                'ordinal': p.ordinal,
-                'track_no': p.track_no,
-                'class_name': class_name,
-                'analyser_id': analyser,
-                'box': list(p.box),
-                'score': p.score,
-                'parent_still_box_key': p.parent_key,
-            }
-            for p in chunk
-        ]
+    all_rows = [
+        {
+            'project_id': project,
+            'photo_key': photo_key,
+            'video_frame_key': p.frame_key,
+            'source': REGION_SOURCE,
+            'ordinal': p.ordinal,
+            'track_no': p.track_no,
+            'class_name': class_name,
+            'analyser_id': analyser,
+            'box': list(p.box),
+            'score': p.score,
+            'parent_still_box_key': p.parent_key,
+        }
+        for p in plates
+    ]
+    for rows in chunked_rows(all_rows):
         result = await session.execute(
             insert(VideoStillBox)
             .values(rows)

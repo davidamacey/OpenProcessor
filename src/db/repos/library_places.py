@@ -165,6 +165,7 @@ _INSERT_ALIASES = text(
     'CAST(:sources AS text[])) AS t(country, admin1, name, source)) k '
     "WHERE k.key <> '' ON CONFLICT (key_name, country_code, admin1_code) DO NOTHING"
 )
+# upsert kept as written: INSERT ... SELECT over arrays with a key folded in SQL, not a row mapping
 _UPSERT_CURATED = text(
     'INSERT INTO geo_place_aliases (key_name, country_code, admin1_code, name, source) '
     f'SELECT k.key, k.country, k.admin1, k.name, k.source FROM (SELECT {folded_sql("t.name")} AS key, '  # nosec B608  constant fragment; values are bound
@@ -178,6 +179,7 @@ _CURATED_LOADED = text(
     "SELECT country_code, admin1_code, name FROM geo_place_aliases WHERE source = 'curated'"
 )
 _DELETE_CURATED = text("DELETE FROM geo_place_aliases WHERE source = 'curated'")
+# upsert kept as written: resets the ledger row only when the analyser changed and the row was done
 _SEED = text(
     """
     INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state)
@@ -190,6 +192,7 @@ _SEED = text(
     """
 )
 _MAX_PHOTO_KEY = text('SELECT max(photo_key) FROM photo_state')
+# upsert kept as written: already guarded by a tuple IS DISTINCT FROM; INSERT ... SELECT over arrays
 _UPSERT_GEO = text(
     """
     INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, admin1_name,

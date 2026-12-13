@@ -99,6 +99,7 @@ class CandidateRow:
 
 def candidate_sql(where: Sequence[str]) -> str:
     """The statement of :func:`candidate_page` with the eligibility conjuncts ``where`` joined in."""
+    # row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
     return (
         'SELECT d.entity_key, d.kind, d.period_start, d.period_end, d.stage, es.state, d.score_terms '  # nosec B608  constant fragments; values are bound
         'FROM memory_details d JOIN entity_state es ON es.entity_key = d.entity_key '

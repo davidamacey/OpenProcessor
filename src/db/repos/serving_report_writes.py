@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+# upsert kept as written: seen_at moves on every write, which the unchanged-row guard would skip
 _UPSERT = text(
     'INSERT INTO serving_reports (server, model, version, state, instances, seen_at) '
     'VALUES (:server, :model, :version, :state, :instances, now()) '

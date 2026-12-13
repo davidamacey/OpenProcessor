@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ARRAY, BigInteger, bindparam, delete, insert, text, update
 
 from src.db.models.library_video import VideoCaption, VideoCaptionText
+from src.db.params import chunked_rows
 from src.domain.storage_keys import make_key
 
 
@@ -40,8 +41,6 @@ IMAGE_IDS_SQL = text(
     'AND photo_key = ANY(:keys) ORDER BY photo_key'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 """The wire ids of the videos among a set of photo keys (``pk_photos``)."""
-_CUE_CHUNK = 5_000
-"""Cue rows per statement: 6 parameters each, far under the 65,535 of the wire protocol."""
 _DROP = text(
     'DELETE FROM video_captions WHERE project_id = :project AND caption_key = ANY(:keys) '
     'RETURNING vtt_key'
@@ -131,8 +130,8 @@ async def write_track(
         }
         for seq, cue in enumerate(cues)
     ]
-    for start in range(0, len(rows), _CUE_CHUNK):
-        await session.execute(insert(VideoCaptionText), rows[start : start + _CUE_CHUNK])
+    for chunk in chunked_rows(rows):
+        await session.execute(insert(VideoCaptionText), chunk)
     return key
 
 

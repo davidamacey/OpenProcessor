@@ -34,6 +34,7 @@ from sqlalchemy import BigInteger, Text, bindparam, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.models.photos import Photo
+from src.db.queries.keyset import range_after
 from src.db.repos.erasure import FACE_ENTRIES, ChunkRows, delete_explicit
 from src.db.repos.faces import lock_faces
 from src.db.repos.gallery_state import recount_persons
@@ -416,12 +417,12 @@ async def held_item_counts(
 
 
 FOLDER_FILES_SQL: TextClause = text(
-    'SELECT f.source_id, f.file_key, f.image_id, f.updated_at FROM ingest_sources s '
+    'SELECT f.source_id, f.file_key, f.image_id, f.updated_at FROM ingest_sources s '  # nosec B608  constant fragments; every value is bound
     'JOIN ingest_source_files f ON f.source_id = s.id '
     "WHERE s.project_id = :project AND s.kind = 'folder' AND f.status = 'done' "
-    'AND f.image_id IS NOT NULL AND f.source_id >= :after_source '
-    'AND (f.source_id > :after_source OR f.file_key > :after_file) '
-    'ORDER BY f.source_id, f.file_key LIMIT :n'
+    'AND f.image_id IS NOT NULL AND '
+    + range_after([('f.source_id', ':after_source')], ('f.file_key', ':after_file'))
+    + ' ORDER BY f.source_id, f.file_key LIMIT :n'
 )
 
 
@@ -432,9 +433,8 @@ async def folder_files_page(
     limit: int,
 ) -> list[IngestedFile]:
     """The next ``done`` files of the project's folder sources after ``after`` (``(source_id, file_key)``, the
-    primary key of ``ingest_source_files``), in key order: a keyset page, never ``OFFSET`` (written as
-    ``a >= :a AND (a > :a OR b > :b)``: the first condition is the index's range, the row comparison is not an index
-    condition under row-level security)."""
+    primary key of ``ingest_source_files``), in key order: a keyset page, never ``OFFSET``
+    (:func:`~src.db.queries.keyset.range_after`)."""
     rows = await session.execute(
         FOLDER_FILES_SQL,
         {'project': project_id, 'after_source': after[0], 'after_file': after[1], 'n': limit},

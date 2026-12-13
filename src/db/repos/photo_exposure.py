@@ -41,6 +41,7 @@ MAX_BATCH: Final = 500
 MAX_YEARS: Final = 30
 """Calendar years one rediscover read looks back over."""
 
+# upsert kept as written: a counter and a GREATEST of the stored and the new time
 _UPSERT: Final = (
     'INSERT INTO photo_exposure (photo_key, project_id, {at}, {count}) '
     'SELECT k, :project, :now, 1 FROM unnest(CAST(:keys AS bigint[])) AS k '

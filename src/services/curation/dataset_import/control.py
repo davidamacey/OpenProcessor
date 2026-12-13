@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import jobs as job_repo
+from src.db.repos import dataset_import_rows, jobs as job_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import parse_dashed
 from src.services.curation.dataset_import import rows
@@ -142,7 +142,7 @@ async def start(
     scan = scan_document(prepared, request, issues, freeze_test=freeze_test)
 
     async def with_rows(session: AsyncSession, job: job_repo.JobRow) -> None:
-        await rows.insert_import(
+        await dataset_import_rows.insert_import(
             session,
             import_id=import_id,
             project_id=project,
@@ -202,7 +202,7 @@ async def resume(view: ImportView) -> ImportView:
             else:
 
                 async def point_at(rows_session: AsyncSession, job: job_repo.JobRow) -> None:
-                    await rows.set_run_job(rows_session, view.record.id, job.id)
+                    await dataset_import_rows.set_run_job(rows_session, view.record.id, job.id)
 
                 await jobs.start_job(
                     session,
@@ -228,7 +228,7 @@ async def start_undo(
     project = current_project_id()
 
     async def point_at(session: AsyncSession, job: job_repo.JobRow) -> None:
-        await rows.set_undo_job(session, view.record.id, job.id)
+        await dataset_import_rows.set_undo_job(session, view.record.id, job.id)
 
     try:
         async with async_session_factory()() as session:

@@ -31,6 +31,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models.datasets import IngestSource, IngestSourceFile
+from src.db.params import chunked_rows
 from src.db.queries.keyset import keyset_clause, order_terms, sort_spec
 from src.db.rowcount import rows_affected
 from src.db.vector_names import checked_table
@@ -57,8 +58,6 @@ PENDING = 'pending'
 CLAIMED = 'claimed'
 DONE = 'done'
 FAILED = 'failed'
-# Rows per INSERT: three bound values each, well under the driver's parameter limit.
-INSERT_CHUNK = 1000
 _NAME_UNIQUE = 'uq_ingest_sources_project_id_name'
 
 
@@ -265,11 +264,11 @@ def enqueue(session: Session, source_id: uuid.UUID, file_keys: Sequence[str]) ->
     """Insert the keys not yet known as ``pending``; returns ``(queued, duplicates)``."""
     keys = list(dict.fromkeys(file_keys))
     queued = 0
-    for start in range(0, len(keys), INSERT_CHUNK):
-        chunk = keys[start : start + INSERT_CHUNK]
+    rows = [{'source_id': source_id, 'file_key': k, 'status': PENDING} for k in keys]
+    for chunk in chunked_rows(rows):
         inserted = session.execute(
             pg_insert(IngestSourceFile)
-            .values([{'source_id': source_id, 'file_key': k, 'status': PENDING} for k in chunk])
+            .values(chunk)
             .on_conflict_do_nothing(index_elements=['source_id', 'file_key'])
             .returning(IngestSourceFile.file_key)
         )

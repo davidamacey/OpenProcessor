@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_key
+from src.db.params import chunked
 from src.db.repos.classes import class_item_counts
 from src.db.repos.erasure import import_photos_to_erase
 from src.db.repos.import_rows import delete_import_rows
@@ -49,7 +50,7 @@ from src.services.curation.training_protection import refuse_protected_undo
 from src.services.erasure.runner import ImportPhotos, erase_photos, photos_erased
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
-from src.services.record.human import Act, chunks, write_chunk
+from src.services.record.human import CHUNK, Act, write_chunk
 
 
 if TYPE_CHECKING:
@@ -151,7 +152,7 @@ async def _undo_page(
     keys = await item_keys_of_photos(session, photos)
     context = await fold_context(session, project)
     build = _withdrawer(str(import_id), report)
-    for batch in chunks(keys):
+    for batch in chunked(sorted(set(keys)), 1, cap=CHUNK):
         await write_chunk(session, project, batch, build, context=context, ranked=True)
     gone = await delete_import_rows(session, import_id, keys)
     report.boxes_removed += gone.boxes

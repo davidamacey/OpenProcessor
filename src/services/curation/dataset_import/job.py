@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import get_curation_config
+from src.db.repos import dataset_import_rows
 from src.domain.job_failure import JobFailedError
 from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import import record_write, rows
@@ -160,7 +161,9 @@ async def _import_entries(
     # a start that died after creating some classes but before recording them
     await materialize_created_classes(resolved, get_class_registry())
     async with ctx.session() as session:
-        await rows.set_mapping(session, record.id, {**record.mapping, **mapping_to_dict(resolved)})
+        await dataset_import_rows.set_mapping(
+            session, record.id, {**record.mapping, **mapping_to_dict(resolved)}
+        )
     has_region = any(t.kind == 'region' for t in resolved.targets.values())
     service = await _import_service(
         runtime,
@@ -207,7 +210,9 @@ async def finish(
         freeze = await persist_import_freeze(import_ctx, record.scan.get('test_split') or {})
         if freeze is not None:
             async with sessions() as session:
-                await rows.merge_scan(session, record.id, {'freeze_record': str(freeze)})
+                await dataset_import_rows.merge_scan(
+                    session, record.id, {'freeze_record': str(freeze)}
+                )
     report = outcome.report
     await record_write.finish_operation(import_ctx, count=report.labels_written)
     next_steps = []

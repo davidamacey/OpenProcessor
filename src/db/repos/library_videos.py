@@ -17,6 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library import LibraryVideo, MediaTrack
+from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
 
 
@@ -98,29 +99,24 @@ async def known_videos(
     }
 
 
-VIDEO_CHUNK = 500
-"""Videos per statement: 21 columns each stay far below the 65,535-parameter limit."""
-
-
 async def upsert_videos(
     session: AsyncSession, project_id: uuid.UUID, videos: Sequence[tuple[int, NewVideo]]
 ) -> dict[str, int]:
     """Store the facts of the videos by ``(photo_key, facts)``, or replace what a changed file's earlier
     scan stored (the row of the same ``content_key`` keeps its photo); ``{content_key: video_key}``. One
-    multi-row statement per :data:`VIDEO_CHUNK` videos (``ON CONFLICT DO UPDATE`` cannot touch a row
+    multi-row statement per parameter-limit's worth of videos (``ON CONFLICT DO UPDATE`` cannot touch a row
     twice, so a ``content_key`` named twice keeps its last video).
 
     ``source_state`` goes back to ``present`` and ``scanned_at`` to now: the files were just read."""
     last = {video.content_key: (photo_key, video) for photo_key, video in videos}
     wanted = list(last.values())
     keys: dict[str, int] = {}
-    for start in range(0, len(wanted), VIDEO_CHUNK):
-        insert = pg_insert(LibraryVideo).values(
-            [
-                {'project_id': project_id, 'photo_key': photo_key, **v.__dict__}
-                for photo_key, v in wanted[start : start + VIDEO_CHUNK]
-            ]
-        )
+    rows = [
+        {'project_id': project_id, 'photo_key': photo_key, **v.__dict__} for photo_key, v in wanted
+    ]
+    for chunk in chunked_rows(rows):
+        # upsert kept as written: scanned_at moves to now and source_state back to present on every write
+        insert = pg_insert(LibraryVideo).values(chunk)
         statement = insert.on_conflict_do_update(
             constraint='uq_library_videos_content_key',
             set_={

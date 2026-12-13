@@ -33,6 +33,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import BigInteger, Text
 
+from src.db.queries.keyset import range_after
 from src.domain.wire_ids import to_wire
 
 
@@ -137,18 +138,18 @@ DELETE_SQL = text(
     'DELETE FROM outbound_copies WHERE project_id = :project AND copy_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 OLDER_REVISION_SQL = text(
-    'SELECT c.copy_key, c.copy_id, c.privacy_revision AS cursor, p.image_id FROM outbound_copies c '
+    'SELECT c.copy_key, c.copy_id, c.privacy_revision AS cursor, p.image_id FROM outbound_copies c '  # nosec B608  constant fragments; every value is bound
     'JOIN photos p ON p.photo_key = c.photo_key WHERE c.project_id = :project '
-    'AND c.privacy_revision < :current AND c.privacy_revision >= :after_revision '
-    'AND (c.privacy_revision > :after_revision OR c.copy_key > :after_key) '
-    'ORDER BY c.privacy_revision, c.copy_key LIMIT :limit'
+    'AND c.privacy_revision < :current AND '
+    + range_after([('c.privacy_revision', ':after_revision')], ('c.copy_key', ':after_key'))
+    + ' ORDER BY c.privacy_revision, c.copy_key LIMIT :limit'
 )
 IDLE_SQL = text(
-    'SELECT c.copy_key, c.copy_id, c.used_at AS cursor, p.image_id FROM outbound_copies c '
+    'SELECT c.copy_key, c.copy_id, c.used_at AS cursor, p.image_id FROM outbound_copies c '  # nosec B608  constant fragments; every value is bound
     'JOIN photos p ON p.photo_key = c.photo_key WHERE c.project_id = :project '
-    'AND c.used_at < :failed_before AND c.used_at >= :after_used '
-    'AND (c.used_at > :after_used OR c.copy_key > :after_key) '
-    "AND (c.state = 'failed' OR c.used_at < :unused_before) "
+    'AND c.used_at < :failed_before AND '
+    + range_after([('c.used_at', ':after_used')], ('c.copy_key', ':after_key'))
+    + " AND (c.state = 'failed' OR c.used_at < :unused_before) "
     'ORDER BY c.used_at, c.copy_key LIMIT :limit'
 )
 

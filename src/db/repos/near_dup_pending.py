@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.near_dup import NearDupPending
+from src.db.params import chunked_rows
 from src.db.rowcount import rows_affected
 
 
@@ -23,11 +24,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+# Ids per delete: a lookup size for an expanding ``IN`` list (one parameter per id, far under the
+# 65,535 limit of ``src.db.params``), not a size derived from the limit.
 CHUNK = 4000
-
-
-# 4 bound values per row against the 32767 parameter limit of the wire protocol.
-PENDING_CHUNK = 2000
 
 
 async def enqueue_pending(
@@ -44,14 +43,13 @@ async def enqueue_pending(
     runs is never lost when that rescore drains its claim.
     """
     ids = sorted(set(member_ids))
-    for start in range(0, len(ids), PENDING_CHUNK):
-        chunk = ids[start : start + PENDING_CHUNK]
-        insert = pg_insert(NearDupPending).values(
-            [
-                {'project_id': project_id, 'level': level, 'member_id': member, 'reason': reason}
-                for member in chunk
-            ]
-        )
+    rows = [
+        {'project_id': project_id, 'level': level, 'member_id': member, 'reason': reason}
+        for member in ids
+    ]
+    for chunk in chunked_rows(rows):
+        # upsert kept as written: enqueued_at moves and the claim is released on every write
+        insert = pg_insert(NearDupPending).values(chunk)
         await session.execute(
             insert.on_conflict_do_update(
                 constraint='uq_near_dup_pending_member',

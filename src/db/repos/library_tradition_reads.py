@@ -49,6 +49,7 @@ class Occurrence:
     time_zone: str
 
 
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 _SERIES = text(
     'SELECT e.source_key, e.recurring_event_id FROM calendar_events e '
     'JOIN calendar_sources s ON s.source_key = e.source_key '

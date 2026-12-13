@@ -36,6 +36,7 @@ def record_vlm_usage(
     """Add one answered call to the hour it was answered in (database time)."""
     if source not in VLM_USAGE_SOURCES:
         raise ValueError(f'unknown vlm usage source {source!r}')
+    # upsert kept as written: adds to the hour's counts
     stmt = insert(VlmUsageHourly).values(
         project_id=project_id,
         endpoint_config_id=endpoint_config_id,

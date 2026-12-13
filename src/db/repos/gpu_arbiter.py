@@ -38,6 +38,7 @@ _RELEASE_DEAD = text(
     'WHERE j.id = r.holder_job_id AND NOT (j.status = ANY(:live)) RETURNING r.gpu_uuid'
 )
 _READ = text('SELECT value FROM deployment_settings WHERE key = :key')
+# upsert kept as written: merges one section into a JSON document and bumps the revision
 _SET_SECTION = text(
     'INSERT INTO deployment_settings (key, value, updated_by) '
     'VALUES (:key, jsonb_build_object(CAST(:section AS text), CAST(:body AS jsonb)), :by) '

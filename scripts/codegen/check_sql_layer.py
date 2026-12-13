@@ -7,7 +7,8 @@ Five rules, read with ``ast`` (a name is resolved through the module's imports, 
 1. ``text``: a call of ``sqlalchemy.text`` and any ``.exec_driver_sql(`` outside ``src/db``.
 2. ``execute``: ``.execute(``, ``.scalars(``, ``.scalar(`` or ``.stream(`` outside ``src/db``, in a
    module that imports ``sqlalchemy``, ``psycopg`` or ``src.db``, unless the first argument is the
-   result of a call into ``src.db`` (a service passes its session to a repository: legal).
+   result of a call into ``src.db`` (a service passes its session to a repository: legal), or the
+   call is of a function of another ``src`` module that happens to be named ``execute``.
 3. ``core builder``: a call of ``sqlalchemy.select``, ``insert``, ``update``, ``delete`` (also from
    ``sqlalchemy.dialects.postgresql``), ``sqlalchemy.func.<x>`` or ``sqlalchemy.literal_column``
    outside ``src/db``.
@@ -137,6 +138,7 @@ def count_rules(source: str, rel: str) -> dict[str, int]:
         elif (
             attr in _EXECUTE_ATTRS
             and touches_db
+            and not (dotted is not None and dotted.startswith('src.'))
             and not (node.args and _calls_into_db(node.args[0], origins))
         ):
             found[RULE_EXECUTE] += 1

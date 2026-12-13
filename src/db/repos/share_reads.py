@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.queries.item_filter.scope import Binder
+from src.db.queries.keyset import range_after
 from src.db.queries.library_filter import summary_buckets_sql
 from src.db.queries.library_filter.exclusions import (
     hidden_months_sql,
@@ -52,7 +53,9 @@ _LINK_PAGE = (
     'WHERE l.link_key = :link AND s.project_id = :p{after}{rule} '
     'ORDER BY l.position, l.photo_key LIMIT :limit'
 )
-_LINK_AFTER = ' AND l.position >= :after_position AND (l.position > :after_position OR l.photo_key > :after_key)'
+_LINK_AFTER = ' AND ' + range_after(
+    [('l.position', ':after_position')], ('l.photo_key', ':after_key')
+)
 _LINK_COUNT = (
     'SELECT count(*) FROM (SELECT 1 FROM share_link_photos l '
     'JOIN photo_state s ON s.photo_key = l.photo_key '

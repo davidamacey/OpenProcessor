@@ -47,6 +47,7 @@ def settings_counter(project_id: uuid.UUID) -> str:
 
 
 def _bump(name: str) -> Insert:
+    # upsert kept as written: a counter: the stored value plus one, not the inserted value
     return (
         pg_insert(DeploymentCounter)
         .values(name=name, value=1)

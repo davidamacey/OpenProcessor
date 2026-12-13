@@ -47,6 +47,7 @@ FIRST_SEEN: Final = dt.datetime.max.replace(tzinfo=dt.UTC)
 """The keyset of the first page: after "the end of time", so every device is before it."""
 LAST_KEY: Final = 2**63 - 1
 
+# upsert kept as written: last_seen_at moves on every write and last_backup_at keeps the old value when none is given
 UPSERT_SQL = text(
     f"""INSERT INTO phone_devices
   (project_id, device_id, credential_ref, name, platform, os_version, app_version, last_backup_at,
@@ -73,6 +74,7 @@ DELETE_SQL = text(
     'DELETE FROM phone_devices WHERE project_id = :project AND device_id = :device RETURNING device_key'
 )
 
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 PAGE_SQL = text(
     f"""SELECT {_COLUMNS} FROM phone_devices
 WHERE project_id = :project AND (last_seen_at, device_key) < (:seen, :after)

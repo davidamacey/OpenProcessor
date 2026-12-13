@@ -41,6 +41,7 @@ class Card:
     cuda_version: str
 
 
+# upsert kept as written: seen_at moves on every write, which the unchanged-row guard would skip
 UPSERT = text(
     'INSERT INTO gpu_devices (gpu_uuid, host, nvml_index, name, compute_capability, '
     'memory_total_mib, numa_node, pcie_gen, pcie_width, hw_jpeg_decoder, driver_version, '

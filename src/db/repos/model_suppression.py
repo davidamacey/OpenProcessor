@@ -25,6 +25,7 @@ READ_SQL: Final = (
     'FROM model_suppression_settings WHERE model_name = ANY(:names)'
 )
 """The settings of the models named; at most one row each (the unique key probes them)."""
+# upsert kept as written: updated_at moves on every write and the statement returns it
 UPSERT_SQL: Final = (
     'INSERT INTO model_suppression_settings (model_name, conf, iou, agnostic, max_det) '
     'VALUES (:name, :conf, :iou, :agnostic, :max_det) '

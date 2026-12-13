@@ -218,6 +218,7 @@ async def upsert_google_account(
     it is new and replaced if it exists, in one statement on ``uq_calendar_accounts_google_identity``: two
     sign-ins at once make one row. The address (``display_name``) is refreshed, never compared. An account
     that was disconnected (``disabled``) is active again with its calendars and entries."""
+    # upsert kept as written: the account is made active again and last_error cleared on every write, beyond the inserted columns
     insert = pg_insert(CalendarAccount).values(
         project_id=project,
         provider='google',
@@ -244,6 +245,7 @@ async def upsert_google_account(
             ).returning(CalendarAccount.account_key)
         )
     ).scalar_one()
+    # upsert kept as written: the account is made active again and last_error cleared on every write, beyond the inserted columns
     saved = (await session.execute(select(*_ROW).where(CalendarAccount.account_key == key))).first()
     assert saved is not None
     return _row(saved)
@@ -286,6 +288,7 @@ async def upsert_sources(
     time zone."""
     if not calendars:
         return
+    # upsert kept as written: a known calendar keeps its enabled switch: the update writes only title and time zone, upsert_distinct writes every inserted column
     insert = pg_insert(CalendarSource).values(
         [
             {

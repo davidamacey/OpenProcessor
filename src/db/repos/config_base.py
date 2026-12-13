@@ -212,6 +212,7 @@ def check_scope(kind: str, project_id: uuid.UUID | None) -> None:
 async def bump_epoch(session: AsyncSession, project_id: uuid.UUID | None) -> int:
     """Advance the counter every process polls: the project's ``config_epoch`` or the global one."""
     if project_id is None:
+        # upsert kept as written: a counter: the stored value plus one, not the inserted value
         counter = (
             pg_insert(DeploymentCounter)
             .values(name=GLOBAL_EPOCH_COUNTER, value=1)
@@ -222,6 +223,7 @@ async def bump_epoch(session: AsyncSession, project_id: uuid.UUID | None) -> int
             .returning(DeploymentCounter.value)
         )
         return int((await session.execute(counter)).scalar_one())
+    # upsert kept as written: a counter: the stored value plus one, not the inserted value
     row = await session.execute(
         update(Project)
         .where(Project.id == project_id)

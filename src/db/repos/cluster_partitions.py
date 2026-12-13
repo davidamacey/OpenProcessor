@@ -103,6 +103,7 @@ _INSERT_PARTITION = text(
     ':n_clusters, :n_review, :n_unassigned, CAST(:metrics AS jsonb), CAST(:diff AS jsonb), '
     'CAST(:durations AS jsonb), :created_by) RETURNING id'
 )
+# upsert kept as written: last_partition_id moves on every write
 _INSERT_IDENTITIES = text(
     'INSERT INTO cluster_identities (cluster_uid, project_id, target, level, '
     'first_partition_id, last_partition_id) '

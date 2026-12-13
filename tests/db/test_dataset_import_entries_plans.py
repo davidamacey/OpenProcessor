@@ -21,7 +21,7 @@ from _app_plan import app_explain
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
 
-from src.services.curation.dataset_import.rows import EntryFilter, entry_rows, entry_total
+from src.db.repos.dataset_import_rows import EntryFilter, entry_rows, entry_total
 
 
 if TYPE_CHECKING:

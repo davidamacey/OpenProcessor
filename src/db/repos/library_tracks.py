@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, insert, select, tuple_, update
 
 from src.db.models.library import MediaTrack, MediaTrackPoint
+from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
 from src.db.rowcount import rows_affected
 
@@ -23,8 +24,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
-
-POINT_CHUNK = 3_600
 
 
 @dataclass(frozen=True)
@@ -108,8 +107,8 @@ async def _insert_points(
     project_id: uuid.UUID,
     tracks: Sequence[tuple[int, Sequence[NewPoint]]],
 ) -> None:
-    """The points of each ``(track_key, points)``, numbered from 0, :data:`POINT_CHUNK` rows a statement
-    across all the tracks."""
+    """The points of each ``(track_key, points)``, numbered from 0, as many rows a statement as the
+    parameter limit allows, across all the tracks."""
     rows = [
         {
             'track_key': track_key,
@@ -126,8 +125,8 @@ async def _insert_points(
         for track_key, points in tracks
         for seq, p in enumerate(points)
     ]
-    for start in range(0, len(rows), POINT_CHUNK):
-        await session.execute(insert(MediaTrackPoint), rows[start : start + POINT_CHUNK])
+    for chunk in chunked_rows(rows):
+        await session.execute(insert(MediaTrackPoint), chunk)
 
 
 async def delete_file_segments(

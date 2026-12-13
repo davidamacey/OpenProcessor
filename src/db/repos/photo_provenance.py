@@ -20,6 +20,7 @@ from sqlalchemy import Select, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.photos import PhotoProvenance
+from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
 from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_uuid, to_wire
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-CHUNK = 2000
 PAGE = 1000
 
 
@@ -81,10 +81,10 @@ async def insert_provenance(
     """Store the rows; a row of the same photo and source already there is left as it was (a chunk
     replayed after a crash writes nothing twice). Returns the number stored now."""
     stored = 0
-    for start in range(0, len(rows), CHUNK):
+    for chunk in chunked_rows([_values(project_id, r) for r in rows]):
         result = await session.execute(
             pg_insert(PhotoProvenance)
-            .values([_values(project_id, r) for r in rows[start : start + CHUNK]])
+            .values(chunk)
             .on_conflict_do_nothing()
             .returning(PhotoProvenance.provenance_key)
         )

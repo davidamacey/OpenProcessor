@@ -409,6 +409,7 @@ async def candidate_page(
     if not ranges:
         return []
     kept = ' AND '.join(utility) or 'TRUE'
+    # row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
     sql = (
         f'SELECT s.photo_key, s.taken_local, NOT ({kept}) AS utility '  # nosec B608  constant fragments; values are bound
         'FROM unnest(CAST(:los AS timestamp[]), CAST(:his AS timestamp[])) AS r(lo, hi) '

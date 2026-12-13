@@ -108,6 +108,7 @@ WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
 ORDER BY position DESC, subject_key DESC LIMIT 1"""
     ),
 }
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 _NEXT = text(
     """SELECT position FROM membership_state
 WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
