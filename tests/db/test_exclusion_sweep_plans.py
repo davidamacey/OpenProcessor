@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import json
 import re
-import uuid
 from typing import Any
 
 import _library_people_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import exclusion_review as review, exclusion_sweep as sweep
@@ -129,16 +129,18 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     )
     for table in ('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims'):
         conn.execute(f'ANALYZE {table}')
-    return {
-        'project': str(project),
-        'person': person,
-        'photos': people.photo_keys[:200],
-        'faces': people.face_keys[:200],
-    }
+    return people_handle(people)
 
 
 PG_SEED = Seed(
-    _seed, defer_foreign_keys=('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims')
+    _seed,
+    defer_foreign_keys=(
+        *PEOPLE_TABLES,
+        'photo_state',
+        'exclusion_candidates',
+        'exclusion_audit',
+        'claims',
+    ),
 )
 
 
@@ -146,7 +148,8 @@ PG_SEED = Seed(
 def planner(pg):
     assert pg.settings.user('app') == APP_ROLE
     handle = seed_handle(pg, PG_SEED)
-    project, person = uuid.UUID(handle['project']), handle['person']
+    people = people_from_handle(handle)
+    project, person = people.project, people.person_keys[0]
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -156,8 +159,8 @@ def planner(pg):
                 'p': project,
                 'person': person,
                 'rule': _RULE,
-                'photos': handle['photos'],
-                'faces': handle['faces'],
+                'photos': people.photo_keys[:200],
+                'faces': people.face_keys[:200],
                 'evidence': ['context'] * 200,
                 'scores': [0.3] * 200,
                 'states': _STATES,

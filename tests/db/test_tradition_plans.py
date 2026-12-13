@@ -21,6 +21,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from test_memory_plans import _nodes
 
 from src.db.repos import calendar_albums, library_tradition_reads as repo
@@ -65,20 +66,30 @@ def _load(conn: Any, project: uuid.UUID) -> None:
     )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    """The two series calendars and, in the same database, the library the window counts read (the
+    tables are disjoint, so neither changes the other's plan)."""
+    project = make_project(conn, f'trad-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'trad-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    _load(conn, project)
+    _load(conn, other)
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'calendar_events', 'calendar_sources')
+    conn.execute('VACUUM calendar_events')
+    return {'calendar': str(project), 'library': str(seed.seed_library_query(conn))}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def calendar(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'trad-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'trad-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        _load(conn, project)
-        _load(conn, other)
-        conn.execute('RESET session_replication_role')
-        analyse(conn, 'calendar_events', 'calendar_sources')
-        conn.execute('VACUUM calendar_events')
-        yield conn, project
+        yield conn, uuid.UUID(handle['calendar'])
 
 
 def _plan(conn: Any, statement: str, params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -163,10 +174,11 @@ async def test_the_walk_of_the_series_lists_every_series_of_enabled_calendars_of
 
 @pytest.fixture(scope='module')
 def library(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        yield conn, seed.seed_library_query(conn)
+        yield conn, uuid.UUID(handle['library'])
 
 
 def test_the_count_of_the_photos_in_the_windows_walks_the_taken_index_once_per_window(

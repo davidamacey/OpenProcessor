@@ -19,6 +19,7 @@ from _app_plan import app_explain
 from _plan_seed import analyse, boxes, claims, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import plate_text_claims as claim_repo, plate_text_purge as repo
 
@@ -102,66 +103,82 @@ def _seed_scope(conn: Any, project: uuid.UUID, det: int, *, classed: bool) -> No
     )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = make_project(conn, f'itpurge-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = analyser(conn, 'region_stage', 'region', '1')
+    boxes(conn, project, det)
+    claims(conn, project)
+    _seed_scope(conn, project, det, classed=True)
+    reader = analyser(conn, 'text_reader', 'reader', '1')
+    _seed_text(conn, project, reader)
+    other = neighbour(conn)
+    boxes(conn, other, det)
+    _seed_scope(conn, other, det, classed=False)
+    _seed_text(conn, other, reader)
+    # a deployment keeps the finished runs of every project: the neighbour's, so a project's own two are few
+    # among many and its index range is what a read of them takes
+    conn.execute(
+        'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, started_at, '
+        "finished_at, created_by) SELECT %s, 'region_pass', 'ocr', g::text, "
+        "now() - make_interval(days => g %% 365), now() - make_interval(days => g %% 365), 'test' "
+        'FROM generate_series(3, %s) g',
+        (other, RUNS_OF_OTHERS),
+    )
+    analyse(
+        conn,
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'project_classes',
+        'region_boxes',
+        'box_state',
+        'box_texts',
+        'region_text_runs',
+        'text_lines',
+        'claims',
+    )
+    items = [
+        r[0]
+        for r in conn.execute(
+            'SELECT item_key FROM items WHERE project_id = %s ORDER BY item_key LIMIT %s',
+            (project, SAMPLE),
+        )
+    ]
+    photos = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM items WHERE item_key = ANY(%s) ORDER BY photo_key', (items,)
+        )
+    ]
+    ids = [
+        r[0]
+        for r in conn.execute(
+            'SELECT claim_id FROM claims WHERE project_id = %s ORDER BY claim_id LIMIT %s',
+            (project, SAMPLE),
+        )
+    ]
+    return {'project': str(project), 'items': items, 'photos': photos, 'ids': ids}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        *BIG,
+        'detections',
+        'region_text_runs',
+        'item_state',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any):
     """``(connection, project, a sample of items, their photos, a sample of claim ids)``."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'itpurge-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        det = analyser(conn, 'region_stage', 'region', '1')
-        boxes(conn, project, det)
-        claims(conn, project)
-        _seed_scope(conn, project, det, classed=True)
-        reader = analyser(conn, 'text_reader', 'reader', '1')
-        _seed_text(conn, project, reader)
-        other = neighbour(conn)
-        boxes(conn, other, det)
-        _seed_scope(conn, other, det, classed=False)
-        _seed_text(conn, other, reader)
-        # a deployment keeps the finished runs of every project: the neighbour's, so a project's own two are few
-        # among many and its index range is what a read of them takes
-        conn.execute(
-            'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, started_at, '
-            "finished_at, created_by) SELECT %s, 'region_pass', 'ocr', g::text, "
-            "now() - make_interval(days => g %% 365), now() - make_interval(days => g %% 365), 'test' "
-            'FROM generate_series(3, %s) g',
-            (other, RUNS_OF_OTHERS),
-        )
-        analyse(
-            conn,
-            'photos',
-            'items',
-            'item_state',
-            'detections',
-            'project_classes',
-            'region_boxes',
-            'box_state',
-            'box_texts',
-            'region_text_runs',
-            'text_lines',
-            'claims',
-        )
-        items = [
-            r[0]
-            for r in conn.execute(
-                'SELECT item_key FROM items WHERE project_id = %s ORDER BY item_key LIMIT %s',
-                (project, SAMPLE),
-            )
-        ]
-        photos = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM items WHERE item_key = ANY(%s) ORDER BY photo_key', (items,)
-            )
-        ]
-        ids = [
-            r[0]
-            for r in conn.execute(
-                'SELECT claim_id FROM claims WHERE project_id = %s ORDER BY claim_id LIMIT %s',
-                (project, SAMPLE),
-            )
-        ]
-        yield conn, project, items, photos, ids
+        yield conn, uuid.UUID(handle['project']), handle['items'], handle['photos'], handle['ids']
 
 
 def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:

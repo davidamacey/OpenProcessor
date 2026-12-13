@@ -22,6 +22,7 @@ import _library_people_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, as_app
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_project, primary_field
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -90,21 +91,17 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(OWNING)})
     conn.execute('ANALYZE entity_state')
     conn.execute('VACUUM (ANALYZE) faces')
-    return {
-        'project': str(people.project),
-        'person_keys': people.person_keys[:100],
-        'face_keys': people.face_keys[:100],
-    }
+    return people_handle(people)
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_seed, defer_foreign_keys=PEOPLE_TABLES)
 
 
 @pytest.fixture(scope='module')
 def planner(pg):
     assert pg.settings.user('app') == APP_ROLE
-    handle = seed_handle(pg, PG_SEED)
-    project = uuid.UUID(handle['project'])
+    people = people_from_handle(seed_handle(pg, PG_SEED))
+    project = people.project
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -112,13 +109,13 @@ def planner(pg):
             conn,
             {
                 'p': project,
-                'k': handle['person_keys'][0],
-                'ks': handle['person_keys'],
+                'k': people.person_keys[0],
+                'ks': people.person_keys[:100],
                 'states': list(OWNING),
                 'limit': 1000,
-                'hidden': handle['person_keys'][:5],
+                'hidden': people.person_keys[:5],
                 'project': project,
-                'keys': handle['face_keys'],
+                'keys': people.face_keys[:100],
                 'group_kind': 'library_people_group',
                 'assign_kind': 'library_people_assign',
             },
