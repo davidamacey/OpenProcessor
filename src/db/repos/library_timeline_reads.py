@@ -15,9 +15,13 @@ from src.db.queries.totals import scalar_in_budget
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+_MAX_PHOTO_KEY = text('SELECT max(photo_key) FROM photo_state WHERE project_id = :project')
 
 
 def _statement(sql: str) -> Any:
@@ -47,3 +51,15 @@ async def capped_count(
 ) -> Any | None:
     """The count of ``sql`` read inside ``budget_ms``, or ``None`` when it ran over."""
     return await scalar_in_budget(session, _statement(sql), params, budget_ms)
+
+
+async def mapping_rows(
+    session: AsyncSession, sql: str, params: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """Every row of ``sql`` as a dict."""
+    return [dict(r) for r in (await session.execute(_statement(sql), params)).mappings()]
+
+
+async def max_photo_key(session: AsyncSession, project: uuid.UUID) -> Any:
+    """The largest photo key of the library, or ``None`` when it holds none."""
+    return (await session.execute(_MAX_PHOTO_KEY, {'project': project})).scalar_one()

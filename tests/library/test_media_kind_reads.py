@@ -176,6 +176,12 @@ _put(
     '_ANY_UNLISTED',
 )
 _put(
+    _repo('library_timeline_reads'),
+    'both',
+    'the largest photo key of the library is the watermark of a selection: a video is a key like a still (SQC2a, moved from query.py)',
+    '_MAX_PHOTO_KEY',
+)
+_put(
     _repo('camera_clocks'),
     'both',
     "a camera body's clock is off for the videos it took as much as for its stills (plan 17 card CQ12)",
