@@ -793,3 +793,170 @@ def test_plate_text_purges_the_listed_tables_in_chunks_and_writes_counts_only(
     assert counts == {'smart_albums': 3}
     jobs = 'SELECT subject_kind, state FROM erasure_jobs WHERE project_id = %s'
     assert _rows(pg, jobs, (project,)) == [('plate_text', 'done')]
+
+
+def _seed_video_plate_text(pg: Any, project: uuid.UUID, photo: int) -> None:
+    """A vehicle track with a plate: a region box with two readings and a folded text, an alert found by plate text, one
+    found by look, and a known vehicle."""
+    import psycopg
+    from _storage_seed import analyser, scalar
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        det = analyser(conn, 'video_objects', 'erase.objects', '1')
+        frame = scalar(
+            conn,
+            'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no) VALUES (%s, %s, 1, 0) '
+            'RETURNING video_frame_key',
+            (project, photo),
+        )
+        parent = scalar(
+            conn,
+            'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, track_no, '
+            "class_name, analyser_id, box, score) VALUES (%s, %s, %s, 'object', 0, 1, 'car', %s, "
+            "'{0.1,0.1,0.5,0.6}', 0.9) RETURNING still_box_key",
+            (project, photo, frame, det),
+        )
+        plate = scalar(
+            conn,
+            'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, track_no, '
+            'class_name, analyser_id, box, score, parent_still_box_key, text, text_fold, text_tier) VALUES (%s, %s, '
+            "%s, 'region', 1, 1, 'plate', %s, '{0.2,0.2,0.3,0.25}', 0.8, %s, 'AB1234', 'AB1234', 'confident') "
+            'RETURNING still_box_key',
+            (project, photo, frame, det, parent),
+        )
+        for reader in ('ocr', 'line_reader'):
+            conn.execute(
+                'INSERT INTO still_box_texts (still_box_key, reader, project_id, analyser_id, text, tier) '
+                "VALUES (%s, %s, %s, %s, 'AB1234', 'confident')",
+                (plate, reader, project, det),
+            )
+        conn.execute(
+            'INSERT INTO video_object_tracks (project_id, photo_key, track_no, class_name, start_s, end_s, '
+            "best_t_s, best_box, score, n_frames) VALUES (%s, %s, 1, 'car', 0, 5, 1, '{0.1,0.1,0.5,0.6}', 0.9, 3)",
+            (project, photo),
+        )
+        for kind in ('text', 'look'):
+            alert = scalar(
+                conn,
+                'INSERT INTO following_alerts (project_id, identity_kind, first_utc, last_utc, span_s, path_m, '
+                'n_sightings, n_episodes, n_places, n_turns, rule_digest) VALUES (%s, %s, now(), now(), 0, 0, 1, 1, '
+                "1, 0, 'd') RETURNING alert_key",
+                (project, kind),
+            )
+            if kind == 'look':
+                conn.execute(
+                    'INSERT INTO following_alert_sightings (alert_key, photo_key, track_no, project_id) '
+                    'VALUES (%s, %s, 1, %s)',
+                    (alert, photo, project),
+                )
+        conn.execute(
+            'INSERT INTO following_known (project_id, text_fold) VALUES (%s, %s)',
+            (project, 'KNOWN1'),
+        )
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_plate_text_erasure_takes_video_plate_text_and_keeps_the_footage(pg: Any) -> None:
+    from _library_gf_seed import library_photos, library_project
+
+    project, neighbour = (
+        library_project(pg, 'erase-vplates'),
+        library_project(pg, 'erase-vplates-n'),
+    )
+    job = _job(pg, project)
+
+    async def scenario() -> None:
+        keys = await library_photos(project, 1)
+        _seed_video_plate_text(pg, project, keys[0])
+        _seed_video_plate_text(pg, neighbour, (await library_photos(neighbour, 1))[0])
+        async with asyncio.timeout(TIMEOUT_S):
+            first = await runner.erase_plate_text(job, project)
+            assert await runner.erase_plate_text(job, project) == first
+
+    asyncio.run(scenario())
+
+    def held(owner: uuid.UUID) -> dict[str, int]:
+        sql = {
+            'readings': 'SELECT count(*) FROM still_box_texts WHERE project_id = %s',
+            'region': "SELECT count(*) FROM video_still_boxes WHERE project_id = %s AND source = 'region'",
+            'objects': "SELECT count(*) FROM video_still_boxes WHERE project_id = %s AND source = 'object'",
+            'text_alerts': "SELECT count(*) FROM following_alerts WHERE project_id = %s AND identity_kind = 'text'",
+            'look_alerts': "SELECT count(*) FROM following_alerts WHERE project_id = %s AND identity_kind = 'look'",
+            'known': 'SELECT count(*) FROM following_known WHERE project_id = %s',
+        }
+        return {name: _rows(pg, q, (owner,))[0][0] for name, q in sql.items()}
+
+    assert held(project) == {
+        'readings': 0,
+        'region': 0,
+        'objects': 1,
+        'text_alerts': 0,
+        'look_alerts': 1,
+        'known': 0,
+    }
+    assert held(neighbour) == {
+        'readings': 2,
+        'region': 1,
+        'objects': 1,
+        'text_alerts': 1,
+        'look_alerts': 1,
+        'known': 1,
+    }
+    ((counts,),) = _rows(
+        pg,
+        "SELECT counts FROM privacy_purges WHERE kind = 'plate_text' ORDER BY at DESC LIMIT 1",
+        (),
+    )
+    assert counts == {
+        'still_box_texts': 2,
+        'following_known': 1,
+        'video_still_boxes': 1,
+        'following_alerts': 1,
+    }
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
+def test_an_alert_left_with_no_member_goes_with_the_photo_that_held_its_track(pg: Any) -> None:
+    """Both look alerts name a track; the erased photo held the track of the first only, so the first alert is left
+    with no member and goes, and the second stays."""
+    import psycopg
+    from _library_gf_seed import library_photos, library_project
+    from _storage_seed import scalar
+
+    project = library_project(pg, 'erase-alerts')
+    job = _job(pg, project)
+
+    async def scenario() -> list[int]:
+        keys = await library_photos(project, 2)
+        alerts: list[int] = []
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            for key in keys:
+                conn.execute(
+                    'INSERT INTO video_object_tracks (project_id, photo_key, track_no, class_name, start_s, end_s, '
+                    "best_t_s, best_box, score, n_frames) VALUES (%s, %s, 1, 'car', 0, 5, 1, '{0.1,0.1,0.5,0.6}', "
+                    '0.9, 3)',
+                    (project, key),
+                )
+                alert = scalar(
+                    conn,
+                    'INSERT INTO following_alerts (project_id, identity_kind, first_utc, last_utc, span_s, path_m, '
+                    'n_sightings, n_episodes, n_places, n_turns, rule_digest) VALUES (%s, %s, now(), now(), 0, 0, '
+                    "1, 1, 1, 0, 'd') RETURNING alert_key",
+                    (project, 'look'),
+                )
+                conn.execute(
+                    'INSERT INTO following_alert_sightings (alert_key, photo_key, track_no, project_id) '
+                    'VALUES (%s, %s, 1, %s)',
+                    (alert, key, project),
+                )
+                alerts.append(alert)
+        await runner.erase_photos(job, project, runner.PhotoKeys((keys[0],)), reach_copies=False)
+        return alerts
+
+    first, second = asyncio.run(scenario())
+    left = _rows(pg, 'SELECT alert_key FROM following_alerts WHERE project_id = %s', (project,))
+    assert left == [(second,)]
+    assert first != second

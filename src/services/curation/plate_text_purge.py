@@ -30,6 +30,13 @@ the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``er
   document is not the one their record makes without the text on the scoped boxes. Copy text, the
   whole-photo lines, is not plate text and stays (plan 15b).
 
+A library's videos hold plate text too (plan 15 section 4.7). After the photos, the job takes them
+in chunks of :data:`VIDEO_CHUNK` rows, each its own transaction: the readings of still boxes (``still_box_texts``) go and the
+folded text of their ``region`` boxes is cleared (the boxes stay, as a photo's boxes do), the alerts found by plate
+text go (their sightings with them) and, in a purge, so do the person's known vehicles, which are plate text the
+person typed. With ``retention_days`` only the boxes whose readings are all older, and the alerts last touched before
+the bound, are taken, and the known vehicles stay: they are the person's list, not an aged reading.
+
 The count of every sink is read before and after each chunk and summed in the job's ``erasure_jobs`` row;
 the job's result and the audit row (kind ``plate_text``) hold counts only, and a run that stops early
 (an error, a cancel) writes the same row flagged ``failed``. The job belongs to the exclusive group
@@ -75,8 +82,15 @@ MOVES = (
     'claims_emptied',
     'crop_lines_deleted',
 )
+VIDEO_CHUNK = 1_000
+VIDEO_MOVES = (
+    'video_readings_deleted',
+    'video_boxes_cleared',
+    'text_alerts_deleted',
+    'known_deleted',
+)
 COUNTED = tuple(f'{when}_{sink}' for when in ('before', 'after') for sink in rows.SINKS)
-NAMES = (*MOVES, *COUNTED)
+NAMES = (*MOVES, *VIDEO_MOVES, *COUNTED)
 """The numbers of the job, its result and its audit row."""
 
 
@@ -167,6 +181,33 @@ async def purge_chunk(
     }
 
 
+async def purge_video_chunk(
+    session: AsyncSession, project: uuid.UUID, retention_days: int | None = None
+) -> dict[str, int]:
+    """Remove up to :data:`VIDEO_CHUNK` rows of each video store of the project and count them by name
+    (:data:`VIDEO_MOVES`); all zero means nothing is left to take. Runs in the caller's transaction. A purge takes every
+    reading, every box that still holds a folded text, every text alert and every known vehicle; with
+    ``retention_days`` only the readings of boxes whose readings are all older and the alerts last touched before the
+    bound (the known vehicles stay)."""
+    moves = dict.fromkeys(VIDEO_MOVES, 0)
+    if retention_days is None:
+        keys = await rows.delete_video_readings(session, project, VIDEO_CHUNK)
+        moves['video_readings_deleted'] = len(keys)
+        cleared = await rows.clear_box_text(session, project, sorted(set(keys)))
+        moves['video_boxes_cleared'] = cleared + await rows.clear_text_boxes(
+            session, project, VIDEO_CHUNK
+        )
+        moves['known_deleted'] = await rows.delete_known(session, project, VIDEO_CHUNK)
+    else:
+        boxes = await rows.boxes_read_before(session, project, retention_days, VIDEO_CHUNK)
+        moves['video_readings_deleted'] = await rows.delete_readings_of(session, project, boxes)
+        moves['video_boxes_cleared'] = await rows.clear_box_text(session, project, boxes)
+    moves['text_alerts_deleted'] = await rows.delete_text_alerts(
+        session, project, VIDEO_CHUNK, retention_days
+    )
+    return moves
+
+
 async def count_project(
     session: AsyncSession, project: uuid.UUID, classes: tuple[str, ...] = ()
 ) -> dict[str, int]:
@@ -174,6 +215,8 @@ async def count_project(
     every page of photos, summed; read only. The dry run prints it and the command checks it is zero
     afterwards."""
     totals = dict.fromkeys(rows.SINKS, 0)
+    if await project_is_library(session, project):
+        totals.update(await rows.video_counts(session, project))
     after = 0
     while photos := await rows.photo_page(session, project, after, CHUNK):
         items = await rows.scoped_items(session, project, photos, classes)
@@ -216,6 +259,30 @@ async def _walk(
             await ctx.checkpoint({'after': after, 'paused': int(paused)})
             await ctx.progress(row.counts['photos_seen'], None, STAGE, row.counts)
     return row, finished
+
+
+async def _walk_video(
+    ctx: JobContext, project: uuid.UUID, row: repo.JobRow, retention_days: int | None
+) -> tuple[repo.JobRow, bool]:
+    """The video chunks of a library, each its own transaction, until one takes nothing; the row with its counts and
+    whether the end was reached (a cancel stops at a chunk boundary and says no). A workspace holds no video: nothing
+    runs for it."""
+    async with ctx.session() as session:
+        if not await project_is_library(session, project):
+            return row, True
+    while not ctx.cancelled():
+        async with ctx.session() as session:
+            if retention_days is None:
+                await _require_off(session, project)
+            await repo.set_guard(session, row.id)
+            moves = await purge_video_chunk(session, project, retention_days)
+            if not any(moves.values()):
+                return row, True
+            counts = runner.added(row.counts, **moves)
+            await repo.finish_chunk(session, project, row.id, counts, [])
+        row = repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files)
+        await ctx.progress(row.counts.get('photos_seen', 0), None, STAGE, row.counts)
+    return row, False
 
 
 def _retention_days(ctx: JobContext) -> int | None:
@@ -263,6 +330,8 @@ async def _run_held(
         with region_stage_held(ours) if retention_days is None else nullcontext(False) as paused:
             await ctx.checkpoint({'after': after, 'paused': int(paused)})
             row, finished = await _walk(ctx, project, row, after, paused, retention_days)
+            if finished:
+                row, finished = await _walk_video(ctx, project, row, retention_days)
         if finished:
             await runner.finish(ctx.job_id, runner.PLATE_TEXT, NAMES)
         else:

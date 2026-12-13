@@ -63,6 +63,27 @@ The browser draws the basemap from `OP_MAP_TILE_URL` (OpenStreetMap by default;
 which area is on screen. Point it at your own tile server to keep locations on
 your network.
 
+## Faces and plates: what a screen, a share and a file show
+
+`GET` and `PUT /curation/projects/{project}/privacy` hold two things for faces and plates. They start at the same
+defaults: plates are read, and every face and plate is shown.
+
+- **How each one looks on each surface.** For faces and for plates you choose `show`, `blur` or `hide` (an opaque cover)
+  for your own screens (`in_app`), for what a share shows (`shares`) and for files that leave the app (`exports`: a
+  library zip or a print export). In your own app a blur or cover is drawn over the photo or the playing video; your
+  stored files are not changed. For a share and for an export the server makes a copy with the blur or cover in the
+  pixels, so a person who saves it gets it covered, and a share item waits as a placeholder until its copy is ready.
+  A face or plate that appears for less than one sampling interval of a video may have no box and is not covered.
+  Dataset exports of a workspace are training data and are never changed. `PUT` replaces the whole row, so it
+  names all six actions.
+- **Whether plates are read.** `plate_mode` `raw` (the default) reads plates in new photos and videos; `off` stops
+  reading them in new imports, turns the plate feature off (the Vehicles screen, plate search and sort) and removes the
+  plate text already stored. A library's face switch is shown here and is changed in the library settings. Turning
+  plates back on reads the photos and videos that arrived while they were off.
+
+Text read from the whole photo (copy text) is not plate text: no setting here removes it, hides it or takes it out of
+the word search. A share or an export still includes plate readings only when its own `include_plate_text` is on.
+
 ## Purge commands
 
 Stored faces and recognized text are label data that any signed-in person with access to the project
@@ -78,8 +99,11 @@ can read. Command-line purges empty them; there is no purge route:
 ```
 
 `ocr purge` empties the core text index. `plate-text purge` removes the readings of text on
-objects (plates and the like) of one project that a library in `raw` mode stored; a library set to `off`
-runs it by itself, so the command is for the dry-run count and for a workspace. All write a
+objects (plates and the like) of one project that a library in `raw` mode stored, and in a library the plate readings
+of its videos, the alerts of "is a vehicle following me" that were found by plate text and the vehicles you marked
+as known; a library set to `off` runs it by itself, so the command is for the dry-run count and for a workspace.
+A "keep for N days" setting removes video plate readings and plate-text alerts the same way once a day, and never your
+known vehicles. All write a
 counts-only record to the `privacy_purges` table. The plate-text purge never removes copy text (the
 text read from the whole photo). They do not reach backups you
 took yourself. Details: `SECURITY.md` in the repository.

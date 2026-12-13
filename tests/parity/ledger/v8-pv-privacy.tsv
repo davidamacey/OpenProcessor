@@ -1,0 +1,6 @@
+# Lane v8-pv-privacy (PV1): the plate text policy route became GET and PUT {P}/privacy; its wire tests moved to tests/schemas/test_privacy_wire.py
+tests/library/test_workspace_guard.py::test_a_library_reads_the_plate_text_words_and_policy_but_not_the_groups	python: tests/library/test_workspace_guard.py::test_a_library_reads_the_plate_text_words_and_privacy_but_not_the_groups
+tests/schemas/test_library_plate_text_wire.py::test_a_policy_write_needs_expected_revision_and_bounds_the_retention	python: tests/schemas/test_privacy_wire.py::test_a_write_bounds_the_retention_and_the_revision
+tests/schemas/test_library_plate_text_wire.py::test_the_effective_mode_is_the_lower_of_the_two	python: tests/schemas/test_privacy_wire.py::test_the_effective_mode_is_the_lower_of_the_two
+tests/schemas/test_library_plate_text_wire.py::test_the_policy_examples_show_raw_and_off	python: tests/schemas/test_privacy_wire.py::test_the_settings_examples_show_raw_and_off
+tests/schemas/test_library_plate_text_wire.py::test_the_policy_offers_off_and_raw_only	python: tests/schemas/test_privacy_wire.py::test_the_settings_offer_off_and_raw_only

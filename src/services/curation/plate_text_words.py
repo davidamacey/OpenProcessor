@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from src.domain import privacy_words
 from src.domain.text_consensus import (
     AGREEMENT_AGREE,
     AGREEMENT_DISAGREE,
@@ -15,16 +16,11 @@ from src.domain.text_consensus import (
 from src.schemas.curation.library_plate_text import PlateTextWord, PlateTextWords
 
 
-MODE_WORDS: Final = {
-    'off': PlateTextWord(
-        label='Do not keep text',
-        help='No text is read, stored, shown, searched or exported.',
-    ),
-    'raw': PlateTextWord(
-        label='Keep the text',
-        help='Text is read and stored as written. It can be shown, searched and grouped.',
-    ),
-}
+def _wire(word: privacy_words.Word) -> PlateTextWord:
+    return PlateTextWord(label=word.label, help=word.help)
+
+
+MODE_WORDS: Final = {mode: _wire(word) for mode, word in privacy_words.MODE_WORDS.items()}
 MATCH_WORDS: Final = {
     'exact': PlateTextWord(label='Exact', help='The whole text is the same.'),
     'fuzzy': PlateTextWord(
@@ -94,13 +90,7 @@ UNAVAILABLE_WORDS: Final = {
     ),
 }
 CONTROL_WORDS: Final = {
-    'switch': PlateTextWord(
-        label='Plate text',
-        help=(
-            'The plates of vehicles in your photos are read and kept as text. You can search for them, '
-            'see them in a photo and look up a vehicle. A share leaves them out unless you include them.'
-        ),
-    ),
+    'switch': _wire(privacy_words.CONTROL_WORDS['switch']),
     'corrected': PlateTextWord(label='Corrected by you', help='A later reading never replaces it.'),
     'use_reading': PlateTextWord(
         label='Use this reading', help="Take this reader's text for the plate."
@@ -116,20 +106,8 @@ CONTROL_WORDS: Final = {
     'to_check': PlateTextWord(
         label='To check', help='Photos where the two readers read a plate differently.'
     ),
-    'turn_off': PlateTextWord(
-        label='Turn off and remove',
-        help=(
-            'Plates are no longer read, and the plate text already stored for your photos is '
-            'removed. Your photos stay.'
-        ),
-    ),
-    'remove_all': PlateTextWord(
-        label='Remove all plate text',
-        help=(
-            'Removes every plate reading stored for your photos, including the ones you typed. '
-            'Your photos stay. Plate text must be off first.'
-        ),
-    ),
+    'turn_off': _wire(privacy_words.CONTROL_WORDS['turn_off']),
+    'remove_all': _wire(privacy_words.CONTROL_WORDS['remove_all']),
 }
 OFF_SENTENCE: Final = 'Plate text is not stored'
 NO_PHOTOS_SENTENCE: Final = 'No photo has this text.'

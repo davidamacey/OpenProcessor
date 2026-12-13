@@ -3,8 +3,11 @@
 The policy row of a project (:mod:`src.db.repos.privacy_policies`) may carry ``raw_retention_days``; with none
 a reading lives as long as its photo. Once a day this tick starts the ``plate_text_purge`` job with the parameter
 ``retention_days`` for each project that has a retention and a reading run older than it
-(:func:`src.db.repos.plate_text_purge.has_run_before`, one index probe); the job removes the readings whose run is
-older (:func:`src.db.repos.plate_text_purge.items_read_before`), in chunks on the library queue. The button that
+(:func:`src.db.repos.plate_text_purge.has_run_before`, one index probe) or, in a library, a video reading or a text
+alert older than it (:func:`src.db.repos.plate_text_purge.video_before`, one index probe); the job removes the readings
+whose run is older (:func:`src.db.repos.plate_text_purge.items_read_before`), the video readings read before the bound
+and the text alerts last touched before it, in chunks on the library queue. A person's known vehicles are never aged
+out. The button that
 purges at once is the same job without the parameter. At most :data:`MAX_STARTS_PER_TICK` jobs start per tick; a
 workspace whose active region profile marks no plate text is skipped (its purge has no scope).
 
@@ -43,7 +46,12 @@ async def retention_due(session: AsyncSession, project: TickProject) -> int | No
     async with project_tx(session, project.id):
         policy = await policies.read_policy(session, project.id)
         days = None if policy is None else policy.raw_retention_days
-        if days is None or not await rows.has_run_before(session, project.id, days):
+        if days is None:
+            return None
+        old = await rows.has_run_before(session, project.id, days)
+        if not old and project.record.kind == 'library':
+            old = await rows.video_before(session, project.id, days)
+        if not old:
             return None
         if project.record.kind != 'library':
             try:

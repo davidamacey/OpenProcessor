@@ -22,6 +22,7 @@ from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import BoxCreated, BoxMoved, BoxTextSet
 from src.domain.claims import ClaimDraft, Subject
+from src.domain.privacy_display import PrivacyValues
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -106,6 +107,7 @@ async def set_mode(project: uuid.UUID, mode: str) -> None:
             project,
             plate_mode=mode,
             raw_retention_days=None,
+            actions=PrivacyValues(),
             expected_revision=0,
             by='test',
         )
@@ -119,6 +121,7 @@ async def to_off(project: uuid.UUID) -> None:
             project,
             plate_mode='off',
             raw_retention_days=None,
+            actions=PrivacyValues(),
             expected_revision=1,
             by='test',
         )
@@ -133,6 +136,7 @@ async def switch_mode(project: uuid.UUID, mode: str) -> None:
             project,
             plate_mode=mode,
             raw_retention_days=None,
+            actions=PrivacyValues(),
             expected_revision=0 if row is None else row.revision,
             by='test',
         )

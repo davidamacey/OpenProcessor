@@ -51,7 +51,7 @@ import src.routers.curation.assist
 import src.routers.curation.assist_loop
 import src.routers.curation.health
 import src.routers.curation.plate_text
-import src.routers.curation.plate_text_policy
+import src.routers.curation.privacy
 
 
 import src.routers.curation.image_items  # isort: skip

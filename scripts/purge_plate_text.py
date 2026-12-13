@@ -5,8 +5,9 @@ Counts, or removes, the readings of the boxes of the plate-text objects of the p
 of a library; in a workspace the items the active region profile marks, its ``parent_classes``, every
 item when it names none): the
 ``box_texts`` rows, the folded text of ``box_state`` and the fragment copy, the text of ``box_text_set``
-claims and of a drawn box's creation claim (the claims keep their ids) and the crop OCR lines. Copy
-text, the whole-photo lines, is not plate text and stays. The removal is the job ``plate_text_purge`` (chunked, resumable,
+claims and of a drawn box's creation claim (the claims keep their ids) and the crop OCR lines; in a library also the plate readings of videos (the readings of still boxes and the
+folded text of their boxes, which stay), the alerts of "is a vehicle following me" found by plate text and the known
+vehicles. Copy text, the whole-photo lines, is not plate text and stays. The removal is the job ``plate_text_purge`` (chunked, resumable,
 exclusive with a re-read or a vote, the region stage paused while it runs, audited with counts only);
 the queue's workers must be running. It refuses unless the project's effective mode is ``off`` and, in a
 workspace, an active region profile marks plate text. It runs through ``./openprocessor plate-text purge``;

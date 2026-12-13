@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 from src.db.session import project_tx
 from src.schemas.curation.library_photo_plate_text import PlateTextPurge
 from src.services.curation.plate_text_mode import project_mode
-from src.services.curation.plate_text_policy import PURGE_KIND
+from src.services.curation.privacy_policy import PURGE_KIND
 from src.services.jobs.service import start_job
 
 

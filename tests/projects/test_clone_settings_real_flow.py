@@ -31,7 +31,7 @@ pytestmark = [pytest.mark.unbound, pytest.mark.usefixtures('isolated_state')]
 @pytest.fixture(autouse=True)
 def policy_copy(monkeypatch) -> AsyncMock:
     """The text-on-an-object mode lives in the database; this index-only flow records the call
-    (the copy itself is proven in ``tests/db/test_plate_text_policy_db.py``)."""
+    (the copy itself is proven in ``tests/db/test_privacy_policy_db.py``)."""
     from src.services.projects import clone_settings
 
     copy = AsyncMock(return_value=False)

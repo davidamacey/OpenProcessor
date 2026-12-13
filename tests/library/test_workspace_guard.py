@@ -182,9 +182,10 @@ def test_a_refusal_inside_an_open_group_wins() -> None:
     assert not library_may_use('/librarian')
 
 
-def test_a_library_reads_the_plate_text_words_and_policy_but_not_the_groups() -> None:
+def test_a_library_reads_the_plate_text_words_and_privacy_but_not_the_groups() -> None:
     assert library_may_use('/plate_text/words')
-    assert library_may_use('/plate_text/policy')
+    assert library_may_use('/privacy')
+    assert not library_may_use('/plate_text/policy')
     assert not library_may_use('/plate_text/groups')
 
 

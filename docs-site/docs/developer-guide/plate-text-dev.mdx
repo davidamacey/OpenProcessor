@@ -13,7 +13,7 @@ behavior in
 
 | Purpose | Route |
 |---|---|
-| Mode, ceiling, effective mode, revision | `GET {P}/plate_text/policy`; `PUT {P}/plate_text/policy` |
+| Plate mode, ceiling, effective mode, display actions, revision | `GET {P}/privacy`; `PUT {P}/privacy` |
 | One group per folded text | `GET {P}/plate_text/groups` (paged; none while the effective mode is `off`) |
 | Labels and help lines | `GET {P}/plate_text/words` |
 | Read the boxes again | `POST {P}/region_text/reread` (202, a job; reads accepted stored boxes, validated ones too, and writes only readings; run counts `boxes_read`, `typed_skipped`, `claim_only`, `changed_skipped`, `unreadable`) |
@@ -85,17 +85,23 @@ behavior in
   function of 0067 and the line-on-a-box exclusion of 0068 and remade the affected documents.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
-- Off means purged. `PUT .../plate_text/policy` queues `plate_text_purge` for a library whose effective
+- Off means purged. `PUT .../privacy` queues `plate_text_purge` for a library whose effective
   mode turns to `off` and answers `purge_job_id` (the route takes an `Idempotency-Key`; the job is not run
   inline, and the field is null on `job_busy`). The beat tick `op.periodic.plate_text_purge`
   (`src/services/periodic/plate_text_purge.py`, every ten minutes, at most four starts per tick) covers a
-  ceiling flip and a busy start: for each library that is `off` it asks `readings_left` (two index-led
-  probes: `box_texts` and the `txt` copy, not the full count, which rebuilds every search document) and
-  starts the job when either holds a row. The command
+  ceiling flip and a busy start: for each library that is `off` it asks `readings_left` (index-led
+  probes: `box_texts`, the `txt` copy and the video stores, not the full count, which rebuilds every search
+  document) and starts the job when any holds a row. The command
   `./openprocessor plate-text purge --project SLUG [--dry-run | --yes]` runs the same job by hand, and is
   the way to purge a workspace; it refuses unless the project's own mode is `off` and, in a workspace,
   its active region profile marks plate text (`plate_text_not_marked`). A library is always
   marked, so its purge covers every item. The purge empties the sinks S1 to S4 (the readings, the box state,
   the claims' text and crop lines, the fragment copy) and rebuilds the word-search documents without them; it
-  never deletes a copy-text line.
+  never deletes a copy-text line. In a library the job then walks the videos in chunks of 1000 rows: the
+  readings of still boxes go (`still_box_texts`) and the folded text of their `region` boxes is cleared (the boxes
+  stay), the alerts found by plate text go (`identity_kind = 'text'`, their sightings by cascade) and, in a purge,
+  the known vehicles (`following_known`). The daily retention run takes only boxes whose readings are all older than
+  `raw_retention_days` and the text alerts last touched before it; known vehicles are never aged out. The erasure
+  subject `plate_text` lists `still_box_texts` and `following_known`, then deletes the `region` boxes and the text
+  alerts; erasing photos ends each chunk with `delete_memberless_alerts`.
 - Nothing in this repository looks up a plate against a vehicle or a person.
