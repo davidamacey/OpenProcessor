@@ -59,8 +59,6 @@ src/services/library/exclusion_review.py (execute)	2	executes a statement outsid
 src/services/library/exclusion_review.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/exclusions.py (execute)	18	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/library/exclusions.py (text)	18	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/services/library/facets.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/library/facets.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/query.py (execute)	5	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/library/query.py (text)	7	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/smart_albums.py (execute)	5	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
