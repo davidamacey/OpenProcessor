@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from src.clients.video_engine import ReplicaStatus
     from src.domain.processing_choice import ProcessingStage
+    from src.domain.stage_choice import Switch
     from src.domain.video_choice import VideoChoice, VideoFacts, VideoStage
     from src.schemas.curation.processing import VideoBackfillStep
 
@@ -87,7 +88,7 @@ def build_video_view(
     facts: VideoFacts,
     *,
     revision: int,
-    faces_allowed: bool,
+    allowed: frozenset[Switch],
     faces_off_sentence: str | None,
     photo_stages: frozenset[ProcessingStage] | None,
     backfill: Sequence[VideoBackfillStep] = (),
@@ -97,16 +98,14 @@ def build_video_view(
     """The view of ``choice``: one row per stage, one option per preset, one effect per feature, the detectors and
     intervals a person may pick, the videos waiting on a refusal (``waiting``) and, per stage, a note when no engine in
     ``replicas`` runs the set (``None``: there is no client of the engines, so no note). ``backfill`` is the steps a write offers. ``faces_off_sentence`` says why faces are
-    off (the library's setting or the server's) while ``faces_allowed`` is false."""
+    off (the library's setting or the server's) while ``faces`` is not in ``allowed``, the switches a stage may run under."""
     reasons: dict[VideoStage, str] = {
         stage: (
             faces_off_sentence
             if reason == 'faces_disabled' and faces_off_sentence
             else words.refusal(reason, stage, words.VIDEO)
         )
-        for stage, reason in unrunnable(
-            facts, detector=choice.detector, faces_allowed=faces_allowed
-        ).items()
+        for stage, reason in unrunnable(facts, detector=choice.detector, allowed=allowed).items()
     }
     notes = {} if replicas is None else engine_notes(choice, facts, replicas)
     return VideoChoiceView(
@@ -126,7 +125,7 @@ def build_video_view(
             words.VIDEO,
             VideoPresetOption,
             video_stage_set,
-            faces_allowed=faces_allowed,
+            allowed=allowed,
             refusal=lambda err: words.refusal(err.reason, err.stage, words.VIDEO),
         ),
         effects=feature_effects(VIDEO, words.VIDEO, choice.stages, VideoFeatureEffect),

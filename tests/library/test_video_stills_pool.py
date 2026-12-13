@@ -10,6 +10,7 @@ import uuid
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 
 from src.app.resources import AppResources
 from src.clients import frame_engine
@@ -35,7 +36,7 @@ def _no_app_pool(monkeypatch: pytest.MonkeyPatch) -> None:
 def _analyser(pool: _Pool) -> StillAnalyser:
     return StillAnalyser(
         LibraryValues(),
-        stored_video_choice(None, library_faces=True, faces_allowed=True),
+        stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
         pool=pool,  # type: ignore[arg-type]
         video_image_id=uuid.UUID(int=1),
         photo_key=7,

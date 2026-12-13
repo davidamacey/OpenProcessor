@@ -5,11 +5,12 @@ under the settings row's one revision. It does not use :mod:`~src.services.curat
 because a library's ``faces`` stage is the library setting ``faces_enabled`` in another column of the
 same row: a write that moves it must write both columns in one ``put_settings`` call under one
 revision, after the same ``409 in_use`` guard as ``PATCH {L}/settings`` (design section 3.5), and that
-needs the row locked in the caller's transaction.
+needs the row locked in the caller's transaction. A library's ``plates`` stage is its plate mode, in the privacy
+row: this module reads it (:mod:`~src.services.curation.stage_switches`) and never writes it.
 
 A library's video choice (``project_settings.video_processing``) is the second document of the module
-(:func:`read_video`, :func:`write_video`): it has no ``faces`` write of its own, because the faces setting is the
-library's one switch and a video choice that names faces past it is refused.
+(:func:`read_video`, :func:`write_video`): it has no switch write of its own, because a switch is the library's
+one setting and a video choice that names a switched stage past it is refused.
 
 Reads fail closed: a stored document that breaks the rules of
 :mod:`src.domain.processing_choice` raises :class:`~src.domain.stage_choice.ChoiceError` and is
@@ -27,6 +28,7 @@ from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
 from src.domain import people_words, processing_words
 from src.domain.processing_choice import (
+    FAMILIES,
     STAGES,
     ChoiceKind,
     ProcessingChoice,
@@ -35,7 +37,7 @@ from src.domain.processing_choice import (
     stored_form,
     stored_runs,
 )
-from src.domain.stage_choice import ChoiceError
+from src.domain.stage_choice import SWITCHES, ChoiceError
 from src.domain.video_choice import (
     VIDEO_STAGES,
     VideoChoice,
@@ -44,6 +46,7 @@ from src.domain.video_choice import (
     stored_video_form,
 )
 from src.schemas.curation.library_create import LibrarySettingsPatch
+from src.services.curation import stage_switches
 from src.services.library.settings import (
     patched,
     row_values,
@@ -60,6 +63,7 @@ if TYPE_CHECKING:
 
     from src.db.repos.settings import SettingsRow
     from src.domain.processing_choice import ProcessingStage
+    from src.domain.stage_choice import Switch
     from src.domain.video_choice import VideoFacts
     from src.schemas.curation.processing import ProcessingProposal, VideoChoiceBody
 
@@ -101,15 +105,24 @@ class StoredProcessing:
     row: SettingsRow | None
 
 
-def _read(kind: ChoiceKind, row: SettingsRow | None) -> StoredProcessing:
-    faces = None if kind == 'workspace' else row_values(row).faces_enabled
+async def _switches(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, row: SettingsRow | None
+) -> stage_switches.Switches:
+    return await stage_switches.switches(
+        session, project_id, None if kind == 'workspace' else row_values(row)
+    )
+
+
+def _read(
+    kind: ChoiceKind, row: SettingsRow | None, switches: stage_switches.Switches
+) -> StoredProcessing:
     revision = 0 if row is None else row.revision
     try:
         choice = stored_choice(
             kind,
             None if row is None else row.processing,
-            library_faces=faces,
-            faces_enabled=faces_enabled(),
+            allowed=switches.allowed,
+            on=switches.on,
         )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
@@ -134,7 +147,8 @@ async def read_in_tx(
     Raises:
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
-    return _read(kind, await settings_repo.get_settings(session, project_id))
+    row = await settings_repo.get_settings(session, project_id)
+    return _read(kind, row, await _switches(session, project_id, kind, row))
 
 
 async def runs_stage(
@@ -154,7 +168,7 @@ def row_runs(row: SettingsRow | None, stage: ProcessingStage) -> bool:
     """Whether the settings ``row`` runs ``stage``, for a writer that marks work for a later job
     inside its own transaction (the row it already read). A document that breaks the rules counts as
     on: a mark costs one idempotent run, a missing one loses a change, and the person is told by the
-    refused ingest. ``stage`` is not ``faces``."""
+    refused ingest. ``stage`` is not a switched stage (:func:`runs_stage` answers those)."""
     try:
         return stored_runs(None if row is None else row.processing, stage)
     except ChoiceError:
@@ -162,11 +176,10 @@ def row_runs(row: SettingsRow | None, stage: ProcessingStage) -> bool:
 
 
 def _proposed(proposal: ProcessingProposal, kind: ChoiceKind) -> ProcessingChoice:
-    """The choice a proposal asks for, under the deployment's face switch (the rules decide)."""
+    """The choice a proposal asks for, under the deployment's switches (the rules decide)."""
     stages = None if proposal.stages is None else [s for s in STAGES if getattr(proposal.stages, s)]
-    return resolve_choice(
-        kind, preset=proposal.preset, stages=stages, faces_enabled=faces_enabled()
-    )
+    allowed = frozenset() if kind == 'workspace' else stage_switches.deployment_allowed()
+    return resolve_choice(kind, preset=proposal.preset, stages=stages, allowed=allowed)
 
 
 async def preview(
@@ -219,7 +232,8 @@ async def write(
                         faces_enabled=faces_now, expected_revision=expected_revision
                     ),
                 )
-        return _read(kind, await _put(session, project_id, changes, expected_revision))
+        saved = await _put(session, project_id, changes, expected_revision)
+        return _read(kind, saved, await _switches(session, project_id, kind, saved))
 
 
 async def _put(
@@ -244,9 +258,9 @@ async def _put(
 
 
 def carried_stages(source: ProcessingChoice) -> frozenset[ProcessingStage]:
-    """The stages a settings clone carries: every stage but ``faces``, which is a library setting
-    (a clone does not copy library settings), so a clone never moves a face switch."""
-    return source.stages - {'faces'}
+    """The stages a settings clone carries: every stage but the switched ones, which are library settings
+    (a clone does not copy library settings), so a clone never moves a switch."""
+    return source.stages - set(FAMILIES[source.kind].switched)
 
 
 def check_clone(source: ProcessingChoice, target_kind: ChoiceKind) -> None:
@@ -256,23 +270,21 @@ def check_clone(source: ProcessingChoice, target_kind: ChoiceKind) -> None:
         ChoiceError: a carried stage the target kind has no store for (a library's text into a
             workspace); nothing is dropped to make it fit.
     """
-    resolve_choice(target_kind, stages=carried_stages(source), faces_enabled=True)
+    resolve_choice(target_kind, stages=carried_stages(source), allowed=SWITCHES)
 
 
 async def clone_choice(
     session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, source: ProcessingChoice
 ) -> None:
     """Store the carried stages of ``source`` as the project's choice (a settings clone). A library
-    keeps its own ``faces_enabled``; it decides the ``faces`` stage the stored name is derived from.
+    keeps its own switches; the stored name ignores them.
 
     Raises:
         ChoiceError: see :func:`check_clone`.
     """
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id, for_update=True)
-        faces = kind == 'library' and row_values(row).faces_enabled
-        wanted = carried_stages(source) | ({'faces'} if faces else set())
-        choice = resolve_choice(kind, stages=wanted, faces_enabled=True)
+        choice = resolve_choice(kind, stages=carried_stages(source), allowed=SWITCHES)
         await settings_repo.put_settings(
             session,
             project_id,
@@ -290,19 +302,20 @@ class StoredVideoProcessing:
     row: SettingsRow | None
 
 
-def video_faces_allowed(row: SettingsRow | None) -> bool:
-    """Whether the ``faces`` stage may be on for the library's videos: its own setting and the deployment's."""
-    return faces_enabled() and row_values(row).faces_enabled
+async def video_switches(
+    session: AsyncSession, project_id: uuid.UUID, row: SettingsRow | None
+) -> frozenset[Switch]:
+    """The switches a stage of the library's videos may run under: the deployment's and the library's own, both on
+    (a video choice has no write of a switch, so a stage set naming one past either is refused)."""
+    return (await _switches(session, project_id, 'library', row)).on
 
 
-def video_of_row(row: SettingsRow | None) -> StoredVideoProcessing:
+def video_of_row(row: SettingsRow | None, live: frozenset[Switch]) -> StoredVideoProcessing:
+    """The video choice stored in ``row`` under the switches ``live`` (:func:`video_switches`)."""
     revision = 0 if row is None else row.revision
-    allowed = video_faces_allowed(row)
     try:
         choice = stored_video_choice(
-            None if row is None else row.video_processing,
-            library_faces=allowed,
-            faces_allowed=allowed,
+            None if row is None else row.video_processing, allowed=live, on=live
         )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
@@ -315,7 +328,8 @@ async def read_video_in_tx(session: AsyncSession, project_id: uuid.UUID) -> Stor
     Raises:
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
-    return video_of_row(await settings_repo.get_settings(session, project_id))
+    row = await settings_repo.get_settings(session, project_id)
+    return video_of_row(row, await video_switches(session, project_id, row))
 
 
 async def read_video(session: AsyncSession, project_id: uuid.UUID) -> StoredVideoProcessing:
@@ -325,9 +339,9 @@ async def read_video(session: AsyncSession, project_id: uuid.UUID) -> StoredVide
 
 
 def proposed_video_choice(
-    proposal: VideoChoiceBody, *, faces_allowed: bool, facts: VideoFacts
+    proposal: VideoChoiceBody, *, allowed: frozenset[Switch], facts: VideoFacts
 ) -> VideoChoice:
-    """The choice a proposal asks for, under the faces ceiling (the rules decide).
+    """The choice a proposal asks for, under the switches ``allowed`` (the rules decide).
 
     Raises:
         ChoiceError: the proposal breaks the rules.
@@ -344,16 +358,22 @@ def proposed_video_choice(
         classes=proposal.classes,
         sample_every_s=proposal.sample_every_s,
         keep_stills=proposal.keep_stills,
-        faces_allowed=faces_allowed,
+        allowed=allowed,
         facts=facts,
     )
 
 
-def _proposed_video(
-    proposal: VideoChoiceBody, row: SettingsRow | None, facts: VideoFacts
+async def _proposed_video(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    proposal: VideoChoiceBody,
+    row: SettingsRow | None,
+    facts: VideoFacts,
 ) -> VideoChoice:
-    """The choice a proposal asks for, under the library's faces setting and the deployment's."""
-    return proposed_video_choice(proposal, faces_allowed=video_faces_allowed(row), facts=facts)
+    """The choice a proposal asks for, under the library's switches and the deployment's."""
+    return proposed_video_choice(
+        proposal, allowed=await video_switches(session, project_id, row), facts=facts
+    )
 
 
 async def preview_video(
@@ -367,7 +387,7 @@ async def preview_video(
     """
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id)
-    return _proposed_video(proposal, row, facts), row
+        return await _proposed_video(session, project_id, proposal, row, facts), row
 
 
 async def write_video(
@@ -387,14 +407,14 @@ async def write_video(
     """
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id, for_update=True)
-        choice = _proposed_video(proposal, row, facts)
+        choice = await _proposed_video(session, project_id, proposal, row, facts)
         saved = await _put(
             session,
             project_id,
             {'video_processing': stored_video_form(choice)},
             expected_revision,
         )
-        return video_of_row(saved)
+        return video_of_row(saved, await video_switches(session, project_id, saved))
 
 
 async def clone_video(

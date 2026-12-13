@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from _switch_sets import faces_switch
 from jobs_fakes import FakeJobContext
 
 from src.clients import video_engine as client
@@ -159,7 +160,9 @@ class FakeDb:
         self.copy_ready_after_request = False
         self.copy_failed = False
         self.inputs = ChoiceInputs(
-            stored_video_choice(None, library_faces=True, faces_allowed=True), True, FACTS
+            stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
+            faces_switch(True),
+            FACTS,
         )
         self.resumes: list[bool] = []
         self.starts: list[RunStart | None] = []

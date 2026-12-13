@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _switch_sets import faces_switch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -35,7 +36,7 @@ def _stages(*on: str) -> dict[str, bool]:
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
-    from src.services.curation import processing_store, processing_view
+    from src.services.curation import processing_store, processing_view, stage_switches
 
     repo = FakeSettings()
     monkeypatch.setattr(processing_store.settings_repo, 'get_settings', repo.get_settings)
@@ -53,6 +54,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
         return None
 
     monkeypatch.setattr(processing_view, 'project_mode', mode)
+    monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     monkeypatch.setenv('OP_STAGED_INGEST', 'false')
@@ -159,7 +161,7 @@ class TestGet:
         fake.seed(library={'faces_enabled': False})
         body = library.get(URL).json()
         assert body['stages']['faces'] is False
-        assert body['preset'] == 'custom'
+        assert body['preset'] == 'full'  # a switched stage is ignored in the name
         people = next(e for e in body['effects'] if e['feature'] == 'people')
         assert people['available'] is False
         assert people['sentence'] == 'Faces are not found in new photos, so People does not grow.'
@@ -560,7 +562,7 @@ class TestPreview:
 def stored_form_of(kind: str, preset: str) -> dict:
     from src.domain.processing_choice import resolve_choice
 
-    return stored_form(resolve_choice(kind, preset=preset, faces_enabled=True))  # type: ignore[arg-type]
+    return stored_form(resolve_choice(kind, preset=preset, allowed=faces_switch(True)))  # type: ignore[arg-type]
 
 
 class TestClone:
@@ -570,7 +572,7 @@ class TestClone:
     def _source(kind: str, preset: str):
         from src.domain.processing_choice import resolve_choice
 
-        return resolve_choice(kind, preset=preset, faces_enabled=True)  # type: ignore[arg-type]
+        return resolve_choice(kind, preset=preset, allowed=faces_switch(True))  # type: ignore[arg-type]
 
     def test_faces_is_not_carried(self) -> None:
         from src.services.curation.processing_store import carried_stages

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _switch_sets import faces_switch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -52,7 +53,12 @@ CUSTOM_DOC: dict[str, Any] = {
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
-    from src.services.curation import processing_store, processing_video, processing_view
+    from src.services.curation import (
+        processing_store,
+        processing_video,
+        processing_view,
+        stage_switches,
+    )
 
     repo = FakeSettings()
     monkeypatch.setattr(processing_store.settings_repo, 'get_settings', repo.get_settings)
@@ -68,6 +74,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
         return None
 
     monkeypatch.setattr(processing_view, 'project_mode', mode)
+    monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
 
     async def facts() -> VideoFacts:
@@ -270,7 +277,7 @@ class TestGet:
         no_text = resolve_choice(
             'library',
             stages=['detect', 'region', 'embed_crops', 'embed_frame', 'clustering'],
-            faces_enabled=True,
+            allowed=faces_switch(True),
         )
         fake.seed(processing=stored_form(no_text))
         assert library.get(URL).json()['not_followed'] == [
@@ -337,10 +344,10 @@ class TestPut:
         )
         assert response.status_code == 200, response.text
         body = response.json()
-        # detect alone with the stills kept is stored as the preset label_objects; the library's faces are on, so the
-        # view reads the set it runs (detect and faces) as custom
+        # detect alone with the stills kept is the preset label_objects; the library's faces are on, but a switched
+        # stage is ignored in the name
         assert (body['preset'], body['detector'], body['classes'], body['sample_every_s']) == (
-            'custom',
+            'label_objects',
             'plate_det',
             ['plate'],
             10.0,
@@ -647,7 +654,7 @@ class TestPreview:
 def test_a_stored_form_is_what_the_routes_write() -> None:
     from src.domain.video_choice import resolve_video_choice
 
-    choice = resolve_video_choice(preset='full', faces_allowed=True, facts=FACTS)
+    choice = resolve_video_choice(preset='full', allowed=faces_switch(True), facts=FACTS)
     assert stored_video_form(choice)['stages'] == {
         'detect': True,
         'embed_frame': True,

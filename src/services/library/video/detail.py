@@ -127,7 +127,6 @@ async def analysed_with(
             video['analysed_stages'],
             video['analysed_choice'],
             video['sample_every_s'],
-            faces_allowed=True,
         )
     except ChoiceError:
         return None

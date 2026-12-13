@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 from _video_analyse_fakes import facts
 
 from src.domain.stage_choice import ChoiceError
@@ -41,18 +42,18 @@ FACTS = VideoFacts(
 class Reads:
     def __init__(self, library: Any = None, *, faces: bool = False, error: Exception | None = None):
         self.library = library or stored_video_choice(
-            None, library_faces=faces, faces_allowed=faces
+            None, allowed=faces_switch(faces), on=faces_switch(faces)
         )
         self.faces, self.error = faces, error
 
     async def choice_inputs(self) -> ChoiceInputs:
         if self.error is not None:
             raise self.error
-        return ChoiceInputs(self.library, self.faces, FACTS)
+        return ChoiceInputs(self.library, faces_switch(self.faces), FACTS)
 
 
 def _choice(**kw: Any) -> Any:
-    return resolve_video_choice(faces_allowed=False, facts=FACTS, **kw)
+    return resolve_video_choice(allowed=faces_switch(False), facts=FACTS, **kw)
 
 
 @pytest.mark.asyncio
@@ -99,6 +100,16 @@ async def test_a_run_already_started_keeps_its_own_choice_when_the_library_defau
     assert isinstance(again, RunChoice)
     assert again.choice.stages == {'embed_frame', 'ocr'}
     assert again.choice.sample_every_s == 5.0
+
+
+@pytest.mark.asyncio
+async def test_a_run_started_before_choices_were_recorded_runs_the_default_choice() -> None:
+    midway = facts(analysed_to_s=60.0, analysed_stages=None)
+    run = await resolve_run(Reads(_choice(preset='find_in_videos')), midway)
+    assert isinstance(run, RunChoice)
+    assert run.choice == stored_video_choice(
+        None, allowed=faces_switch(False), on=faces_switch(False)
+    )
 
 
 @pytest.mark.asyncio
@@ -175,7 +186,7 @@ async def test_a_detector_that_is_no_longer_installed_is_model_missing() -> None
 
     class Gone(Reads):
         async def choice_inputs(self) -> ChoiceInputs:
-            return ChoiceInputs(self.library, False, gone)
+            return ChoiceInputs(self.library, faces_switch(False), gone)
 
     assert await resolve_run(Gone(), stored) == Refusal('model_missing')
 

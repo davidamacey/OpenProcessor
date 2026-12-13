@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 from _content_fake import offline_files
+from _switch_sets import faces_switch
 
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 def _choice(*stages: str) -> ProcessingChoice:
-    return resolve_choice('workspace', stages=set(stages), faces_enabled=True)
+    return resolve_choice('workspace', stages=set(stages), allowed=faces_switch(True))
 
 
 def _recipe(*stages: str) -> IngestRecipe:

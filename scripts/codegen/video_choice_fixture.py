@@ -23,6 +23,7 @@ OUT = ROOT / 'frontend' / 'src' / 'lib' / 'test' / 'fixtures' / 'processingVideo
 
 
 def render() -> dict[str, object]:
+    from src.domain.stage_choice import SWITCHES
     from src.domain.video_choice import VideoFacts, resolve_video_choice
     from src.services.curation.processing_view_video import build_video_view
 
@@ -38,12 +39,13 @@ def render() -> dict[str, object]:
     )
 
     def view(*, faces_allowed: bool = True, photo: Any = None, **choice: Any) -> dict[str, object]:
-        resolved = resolve_video_choice(faces_allowed=faces_allowed, facts=facts, **choice)
+        allowed = SWITCHES if faces_allowed else SWITCHES - {'faces'}
+        resolved = resolve_video_choice(allowed=allowed, facts=facts, **choice)
         served = build_video_view(
             resolved,
             facts,
             revision=5,
-            faces_allowed=faces_allowed,
+            allowed=allowed,
             faces_off_sentence=None,
             photo_stages=photo,
         )

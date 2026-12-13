@@ -101,6 +101,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'missing_dependency': '{stage} must be on first.',
     'stage_not_supported': '{stage} is not available for this kind of project.',
     'faces_disabled': 'Face recognition is off for this server.',
+    'plates_disabled': 'Plate reading is turned off.',
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
     'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
@@ -109,6 +110,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'unknown_class': 'The detector has no class named {stage}.',
     'detector_not_detect': '{stage} is not an object detector.',
     'bad_interval': 'A still every {stage} seconds is not offered.',
+    'no_vehicle_class': 'Plates need a detector that finds cars, trucks, buses or motorcycles.',
 }
 
 AlwaysKey = Literal['decode', 'thumbnails', 'metadata']

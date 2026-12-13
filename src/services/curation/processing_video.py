@@ -76,7 +76,7 @@ async def _view(
         choice,
         facts,
         revision=0 if row is None else row.revision,
-        faces_allowed=processing_store.video_faces_allowed(row),
+        allowed=await processing_store.video_switches(session, project_id, row),
         faces_off_sentence=off_sentence(row_values(row)),
         photo_stages=await _photo_stages(session, project_id),
         backfill=backfill,

@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 from _video_analyse_fakes import (
     FACTS,
     FakeCtx,
@@ -52,13 +53,15 @@ READY = pb.ModelStatus(name='yolo26_small_trt', engine_built=True)
 
 
 def _library(**kw: Any) -> Any:
-    return resolve_video_choice(faces_allowed=True, facts=FACTS, **kw)
+    return resolve_video_choice(allowed=faces_switch(True), facts=FACTS, **kw)
 
 
 def _db(video: Any, library: Any = None) -> FakeDb:
     db = FakeDb(video)
     db.inputs = ChoiceInputs(
-        library or stored_video_choice(None, library_faces=True, faces_allowed=True), True, FACTS
+        library or stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
+        faces_switch(True),
+        FACTS,
     )
     return db
 
@@ -103,10 +106,10 @@ async def test_a_confirmed_loss_is_run_and_its_first_window_resets() -> None:
     """The request confirmed that the detector is replaced: the job runs, and its first window drops the old."""
     facts_with_plates = replace(FACTS, detectors={**FACTS.detectors, 'plate_det': ('plate',)})
     ask = resolve_video_choice(
-        preset='full', detector='plate_det', faces_allowed=True, facts=facts_with_plates
+        preset='full', detector='plate_det', allowed=faces_switch(True), facts=facts_with_plates
     )
     db = _db(_flagged(confirmed_losses=[['detector_replaced', 'detect']]), ask)
-    db.inputs = ChoiceInputs(ask, True, facts_with_plates)
+    db.inputs = ChoiceInputs(ask, faces_switch(True), facts_with_plates)
     _old_frames(db)
     w = World(FakeEngine([Script(ONE_WINDOW)]), db)
     w.engine.set_status(V2)
@@ -132,7 +135,9 @@ async def test_a_flagged_run_starts_at_zero_with_what_survives_its_reset_not_wit
 @pytest.mark.asyncio
 async def test_a_run_already_started_resumes_and_resets_nothing() -> None:
     inputs = ChoiceInputs(
-        stored_video_choice(None, library_faces=True, faces_allowed=True), True, FACTS
+        stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
+        faces_switch(True),
+        FACTS,
     )
     first = plan_for(inputs, facts())
     assert isinstance(first, RunChoice)
@@ -155,8 +160,8 @@ async def test_a_run_already_started_resumes_and_resets_nothing() -> None:
 @pytest.mark.asyncio
 async def test_a_refused_choice_deletes_nothing_and_queues_no_follow_up_job() -> None:
     gone = ChoiceInputs(
-        stored_video_choice(None, library_faces=True, faces_allowed=True),
-        True,
+        stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
+        faces_switch(True),
         replace(FACTS, detectors={}),
     )
     db = _db(_flagged(), None)
@@ -177,8 +182,8 @@ async def test_a_refused_choice_deletes_nothing_and_queues_no_follow_up_job() ->
 @pytest.mark.asyncio
 async def test_a_stored_detector_that_is_gone_would_be_dropped_so_the_run_is_refused() -> None:
     gone = ChoiceInputs(
-        stored_video_choice(None, library_faces=True, faces_allowed=True),
-        True,
+        stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
+        faces_switch(True),
         replace(FACTS, detectors={}),
     )
     db = _db(_flagged())
@@ -313,7 +318,7 @@ async def test_the_face_row_of_a_run_without_faces_is_stage_off() -> None:
 
 @pytest.mark.asyncio
 async def test_the_record_of_a_run_is_the_choice_as_a_library_stores_it() -> None:
-    inputs = ChoiceInputs(_library(preset='full', classes=['person']), True, FACTS)
+    inputs = ChoiceInputs(_library(preset='full', classes=['person']), faces_switch(True), FACTS)
     plan = plan_for(inputs, facts())
     assert isinstance(plan, RunChoice)
     assert plan.record == {

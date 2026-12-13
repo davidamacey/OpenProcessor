@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 
 from curation.ingest_fakes import project_has_no_stored_choice
 from src.core.exceptions import RequestRejectedError
@@ -20,7 +21,7 @@ from src.services.curation.processing_store import StoredProcessing
 
 
 def _pose_recipe() -> Any:
-    choice = resolve_choice('workspace', stages={'detect', 'pose'}, faces_enabled=True)
+    choice = resolve_choice('workspace', stages={'detect', 'pose'}, allowed=faces_switch(True))
     return curation_recipe(None, choice)
 
 
@@ -52,7 +53,7 @@ async def test_a_recipe_is_read_without_the_pose_model(
     project_has_no_stored_choice(monkeypatch)
 
     async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
-        choice = resolve_choice(kind, stages={'detect', 'pose'}, faces_enabled=True)
+        choice = resolve_choice(kind, stages={'detect', 'pose'}, allowed=faces_switch(True))
         return StoredProcessing(choice, 1, SimpleNamespace(library={}, processing=None))  # type: ignore[arg-type]
 
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)

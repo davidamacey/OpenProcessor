@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 from _video_fakes import video_row
 from jobs_fakes import FakeJobContext
 
@@ -132,7 +133,9 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[list[int]]]:
 
     async def inputs(_s: Any, _p: Any) -> ChoiceInputs:
         return ChoiceInputs(
-            stored_video_choice(None, library_faces=False, faces_allowed=False), False, FACTS
+            stored_video_choice(None, allowed=faces_switch(False), on=faces_switch(False)),
+            faces_switch(False),
+            FACTS,
         )
 
     async def choices_of(_s: Any, _p: Any, keys: Any) -> list[VideoChoiceRow]:

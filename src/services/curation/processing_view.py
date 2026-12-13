@@ -12,11 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.config.faces import faces_enabled
 from src.config.footprint import staged_ingest
 from src.db.session import project_tx
 from src.domain import processing_words as words
 from src.domain.processing_choice import FAMILIES, KIND_ALLOWED, STAGES, ProcessingChoice
+from src.domain.stage_choice import DISABLED_REASON
 from src.schemas.curation.processing import (
     AlwaysPart,
     BackfillStep,
@@ -29,8 +29,13 @@ from src.schemas.curation.processing import (
 )
 from src.services.config_store.project_usage import UnreadableRegionProfileError
 from src.services.curation.plate_text_mode import project_mode
-from src.services.curation.processing_store import StoredChoiceInvalidError, video_of_row
+from src.services.curation.processing_store import (
+    StoredChoiceInvalidError,
+    video_of_row,
+    video_switches,
+)
 from src.services.curation.stage_rows import feature_effects, preset_options, stage_rows
+from src.services.curation.stage_switches import deployment_allowed
 from src.services.curation.vlm_policy import VlmPolicy
 from src.services.record.context import active_region_profile
 
@@ -42,6 +47,7 @@ if TYPE_CHECKING:
 
     from src.db.repos.settings import SettingsRow
     from src.domain.processing_choice import ProcessingStage
+    from src.domain.stage_choice import Switch
 
 
 SECTION_PLATE_TEXT = 'plate_text'
@@ -54,7 +60,8 @@ class ViewFacts:
     """What the view says that the choice does not hold."""
 
     revision: int
-    faces_deployment: bool
+    allowed: frozenset[Switch]
+    """The switches the deployment allows."""
     staged: bool
     plate_text_on: bool
     vlm_on: bool
@@ -73,8 +80,10 @@ def _unavailable(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingS
     for stage in STAGES:
         if stage not in KIND_ALLOWED[choice.kind]:
             out[stage] = words.refusal('stage_not_supported', stage)
-        elif stage == 'faces' and not facts.faces_deployment:
-            out[stage] = words.refusal('faces_disabled', stage)
+        else:
+            switch = FAMILIES[choice.kind].switched.get(stage)
+            if switch is not None and switch not in facts.allowed:
+                out[stage] = words.refusal(DISABLED_REASON[switch], stage)
     return out
 
 
@@ -131,7 +140,7 @@ def build_view(
             words.PHOTO,
             PresetOption,
             stage_set,
-            faces_allowed=facts.faces_deployment,
+            allowed=facts.allowed,
             refusal=lambda err: words.refusal(err.reason, err.stage),
         ),
         effects=feature_effects(family, words.PHOTO, choice.stages, FeatureEffect),
@@ -150,9 +159,9 @@ async def _region_note(session: AsyncSession, project_id: uuid.UUID) -> str | No
     return words.NO_REGION_PROFILE if profile is None else None
 
 
-def _video_on(row: SettingsRow | None) -> bool | None:
+def _video_on(row: SettingsRow | None, live: frozenset[Switch]) -> bool | None:
     try:
-        return bool(video_of_row(row).choice.stages)
+        return bool(video_of_row(row, live).choice.stages)
     except StoredChoiceInvalidError:
         return None
 
@@ -165,12 +174,12 @@ async def gather_context(
     vlm = VlmPolicy.model_validate(row.vlm_policy) if row and row.vlm_policy else VlmPolicy()
     return ViewFacts(
         revision=0 if row is None else row.revision,
-        faces_deployment=faces_enabled(),
+        allowed=deployment_allowed(),
         staged=staged_ingest(),
         plate_text_on=await project_mode(session, project_id) != 'off',
         vlm_on=vlm.scope != 'off',
         region_note=await _region_note(session, project_id),
-        video_on=_video_on(row),
+        video_on=_video_on(row, await video_switches(session, project_id, row)),
     )
 
 

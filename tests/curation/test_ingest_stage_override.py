@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from _switch_sets import faces_switch
 
 from src.core.exceptions import RequestRejectedError
 from src.domain.processing_choice import resolve_choice, stored_choice
@@ -40,9 +41,9 @@ def _store(monkeypatch: pytest.MonkeyPatch, *, preset: Any = None) -> None:
     async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
         faces = None if kind == 'workspace' else True
         choice = (
-            stored_choice(kind, None, library_faces=faces, faces_enabled=True)
+            stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces))
             if preset is None
-            else resolve_choice(kind, preset=preset, faces_enabled=True)
+            else resolve_choice(kind, preset=preset, allowed=faces_switch(True))
         )
         row = SimpleNamespace(library={}, processing=None)
         return StoredProcessing(choice, 1, row)  # type: ignore[arg-type]

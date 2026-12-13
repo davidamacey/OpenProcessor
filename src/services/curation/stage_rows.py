@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from src.domain.processing_words import FamilyWords
-    from src.domain.stage_choice import StageFamily
+    from src.domain.stage_choice import StageFamily, Switch
 
 
 def stage_rows[S: str, P: str, R](
@@ -58,19 +58,19 @@ def preset_options[S: str, P: str, R, T: BaseModel](
     option: Callable[..., R],
     stage_set: Callable[[frozenset[S]], T],
     *,
-    faces_allowed: bool,
+    allowed: frozenset[Switch],
     refusal: Callable[[ChoiceError], str],
 ) -> list[R]:
-    """One option per preset of ``family`` plus ``custom``: the stages this server runs for it (faces left out
-    while ``faces_allowed`` is off), or the ``refusal`` sentence of the rule it breaks."""
+    """One option per preset of ``family`` plus ``custom``: the stages this server runs for it (a switched stage
+    left out while its switch is not in ``allowed``), or the ``refusal`` sentence of the rule it breaks."""
     out = []
     for name in (*family.presets, family.custom):
         chosen = family.presets.get(name)
         reason = None
         if name != family.custom:
             try:
-                # the set this server runs for the preset, not the table's: faces off leaves faces out
-                chosen = stage_choice.resolve(family, preset=name, faces_allowed=faces_allowed)[1]
+                # the set this server runs for the preset, not the table's: a switch off leaves its stage out
+                chosen = stage_choice.resolve(family, preset=name, allowed=allowed)[1]
             except ChoiceError as err:
                 reason = refusal(err)
         out.append(
