@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+from fixtures.wire import library_model as model
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_paint
 from playwright.sync_api import expect
@@ -96,9 +97,12 @@ def test_an_address_that_is_no_screen_says_so_inside_the_library(stub, page, app
 
 def test_an_empty_library_says_why_and_what_to_do(stub, page, app_url):
     serve_library(stub, total=0)
+    # The empty library offers "Connect a phone", whose words are the served phone list's.
+    stub.on('GET', r'/library/phone/devices(\?|$)', model('PhoneDevices', devices=[], total=0))
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{LIBRARY_URL}')
     expect(page.get_by_text('No photos yet')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('connect-phone-open')).to_be_visible()
     expect(page.get_by_role('link', name='Add photos')).to_be_visible()
 
 

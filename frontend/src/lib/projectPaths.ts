@@ -322,6 +322,9 @@ export function sectionRedirect(pathname: string, kind: ProjectKind): string | n
 export interface BackTarget {
   label: string;
   href: string;
+  /** The button always goes to `href`, never to the page before: for a page whose own tabs and
+   *  viewer visits are in the history between it and the list. */
+  exact?: boolean;
 }
 
 /** The pages outside a project a back button can name. */
@@ -403,11 +406,12 @@ export function viewerBackLabel(key: ViewerBackKey): string {
  */
 export function backTo(
   path: ProjectSubPath | AppBackPath,
-  options: { slug?: string; name?: string } = {},
+  options: { slug?: string; name?: string; exact?: boolean } = {},
 ): BackTarget {
   return {
     label: options.name ?? backLabel(path),
     href:
       path in APP_BACK_LABELS ? path : projectHref(path as ProjectSubPath, options.slug),
+    ...(options.exact ? { exact: true } : {}),
   };
 }

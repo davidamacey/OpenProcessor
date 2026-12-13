@@ -3,7 +3,9 @@
    * Tabs with a 2px accent underline on the active one. Two modes, chosen by the items:
    * - route / URL tabs: every item has an `href` (an app path, from `projectHref`; a query
    *   string such as `?tab=audit` is fine). Rendered as links in a `nav`, the active one
-   *   `aria-current="page"`. The URL is the state, so reload and back work.
+   *   `aria-current="page"`. The URL is the state, so reload and back work. With `replace`, a
+   *   plain click on a tab replaces the history entry instead of adding one, for tabs of one page
+   *   whose Back button must not step through them (a person's Photos and Faces).
    * - in-page tabs: no `href`; `value` and `onselect` drive it, with the tablist keyboard
    *   pattern (arrows, Home, End; the tab panel is the caller's).
    * Both sit in a `ScrollStrip`: the row scrolls sideways, a button shows on each side that
@@ -34,8 +36,10 @@
     value: string;
     label: string;
     onselect?: (id: string) => void;
+    /** A click on a link tab replaces the history entry. */
+    replace?: boolean;
   }
-  let { items, value, label, onselect }: Props = $props();
+  let { items, value, label, onselect, replace = false }: Props = $props();
 
   const asLinks = $derived(items.length > 0 && items.every((i) => i.href));
 
@@ -71,8 +75,16 @@
   function onpick(e: Event): void {
     const item = items.find((i) => i.id === (e.currentTarget as HTMLSelectElement).value);
     if (!item) return;
-    if (item.href) void goto(resolve(item.href as '/'));
+    if (item.href) void goto(resolve(item.href as '/'), { replaceState: replace });
     else onselect?.(item.id);
+  }
+
+  /** A plain click on a link tab; a modified click (a new tab, a download) keeps the browser's way. */
+  function onlink(e: MouseEvent, item: TabItem): void {
+    if (!replace || e.defaultPrevented) return;
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    void goto(resolve(item.href as '/'), { replaceState: true });
   }
   const BASE =
     'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-control [--focus-offset:-2px] touch:min-h-11';
@@ -135,6 +147,7 @@
             data-tab={item.id}
             aria-current={item.id === value ? 'page' : undefined}
             aria-disabled={item.disabled || undefined}
+            onclick={(e) => onlink(e, item)}
           >
             {@render inner(item)}
           </a>

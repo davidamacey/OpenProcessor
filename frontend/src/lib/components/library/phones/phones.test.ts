@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { stubSentinels } from '$lib/test/sentinel';
+import { ApiError } from '$lib/api_errors';
 import { toastStore } from '$stores/toast.svelte';
 import type { PhoneDevice, PhoneScreenWords } from '$contracts/ts/libraryWire';
 
@@ -31,6 +32,7 @@ import ConnectPhoneEntry from './ConnectPhoneEntry.svelte';
 import ForgetPhoneDialog from './ForgetPhoneDialog.svelte';
 import PhoneRow from './PhoneRow.svelte';
 import PhonesPage from '../../../../routes/p/[project]/library/phones/+page.svelte';
+import { announceLibraryChanged } from '$lib/library/libraryChanges';
 
 const sentinels = stubSentinels();
 
@@ -54,6 +56,10 @@ const device = (over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   settings: {},
   state: 'failing',
   state_label: 'Stuck on three photos',
+  in_flight: 0,
+  pass_total: 0,
+  pass_state: 'idle',
+  pass_started_at: null,
   ...over,
 });
 const words: PhoneScreenWords = {
@@ -103,6 +109,35 @@ describe('PhoneRow', () => {
     expect(root.querySelector('[data-testid="phone-last-error"]')).toBeNull();
   });
 
+  it('shows "Backing up N of M" while a pass runs, the served numbers as they are', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({ pass_state: 'running', in_flight: 7, pass_total: 28 }),
+      onforget: vi.fn(),
+    });
+    expect(root.querySelector('[data-testid="phone-pass"]')?.textContent?.trim()).toBe(
+      'Backing up 7 of 28',
+    );
+  });
+
+  it('says "Waiting for the phone" when the pass is deferred, and nothing when idle', () => {
+    const deferred = mountUi(PhoneRow, {
+      device: device({ pass_state: 'deferred' }),
+      onforget: vi.fn(),
+    });
+    expect(
+      deferred.querySelector('[data-testid="phone-pass"]')?.textContent?.trim(),
+    ).toBe('Waiting for the phone');
+    const idle = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(idle.querySelector('[data-testid="phone-pass"]')).toBeNull();
+  });
+
+  it('shows when the phone was last seen beside its last backup', () => {
+    const root = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(root.querySelector('[data-testid="phone-last-seen"]')?.textContent).toContain(
+      '2026',
+    );
+  });
+
   it('hands the phone to the forget callback', () => {
     const onforget = vi.fn();
     const root = mountUi(PhoneRow, { device: device(), onforget });
@@ -149,6 +184,29 @@ describe('the Phones page', () => {
     expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(1);
   });
 
+  it('shows the served refusal of the built-in library with no Retry and no way to connect', async () => {
+    getPhoneDevices.mockRejectedValue(
+      new ApiError(
+        409,
+        'library/phone/devices',
+        {
+          detail: {
+            error: 'project_reserved',
+            message: "'core' is the built-in library and cannot be paired with a phone",
+          },
+        },
+        'refused',
+      ),
+    );
+    const root = mountUi(PhonesPage);
+    await settle();
+    expect(
+      root.querySelector('[data-testid="error-state-message"]')?.textContent,
+    ).toContain('built-in library');
+    expect(root.querySelector('[data-testid="error-state"] button')).toBeNull();
+    expect(root.querySelector('[data-testid="phones-connect"]')).toBeNull();
+  });
+
   it('shows the served feed sentence when the feed is held back', async () => {
     getPhoneDevices.mockResolvedValue(
       devices([device()], {
@@ -174,6 +232,54 @@ describe('the Phones page', () => {
     await settle();
     expect(getPhoneDevices).toHaveBeenLastCalledWith('c2', expect.anything());
     expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(2);
+  });
+
+  it('shows the served counts again when the library changes, with no reload', async () => {
+    vi.useFakeTimers();
+    try {
+      getPhoneDevices
+        .mockResolvedValueOnce(
+          devices([device({ waiting: 28, failed: 0, last_error: null })]),
+        )
+        .mockResolvedValue(
+          devices([device({ waiting: 13, failed: 4, last_error: 'Clip refused' })]),
+        );
+      const root = mountUi(PhonesPage);
+      await vi.advanceTimersByTimeAsync(0);
+      flushSync();
+      expect(root.querySelector('[data-testid="phone-last-error"]')).toBeNull();
+
+      announceLibraryChanged();
+      await vi.advanceTimersByTimeAsync(2_000);
+      flushSync();
+
+      expect(
+        root.querySelector('[data-testid="phone-last-error"]')?.textContent,
+      ).toContain('Clip refused');
+      expect(root.textContent).toContain('13');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says the numbers may be behind when a refresh fails, and keeps the rows', async () => {
+    vi.useFakeTimers();
+    try {
+      getPhoneDevices
+        .mockResolvedValueOnce(devices([device()]))
+        .mockRejectedValue(new Error('The server is busy'));
+      const root = mountUi(PhonesPage);
+      await vi.advanceTimersByTimeAsync(0);
+      announceLibraryChanged();
+      await vi.advanceTimersByTimeAsync(2_000);
+      flushSync();
+      expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(1);
+      expect(
+        root.querySelector('[data-testid="phones-refresh-error"]')?.textContent,
+      ).toContain('The server is busy');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forgets a phone after the question: the row leaves the list', async () => {
@@ -424,6 +530,7 @@ describe('ConnectPhoneEntry', () => {
       pin: null,
     });
     mountUi(ConnectPhoneEntry, {});
+    await settle();
     expect(document.querySelector('[data-testid="connect-phone-dialog"]')).toBeNull();
     click(document.querySelector('[data-testid="connect-phone-open"]'));
     await settle();
@@ -431,14 +538,38 @@ describe('ConnectPhoneEntry', () => {
     expect(document.body.textContent).toContain(words.connect_help);
   });
 
-  it('says so when the words did not load', async () => {
-    getPhoneDevices.mockRejectedValue(new Error('down'));
-    const error = vi.spyOn(toastStore, 'error');
-    mountUi(ConnectPhoneEntry, {});
-    click(document.querySelector('[data-testid="connect-phone-open"]'));
+  it('offers no pairing where the server refuses it, and shows the served refusal', async () => {
+    getPhoneDevices.mockRejectedValue(
+      new ApiError(
+        409,
+        'library/phone/devices',
+        {
+          detail: {
+            error: 'project_reserved',
+            message: "'core' is the built-in library and cannot be paired with a phone",
+          },
+        },
+        'refused',
+      ),
+    );
+    const root = mountUi(ConnectPhoneEntry, {});
     await settle();
-    expect(error).toHaveBeenCalled();
-    expect(document.querySelector('[data-testid="connect-phone-dialog"]')).toBeNull();
+    expect(root.querySelector('[data-testid="connect-phone-open"]')).toBeNull();
+    expect(
+      root.querySelector('[data-testid="error-state-message"]')?.textContent,
+    ).toContain('built-in library');
+    expect(root.querySelector('[data-testid="error-state"] button')).toBeNull();
+  });
+
+  it('shows a read that failed with a retry that reads again', async () => {
+    getPhoneDevices.mockRejectedValueOnce(new Error('down'));
+    const root = mountUi(ConnectPhoneEntry, {});
+    await settle();
+    expect(root.querySelector('[data-testid="connect-phone-open"]')).toBeNull();
+    getPhoneDevices.mockResolvedValue(devices([]));
+    click(root.querySelector('[data-testid="error-state"] button'));
+    await settle();
+    expect(root.querySelector('[data-testid="connect-phone-open"]')).not.toBeNull();
   });
 });
 

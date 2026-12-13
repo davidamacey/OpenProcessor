@@ -288,6 +288,9 @@ _EXPLICIT: dict[str, Any] = {
     'origin_item_id': None,
     'origin_image_id': None,
     'origin_split': None,
+    # A pose item's key points, and the second of a copied still in its video; null on a plain item.
+    'keypoints': None,
+    'origin_t_s': None,
     'combine_conflict': False,
     'combine_conflict_origins': [],
     'combine_merged_origins': [],

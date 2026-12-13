@@ -95,6 +95,33 @@ const toolbarOffered = () => ({
   text: document.querySelector('[data-testid=viewer-text]') !== null,
 });
 
+describe('the viewer title', () => {
+  const heading = () => document.querySelector('h1')!.textContent?.trim();
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+
+  it('is the served title, else the served file name, and nothing the page builds', () => {
+    mount(detail({ title: 'Anna at the lake', file_name: 'IMG_1.JPG' }));
+    expect(heading()).toBe('Anna at the lake');
+    document.body.textContent = '';
+    mount(detail({ title: null, file_name: 'Photo 2026-12-06 13.15' }));
+    expect(heading()).toBe('Photo 2026-12-06 13.15');
+  });
+});
+
 describe('the viewer toolbar', () => {
   beforeEach(() => {
     made.handlers.length = 0;
