@@ -42,7 +42,7 @@ from psycopg import sql
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+    from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
     from contextlib import AbstractContextManager
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
@@ -163,6 +163,16 @@ def project_parser(description: str) -> argparse.ArgumentParser:
 # ---------------------------------------------------------------- database access
 
 
+@dataclass(frozen=True)
+class ClassScheme:
+    """The project's classes when it has more than the gate's twenty: the name of each class id, the
+    detector's class of item ``i`` and the class a person's ``class_set`` gives it."""
+
+    names: Sequence[str]
+    detector_class: Callable[[int], int]
+    human_class: Callable[[int], int]
+
+
 @dataclass
 class SeedContext:
     conn: Any
@@ -175,6 +185,8 @@ class SeedContext:
     """``item_keys[i]`` is the key of item ``i``."""
     newest: datetime = field(default_factory=lambda: datetime.now(UTC))
     """The ``created_at`` of the last photo."""
+    classes: ClassScheme | None = None
+    """``None``: the gate's twenty ``ch2_class_NN`` classes in the order of :func:`plan_item`."""
 
 
 def connect_super() -> AbstractContextManager[Any]:
@@ -228,25 +240,42 @@ def _analyser(conn: Any, name: str) -> int:
     ).fetchone()[0]
 
 
-def _make_project(conn: Any, slug: str) -> uuid.UUID:
+ClassRowTuple = tuple[int, str, bool, int | None, str | None]
+"""``(class id, name, deprecated, merged into, hotkey letter)``: a registry row of :func:`make_project`."""
+
+
+def gate_classes() -> list[ClassRowTuple]:
+    """The gate's twenty classes."""
+    return [(i, class_name(i), False, None, None) for i in range(CLASS_COUNT)]
+
+
+def make_project(
+    conn: Any,
+    slug: str,
+    *,
+    classes: Sequence[ClassRowTuple] | None = None,
+    created_by: str = 'ch2-gate',
+) -> uuid.UUID:
+    """The project row, its class registry and its classes (merged ones after the class they merge into)."""
+    rows = list(classes) if classes is not None else gate_classes()
     if conn.execute('SELECT 1 FROM project_slugs WHERE slug = %s', (slug,)).fetchone():
         raise GateScriptError(f'project {slug!r} exists: pick another slug or delete it first')
     project = uuid.uuid4()
     conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
     conn.execute(
         'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
-        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, 'ch2-gate')",
-        (project, slug, slug, f'projects/{slug}', f'{slug}__', slug),
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, %s)",
+        (project, slug, slug, f'projects/{slug}', f'{slug}__', slug, created_by),
     )
     conn.execute(
         'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, %s)',
-        (project, CLASS_COUNT),
+        (project, len(rows)),
     )
-    for class_id in range(CLASS_COUNT):
-        name = class_name(class_id)
+    for class_id, name, deprecated, merged_into, hotkey in rows:
         conn.execute(
-            'INSERT INTO project_classes (project_id, class_id, name, name_key) VALUES (%s, %s, %s, %s)',
-            (project, class_id, name, name),
+            'INSERT INTO project_classes (project_id, class_id, name, name_key, deprecated, merged_into, '
+            'hotkey_letter) VALUES (%s, %s, %s, %s, %s, %s, %s)',
+            (project, class_id, name, name, deprecated, merged_into, hotkey),
         )
     return project
 
@@ -277,37 +306,36 @@ def _photo_rows(ctx: SeedContext, start: int, stop: int) -> Iterator[tuple[Any, 
         )  # fmt: skip
 
 
-def _detection_claim_rows(
-    ctx: SeedContext, start: int, photos: list[int], items: list[int], analysers: tuple[int, int]
-) -> tuple[
-    list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]
-]:
-    detections, opinions, claims, capture = [], [], [], []
-    on_photo = item_photos(start, photos)
-    for offset, (own, photo, item) in enumerate(zip(photos, on_photo, items, strict=True)):
+def item_rows(
+    ctx: SeedContext,
+    start: int,
+    on_photo: Sequence[int],
+    items: Sequence[int],
+    analysers: tuple[int, int],
+) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    """The detections, class opinions and claims of the items ``start`` onward, item ``n`` on photo ``on_photo[n]``."""
+    detections, opinions, claims = [], [], []
+    scheme = ctx.classes
+    for offset, (photo, item) in enumerate(zip(on_photo, items, strict=True)):
         i = start + offset
         plan = plan_item(i)
+        class_id = plan.class_id if scheme is None else scheme.detector_class(i)
+        name = class_name(class_id) if scheme is None else scheme.names[class_id]
         detections.append(
-            (
-                ctx.project,
-                photo,
-                item,
-                analysers[plan.detector],
-                BOX,
-                class_name(plan.class_id),
-                0.9,
-            )
-        )
+            (ctx.project, photo, item, analysers[plan.detector], BOX, name, 0.9)
+        )  # fmt: skip
         if plan.opinion:
             opinions.append(
-                (item, ctx.project, 'vlm', analysers[0], class_name(plan.class_id), plan.class_id, 'matched', 0.8)
+                (item, ctx.project, 'vlm', analysers[0], name, class_id, 'matched', 0.8)
             )  # fmt: skip
         crop = wire_id(ctx.slug, 'item', i)
         if plan.human_class:
+            human_id = (class_id + 1) % CLASS_COUNT if scheme is None else scheme.human_class(i)
+            human_name = class_name(human_id) if scheme is None else scheme.names[human_id]
             payload = json.dumps(
                 {
-                    'class_name': class_name((plan.class_id + 1) % CLASS_COUNT),
-                    'class_id_hint': (plan.class_id + 1) % CLASS_COUNT,
+                    'class_name': human_name,
+                    'class_id_hint': human_id,
                     'label_source': 'human', 'via': 'single', 'labeler': 'human',
                 }
             )  # fmt: skip
@@ -316,13 +344,23 @@ def _detection_claim_rows(
             claims.append(
                 _claim(ctx, i, 'excluded', photo, crop, json.dumps({'reason': EXCLUDE_REASON}))
             )
+    return detections, opinions, claims
+
+
+def capture_rows(
+    ctx: SeedContext, start: int, own_photos: Sequence[int], analyser: int
+) -> list[tuple[Any, ...]]:
+    """The capture row of each own photo of a batch that starts at item ``start``."""
+    rows = []
+    for offset, own in enumerate(own_photos):
+        i = start + offset
+        located = plan_item(i).located
         taken = EPOCH + timedelta(minutes=i)
-        located = plan.located
-        capture.append(
-            (own, ctx.project, analysers[0], taken, taken, 'ok', located,
+        rows.append(
+            (own, ctx.project, analyser, taken, taken, 'ok', located,
              47.0 + (i % 1000) / 1000 if located else None, 8.0 + (i % 997) / 1000 if located else None)
         )  # fmt: skip
-    return detections, opinions, claims, capture
+    return rows
 
 
 def _claim(
@@ -334,10 +372,41 @@ def _claim(
     )  # fmt: skip
 
 
+def core_analysers(conn: Any) -> tuple[int, int]:
+    """The two detector analysers the seed's detections name (half of the items each)."""
+    return (_analyser(conn, _primary_name()), _analyser(conn, 'ch2-second'))
+
+
+def write_item_rows(
+    conn: Any,
+    detections: Sequence[tuple[Any, ...]],
+    opinions: Sequence[tuple[Any, ...]],
+    claims: Sequence[tuple[Any, ...]],
+) -> None:
+    """The rows :func:`item_rows` made, by ``COPY``."""
+    copy_rows(
+        conn, 'detections',
+        ('project_id', 'photo_key', 'item_key', 'analyser_id', 'bbox', 'class_name', 'confidence'),
+        detections,
+    )  # fmt: skip
+    copy_rows(
+        conn, 'class_opinions',
+        ('item_key', 'project_id', 'source', 'analyser_id', 'class_name', 'class_id_hint', 'outcome',
+         'confidence'),
+        opinions,
+    )  # fmt: skip
+    copy_rows(
+        conn, 'claims',
+        ('project_id', 'actor_kind', 'actor', 'op_id', 'kind', 'subject_kind', 'photo_key',
+         'subject_crop_id', 'subject_bbox', 'subject_frame', 'payload'),
+        claims,
+    )  # fmt: skip
+
+
 def seed_core(ctx: SeedContext) -> None:
     """Photos, items, detections, class opinions, claims and capture rows, in batches."""
     conn = ctx.conn
-    analysers = (_analyser(conn, _primary_name()), _analyser(conn, 'ch2-second'))
+    analysers = core_analysers(conn)
     last_photo = last_item = 0
     for start in range(0, ctx.rows, BATCH):
         stop = min(start + BATCH, ctx.rows)
@@ -360,24 +429,9 @@ def seed_core(ctx: SeedContext) -> None:
         items = _keys_after(conn, 'items', 'item_key', ctx.project, last_item, count)
         last_item = items[-1]
         ctx.item_keys.extend(items)
-        det, opn, clm, cap = _detection_claim_rows(ctx, start, photos, items, analysers)
-        copy_rows(
-            conn, 'detections',
-            ('project_id', 'photo_key', 'item_key', 'analyser_id', 'bbox', 'class_name', 'confidence'),
-            det,
-        )  # fmt: skip
-        copy_rows(
-            conn, 'class_opinions',
-            ('item_key', 'project_id', 'source', 'analyser_id', 'class_name', 'class_id_hint', 'outcome',
-             'confidence'),
-            opn,
-        )  # fmt: skip
-        copy_rows(
-            conn, 'claims',
-            ('project_id', 'actor_kind', 'actor', 'op_id', 'kind', 'subject_kind', 'photo_key',
-             'subject_crop_id', 'subject_bbox', 'subject_frame', 'payload'),
-            clm,
-        )  # fmt: skip
+        det, opn, clm = item_rows(ctx, start, item_photos(start, photos), items, analysers)
+        cap = capture_rows(ctx, start, photos, analysers[0])
+        write_item_rows(conn, det, opn, clm)
         copy_rows(
             conn, 'photo_capture',
             ('photo_key', 'project_id', 'analyser_id', 'taken_local', 'taken_utc', 'exif_status',
@@ -394,43 +448,74 @@ def _primary_name() -> str:
     return ingest_primary_name()
 
 
-def seed_vectors(ctx: SeedContext) -> None:
-    """One embedding space of the project and its vector table, one vector per item."""
+def random_pool(dim: int) -> list[str]:
+    """The gate's pool of :data:`VECTOR_POOL` distinct random vectors, as ``halfvec`` literals."""
+    rng = random.Random(7)
+    return ['[' + ','.join(f'{rng.uniform(-1, 1):.4f}' for _ in range(dim)) + ']'
+            for _ in range(VECTOR_POOL)]  # fmt: skip
+
+
+def seed_space(
+    ctx: SeedContext, *, target: str, subject_keys: Sequence[int], vectors: Iterable[str]
+) -> str:
+    """One embedding space of the project (``target`` ``item`` or ``box``, key :data:`SPACE_KEY`), its
+    vector table and one vector per key of ``subject_keys`` (``vectors`` gives them in the same order).
+    The model version row is made once per project. The qualified table name."""
     from src.config.database import DatabaseSettings
     from src.db import vector_ddl
+    from src.domain.embedding_spaces import Target
 
     conn = ctx.conn
-    model = conn.execute(
-        'INSERT INTO embedding_model_versions (model_key, version, modalities, native_dim, distance, '
-        'input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, triton_image_model, '
-        "triton_text_model, licence, status, created_by) VALUES (%s, 1, ARRAY['image', 'text'], %s, "
-        "'cosine', '{}', 'sha', 'hf:x@y', 'w', 'fp16', 'img', 'txt', 'apache-2.0', 'available', 'ch2-gate') "
-        'RETURNING id',
-        (f'ch2seed{ctx.project.hex[:12]}', ctx.vector_dim),
-    ).fetchone()[0]
+    model_key = f'ch2seed{ctx.project.hex[:12]}'
+    found = conn.execute(
+        'SELECT id FROM embedding_model_versions WHERE model_key = %s AND version = 1', (model_key,)
+    ).fetchone()
+    model = (
+        found[0]
+        if found
+        else conn.execute(
+            'INSERT INTO embedding_model_versions (model_key, version, modalities, native_dim, distance, '
+            'input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, triton_image_model, '
+            "triton_text_model, licence, status, created_by) VALUES (%s, 1, ARRAY['image', 'text'], %s, "
+            "'cosine', '{}', 'sha', 'hf:x@y', 'w', 'fp16', 'img', 'txt', 'apache-2.0', 'available', 'ch2-gate') "
+            'RETURNING id',
+            (model_key, ctx.vector_dim),
+        ).fetchone()[0]
+    )
+    code = vector_ddl.TARGET_CODES[Target(target)]
     conn.execute(
         'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, dim, role, status, '
-        "vector_field, vector_table, vector_index, created_by) SELECT %s, %s, %s, 'item', %s, "
+        'vector_field, vector_table, vector_index, created_by) SELECT %s, %s, %s, %s, %s, '
         "'primary', 'ready', t.name, t.name, '{}', 'ch2-gate' FROM (SELECT 'vec.v' || lock_key || "
-        "'_i_' || %s AS name FROM projects WHERE id = %s) AS t",
-        (ctx.project, SPACE_KEY, model, ctx.vector_dim, SPACE_KEY, ctx.project),
+        "'_' || %s || '_' || %s AS name FROM projects WHERE id = %s) AS t",
+        (ctx.project, SPACE_KEY, model, target, ctx.vector_dim, code, SPACE_KEY, ctx.project),
     )
     lock_key = conn.execute(
         'SELECT lock_key FROM projects WHERE id = %s', (ctx.project,)
     ).fetchone()[0]
     app_role = DatabaseSettings.from_env().app_user
     for statement in vector_ddl.create_statements(
-        lock_key, 'item', SPACE_KEY, ctx.vector_dim, app_role=app_role
+        lock_key, target, SPACE_KEY, ctx.vector_dim, app_role=app_role
     ):
         conn.execute(statement)
-    rng = random.Random(7)
-    pool = ['[' + ','.join(f'{rng.uniform(-1, 1):.4f}' for _ in range(ctx.vector_dim)) + ']'
-            for _ in range(VECTOR_POOL)]  # fmt: skip
+    table = vector_ddl.qualified(lock_key, target, SPACE_KEY)
     copy_rows(
-        conn, vector_ddl.qualified(lock_key, 'item', SPACE_KEY), ('subject_key', 'project_id', 'input_rev', 'embedding'),
-        ((key, ctx.project, 0, pool[n % VECTOR_POOL]) for n, key in enumerate(ctx.item_keys)),
+        conn, table, ('subject_key', 'project_id', 'input_rev', 'embedding'),
+        ((key, ctx.project, 0, vector) for key, vector in zip(subject_keys, vectors, strict=True)),
     )  # fmt: skip
     conn.commit()
+    return table
+
+
+def seed_vectors(ctx: SeedContext) -> None:
+    """The item space of the gate: one vector per item from the pool of :func:`random_pool`."""
+    pool = random_pool(ctx.vector_dim)
+    seed_space(
+        ctx,
+        target='item',
+        subject_keys=ctx.item_keys,
+        vectors=(pool[n % VECTOR_POOL] for n in range(len(ctx.item_keys))),
+    )
 
 
 BOX_DETECTORS: Final = ('det_a', 'det_b', 'det_c')
@@ -588,7 +673,7 @@ async def seed(rows: int, slug: str, vector_dim: int) -> None:
 
     with connect_super() as sa:
         conn = raw_of(sa)
-        project = _make_project(conn, slug)
+        project = make_project(conn, slug)
         conn.commit()
         ctx = SeedContext(conn, project, slug, rows, vector_dim, [])
         seed_core(ctx)
