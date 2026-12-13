@@ -12,10 +12,16 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
+from src.config.faces import (
+    FRAME_ENGINE_FACE_BLENDSHAPES,
+    FRAME_ENGINE_FACE_DETECTOR,
+    FRAME_ENGINE_FACE_LANDMARKER,
+    FRAME_ENGINE_FACE_RECOGNISER,
+)
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.quality_signals import face_sharpness
 from src.services.near_duplicates.candidates import unit_rows
+from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
@@ -67,14 +73,36 @@ def _quality(boxes: np.ndarray, height: int, width: int) -> np.ndarray:
     return quality
 
 
-def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, Any]:
+def expression_spec() -> wire.ExpressionSpec:
+    """The ``expressions`` branch of a library ingest: the face landmarker and the blendshape model on the faces the
+    ``faces`` branch found, at the batch and the smallest face (``min_side_px``) of the wire's defaults (R5's smallest
+    face; :class:`wire.ExpressionSpec`)."""
+    return wire.ExpressionSpec(
+        landmarker=FRAME_ENGINE_FACE_LANDMARKER, blendshapes=FRAME_ENGINE_FACE_BLENDSHAPES
+    )
+
+
+def _scores(column: np.ndarray, expressed: np.ndarray) -> list[float | None]:
+    """One expression column: the score of each face the engine judged, ``None`` for the others (absent, never 0)."""
+    return [
+        float(v) if on and np.isfinite(v) else None for v, on in zip(column, expressed, strict=True)
+    ]
+
+
+def face_result(
+    eng: Engine, *, embedded: bool, regions: int = 0, expressions: bool = False
+) -> dict[str, Any]:
     """The faces as the old face client gave them: ``num_faces``, normalized ``face_boxes``,
     ``face_scores``, ``face_landmarks`` (flat 10), ``face_quality``, ``face_sharpness`` (the Laplacian
     variance of the face box, 0.0 under 2 pixels on a side), ``orig_shape`` (height, width)
     and, with ``embedded``, ``face_embeddings`` (ArcFace, 512, L2-normalized). ``face_regions`` names
     for each face the plan's region whose template face it is, -1 for a detected face: with
-    ``regions`` boxes in the plan the engine's last ``regions`` rows are those template faces."""
-    eng.require('faces', *(('face_embed',) if embedded else ()))
+    ``regions`` boxes in the plan the engine's last ``regions`` rows are those template faces. With ``expressions``
+    (the plan ran the ``expressions`` branch) each face also has ``face_eyes_closed`` and ``face_smile``, 0 to 1, or
+    ``None`` when the engine did not judge it."""
+    eng.require(
+        'faces', *(('face_embed',) if embedded else ()), *(('expressions',) if expressions else ())
+    )
     out = eng.outputs
     boxes = np.asarray(out[engine_out.FACE_BOXES], np.float32).reshape(-1, 4)
     landmarks = np.asarray(out[engine_out.FACE_LANDMARKS], np.float32).reshape(-1, 10)
@@ -84,6 +112,13 @@ def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, A
         region_of[len(boxes) - regions :] = np.arange(regions)
     keep = np.ones(len(boxes), np.bool_)
     vectors = np.empty((0, 512), np.float32)
+    marks = np.empty((len(boxes), 2), np.float32)
+    expressed = np.zeros(len(boxes), np.bool_)
+    if expressions:
+        marks = np.asarray(out[engine_out.FACE_EXPRESSIONS], np.float32).reshape(-1, 2)
+        expressed = np.asarray(out[engine_out.FACE_EXPRESSED], np.bool_).reshape(-1)
+        if len(marks) != len(boxes) or len(expressed) != len(boxes):
+            raise UpstreamError('frame_engine', 'expressions_failed')
     if embedded:
         keep = np.asarray(out[engine_out.FACE_EMBEDDED], np.bool_).reshape(-1)
         vectors = unit_rows(
@@ -92,6 +127,7 @@ def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, A
     blur = np.asarray(out[engine_out.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
     boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
     region_of = region_of[keep]
+    marks, expressed = marks[keep], expressed[keep]
     w, h = eng.width, eng.height
     # SCRFD regresses boxes that run past the frame; a stored box outside [0, 1] cannot be cut, so
     # it is clipped here like the object boxes (`inverse_letterbox_coords`) and a face with no
@@ -100,6 +136,7 @@ def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, A
     inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
     boxes, norm, landmarks = boxes[inside], norm[inside], landmarks[inside]
     scores, blur, region_of = scores[inside], blur[inside], region_of[inside]
+    marks, expressed = marks[inside], expressed[inside]
     if embedded:
         vectors = vectors[inside]
     result: dict[str, Any] = {
@@ -115,4 +152,8 @@ def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, A
     }
     if embedded:
         result['face_embeddings'] = vectors.tolist()
+    if expressions:
+        columns = dict(zip(engine_out.FACE_EXPRESSION_COLUMNS, marks.T, strict=True))
+        result['face_eyes_closed'] = _scores(columns['eyes_closed'], expressed)
+        result['face_smile'] = _scores(columns['smile'], expressed)
     return result

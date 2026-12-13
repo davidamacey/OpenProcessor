@@ -197,7 +197,7 @@ async def test_a_library_stage_reads_the_faces_and_the_text_of_the_answer(
         [0.025, 0.0333333, 0.125, 0.0666667], abs=1e-6
     )
     assert calls.plans[0].runs('faces')
-    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'ocr', 'signals'})
+    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'expressions', 'ocr', 'signals'})
 
 
 @pytest.mark.asyncio
@@ -330,6 +330,8 @@ class LibraryWrites:
         self.record = record
         self.faces: list[dict[str, Any]] = []
         self.signals: list[dict[str, Any]] = []
+        self.traits: list[dict[str, Any]] = []
+        self.focus: list[dict[str, Any]] = []
         self.colours: dict[int, list[tuple[int, float]]] = {}
         self.text: dict[int, list[dict[str, Any]]] = {}
         self.refreshed: list[int] = []
@@ -345,10 +347,22 @@ class LibraryWrites:
                     self.record.calls.append(('upsert_signals', len(write.rows)))
                 self.signals += [dict(r) for r in write.rows]
                 continue
+            if write.table == 'photo_face_traits':
+                self.traits += [dict(r) for r in write.rows]
+                continue
+            if write.table == 'photo_focus_grids':
+                self.focus += [dict(r) for r in write.rows]
+                continue
             assert write.table == 'faces'
+            if not write.rows:
+                continue
             self.record.calls.append(('upsert_faces', len(write.rows)))
             for row in write.rows:
-                self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
+                # an upsert sets the columns the row names and keeps the others of a row that is there
+                old = next((f for f in self.faces if f['face_id'] == row['face_id']), {})
+                self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [
+                    {**old, **row}
+                ]
                 self.face_keys.setdefault(row['face_id'].hex, self.record._key())
         return sum(len(w.rows) for w in writes)
 
@@ -691,7 +705,9 @@ async def test_a_failed_text_branch_writes_no_text_row(
 def _rows_of(answer: LibraryAnswer) -> Any:
     from src.services.curation.ingest_library import LibraryAnalysers, LibraryPhoto, library_rows
 
-    return library_rows([LibraryPhoto(7, 'ab' * 16, W, H, answer)], LibraryAnalysers(1, 2, 3, 4))
+    return library_rows(
+        [LibraryPhoto(7, 'ab' * 16, W, H, answer)], LibraryAnalysers(1, 2, 3, 4, focus=5)
+    )
 
 
 def test_a_failed_signals_branch_writes_a_row_with_no_colours_so_the_photo_is_counted() -> None:
