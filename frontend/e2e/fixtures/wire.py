@@ -309,6 +309,8 @@ _EXPLICIT: dict[str, Any] = {
     'lock_label': None,
     # Capture time/place of the photo; null when the file carried none.
     'capture': None,
+    # The served word for how the exposure reads (too dark, too bright); null when not judged.
+    'exposure_label': None,
     # Audit draw state the audit queue shows (#166); all null off the audit queue.
     'audit_sample': None,
     'audit_batch_id': None,
