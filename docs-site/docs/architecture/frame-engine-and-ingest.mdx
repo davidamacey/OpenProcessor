@@ -94,7 +94,7 @@ is `read_by_key` in `contracts/json/frame_engine_v1.json`.
 
 ## Video frames on the card
 
-A video is analysed on two threads (`engine/crates/frame_engine/src/video/analyser.rs`): the
+A video is analyzed on two threads (`engine/crates/frame_engine/src/video/analyser.rs`): the
 decode side turns each decoded frame into a model input, the track side settles the answers. The decode side
 never waits for the card for a convert.
 
