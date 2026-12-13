@@ -8,8 +8,10 @@ scan; run with ``OP_CH2_SEED_DATABASE`` set. Pending the wave run (R9, R10).
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -171,3 +173,57 @@ def test_the_nearest_tracks_are_an_ordered_scan_of_the_vchordrq_index_and_join_t
     assert re.search(r'Index Scan using r[qs]_\w+', found), found
     assert 'Seq Scan on video_object_tracks' not in found, found
     assert 'Seq Scan on photo_state' not in found, found
+
+
+class _NoRows:
+    def __iter__(self) -> Any:
+        return iter(())
+
+    def scalar_one_or_none(self) -> None:
+        return None
+
+
+class _Recorder:
+    """The session the repository functions run on in the two tests below: it keeps the statement and the binds the
+    function sends, so the plan is that of the statement the function runs and never a copy of its text."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.sent.append((psycopg_style(statement), params))
+        return _NoRows()
+
+    def only(self) -> tuple[str, dict[str, Any]]:
+        assert len(self.sent) == 1, self.sent
+        return self.sent[0]
+
+
+def test_read_vector_sends_the_statement_the_primary_key_plan_covers(world) -> None:
+    conn, params = world
+    session = _Recorder()
+    space: Any = SimpleNamespace(vector_table=params['table'])
+    asyncio.run(video_track_vectors.read_vector(session, space, params['video'], 1))  # type: ignore[arg-type]
+    sql, bound = session.only()
+    found = explain(conn, sql, bound, project=params['p'])
+    assert 'pk_video_object_tracks' in found, found
+    assert 'Seq Scan on video_object_tracks' not in found, found
+
+
+def test_nearest_tracks_sends_the_ordered_index_scan_of_its_page(world) -> None:
+    conn, params = world
+    session = _Recorder()
+    space: Any = SimpleNamespace(vector_table=params['table'])
+    asyncio.run(
+        video_track_vectors.nearest_tracks(
+            session,  # type: ignore[arg-type]
+            params['p'],
+            space,
+            '[0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5]',
+            k=50,
+        )
+    )
+    sql, bound = session.only()
+    found = explain(conn, sql, bound, project=params['p'])
+    assert re.search(r'Index Scan using r[qs]_\w+', found), found
+    assert 'Seq Scan on video_object_tracks' not in found, found

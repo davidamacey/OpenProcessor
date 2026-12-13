@@ -29,7 +29,9 @@ import psycopg
 import pytest
 from _app_plan import app_explain, rows_read
 from _item_read_support import new_project, seed_photos
+from sqlalchemy.dialects import postgresql
 
+from src.db.repos import following_alerts
 from src.domain.region_text import lookalike_key
 
 
@@ -334,13 +336,12 @@ def test_the_memberless_delete_reads_the_projects_alerts_and_probes_the_members_
     world,
 ) -> None:
     conn, w = world
-    sql = (
-        'DELETE FROM following_alerts WHERE following_alerts.project_id = %(p)s AND NOT (EXISTS (SELECT * FROM '
-        'following_alert_sightings WHERE following_alert_sightings.alert_key = following_alerts.alert_key))'
+    # the statement the repository runs, compiled as the driver sends it, never a copy of its text
+    compiled = following_alerts.delete_memberless_statement(w.a).compile(
+        dialect=postgresql.dialect()
     )
-    plan = _plan(
-        conn, sql, {'p': w.a}, w.a
-    )  # EXPLAIN ANALYZE inside the rolled-back transaction of as_app
+    # EXPLAIN ANALYZE inside the rolled-back transaction of as_app
+    plan = _plan(conn, str(compiled), compiled.params, w.a)
     names = {n['Index Name'] for n in _nodes(plan) if 'Index Name' in n}
     assert (
         'pk_following_alert_sightings' in names or 'ix_following_alert_sightings_track' in names
