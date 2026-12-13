@@ -16,6 +16,7 @@ from sqlalchemy.exc import DBAPIError
 from src.db.models.datasets import HoldoutFreeze
 from src.db.models.near_dup import HoldoutNearDupMove
 from src.db.models.projects import Project
+from src.db.params import chunked_rows
 from src.domain.wire_ids import to_wire
 
 
@@ -25,8 +26,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-# 6 bound values per row against the 32767 parameter limit of the wire protocol.
-MOVE_CHUNK = 2000
 _LOCK_NOT_AVAILABLE = '55P03'
 
 
@@ -47,20 +46,19 @@ async def record_moves(
 ) -> None:
     """One row per moved item. A rerun of the freeze (``force``) rewrites the row of an item
     already moved, so the row always names the latest freeze."""
-    for start in range(0, len(moves), MOVE_CHUNK):
-        insert = pg_insert(HoldoutNearDupMove).values(
-            [
-                {
-                    'project_id': project_id,
-                    'item_id': m.item_id,
-                    'anchor_item_id': m.anchor_item_id,
-                    'group_id': m.group_id,
-                    'freeze_id': freeze_id,
-                    'run_id': run_id,
-                }
-                for m in moves[start : start + MOVE_CHUNK]
-            ]
-        )
+    rows = [
+        {
+            'project_id': project_id,
+            'item_id': m.item_id,
+            'anchor_item_id': m.anchor_item_id,
+            'group_id': m.group_id,
+            'freeze_id': freeze_id,
+            'run_id': run_id,
+        }
+        for m in moves
+    ]
+    for chunk in chunked_rows(rows):
+        insert = pg_insert(HoldoutNearDupMove).values(chunk)
         await session.execute(
             insert.on_conflict_do_update(
                 constraint='uq_holdout_near_dup_moves_item',

@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 SENT_SOURCES: tuple[str, ...] = ('object', 'pose', 'open_vocab')
 """The sources whose boxes a send makes items of: the video engine's objects, the pose model's people and the prompt
 pass's hits."""
+# Keys per lookup: one array parameter (``= ANY(:keys)``), so the parameter limit of ``src.db.params``
+# does not apply; the size bounds the work of one statement.
 LOOKUP_CHUNK = 2_000
 """Photo keys per lookup statement."""
 

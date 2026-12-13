@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.models.accounts import User
 from src.db.models.sharing import NotificationOutbox, NotificationPref
+from src.db.params import chunked
 
 
 if TYPE_CHECKING:
@@ -107,16 +108,11 @@ class OutboxRow(NamedTuple):
     send_after: dt.datetime
 
 
-INSERT_BATCH = 1000
-"""Rows in one ``INSERT`` (five bound values each, far under the driver's 65,535)."""
-
-
 async def insert_outbox_many(session: AsyncSession, rows: Sequence[OutboxRow]) -> None:
-    """Write ``rows`` in the caller's transaction, one ``INSERT`` for each :data:`INSERT_BATCH` of them (no
+    """Write ``rows`` in the caller's transaction, one ``INSERT`` for each parameter-limit's worth of them (no
     statement per row). A repeated event (a ``dedupe_key`` already held) refuses its whole statement, so that
     statement's rows are written one by one, each by :func:`insert_outbox`, which drops only the repeated ones."""
-    for start in range(0, len(rows), INSERT_BATCH):
-        batch = rows[start : start + INSERT_BATCH]
+    for batch in chunked(rows, len(OutboxRow._fields)):
         values = [row._asdict() for row in batch]
         try:
             async with session.begin_nested():

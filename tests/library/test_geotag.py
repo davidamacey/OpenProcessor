@@ -12,6 +12,7 @@ import pytest
 from _metadata_world import Shot, state, world
 from sqlalchemy import event
 
+from src.db.params import chunked
 from src.db.repos import library_metadata
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_metadata import GeotagRequest
@@ -194,7 +195,7 @@ def test_one_statement_reads_the_fixes_of_a_chunk(pg) -> None:
 
                 span = await repo.track_span(session, w.project, uuid.UUID(track))
                 assert span is not None
-                for page in human.chunks(w.keys):
+                for page in chunked(sorted(set(w.keys)), 1, cap=human.CHUNK):
                     await geotag._load(session, span.track_key, 0, 'store', page)
         return [s for s in statements if 'media_track_points' in s]
 

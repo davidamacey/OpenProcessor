@@ -12,6 +12,7 @@ import uuid
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
+from src.db.params import chunked
 from src.db.repos import combine_reads
 from src.db.repos.fold_load import load_registry
 from src.db.repos.items import item_keys_by_crop_id
@@ -23,7 +24,7 @@ from src.domain.fold_class import freeze_machine_class
 from src.services.curation.holdout import record_standing_freeze, select_test_holdout
 from src.services.projects.combine.record_copy import OPERATION_KIND
 from src.services.record.context import fold_context
-from src.services.record.human import Act, chunks, open_operation, see_items, write_chunk
+from src.services.record.human import CHUNK, Act, open_operation, see_items, write_chunk
 from src.utils.timeutil import now_iso
 
 
@@ -74,7 +75,7 @@ async def _counts_by_name(target: ProjectRecord, crop_ids: Sequence[str]) -> dic
         registry = await load_registry(session, target.id)
         context = await fold_context(session, target.id)
         names = _names(registry)
-        for chunk in chunks(keys):
+        for chunk in chunked(sorted(set(keys)), 1, cap=CHUNK):
             for seen in (await see_items(session, target.id, chunk, context=context)).values():
                 class_id = seen.state.class_id
                 counts[
@@ -150,7 +151,7 @@ async def recompute(target: ProjectRecord, job_id: uuid.UUID) -> dict[str, Any]:
             op_id=op_id,
         )
     keys = sorted((await _keys_of(target, chosen)).values())
-    for chunk in chunks(keys):
+    for chunk in chunked(sorted(set(keys)), 1, cap=CHUNK):
         async with async_session_factory()() as session, project_tx(session, target.id):
             context = await fold_context(session, target.id)
             build = _freezer(job_id, op_id, registry, context.settings)

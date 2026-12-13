@@ -290,6 +290,8 @@ async def stream_frame_vectors(
     return FrameBlock([k for k, _ in rows], matrix)
 
 
+# Keys per read: one array parameter (``= ANY(:stream_keys)``), so the parameter limit of
+# ``src.db.params`` does not apply; the size bounds the rows one statement streams.
 KEYS_CHUNK = 5000
 
 

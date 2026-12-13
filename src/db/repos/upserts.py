@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
 
 PARAMETER_BUDGET = 30_000
+"""Parameters per ``upsert_distinct`` statement: a budget under the limit of ``src.db.params`` that the
+offline tests lower to force chunking."""
 RETURNING_CHUNK = 5_000
 """Rows per :func:`upsert_returning` statement: bounds one JSON parameter (about 2 MB for a 50-column row)."""
 Row = Mapping[str, Any]

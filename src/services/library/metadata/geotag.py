@@ -20,6 +20,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.db.params import chunked
 from src.db.repos import library_metadata as repo
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_reads import pin_image_ids
@@ -188,7 +189,7 @@ async def _dry_run(
     session: AsyncSession, track_key: int, offset: int, policy: str, keys: Sequence[int]
 ) -> MetadataOpResponse:
     found: dict[int, tuple[float, float, float | None]] = {}
-    for page in human.chunks(keys):
+    for page in chunked(sorted(set(keys)), 1, cap=human.CHUNK):
         found |= await _load(session, track_key, offset, policy, page)
     shown = sorted(found)[: batch_edit.SAMPLE_MAX]
     ids = await pin_image_ids(session, shown)

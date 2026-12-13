@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.core.exceptions import RequestRejectedError
+from src.db.params import chunked
 from src.db.repos import items, near_dup as repo
 from src.db.repos.fold_load import load_registry
 from src.db.repos.near_dup_holdout import Move, record_moves, stamp_freeze
@@ -23,7 +24,7 @@ from src.domain.fold_class import freeze_machine_class
 from src.services.events.publish import apublish
 from src.services.near_duplicates import status as near_dup_status
 from src.services.record.context import fold_context
-from src.services.record.human import Act, chunks, open_operation, write_chunk
+from src.services.record.human import CHUNK, Act, open_operation, write_chunk
 from src.utils.timeutil import now_iso
 
 
@@ -214,7 +215,7 @@ async def absorb(
     build = await freeze_builder(project_id, freeze.id)(session, str(op_id))
     context = await fold_context(session, project_id)
     written: set[int] = set()
-    for chunk in chunks(m.item_id for m in moves):
+    for chunk in chunked(sorted({m.item_id for m in moves}), 1, cap=CHUNK):
         outcome = await write_chunk(session, project_id, chunk, build, context=context)
         written.update(outcome.written)
     # an item deleted since the run read it is not in the record: it is not moved

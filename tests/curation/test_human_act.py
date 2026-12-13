@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from src.db.params import chunked
 from src.db.repos.fold_load import LoadedItem
 from src.domain import claim_builders
 from src.domain.fold_state import FoldSettings
@@ -132,9 +133,9 @@ def run(keys: list[int], build: human.Builder, **kwargs: Any) -> human.ChunkOutc
 
 
 def test_chunks_are_ascending_deduplicated_and_at_most_the_plans_size() -> None:
-    sizes = [len(c) for c in human.chunks([*range(2500, 0, -1), 5, 5])]
+    sizes = [len(c) for c in chunked(sorted({*range(2500, 0, -1), 5}), 1, cap=human.CHUNK)]
     assert sizes == [1000, 1000, 500]
-    assert next(iter(human.chunks([3, 1, 2]))) == [1, 2, 3]
+    assert next(iter(chunked(sorted({3, 1, 2}), 1, cap=human.CHUNK))) == [1, 2, 3]
     assert human.CHUNK == 1000
 
 

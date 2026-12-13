@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID, insert as pg_insert
 from sqlalchemy.orm import aliased
 
 from src.db.models.claims import Claim as ClaimRow
+from src.db.params import chunked_rows
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
 from src.db.repos.upserts import any_of
 from src.domain.wire_ids import to_uuid, to_wire
@@ -33,8 +34,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.claims import Claim, ClaimDraft
-
-CHUNK = 2000  # 16 columns a row: 32,000 parameters, under the protocol's 65,535
 
 _COLUMN_LIST = ', '.join(CLAIM_COLUMNS)
 _QUALIFIED = ', '.join(f'c.{c}' for c in CLAIM_COLUMNS)
@@ -188,10 +187,10 @@ async def append_claims(
     """Append the drafts; the ids of the rows inserted, ascending. A draft whose operation key or
     withdraw target already holds a row inserts nothing (the replay of a chunk, a second undo)."""
     inserted: list[int] = []
-    for start in range(0, len(drafts), CHUNK):
-        rows = [draft_row(project_id, d) for d in drafts[start : start + CHUNK]]
+    rows = [draft_row(project_id, d) for d in drafts]
+    for chunk in chunked_rows(rows):
         result = await session.execute(
-            pg_insert(ClaimRow).values(rows).on_conflict_do_nothing().returning(ClaimRow.claim_id)
+            pg_insert(ClaimRow).values(chunk).on_conflict_do_nothing().returning(ClaimRow.claim_id)
         )
         inserted.extend(r.claim_id for r in result)
     return sorted(inserted)

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from src.config.project_context import ProjectHasNoKeyError
+from src.db.params import chunked
 from src.db.repos import combine_reads, combine_writes
 from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
 from src.db.repos.fold_load import load_registry
@@ -43,7 +44,7 @@ from src.services.projects.combine.storage import place_files, target_key
 from src.services.record.apply import apply
 from src.services.record.attach import FoundObject, attach
 from src.services.record.context import fold_context
-from src.services.record.human import CHUNK, chunks, lock_scope, see_items
+from src.services.record.human import CHUNK, lock_scope, see_items
 
 
 if TYPE_CHECKING:
@@ -552,7 +553,7 @@ class _Writer:
         if not keys:
             return
         registry = await load_registry(self.session, self.tid)
-        for chunk in chunks(keys):
+        for chunk in chunked(sorted(set(keys)), 1, cap=CHUNK):
             seen = await see_items(self.session, self.tid, chunk, context=self.context)
             drafts = [
                 d

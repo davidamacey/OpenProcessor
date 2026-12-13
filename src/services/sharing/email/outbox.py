@@ -151,7 +151,7 @@ async def tell_photos_added(
     person, one ``photos_added`` row per :data:`MAX_PHOTO_IDS` photos (every row names its photos, as the tick
     counts them at send time under the share rule), all due at the end of the digest window ``now`` falls in, so
     the tick folds a window's rows into one email. The rows are written by one statement per
-    :data:`~src.db.repos.notifications.INSERT_BATCH`, in the caller's transaction. Nothing is written for no
+    parameter-limit's worth of rows, in the caller's transaction. Nothing is written for no
     person, no photo, or while email is not set up.
 
     Raises:
