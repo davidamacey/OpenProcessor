@@ -62,18 +62,20 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
   checkpoint that needs any other class is refused and the message names it. Each conversion is checked against its source
   framework on two public photos before the weights are placed.
 - FP16 tensor-core paths on cards of compute capability 8.0 and newer, FP32 on older ones. `OP_FRAME_ENGINE_FACES_PRECISION`
-  (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`auto` by default, `fp32`, `fp16`) choose. An FP16 batch that
-  overflows is run again in FP32 and counted in `op_frame_engine_model_fp16_fallbacks_total`.
+  (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`auto` by default, `fp32`, `fp16`) choose. One precision
+  per loaded model: an FP16 model holds no FP32 copy of its weights, and its softmax, layer norm, attention scores and reductions
+  compute in FP32 inside the kernels. An image whose FP16 pass still reaches a value that is not finite fails with
+  `fp16_non_finite` and is counted in `op_frame_engine_model_fp16_non_finite_total`; it is never run again in FP32.
 - FP16 engines for the image encoders (PE-Core, MobileCLIP image tower) and the OCR networks and plate reader on the TensorRT
-  executor, with the safety of the detectors: ModelOpt AutoCast engines built next to an FP32 engine, an image whose outputs hold a NaN
-  or an infinity rerun alone on the FP32 engine and counted. `OP_FRAME_ENGINE_ENCODER_PRECISION` and `OP_FRAME_ENGINE_OCR_PRECISION`
+  executor, with the safety of the detectors: ModelOpt AutoCast engines, an image whose outputs hold a NaN or an infinity failed with
+  `fp16_non_finite` and counted. A named `fp16` builds the FP16 engine only; `auto` builds both so either resolution has one. `OP_FRAME_ENGINE_ENCODER_PRECISION` and `OP_FRAME_ENGINE_OCR_PRECISION`
   (`auto`, the default: FP16 on compute capability 8.0 and newer; `fp32`; `fp16`).
 - The PE image encoder's linear layers run on TF32 tensor cores on cards of compute capability 8.0 and newer, FP32 on older
   ones. `OP_FRAME_ENGINE_PE_PRECISION` (`auto`, the default, `fp32`, `tf32`) chooses; the other steps of the encoder stay FP32.
 - Scheduling in the engine: priority classes with a turn for the lower ones, one turn per video, batches counted in rows, and a
   zero-wait call for video frames.
-- The OCR networks (PP-OCRv6 detector and recogniser, crate `ppocr_rs`) have an FP16 tensor-core path, chosen by the `Precision` of the session builder like the YOLO and face ones: FP16 convolutions, windows, squeeze-excite, GELU, layer norm and attention with FP32 statistics and softmax, cuBLASLt linear layers with FP32 accumulation, the class head and its softmax kept FP32, and an image whose FP16 pass overflows run again in FP32. The FP32 path is unchanged.
-- The native executor runs the FP16 forms of the image encoders, the plate reader and the OCR networks. `OP_FRAME_ENGINE_ENCODER_PRECISION` and `OP_FRAME_ENGINE_OCR_PRECISION` now choose them on the `rust` executor too: `auto` is FP16 on compute capability 8.0 and newer for PE, the MobileCLIP image tower, the plate reader and the OCR detector, and FP32 below; the OCR recogniser stays FP32 under `auto` (its FP16 form reads 97.98% of lines the same, below the 99% bar) and runs FP16 only when `fp16` is named; `fp16` on a card below 8.0 refuses the model, naming the setting and the card. An image that overflows FP16 is rerun in FP32 and counted in `op_frame_engine_model_fp16_fallbacks_total` and `op_frame_engine_model_fp16_reruns_total`. The text towers stay FP32.
+- The OCR networks (PP-OCRv6 detector and recogniser, crate `ppocr_rs`) have an FP16 tensor-core path, chosen by the `Precision` of the session builder like the YOLO and face ones: FP16 convolutions, windows, squeeze-excite, GELU, layer norm and attention with FP32 statistics and softmax, cuBLASLt linear layers with FP32 accumulation, the class head and its softmax kept FP32, and an image whose FP16 pass is not finite failed with `fp16_non_finite`. The FP32 path is unchanged.
+- The native executor runs the FP16 forms of the image encoders, the plate reader and the OCR networks. `OP_FRAME_ENGINE_ENCODER_PRECISION` and `OP_FRAME_ENGINE_OCR_PRECISION` now choose them on the `rust` executor too: `auto` is FP16 on compute capability 8.0 and newer for PE, the MobileCLIP image tower, the plate reader and the OCR detector, and FP32 below; the OCR recogniser stays FP32 under `auto` (its FP16 form reads 97.98% of lines the same, below the 99% bar) and runs FP16 only when `fp16` is named; `fp16` on a card below 8.0 refuses the model, naming the setting and the card. An image whose FP16 pass is not finite fails with `fp16_non_finite` and is counted in `op_frame_engine_model_fp16_non_finite_total`. The text towers stay FP32.
 - Two histograms on the frame engine's metrics port: `op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds`.
 - The video analyser in the engine (NVDEC decode, resident detector and face sessions, a correlation-filter visual tracker, nvJPEG
   stills). The `video` tier still runs the DeepStream engine until the native video path passes its gate.
