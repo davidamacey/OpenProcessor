@@ -13,6 +13,7 @@ from _app_plan import app_explain
 from _item_read_support import new_project, seed_item_rows, seed_photos
 from _storage_seed import analyser
 from fixtures.job_rows import sql
+from fixtures.seed_cache import Seed, seed_handle
 from projects.combine.world import RecordWorld
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
@@ -41,8 +42,8 @@ FROZEN_EVERY = 20
 TIMEOUT_S = 1200
 pytestmark = [
     pytest.mark.db,
-    # the module-scoped ``big`` world seeds 2 x ROWS photos and items inside the first plan test's
-    # setup: about 130 s alone, past the default 400 s under -n 2 load; this is a bound on that
+    # the module's seed (2 x ROWS photos and items, ``PG_SEED``) is built on the first run of a cold
+    # cache: about 130 s alone, past the default 400 s under -n 2 load; this is a bound on that
     # setup (about 9x headroom over the alone run), not on any measured statement
     pytest.mark.timeout(TIMEOUT_S),
 ]
@@ -212,43 +213,81 @@ async def test_a_source_read_never_returns_another_projects_rows(
 # set. A plan that would need ten million rows to show its index is a gate item (the chapter's size).
 
 
-@pytest.fixture(scope='module')
-def big(pg: Any) -> Iterator[Any]:
+def _seed_big(conn: psycopg.Connection) -> dict[str, Any]:
     """Two projects of ROWS photos, one item each (half validated, a quarter by a person), a class
     claim per item, a frozen claim on every FROZEN_EVERY-th (a tenth of them withdrawn), a combine
     provenance row on four photos in ten, and one row of every result table on one item in ten."""
+    det = analyser(conn)
+    # The first project's id sorts above the second's. pg_stats takes ``project_id``'s correlation
+    # from that order (+1.0 when the first block is the smaller id, -0.5 when it is the larger),
+    # and the planner costs the project-led ``ix_detections_class_name`` (a skip scan: one
+    # analyser, a few class names) by it: random ids made ``detections`` flip between that
+    # index and ``uq_detections_item_analyser`` from one run to the next.
+    projects = sorted((new_project(conn) for _ in range(2)), reverse=True)
+    seed_photos(conn, projects, ROWS)  # keys alternate between the projects
+    frozen = {}
+    for project in projects:
+        frozen[project] = _seed(conn, project, det)
+    # vacuum once so the planner's page and visibility numbers are the settled ones, not
+    # whatever autovacuum has reached; the same pass analyses every table the plans read
+    conn.execute('VACUUM (ANALYZE)')
+    target = projects[1]
+    floors = conn.execute(
+        'SELECT (SELECT min(photo_key) FROM photos WHERE project_id = %s), '
+        '(SELECT min(item_key) FROM items WHERE project_id = %s)',
+        (target, target),
+    ).fetchone()
+    assert floors is not None
+    return {
+        'a': str(target),
+        'frozen_op': {str(project): str(op) for project, op in frozen.items()},
+        'photo_floor': floors[0],
+        'item_floor': floors[1],
+    }
+
+
+PG_SEED = Seed(
+    _seed_big,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'label_operations',
+        'claims',
+        'photo_provenance',
+        'detections',
+        'class_opinions',
+        'item_region_results',
+        'probe_predictions',
+        'item_scores',
+        'item_projections',
+        'assist_answers',
+        'item_notes',
+        'region_boxes',
+        'box_texts',
+        'photo_capture',
+        'photo_derivatives',
+        'analysis_ledger',
+    ),
+)
+
+
+@pytest.fixture(scope='module')
+def big(pg: Any) -> Iterator[Any]:
+    """The seeded world (``_seed_big``) with a connection on it."""
     from types import SimpleNamespace
 
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        det = analyser(conn)
-        # The first project's id sorts above the second's. pg_stats takes ``project_id``'s correlation
-        # from that order (+1.0 when the first block is the smaller id, -0.5 when it is the larger),
-        # and the planner costs the project-led ``ix_detections_class_name`` (a skip scan: one
-        # analyser, a few class names) by it: random ids made ``detections`` flip between that
-        # index and ``uq_detections_item_analyser`` from one run to the next.
-        projects = sorted((new_project(conn) for _ in range(2)), reverse=True)
-        seed_photos(conn, projects, ROWS)  # keys alternate between the projects
-        frozen = {}
-        for project in projects:
-            frozen[project] = _seed(conn, project, det)
-        # vacuum once so the planner's page and visibility numbers are the settled ones, not
-        # whatever autovacuum has reached; the same pass analyses every table the plans read
-        conn.execute('VACUUM (ANALYZE)')
-        target = projects[1]
-        floors = conn.execute(
-            'SELECT (SELECT min(photo_key) FROM photos WHERE project_id = %s), '
-            '(SELECT min(item_key) FROM items WHERE project_id = %s)',
-            (target, target),
-        ).fetchone()
-        assert floors is not None
+        target = uuid.UUID(handle['a'])
         yield SimpleNamespace(
             conn=conn,
             a=target,
-            frozen_op=frozen,
-            photo_floor=floors[0],
-            item_floor=floors[1],
+            frozen_op={uuid.UUID(k): uuid.UUID(v) for k, v in handle['frozen_op'].items()},
+            photo_floor=handle['photo_floor'],
+            item_floor=handle['item_floor'],
         )
 
 

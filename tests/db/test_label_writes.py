@@ -18,6 +18,7 @@ import pytest
 from _app_plan import app_explain
 from _item_read_support import seed_plan_world
 from _storage_seed import analyser, detection, item, photo, wire
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import records as records_repo
@@ -259,28 +260,37 @@ def _plan(conn: Any, sql: str) -> str:
     return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
 
 
-OPS = [uuid.uuid4() for _ in range(10)]
+OPS = [uuid.UUID(f'00000000-0000-4000-8000-{n:012x}') for n in range(10)]
+"""Fixed ids: the seed is cached, so the operation ids it writes cannot be made at import."""
+
+
+def _seed_plan(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed_plan_world(conn)
+    det = analyser(conn)
+    conn.execute(
+        'UPDATE item_state SET class_op_id = (%s::uuid[])[1 + item_key %% 10] '
+        'WHERE project_id = %s AND item_key %% 100 = 0',
+        (OPS, project),
+    )
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        'op_id) SELECT item_key, project_id, %s, %s, %s, class_op_id FROM item_state '
+        'WHERE project_id = %s',
+        ('classifier', det, 'matched', project),
+    )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed_plan, defer_foreign_keys=('photos', 'items', 'item_state', 'class_opinions'))
 
 
 @pytest.fixture(scope='module')
 def plan_conn(pg: Any) -> Any:
     """A project of 100,000 objects beside another's: a hundredth of them (and of their opinions)
     written by one of ten class operations, the shape the undo's statements read."""
+    seed_handle(pg, PG_SEED)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = seed_plan_world(conn)
-        det = analyser(conn)
-        conn.execute(
-            'UPDATE item_state SET class_op_id = (%s::uuid[])[1 + item_key %% 10] '
-            'WHERE project_id = %s AND item_key %% 100 = 0',
-            (OPS, project),
-        )
-        conn.execute(
-            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
-            'op_id) SELECT item_key, project_id, %s, %s, %s, class_op_id FROM item_state '
-            'WHERE project_id = %s',
-            ('classifier', det, 'matched', project),
-        )
-        conn.execute('ANALYZE')
         yield conn
 
 

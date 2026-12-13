@@ -13,6 +13,7 @@ import asyncio
 import datetime as dt
 import os
 import re
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -21,6 +22,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _research_seed import make_profile, make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.keyset import before_clause, before_segments
 from src.db.queries.library_filter import (
@@ -271,6 +273,26 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = seed.seed_library_query(conn)
+    seed.events_and_sharpness(conn, project)
+    seed.face_traits(conn, project)
+    return {'project': str(project), 'keys': _first_keys(conn, project)}
+
+
+def _first_keys(conn: psycopg.Connection, project: Any) -> list[int]:
+    return [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 500',
+            (project,),
+        )
+    ]
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, project, photo keys)``: the harness project of the gate, or a library of our own."""
@@ -282,19 +304,11 @@ def planner(pg):
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
             ).fetchone()
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
-            project = row[0]
-        else:
-            project = seed.seed_library_query(conn)
-            seed.events_and_sharpness(conn, project)
-            seed.face_traits(conn, project)
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 500',
-                (project,),
-            )
-        ]
-        yield conn, project, keys
+            yield conn, row[0], _first_keys(conn, row[0])
+            return
+        handle = seed_handle(pg, PG_SEED)
+        project = uuid.UUID(handle['project'])
+        yield conn, project, handle['keys']
 
 
 def explain(conn: Any, statement: Statement) -> str:

@@ -21,6 +21,7 @@ from _app_plan import app_explain
 from _plan_seed import claims, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, wire
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.config.project_context import current_project
 from src.core.exceptions import RequestRejectedError
@@ -243,23 +244,31 @@ def _plan(conn: Any, sql: str) -> str:
     return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
 
 
+def _seed_plan(conn: psycopg.Connection) -> dict[str, Any]:
+    project = make_project(conn, f'drw-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    claims(conn, project)
+    claims(conn, neighbour(conn))
+    conn.execute('ANALYZE')
+    found = conn.execute(
+        'SELECT item_key, photo_key FROM items WHERE project_id = %s '
+        'ORDER BY item_key OFFSET 50000 LIMIT 1',
+        (project,),
+    ).fetchone()
+    assert found is not None
+    return {'item_key': found[0], 'photo_key': found[1]}
+
+
+PG_SEED = Seed(_seed_plan, defer_foreign_keys=('photos', 'items', 'item_state', 'claims'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
-    """``(connection, project, item key, photo key)`` of a project at the size a library holds with a
-    claim on every photo, another project's rows beside it; analysed, no planner option set."""
+    """``(connection, item key, photo key)`` of a project at the size a library holds with a claim on
+    every photo, another project's rows beside it; analysed, no planner option set."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'drw-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        claims(conn, project)
-        claims(conn, neighbour(conn))
-        conn.execute('ANALYZE')
-        found = conn.execute(
-            'SELECT item_key, photo_key FROM items WHERE project_id = %s '
-            'ORDER BY item_key OFFSET 50000 LIMIT 1',
-            (project,),
-        ).fetchone()
-        assert found is not None
-        yield conn, *found
+        yield conn, handle['item_key'], handle['photo_key']
 
 
 def test_the_siblings_of_a_photo_are_read_through_the_photo_key_index(planner: Any) -> None:

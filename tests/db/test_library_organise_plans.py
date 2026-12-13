@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -19,6 +20,7 @@ import _library_organise_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import LibraryScope
@@ -111,21 +113,29 @@ CASES: tuple[tuple[str, str, Callable[[Any], tuple[str, dict[str, Any]]]], ...] 
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = seed.seed_library_organise(conn)
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 1000',
+            (project,),
+        )
+    ]
+    return {'project': str(project), 'keys': keys}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('faces',))
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, project, photo keys)`` of the library of 100,000 photos."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_organise(conn)
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 1000',
-                (project,),
-            )
-        ]
-        yield conn, project, keys
+        yield conn, uuid.UUID(handle['project']), handle['keys']
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:

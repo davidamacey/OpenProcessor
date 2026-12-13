@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from _research_seed import bind_scope
 from _storage_seed import assert_every_table_seeded, scalar, seed_world
+from fixtures.seed_cache import Seed, seed_handle
 from psycopg import errors
 
 
@@ -30,13 +31,20 @@ PROTECTED = sorted(plan.TABLES - plan.UNPROTECTED)
 OWNED = PROTECTED
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    a = seed_world(conn, 'storage-a')
+    b = seed_world(conn, 'storage-b')
+    assert_every_table_seeded(conn)
+    return {'a': str(a['project']), 'b': str(b['project'])}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def world(pg: PgDatabase):
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        a = seed_world(conn, 'storage-a')
-        b = seed_world(conn, 'storage-b')
-        assert_every_table_seeded(conn)
-    return {'a': a['project'], 'b': b['project']}
+    handle = seed_handle(pg, PG_SEED)
+    return {'a': uuid.UUID(handle['a']), 'b': uuid.UUID(handle['b'])}
 
 
 def _app(pg: PgDatabase, project: uuid.UUID | None):

@@ -22,7 +22,9 @@ import _library_people_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, as_app
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_project, primary_field
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import (
@@ -78,25 +80,41 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 )  # fmt: skip
 
 
+APP_ROLE = 'op_app'
+"""The application role the vector tables are granted to (``DatabaseSettings.app_user``'s default): a recipe
+holds a connection only, so the name is a constant and the ``planner`` fixture checks it against the
+server's settings."""
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people = seed.seed_people(conn, app_role=APP_ROLE)
+    conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(OWNING)})
+    conn.execute('ANALYZE entity_state')
+    conn.execute('VACUUM (ANALYZE) faces')
+    return people_handle(people)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=PEOPLE_TABLES)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    assert pg.settings.user('app') == APP_ROLE
+    people = people_from_handle(seed_handle(pg, PG_SEED))
+    project = people.project
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(OWNING)})
-        conn.execute('ANALYZE entity_state')
-        conn.execute('VACUUM (ANALYZE) faces')
         yield (
             conn,
             {
-                'p': people.project,
+                'p': project,
                 'k': people.person_keys[0],
                 'ks': people.person_keys[:100],
                 'states': list(OWNING),
                 'limit': 1000,
                 'hidden': people.person_keys[:5],
-                'project': people.project,
+                'project': project,
                 'keys': people.face_keys[:100],
                 'group_kind': 'library_people_group',
                 'assign_kind': 'library_people_assign',

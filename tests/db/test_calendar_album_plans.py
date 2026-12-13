@@ -21,6 +21,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import ARRAY, Text, and_, func, literal
 from sqlalchemy.dialects import postgresql
 
@@ -58,39 +59,47 @@ def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
     return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params).fetchall())
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = seed.seed_library_query(conn)
+    keys = []
+    for n in range(ALBUMS):
+        ((key,),) = conn.execute(
+            'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, '
+            "state) VALUES (%s, %s, 'calendar_album', %s::jsonb, 1, false, 1, %s) RETURNING smart_album_key",
+            (
+                project,
+                f'album {n}',
+                '{"match": "all", "rules": []}',
+                'suggested' if n % 2 else 'saved',
+            ),
+        ).fetchall()
+        conn.execute(
+            'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
+            "SELECT %s, photo_key, project_id, 'added' FROM photo_state "
+            'WHERE project_id = %s AND photo_key %% %s = %s ORDER BY photo_key LIMIT %s',
+            (key, project, ALBUMS, n, PER_ALBUM),
+        )
+        keys.append(key)
+    _albums(conn, project, 2_000)
+    _albums(conn, make_project(conn, f'nb-{uuid.uuid4().hex[:6]}'), 200_000)
+    analyse(conn, 'smart_albums', 'smart_album_overrides')
+    # the visibility map of the new rows: without it the count of the saved albums is not an index-only
+    # scan of ix_smart_albums_state and the planner may take the project's unique index instead
+    conn.execute('VACUUM smart_albums')
+    return {'project': str(project), 'album_key': keys[0]}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('smart_albums', 'smart_album_overrides'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, project, the key of an album that holds overrides)``."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_query(conn)
-        keys = []
-        for n in range(ALBUMS):
-            ((key,),) = conn.execute(
-                'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, '
-                "state) VALUES (%s, %s, 'calendar_album', %s::jsonb, 1, false, 1, %s) RETURNING smart_album_key",
-                (
-                    project,
-                    f'album {n}',
-                    '{"match": "all", "rules": []}',
-                    'suggested' if n % 2 else 'saved',
-                ),
-            ).fetchall()
-            conn.execute(
-                'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
-                "SELECT %s, photo_key, project_id, 'added' FROM photo_state "
-                'WHERE project_id = %s AND photo_key %% %s = %s ORDER BY photo_key LIMIT %s',
-                (key, project, ALBUMS, n, PER_ALBUM),
-            )
-            keys.append(key)
-        _albums(conn, project, 2_000)
-        _albums(conn, make_project(conn, f'nb-{uuid.uuid4().hex[:6]}'), 200_000)
-        analyse(conn, 'smart_albums', 'smart_album_overrides')
-        # the visibility map of the new rows: without it the count of the saved albums is not an index-only
-        # scan of ix_smart_albums_state and the planner may take the project's unique index instead
-        conn.execute('VACUUM smart_albums')
-        yield conn, project, keys[0]
+        yield conn, uuid.UUID(handle['project']), handle['album_key']
 
 
 def _albums(conn: Any, project: Any, saved: int) -> None:

@@ -21,6 +21,7 @@ from _app_plan import TEXT_OWNER, app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser, item, photo
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 
 from src.db.engine import dispose_engines
@@ -146,30 +147,39 @@ async def test_a_new_read_replaces_the_words_and_an_empty_read_removes_them(
     assert await _found(mine[0], 'jones') == []
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'itwplan-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    other = neighbour(conn)
+    for owner in (project, other):
+        conn.execute(
+            'INSERT INTO txt.item_line_text (item_key, project_id, words) SELECT item_key, '
+            "project_id, upper(substr(md5(item_key::text), 1, 8)) || ' ' || "
+            "upper(substr(md5(item_key::text || 'x'), 1, 6)) FROM items WHERE project_id = %s",
+            (owner,),
+        )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'txt.item_line_text'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
     """``(connection, project id)``: the gate's harness project, or one of our own at the size a
     library holds (``_plan_seed``), another project's rows beside it, no planner option set."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        if SEED_PROJECT:
+    if SEED_PROJECT:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
             row = conn.execute(
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
             ).fetchone()
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
-            return
-        project = make_project(conn, f'itwplan-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        other = neighbour(conn)
-        for owner in (project, other):
-            conn.execute(
-                'INSERT INTO txt.item_line_text (item_key, project_id, words) SELECT item_key, '
-                "project_id, upper(substr(md5(item_key::text), 1, 8)) || ' ' || "
-                "upper(substr(md5(item_key::text || 'x'), 1, 6)) FROM items WHERE project_id = %s",
-                (owner,),
-            )
-        conn.execute('ANALYZE')
-        yield conn, project
+        return
+    handle = seed_handle(pg, PG_SEED)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
