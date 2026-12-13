@@ -26,13 +26,13 @@ from src.config.phone import PhoneSettings
 from src.core.db_session import get_db
 from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import phone_devices as repo
-from src.domain import phone_words as words
+from src.db.repos import phone_devices as repo, phone_uploads as uploads
+from src.domain import phone_processing, phone_words as words
 from src.routers.curation import phone as phone_router
-from src.schemas.curation.phone import (
+from src.schemas.curation.phone import DeviceReport
+from src.schemas.curation.phone_backup import (
     BackupCheckRequest,
     CheckItem,
-    DeviceReport,
     VerifyItem,
     VerifyRequest,
 )
@@ -47,6 +47,52 @@ PROJECT = uuid.uuid4()
 DEVICE = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
 KEY = uuid.uuid4()
 NOW = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.UTC)
+_NONE = uploads.DeviceUploads()
+"""What a device that has handed the server nothing unfinished is served with."""
+
+
+class _Accepted:
+    """The accepted uploads the services read, replaced at the repository: what each read was asked."""
+
+    def __init__(self) -> None:
+        self.rows: dict[bytes, list[uploads.UploadRow]] = {}
+        self.asked: list[list[bytes]] = []
+        self.live: set[uuid.UUID] = set()
+        self.live_asked: list[list[uuid.UUID]] = []
+        self.by_device: dict[int, uploads.DeviceUploads] = {}
+        self.summaries_asked: list[list[int]] = []
+        self.failed_deleted: list[int] = []
+
+
+@pytest.fixture(autouse=True)
+def accepted(monkeypatch: pytest.MonkeyPatch) -> _Accepted:
+    seen = _Accepted()
+
+    async def by_content(
+        _s: Any, _p: Any, shas: Sequence[bytes]
+    ) -> dict[bytes, list[uploads.UploadRow]]:
+        seen.asked.append(list(shas))
+        return {sha: seen.rows[sha] for sha in shas if sha in seen.rows}
+
+    async def live_original_ids(_s: Any, _p: Any, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        seen.live_asked.append(list(ids))
+        return seen.live & set(ids)
+
+    async def device_summaries(
+        _s: Any, _p: Any, keys: Sequence[int]
+    ) -> dict[int, uploads.DeviceUploads]:
+        seen.summaries_asked.append(list(keys))
+        return {k: seen.by_device[k] for k in keys if k in seen.by_device}
+
+    async def delete_failed(_s: Any, _p: Any, device_key: int) -> int:
+        seen.failed_deleted.append(device_key)
+        return 0
+
+    monkeypatch.setattr(uploads, 'by_content', by_content)
+    monkeypatch.setattr(uploads, 'live_original_ids', live_original_ids)
+    monkeypatch.setattr(uploads, 'device_summaries', device_summaries)
+    monkeypatch.setattr(uploads, 'delete_failed_of_device', delete_failed)
+    return seen
 
 
 # --- settings ---------------------------------------------------------------------------------------
@@ -161,14 +207,14 @@ def _row(**kw: Any) -> repo.DeviceRow:
     ],
 )
 def test_a_device_is_described_in_served_words(kw: dict[str, Any], state: str, label: str) -> None:
-    served = devices.as_wire(_row(**kw), NOW)
+    served = devices.as_wire(_row(**kw), NOW, _NONE)
     assert (served.state, served.state_label) == (state, label)
     assert served.device_id == DEVICE
     assert served.last_seen_at.endswith('+00:00') or served.last_seen_at.endswith('Z')
 
 
 def test_a_phone_seen_a_day_ago_is_still_backed_up() -> None:
-    served = devices.as_wire(_row(last_seen_at=NOW - dt.timedelta(days=1)), NOW)
+    served = devices.as_wire(_row(last_seen_at=NOW - dt.timedelta(days=1)), NOW, _NONE)
     assert served.state == 'backed_up'
 
 
@@ -186,6 +232,7 @@ def test_a_running_pass_is_served_with_its_counts() -> None:
             last_seen_at=NOW - dt.timedelta(seconds=20),
         ),
         NOW,
+        _NONE,
     )
     assert (served.pass_state, served.in_flight, served.pass_total) == ('running', 3, 12)
     assert served.pass_started_at == started.isoformat()
@@ -201,6 +248,7 @@ def test_a_running_pass_of_a_phone_silent_for_ten_minutes_is_served_idle() -> No
             last_seen_at=NOW - dt.timedelta(minutes=11),
         ),
         NOW,
+        _NONE,
     )
     assert (served.pass_state, served.in_flight, served.pass_total, served.pass_started_at) == (
         'idle',
@@ -212,13 +260,15 @@ def test_a_running_pass_of_a_phone_silent_for_ten_minutes_is_served_idle() -> No
 
 def test_a_deferred_pass_is_served_as_it_was_reported_however_long_ago() -> None:
     served = devices.as_wire(
-        _row(pass_state='deferred', pass_total=9, last_seen_at=NOW - dt.timedelta(hours=3)), NOW
+        _row(pass_state='deferred', pass_total=9, last_seen_at=NOW - dt.timedelta(hours=3)),
+        NOW,
+        _NONE,
     )
     assert (served.pass_state, served.pass_total) == ('deferred', 9)
 
 
 def test_a_device_that_never_reported_a_pass_is_idle() -> None:
-    served = devices.as_wire(_row(), NOW)
+    served = devices.as_wire(_row(), NOW, _NONE)
     assert (served.pass_state, served.in_flight, served.pass_total) == ('idle', 0, 0)
     assert served.pass_started_at is None
 
@@ -1070,3 +1120,236 @@ def test_a_phone_batch_claims_as_the_phone_import_actor() -> None:
     from src.domain import claim_builders_library_import as build
 
     assert build.import_actor('phone') == 'import:phone'
+
+
+# --- what the server holds of a phone's uploads: verify, the presence check, the device row ------------------
+
+UPLOAD_SHA = bytes([9] * 32)
+
+
+def _upload(state: str, sha: bytes = UPLOAD_SHA, **changed: Any) -> uploads.UploadRow:
+    values: dict[str, Any] = {
+        'upload_key': 1,
+        'device_key': 7,
+        'role': 'original',
+        'content_sha256': sha,
+        'imohash': 'a' * 32,
+        'size_bytes': 10,
+        'kept_key': 'store/u.jpg',
+        'extension': '',
+        'image_id': uuid.UUID(_wire(30)),
+        'of_image_id': None,
+        'local_ref': 'ref',
+        'client_name': None,
+        'state': state,
+        'due_at': NOW,
+        'job_id': None,
+        'crashes': 0,
+        'last_error_code': None,
+        'last_error_message': None,
+        'created_at': NOW,
+        'updated_at': NOW,
+    }
+    values.update(changed)
+    return uploads.UploadRow(**values)
+
+
+@pytest.mark.asyncio
+async def test_bytes_no_photo_holds_but_a_live_upload_does_are_processing_and_asked_again_soon(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    for state in ('queued', 'waiting', 'processing'):
+        accepted.rows = {UPLOAD_SHA: [_upload(state)]}
+        answered = await backup.verify(
+            SESSION, PROJECT, 7, _caller(), _verify_body((_wire(30), UPLOAD_SHA)), _Front({})
+        )
+        (item,) = answered.items
+        assert (item.result, item.reason) == ('processing', None), state
+        assert answered.recheck_after_s == phone_processing.RECHECK_MOVING_S
+
+
+@pytest.mark.asyncio
+async def test_an_upload_held_up_says_why_and_is_asked_again_later(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    accepted.rows = {
+        UPLOAD_SHA: [_upload('queued', last_error_message='The engine is not running.')]
+    }
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(30), UPLOAD_SHA)), _Front({})
+    )
+    (item,) = answered.items
+    assert (item.result, item.reason) == ('processing', 'The engine is not running.')
+    assert answered.recheck_after_s == phone_processing.RECHECK_HELD_S
+
+
+@pytest.mark.asyncio
+async def test_an_upload_the_server_could_not_store_is_not_stored_with_its_sentence(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    accepted.rows = {
+        UPLOAD_SHA: [
+            _upload('failed', last_error_code='format_undetected', last_error_message='Unreadable.')
+        ]
+    }
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(30), UPLOAD_SHA)), _Front({})
+    )
+    (item,) = answered.items
+    assert (item.result, item.reason) == ('not_stored', 'Unreadable.')
+    assert answered.recheck_after_s is None
+
+
+@pytest.mark.asyncio
+async def test_a_live_clip_of_a_stored_still_is_processing_not_different(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(SHA, 'store/still.heic')
+    accepted.rows = {CLIP_SHA: [_upload('queued', CLIP_SHA, role='motion', image_id=None)]}
+    front = _Front({'store/still.heic': True})
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body((_wire(7), SHA), (_wire(7), CLIP_SHA), (_wire(7), OTHER_SHA)),
+        front,
+    )
+    assert [i.result for i in answered.items] == ['kept', 'processing', 'different']
+
+
+@pytest.mark.asyncio
+async def test_verify_reads_the_accepted_uploads_once_for_every_item_no_photo_matched(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    front = _Front({'store/a.jpg': True})
+    await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body(
+            (_wire(1), SHA), (_wire(3), UPLOAD_SHA), (_wire(4), UPLOAD_SHA), (_wire(3), OTHER_SHA)
+        ),
+        front,
+    )
+    assert accepted.asked == [sorted({UPLOAD_SHA, OTHER_SHA})]
+
+
+@pytest.mark.asyncio
+async def test_nothing_processing_means_no_recheck(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body((_wire(1), SHA), (_wire(3), SHA)),
+        _Front({'store/a.jpg': True}),
+    )
+    assert [i.result for i in answered.items] == ['kept', 'missing']
+    assert answered.recheck_after_s is None
+
+
+@pytest.mark.asyncio
+async def test_the_presence_check_counts_an_accepted_original_as_present(
+    held: dict[uuid.UUID, repo.VerifyRow], accepted: _Accepted
+) -> None:
+    accepted.live = {uuid.UUID(_wire(3))}
+    answered = await backup.check(
+        SESSION, PROJECT, _caller(), _check_body(_wire(1), _wire(3), _wire(4))
+    )
+    assert [i.state for i in answered.items] == ['present', 'present', 'absent']
+    assert accepted.live_asked == [
+        sorted({uuid.UUID(_wire(1)), uuid.UUID(_wire(3)), uuid.UUID(_wire(4))})
+    ]
+
+
+@pytest.mark.parametrize(
+    ('row', 'summary', 'state'),
+    [
+        ({}, {'processing': 2}, 'processing'),
+        ({'waiting': 3}, {'processing': 2}, 'waiting'),
+        ({}, {'not_stored': 1}, 'failing'),
+        ({'waiting': 3}, {'not_stored': 1, 'processing': 2}, 'failing'),
+        (
+            {'last_seen_at': NOW - dt.timedelta(days=9)},
+            {'processing': 2, 'not_stored': 1},
+            'not_seen',
+        ),
+    ],
+)
+def test_the_state_of_a_device_counts_what_the_server_holds_of_its_uploads(
+    row: dict[str, Any], summary: dict[str, Any], state: str
+) -> None:
+    served = devices.as_wire(_row(**row), NOW, uploads.DeviceUploads(**summary))
+    assert served.state == state
+    if state == 'processing':
+        assert served.state_label == 'Processing on the server'
+
+
+def test_the_device_row_serves_the_counts_and_the_notes_of_the_server() -> None:
+    served = devices.as_wire(
+        _row(),
+        NOW,
+        uploads.DeviceUploads(
+            processing=4, processing_note='engine down', not_stored=1, not_stored_note='unreadable'
+        ),
+    )
+    assert (served.processing, served.processing_note) == (4, 'engine down')
+    assert (served.not_stored, served.not_stored_note) == (1, 'unreadable')
+    quiet = devices.as_wire(_row(), NOW, _NONE)
+    assert (quiet.processing, quiet.processing_note, quiet.not_stored, quiet.not_stored_note) == (
+        0,
+        None,
+        0,
+        None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_list_reads_the_uploads_of_the_whole_page_in_one_call(
+    monkeypatch: pytest.MonkeyPatch, accepted: _Accepted
+) -> None:
+    rows = [_row(device_key=k, last_seen_at=NOW - dt.timedelta(minutes=k)) for k in (3, 2, 1)]
+
+    async def page(_s: Any, _p: Any, *, after: Any, limit: int) -> list[repo.DeviceRow]:
+        return rows
+
+    async def zero(*_a: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(repo, 'device_page', page)
+    monkeypatch.setattr(repo, 'device_count', zero)
+    monkeypatch.setattr(repo, 'feed_lag_seconds', zero)
+    monkeypatch.setattr(devices, 'project_tx', _tx)
+    accepted.by_device = {2: uploads.DeviceUploads(processing=5, processing_note='busy')}
+
+    served = await devices.list_devices(SESSION, PROJECT, cursor=None, limit=2, now=NOW)
+
+    assert accepted.summaries_asked == [[3, 2]], (
+        'one read for the page, not for the row that is cut off'
+    )
+    assert [(d.processing, d.processing_note) for d in served.devices] == [(0, None), (5, 'busy')]
+
+
+@pytest.mark.asyncio
+async def test_forgetting_a_phone_deletes_its_failed_uploads_with_it_and_keeps_the_live_ones(
+    calls: _Calls, accepted: _Accepted
+) -> None:
+    await devices.report_device(SESSION, PROJECT, DEVICE, _caller(), _report(), now=NOW)
+    await devices.forget_device(
+        SESSION, PROJECT, DEVICE, _caller(None), _Port(calls.order), now=NOW
+    )
+    assert accepted.failed_deleted == [7]
+
+
+@pytest.mark.asyncio
+async def test_a_phones_report_is_answered_with_what_the_server_holds_of_it(
+    calls: _Calls, accepted: _Accepted
+) -> None:
+    accepted.by_device = {7: uploads.DeviceUploads(processing=2)}
+    served = await devices.report_device(SESSION, PROJECT, DEVICE, _caller(), _report(), now=NOW)
+    assert accepted.summaries_asked == [[7]]
+    assert (served.processing, served.state) == (2, 'processing')

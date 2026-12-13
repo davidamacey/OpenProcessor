@@ -168,9 +168,4 @@ _.text_served  # src/domain/privacy_display.py: the text gate of the shares and 
 _.share_file_action  # src/domain/privacy_display.py: the stricter action of a file sent through a share, called by lane PV8; tests/domain/test_privacy_display.py runs it
 _.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the privacy closure (lane PV1), the following sweep (lane PV6) and the erasure runner; tests/storage/test_following_alerts_repo_offline.py runs it
 
-# The phone_uploads repository (docs/design/phone_async_ingest_plan.md section 5.2): functions whose first callers are later commits of
-# lane v8-phone-async-store or lane v8-phone-async-hooks (delete each line when its caller lands); tests/phone/test_phone_uploads_repo_offline.py runs each
-_.delete_failed_of_device  # src/db/repos/phone_uploads.py: called by devices.forget_device (lane v8-phone-async-hooks)
-_.device_summaries  # src/db/repos/phone_uploads.py: called by devices.list_devices and report_device (lane v8-phone-async-hooks)
-_.live_original_ids  # src/db/repos/phone_uploads.py: called by backup.check (lane v8-phone-async-hooks)
 _.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)

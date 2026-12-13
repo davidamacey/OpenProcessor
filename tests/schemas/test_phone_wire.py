@@ -13,6 +13,7 @@ from src.domain import phone_words
 from src.schemas.curation import (
     library_tidy,
     phone as wire,
+    phone_backup,
     phone_hints,
     phone_shared,
     phone_titles,
@@ -59,14 +60,6 @@ EXPECTED = {
     'DeviceReport',
     'PhoneDevice',
     'PhoneDevices',
-    'CheckItem',
-    'BackupCheckRequest',
-    'CheckResult',
-    'BackupCheckAnswer',
-    'VerifyItem',
-    'VerifyRequest',
-    'VerifyOutcome',
-    'VerifyAnswer',
     'HintItem',
     'HintBatch',
     'HintBatchAnswer',
@@ -207,8 +200,8 @@ def test_a_well_formed_ack_text_is_accepted(ack: str) -> None:
 @pytest.mark.parametrize(
     ('model', 'field', 'limit'),
     [
-        (wire.BackupCheckRequest, 'items', 1_000),
-        (wire.VerifyRequest, 'items', 500),
+        (phone_backup.BackupCheckRequest, 'items', 1_000),
+        (phone_backup.VerifyRequest, 'items', 500),
     ],
     ids=lambda v: getattr(v, '__name__', str(v)),
 )
@@ -250,16 +243,16 @@ def test_a_device_id_is_a_uuid() -> None:
 
 
 def test_a_key_field_is_refused_on_a_request() -> None:
-    for model in (wire.BackupCheckRequest, wire.DeviceReport):
+    for model in (phone_backup.BackupCheckRequest, wire.DeviceReport):
         with pytest.raises(ValidationError, match='extra_forbidden'):
             model.model_validate({**_example(model), 'device_key': 3})
 
 
 def test_a_verify_item_needs_a_lowercase_sha256_of_64_digits() -> None:
-    base = _example(wire.VerifyItem)
+    base = _example(phone_backup.VerifyItem)
     for bad in ('', 'abc', base['sha256'].upper(), base['sha256'] + '0'):
         with pytest.raises(ValidationError):
-            wire.VerifyItem.model_validate({**base, 'sha256': bad})
+            phone_backup.VerifyItem.model_validate({**base, 'sha256': bad})
 
 
 def test_a_device_report_is_bounded() -> None:
@@ -353,6 +346,36 @@ def test_the_results_of_an_upload_are_the_three_the_phone_reads() -> None:
     assert 'ingested' not in phone_words.UPLOAD_RESULTS
 
 
+def test_a_verify_answer_names_what_the_server_holds_and_when_to_ask_again() -> None:
+    assert 'processing' in get_args(phone_backup.VerifyResult)
+    example = _example(phone_backup.VerifyAnswer)
+    assert example['recheck_after_s'] is None
+    assert example['items'][0]['reason'] is None
+    answer = phone_backup.VerifyAnswer.model_validate(
+        {
+            'items': [{'ref': 'a', 'result': 'processing', 'reason': 'The engine is not running.'}],
+            'recheck_after_s': 60,
+        }
+    )
+    assert answer.items[0].result == 'processing'
+    for bad in (0, 601):
+        with pytest.raises(ValidationError):
+            phone_backup.VerifyAnswer.model_validate({'items': [], 'recheck_after_s': bad})
+    with pytest.raises(ValidationError):
+        phone_backup.VerifyOutcome.model_validate(
+            {'ref': 'a', 'result': 'kept', 'reason': 'x' * 501}
+        )
+
+
+def test_the_device_example_serves_what_the_server_holds_of_its_uploads() -> None:
+    example = _example(wire.PhoneDevice)
+    assert (example['processing'], example['not_stored']) == (0, 0)
+    assert example['processing_note'] is None
+    assert example['not_stored_note'] is None
+    for field in ('processing', 'processing_note', 'not_stored', 'not_stored_note'):
+        assert wire.PhoneDevice.model_fields[field].is_required(), field
+
+
 def test_every_device_state_has_words() -> None:
     assert set(phone_words.DEVICE_STATE_WORDS) == set(phone_words.DEVICE_STATES)
     assert set(phone_words.DEVICE_STATES) == set(
@@ -379,7 +402,7 @@ def test_the_models_are_exported_and_the_union_has_its_contract() -> None:
 
 
 def _v17_models() -> list[type[BaseModel]]:
-    return [*phone_titles.WIRE_MODELS, *phone_shared.WIRE_MODELS]
+    return [*phone_titles.WIRE_MODELS, *phone_shared.WIRE_MODELS, *phone_backup.WIRE_MODELS]
 
 
 TITLE_EXPECTED = {
@@ -400,7 +423,7 @@ SHARED_EXPECTED = {
 }
 ALL_MODELS = pytest.mark.parametrize(
     'model',
-    [*phone_titles.WIRE_MODELS, *phone_shared.WIRE_MODELS],
+    [*phone_titles.WIRE_MODELS, *phone_shared.WIRE_MODELS, *phone_backup.WIRE_MODELS],
     ids=lambda m: m.__name__,
 )
 HINT_MODELS = pytest.mark.parametrize(

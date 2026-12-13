@@ -154,3 +154,73 @@ def test_the_feed_lag_is_zero_with_nothing_held_open_and_grows_with_an_open_tran
             return await repo.feed_lag_seconds(session)
 
     assert _run(lag()) >= 0
+
+
+def _device_key(pg: Any, device: uuid.UUID) -> int:
+    return sql(pg, 'SELECT device_key FROM phone_devices WHERE device_id = %s', device)[0][0]
+
+
+def _hand_over(
+    pg: Any, project: uuid.UUID, device_key: int, state: str, n: int, note: str | None
+) -> None:
+    for i in range(n):
+        sql(
+            pg,
+            'INSERT INTO phone_uploads (project_id, device_key, role, content_sha256, imohash, size_bytes, kept_key, '
+            "image_id, state, last_error_code, last_error_message) VALUES (%s, %s, 'original', sha256(%s), "
+            "md5(%s), 10, 'store/x', gen_random_uuid(), %s, CASE WHEN %s = 'failed' THEN 'format_undetected' END, %s)",
+            project,
+            device_key,
+            f'{device_key}{state}{i}'.encode(),
+            f'{device_key}{state}{i}',
+            state,
+            state,
+            note,
+        )
+
+
+def test_the_device_row_counts_what_the_server_holds_of_its_uploads_and_a_forget_drops_the_failed_ones(
+    pg: Any,
+) -> None:
+    project = _library(pg)
+    caller = uuid.uuid4()
+    device = uuid.uuid4()
+    other = uuid.uuid4()
+    _report_as(project, device, caller)
+    _report_as(project, other, caller)
+    mine, theirs = _device_key(pg, device), _device_key(pg, other)
+    _hand_over(pg, project, mine, 'queued', 2, 'The photo engine is not running.')
+    _hand_over(pg, project, mine, 'processing', 1, None)
+    _hand_over(pg, project, mine, 'failed', 3, 'Unreadable.')
+    _hand_over(pg, project, theirs, 'queued', 1, None)
+
+    async def listed() -> Any:
+        async with async_session_factory()() as session:
+            return await devices.list_devices(session, project, cursor=None, limit=10, now=NOW)
+
+    served = {d.device_id: d for d in _run(listed()).devices}
+    assert (served[str(device)].processing, served[str(device)].not_stored) == (3, 3)
+    assert served[str(device)].not_stored_note == 'Unreadable.'
+    assert served[str(device)].state == 'failing'
+    assert (served[str(other)].processing, served[str(other)].state) == (1, 'processing')
+
+    async def forget() -> None:
+        async with async_session_factory()() as session:
+            await devices.forget_device(
+                session,
+                project,
+                str(device),
+                devices.DeviceCaller(user_key=1, api_key_id=None),
+                _Port(),
+                now=NOW,
+            )
+
+    _run(forget())
+    left = sql(
+        pg,
+        'SELECT state, count(*), count(device_key) FROM phone_uploads WHERE project_id = %s GROUP BY state ORDER BY state',
+        project,
+    )
+    assert left == [('processing', 1, 0), ('queued', 3, 1)], (
+        'its live rows finish; its failed rows go'
+    )
