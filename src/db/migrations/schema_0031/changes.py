@@ -1,6 +1,7 @@
 """What revision 0031 changes in tables that exist: columns, their checks, the faces' detection, the wider lists.
 
-The new closed lists are read from the model constants, so a check and its model cannot differ; the ``*_0020``
+The config kinds and the stack reasons are the lists v0.7.0 shipped, frozen here (a released revision never reads a
+list later code widens; later revisions widen them); the pause reasons and the photo projections are in ``values.py``, frozen the same way; the ``*_0020``
 and ``*_0026`` lists are what the revisions before left, for the downgrade. Every added column with a
 default has a constant default, so PostgreSQL changes the catalogue and rewrites no table (PostgreSQL 18
 ALTER TABLE, "ADD COLUMN"). ``added_xid`` (the rules' cursor walk, PostgreSQL 18, 9.27.5 "Transaction ID and
@@ -14,14 +15,19 @@ from __future__ import annotations
 from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0020.changes import ANALYSER_KINDS_0020, swap_check
 from src.db.migrations.schema_0026.changes import CONFIG_KINDS_0026
-from src.db.models.config import CONFIG_KINDS
-from src.db.models.jobs import PAUSE_REASONS
-from src.db.models.near_dup import STACK_REASONS
-from src.db.models.photos import PHOTO_PROJECTIONS
+from src.db.migrations.schema_0031.values import PAUSE_REASONS, PHOTO_PROJECTIONS
 
 
 # the list 0031 itself sets; 0037 widens the model's with the video kinds, so it is not the model's
 ANALYSER_KINDS_0031 = (*ANALYSER_KINDS_0020, 'face_drawn', 'face_region_import')
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+CONFIG_KINDS_0031 = (
+    'prompt_pack', 'region_profile', 'open_vocab_set', 'ingest_profile', 'vlm_endpoint',
+    'serving_profile', 'cluster_profile', 'assist_loop_preset', 'near_dup_profile', 'culling_profile',
+    'memories_profile', 'meaning_set', 'memories_ranking', 'library_automation',
+)  # fmt: skip
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+STACK_REASONS_0031 = ('near_copy', 'edited_copy')
 # the claim kinds 0031 adds; the downgrade removes their catalogue rows
 NEW_CLAIM_KINDS = ('person_pinned_set',)
 
@@ -45,7 +51,7 @@ COLUMN_STATEMENTS: tuple[str, ...] = (
     "ALTER TABLE near_dup_groups ADD COLUMN reason text NOT NULL DEFAULT 'near_copy'",
     (
         'ALTER TABLE near_dup_groups ADD CONSTRAINT ck_near_dup_groups_reason '
-        f'CHECK ({closed_set("reason", STACK_REASONS)})'
+        f'CHECK ({closed_set("reason", STACK_REASONS_0031)})'
     ),
     'ALTER TABLE photo_places ADD COLUMN point_gers_id uuid NULL',
 )
@@ -114,7 +120,7 @@ PAUSE_REASONS_0001 = ('user', 'audit', 'budget', 'project_paused', 'vlm_unavaila
 # (table, constraint name, column, the new list, the previous list)
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ('analysers', 'kind', 'kind', ANALYSER_KINDS_0031, ANALYSER_KINDS_0020),
-    ('config_documents', 'kind', 'kind', CONFIG_KINDS, CONFIG_KINDS_0026),
+    ('config_documents', 'kind', 'kind', CONFIG_KINDS_0031, CONFIG_KINDS_0026),
     ('jobs', 'pause_reason', 'pause_reason', PAUSE_REASONS, PAUSE_REASONS_0001),
 )
 

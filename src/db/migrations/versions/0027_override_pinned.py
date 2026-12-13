@@ -6,7 +6,7 @@ Revises: 0026_memories_calendar
 An ``add_only`` calendar album records the photos its window holds so they never leave it. That is a machine
 decision, so it gets its own ``smart_album_overrides.decision`` value and stays under the utility test of
 everything the library creates; only ``added``, the person's own add, skips it. The closed list of
-``ck_smart_album_overrides_decision`` is dropped and made again with the model's list (PostgreSQL 18, ALTER TABLE:
+``ck_smart_album_overrides_decision`` is dropped and made again with the list v0.7.0 had (PostgreSQL 18, ALTER TABLE:
 https://www.postgresql.org/docs/18/sql-altertable.html); a table of overrides is small and each row is checked
 once. The downgrade restores the old list ``NOT VALID``, so a ``pinned`` row written since stays.
 """
@@ -17,7 +17,6 @@ from alembic import op
 
 from src.db.migrations.schema_0020.changes import swap_check
 from src.db.migrations.schema_0026.tables import OVERRIDE_DECISIONS_0026
-from src.db.models.library_memories import OVERRIDE_DECISIONS
 
 
 revision = '0027_override_pinned'
@@ -26,6 +25,7 @@ branch_labels = None
 depends_on = None
 
 _TABLE = 'smart_album_overrides'
+OVERRIDE_DECISIONS = ('added', 'removed', 'pinned')
 
 
 def upgrade() -> None:

@@ -3,7 +3,9 @@
 Row security keeps ``LIKE`` off an index on ``box_state`` (the operator functions are not leakproof,
 PostgreSQL 18, CREATE FUNCTION, LEAKPROOF), so the text lives in two copies owned by the no-login role
 ``op_text_owner``, read only through seven ``SECURITY DEFINER`` functions that check the bound project
-themselves. The SQL has one code copy, ``src/db/sql/txt_search.sql``; this module loads its three parts
+themselves. The SQL is ``txt_search_v070.sql`` beside this module, the text of ``src/db/sql/txt_search.sql`` as v0.7.0
+shipped it (a released revision never reads a file that later releases change; the head's functions are in
+that live file and in the revisions after 0070); this module loads its three parts
 and holds what the file does not: the check of the bootstrap, the strict scope functions of the
 revision, and the grants the migration role may give.
 
@@ -18,10 +20,17 @@ from pathlib import Path
 from typing import Final
 
 from src.db.migrations.schema_0001.security import _SCOPE_FUNCTIONS_SQL
-from src.db.roles import TEXT_FUNCTIONS, TEXT_OWNER, TEXT_SCHEMA
+from src.db.migrations.schema_0011.values import TEXT_OWNER, TEXT_SCHEMA
 
 
-SQL_FILE: Final = Path(__file__).resolve().parents[2] / 'sql' / 'txt_search.sql'
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+TEXT_FUNCTIONS_0011: Final = (
+    'fragment_items(text, integer)', 'word_items(text[], integer)', 'fuzzy_items(text, real, integer)',
+    'box_text_has(bigint, text)', 'line_text_has(bigint, text[])', 'put_box_text(bigint[], text[])',
+    'put_line_text(bigint[], text[])', 'deletion_keys(text, integer)', 'near_folds(text, integer, integer)',
+    'box_text_count(bigint[], integer)',
+)  # fmt: skip
+SQL_FILE: Final = Path(__file__).with_name('txt_search_v070.sql')
 PARTS: Final = ('tables', 'indexes', 'functions')
 """The order the migration runs them; the restore runs tables, functions, the refill, then indexes."""
 
@@ -131,7 +140,7 @@ DOWNGRADE_STATEMENTS: Final = (
     f'SET ROLE {TEXT_OWNER}',
     *(
         f'DROP FUNCTION IF EXISTS {TEXT_SCHEMA}.{signature}'
-        for signature in reversed(TEXT_FUNCTIONS)
+        for signature in reversed(TEXT_FUNCTIONS_0011)
     ),
     'DROP TABLE IF EXISTS ' + ', '.join(f'{TEXT_SCHEMA}.{table}' for table in reversed(TABLES)),
     'RESET ROLE',

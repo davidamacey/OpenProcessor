@@ -19,7 +19,7 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_phone_sync_marks_pruned ON phone_sync_marks (project_id, sync_xid) '
         'WHERE deleted'
     ),
-    # the triggers (src/db/phone_marks.py): the album member marks of the photos a statement marked
+    # the triggers (schema_0039/phone_marks.py): the album member marks of the photos a statement marked
     (
         'CREATE INDEX ix_phone_sync_marks_member_photo ON phone_sync_marks (project_id, key2) '
         'WHERE kind = 3'

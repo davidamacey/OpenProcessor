@@ -9,7 +9,7 @@ Lane c-p18b1 (the plate reading plan in ``docs/design/``, section 6, row L18-B1)
   ``line_reader`` and ``region_text_runs.trigger`` gains ``library_pass`` (``schema_0058/changes.py``);
 * ``txt.item_box_text.del_keys`` (the deletion neighbourhood of each fold token), the functions
   ``txt.deletion_keys`` and ``txt.near_folds`` and the writer ``txt.put_box_text`` that keeps the keys
-  (``src/db/sql/txt_search.sql`` runs again), the chunked backfill of the keys of the rows already stored, and
+  (``schema_0011/txt_search_v070.sql`` runs again), the chunked backfill of the keys of the rows already stored, and
   ``ix_item_box_text_del_keys`` built concurrently. The bootstrap installs ``fuzzystrmatch`` for
   ``levenshtein_less_equal`` (``src/db/roles.py``);
 * ``include_plate_text`` on ``album_shares``, ``share_links`` and ``partner_shares``, default false: a share carries

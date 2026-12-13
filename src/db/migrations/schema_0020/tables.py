@@ -1,8 +1,7 @@
 """The tables of revision 0020: curate, create, calendar, music, text policy and meanings.
 
 Every table has ``project_id`` and the row-level-security policy of ``schema_0010``. A table is listed
-after the tables it references. Closed lists are read from the model constants, so a check and its
-model cannot differ. The text policy's two modes are written out below: the live constant was renamed with
+after the tables it references. Closed lists are the ones frozen in ``values.py`` (the model constants as v0.7.0 had them). The text policy's two modes are written out below: the live constant was renamed with
 the feature, and a released revision keeps its own list.
 """
 
@@ -11,7 +10,7 @@ from __future__ import annotations
 from typing import Final
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.library_advanced import (
+from src.db.migrations.schema_0020.values import (
     AUDIT_SWEEP_STATES,
     CALENDAR_ACCOUNT_STATES,
     CALENDAR_MATCH_STATES,

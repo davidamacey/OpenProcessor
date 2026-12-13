@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from src.db.migrations.schema_0020.changes import swap_check
 from src.db.migrations.schema_0034.changes import IMPORT_SOURCE_KINDS_0034
-from src.db.models.library_complete import IMPORT_SOURCE_KINDS
+from src.db.migrations.schema_0039.values import IMPORT_SOURCE_KINDS
 
 
 _IMPORT_KIND = ('library_import_items', 'source_kind', 'source_kind')

@@ -8,7 +8,7 @@ list without them ``NOT VALID`` so an audit row of a sharing kind is not deleted
 from __future__ import annotations
 
 from src.db.migrations.schema_0020.changes import swap_check
-from src.domain import access
+from src.db.migrations.schema_0036 import access
 
 
 _AUDIT = ('audit_events', 'kind', 'kind')

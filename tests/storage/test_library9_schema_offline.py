@@ -147,7 +147,7 @@ def test_the_queue_table_and_the_points_have_no_project_and_no_policy() -> None:
     )
 
 
-LATER_RENDERED = {'config_documents': ('export_template',)}
+LATER_VALUES = {'config_documents': ('export_template',)}
 
 
 def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
@@ -171,11 +171,10 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         'jobs': PAUSE_REASONS,
     }
     expected = plan.CLOSED_LISTS[table, name]
-    # this revision reads the model's list of config kinds (and a released revision is not edited), so the kind 0090
-    # adds is in its render; 0090 makes the same check again, which is why it is safe to run after it
-    rendered = (*expected, *LATER_RENDERED.get(table, ()))
-    assert _check_list(upgrade_sql(), table, name) == rendered
-    assert models[table] == rendered
+    # this revision sets the list v0.7.0 shipped, frozen in it; 0090 widens it with the kind it adds, so the model's
+    # list (what the database ends at) is the plan's plus that kind
+    assert _check_list(upgrade_sql(), table, name) == expected
+    assert models[table] == (*expected, *LATER_VALUES.get(table, ()))
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.COLUMN_CHECKS))
@@ -186,11 +185,8 @@ def test_each_check_beside_a_new_column_is_the_plans(table: str, name: str) -> N
         upgrade_sql(),
     )
     assert len(found) == 1
-    # 0031 renders the model's list of stack reasons, which 0085 widened with ``raw_pair`` (0085 swaps the check)
-    later = (
-        ('raw_pair',) if (table, name) == ('near_dup_groups', 'ck_near_dup_groups_reason') else ()
-    )
-    assert tuple(re.findall(r"'([^']*)'", found[0])) == (*expected, *later)
+    # 0031 sets the list v0.7.0 shipped, frozen in it; 0085 widens the stack reasons with ``raw_pair``
+    assert tuple(re.findall(r"'([^']*)'", found[0])) == expected
     assert name in plan.NAMED_CHECKS
 
 

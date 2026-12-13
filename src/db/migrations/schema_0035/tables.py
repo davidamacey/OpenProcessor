@@ -1,13 +1,13 @@
 """The tables of revision 0035: print documents, the photos they hold and their output files.
 
 Every table has ``project_id`` and the row-level-security policy of ``schema_0010``. A table is listed after the
-tables it references. Closed lists are read from the model constants, so a check and its model cannot differ.
+tables it references. Closed lists are the ones frozen in ``values.py`` (the model constants as v0.7.0 had them).
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.library_prints import (
+from src.db.migrations.schema_0035.values import (
     PRINT_KINDS,
     PRINT_OUTPUT_MEDIA,
     PRINT_OUTPUT_STATUSES,

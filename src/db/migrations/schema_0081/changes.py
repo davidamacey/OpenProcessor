@@ -3,8 +3,8 @@
 What the revision adds (plan 15, ``docs/design/v080_rust/15_plates_vehicles_privacy_plan.md`` section 4.6):
 
 * ``txt.lookalike_key(text)``: the SQL twin of ``region_text.lookalike_key``, ``translate`` over the eight letters of
-  ``PLATE_LOOKALIKES``. Its body is the one code copy in ``src/db/sql/txt_search.sql``; this revision runs that one
-  statement and the file's revoke as the owner of the copies (the way 0059 ran its function). The migration role also
+  ``PLATE_LOOKALIKES``. Its body is written out below (the same text as ``src/db/sql/txt_search.sql``, which holds the head's
+  functions); this revision runs that one statement and its revoke as the owner of the copies. The migration role also
   gets ``EXECUTE`` on it and on ``txt.deletion_keys``, because the next revision's generated columns and this one's
   expression index call them with that role's rights;
 * ``ix_box_state_text_key``: the expression index of the look-alike key of a stored fold, built without blocking
@@ -33,6 +33,19 @@ KEY_INDEX_SQL: Final = (
     f'CREATE INDEX CONCURRENTLY {KEY_INDEX} ON box_state '
     f'(project_id, {TEXT_SCHEMA}.{FUNCTION}(text_fold)) WHERE text_fold IS NOT NULL'
 )
+FUNCTION_STATEMENTS: Final = (
+    f'SET ROLE {TEXT_OWNER}',
+    """CREATE OR REPLACE FUNCTION txt.lookalike_key(q_text text) RETURNS text
+  -- The look-alike search key of a folded plate (plan 15 section 4.6): the eight letters that read like a digit become
+  -- that digit. The twin of src/domain/region_text.lookalike_key; both act on a string the fold already produced.
+  -- Not LEAKPROOF (only a superuser may set it), so row security keeps a qual on it from serving as an index condition.
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg_catalog, pg_temp
+  RETURN pg_catalog.translate(q_text, 'OQDIZSGB', '00012568')""",
+    f'REVOKE ALL ON FUNCTION {FUNCTION_SIGNATURE} FROM PUBLIC',
+    'RESET ROLE',
+)
+"""The role switches, the function and its revoke, in the order they run; the grants to the migration role come
+before the last one."""
 LOCK_TIMEOUT: Final = '60s'
 REFRESH_CHUNK: Final = 5000
 AS_OWNER: Final = f'SET ROLE {TEXT_OWNER}'

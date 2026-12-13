@@ -8,15 +8,15 @@ from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
 from src.db.migrations.schema_0011.summaries import BASE_STORAGE
-from src.db.models.library import (
+from src.db.migrations.schema_0019.values import (
     PLAYABLE_FAILURES,
     PLAYABLE_STATES,
+    SOURCE_STATES,
     TRACK_POLICIES,
     TRACK_SOURCE_KINDS,
     VIDEO_ROTATIONS,
     VIDEO_TRANSFERS,
 )
-from src.db.models.photos import SOURCE_STATES
 
 
 # the closed lists as 0019 made them; ``0037`` widens the model's (the model's lists grow with the chapters)

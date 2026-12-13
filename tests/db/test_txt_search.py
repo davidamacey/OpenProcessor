@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _live_txt_sql import live_statements
 from _research_seed import make_project
 from psycopg import errors
 
@@ -162,7 +163,7 @@ def test_the_installed_function_text_is_the_files(pg) -> None:
                 "SELECT proname, prosrc FROM pg_proc WHERE pronamespace = 'txt'::regnamespace"
             ).fetchall()
         )
-    for statement in txt_search.statements('functions'):
+    for statement in live_statements('functions'):
         match = re.match(
             r'CREATE OR REPLACE FUNCTION txt\.(\w+)\(.*?\$f\$(.*)\$f\$$', statement, re.S
         )

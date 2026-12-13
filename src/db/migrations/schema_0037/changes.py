@@ -1,6 +1,6 @@
 """What revision 0037 changes in tables that exist: the data step, columns, their checks, the wider lists.
 
-The new closed lists are read from the model constants, so a check and its model cannot differ; the ``*_0019``,
+The new closed lists are the ones v0.7.0 shipped, frozen here (later revisions widen them); the ``*_0019``,
 ``*_0031`` and ``*_0034`` lists are what the revisions before left, for the downgrade. Every added column with
 a default has a constant default, so PostgreSQL changes the catalogue and rewrites no table (PostgreSQL 18
 ALTER TABLE, "ADD COLUMN"). The revision only adds: the columns, index, check and claims column the chapter removes are dropped by
@@ -15,11 +15,21 @@ from src.db.migrations.schema_0019.tables import FILE_ROLES_0019, PLAYABLE_MODES
 from src.db.migrations.schema_0020.changes import swap_check
 from src.db.migrations.schema_0031.changes import ANALYSER_KINDS_0031
 from src.db.migrations.schema_0034.changes import QUEUE_NAMES_0034
-from src.db.models.analysis import ANALYSER_KINDS
-from src.db.models.embeddings import SPACE_TARGETS
-from src.db.models.gallery import FILE_ROLES
-from src.db.models.library import PLAYABLE_MODES
-from src.db.models.photos import MEDIA_KINDS
+from src.db.migrations.schema_0037.values import FILE_ROLES, MEDIA_KINDS, PLAYABLE_MODES
+
+
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+ANALYSER_KINDS_0037 = (
+    'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
+    'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
+    'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
+    'events', 'memories', 'exclusion_sweep', 'text_vote', 'meanings', 'signals',
+    'face_drawn', 'face_region_import', 'video_analysis', 'video_tracks', 'video_captions',
+    'video_highlight', 'video_objects', 'video_transcript', 'graph', 'identity_text_boxes',
+    'identity_text_read',
+)  # fmt: skip
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+SPACE_TARGETS_0037 = ('item', 'box', 'frame', 'item_text', 'face', 'video_frame')
 
 
 # the claim kinds 0037 adds; the downgrade removes their catalogue rows
@@ -120,8 +130,8 @@ QUEUE_NAMES_0037 = (*QUEUE_NAMES_0034, 'media_analyse')
 
 # (table, constraint name, column, the new list, the previous list)
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    ('analysers', 'kind', 'kind', ANALYSER_KINDS, ANALYSER_KINDS_0031),
-    ('embedding_spaces', 'target', 'target', SPACE_TARGETS, SPACE_TARGETS_0019),
+    ('analysers', 'kind', 'kind', ANALYSER_KINDS_0037, ANALYSER_KINDS_0031),
+    ('embedding_spaces', 'target', 'target', SPACE_TARGETS_0037, SPACE_TARGETS_0019),
     ('video_playables', 'mode', 'mode', PLAYABLE_MODES, PLAYABLE_MODES_0019),
     ('photo_files', 'role', 'role', FILE_ROLES, FILE_ROLES_0019),
     ('orphan_files', 'role', 'role', FILE_ROLES, FILE_ROLES_0019),

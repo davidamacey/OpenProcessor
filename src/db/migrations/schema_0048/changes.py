@@ -17,9 +17,8 @@ from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0020.changes import swap_check
-from src.db.models.phone import CHECKPOINT_KINDS, MARK_KINDS
-from src.db.models.photos import HDR_KINDS
-from src.domain import access
+from src.db.migrations.schema_0036 import access
+from src.db.migrations.schema_0048.values import CHECKPOINT_KINDS, HDR_KINDS, MARK_KINDS
 
 
 _CHECKPOINT_CHECK = 'ck_phone_sync_checkpoints_kind'

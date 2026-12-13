@@ -22,6 +22,7 @@ import _video_plan as plan  # tests/db is put on the path by tests/storage/conft
 import _video_still_boxes_plan as still_boxes
 import _video_track_vectors_plan as track_vectors
 import pytest
+from _released_names import RELEASED_PLATE_ANALYSERS
 from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
@@ -215,27 +216,19 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         # a later revision appends its own queue (0049 ``library_scan``): the list of 0037 is the start of it
         'queue_controls': TaskQueues.ALL[: len(plan.CLOSED_LISTS[table, name])],
     }
-    # 0037 reads the model's list of analyser kinds, so the kinds of 0051, 0058, 0082 and 0085 are in its render and in the
-    # models
-    expected = (
-        *plan.CLOSED_LISTS[table, name],
-        *(
-            (
-                'graph',
-                'plate_boxes',
-                'plate_read',
-                'video_track_places',
-                'video_object_reads',
-                'face_expressions',
-                'focus_grid',
-            )
-            if table == 'analysers'
-            else ()
-        ),
-        *(('video_track',) if table == 'embedding_spaces' else ()),  # 0080, the same way
-    )
-    assert _check_list(upgrade_sql(), table, name) == expected
-    assert models[table] == expected
+    # 0037 sets the lists v0.7.0 shipped, frozen in it: the plan's kinds and, for the analysers, the three v0.7.0 had
+    # added since (the graph build's and the plate reading's two, which 0076 renamed later). Later revisions widen the
+    # lists (analysers: 0076, 0082, 0085; embedding spaces: 0080), so the models, where the database ends, hold the
+    # plan's list, those three under their head names and the later values.
+    expected = plan.CLOSED_LISTS[table, name]
+    since = ('graph', 'plate_boxes', 'plate_read') if table == 'analysers' else ()
+    released = ('graph', *RELEASED_PLATE_ANALYSERS) if table == 'analysers' else ()
+    later = {
+        'analysers': ('video_track_places', 'video_object_reads', 'face_expressions', 'focus_grid'),
+        'embedding_spaces': ('video_track',),
+    }.get(table, ())
+    assert _check_list(upgrade_sql(), table, name) == (*expected, *released)
+    assert models[table] == (*expected, *since, *later)
     assert name in plan.NAMED_CHECKS
 
 

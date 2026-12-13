@@ -13,6 +13,7 @@ import re
 
 import pytest
 import sqlalchemy as sa
+from _live_txt_sql import live_statements
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
@@ -40,7 +41,7 @@ def _render(name: str) -> str:
 
 def _functions() -> dict[str, str]:
     found = {}
-    for statement in txt_search.statements('functions'):
+    for statement in live_statements('functions'):
         match = re.match(r'CREATE OR REPLACE FUNCTION txt\.(\w+)\(', statement)
         if match:
             found[match.group(1)] = statement
@@ -155,7 +156,7 @@ def _revoked(statements: list[str]) -> list[str]:
 
 
 def test_the_functions_are_revoked_from_public_and_never_granted_here() -> None:
-    statements = txt_search.statements('functions')
+    statements = live_statements('functions')
     # one statement a function, so a revision that adds a function runs its revoke and no other
     assert _revoked(statements) == list(roles.TEXT_FUNCTIONS)
     # the application role's name is configurable: roles.apply_grants gives its rights
@@ -230,8 +231,12 @@ def test_the_upgrade_runs_the_check_the_scope_functions_the_grants_then_the_thre
 
 def test_the_downgrade_removes_every_object_the_upgrade_made_in_txt_and_keeps_the_schema() -> None:
     downgrade = _render('downgrade')
-    for function in roles.TEXT_FUNCTIONS:
+    # the list v0.7.0 shipped, frozen in the revision: 0081 added ``lookalike_key`` and its downgrade drops it
+    released = [f for f in roles.TEXT_FUNCTIONS if not f.startswith('lookalike_key')]
+    assert len(released) == len(roles.TEXT_FUNCTIONS) - 1
+    for function in released:
         assert f'DROP FUNCTION IF EXISTS txt.{function}' in downgrade
+    assert 'lookalike_key' not in downgrade
     assert 'DROP TABLE IF EXISTS txt.item_line_text, txt.item_box_text' in downgrade
     assert 'DROP FUNCTION op_bound_project_strict()' in downgrade
     assert 'DROP SCHEMA' not in downgrade

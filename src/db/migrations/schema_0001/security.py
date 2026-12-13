@@ -1,14 +1,14 @@
 """Row-level security, the scope functions and the triggers of revision 0001.
 
 Autogenerate sees none of these, so they are written out. The jobs transition guard is built
-from ``src.domain.job_states`` so the table in Python and the trigger cannot differ.
+from ``job_states.py`` of this package (the transitions of ``src.domain.job_states`` as v0.7.0 had them).
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-from src.domain import job_states
+from src.db.migrations.schema_0001 import job_states
 
 
 # table -> the column that holds its project (default ``project_id``)

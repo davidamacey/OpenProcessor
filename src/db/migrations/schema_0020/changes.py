@@ -1,7 +1,8 @@
 """What revision 0020 changes in tables that exist: columns, closed lists, the vote rename.
 
-The new closed lists are read from the model constants, so a check and its model cannot differ; the
-``PREVIOUS_*`` lists are what the revision before it left (``analysers.kind`` as 0019 set it, the
+The project state keys and the analyser and config kinds are the lists v0.7.0 shipped, frozen here (a released
+revision never reads a list later code widens; later revisions widen them); the other closed lists are in
+``values.py``, frozen the same way. The ``PREVIOUS_*`` lists are what the revision before it left (``analysers.kind`` as 0019 set it, the
 entity kinds of 0010, the vote trigger of 0007), for the downgrade.
 """
 
@@ -15,10 +16,7 @@ from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0010.record import ENTITY_KINDS as ENTITY_KINDS_0010
 from src.db.migrations.schema_0010.security import PROJECT_EXPRESSION
 from src.db.migrations.schema_0019.changes import ANALYSER_KINDS_0019
-from src.db.models.boxes import READERS, TEXT_TIERS
-from src.db.models.config import PROJECT_STATE_KEYS
-from src.db.models.gallery import ENTITY_KINDS
-from src.db.models.region_text import RUN_TRIGGERS
+from src.db.migrations.schema_0020.values import ENTITY_KINDS, READERS, RUN_TRIGGERS, TEXT_TIERS
 
 
 _REGION_TEXT_0007 = importlib.import_module('src.db.migrations.versions.0007_region_text')
@@ -30,9 +28,14 @@ PREVIOUS_CONFIG_KINDS = (
 PREVIOUS_READERS = ('ocr', 'vlm')
 # the closed list as 0020 made it; ``0026`` widens it (the model's list grows with the chapters)
 CONFIG_KINDS_0020 = (*PREVIOUS_CONFIG_KINDS, 'culling_profile', 'memories_profile', 'meaning_set')
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+PROJECT_STATE_KEYS_0020 = (
+    'cluster_refresh', 'region_drain', 'region_dependency_health', 'vlm_external_ack',
+    'open_vocab_gate', 'region_text_vote_marker',
+)  # fmt: skip
 OLD_MARKER = 'region_text_consensus_marker'
 NEW_MARKER = 'region_text_vote_marker'
-PREVIOUS_STATE_KEYS = tuple(OLD_MARKER if k == NEW_MARKER else k for k in PROJECT_STATE_KEYS)
+PREVIOUS_STATE_KEYS = tuple(OLD_MARKER if k == NEW_MARKER else k for k in PROJECT_STATE_KEYS_0020)
 OLD_TRIGGER = 'consensus'
 NEW_TRIGGER = 'vote'
 # the closed list of ``analysers.kind`` as 0020 made it; ``0031`` widens it (the model's list grows)
@@ -164,7 +167,7 @@ def vote_rename_statements() -> tuple[str, ...]:
     stored rows: the check is dropped first, the rows renamed, the new check added."""
     return (
         *_swap_trigger(OLD_TRIGGER, NEW_TRIGGER, RUN_TRIGGERS),
-        *_swap_marker(OLD_MARKER, NEW_MARKER, PROJECT_STATE_KEYS),
+        *_swap_marker(OLD_MARKER, NEW_MARKER, PROJECT_STATE_KEYS_0020),
     )
 
 

@@ -1,6 +1,6 @@
 """The ``txt.near_folds`` of revision 0058, as it was: the downgrade of 0065 puts it back.
 
-The up direction runs ``src/db/sql/txt_search.sql`` (the one code copy). The older body is frozen here because that
+The up direction runs ``schema_0011/txt_search_v070.sql`` (the one code copy). The older body is frozen here because that
 file no longer holds it.
 """
 

@@ -24,8 +24,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from src.db.migrations.schema_0011.values import TEXT_OWNER, TEXT_SCHEMA
 from src.db.migrations.schema_0051.changes import ANALYSER_KINDS_0051, swap_check
-from src.db.roles import TEXT_OWNER, TEXT_SCHEMA
 
 
 ANALYSER_KINDS_0057: Final = ANALYSER_KINDS_0051

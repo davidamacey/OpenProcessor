@@ -15,7 +15,7 @@ https://www.postgresql.org/docs/18/textsearch-parsers.html). The extension is th
 (``src/db/roles.py``), created in ``public`` where this configuration lives.
 
 A document and the query that reads it must use the same configuration, so ``photo_search`` is made again
-with the one statement its writer uses (``search_copy.rebuild_sql``; the table is derived, one writer, and a
+with the one statement its writer uses (``schema_0022/search_copy.py``, ``rebuild_sql``; the table is derived, one writer, and a
 row that would not change is not written). A database with no photo has nothing to rebuild and the statement
 is not run. ``db-migrate`` runs while the previous ``api`` still serves with ``simple``: a photo it writes in
 that window is searchable by its unaccented words only until it is next refreshed; re-running the revision's
@@ -30,7 +30,7 @@ from __future__ import annotations
 from alembic import op
 from sqlalchemy import text
 
-from src.db.repos.search_copy import rebuild_sql
+from src.db.migrations.schema_0022.search_copy import rebuild_sql
 
 
 revision = '0022_search_unaccent'

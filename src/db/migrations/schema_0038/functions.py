@@ -16,7 +16,7 @@ policies let it read every row it needs; a person's own transaction sees only th
 from __future__ import annotations
 
 from src.db.migrations.schema_0036 import functions as accounts
-from src.schemas.curation.sharing import MAX_GROUP_MEMBERS, MAX_LINK_PHOTOS
+from src.db.migrations.schema_0038.values import MAX_GROUP_MEMBERS, MAX_LINK_PHOTOS
 
 
 OWNER_ACTIVE_SQL = """

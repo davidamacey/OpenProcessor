@@ -23,6 +23,10 @@ RELEASED = {
     'plate_text': 'identity_text',
 }
 
+# the two analyser kinds of the plate reading as v0.7.0 shipped them (0076 renamed them to ``plate_boxes``, ``plate_read``);
+# kept apart from RELEASED because the head's plans of other tests hold the new names in lists it must not map
+RELEASED_PLATE_ANALYSERS = ('identity_text_boxes', 'identity_text_read')
+
 
 def as_released(value: Any) -> Any:
     """``value`` with every name of the plan that 0076 renamed put back to the released one (strings that are
