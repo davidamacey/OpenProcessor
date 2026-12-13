@@ -12,20 +12,26 @@ plan is the one a project of that size gets; no planner setting is changed.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import datetime as dt
+import tempfile
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
 from _item_read_support import PlanSession, new_project as new_project_row, seed_items
 from _plan_seed import photos_only
+from fixtures.postgres import PgDatabase, PgServer, _settings_for
+from fixtures.seed_cache import declared_seed, seed_handle
 from sqlalchemy.orm import Session
 
 from src.db import engine as db_engine
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
-from src.domain.embedding_spaces import Target
+from src.domain.embedding_spaces import Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces.catalog import sync_catalog
 from src.services.projects import lifecycle
 from src.services.projects.records import record_from_row
@@ -33,9 +39,7 @@ from src.services.projects.store import run_repo
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Iterator
-
-    from fixtures.postgres import PgDatabase
+    from collections.abc import Callable, Coroutine, Iterator, Mapping
 
 ROWS = 100_000
 NEIGHBOUR_ROWS = 50_000
@@ -146,7 +150,7 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
 
 
 def _fill_world(
-    pg: PgDatabase,
+    conn: psycopg.Connection[Any],
     project: uuid.UUID,
     rows: int,
     *,
@@ -154,67 +158,182 @@ def _fill_world(
     neighbour_first: bool = False,
 ) -> World:
     """``rows`` items of ``project``, a vector for every item but every fifth, a box and a box vector
-    for each; the project's spaces are read after the seed, the tables analysed.
+    for each; the project's spaces are read after the seed, the tables analysed. ``conn`` is an autocommit
+    superuser connection on the database that holds the project.
 
     ``neighbour_first`` seeds the other project's items BEFORE the project's: the project's keys are then
     the later ones, as those of a project created after another are, and a walk of a global key that
     filters by project reads the neighbour's whole range first. The vectors are then the project's only
     (a neighbour has no spaces here)."""
     item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        if neighbour_first:
-            other = new_project_row(conn)
-            seed_items(conn, other, NEIGHBOUR_ROWS)
-            photos_only(conn, other, NEIGHBOUR_PHOTOS)
-        seed_items(conn, project, rows)
-        if neighbour:  # after the project, so its keys come first, as the plan tests were written
-            other = new_project_row(conn)
-            seed_items(conn, other, NEIGHBOUR_ROWS)
-            photos_only(conn, other, NEIGHBOUR_PHOTOS)
-        mine = f"project_id = '{project}' AND " if neighbour_first else ''
-        fill_vectors(
-            conn,
-            item_space,
-            f'(SELECT * FROM item_state WHERE {mine}item_key % 5 <> 0)',
-            'x.item_key',
-        )
-        _seed_boxes(conn, project)
-        fill_vectors(
-            conn, box_space, f'(SELECT * FROM box_state WHERE {mine}box_key % 5 <> 0)', 'x.box_key'
-        )
-        for space in (item_space, box_space):
-            conn.execute(f'ANALYZE {space.vector_table}')
-        for table in ('photos', 'item_state', 'items', 'box_state', 'region_boxes'):
-            conn.execute(f'ANALYZE {table}')
+    if neighbour_first:
+        other = new_project_row(conn)
+        seed_items(conn, other, NEIGHBOUR_ROWS)
+        photos_only(conn, other, NEIGHBOUR_PHOTOS)
+    seed_items(conn, project, rows)
+    if neighbour:  # after the project, so its keys come first, as the plan tests were written
+        other = new_project_row(conn)
+        seed_items(conn, other, NEIGHBOUR_ROWS)
+        photos_only(conn, other, NEIGHBOUR_PHOTOS)
+    mine = f"project_id = '{project}' AND " if neighbour_first else ''
+    fill_vectors(
+        conn,
+        item_space,
+        f'(SELECT * FROM item_state WHERE {mine}item_key % 5 <> 0)',
+        'x.item_key',
+    )
+    _seed_boxes(conn, project)
+    fill_vectors(
+        conn, box_space, f'(SELECT * FROM box_state WHERE {mine}box_key % 5 <> 0)', 'x.box_key'
+    )
+    for space in (item_space, box_space):
+        conn.execute(f'ANALYZE {space.vector_table}')
+    for table in ('photos', 'item_state', 'items', 'box_state', 'region_boxes'):
+        conn.execute(f'ANALYZE {table}')
     return World(project, item_space, box_space, item_space.dim)
 
 
+def _super_conn(pg: PgDatabase) -> psycopg.Connection[Any]:
+    return psycopg.connect(pg.conninfo('super'), autocommit=True)
+
+
+def _build_search(conn: psycopg.Connection[Any]) -> World:
+    return _fill_world(conn, new_project(), ROWS, neighbour=True)
+
+
+def _build_late(conn: psycopg.Connection[Any]) -> World:
+    world = _fill_world(conn, new_project(), LATE_ROWS, neighbour_first=True)
+    for space in (world.item_space, world.box_space):
+        conn.execute(f'VACUUM ANALYZE {space.vector_table}')
+    return world
+
+
+# --- the worlds as seed recipes (plan 5.3 of docs/design/db_test_speed_plan.md) --------------------------
+
+WORLD_TABLES = ('photos', 'items', 'item_state', 'box_state', 'region_boxes', 'analysers')
+"""``Seed(..., defer_foreign_keys=WORLD_TABLES)``: the tables the world's big inserts load."""
+
+
+@contextmanager
+def recipe_env(conn: psycopg.Connection[Any]) -> Iterator[None]:
+    """``service_env`` for the database ``conn`` is on, which is not the database of a ``pg`` fixture: a
+    recipe runs on the template being built. The settings are those of ``conn``'s server (its host, port and
+    superuser password) with the test roles' password files in a scratch folder."""
+    info = conn.info
+    server = PgServer(
+        host=info.host, port=info.port, super_user=info.user, super_password=info.password
+    )
+    with tempfile.TemporaryDirectory(prefix='op-vector-world-') as scratch:
+        settings = _settings_for(server, info.dbname, Path(scratch))
+        with service_env(PgDatabase(server=server, settings=settings)):
+            yield
+
+
+def _space_handle(space: SpaceRow) -> dict[str, Any]:
+    fields = dataclasses.asdict(space)
+    fields['vector_index'] = space.vector_index.model_dump()
+    for name, value in fields.items():
+        if isinstance(value, uuid.UUID):
+            fields[name] = str(value)
+        elif isinstance(value, dt.datetime):
+            fields[name] = value.isoformat()
+    return fields
+
+
+def _space_from_handle(fields: Mapping[str, Any]) -> SpaceRow:
+    def when(name: str) -> dt.datetime | None:
+        return None if fields[name] is None else dt.datetime.fromisoformat(fields[name])
+
+    def key(name: str) -> uuid.UUID | None:
+        return None if fields[name] is None else uuid.UUID(fields[name])
+
+    return SpaceRow(
+        id=uuid.UUID(fields['id']),
+        project_id=uuid.UUID(fields['project_id']),
+        space_key=fields['space_key'],
+        model_version_id=uuid.UUID(fields['model_version_id']),
+        target=Target(fields['target']),
+        dim=fields['dim'],
+        role=Role(fields['role']),
+        status=Status(fields['status']),
+        vector_field=fields['vector_field'],
+        vector_table=fields['vector_table'],
+        vector_index=VectorIndexSpec(**fields['vector_index']),
+        revision=fields['revision'],
+        built_by_job_id=key('built_by_job_id'),
+        ready_at=when('ready_at'),
+        retired_at=when('retired_at'),
+        created_at=dt.datetime.fromisoformat(fields['created_at']),
+        created_by=fields['created_by'],
+    )
+
+
+def world_handle(world: World) -> dict[str, Any]:
+    """The JSON a recipe returns for ``world``; a recipe that adds its own keys spreads this into its dict."""
+    return {
+        'project': str(world.project),
+        'item_space': _space_handle(world.item_space),
+        'box_space': _space_handle(world.box_space),
+    }
+
+
+def world_from_handle(handle: Mapping[str, Any]) -> World:
+    item_space = _space_from_handle(handle['item_space'])
+    return World(
+        uuid.UUID(handle['project']),
+        item_space,
+        _space_from_handle(handle['box_space']),
+        item_space.dim,
+    )
+
+
+def search_world_seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    """The recipe body of a module's ``search_world`` (its own ``_seed`` returns this, or adds keys)."""
+    with recipe_env(conn):
+        return world_handle(_build_search(conn))
+
+
+def late_world_seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    """The recipe body of a module's ``late_world``."""
+    with recipe_env(conn):
+        return world_handle(_build_late(conn))
+
+
+def _declared_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World | None:
+    declared = declared_seed(request.module, 'PG_SEED')
+    return None if declared is None else world_from_handle(seed_handle(pg, declared))
+
+
 @pytest.fixture(scope='module')
-def search_world(pg: PgDatabase) -> World:
+def search_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World:
     """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for
     each; ``NEIGHBOUR_ROWS`` items of another project sit in the same tables. No test of a module
-    changes its rows: a test that does asks for ``scratch_world``."""
-    with service_env(pg):
-        return _fill_world(pg, new_project(), ROWS, neighbour=True)
+    changes its rows: a test that does asks for ``scratch_world``. A module that declares ``PG_SEED`` with
+    ``search_world_seed`` gets the world of its cached copy; one that declares none builds it."""
+    if (declared := _declared_world(request, pg)) is not None:
+        return declared
+    with service_env(pg), _super_conn(pg) as conn:
+        return _build_search(conn)
 
 
 @pytest.fixture(scope='module')
-def late_world(pg: PgDatabase) -> World:
+def late_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World:
     """A project of ``LATE_ROWS`` items created AFTER another project's (its keys are the later ones), with
-    the vector tables vacuumed as a live table is, so an index-only scan sees the visibility map."""
-    with service_env(pg):
-        world = _fill_world(pg, new_project(), LATE_ROWS, neighbour_first=True)
-        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-            for space in (world.item_space, world.box_space):
-                conn.execute(f'VACUUM ANALYZE {space.vector_table}')
-        return world
+    the vector tables vacuumed as a live table is, so an index-only scan sees the visibility map. A module
+    that declares ``PG_SEED`` with ``late_world_seed`` gets the world of its cached copy."""
+    if (declared := _declared_world(request, pg)) is not None:
+        return declared
+    with service_env(pg), _super_conn(pg) as conn:
+        return _build_late(conn)
 
 
 @pytest.fixture
 def scratch_world(pg: PgDatabase, bound_async_engine: object) -> World:
-    """``SCRATCH_ROWS`` items shaped like ``search_world``'s, made for one test that changes them."""
+    """``SCRATCH_ROWS`` items shaped like ``search_world``'s, made for one test that changes them. It stays
+    per test: every caller writes to it."""
     sync_spaces_catalog(pg)
-    return _fill_world(pg, new_project(), SCRATCH_ROWS)
+    with _super_conn(pg) as conn:
+        return _fill_world(conn, new_project(), SCRATCH_ROWS)
 
 
 # --- the plan runner of the vector plan tests ------------------------------------------------------

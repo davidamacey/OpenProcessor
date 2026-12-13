@@ -26,7 +26,8 @@ import psycopg
 import pytest
 from _item_read_support import PlanSession
 from _storage_seed import analyser
-from _vector_world import _More
+from _vector_world import WORLD_TABLES, _More, search_world_seed
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.label_op_where import accept_bar, accept_where, adoptable_where
 from src.db.repos.label_op_reads import accept_held_back, adoptable_by_name, detector_names
@@ -34,10 +35,8 @@ from src.db.repos.selection_reads import selection_class_counts, selection_crop_
 
 
 if TYPE_CHECKING:
-    from _vector_world import World
     from fixtures.postgres import PgDatabase
 
-pytest_plugins = ['_vector_world']
 pytestmark = pytest.mark.db
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
@@ -56,8 +55,56 @@ class _Session(PlanSession):
         return _Result(await super().execute(statement, params))
 
 
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    handle = search_world_seed(conn)
+    project = uuid.UUID(handle['project'])
+    det = analyser(conn, 'detector', 'plan-labelops')
+    projects = [project]
+    projects += [
+        r[0]
+        for r in conn.execute(
+            'SELECT DISTINCT project_id FROM item_state WHERE project_id <> %s',
+            (project,),
+        )
+    ]
+    # the neighbour looks the same, so each project's statistics describe it
+    for project in projects:
+        conn.execute(
+            'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name) '
+            "SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}', 'n' || (item_key %% %s) "
+            'FROM items WHERE project_id = %s ORDER BY item_key',
+            (det, NAMES, project),
+        )
+        conn.execute(
+            "UPDATE item_state SET detector_class_name = 'n' || (item_key %% %s), "
+            "class_source = 'detector', class_id = CASE WHEN item_key %% 23 = 0 THEN NULL ELSE class_id END, class_validated = (item_key %% 2 = 0 AND item_key %% 23 <> 0), "
+            'excluded = item_key %% 71 = 0, holdout = item_key %% 61 = 0, audit_sample = item_key %% 53 = 0 '
+            'WHERE project_id = %s',
+            (NAMES, project),
+        )
+        conn.execute(
+            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5) '
+            'ON CONFLICT DO NOTHING',
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            "SELECT %s, g, 'class ' || g, 'class_' || g FROM generate_series(0, 4) g "
+            'ON CONFLICT DO NOTHING',
+            (project,),
+        )
+    conn.execute('VACUUM ANALYZE item_state')
+    conn.execute('VACUUM ANALYZE detections')
+    return handle
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=(*WORLD_TABLES, 'detections', 'class_registries', 'project_classes')
+)
+
+
 @pytest.fixture(scope='module')
-def planner(pg: PgDatabase, request: pytest.FixtureRequest) -> Any:
+def planner(pg: PgDatabase) -> Any:
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -68,45 +115,7 @@ def planner(pg: PgDatabase, request: pytest.FixtureRequest) -> Any:
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        world: World = request.getfixturevalue('search_world')
-        det = analyser(conn, 'detector', 'plan-labelops')
-        projects = [world.project]
-        projects += [
-            r[0]
-            for r in conn.execute(
-                'SELECT DISTINCT project_id FROM item_state WHERE project_id <> %s',
-                (world.project,),
-            )
-        ]
-        # the neighbour looks the same, so each project's statistics describe it
-        for project in projects:
-            conn.execute(
-                'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name) '
-                "SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}', 'n' || (item_key %% %s) "
-                'FROM items WHERE project_id = %s ORDER BY item_key',
-                (det, NAMES, project),
-            )
-            conn.execute(
-                "UPDATE item_state SET detector_class_name = 'n' || (item_key %% %s), "
-                "class_source = 'detector', class_id = CASE WHEN item_key %% 23 = 0 THEN NULL ELSE class_id END, class_validated = (item_key %% 2 = 0 AND item_key %% 23 <> 0), "
-                'excluded = item_key %% 71 = 0, holdout = item_key %% 61 = 0, audit_sample = item_key %% 53 = 0 '
-                'WHERE project_id = %s',
-                (NAMES, project),
-            )
-            conn.execute(
-                'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5) '
-                'ON CONFLICT DO NOTHING',
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO project_classes (project_id, class_id, name, name_key) '
-                "SELECT %s, g, 'class ' || g, 'class_' || g FROM generate_series(0, 4) g "
-                'ON CONFLICT DO NOTHING',
-                (project,),
-            )
-        conn.execute('VACUUM ANALYZE item_state')
-        conn.execute('VACUUM ANALYZE detections')
-        yield conn, world.project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _run(conn: psycopg.Connection[Any], read: Any) -> tuple[Any, list[str]]:

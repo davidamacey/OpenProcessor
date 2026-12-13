@@ -20,7 +20,16 @@ import _storage_seed as seed
 import psycopg
 import pytest
 from _item_read_support import new_project as new_project_row, seed_items
-from _vector_world import World, _bare, _plan_run, _Session
+from _vector_world import (
+    WORLD_TABLES,
+    World,
+    _bare,
+    _plan_run,
+    _Session,
+    search_world_seed,
+    world_from_handle,
+)
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql
 from src.db.repos import photo_reads, vlm_work
@@ -32,35 +41,42 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 
-pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 CUTOFF = datetime.now(UTC) - timedelta(hours=24)
 BIG_TABLES = ('item_state', 'items', 'photos', 'class_opinions')
 
 
-@pytest.fixture(scope='module')
-def opinions(pg: PgDatabase, search_world: World) -> World:
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     """A VLM opinion on a tenth of the project's items: one in two of them matched, the rest empty."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        analyser = seed.analyser(conn, 'vlm', 'plan-vlm')
-        conn.execute(
-            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
-            "class_name, empty_reason, created_at) SELECT item_key, project_id, 'vlm', %s, "
-            "CASE WHEN item_key %% 20 = 0 THEN 'matched' ELSE 'empty' END, "
-            "CASE WHEN item_key %% 20 = 0 THEN 'car' END, "
-            "CASE WHEN item_key %% 20 <> 0 THEN 'no_answer' END, now() "
-            'FROM item_state WHERE project_id = %s AND item_key %% 10 = 0',
-            (analyser, search_world.project),
-        )
-        # the storage key the file routes read (a root of the storage layout)
-        conn.execute(
-            "UPDATE photos SET storage_key = 'source/source_root/' || photo_key || '.jpg' "
-            'WHERE project_id = %s',
-            (search_world.project,),
-        )
-        conn.execute('ANALYZE class_opinions')
-    return search_world
+    handle = search_world_seed(conn)
+    project = uuid.UUID(handle['project'])
+    analyser = seed.analyser(conn, 'vlm', 'plan-vlm')
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        "class_name, empty_reason, created_at) SELECT item_key, project_id, 'vlm', %s, "
+        "CASE WHEN item_key %% 20 = 0 THEN 'matched' ELSE 'empty' END, "
+        "CASE WHEN item_key %% 20 = 0 THEN 'car' END, "
+        "CASE WHEN item_key %% 20 <> 0 THEN 'no_answer' END, now() "
+        'FROM item_state WHERE project_id = %s AND item_key %% 10 = 0',
+        (analyser, project),
+    )
+    # the storage key the file routes read (a root of the storage layout)
+    conn.execute(
+        "UPDATE photos SET storage_key = 'source/source_root/' || photo_key || '.jpg' "
+        'WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute('ANALYZE class_opinions')
+    return handle
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=(*WORLD_TABLES, 'class_opinions'))
+
+
+@pytest.fixture(scope='module')
+def opinions(pg: PgDatabase) -> World:
+    return world_from_handle(seed_handle(pg, PG_SEED))
 
 
 def _no_scan_of(plans: list[str], table: str) -> None:
