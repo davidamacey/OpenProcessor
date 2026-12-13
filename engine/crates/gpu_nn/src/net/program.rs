@@ -318,6 +318,8 @@ pub enum Step {
     Prelu(super::faces::Prelu),
     /// A product over a whole feature map.
     MapLinear(super::faces::MapLinear),
+    /// The program's input values copied into a buffer.
+    LoadValues(super::values::LoadValues),
 }
 
 /// Why a program is not runnable.
@@ -385,17 +387,27 @@ pub enum ProgramInput {
     /// program is the tail that reads them (see [`Maps`]). It has no [`FirstConv`] and no token
     /// step.
     Maps(Maps),
+    /// `f32` values `[batch][rows][c]` the caller computed, passed as little-endian bytes and copied
+    /// into a buffer by the [`Step::LoadValues`](super::LoadValues) at the head of the program.
+    Values {
+        /// Rows per image.
+        rows: usize,
+        /// Channels per row.
+        c: usize,
+    },
 }
 
 impl ProgramInput {
-    /// The bytes of one batch's input: `batch * 3 * h * w` planes or `batch * len` four-byte ids;
-    /// none for maps, which the trunk writes into the arena itself.
+    /// The bytes of one batch's input: `batch * 3 * h * w` planes, `batch * len` four-byte ids or
+    /// `batch * rows * c` four-byte values; none for maps, which the trunk writes into the arena
+    /// itself.
     #[must_use]
     pub fn bytes(&self, batch: usize) -> usize {
         match *self {
             Self::Planes { hw } => batch * 3 * hw.0 * hw.1,
             Self::Tokens { len, .. } => batch * len * 4,
             Self::Maps(_) => 0,
+            Self::Values { rows, c } => batch * rows * c * 4,
         }
     }
 }
@@ -593,6 +605,7 @@ impl Program {
             Step::PoolEot(p) => self.check_eot(step, p),
             Step::Prelu(p) => self.check_prelu(step, p),
             Step::MapLinear(l) => self.check_map_linear(step, l),
+            Step::LoadValues(l) => self.check_load_values(step, l),
         }
     }
 
@@ -948,6 +961,7 @@ impl Step {
             Self::PoolEot(p) => vec![p.src.buf, p.dst.buf],
             Self::Prelu(p) => vec![p.x.buf],
             Self::MapLinear(l) => vec![l.src.buf, l.dst.buf],
+            Self::LoadValues(l) => vec![l.dst.buf],
         }
     }
 }

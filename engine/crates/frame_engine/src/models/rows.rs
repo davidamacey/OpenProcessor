@@ -17,8 +17,13 @@ use super::wired::{
     Forward, Launch, Pending, dim, fault, first_inputs, fp32, int32, not_queued, split_rows,
 };
 
+mod landmarks;
 mod scrfd;
 
+pub use landmarks::{
+    BlendshapeForward, COLUMNS, EXPRESSIONS, INPUT_BYTES, LANDMARKS, LandmarkForward, PRESENCE,
+    Reduction,
+};
 pub use scrfd::ScrfdForward;
 
 /// Each output row's best index and value, `[batch][rows]` each ([`RowsRun::best_rows`]).

@@ -275,7 +275,7 @@ def _recipes() -> tuple[Recipe, ...]:
             onnx('mobileclip', MOBILECLIP2_S2, 'text'),
         ),
         Recipe(('plate_reader',), (LINE_READER, LINE_READER_CONFIG), _line_reader_command),
-        # The expression models of the faces branch: no install group names them until the engine runs them.
+        # The face landmarker's models (the expression scores of the photo engine): the faces group installs them.
         Recipe(
             ('facemesh_v2',),
             (FACE_LANDMARKER,),

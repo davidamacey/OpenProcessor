@@ -60,6 +60,9 @@ mod transpose;
 #[path = "../transpose_programs/mod.rs"]
 mod transpose_programs;
 mod trunk;
+mod values;
+#[path = "../values_programs/mod.rs"]
+mod values_programs;
 mod vit16;
 mod vprep;
 #[path = "../common/vprep_cases.rs"]

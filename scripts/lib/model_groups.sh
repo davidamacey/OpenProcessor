@@ -109,12 +109,14 @@ model_setup_groups_for_tiers() {
 # model_setup_group_models NAME -> the repository models the group installs (and so the models OP_REQUIRED_MODELS
 # names: each one is in docker-compose.yml's OP_MODEL_PRELOAD default, or a restart of the engine would leave it
 # unloaded; the CLI leaves the family OP_CORE_ENCODER does not name out of that default, and its models load on
-# demand). The faces group installs only the uint8 pair, which the frame engine runs; the FP32 pair has no caller.
+# demand). The faces group installs the uint8 pair, which the frame engine runs (the FP32 pair has no caller), and the
+# two models of the face landmarker (facemesh_v2 and blendshape_v2, the expression scores of the photo engine, served
+# on its own executor); a feature that degrades, they are preloaded but do not gate readiness.
 model_setup_group_models() {
     case "$1" in
         yolo) echo "yolov11_small_trt_end2end yolo26_small_trt" ;;
         mobileclip) echo "mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder" ;;
-        faces) echo "scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
+        faces) echo "scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8 facemesh_v2 blendshape_v2" ;;
         ocr) echo "paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         plate_reader) echo "plate_reader" ;;
         plate_detector) echo "plate_detector" ;;
@@ -146,20 +148,27 @@ model_setup_opt_in_models() {
     echo "yolo26_small_pose"
 }
 
+# model_setup_soft_models -> models an install preloads that never gate readiness: the face landmarker's two (a
+# feature that degrades, like OCR and the plate models).
+model_setup_soft_models() {
+    echo "facemesh_v2 blendshape_v2"
+}
+
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
 # models the API's /health waits on. OCR, the plate detector and the plate reader are installed on every profile
 # but do not gate readiness (a feature that degrades or reports itself unavailable never turns /ready red; without
 # the reader PP-OCR reads alone), the PE text tower stays optional, and the service-loaded models are the
 # service's own readiness, and the opt-in models (never preloaded, loaded on first use) are not required.
 model_setup_required_models() {
-    local g m out=() groups self_loaded opt_in
+    local g m out=() groups self_loaded opt_in soft
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
     self_loaded=" $(model_setup_service_loaded_models) "
     opt_in=" $(model_setup_opt_in_models) "
+    soft=" $(model_setup_soft_models) "
     for g in $groups; do
         [[ "$g" == ocr || "$g" == plate_detector || "$g" == plate_reader ]] && continue
         for m in $(model_setup_group_models "$g"); do
-            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* || "$opt_in" == *" $m "* ]] || out+=("$m")
+            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* || "$opt_in" == *" $m "* || "$soft" == *" $m "* ]] || out+=("$m")
         done
     done
     (

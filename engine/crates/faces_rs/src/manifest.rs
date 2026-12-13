@@ -14,18 +14,19 @@ use gpu_runtime::manifest;
 pub use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
 
 /// The families this crate builds.
-const ARCHITECTURES: [&str; 2] = ["scrfd", "iresnet"];
+const ARCHITECTURES: [&str; 4] = ["scrfd", "iresnet", "facemesh_v2", "blendshape_v2"];
 
 /// `model.json`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Manifest {
     /// The model's name.
     pub name: String,
-    /// The family: `scrfd` or `iresnet`.
+    /// The family: `scrfd`, `iresnet`, `facemesh_v2` or `blendshape_v2`.
     pub architecture: String,
-    /// The variant, `10g-bnkps` or `r50-w600k`.
+    /// The variant, `10g-bnkps`, `r50-w600k` or the bundle's `float16-1`.
     pub scale: String,
-    /// `[3, height, width]` of the converted input size.
+    /// `[3, height, width]` of the converted input size (`[height, width, 3]` for `facemesh_v2`, the
+    /// source graph's NHWC; the points `[146, 2]` for `blendshape_v2`).
     pub input_shape: Vec<usize>,
     /// The family's own graph attributes ([`crate::scrfd::ScrfdSpec`], [`crate::arcface::ArcfaceSpec`]).
     pub spec: serde_json::Value,

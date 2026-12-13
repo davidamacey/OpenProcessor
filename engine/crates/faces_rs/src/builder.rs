@@ -132,12 +132,17 @@ impl Builder {
 
     /// The program fed planar pixels of `hw` that answers `output`, and its weights.
     pub fn finish(self, hw: (usize, usize), output: BufferId) -> Lowered {
+        self.finish_as(ProgramInput::Planes { hw }, output)
+    }
+
+    /// The program fed `input` that answers `output`, and its weights.
+    pub fn finish_as(self, input: ProgramInput, output: BufferId) -> Lowered {
         Lowered {
             program: Program {
                 buffers: self.buffers,
                 weights: self.descs,
                 steps: self.steps,
-                input: ProgramInput::Planes { hw },
+                input,
                 output,
             },
             weights: self.weights,

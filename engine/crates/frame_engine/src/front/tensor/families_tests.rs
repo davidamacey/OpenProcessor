@@ -122,7 +122,9 @@ async fn every_tabled_model_round_trips_its_bytes_through_the_stub() {
             assert_eq!(raw.len(), size_of(&out.datatype, &out.shape));
             let per_row = raw.len() / usize::try_from(batch).unwrap();
             for (row, bytes) in first.chunks(row_bytes).enumerate() {
-                for column in [0, 1, per_row / 4 - 1] {
+                // the first, the second and the last column of the row (a one-column output has one)
+                let width = per_row / 4;
+                for column in [0, 1.min(width - 1), width - 1] {
                     let at = (row * per_row) + column * 4;
                     let word: [u8; 4] = raw[at..at + 4].try_into().unwrap();
                     let want = stub_value(bytes, column);

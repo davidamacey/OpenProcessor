@@ -32,6 +32,9 @@ def require_faces() -> None:
 # The frame engine's uint8 variants of the two face models: served beside the FP32 pair, so faces off drops them too.
 FRAME_ENGINE_FACE_DETECTOR = 'scrfd_10g_bnkps_uint8'
 FRAME_ENGINE_FACE_RECOGNISER = 'arcface_w600k_r50_uint8'
+#: The face landmarker's two models (the expression scores of the photo engine); served on the engine's own executor.
+FRAME_ENGINE_FACE_LANDMARKER = 'facemesh_v2'
+FRAME_ENGINE_FACE_BLENDSHAPES = 'blendshape_v2'
 FRAME_ENGINE_FACE_MODELS = frozenset({FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER})
 
 

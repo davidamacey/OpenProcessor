@@ -1099,6 +1099,59 @@
       "inputs": [
         {
           "datatype": "UINT8",
+          "name": "values",
+          "shape": [
+            4864
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "blendshape_v2",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "expressions",
+          "shape": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            256,
+            256
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "facemesh_v2",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "landmarks",
+          "shape": [
+            1434
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "presence",
+          "shape": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
           "name": "images",
           "shape": [
             3,
