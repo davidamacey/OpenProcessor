@@ -155,7 +155,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_photo_search_doc',
         'photo_search',
-        "SELECT * FROM public.op_photos_matching(plainto_tsquery('op_simple', 'word42'), false)",
+        "SELECT * FROM public.op_photos_matching(plainto_tsquery('op_simple', 'word42'))",
     ),
 )  # fmt: skip
 
