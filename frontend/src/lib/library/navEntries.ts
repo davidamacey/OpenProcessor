@@ -1,8 +1,7 @@
 /**
  * The one list the library sidebar is built from: every gallery screen, in the order and the
- * group the sidebar shows it. The order follows the photo apps (Apple Photos: Library, then
- * Collections with Memories first, then Media Types and Utilities; Immich: the library, then
- * explore and sharing, then utilities): what a person looks at first (their photos, then their
+ * group the sidebar shows it. The order is the common one of photo apps (the library, then
+ * collections with memories first, then media types, then utilities): what a person looks at first (their photos, then their
  * memories, events and collections) comes first, tools and the server last. A screen whose lane has not landed yet links to its route, which
  * shows an empty state until then. Later lanes append their own entry (one line each) and change
  * nothing else.

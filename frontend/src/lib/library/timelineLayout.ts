@@ -4,8 +4,8 @@
  * its photos load (from its served count alone), where each month starts, which months and tiles
  * meet the screen, and how far to move the scroll when a month above the screen changes height.
  *
- * Every tile is absolutely positioned from these numbers (the sectioned grid of Google Photos and
- * Immich's timeline: months as sections, counts first, a section's photos only near the screen),
+ * Every tile is absolutely positioned from these numbers (the sectioned grid: months as
+ * sections, counts first, a section's photos only near the screen),
  * so the page holds only the tiles that meet the screen, however many photos the library has.
  */
 import justifiedLayout from 'justified-layout';
