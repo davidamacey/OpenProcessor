@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
+from src.db.repos.embedding_reindex_runs import LatestRun
 from src.domain.embedding_spaces import Role, Status, Target
 from src.routers.curation.embedding_spaces import _view
-from src.services.embedding_spaces.reindex_runs import LatestRun
 
 
 def _found(status: Status, ready_at: dt.datetime | None) -> Any:

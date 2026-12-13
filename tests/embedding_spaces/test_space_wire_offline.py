@@ -18,11 +18,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
+from src.db.repos.embedding_reindex_runs import LatestRun
 from src.domain.embedding_spaces import Role, Status, Target
 from src.routers.curation import router as curation_router
 from src.routers.curation.embedding_spaces import _index
 from src.services.embedding_spaces import spaces, views
-from src.services.embedding_spaces.reindex_runs import LatestRun
 
 
 NOW = dt.datetime(2026, 11, 12, 12, 0, tzinfo=dt.UTC)

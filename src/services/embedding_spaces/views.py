@@ -8,10 +8,9 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.logging import get_logger
-from src.db.repos import embedding_spaces as repo
+from src.db.repos import embedding_reindex_runs as reindex_runs, embedding_spaces as repo
 from src.db.session import deployment_tx, project_tx
 from src.domain.embedding_spaces import Status
-from src.services.embedding_spaces import reindex_runs
 from src.services.embedding_spaces.catalog import Availability, availability
 
 
@@ -23,9 +22,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.embedding_reindex_runs import LatestRun
     from src.domain.embedding_spaces import Target
     from src.services.embedding_spaces.reindex import ReindexIndex
-    from src.services.embedding_spaces.reindex_runs import LatestRun
 
 logger = get_logger(__name__)
 

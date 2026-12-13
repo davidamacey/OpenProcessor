@@ -1,6 +1,7 @@
 """The statements that make one vector table per embedding space (15a section 6.1), and the role grants.
 
-Nothing here runs a statement. The embedding-space job (a later lane) runs them as the login role
+The builders run nothing; the few functions at the end of the module (``table_exists``, ``run_statements``,
+``size_trigger_count``, ``row_security_forced``) run the table job's statements on its connection. The embedding-space job (a later lane) runs them as the login role
 ``op_vector``, on its own autocommit connection: ``CREATE INDEX CONCURRENTLY`` cannot run inside a
 transaction block, and ``SET ROLE`` does not apply a role's ``ALTER ROLE`` settings
 (https://www.postgresql.org/docs/18/sql-createindex.html, https://www.postgresql.org/docs/18/sql-set-role.html).
@@ -16,11 +17,19 @@ moves to the TOAST table, and an exact scan or a bulk read pays two extra page r
 from __future__ import annotations
 
 import re
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+from sqlalchemy import text
 
 from src.config.database import VECTOR_USER
 from src.db.size_counters import VECTOR_CODE, trigger_statements
 from src.domain.embedding_spaces import Target
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 SCHEMA = 'vec'
@@ -146,3 +155,34 @@ def role_grants() -> tuple[str, ...]:
         f'GRANT USAGE, CREATE ON SCHEMA {SCHEMA} TO {OWNER_ROLE}',
         f'GRANT REFERENCES (id) ON projects TO {OWNER_ROLE}',
     )
+
+
+async def table_exists(conn: AsyncConnection, table: str) -> bool:
+    found = await conn.execute(text('SELECT to_regclass(:name) IS NOT NULL'), {'name': table})
+    return bool(found.scalar_one())
+
+
+async def run_statements(conn: AsyncConnection, statements: Iterable[str]) -> None:
+    """Run the builders' statements in order on the table job's connection."""
+    for statement in statements:
+        await conn.execute(text(statement))
+
+
+async def size_trigger_count(conn: AsyncConnection, table: str) -> int:
+    """The size-counter triggers the table already has."""
+    held = await conn.execute(
+        text(
+            'SELECT count(*) FROM pg_trigger WHERE tgrelid = CAST(:name AS regclass) '
+            "AND NOT tgisinternal AND tgname LIKE 'size\\_counter\\_%'"
+        ),
+        {'name': table},
+    )
+    return int(held.scalar_one())
+
+
+async def row_security_forced(
+    conn: AsyncConnection, lock_key: int, target: str, space_key: str
+) -> bool:
+    """Whether ``row_security_flags`` answers true for the space's table."""
+    flags = await conn.execute(text(row_security_flags(lock_key, target, space_key)))
+    return bool(flags.scalar_one() is True)

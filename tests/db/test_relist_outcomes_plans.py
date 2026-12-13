@@ -19,7 +19,7 @@ from _plan_seed import analyse
 from _research_seed import ensure_model_version, make_project, make_space
 from sqlalchemy.dialects import postgresql
 
-from src.services.embedding_spaces.reindex_runs import relist_outcomes_statement
+from src.db.repos.embedding_reindex_runs import relist_outcomes_statement
 
 
 pytestmark = pytest.mark.db

@@ -27,12 +27,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import embedding_spaces as repo, reindex_reads as reads
+from src.db.repos import (
+    embedding_reindex_runs as reindex_runs,
+    embedding_spaces as repo,
+    reindex_reads as reads,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
 from src.domain.job_states import ACTIVE, INTERRUPTED
 from src.services.core_encoder import encoder_of
-from src.services.embedding_spaces import promotion, reindex_runs, spaces, start
+from src.services.embedding_spaces import promotion, spaces, start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
 from src.services.embedding_spaces.reindex import ReindexMode
