@@ -84,6 +84,7 @@ def _batch(plan: wire.EnginePlan) -> int:
     [
         ({'max_batch_size': 16}, 16),
         ({'max_batch_size': 8}, 8),
+        ({'max_batch_size': 32}, 32),
         ({'max_batch_size': 128}, engine_inference.FACE_BATCH),
         ({}, 1),
     ],

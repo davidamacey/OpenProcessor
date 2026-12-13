@@ -1083,7 +1083,7 @@
           ]
         }
       ],
-      "max_batch_size": 128,
+      "max_batch_size": 32,
       "name": "arcface_w600k_r50_uint8",
       "outputs": [
         {
@@ -1129,7 +1129,7 @@
           ]
         }
       ],
-      "max_batch_size": 64,
+      "max_batch_size": 8,
       "name": "mobileclip2_s2_text_encoder",
       "outputs": [
         {
@@ -1232,7 +1232,7 @@
           ]
         }
       ],
-      "max_batch_size": 32,
+      "max_batch_size": 8,
       "name": "pe_b16_text_encoder",
       "outputs": [
         {
@@ -1398,7 +1398,7 @@
           ]
         }
       ],
-      "max_batch_size": 32,
+      "max_batch_size": 8,
       "name": "pe_text_encoder",
       "outputs": [
         {

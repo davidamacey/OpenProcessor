@@ -158,7 +158,7 @@ generate_arcface_config() {
 
     # ArcFace can handle more instances since it's smaller
     local instance_count=$((PROFILE_INSTANCE_COUNT * 2))
-    local max_batch=128
+    local max_batch=32
     local batch_sizes
     batch_sizes=$(get_batch_sizes_string "$profile")
 
@@ -250,54 +250,16 @@ instance_group [
 EOF
 }
 
+# The MobileCLIP text tower ships its committed config; a profile only tunes its instance count and GPU.
 generate_mobileclip_text_config() {
     local config_file="$1"
     local profile="$2"
     local gpu_id="$3"
 
-    # If config exists, just update profile settings
     if [[ -f "$config_file" ]]; then
-        update_config_profile_settings "$config_file" "$profile" "$gpu_id"
+        update_config_instance_settings "$config_file" "$profile" "$gpu_id"
         return $?
     fi
-
-    local instance_count="$PROFILE_INSTANCE_COUNT"
-    local max_batch="$PROFILE_MAX_BATCH"
-    local batch_sizes
-    batch_sizes=$(get_batch_sizes_string "$profile")
-
-    cat > "$config_file" << EOF
-name: "mobileclip2_s2_text_encoder"
-platform: "tensorrt_plan"
-max_batch_size: $max_batch
-
-input [
-  {
-    name: "input_ids"
-    data_type: TYPE_INT64
-    dims: [77]
-  }
-]
-
-output [
-  {
-    name: "text_embedding"
-    data_type: TYPE_FP32
-    dims: [512]
-  }
-]
-
-dynamic_batching {
-  preferred_batch_size: [ $batch_sizes ]
-  max_queue_delay_microseconds: 5000
-}
-
-instance_group [
-  {
-    count: $instance_count
-    kind: KIND_GPU
-    gpus: [$gpu_id]
-  }
-]
-EOF
+    log_info "No config.pbtxt yet for this model: the committed one is installed with the weights"
+    return 0
 }
