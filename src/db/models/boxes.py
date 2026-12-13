@@ -59,6 +59,10 @@ class RegionBox(Base):
     import_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
+    # The Laplacian variance and the dark and bright shares of the box (revision 0087).
+    sharpness: Mapped[float | None] = mapped_column(REAL)
+    exposure_dark: Mapped[float | None] = mapped_column(REAL)
+    exposure_bright: Mapped[float | None] = mapped_column(REAL)
 
 
 class BoxText(Base):
