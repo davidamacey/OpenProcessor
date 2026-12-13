@@ -16,6 +16,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset), or the project's
   events read and sorted when a page holds all of them; ``median_event_size`` reads every event once.
 * ``arrived_after``: the primary key of ``photos`` (a pool's photos by key).
+* ``face_traits``: the primary key of ``photo_face_traits`` (``photo_key``).
 * ``photo_facts``, ``photo_weights``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``
   (``photo_weights`` may read ``ix_photo_state_added``, ``(project_id, photo_key)``, the same lookup),
   ``photo_signals`` and ``ix_faces_photo_key`` with the primary key of ``face_state``.
@@ -404,6 +405,34 @@ async def photo_facts(
         {'keys': sorted(set(photo_keys)), 'project': project},
     )
     return [PhotoFacts(**dict(r._mapping)) for r in rows]
+
+
+@dataclass(frozen=True)
+class FaceTraits:
+    """The counts of a photo's main faces (``photo_face_traits``): judged, with closed eyes, smiling."""
+
+    photo_key: int
+    judged_faces: int
+    closed_faces: int
+    smiling_faces: int
+
+
+async def face_traits(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[FaceTraits]:
+    """The expression counts of the photos that have a row (the expressions stage ran), one primary-key read of
+    ``photo_face_traits``. Called only while the library serves expressions
+    (:func:`src.services.library.expressions_access.served`): with faces off or covered nothing is read."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(
+        text(
+            'SELECT t.photo_key, t.judged_faces, t.closed_faces, t.smiling_faces FROM photo_face_traits t '
+            'WHERE t.photo_key = ANY(CAST(:keys AS bigint[])) AND t.project_id = :project'
+        ),
+        {'keys': sorted(set(photo_keys)), 'project': project},
+    )
+    return [FaceTraits(**dict(r._mapping)) for r in rows]
 
 
 async def people_of_photos(

@@ -87,8 +87,14 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
-from src.services.library import culling_profile, plate_text_filter, settings as library_settings
+from src.services.library import (
+    culling_profile,
+    expressions_access,
+    plate_text_filter,
+    settings as library_settings,
+)
 from src.services.library.meanings import document as meanings_document, status as meanings_status
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
@@ -208,6 +214,7 @@ async def library_scope(
     points: Sequence[str] = (),
     typed_text: tuple[str, TextMatch] | None = None,
     reading_check: bool = False,
+    expressions: bool = False,
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
@@ -222,13 +229,18 @@ async def library_scope(
     read; a filter that names a landmark the set lacks is refused, never read as another one); and the
     ``typed_text`` (a typed plate: its text and match) resolved into the folds or items it matches
     (:mod:`src.services.library.plate_readings_filter`; 400 for a refusal), and ``reading_check`` (the filter
-    asks for the plates to check): refused while plate reading is off.
+    asks for the plates to check): refused while plate reading is off. ``expressions`` (the filter names
+    ``eyes`` or ``smiling``): refused with 409 ``faces_off`` while faces are off or covered in the app.
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
     ``project_tx``."""
     if reading_check:
         await plate_text_filter.require_reading_on(session, project_id)
+    if expressions:
+        sentence = await expressions_access.refusal(session, project_id)
+        if sentence is not None:
+            raise rejection(409, 'faces_off', sentence)
     found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
     exclusion_rows = [dict(r) for r in found.mappings()]
     row = await settings_repo.get_settings(session, project_id)
@@ -282,6 +294,7 @@ async def library_scope(
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
         reading_check=reading_check,
+        expressions_served=expressions,
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),
@@ -308,6 +321,11 @@ def typed_text_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, TextMatch]
     if f.plate_text is None:
         return None
     return f.plate_text, f.plate_text_match or 'exact'
+
+
+def expressions_of(f: LibraryFilter | LibraryFilterSpec) -> bool:
+    """Whether a filter names ``eyes`` or ``smiling``: what :func:`library_scope` refuses while faces are off."""
+    return f.eyes is not None or f.smiling is not None
 
 
 def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:

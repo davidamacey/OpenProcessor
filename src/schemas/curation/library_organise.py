@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
 from src.domain.colours import index_of
 from src.domain.display_names import class_display_name
-from src.domain.library_filter import Quality
+from src.domain.library_filter import Eyes, Quality
 from src.domain.title_words import MAX_TITLE_CHARS
 from src.schemas.curation.privacy_display import RedactBox
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
@@ -144,6 +144,16 @@ class LibraryFilter(LibraryWire):
     )
     quality: Quality | None = Field(
         default=None, description='`low`: under the culling profile blur limit; `ok`: the others.'
+    )
+    eyes: Eyes | None = Field(
+        default=None,
+        description='`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. '
+        'Refused with 409 `faces_off` while faces are off or covered in the app.',
+    )
+    smiling: bool | None = Field(
+        default=None,
+        description='`true`: photos with a smiling main face; `false`: the others. Refused with 409 '
+        '`faces_off` while faces are off or covered in the app.',
     )
     event: list[str] | None = Field(default=None, description='Any of these `event_id`s.')
     trip: list[str] | None = Field(default=None, description='Any of these `event_id`s of a trip.')

@@ -28,7 +28,7 @@ from src.domain.fold_gallery_state import EdgeView
 from src.domain.memory_scoring import QualityWeights, photo_quality, prominence, sharpness_quality
 from src.domain.memory_selection import Rect, Shot
 from src.domain.photo_look import NEUTRAL, look_scores
-from src.services.library import culling_profile
+from src.services.library import culling_profile, expressions_access
 from src.services.library.memories.candidate_types import MAX_POOL, Candidate
 
 
@@ -143,6 +143,13 @@ async def _vectors(
     return space.space_key, out
 
 
+def _smile_share(trait: reads.FaceTraits | None) -> float:
+    """Smiling over judged main faces; 0 for a photo with no row or no judged face."""
+    if trait is None or trait.judged_faces <= 0:
+        return 0.0
+    return trait.smiling_faces / trait.judged_faces
+
+
 def _looks(vectors: Mapping[int, np.ndarray], look: LookModel | None) -> dict[int, float]:
     """The look score of each photo that has a vector (none without a model)."""
     if look is None or not vectors:
@@ -179,6 +186,7 @@ async def shots_of(
         n.quality_favourite,
         n.quality_pick,
         n.quality_look,
+        n.quality_smile,
     )
     facts = {f.photo_key: f for f in await reads.photo_facts(session, project, keys)}
     weight_of = await reads.photo_weights(session, project, e.weight_sql, e.params, keys)
@@ -187,6 +195,11 @@ async def shots_of(
     for row in await reads.people_of_photos(session, project, keys):
         by_photo.setdefault(row.photo_key, []).append(row)
         people[row.person_key] = row
+    traits = (
+        {t.photo_key: t for t in await reads.face_traits(session, project, keys)}
+        if await expressions_access.served(session, project)
+        else {}
+    )
     frame_space, vectors = await _vectors(session, project, keys)
     looks = _looks(vectors, look)
     shots: list[Shot] = []
@@ -197,6 +210,7 @@ async def shots_of(
         here = by_photo.get(key, [])
         share = max((_importance(p, profile.minimums.person_photos) for p in here), default=0.0)
         sharp = sharpness_quality(f.sharpness, blur, f.exposure)
+        trait = traits.get(key)
         quality = photo_quality(
             sharp,
             prominence(sum(p.area for p in here), share),
@@ -204,6 +218,7 @@ async def shots_of(
             picked=f.picked,
             w=weights,
             look=looks.get(key, NEUTRAL),
+            smile=_smile_share(trait),
         )
         shots.append(
             Shot(
@@ -218,6 +233,7 @@ async def shots_of(
                 vectors.get(key),
                 sharp,
                 looks.get(key),
+                n.eyes_open_cover and trait is not None and trait.closed_faces > 0,
             )
         )
     return Pool(tuple(shots), people, frame_space)

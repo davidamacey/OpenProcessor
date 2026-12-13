@@ -35,7 +35,7 @@ from src.domain.photo_look import NEUTRAL
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
 Rect = tuple[float, float, float, float]
 
@@ -78,6 +78,8 @@ def lookalike_cosine(frame_space: str | None, override: float | None) -> float:
         raise LookalikeCutMissingError(msg) from None
 
 
+OPEN_EYES_SLACK: Final = 0.10
+"""An open-eyed shot stands in for a closed-eyed best one when its quality is within this share of it."""
 GAP_FACTOR: Final = 3.0
 SHORT_POOL: Final = 12
 """A pool shorter than this is one chapter."""
@@ -110,6 +112,9 @@ class Shot:
     sharpness: float = 0.5
     look: float | None = None
     """The zero-shot look score (0 to 1), ``None`` while the library cannot compute it."""
+    eyes_closed: bool = False
+    """A main face of the photo has closed eyes. Set only when the library serves expressions and the profile's
+    ``eyes_open_cover`` is on (:mod:`src.services.library.memories.shots`), so otherwise it is always ``False``."""
 
 
 @dataclass(frozen=True)
@@ -323,6 +328,26 @@ def _inside(face: Rect) -> bool:
     )
 
 
+def prefer_open_eyes(
+    shots: Sequence[Shot], key: Callable[[Shot], tuple[bool, float]]
+) -> Sequence[Shot]:
+    """``shots`` narrowed to the open-eyed ones of similar quality when the best by ``key`` (a favourite flag, then
+    a quality) has closed eyes: those that are as much a favourite and within :data:`OPEN_EYES_SLACK` of its
+    quality. Otherwise ``shots`` unchanged, so a clearly better photo or a favourite is never given up for a blink."""
+    best = max(shots, key=key)
+    if not best.eyes_closed:
+        return shots
+    favourite, quality = key(best)
+    near = [
+        s
+        for s in shots
+        if not s.eyes_closed
+        and key(s)[0] == favourite
+        and key(s)[1] >= quality * (1 - OPEN_EYES_SLACK)
+    ]
+    return near or shots
+
+
 def can_cover(s: Shot) -> bool:
     """Whether ``s`` may be a memory's cover: it shows people, is a favourite, or is a clear subject (a
     look score of at least :data:`LOOK_CLEAR`; a library with no look scores has no evidence against it)."""
@@ -342,7 +367,7 @@ def cover_of(chosen: Sequence[Shot], avoid: Collection[int] = frozenset()) -> Sh
     shown = [s for s in chosen if can_cover(s)] or list(chosen)
     free = [s for s in shown if s.photo_key not in avoid] or shown
     safe = [s for s in free if all(_inside(f) for f in s.faces)]
-    return max(safe or free, key=rank)
+    return max(prefer_open_eyes(safe or free, rank), key=rank)
 
 
 def _cover_people(
@@ -402,7 +427,10 @@ def select(
     picks: list[Pick] = []
     cover = cover_of(flat, avoid_covers) if flat else None
     for chapter, (_idx, shots) in enumerate(sorted(by_chapter.items())):
-        top = max(shots, key=lambda s: s.quality * s.weight)
+        top = max(
+            prefer_open_eyes(shots, lambda s: (False, s.quality * s.weight)),
+            key=lambda s: s.quality * s.weight,
+        )
         for position, s in enumerate(shots):
             picks.append(_pick(s, chapter, position, cover, top, important))
     return Selection(tuple(picks), len(by_chapter))

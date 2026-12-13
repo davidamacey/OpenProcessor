@@ -100,6 +100,7 @@ async def scope_for(
         points=query.points_of(f),
         typed_text=query.typed_text_of(f),
         reading_check=bool(f.plate_text_to_check),
+        expressions=query.expressions_of(f),
     )
 
 

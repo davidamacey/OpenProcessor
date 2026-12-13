@@ -125,6 +125,9 @@ class LibraryScope(FilterScope):
     hide_low_quality: bool = False
     """The library setting ``hide_low_quality``: the timeline then keeps only photos at or above the
     blur limit."""
+    expressions_served: bool = False
+    """The filter names ``eyes`` or ``smiling`` and the library serves expressions (faces on, and not covered in
+    the app): read once per request, so the family never reads a score the person is not shown."""
     today: dt.date | None = None
     """The library's day (its time zone's date), set once per request by ``library_scope``: the rule
     fields ``on_this_day`` and ``taken_within_days`` count from it. ``None`` (a scope that is not a

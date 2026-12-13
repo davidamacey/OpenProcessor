@@ -151,6 +151,17 @@ class SelectionNumbers(_Strict):
         ge=0,
         description='Weight of the zero-shot look score of the frame vector in a photo`s quality.',
     )
+    quality_smile: float = Field(
+        default=0.0,
+        ge=0,
+        description='Weight of the share of smiling main faces in a photo`s quality. 0 (off) until smiles are '
+        'checked on real photos; counts only while faces are on and not covered in the app.',
+    )
+    eyes_open_cover: bool = Field(
+        default=True,
+        description='A cover or best shot is not a photo with a main face whose eyes are closed while an '
+        'open-eyed photo of similar quality exists. Counts only while faces are on and not covered in the app.',
+    )
     look_floor: float = Field(
         default=0.30,
         ge=0,
