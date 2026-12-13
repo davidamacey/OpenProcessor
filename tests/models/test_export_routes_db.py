@@ -37,7 +37,6 @@ def weights(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     directory = tmp_path / 'pytorch_models'
     directory.mkdir()
     monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', directory)
-    monkeypatch.setattr(models_export, 'PYTORCH_MODELS_DIR', directory)
     monkeypatch.setattr(model_export_jobs, '_consumer_listens', lambda: True)
     return directory
 
