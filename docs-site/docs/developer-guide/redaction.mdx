@@ -67,8 +67,8 @@ own screens draw over the stored bytes; everything that leaves the app is made w
 Everything a person outside the account receives, and every file that leaves, is a server-made copy with the blur or
 the cover in its pixels. The owner's own screens keep drawing over the stored bytes (above); a share never gets those
 bytes. This section is the picture half: the job that makes a copy, the key that says when it is out of date, and how a
-share picture route serves it. A video's copy and the zips use the same table and the same serving rule and are added
-by their own changes.
+share picture route serves it. A video's copy uses the same table and the same serving rule (see
+[Video burn-in](#video-burn-in)); the zips are added by their own change.
 
 ### What a copy is
 
@@ -83,7 +83,7 @@ by their own changes.
 
 A copy holds the whole frame (`full.jpg`) and one file per thumbnail a share serves (`grid_360.jpg`, `mid_720.jpg`,
 `preview_1600.jpg`), all cut from the burned frame and written with no EXIF, no GPS and no thumbnail of the unburned
-picture; only the colour profile is kept.
+picture; only the color profile is kept.
 
 ### Which action a send takes
 
@@ -161,3 +161,121 @@ rounded outward to whole pixels and clipped to the frame, so a box never covers 
 The decode and the drawing happen in the worker job and never in a request handler. They sit outside the trees that
 `tests/library/test_no_python_pixels.py` guards (`src/services/library`, `src/domain`): the picture is the engine's own
 derived file, and the job only draws on it.
+
+## Video burn-in
+
+A video that leaves the account while a redaction applies is a burned copy too (`part = 'video'`, file `video.mp4`
+in the copy's folder), made by the job `privacy_video_burn` on the `media_transcode` worker, which owns NVDEC and
+NVENC. Only the GOPs that hold a covered box are decoded, drawn on and encoded again with the source's own codec
+parameters; every other GOP is copied as it is, and the parts are joined. When the source makes that impossible, the
+whole video is encoded once with the same boxes, and the copy records why.
+
+| Piece | Where |
+|---|---|
+| The rules: the boxes of each frame, the plan, the check of the joined file | `src/domain/video_burn.py` |
+| The H.264 sample walk (IDR, parameter sets, slices) | `src/domain/h264_nal.py` |
+| ffprobe of the streams and packets | `src/services/privacy/video_burn/probe.py` |
+| The ffmpeg runs and the `sendcmd` schedule | `src/services/privacy/video_burn/run.py` |
+| The job | `src/services/privacy/video_burn/job.py` |
+| The NVENC arguments (`burn_args`) | `src/services/library/video/gpu_media.py` |
+| The inputs (`input_args`, `concat_input_args`, the probe arguments) | `src/services/library/video/ffmpeg.py` |
+| The copy a send of a video uses, and the byte-range check | `src/services/privacy/outbound.py` (`video_copy_for`, `video_copy_current`) |
+
+### The boxes of each frame
+
+`frame_boxes` reads the same samples as the redaction track (`track_samples`). For each track and each frame: between
+two samples no more than two sampling intervals apart the box moves in a straight line; the frame's box is the union
+of the track's boxes from half a second before to half a second after it (`BURN_PAD_S`); before the first sample and
+after the last, the end box is held one more interval and grown to 1.5 times its size (`BURN_EDGE_GROW`), because the
+subject may have been in view that long without being sampled. The union is then grown by the margin of its kind
+(faces 25% and plate places 50% on each side, a whole vehicle 10%), rounded outward to whole pixels and clipped to the
+frame. A frame with a rectangle is **dirty**.
+
+### The segment path
+
+1. **Probe.** ffprobe reads the video stream (codec, profile, level, pixel format, field order, size, time base,
+   B-frames, rotation, the `avcC`) and every packet (`pts`, `dts`, duration, flags, position, size, payload SHA-256).
+   Each key packet's sample is read at its position and walked: is it an IDR, which SPS and PPS does it carry.
+2. **Plan.** A GOP runs from one keyframe to the next in decode order; a GOP with a dirty frame is burned, and
+   adjacent burned GOPs make one run.
+3. **Split.** The segment muxer copies the video stream into parts at each run boundary (`h264_mp4toannexb`, the
+   `avc3` tag), so every part starts with the source's SPS and PPS in band.
+4. **Burn.** Each run is decoded from its keyframe on NVDEC, drawn on, and encoded on NVENC with the source's profile,
+   level and B-frames, one IDR at its start and its own SPS and PPS in band. A blur is the region blur of FFmpeg's
+   filters (`crop`, `gblur` with `sigma = max(8, 0.15 * the shorter side)`, `overlay` back) and a cover is a filled
+   `drawbox`; one slot per track moves frame by frame by a `sendcmd` schedule.
+5. **Join.** The concat demuxer joins the job's own part files (the list may name nothing else, so no library file is
+   read through it), with the source's audio copied when every browser plays it, else encoded to AAC once for the
+   whole track. Metadata, chapters, subtitles and data streams are dropped: no GPS track leaves with a copy.
+6. **Check** (`check_join`), before anything is committed: the same frame count and every `pts` equal to the source's
+   after one constant shift; `dts` increasing; every copied packet's slices and SEI unchanged, with only the source's
+   own parameter sets in band; copied audio packets unchanged; both durations within a frame. A failure throws the
+   join away and runs the full path with `join_check_failed`.
+
+A video with nothing to cover (a share copy of a video with no redaction) is copied whole into a metadata-free MP4
+(`method = 'copy'`) when it passes the stream conditions below, else encoded whole with its reason.
+
+### When the whole video is encoded
+
+The first condition that fails names the copy's `fallback` (method `full`):
+
+| Reason | The condition that failed |
+|---|---|
+| `codec_not_h264` | the source is H.264 (`avc1`, `avc3`); the product encodes H.264 only |
+| `profile_unsupported` | 8-bit 4:2:0, Constrained Baseline, Main or High, NVDEC decodes it, at most 4096 pixels a side |
+| `interlaced` | the field order is progressive |
+| `variable_frame_rate` | every frame lasts as long as the first, and every frame shows that long after the one before, within one tick |
+| `rotated` | no rotation in the display matrix (the boxes are in display orientation, a copied GOP keeps the coded one) |
+| `edit_list` | the presentation starts at the start of the movie (no empty edit; no packet the edit list cuts) |
+| `parameter_change` | one sample description, and in-band parameter sets only equal to the `avcC` sets |
+| `open_gop` | each cut keyframe is an IDR, and no picture is reordered across it |
+| `dirty_majority` | at most 60% of the frames are dirty (`BURN_SEGMENT_MAX_DIRTY`): above that one encode is about as fast |
+| `join_check_failed` | the check of the joined file passed |
+
+The full path decodes every frame, draws the same boxes, tone-maps HDR to SDR like every transcode, scales a picture
+larger than 4096 pixels down to fit, and encodes once with NVENC.
+
+### The job
+
+`privacy_video_burn` takes one copy key. It reads the row, the video and its boxes again (every page of the redaction
+reads) and recomputes the box digest and the **ledger stamp** (the digest of the video's analysis ledger rows):
+either one moved, or an analysis that is no longer settled, supersedes the copy (its row is deleted). A worker that
+proved no NVENC ends the copy `failed` with `encoder_unavailable`; the job has no CPU encoder. Each burned part is
+staged in the store under the copy's `parts/` folder and listed in the job's checkpoint with its SHA-256, so a job
+delivered again reuses every part whose hash still matches. `video.mp4` is committed whole only after the check; the
+row ends `ready` with `method` (`copy`, `segments`, `full`), `fallback` and `bytes`, and the staged parts are removed.
+The job's result carries the encoder and decoder that ran and the seconds of each step. No database transaction is
+open across an ffmpeg run.
+
+The box digest of a video holds the samples of every covered track in time order and the sampling interval. A
+byte-range request of a video copy checks only that the row is ready, of the current privacy revision and of the
+video's current ledger stamp. That is enough because every writer that can add a box to a video is a pass that moves
+a ledger row (`tests/privacy/test_video_box_writers.py` fails on any other writer); a box that is only removed leaves
+a copy that covers more than is stored, never less.
+
+### Verification and the speed bar
+
+The checks run on the GPU against public clips of video set V (`scripts/datasets/video_set_v.py`: the phone-like
+H.264 and HEVC clips, the rotated and 60 fps ones, and four derives made for the burn-in: a 1-minute and a 10-minute
+dash-camera H.264 encode with closed 2 s GOPs and no B-frames, an open-GOP encode and a variable-frame-rate one), with
+synthetic boxes, in `tests/live/test_video_burn_*.py`:
+
+- pixels: a cover equals the fill, a blur keeps at most 20% of the source's detail (Laplacian variance), frames
+  encoded again are at least 35 dB PSNR from the source outside the boxes, copied frames decode bit-equal, and the
+  frame count is the source's;
+- packets: copied packets keep their payload hash, `pts` and `dts` after one shift; copied keyframes keep their
+  slices once the in-band parameter sets are set aside;
+- sync: both durations within a frame, the start offset between picture and sound kept, copied sound unchanged;
+- fallbacks: HEVC, rotated, variable-frame-rate and open-GOP clips take the full path with their reasons, the
+  dash-camera clip the segment path;
+- resume: a burn stopped after its first part and delivered again reuses it and writes the same bytes.
+
+The speed bar was set before any measurement: on the 1-minute dash-camera clip with one face in view for 5 s, the
+segment path from probe to commit takes at most 0.35 of the full path's time on the same clip and boxes (medians of
+3 runs, same card); on the 10-minute clip with the same 5 s, at most 0.10. Both outputs must pass the checks above.
+A miss is reported with the job's per-step timings; the bars are not moved.
+
+Whether Chromium, Firefox and WebKit play a joined `avc3` file through its junctions is checked in the end-to-end
+run. The rule is set now: if an engine refuses `avc3`, the join is made with the `avc1` tag and the parameter sets
+still in band; if that fails too, share playback takes the full path and the segment path stays for downloads and
+zips, and this page will say so.
