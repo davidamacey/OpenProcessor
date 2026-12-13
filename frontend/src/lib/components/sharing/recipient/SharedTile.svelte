@@ -7,8 +7,9 @@
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { SharedPhoto } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import { formatDuration } from '$lib/format/duration';
   import { photoLabel } from '$lib/sharing/recipient';
+  import SharedPicture from '../SharedPicture.svelte';
   import type { Box } from '$lib/library/timelineLayout';
 
   interface Props {
@@ -62,13 +63,21 @@
     onclick={pick ? () => ontoggle?.() : onopen}
     data-testid="shared-photo"
   >
-    <img
-      src={resolveApiUrl(photo.thumbnail_url)}
-      alt=""
+    <SharedPicture
+      src={photo.thumbnail_url}
+      pending={photo.picture_pending}
       loading="lazy"
-      decoding="async"
       class="size-full object-cover"
     />
+    {#if photo.media_kind === 'video'}
+      <span
+        class="pointer-events-none absolute right-1 bottom-1 flex items-center gap-1 rounded-chip bg-black/60 px-1.5 py-0.5 text-caption text-white"
+        data-testid="video-badge"
+      >
+        <Icon name="play" size={12} />
+        {#if photo.duration_s !== null}{formatDuration(photo.duration_s)}{/if}
+      </span>
+    {/if}
     {#if photo.added_by}
       <span
         class="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/60 px-2 py-1 text-left text-caption text-white"

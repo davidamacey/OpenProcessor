@@ -15,6 +15,8 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { SharedPhoto, SharedPhotoDetail } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
+  import SharedPicture from './../SharedPicture.svelte';
+  import SharedVideo from './../SharedVideo.svelte';
   import { formatInstant } from '$lib/format/date';
   import { photoLabel } from '$lib/sharing/recipient';
 
@@ -150,12 +152,21 @@
   {#if photo}
     <div class="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
       <div class="flex min-h-0 flex-1 items-center justify-center">
-        <img
-          src={resolveApiUrl(photo.preview_url)}
-          alt={photoLabel(photo)}
-          class="max-h-full max-w-full object-contain"
-          data-testid="viewer-picture"
-        />
+        {#if photo.media_kind === 'video' && photo.playback_url}
+          <SharedVideo
+            playbackUrl={photo.playback_url}
+            downloadUrl={photo.download_url}
+            label={photoLabel(photo)}
+          />
+        {:else}
+          <SharedPicture
+            src={photo.preview_url}
+            pending={photo.picture_pending}
+            alt={photoLabel(photo)}
+            class="max-h-full max-w-full object-contain"
+            data-testid="viewer-picture"
+          />
+        {/if}
       </div>
       <aside
         class="flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 overflow-y-auto rounded-card border border-line bg-surface-1 p-4 text-fg-1 md:max-h-full md:w-80"
@@ -182,7 +193,7 @@
           </dl>
           <div class="flex flex-wrap gap-2">
             <!-- eslint-disable svelte/no-navigation-without-resolve -- the picture files are served by the API, not SvelteKit routes -->
-            {#if detail.can_download && detail.download_url}
+            {#if photo.media_kind !== 'video' && detail.can_download && detail.download_url}
               <a
                 class="btn btn-sm"
                 href={resolveApiUrl(detail.download_url)}
@@ -192,15 +203,17 @@
                 <Icon name="download" size={14} />Download
               </a>
             {/if}
-            <a
-              class="btn btn-sm"
-              href={resolveApiUrl(detail.full_url)}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="viewer-full"
-            >
-              <Icon name="external-link" size={14} />Full size
-            </a>
+            {#if photo.media_kind !== 'video'}
+              <a
+                class="btn btn-sm"
+                href={resolveApiUrl(detail.full_url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="viewer-full"
+              >
+                <Icon name="external-link" size={14} />Full size
+              </a>
+            {/if}
             <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {#if onremove && photo.can_remove}
               <Button

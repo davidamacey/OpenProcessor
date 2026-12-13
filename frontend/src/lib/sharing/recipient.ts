@@ -73,9 +73,11 @@ export function moveStep(
 export function photoLabel(photo: {
   taken: string | null;
   added_by: AddedBy | null;
+  media_kind: string;
 }): string {
   const day = photo.taken ? formatDay(photo.taken) : null;
-  const base = day && day !== '—' ? `Photo of ${day}` : 'Photo';
+  const noun = photo.media_kind === 'video' ? 'Video' : 'Photo';
+  const base = day && day !== '—' ? `${noun} of ${day}` : noun;
   return photo.added_by ? `${base}, added by ${photo.added_by.name}` : base;
 }
 
