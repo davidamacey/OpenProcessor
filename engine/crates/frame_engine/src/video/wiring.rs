@@ -23,7 +23,7 @@ use super::analyser::{AnalyserConfig, FaceModel, ObjectModel, visual_params};
 use super::analysers::{Detectors, EngineAnalysers, OBJECT_FILL};
 use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
-use super::encoders::plan_profile;
+use super::encoders::{GroupEncoder, plan_crop_encoder, plan_profile};
 use super::metrics::VideoMetrics;
 use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
@@ -186,6 +186,10 @@ impl Detectors for RepositoryDetectors {
 
     fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError> {
         models::object_detector(&self.root, name)
+    }
+
+    fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String> {
+        plan_crop_encoder(&self.root, name)
     }
 
     async fn load(&self, name: &str) -> Result<bool, String> {

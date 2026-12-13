@@ -236,7 +236,8 @@ fn served_shape(root: &Path, name: &str, kind: EncoderKind) -> Result<EncoderFac
 }
 
 /// The encoders of a profile's groups, one entry per group in the profile's order, and the library's
-/// crop encoder the track vectors are made in (plan 14 section 4.8).
+/// crop encoder the track vectors are made in (plan 14 section 4.8), which a request names and the
+/// profile does not.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrackEncoders {
     groups: Vec<Option<GroupEncoder>>,
@@ -264,7 +265,7 @@ impl TrackEncoders {
         self.groups.get(index).and_then(Option::as_ref)
     }
 
-    /// The crop encoder the track vectors are made in, when the profile names one.
+    /// The crop encoder the track vectors are made in, when the request names one.
     #[must_use]
     pub fn crop(&self) -> Option<&GroupEncoder> {
         self.crop.as_ref()
@@ -276,12 +277,12 @@ impl TrackEncoders {
         self.groups.iter().any(Option::is_some)
     }
 
-    /// The names of the encoder models, the crop encoder included, once each, in the profile's
-    /// order.
+    /// The names of the group encoder models once each, in the profile's order: the models a
+    /// profile needs loaded. The crop encoder is a request's and is checked with the request.
     #[must_use]
     pub fn models(&self) -> Vec<&str> {
         let mut names: Vec<&str> = Vec::new();
-        for encoder in self.groups.iter().flatten().chain(&self.crop) {
+        for encoder in self.groups.iter().flatten() {
             if !names.contains(&encoder.model.as_str()) {
                 names.push(&encoder.model);
             }
@@ -292,7 +293,7 @@ impl TrackEncoders {
     /// How the tracks of `group`, number `index` of the profile, get their vector: from the
     /// tracker's gallery when the group's encoder is the crop encoder cut by the box rule (its
     /// features are the search features), else from a crop of the track made by the crop encoder.
-    /// `None` for a group with no encoder, no feature output or the faces' own, and for a profile
+    /// `None` for a group with no encoder, no feature output or the faces' own, and for a request
     /// with no crop encoder: a track's vector is only ever in the crop encoder's space.
     #[must_use]
     pub fn vector_rule(&self, index: usize, group: &Group) -> Option<VectorRule> {
@@ -383,11 +384,7 @@ pub fn plan_profile(profile: &Profile, root: &Path) -> Result<TrackEncoders, Str
             }
         });
     }
-    let crop = profile
-        .crop_encoder()
-        .map(|model| plan_crop_encoder(root, model))
-        .transpose()?;
-    Ok(TrackEncoders::new(planned).with_crop(crop))
+    Ok(TrackEncoders::new(planned))
 }
 
 /// How a group's detections are cut for its encoder.

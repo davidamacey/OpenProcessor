@@ -50,7 +50,13 @@ def _plan(faces: bool) -> RunChoice:
 def test_the_default_choice_states_the_request_the_job_builds_today(faces: bool) -> None:
     """Today's request (plan 13 VC3): the deployment's detector on every class, faces by the switch, 2 s."""
     request = build_request(
-        facts(), State(), path='a.mp4', priority='fresh', plan=_plan(faces), tasks_version=2
+        facts(),
+        State(),
+        path='a.mp4',
+        priority='fresh',
+        plan=_plan(faces),
+        tasks_version=2,
+        crop_encoder=None,
     )
     assert request.want_faces is faces
     assert request.sample_every_s == SAMPLE_EVERY_S

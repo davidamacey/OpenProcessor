@@ -32,6 +32,7 @@ use crate::video::analyser::{
     AnalyserConfig, DeviceCall, FaceModel, FrontCard, ObjectModel, StageSetup, stages,
 };
 use crate::video::analysers::{Detectors, EngineAnalysers, PixelsFactory};
+use crate::video::encoders::GroupEncoder;
 use crate::video::models::{DetectorFacts, ModelFactsError};
 use crate::video::proto::AnalyseRequest;
 use crate::video::proto::video_engine_server::VideoEngine;
@@ -537,6 +538,12 @@ impl Detectors for GoldenDetectors {
         Err(ModelFactsError::Missing(format!(
             "{name}: the golden holds one detector"
         )))
+    }
+
+    fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String> {
+        Err(format!(
+            "crop_encoder `{name}`: the golden makes no track vectors"
+        ))
     }
 
     async fn load(&self, _name: &str) -> Result<bool, String> {

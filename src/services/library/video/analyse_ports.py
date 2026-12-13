@@ -454,6 +454,15 @@ async def open_db(ctx: JobContext, project: uuid.UUID) -> tuple[_Db, repo.VideoJ
     return None if facts is None else (db, facts)
 
 
+def track_crop_encoder(
+    values: library_settings.LibraryValues, *, has_track_space: bool
+) -> str | None:
+    """The served model of the library's crop encoder (the one its photos' box vectors are made by), which the video
+    engine makes the object tracks' vectors with; ``None`` for a library with no video-track space, whose vectors
+    would be refused at the store."""
+    return encoder_of(chosen_key(values)).crop.model if has_track_space else None
+
+
 def open_ports(
     ctx: JobContext,
     project: uuid.UUID,
@@ -469,6 +478,7 @@ def open_ports(
     image_id = facts.image_id
     project_key = current_project_key()
     store = db.store
+    assert db.spaces is not None  # open() ran
     analyser = analyse_stills.StillAnalyser(
         db.values,
         plan.choice,
@@ -512,4 +522,5 @@ def open_ports(
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),
         plan=plan,
+        crop_encoder=track_crop_encoder(db.values, has_track_space=db.spaces.track is not None),
     )

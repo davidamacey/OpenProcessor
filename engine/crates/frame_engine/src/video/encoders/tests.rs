@@ -695,8 +695,7 @@ fn a_group_without_an_encoder_a_feature_output_or_a_crop_encoder_or_a_face_group
 #[test]
 fn the_plan_of_a_video_names_each_label_by_name_and_never_a_face() {
     let profile = crate::video::test_support::profile_of(
-        "crop_encoder = \"pe_crop_encoder\"\n\
-         [[group]]\nname = \"vehicle\"\nclasses = [\"car\"]\nmode = \"cascade\"\ntracker = \"v.yml\"\n\
+        "[[group]]\nname = \"vehicle\"\nclasses = [\"car\"]\nmode = \"cascade\"\ntracker = \"v.yml\"\n\
          reid = \"pe_b16\"\ncrop = \"box_rule\"\n\
          [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n",
         &[
@@ -726,28 +725,27 @@ fn the_plan_of_a_video_names_each_label_by_name_and_never_a_face() {
 }
 
 #[test]
-fn a_profile_plans_its_crop_encoder_against_the_repository_and_lists_it_once() {
+fn a_crop_encoder_is_planned_against_the_repository_and_a_profile_plans_none() {
     let dir = repository(
         "pe_tiny",
         &config_text("pe_tiny", "3, 32, 32", 80, 16),
         &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
     );
-    let profile = |crop: &str| {
-        crate::video::test_support::profile_of(
-            &format!(
-                "crop_encoder = \"{crop}\"\n[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n"
-            ),
-            &[("d.yml", "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n")],
-        )
-    };
-    let planned = plan_profile(&profile("pe_tiny"), dir.path()).expect("a crop encoder");
-    let crop = planned.crop().expect("planned");
+    let crop = plan_crop_encoder(dir.path(), "pe_tiny").expect("a crop encoder");
     assert_eq!(
         (crop.model.as_str(), crop.cut, crop.feature_size),
         ("pe_tiny", Cut::BoxRule, 80)
     );
-    assert_eq!(planned.models(), ["pe_tiny"]);
-    let missing = plan_profile(&profile("absent"), dir.path()).expect_err("not in the repository");
+    let profile = crate::video::test_support::profile_of(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n",
+        &[("d.yml", "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n")],
+    );
+    let planned = plan_profile(&profile, dir.path()).expect("a profile");
+    assert!(
+        planned.crop().is_none(),
+        "the crop encoder is the request's"
+    );
+    let missing = plan_crop_encoder(dir.path(), "absent").expect_err("not in the repository");
     assert!(
         missing.contains("crop_encoder") && missing.contains("absent"),
         "{missing}"
@@ -757,9 +755,15 @@ fn a_profile_plans_its_crop_encoder_against_the_repository_and_lists_it_once() {
         &config_text("pe_wide", "3, 32, 48", 80, 16),
         &fixture("vit_rs/tests/fixtures/tiny_pe/model.json"),
     );
-    let refused = plan_profile(&profile("pe_wide"), wide.path()).expect_err("not square");
+    let refused = plan_crop_encoder(wide.path(), "pe_wide").expect_err("not square");
     assert!(
         refused.contains("crop_encoder") && refused.contains("square"),
         "{refused}"
     );
+}
+
+#[test]
+fn the_models_a_profile_needs_loaded_are_its_groups_encoders_not_the_crop_encoder() {
+    let encoders = encoders_of("pe_b16", Cut::BoxRule, Some("pe_crop_encoder"));
+    assert_eq!(encoders.models(), ["pe_b16"]);
 }

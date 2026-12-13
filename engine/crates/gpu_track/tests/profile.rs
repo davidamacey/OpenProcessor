@@ -769,23 +769,15 @@ fn the_research_mode_arms_load_in_their_modes_with_the_encoders_the_plan_names()
     }
 }
 
-// ---- the crop encoder of the track vectors (plan 14 section 4.8) ---------------------------------------
+// ---- the crop encoder is the request's, not the profile's (plan 14 section 4.8) ------------------------
 
 #[test]
-fn a_profile_names_the_crop_encoder_the_track_vectors_are_made_in() {
-    let text = format!("crop_encoder = \"pe_crop_encoder\"\n{PERSON_CAR}");
-    assert_eq!(
-        parse(&text).expect("parses").crop_encoder(),
-        Some("pe_crop_encoder")
-    );
-    assert_eq!(parse(PERSON_CAR).expect("parses").crop_encoder(), None);
-}
-
-#[test]
-fn a_crop_encoder_that_names_no_model_is_refused() {
-    let why = refusal(&format!("crop_encoder = \" \"\n{PERSON_CAR}"));
+fn a_profile_does_not_name_the_crop_encoder() {
+    // the library's crop encoder follows the library (the analyse request carries it), so a
+    // profile that names one is a second source and is refused
+    let why = refusal(&format!("crop_encoder = \"pe_crop_encoder\"\n{PERSON_CAR}"));
     assert!(
-        why.contains("crop_encoder") && why.contains("names no model"),
+        why.contains("crop_encoder") && why.contains("unknown field"),
         "{why}"
     );
 }

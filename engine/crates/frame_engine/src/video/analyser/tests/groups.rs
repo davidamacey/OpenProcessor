@@ -208,8 +208,7 @@ mod track_vectors {
         let mut cfg = (*config(0)).clone();
         cfg.profile = crate::video::test_support::profile_of(
             &format!(
-                "crop_encoder = \"{CROP}\"\n\
-                 [[group]]\nname = \"person\"\nclasses = [\"person\"]\nmode = \"cascade\"\ntracker = \"person.yml\"\n\
+                "[[group]]\nname = \"person\"\nclasses = [\"person\"]\nmode = \"cascade\"\ntracker = \"person.yml\"\n\
                  [[group]]\nname = \"vehicle\"\nclasses = [\"car\"]\nmode = \"cascade\"\ntracker = \"vehicle.yml\"\n\
                  reid = \"{model}\"\ncrop = \"box_rule\"\n\
                  [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"default.yml\"\n"

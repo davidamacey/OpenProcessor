@@ -188,6 +188,9 @@ class Ports:
     still_key: Callable[[float], str]
     plan: RunChoice
     """The tasks of this run: what the request states, what each still runs, what the first window records."""
+    crop_encoder: str | None = None
+    """The served model of the library's crop encoder, the space the object tracks' vectors are made in; ``None``:
+    the library has no video-track space, so no track gets a vector."""
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
@@ -298,12 +301,14 @@ def build_request(
     priority: str,
     plan: RunChoice,
     tasks_version: int,
+    crop_encoder: str | None,
 ) -> pb.AnalyseRequest:
     """The ``Analyse`` request for the next stream: from the resume point (from 0 s for a run that has stored
     nothing of its own yet), the registered facts and the run's tasks, alone after two engine failures. An engine
     that takes a task statement (``tasks_version`` 2) is told the detector by name, its classes in the detector's
-    own labels and whether faces run; one that runs a fixed set (version 0) is told only the faces switch and the
-    interval, as the choice is that set (:func:`pick_replica` sees to it)."""
+    own labels, whether faces run and, with the detector, the library's crop encoder its object tracks' vectors are
+    made in (``None``: none); one that runs a fixed set (version 0) is told only the faces switch and the interval,
+    as the choice is that set (:func:`pick_replica` sees to it)."""
     tasks = plan.tasks
     request = pb.AnalyseRequest(
         video_ref=to_wire(facts.image_id),
@@ -326,6 +331,7 @@ def build_request(
                 run_objects=tasks.object_model is not None,
                 object_model=tasks.object_model or '',
                 classes=list(plan.labels),
+                crop_encoder=(crop_encoder or '') if tasks.object_model is not None else '',
             )
         )
     return request
@@ -600,6 +606,7 @@ async def _attempt(
             priority=priority,
             plan=ports.plan,
             tasks_version=status.tasks_version,
+            crop_encoder=ports.crop_encoder,
         )
         try:
             return await _stream_loading_model(ctx, ports, facts, state, url, request, status)
