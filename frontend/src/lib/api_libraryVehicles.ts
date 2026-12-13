@@ -17,9 +17,6 @@ import type {
 
 const id = encodeURIComponent;
 
-/** The sorts the server knows; a list serves the ones it allows (`VehiclePage.sorts`). */
-export type VehicleSort =
-  'plate' | 'count' | 'last_seen' | 'first_seen' | 'confidence' | 'closest';
 /** How the plate typed matches: the whole plate, a part of it, or with up to two wrong characters. */
 export type VehicleMatch = 'exact' | 'fragment' | 'fuzzy';
 export type SightingOrder = 'newest' | 'oldest';
@@ -32,7 +29,7 @@ export const VEHICLE_PAGE_LIMIT = 100;
 /** `GET {L}/vehicles`: the vehicles, narrowed by the plate text typed (the library's own plate
  *  search; `ABC-123` is `ABC123`, and a letter that looks like a digit finds both) and sorted.
  *  Without a search only the plate order is served; `sort: null` asks for the served default,
- *  and a sort is one the page's `sorts` named.
+ *  and a sort is the `id` of one of the page's `sort_options`.
  *  400 `plate_text_off` while reading is off. */
 export function getVehicles(
   query: {

@@ -22,14 +22,14 @@
   import VirtualList from '$components/ui/VirtualList.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import { structuredDetail } from '$lib/api_errors';
-  import type { Vehicle } from '$contracts/ts/libraryWire';
+  import type { SortOption, Vehicle } from '$contracts/ts/libraryWire';
   import { getVehicles, type VehicleMatch } from '$lib/api_libraryVehicles';
   import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { resolve } from '$app/paths';
   import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
-  import { sortOptions, vehicleDetail, vehiclePath } from '$lib/library/vehiclesView';
+  import { vehicleDetail, vehiclePath } from '$lib/library/vehiclesView';
   import { createPager } from '$lib/pager.svelte';
   import { gridPack } from '$lib/virtual/pack';
   import CollectionCard from '../collections/CollectionCard.svelte';
@@ -43,7 +43,7 @@
   /** The sort the person picked, null for the order the server serves; and the sorts the last
    *  page said the list allows. */
   let picked = $state<string | null>(null);
-  let servedSorts = $state<readonly string[]>([]);
+  let servedSorts = $state<readonly SortOption[]>([]);
   /** The match kinds in the order the wire lists them: the whole plate first. */
   const MATCHES: readonly VehicleMatch[] = ['exact', 'fragment', 'fuzzy'];
   let match = $state<VehicleMatch>('exact');
@@ -63,7 +63,7 @@
           match: appliedMatch,
           sort: picked,
         });
-        servedSorts = page.sorts;
+        servedSorts = page.sort_options;
         return { items: page.vehicles, next_cursor: page.next_cursor };
       } catch (e) {
         // A refusal is the server's sentence, not a failure: plate reading is off, or the
@@ -201,8 +201,8 @@
         <Segmented
           label="Sort by"
           showLabel
-          value={picked ?? servedSorts[0]!}
-          options={sortOptions(servedSorts)}
+          value={picked ?? servedSorts[0]!.id}
+          options={servedSorts.map((o) => ({ value: o.id, label: o.label }))}
           onchange={(v) => (picked = v)}
         />
       {/if}

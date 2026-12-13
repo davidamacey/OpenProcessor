@@ -1,6 +1,6 @@
 /**
  * What the Vehicles screens derive from served rows: the line of facts under a vehicle's cover,
- * the address of its page and of a sighting, the sorts a list serves, the words under a
+ * the address of its page and of a sighting, the words under a
  * sighting's plate, the tabs of a vehicle and the drives drawn on its map. The text, counts,
  * dates and positions are served; nothing here reads a plate.
  */
@@ -11,10 +11,9 @@ import type {
   Vehicle,
   VehicleSighting,
 } from '$contracts/ts/libraryWire';
-import type { SightingOrder, VehicleSort } from '$lib/api_libraryVehicles';
+import type { SightingOrder } from '$lib/api_libraryVehicles';
 import { formatDay } from '$lib/format/date';
 import { pluralTotal } from '$lib/format/count';
-import { humanizeId } from '$lib/humanizeId';
 import type { LibraryPath } from '$lib/library/libraryUrl';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import { photoHref } from '$lib/library/viewerContext';
@@ -42,25 +41,6 @@ export function vehicleDetail(
 /** The path of one vehicle's page, from the project root. */
 export function vehiclePath(vehicleId: string): LibraryPath {
   return `/library/vehicles/${encodeURIComponent(vehicleId)}`;
-}
-
-const SORT_LABELS: Readonly<Record<VehicleSort, string>> = {
-  plate: 'Plate',
-  count: 'Most sightings',
-  last_seen: 'Last seen',
-  first_seen: 'First seen',
-  confidence: 'Clearest reading',
-  closest: 'Closest match',
-};
-
-/** The options of a sort control: the sorts the list serves, in the order it serves them. */
-export function sortOptions(
-  served: readonly string[],
-): { value: string; label: string }[] {
-  return served.map((value) => ({
-    value,
-    label: (SORT_LABELS as Readonly<Record<string, string>>)[value] ?? humanizeId(value),
-  }));
 }
 
 /** The words under a sighting's plate: that a person corrected it, that the readers disagree,

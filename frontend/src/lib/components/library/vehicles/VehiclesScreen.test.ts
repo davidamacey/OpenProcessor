@@ -37,9 +37,15 @@ const vehicle = (over: Partial<Vehicle> = {}): Vehicle => ({
   cover_thumbnail_url: '/curation/projects/holiday/images/c1/thumbnail',
   ...over,
 });
+/** The server's own words for its sorts; they differ from any a screen would write. */
+const SORT_WORDS: Record<string, string> = {
+  plate: 'By plate',
+  count: 'Busiest first',
+  closest: 'Nearest plate',
+};
 const page = (sorts: string[], ...vehicles: Vehicle[]): VehiclePage => ({
   vehicles,
-  sorts,
+  sort_options: sorts.map((id) => ({ id, label: SORT_WORDS[id]! })),
   next_cursor: null,
 });
 const sortsShown = (el: HTMLElement) =>
@@ -91,11 +97,11 @@ describe('VehiclesScreen', () => {
     );
     await search(el, 'ab123cd');
     await vi.waitFor(() =>
-      expect(sortsShown(el)).toEqual(['Plate', 'Most sightings', 'Closest match']),
+      expect(sortsShown(el)).toEqual(['By plate', 'Busiest first', 'Nearest plate']),
     );
     expect(api.getVehicles.mock.calls[1]![0]).toMatchObject({ q: 'ab123cd', sort: null });
     [...el.querySelectorAll<HTMLElement>('[role="radio"]')]
-      .find((r) => r.textContent!.includes('Closest'))!
+      .find((r) => r.textContent!.includes('Nearest'))!
       .click();
     await vi.waitFor(() => expect(api.getVehicles).toHaveBeenCalledTimes(3));
     expect(api.getVehicles.mock.calls[2]![0]).toMatchObject({ sort: 'closest' });

@@ -7,7 +7,6 @@ import {
   driveSummary,
   readingWords,
   sightingHref,
-  sortOptions,
   tabsOf,
   vehicleDetail,
   vehiclePath,
@@ -55,21 +54,6 @@ describe('the address of a vehicle', () => {
     expect(new URL(video, 'http://x').searchParams.get('plate_text')).toBe('AB-123-CD');
     const photo = sightingHref({ open: { image_id: 'i1', t: null } }, 'AB-123-CD');
     expect(new URL(photo, 'http://x').searchParams.has('t')).toBe(false);
-  });
-});
-
-describe('the sorts a list serves', () => {
-  it('offers exactly the served sorts, in the served order, in plain words', () => {
-    expect(sortOptions(['plate'])).toEqual([{ value: 'plate', label: 'Plate' }]);
-    expect(sortOptions(['plate', 'closest', 'count']).map((o) => o.label)).toEqual([
-      'Plate',
-      'Closest match',
-      'Most sightings',
-    ]);
-  });
-
-  it('shows a sort this build does not know by its humanised id', () => {
-    expect(sortOptions(['plate', 'most_recent'])[1]!.label).toBe('Most recent');
   });
 });
 

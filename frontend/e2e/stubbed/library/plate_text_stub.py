@@ -30,6 +30,14 @@ WORD_AGREE = 'Both readers agree'
 WORD_DISAGREE = 'The readers disagree: check it'
 WORD_SINGLE = 'Read by PP-OCR alone'
 
+SORT_LABELS = {
+    'plate': 'Plate',
+    'count': 'Most sightings',
+    'last_seen': 'Last seen',
+    'first_seen': 'First seen',
+    'confidence': 'Clearest reading',
+}
+
 
 def reading(
     box_id: str = 'b1',
@@ -317,7 +325,7 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
         return library_model(
             'VehiclePage',
             vehicles=chunk,
-            sorts=sorts,
+            sort_options=[{'id': s, 'label': SORT_LABELS[s]} for s in sorts],
             next_cursor=str(end) if end < len(rows) else None,
         )
 
