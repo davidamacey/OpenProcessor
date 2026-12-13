@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 from _embedding_registry_fake import default_space
+from _switch_sets import faces_switch
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
@@ -135,7 +136,8 @@ def test_a_mobileclip_librarys_ingest_plan_names_the_mobileclip_encoders(
         suppression={},
         policy=IngestPolicy(),
         recipe=curation_recipe(
-            ce.install_encoder(), resolve_choice('library', preset='full', faces_enabled=True)
+            ce.install_encoder(),
+            resolve_choice('library', preset='full', allowed=faces_switch(True)),
         ),
     )
     plan = ingest_gpu_decode.ingest_engine_plan(service, library=True)  # type: ignore[arg-type]

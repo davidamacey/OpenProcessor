@@ -7,10 +7,12 @@ import uuid
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 
 from src.core.exceptions import RequestRejectedError
 from src.domain.content_ref import ContentRef
 from src.domain.video_choice import (
+    VIDEO_STAGES,
     VideoFacts,
     resolve_video_choice,
     stored_video_choice,
@@ -31,18 +33,22 @@ FACTS = VideoFacts(
     pose_installed=False,
     segmenter_configured=False,
 )
-FULL = ChoiceInputs(stored_video_choice(None, library_faces=True, faces_allowed=True), True, FACTS)
+FULL = ChoiceInputs(
+    stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
+    faces_switch(True),
+    FACTS,
+)
 LIBRARY_WITHOUT_OCR = ChoiceInputs(
     resolve_video_choice(
-        stages=['detect', 'faces', 'embed_frame'], faces_allowed=True, facts=FACTS
+        stages=['detect', 'faces', 'embed_frame'], allowed=faces_switch(True), facts=FACTS
     ),
-    True,
+    faces_switch(True),
     FACTS,
 )
 
 
 def _stages(**on: bool) -> dict[str, bool]:
-    base = dict.fromkeys(('detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'), False)
+    base: dict[str, bool] = dict.fromkeys(VIDEO_STAGES, False)
     return {**base, **on}
 
 

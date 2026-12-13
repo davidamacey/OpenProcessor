@@ -14,6 +14,7 @@ import uuid
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from _switch_sets import faces_switch
 from sqlalchemy import CheckConstraint
 
 from src.db.base import Base
@@ -106,7 +107,7 @@ def test_the_frozen_full_documents_are_what_the_live_full_preset_stores() -> Non
     writes its own literal and changes this expectation with it)."""
     kinds: tuple[ChoiceKind, ...] = ('library', 'workspace')
     for kind in kinds:
-        live = resolve_choice(kind, preset='full', faces_enabled=False)
+        live = resolve_choice(kind, preset='full', allowed=faces_switch(False))
         assert json.loads(changes.FULL_STAGES[kind]) == stored_form(live)['stages'], kind
 
 

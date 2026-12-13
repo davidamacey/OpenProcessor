@@ -12,13 +12,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _switch_sets import faces_switch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.clients.video_engine import ReplicaStatus
-from src.domain.video_choice import VideoFacts, stored_video_form
+from src.domain.video_choice import VIDEO_STAGES, VideoFacts, stored_video_form
 
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ FACTS = VideoFacts(
     pose_installed=False,
     segmenter_configured=False,
 )
-FULL = {'detect', 'faces', 'embed_frame', 'ocr'}
+FULL = {'detect', 'faces', 'embed_frame', 'ocr', 'plates'}
 CUSTOM_DOC: dict[str, Any] = {
     'preset': 'custom',
     'stages': {
@@ -52,7 +53,12 @@ CUSTOM_DOC: dict[str, Any] = {
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
-    from src.services.curation import processing_store, processing_video, processing_view
+    from src.services.curation import (
+        processing_store,
+        processing_video,
+        processing_view,
+        stage_switches,
+    )
 
     repo = FakeSettings()
     monkeypatch.setattr(processing_store.settings_repo, 'get_settings', repo.get_settings)
@@ -68,6 +74,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
         return None
 
     monkeypatch.setattr(processing_view, 'project_mode', mode)
+    monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
 
     async def facts() -> VideoFacts:
@@ -146,7 +153,7 @@ class TestGet:
     def test_the_view_serves_every_decision(self, library: TestClient) -> None:
         body = library.get(URL).json()
         rows = {r['stage']: r for r in body['stage_rows']}
-        assert list(rows) == ['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab']
+        assert list(rows) == list(VIDEO_STAGES)
         for stage in ('detect', 'faces', 'embed_frame', 'ocr'):
             assert rows[stage]['available'] is True
             assert rows[stage]['unavailable_reason'] is None
@@ -174,6 +181,8 @@ class TestGet:
             'video_people',
             'video_meaning',
             'video_text',
+            'video_plates',
+            'video_following',
             'video_poses',
             'video_prompts',
         }
@@ -270,7 +279,7 @@ class TestGet:
         no_text = resolve_choice(
             'library',
             stages=['detect', 'region', 'embed_crops', 'embed_frame', 'clustering'],
-            faces_enabled=True,
+            allowed=faces_switch(True),
         )
         fake.seed(processing=stored_form(no_text))
         assert library.get(URL).json()['not_followed'] == [
@@ -320,9 +329,7 @@ class TestPut:
     def test_a_custom_set_with_a_detector_classes_and_interval(
         self, library: TestClient, fake: FakeSettings
     ) -> None:
-        stages = dict.fromkeys(
-            ['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'], False
-        )
+        stages = dict.fromkeys(list(VIDEO_STAGES), False)
         stages['detect'] = True
         response = library.put(
             URL,
@@ -337,10 +344,10 @@ class TestPut:
         )
         assert response.status_code == 200, response.text
         body = response.json()
-        # detect alone with the stills kept is stored as the preset label_objects; the library's faces are on, so the
-        # view reads the set it runs (detect and faces) as custom
+        # detect alone with the stills kept is the preset label_objects; the library's faces are on, but a switched
+        # stage is ignored in the name
         assert (body['preset'], body['detector'], body['classes'], body['sample_every_s']) == (
-            'custom',
+            'label_objects',
             'plate_det',
             ['plate'],
             10.0,
@@ -366,7 +373,7 @@ class TestPut:
         self, library: TestClient, fake: FakeSettings
     ) -> None:
         only = {
-            **dict.fromkeys(['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'], False),
+            **dict.fromkeys(list(VIDEO_STAGES), False),
             'detect': True,
         }
         off = library.put(URL, json={'stages': only, 'expected_revision': 0})
@@ -381,12 +388,13 @@ class TestPut:
     def test_turning_stages_on_serves_a_step_for_each_stage_the_write_turned_on(
         self, library: TestClient, fake: FakeSettings
     ) -> None:
-        # CUSTOM_DOC has embed_frame and ocr on and detect off; `full` turns detect on
+        # CUSTOM_DOC has embed_frame and ocr on and detect off; `full` turns detect on, and with it plates
         fake.seed(video_processing=CUSTOM_DOC, revision=2)
         body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
         assert _on(body) >= {'detect', 'embed_frame', 'ocr'}
         assert [(s['stage'], s['action'], s['request']) for s in body['backfill']] == [
-            ('detect', 'videos_reanalyse', {'missing_stage': 'detect'})
+            ('detect', 'videos_reanalyse', {'missing_stage': 'detect'}),
+            ('plates', 'videos_reanalyse', {'missing_stage': 'plates'}),
         ]
 
     def test_every_served_backfill_request_is_a_body_the_analyze_route_takes(
@@ -550,9 +558,7 @@ class TestPut:
             body = {
                 **body,
                 'stages': {
-                    **dict.fromkeys(
-                        ['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'], False
-                    ),
+                    **dict.fromkeys(list(VIDEO_STAGES), False),
                     **body['stages'],
                 },
             }
@@ -569,9 +575,7 @@ class TestPut:
     def test_faces_cannot_be_chosen_past_either_switch_and_the_library_setting_is_never_written(
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        stages = dict.fromkeys(
-            ['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'], False
-        )
+        stages = dict.fromkeys(list(VIDEO_STAGES), False)
         stages['faces'] = True
         fake.seed(library={'faces_enabled': False})
         response = library.put(URL, json={'stages': stages, 'expected_revision': 1})
@@ -583,7 +587,7 @@ class TestPut:
         # a preset leaves faces out instead, and the library's own setting stays as it is
         response = library.put(URL, json={'preset': 'full', 'expected_revision': 1})
         assert response.status_code == 200
-        assert _on(response.json()) == {'detect', 'embed_frame', 'ocr'}
+        assert _on(response.json()) == {'detect', 'embed_frame', 'ocr', 'plates'}
         assert set(fake.writes[-1]) == {'video_processing'}
         assert fake.row is not None
         assert fake.row.library == {'faces_enabled': True}
@@ -592,9 +596,7 @@ class TestPut:
         assert library.put(URL, json={'expected_revision': 0}).status_code == 422
         both = {
             'preset': 'full',
-            'stages': dict.fromkeys(
-                ['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'], False
-            ),
+            'stages': dict.fromkeys(list(VIDEO_STAGES), False),
         }
         assert library.put(URL, json={**both, 'expected_revision': 0}).status_code == 422
         assert library.put(URL, json={'preset': 'full'}).status_code == 422  # no revision
@@ -647,7 +649,7 @@ class TestPreview:
 def test_a_stored_form_is_what_the_routes_write() -> None:
     from src.domain.video_choice import resolve_video_choice
 
-    choice = resolve_video_choice(preset='full', faces_allowed=True, facts=FACTS)
+    choice = resolve_video_choice(preset='full', allowed=faces_switch(True), facts=FACTS)
     assert stored_video_form(choice)['stages'] == {
         'detect': True,
         'embed_frame': True,

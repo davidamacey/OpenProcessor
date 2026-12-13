@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _switch_sets import faces_switch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -35,7 +36,7 @@ def _stages(*on: str) -> dict[str, bool]:
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
-    from src.services.curation import processing_store, processing_view
+    from src.services.curation import processing_store, processing_view, stage_switches
 
     repo = FakeSettings()
     monkeypatch.setattr(processing_store.settings_repo, 'get_settings', repo.get_settings)
@@ -53,6 +54,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
         return None
 
     monkeypatch.setattr(processing_view, 'project_mode', mode)
+    monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     monkeypatch.setenv('OP_STAGED_INGEST', 'false')
@@ -120,7 +122,7 @@ class TestGet:
             [],
             ['detect', 'pose'],
         )
-        assert rows['detect']['needed_by'] == ['region', 'embed_crops']
+        assert rows['detect']['needed_by'] == ['region', 'embed_crops', 'plates']
         assert rows['pose']['needed_by'] == ['embed_crops']
         assert rows['clustering']['label']
         assert {p['name'] for p in body['presets']} == {
@@ -159,7 +161,7 @@ class TestGet:
         fake.seed(library={'faces_enabled': False})
         body = library.get(URL).json()
         assert body['stages']['faces'] is False
-        assert body['preset'] == 'custom'
+        assert body['preset'] == 'full'  # a switched stage is ignored in the name
         people = next(e for e in body['effects'] if e['feature'] == 'people')
         assert people['available'] is False
         assert people['sentence'] == 'Faces are not found in new photos, so People does not grow.'
@@ -204,7 +206,7 @@ class TestGet:
         self, workspace: TestClient, fake: FakeSettings
     ) -> None:
         stages = _stages('embed_crops')
-        del stages['faces']
+        del stages['faces'], stages['plates']
         bad = {'preset': 'custom', 'stages': stages}
         fake.seed(processing=bad, revision=3)
         response = workspace.get(URL)
@@ -537,6 +539,28 @@ class TestPreview:
         assert fake.writes == []
         assert workspace.get(URL).json()['preset'] == 'full'
 
+    def test_it_shows_plates_as_a_read_after_the_write_would_and_never_writes_them(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.services.curation import stage_switches
+
+        body = library.post(f'{URL}/preview', json={'preset': 'detect_and_label'}).json()
+        assert (body['preset'], body['stages']['plates']) == ('detect_and_label', True)
+        row = next(r for r in body['stage_rows'] if r['stage'] == 'plates')
+        assert row['note'] == 'Plate reading is switched in the privacy settings, not here.'
+
+        async def off(_session: Any, _project: Any) -> str:
+            return 'off'
+
+        monkeypatch.setattr(stage_switches, 'project_mode', off)
+        again = library.post(f'{URL}/preview', json={'preset': 'detect_and_label'}).json()
+        assert again['stages']['plates'] is False
+        stages = {**_stages('detect', 'plates'), 'faces': False}
+        put = library.put(URL, json={'stages': stages, 'expected_revision': 0})
+        assert put.status_code == 200, put.text
+        assert 'plates' not in fake.writes[-1]['processing']['stages']
+        assert put.json()['stages']['plates'] is False
+
     def test_it_shows_why_a_set_is_refused(self, workspace: TestClient, fake: FakeSettings) -> None:
         response = workspace.post(f'{URL}/preview', json={'stages': _stages('clustering')})
         assert response.status_code == 422
@@ -560,7 +584,7 @@ class TestPreview:
 def stored_form_of(kind: str, preset: str) -> dict:
     from src.domain.processing_choice import resolve_choice
 
-    return stored_form(resolve_choice(kind, preset=preset, faces_enabled=True))  # type: ignore[arg-type]
+    return stored_form(resolve_choice(kind, preset=preset, allowed=faces_switch(True)))  # type: ignore[arg-type]
 
 
 class TestClone:
@@ -570,7 +594,7 @@ class TestClone:
     def _source(kind: str, preset: str):
         from src.domain.processing_choice import resolve_choice
 
-        return resolve_choice(kind, preset=preset, faces_enabled=True)  # type: ignore[arg-type]
+        return resolve_choice(kind, preset=preset, allowed=faces_switch(True))  # type: ignore[arg-type]
 
     def test_faces_is_not_carried(self) -> None:
         from src.services.curation.processing_store import carried_stages
@@ -677,7 +701,8 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     from src.services.curation.reprocess_models import ReprocessRequest
 
     steps = backfill_steps(ALL, 'library')
-    assert [s.stage for s in steps] == [s for s in ALL if s != 'previews']
+    # previews render on first view, and plates are found by the plate job's own work list
+    assert [s.stage for s in steps] == [s for s in ALL if s not in {'previews', 'plates'}]
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)
         if step.suggested_reprocess is not None:

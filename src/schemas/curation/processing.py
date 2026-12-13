@@ -35,6 +35,7 @@ class ProcessingStages(_Wire):
     embed_frame: bool
     faces: bool
     ocr: bool
+    plates: bool
     near_duplicates: bool
     signals: bool
     clustering: bool
@@ -54,6 +55,7 @@ class StageOverride(_Wire):
     embed_frame: bool | None = None
     faces: bool | None = None
     ocr: bool | None = None
+    plates: bool | None = None
     near_duplicates: bool | None = None
     signals: bool | None = None
     clustering: bool | None = None
@@ -80,7 +82,8 @@ class ProcessingProposal(_Wire):
         description=(
             'The whole stage set. A set equal to a preset is stored under that preset name, '
             'any other under `custom`. For a library, `faces` is the library setting of the '
-            'same name and is written with it.'
+            'same name and is written with it; `plates` is the plate mode of the privacy settings, '
+            'which this route never writes, so a read answers with the setting as it stands.'
         ),
     )
 
@@ -275,6 +278,7 @@ class VideoStages(_Wire):
     faces: bool
     embed_frame: bool
     ocr: bool
+    plates: bool
     pose: bool
     open_vocab: bool
 
@@ -291,8 +295,8 @@ class VideoChoiceBody(_Wire):
         default=None,
         description=(
             'The whole stage set. A set equal to a preset is stored under that preset name, any other '
-            'under `custom`. `faces` is on only while the library and the server both allow faces; '
-            'it is never stored here.'
+            'under `custom`. `faces` and `plates` are on only while the library and the server both '
+            'allow them (and `plates` while the detector finds a vehicle); neither is ever stored here.'
         ),
     )
     detector: str | None = Field(

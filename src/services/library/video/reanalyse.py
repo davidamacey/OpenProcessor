@@ -166,9 +166,7 @@ def _asked(
         return inputs.library, True
     try:
         return (
-            processing_store.proposed_video_choice(
-                choice, faces_allowed=inputs.faces_allowed, facts=inputs.facts
-            ),
+            processing_store.proposed_video_choice(choice, allowed=inputs.live, facts=inputs.facts),
             True,
         )
     except ChoiceError as err:

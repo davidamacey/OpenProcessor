@@ -78,12 +78,10 @@ def file_choice_document(
     """
     try:
         asked = processing_store.proposed_video_choice(
-            body, faces_allowed=inputs.faces_allowed, facts=inputs.facts
+            body, allowed=inputs.live, facts=inputs.facts
         )
         narrowed = narrow_video(
-            inputs.library,
-            {stage: asked.runs(stage) for stage in VIDEO_STAGES},
-            faces_allowed=inputs.faces_allowed,
+            inputs.library, {stage: asked.runs(stage) for stage in VIDEO_STAGES}
         )
     except ChoiceError as err:
         raise processing_store.refused(err, family=processing_words.VIDEO) from err

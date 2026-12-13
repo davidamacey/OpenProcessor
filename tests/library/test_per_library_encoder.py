@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from _switch_sets import faces_switch
 from fastapi import Response
 from fastapi.routing import APIRoute
 
@@ -71,7 +72,7 @@ def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
         row = SimpleNamespace(library={'encoder': encoder} if encoder else {}, processing=None)
         faces = None if kind == 'workspace' else True
         return StoredProcessing(
-            stored_choice(kind, None, library_faces=faces, faces_enabled=True),
+            stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces)),
             1,
             row,  # type: ignore[arg-type]
         )
@@ -161,7 +162,7 @@ async def test_the_ingest_recipe_carries_the_bound_library_encoder() -> None:
 def test_a_library_spec_without_its_encoder_is_refused_never_the_workspace_pe() -> None:
     with bind_project(_record(CARS)), pytest.raises(ValueError, match='needs its encoder'):
         curation_recipe(
-            None, stored_choice('library', None, library_faces=True, faces_enabled=True)
+            None, stored_choice('library', None, allowed=faces_switch(True), on=faces_switch(True))
         )
     with bind_project(_record(CARS)):
         mobile = ce.encoder_of('mobileclip')

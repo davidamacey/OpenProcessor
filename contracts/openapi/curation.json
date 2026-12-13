@@ -6430,6 +6430,7 @@
               "embed_frame",
               "faces",
               "ocr",
+              "plates",
               "near_duplicates",
               "signals",
               "clustering",
@@ -26750,6 +26751,7 @@
                 "embed_frame",
                 "faces",
                 "ocr",
+                "plates",
                 "near_duplicates",
                 "signals",
                 "clustering",
@@ -58963,7 +58965,7 @@
                 "type": "null"
               }
             ],
-            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. For a library, `faces` is the library setting of the same name and is written with it."
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. For a library, `faces` is the library setting of the same name and is written with it; `plates` is the plate mode of the privacy settings, which this route never writes, so a read answers with the setting as it stands."
           }
         },
         "title": "ProcessingProposal",
@@ -59005,6 +59007,10 @@
             "title": "Open Vocab",
             "type": "boolean"
           },
+          "plates": {
+            "title": "Plates",
+            "type": "boolean"
+          },
           "pose": {
             "title": "Pose",
             "type": "boolean"
@@ -59031,6 +59037,7 @@
           "embed_frame",
           "faces",
           "ocr",
+          "plates",
           "near_duplicates",
           "signals",
           "clustering",
@@ -59077,7 +59084,7 @@
                 "type": "null"
               }
             ],
-            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. For a library, `faces` is the library setting of the same name and is written with it."
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. For a library, `faces` is the library setting of the same name and is written with it; `plates` is the plate mode of the privacy settings, which this route never writes, so a read answers with the setting as it stands."
           }
         },
         "required": [
@@ -80193,6 +80200,17 @@
             ],
             "title": "Open Vocab"
           },
+          "plates": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plates"
+          },
           "pose": {
             "anyOf": [
               {
@@ -80269,6 +80287,7 @@
                 "embed_frame",
                 "faces",
                 "ocr",
+                "plates",
                 "near_duplicates",
                 "signals",
                 "clustering",
@@ -80291,6 +80310,7 @@
                 "embed_frame",
                 "faces",
                 "ocr",
+                "plates",
                 "near_duplicates",
                 "signals",
                 "clustering",
@@ -80313,6 +80333,7 @@
                 "embed_frame",
                 "faces",
                 "ocr",
+                "plates",
                 "near_duplicates",
                 "signals",
                 "clustering",
@@ -80349,6 +80370,7 @@
               "embed_frame",
               "faces",
               "ocr",
+              "plates",
               "near_duplicates",
               "signals",
               "clustering",
@@ -87475,6 +87497,7 @@
                   "faces",
                   "embed_frame",
                   "ocr",
+                  "plates",
                   "pose",
                   "open_vocab"
                 ],
@@ -87771,6 +87794,7 @@
               "faces",
               "embed_frame",
               "ocr",
+              "plates",
               "pose",
               "open_vocab"
             ],
@@ -87808,6 +87832,7 @@
               "faces",
               "embed_frame",
               "ocr",
+              "plates",
               "pose",
               "open_vocab"
             ],
@@ -87948,7 +87973,7 @@
                 "type": "null"
               }
             ],
-            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` and `plates` are on only while the library and the server both allow them (and `plates` while the detector finds a vehicle); neither is ever stored here."
           }
         },
         "title": "VideoChoiceBody",
@@ -88034,7 +88059,7 @@
                 "type": "null"
               }
             ],
-            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` and `plates` are on only while the library and the server both allow them (and `plates` while the detector finds a vehicle); neither is ever stored here."
           }
         },
         "required": [
@@ -88816,6 +88841,7 @@
                 "faces",
                 "embed_frame",
                 "ocr",
+                "plates",
                 "pose",
                 "open_vocab"
               ],
@@ -89363,6 +89389,7 @@
               "faces",
               "embed_frame",
               "ocr",
+              "plates",
               "pose",
               "open_vocab"
             ],
@@ -89490,6 +89517,7 @@
                 "faces",
                 "embed_frame",
                 "ocr",
+                "plates",
                 "pose",
                 "open_vocab"
               ],
@@ -89506,6 +89534,7 @@
                 "faces",
                 "embed_frame",
                 "ocr",
+                "plates",
                 "pose",
                 "open_vocab"
               ],
@@ -89522,6 +89551,7 @@
                 "faces",
                 "embed_frame",
                 "ocr",
+                "plates",
                 "pose",
                 "open_vocab"
               ],
@@ -89552,6 +89582,7 @@
               "faces",
               "embed_frame",
               "ocr",
+              "plates",
               "pose",
               "open_vocab"
             ],
@@ -89610,6 +89641,10 @@
             "title": "Open Vocab",
             "type": "boolean"
           },
+          "plates": {
+            "title": "Plates",
+            "type": "boolean"
+          },
           "pose": {
             "title": "Pose",
             "type": "boolean"
@@ -89620,6 +89655,7 @@
           "faces",
           "embed_frame",
           "ocr",
+          "plates",
           "pose",
           "open_vocab"
         ],

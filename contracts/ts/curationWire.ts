@@ -30,7 +30,7 @@ export interface BackfillReprocess {
 }
 
 export interface BackfillStep {
-  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   sentence: string;
   suggested_reprocess: BackfillReprocess | null;
   action: 'near_duplicates_run' | 'cluster_run' | null;
@@ -176,7 +176,7 @@ export interface FeatureEffect {
   label: string;
   available: boolean;
   sentence: string | null;
-  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
 }
 
 export interface IngestBatchConfig {
@@ -512,6 +512,7 @@ export interface ProcessingStages {
   embed_frame: boolean;
   faces: boolean;
   ocr: boolean;
+  plates: boolean;
   near_duplicates: boolean;
   signals: boolean;
   clustering: boolean;
@@ -560,6 +561,7 @@ export interface StageOverride {
   embed_frame: boolean | null;
   faces: boolean | null;
   ocr: boolean | null;
+  plates: boolean | null;
   near_duplicates: boolean | null;
   signals: boolean | null;
   clustering: boolean | null;
@@ -567,24 +569,24 @@ export interface StageOverride {
 }
 
 export interface StageRow {
-  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   label: string;
   description: string;
   on: boolean;
   available: boolean;
   unavailable_reason: string | null;
-  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
 }
 
 export interface VideoBackfillRequest {
-  missing_stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
+  missing_stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab';
 }
 
 export interface VideoBackfillStep {
-  stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
+  stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab';
   sentence: string;
   action: 'videos_reanalyse';
   request: VideoBackfillRequest;
@@ -632,7 +634,7 @@ export interface VideoFeatureEffect {
   label: string;
   available: boolean;
   sentence: string | null;
-  needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
+  needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab')[];
 }
 
 export interface VideoPresetOption {
@@ -645,15 +647,15 @@ export interface VideoPresetOption {
 }
 
 export interface VideoStageRow {
-  stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
+  stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab';
   label: string;
   description: string;
   on: boolean;
   available: boolean;
   unavailable_reason: string | null;
-  needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
-  needs_any: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
-  needed_by: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
+  needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab')[];
+  needs_any: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab')[];
+  needed_by: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'plates' | 'pose' | 'open_vocab')[];
   note: string | null;
   engine_note: string | null;
 }
@@ -663,6 +665,7 @@ export interface VideoStages {
   faces: boolean;
   embed_frame: boolean;
   ocr: boolean;
+  plates: boolean;
   pose: boolean;
   open_vocab: boolean;
 }

@@ -51784,6 +51784,7 @@
                   "faces",
                   "embed_frame",
                   "ocr",
+                  "plates",
                   "pose",
                   "open_vocab"
                 ],
@@ -52207,7 +52208,7 @@
               }
             ],
             "default": null,
-            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` and `plates` are on only while the library and the server both allow them (and `plates` while the detector finds a vehicle); neither is ever stored here."
           }
         },
         "title": "VideoChoiceBody",
@@ -53306,6 +53307,7 @@
               "faces",
               "embed_frame",
               "ocr",
+              "plates",
               "pose",
               "open_vocab"
             ],
@@ -53487,6 +53489,10 @@
             "title": "Open Vocab",
             "type": "boolean"
           },
+          "plates": {
+            "title": "Plates",
+            "type": "boolean"
+          },
           "pose": {
             "title": "Pose",
             "type": "boolean"
@@ -53497,6 +53503,7 @@
           "faces",
           "embed_frame",
           "ocr",
+          "plates",
           "pose",
           "open_vocab"
         ],

@@ -11,6 +11,7 @@
       "embed_frame": true,
       "faces": true,
       "ocr": true,
+      "plates": true,
       "near_duplicates": true,
       "signals": true,
       "clustering": true,
@@ -27,7 +28,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -115,6 +116,18 @@
         "note": null
       },
       {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": "Plate reading is switched in the privacy settings, not here."
+      },
+      {
         "stage": "near_duplicates",
         "label": "Duplicate stacks",
         "description": "New photos are grouped with the photos that look almost the same.",
@@ -177,6 +190,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -198,6 +212,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -219,6 +234,7 @@
           "embed_frame": true,
           "faces": true,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": true,
           "clustering": true,
@@ -230,7 +246,7 @@
       {
         "name": "photo_library",
         "label": "Photo library",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
           "pose": false,
@@ -240,6 +256,7 @@
           "embed_frame": true,
           "faces": true,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": false,
@@ -326,7 +343,7 @@
         "label": "Plate reading",
         "available": true,
         "sentence": null,
-        "needs": ["detect"]
+        "needs": ["plates"]
       },
       {
         "feature": "poses",
@@ -392,6 +409,7 @@
       "embed_frame": true,
       "faces": false,
       "ocr": true,
+      "plates": true,
       "near_duplicates": true,
       "signals": true,
       "clustering": true,
@@ -408,7 +426,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -496,6 +514,18 @@
         "note": null
       },
       {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": "Plate reading is switched in the privacy settings, not here."
+      },
+      {
         "stage": "near_duplicates",
         "label": "Duplicate stacks",
         "description": "New photos are grouped with the photos that look almost the same.",
@@ -558,6 +588,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -579,6 +610,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -600,6 +632,7 @@
           "embed_frame": true,
           "faces": false,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": true,
           "clustering": true,
@@ -611,7 +644,7 @@
       {
         "name": "photo_library",
         "label": "Photo library",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
           "pose": false,
@@ -621,6 +654,7 @@
           "embed_frame": true,
           "faces": false,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": false,
@@ -707,7 +741,7 @@
         "label": "Plate reading",
         "available": true,
         "sentence": null,
-        "needs": ["detect"]
+        "needs": ["plates"]
       },
       {
         "feature": "poses",
@@ -773,6 +807,7 @@
       "embed_frame": false,
       "faces": false,
       "ocr": false,
+      "plates": false,
       "near_duplicates": false,
       "signals": false,
       "clustering": true,
@@ -789,7 +824,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -877,6 +912,18 @@
         "note": null
       },
       {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Plates is not available for this kind of project.",
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
         "stage": "near_duplicates",
         "label": "Duplicate stacks",
         "description": "New photos are grouped with the photos that look almost the same.",
@@ -939,6 +986,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -960,6 +1008,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -981,6 +1030,7 @@
           "embed_frame": true,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": true,
@@ -992,7 +1042,7 @@
       {
         "name": "photo_library",
         "label": "Photo library",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": null,
         "available": false,
         "unavailable_reason": "This kind of project cannot use this preset."
@@ -1048,13 +1098,6 @@
         "available": true,
         "sentence": null,
         "needs": ["embed_crops", "clustering"]
-      },
-      {
-        "feature": "plates",
-        "label": "Plate reading",
-        "available": true,
-        "sentence": null,
-        "needs": ["detect"]
       },
       {
         "feature": "poses",
@@ -1114,6 +1157,7 @@
       "embed_frame": true,
       "faces": true,
       "ocr": true,
+      "plates": true,
       "near_duplicates": true,
       "signals": true,
       "clustering": true,
@@ -1130,7 +1174,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -1218,6 +1262,18 @@
         "note": null
       },
       {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": "Plate reading is switched in the privacy settings, not here."
+      },
+      {
         "stage": "near_duplicates",
         "label": "Duplicate stacks",
         "description": "New photos are grouped with the photos that look almost the same.",
@@ -1280,6 +1336,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -1301,6 +1358,7 @@
           "embed_frame": false,
           "faces": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -1322,6 +1380,7 @@
           "embed_frame": true,
           "faces": true,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": true,
           "clustering": true,
@@ -1333,7 +1392,7 @@
       {
         "name": "photo_library",
         "label": "Photo library",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
           "pose": false,
@@ -1343,6 +1402,7 @@
           "embed_frame": true,
           "faces": true,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": false,
@@ -1429,7 +1489,7 @@
         "label": "Plate reading",
         "available": true,
         "sentence": null,
-        "needs": ["detect"]
+        "needs": ["plates"]
       },
       {
         "feature": "poses",
