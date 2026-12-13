@@ -28,6 +28,7 @@ STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
     'embed_frame': 'Whole-photo vectors',
     'faces': 'Faces',
     'ocr': 'Text in photos',
+    'plates': 'Plates',
     'near_duplicates': 'Duplicate stacks',
     'signals': 'Colors and sharpness',
     'clustering': 'Clusters',
@@ -42,6 +43,7 @@ STAGE_DESCRIPTIONS: Final[Mapping[ProcessingStage, str]] = {
     'embed_frame': 'Each new photo gets one vector, which search by meaning uses.',
     'faces': 'Faces are found in new photos and grouped into people.',
     'ocr': 'Text in new photos is read so it can be searched.',
+    'plates': 'Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.',
     'near_duplicates': 'New photos are grouped with the photos that look almost the same.',
     'signals': 'Colors, sharpness and exposure are measured for culling.',
     'clustering': 'New objects are placed in clusters when they are added.',
@@ -91,7 +93,7 @@ FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'objects': 'Objects are not detected in new photos.',
     'clusters': 'New objects are not placed in clusters.',
     'assist_loop': 'AI labeling by cluster has no clusters to work on.',
-    'plates': 'Plate reading finds nothing in new photos: object detection is off.',
+    'plates': 'Plates in new photos are not read, so they cannot be found in plate search.',
     'poses': 'Poses are not found in new photos.',
     'prompt_objects': 'Your prompt set is not run on new photos.',
 }
@@ -135,6 +137,8 @@ BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'clustering': 'Place the objects stored before into clusters.',
 }
 
+PLATES_SWITCH_NOTE: Final = 'Plate reading is switched in the privacy settings, not here.'
+
 LINKED_PLATE_TEXT: Final = 'Plate text is set in its own section.'
 LINKED_VLM: Final = 'AI labeling is set in its own section.'
 LINKED_VIDEO_ON: Final = 'Videos are analyzed with the choice in the video section.'
@@ -149,6 +153,7 @@ VIDEO_STAGE_LABELS: Final[Mapping[VideoStage, str]] = {
     'faces': 'Faces',
     'embed_frame': 'Whole-frame vectors',
     'ocr': 'Text in frames',
+    'plates': 'Plates',
     'pose': 'Poses',
     'open_vocab': 'Prompts (SAM 3)',
 }
@@ -157,6 +162,10 @@ VIDEO_STAGE_DESCRIPTIONS: Final[Mapping[VideoStage, str]] = {
     'faces': 'Faces are found in the frames of new videos and grouped into people.',
     'embed_frame': 'Each sampled frame of a new video gets one vector, which search by meaning uses.',
     'ocr': 'Text in the frames of new videos is read so it can be searched.',
+    'plates': (
+        'Plates on the vehicles in new videos are read from the best still of each vehicle, one of the stills '
+        'sampled while it is tracked, so a vehicle seen for less than one sampling interval may never be read.'
+    ),
     'pose': (
         'Key points of the people in sampled frames are found, on the stills kept for labeling.'
     ),
@@ -182,6 +191,8 @@ VIDEO_FEATURE_LABELS: Final[Mapping[str, str]] = {
     'video_people': 'People in videos',
     'video_meaning': 'Search by meaning in videos',
     'video_text': 'Text in videos',
+    'video_plates': 'Plates in videos',
+    'video_following': 'Following vehicles in videos',
     'video_poses': 'Poses in videos',
     'video_prompts': 'Prompts on videos',
 }
@@ -195,6 +206,12 @@ VIDEO_FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     ),
     'video_meaning': 'Newly analyzed videos cannot be found by meaning.',
     'video_text': 'Text in newly analyzed videos is not read, so it cannot be searched.',
+    'video_plates': (
+        'Plates in newly analyzed videos are not read, so they cannot be found in plate search or followed.'
+    ),
+    'video_following': (
+        'Vehicles in newly analyzed videos are not tracked, so following cannot be checked.'
+    ),
     'video_poses': 'Poses are not found in newly analyzed videos.',
     'video_prompts': 'Your prompt set is not run on newly analyzed videos.',
 }
@@ -203,6 +220,7 @@ VIDEO_BACKFILL_SENTENCES: Final[Mapping[VideoStage, str]] = {
     'faces': 'Find faces in the videos analyzed while faces were off.',
     'embed_frame': 'Make whole-frame vectors for the videos analyzed without them.',
     'ocr': 'Read the text of the videos analyzed while text reading was off.',
+    'plates': 'Read the plates of the videos analyzed without them.',
 }
 VIDEO_ENGINE_NOTE: Final = 'No video engine here can run this; videos will wait.'
 # What the Processing page says when a video task runs although the photo task of the same name is off.

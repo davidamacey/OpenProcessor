@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from src.clients.video_engine import ReplicaStatus
     from src.db.repos.settings import SettingsRow
     from src.domain.processing_choice import ProcessingStage
-    from src.domain.video_choice import VideoChoice, VideoStage
+    from src.domain.video_choice import VideoChoice, VideoFacts, VideoStage
     from src.schemas.curation.processing import (
         VideoBackfillStep,
         VideoChoiceBody,
@@ -69,9 +69,9 @@ async def _view(
     project_id: uuid.UUID,
     choice: VideoChoice,
     row: SettingsRow | None,
+    facts: VideoFacts,
     backfill: Sequence[VideoBackfillStep] = (),
 ) -> VideoChoiceView:
-    facts = await video_processing_facts.gather()
     return build_video_view(
         choice,
         facts,
@@ -91,8 +91,9 @@ async def get(session: AsyncSession, project_id: uuid.UUID) -> VideoChoiceView:
     Raises:
         StoredChoiceInvalidError: the stored document breaks the rules (write a new one to repair it).
     """
-    stored = await processing_store.read_video(session, project_id)
-    return await _view(session, project_id, stored.choice, stored.row)
+    facts = await video_processing_facts.gather()
+    stored = await processing_store.read_video(session, project_id, facts)
+    return await _view(session, project_id, stored.choice, stored.row, facts)
 
 
 async def preview(
@@ -105,7 +106,7 @@ async def preview(
     """
     facts = await video_processing_facts.gather()
     choice, row = await processing_store.preview_video(session, project_id, body, facts)
-    return await _view(session, project_id, choice, row)
+    return await _view(session, project_id, choice, row, facts)
 
 
 async def put(
@@ -118,15 +119,15 @@ async def put(
         ChoiceError: the proposal breaks the rules (nothing is written).
         RequestRejectedError: 409 ``revision_conflict`` for a stale ``expected_revision``.
     """
+    facts = await video_processing_facts.gather()
     try:
         before: frozenset[VideoStage] | None = (
-            await processing_store.read_video(session, project_id)
+            await processing_store.read_video(session, project_id, facts)
         ).choice.stages
     except processing_store.StoredChoiceInvalidError:
         before = None
-    facts = await video_processing_facts.gather()
     stored = await processing_store.write_video(
         session, project_id, body, facts, expected_revision=body.expected_revision
     )
     steps = [] if before is None else video_backfill_steps(stored.choice.stages - before)
-    return await _view(session, project_id, stored.choice, stored.row, steps)
+    return await _view(session, project_id, stored.choice, stored.row, facts, steps)

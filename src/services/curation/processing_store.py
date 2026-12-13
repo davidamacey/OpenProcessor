@@ -193,7 +193,20 @@ async def preview(
     """
     choice = _proposed(proposal, kind)
     async with project_tx(session, project_id):
-        return choice, await settings_repo.get_settings(session, project_id)
+        row = await settings_repo.get_settings(session, project_id)
+        return _with_plates_as_read(choice, await _switches(session, project_id, kind, row)), row
+
+
+def _with_plates_as_read(
+    choice: ProcessingChoice, switches: stage_switches.Switches
+) -> ProcessingChoice:
+    """``choice`` as a read after the write would show it: ``plates`` follows the library's plate mode, which a
+    write never moves, so a preview must not show the proposal's value of it. (``faces`` is written with the choice,
+    so the proposal's value is what the write stores.)"""
+    stages = choice.stages - {'plates'}
+    if 'plates' in switches.on and 'detect' in stages:
+        stages |= {'plates'}
+    return ProcessingChoice(choice.kind, choice.preset, stages)
 
 
 async def write(
@@ -310,32 +323,40 @@ async def video_switches(
     return (await _switches(session, project_id, 'library', row)).on
 
 
-def video_of_row(row: SettingsRow | None, live: frozenset[Switch]) -> StoredVideoProcessing:
-    """The video choice stored in ``row`` under the switches ``live`` (:func:`video_switches`)."""
+def video_of_row(
+    row: SettingsRow | None, live: frozenset[Switch], facts: VideoFacts | None = None
+) -> StoredVideoProcessing:
+    """The video choice stored in ``row`` under the switches ``live`` (:func:`video_switches`) and the model
+    ``facts`` (left out: plates are judged from the kept classes alone)."""
     revision = 0 if row is None else row.revision
     try:
         choice = stored_video_choice(
-            None if row is None else row.video_processing, allowed=live, on=live
+            None if row is None else row.video_processing, allowed=live, on=live, facts=facts
         )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
     return StoredVideoProcessing(choice, revision, row)
 
 
-async def read_video_in_tx(session: AsyncSession, project_id: uuid.UUID) -> StoredVideoProcessing:
+async def read_video_in_tx(
+    session: AsyncSession, project_id: uuid.UUID, facts: VideoFacts | None = None
+) -> StoredVideoProcessing:
     """The library's video choice (``full`` when it never stored one) inside the caller's project transaction.
+    ``facts`` say what the detectors find (see :func:`video_of_row`).
 
     Raises:
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
     row = await settings_repo.get_settings(session, project_id)
-    return video_of_row(row, await video_switches(session, project_id, row))
+    return video_of_row(row, await video_switches(session, project_id, row), facts)
 
 
-async def read_video(session: AsyncSession, project_id: uuid.UUID) -> StoredVideoProcessing:
+async def read_video(
+    session: AsyncSession, project_id: uuid.UUID, facts: VideoFacts | None = None
+) -> StoredVideoProcessing:
     """:func:`read_video_in_tx` in its own project transaction."""
     async with project_tx(session, project_id):
-        return await read_video_in_tx(session, project_id)
+        return await read_video_in_tx(session, project_id, facts)
 
 
 def proposed_video_choice(
@@ -387,7 +408,13 @@ async def preview_video(
     """
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id)
-        return await _proposed_video(session, project_id, proposal, row, facts), row
+        choice = await _proposed_video(session, project_id, proposal, row, facts)
+        live = await video_switches(session, project_id, row)
+        # as a read after the write would show it: the switched stages follow the library's settings
+        return (
+            stored_video_choice(stored_video_form(choice), allowed=live, on=live, facts=facts),
+            row,
+        )
 
 
 async def write_video(
@@ -414,7 +441,7 @@ async def write_video(
             {'video_processing': stored_video_form(choice)},
             expected_revision,
         )
-        return video_of_row(saved, await video_switches(session, project_id, saved))
+        return video_of_row(saved, await video_switches(session, project_id, saved), facts)
 
 
 async def clone_video(

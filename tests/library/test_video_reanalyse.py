@@ -390,6 +390,7 @@ async def test_a_choice_on_the_route_is_stored_as_each_videos_own_choice(
                 'faces': False,
                 'embed_frame': False,
                 'ocr': True,
+                'plates': False,
                 'pose': False,
                 'open_vocab': False,
             }
@@ -454,6 +455,7 @@ async def test_ocr_asked_after_a_full_analysis_runs_the_union_so_nothing_is_lost
             'faces': False,
             'embed_frame': False,
             'ocr': True,
+            'plates': False,
             'pose': False,
             'open_vocab': False,
         }

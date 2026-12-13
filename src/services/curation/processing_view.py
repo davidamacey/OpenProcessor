@@ -88,10 +88,14 @@ def _unavailable(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingS
 
 
 def _notes(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingStage, str]:
-    """The sentence about a stage in this project: the region profile's, while the stage is on."""
+    """The sentence about a stage in this project: the region profile's, while the stage is on, and for a library
+    where the plate switch is."""
+    out: dict[ProcessingStage, str] = {}
     if facts.region_note and 'region' in choice.stages:
-        return {'region': facts.region_note}
-    return {}
+        out['region'] = facts.region_note
+    if 'plates' in FAMILIES[choice.kind].allowed:
+        out['plates'] = words.PLATES_SWITCH_NOTE
+    return out
 
 
 def _linked(choice: ProcessingChoice, facts: ViewFacts) -> list[LinkedSwitch]:

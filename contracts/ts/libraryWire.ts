@@ -5811,6 +5811,7 @@ export interface VideoStages {
   faces: boolean;
   embed_frame: boolean;
   ocr: boolean;
+  plates: boolean;
   pose: boolean;
   open_vocab: boolean;
 }

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import get_args
 
 import pytest
-from _switch_sets import faces_switch
+from _switch_sets import ALL, NONE, faces_switch
 
 from src.domain import processing_words as words
 from src.domain.stage_choice import ChoiceError
@@ -95,8 +95,16 @@ def _stored(stages: dict[str, bool] | None = None, **extra) -> dict:
 
 class TestFamily:
     def test_the_vocabulary_and_the_built_stages(self) -> None:
-        assert VIDEO_STAGES == ('detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab')
-        assert VIDEO.built == FULL | {'pose', 'open_vocab'}
+        assert VIDEO_STAGES == (
+            'detect',
+            'faces',
+            'embed_frame',
+            'ocr',
+            'plates',
+            'pose',
+            'open_vocab',
+        )
+        assert VIDEO.built == FULL | {'plates', 'pose', 'open_vocab'}
         assert VIDEO.allowed == frozenset(VIDEO_STAGES)
 
     def test_label_objects_is_a_preset_of_detect_alone(self) -> None:
@@ -245,22 +253,21 @@ class TestResolve:
 
 class TestUnrunnable:
     def test_each_stage_says_why_this_server_cannot_run_it(self) -> None:
-        assert unrunnable(FACTS, detector=None, allowed=faces_switch(True)) == {
+        assert unrunnable(FACTS, detector=None, allowed=ALL) == {
             'pose': 'model_missing',
             'open_vocab': 'model_missing',
         }
-        assert unrunnable(FACTS, detector='nothing_here', allowed=faces_switch(False)) == {
+        assert unrunnable(FACTS, detector='nothing_here', allowed=NONE) == {
             'detect': 'model_missing',
             'faces': 'faces_disabled',
+            'plates': 'plates_disabled',
             'pose': 'model_missing',
             'open_vocab': 'model_missing',
         }
-        assert unrunnable(_POSE_FACTS, detector=None, allowed=faces_switch(True)) == {
+        assert unrunnable(_POSE_FACTS, detector=None, allowed=ALL) == {
             'open_vocab': 'model_missing'
         }
-        assert unrunnable(_SEGMENTER_FACTS, detector=None, allowed=faces_switch(True)) == {
-            'pose': 'model_missing'
-        }
+        assert unrunnable(_SEGMENTER_FACTS, detector=None, allowed=ALL) == {'pose': 'model_missing'}
 
 
 class TestStored:
@@ -304,7 +311,8 @@ class TestStored:
         )
         form = stored_video_form(wrote)
         assert 'faces' not in form['stages']
-        assert set(form['stages']) == set(VIDEO_STAGES) - {'faces'}
+        assert 'plates' not in form['stages']
+        assert set(form['stages']) == set(VIDEO_STAGES) - {'faces', 'plates'}
         assert form['classes'] == ['plate']
         read = stored_video_choice(form, allowed=faces_switch(True), on=faces_switch(True))
         assert read == VideoChoice(

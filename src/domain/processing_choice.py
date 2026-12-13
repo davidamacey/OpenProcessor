@@ -62,6 +62,7 @@ ProcessingStage = Literal[
     'embed_frame',
     'faces',
     'ocr',
+    'plates',
     'near_duplicates',
     'signals',
     'clustering',
@@ -78,6 +79,7 @@ KINDS: Final[tuple[ChoiceKind, ...]] = get_args(ChoiceKind)
 
 STAGE_REQUIRES: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
     'region': ('detect',),
+    'plates': ('detect',),
     'clustering': ('embed_crops',),
     'near_duplicates': ('embed_frame',),
 }
@@ -118,7 +120,8 @@ _FULL_LIBRARY: Final = frozenset[ProcessingStage](
         'clustering',
     }
 )
-# ``pose`` and ``open_vocab`` are in no preset: a person turns them on (plan 13 section 4.6 and 4.7).
+# ``pose`` and ``open_vocab`` are in no preset: a person turns them on (plan 13 section 4.6 and 4.7). ``plates``
+# is in none either: it is switched (the library's plate mode), not chosen.
 _FULL_WORKSPACE: Final = _FULL_LIBRARY & KIND_ALLOWED['workspace']
 PRESET_STAGES: Final[
     Mapping[PresetName, Mapping[ChoiceKind, frozenset[ProcessingStage] | None]]
@@ -139,9 +142,9 @@ PRESET_STAGES: Final[
 }
 """The stages of each preset for each kind. ``None`` is a preset the kind refuses."""
 
-# The engine branches a stage runs. ``region`` only gates the region stage at ingest (the plate pass
-# is the one branch use of it), and ``near_duplicates``, ``clustering``, ``previews`` and ``open_vocab``
-# (the segmenter pass after the ingest) gate Python steps, so none of the five is an engine branch here.
+# The engine branches a stage runs. ``region`` only gates the region stage at ingest, and ``plates`` the follow-up
+# plate job; ``near_duplicates``, ``clustering``, ``previews`` and ``open_vocab`` (the segmenter pass after the
+# ingest) gate Python steps, so none of the six is an engine branch here.
 _STAGE_BRANCHES: Final[Mapping[ProcessingStage, tuple[Branch, ...]]] = {
     'detect': ('detect',),
     'pose': ('pose',),
@@ -162,7 +165,7 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[ProcessingStage, ...]]] = {
     'objects': ('detect',),
     'clusters': ('embed_crops', 'clustering'),
     'assist_loop': ('embed_crops', 'clustering'),
-    'plates': ('detect',),
+    'plates': ('plates',),
     'poses': ('pose',),
     'prompt_objects': ('open_vocab',),
 }
@@ -192,7 +195,7 @@ def _family(kind: ChoiceKind) -> StageFamily[ProcessingStage, PresetName]:
         requires=STAGE_REQUIRES,
         requires_any=STAGE_REQUIRES_ANY,
         feature_needs=FEATURE_NEEDS,
-        switched={'faces': 'faces'},
+        switched={'faces': 'faces', 'plates': 'plates'},
         allowed=KIND_ALLOWED[kind],
         built=frozenset(STAGES),
         default='full',

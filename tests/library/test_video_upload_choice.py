@@ -12,6 +12,7 @@ from _switch_sets import faces_switch
 from src.core.exceptions import RequestRejectedError
 from src.domain.content_ref import ContentRef
 from src.domain.video_choice import (
+    VIDEO_STAGES,
     VideoFacts,
     resolve_video_choice,
     stored_video_choice,
@@ -47,7 +48,7 @@ LIBRARY_WITHOUT_OCR = ChoiceInputs(
 
 
 def _stages(**on: bool) -> dict[str, bool]:
-    base = dict.fromkeys(('detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'), False)
+    base: dict[str, bool] = dict.fromkeys(VIDEO_STAGES, False)
     return {**base, **on}
 
 

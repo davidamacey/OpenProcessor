@@ -108,6 +108,7 @@ def build_video_view(
         for stage, reason in unrunnable(facts, detector=choice.detector, allowed=allowed).items()
     }
     notes = {} if replicas is None else engine_notes(choice, facts, replicas)
+    switch_notes: dict[VideoStage, str] = {'plates': words.PLATES_SWITCH_NOTE}
     return VideoChoiceView(
         preset=choice.preset,
         stages=video_stage_set(choice.stages),
@@ -118,7 +119,14 @@ def build_video_view(
         revision=revision,
         stage_rows=[
             row.model_copy(update={'engine_note': notes.get(row.stage)})
-            for row in stage_rows(VIDEO, words.VIDEO, choice.stages, VideoStageRow, reasons=reasons)
+            for row in stage_rows(
+                VIDEO,
+                words.VIDEO,
+                choice.stages,
+                VideoStageRow,
+                reasons=reasons,
+                notes=switch_notes,
+            )
         ],
         presets=preset_options(
             VIDEO,

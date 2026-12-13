@@ -74,8 +74,8 @@ async def choice_inputs(session: AsyncSession, project: uuid.UUID) -> ChoiceInpu
         IngestProfileUnresolvedError: the project's detection profile names no detector.
         ModelUnreadableError: an offered model's manifest cannot be read.
     """
-    stored = await read_video_in_tx(session, project)
     facts = await video_processing_facts.gather()
+    stored = await read_video_in_tx(session, project, facts)
     return ChoiceInputs(stored.choice, await video_switches(session, project, stored.row), facts)
 
 
@@ -159,7 +159,9 @@ def asked_choice(inputs: ChoiceInputs, video: StoredRun) -> VideoChoice:
     """What a run of ``video`` is asked to do: its own choice, else the library's."""
     if video.requested_choice is None:
         return inputs.library
-    return stored_video_choice(video.requested_choice, allowed=inputs.live, on=inputs.live)
+    return stored_video_choice(
+        video.requested_choice, allowed=inputs.live, on=inputs.live, facts=inputs.facts
+    )
 
 
 def stored_stages_of(video: StoredRun) -> frozenset[VideoStage] | None:
@@ -234,7 +236,7 @@ def plan_for(inputs: ChoiceInputs, video: StoredRun) -> RunChoice | Refusal:
                 # a loss the person did not confirm: the models or the faces ceiling changed since the request
                 return Refusal('would_drop_outputs')
         elif video.analysed_stages is None:
-            run = stored_video_choice(None, allowed=inputs.live, on=inputs.live)
+            run = stored_video_choice(None, allowed=inputs.live, on=inputs.live, facts=inputs.facts)
         else:
             run = analysed_video_choice(
                 video.analysed_stages, video.analysed_choice, video.sample_every_s

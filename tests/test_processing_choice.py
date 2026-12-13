@@ -7,11 +7,12 @@ from itertools import combinations
 from typing import get_args
 
 import pytest
-from _switch_sets import NONE, faces_switch
+from _switch_sets import ALL, NONE, faces_switch
 
 from src.config.projects import ProjectKind
 from src.domain import processing_words as words
 from src.domain.processing_choice import (
+    FAMILIES,
     FEATURE_NEEDS,
     KIND_ALLOWED,
     KINDS,
@@ -45,19 +46,18 @@ def _set(name: PresetName, kind: ChoiceKind) -> frozenset[ProcessingStage]:
     return chosen
 
 
+_STORED_KEYS = [s for s in STAGES if s not in FAMILIES['library'].switched]
 NAMED = tuple(p for p in PRESETS if p != 'custom')
 
 
 def _refused(kind: ChoiceKind, **kw) -> ChoiceError:
-    kw.setdefault('allowed', faces_switch(True))
+    kw.setdefault('allowed', ALL)
     with pytest.raises(ChoiceError) as err:
         resolve_choice(kind, **kw)
     return err.value
 
 
-def _reason(
-    kind: ChoiceKind, stages: set[str], *, allowed: frozenset[Switch] = faces_switch(True)
-) -> tuple:
+def _reason(kind: ChoiceKind, stages: set[str], *, allowed: frozenset[Switch] = ALL) -> tuple:
     err = _refused(kind, stages=stages, allowed=allowed)
     return err.reason, err.stage
 
@@ -260,6 +260,7 @@ class TestRefusals:
     def test_the_dependency_table_is_the_plans(self) -> None:
         assert dict(STAGE_REQUIRES) == {
             'region': ('detect',),
+            'plates': ('detect',),
             'clustering': ('embed_crops',),
             'near_duplicates': ('embed_frame',),
         }
@@ -269,6 +270,7 @@ class TestRefusals:
         ('stage', 'missing'),
         [
             ('region', 'detect'),
+            ('plates', 'detect'),
             ('embed_crops', 'detect'),
             ('clustering', 'embed_crops'),
             ('near_duplicates', 'embed_frame'),
@@ -277,7 +279,7 @@ class TestRefusals:
     def test_every_dependency_edge_is_refused_and_names_the_missing_stage(
         self, stage: ProcessingStage, missing: str
     ) -> None:
-        err = _refused('library', stages={stage}, allowed=faces_switch(True))
+        err = _refused('library', stages={stage}, allowed=ALL)
         assert (err.reason, err.stage) == ('missing_dependency', missing)
 
     def test_embed_crops_needs_detect_or_pose(self) -> None:
@@ -296,7 +298,7 @@ class TestRefusals:
         )
 
     def test_a_stored_pose_only_crop_choice_reads_and_one_with_neither_is_refused(self) -> None:
-        keys = dict.fromkeys((s for s in STAGES if s != 'faces'), False)
+        keys = dict.fromkeys(_STORED_KEYS, False)
         ok = stored_choice(
             'library',
             {'preset': 'custom', 'stages': {**keys, 'pose': True, 'embed_crops': True}},
@@ -394,7 +396,7 @@ class TestRefusals:
 
 class TestStoredChoice:
     def _stored(self, kind: ChoiceKind, **stages: bool) -> dict:
-        keys = [s for s in STAGES if s != 'faces']
+        keys = _STORED_KEYS
         return {'preset': 'custom', 'stages': {s: stages.get(s, False) for s in keys}}
 
     def test_no_stored_choice_reads_as_full(self) -> None:
@@ -546,9 +548,7 @@ class TestEnginePlan:
         choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
         # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6)
         assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region', 'pose'}
-        every = resolve_choice(
-            'library', stages=set(STAGES) - {'previews'}, allowed=faces_switch(True)
-        )
+        every = resolve_choice('library', stages=set(STAGES) - {'previews'}, allowed=ALL)
         assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
@@ -574,15 +574,17 @@ class TestEffects:
 
     def test_everything_works_under_full(self) -> None:
         """Everything but the two features whose stages no preset sets (plan 13 section 4.6)."""
-        choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
+        choice = stored_choice('library', None, allowed=ALL, on=ALL)
         states = self._states(choice)
         assert {f for f, ok in states.items() if not ok} == {'poses', 'prompt_objects'}
         assert set(states) == set(FEATURE_NEEDS)
 
     def test_detect_and_label_loses_everything_but_objects_and_plates(self) -> None:
-        choice = resolve_choice('library', preset='detect_and_label', allowed=faces_switch(True))
+        written = resolve_choice('library', preset='detect_and_label', allowed=ALL)
+        choice = stored_choice('library', stored_form(written), allowed=ALL, on=ALL)
         on = {f for f, ok in self._states(choice).items() if ok}
-        assert on == {'objects', 'plates'}
+        # faces and plates are switched on beside the preset, so people and plates work too
+        assert on == {'objects', 'plates', 'people'}
 
     def test_photo_library_has_no_objects_and_no_clusters(self) -> None:
         states = self._states(
@@ -614,7 +616,7 @@ class TestEffects:
 
 
 def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
-    assert needed_by('detect') == ('region', 'embed_crops')
+    assert needed_by('detect') == ('region', 'embed_crops', 'plates')
     assert needed_by('pose') == ('embed_crops',)
     assert needed_by('embed_crops') == ('clustering',)
     assert needed_by('embed_frame') == ('near_duplicates',)

@@ -6,9 +6,12 @@ kept stills, what the engine and the still plan are told for a choice, and what 
 already stored (:func:`reanalysis_plan`, which never drops one unasked). Pure rules: no I/O, no pydantic; what
 needs the model repository or the settings (:class:`VideoFacts`) is gathered by the service layer and passed in.
 
-Faces are one switch, as for photos: the ``faces`` stage is on only while the library's setting and the deployment's
+Faces and plates are switches, as for photos: a switched stage (``faces``, ``plates``) is on only while the library's setting and the deployment's
 are both on (``on`` and ``allowed``), the stored document never holds it, and a stage set that names it past either is
-refused with ``faces_disabled``. A preset means its stages this server can run.
+refused with ``faces_disabled`` or ``plates_disabled``. A preset means its stages this server can run. ``plates`` also
+needs a vehicle: it runs only while the detector finds cars, trucks, buses or motorcycles and the classes kept (when
+narrowed) keep one (:func:`can_read_plates`); a stage set naming it otherwise is refused ``no_vehicle_class``, and a read
+does not add it.
 
 The kept stills are the third thing a choice carries beside its stages and its interval: ``keep_stills`` keeps the
 stills that hold boxes, so they can be sent to a labeling project. The preset ``label_objects`` is ``detect`` alone
@@ -28,6 +31,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
+from src.config.library_plates import VEHICLE_CLASSES
 from src.domain import stage_choice
 from src.domain.processing_plan import BRANCHES, Branch
 from src.domain.stage_choice import ChoiceError, ChoiceErrorReason, StageFamily, Switch
@@ -38,7 +42,7 @@ from src.utils.class_names import normalize_class_name
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-VideoStage = Literal['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab']
+VideoStage = Literal['detect', 'faces', 'embed_frame', 'ocr', 'plates', 'pose', 'open_vocab']
 VideoPresetName = Literal['full', 'find_in_videos', 'label_objects', 'custom']
 LossKind = Literal['stage_not_runnable', 'faces_off', 'detector_replaced', 'classes_narrowed']
 
@@ -51,6 +55,8 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[VideoStage, ...]]] = {
     'video_people': ('faces',),
     'video_meaning': ('embed_frame',),
     'video_text': ('ocr',),
+    'video_plates': ('plates',),
+    'video_following': ('detect',),
     'video_poses': ('pose',),
     'video_prompts': ('open_vocab',),
 }
@@ -63,9 +69,9 @@ VIDEO: Final[StageFamily[VideoStage, VideoPresetName]] = StageFamily(
         'find_in_videos': frozenset({'faces', 'embed_frame', 'ocr'}),
         'label_objects': frozenset({'detect'}),
     },
-    requires={},
+    requires={'plates': ('detect',)},
     feature_needs=FEATURE_NEEDS,
-    switched={'faces': 'faces'},
+    switched={'faces': 'faces', 'plates': 'plates'},
     allowed=frozenset(VIDEO_STAGES),
     built=frozenset(VIDEO_STAGES),
     default='full',
@@ -78,6 +84,9 @@ KEEP_STILLS: Final = 'keep_stills'
 """The name a refusal gives for the switch (the stage-shaped field of ``missing_dependency``)."""
 NEEDS_KEPT_STILLS: Final[frozenset[VideoStage]] = frozenset({'pose', 'open_vocab'})
 """The stages whose results are boxes on a kept still: without the stills there is nothing to label."""
+
+_VEHICLES: Final = frozenset(normalize_class_name(c) for c in VEHICLE_CLASSES)
+
 
 _EXTRA_KEYS: Final = frozenset({'detector', 'classes', 'sample_every_s', 'keep_stills'})
 
@@ -150,6 +159,19 @@ def _normalized_classes(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(out))
 
 
+def can_read_plates(detector: str | None, classes: Iterable[str], facts: VideoFacts | None) -> bool:
+    """Whether plates can be read from the video's detections: the classes kept (empty: every class) include a
+    vehicle and, when ``facts`` are known, the detector finds at least one (``detector`` ``None``: the default).
+    ``facts`` left out checks the kept classes alone, for a reader that has not gathered them."""
+    kept = tuple(classes)
+    if kept and not _VEHICLES.intersection(kept):
+        return False
+    if facts is None:
+        return True
+    found = facts.detectors.get(detector or facts.default_detector, ())
+    return any(normalize_class_name(name) in _VEHICLES for name in found)
+
+
 def preset_of(stages: frozenset[VideoStage], keep_stills: bool) -> VideoPresetName:
     """The preset whose stages and kept stills ``stages`` and ``keep_stills`` are, else ``custom``. A set equal to
     ``label_objects`` is that preset only while the stills are kept."""
@@ -179,6 +201,8 @@ def unrunnable(
             out[stage] = 'stage_not_built'
         elif switch is not None and switch not in allowed:
             out[stage] = stage_choice.DISABLED_REASON[switch]
+        elif stage == 'plates' and not can_read_plates(detector, (), facts):
+            out[stage] = 'no_vehicle_class'
         elif (
             (stage == 'detect' and (detector or facts.default_detector) not in facts.detectors)
             or (stage == 'pose' and not facts.pose_installed)
@@ -206,7 +230,8 @@ def resolve_video_choice(
 
     Raises:
         ChoiceError: the choice cannot run exactly as written: a core rule (``preset_not_supported``,
-            ``stage_not_supported``, ``stage_not_built``, ``faces_disabled``, ``plates_disabled``, ``missing_dependency``),
+            ``stage_not_supported``, ``stage_not_built``, ``faces_disabled``, ``plates_disabled``, ``missing_dependency``,
+            ``no_vehicle_class``),
             ``bad_interval``, ``model_missing`` (a stage whose model is not installed, or a detector that is not
             offered), ``detector_not_detect`` or ``unknown_class`` (a name the detector does not have).
         ValueError: both or neither of ``preset`` and ``stages`` were given (the wire model refuses it first).
@@ -232,6 +257,8 @@ def resolve_video_choice(
         unknown = next((c for c in wanted if c not in known), None)
         if unknown is not None:
             raise ChoiceError('unknown_class', unknown)
+        if 'plates' in chosen and not can_read_plates(model, wanted, facts):
+            raise ChoiceError('no_vehicle_class', 'plates')
     problems = unrunnable(facts, detector=detector, allowed=allowed)
     missing = next(
         (s for s in VIDEO_STAGES if s in chosen and problems.get(s) == 'model_missing'), None
@@ -254,12 +281,18 @@ def stored_video_form(choice: VideoChoice) -> dict[str, Any]:
 
 
 def stored_video_choice(
-    stored: Mapping[str, object] | None, *, allowed: frozenset[Switch], on: frozenset[Switch]
+    stored: Mapping[str, object] | None,
+    *,
+    allowed: frozenset[Switch],
+    on: frozenset[Switch],
+    facts: VideoFacts | None = None,
 ) -> VideoChoice:
     """The choice a library's videos run: its stored document, or ``full`` with the default detector, every
     class and the default interval when it has none. A switched stage is on only when its switch is in both
-    ``on`` (the library's settings) and ``allowed`` (the deployment's). The stored ``preset`` is not trusted. Whether the models
-    are installed is not read here: a choice that later loses its model is not repaired, the job refuses it.
+    ``on`` (the library's settings) and ``allowed`` (the deployment's), and ``plates`` only while the detector can give a
+    vehicle (:func:`can_read_plates`; ``facts`` left out checks the kept classes alone). The stored ``preset`` is not
+    trusted. Whether the models are installed is not read here: a choice that later loses its model is not repaired,
+    the job refuses it.
 
     Raises:
         ChoiceError: ``stored_malformed`` for a document of the wrong shape, ``bad_interval``,
@@ -273,7 +306,14 @@ def stored_video_choice(
         extra_keys=_EXTRA_KEYS,
     )
     if stored is None:
-        return VideoChoice(name, chosen, None, (), DEFAULT_SAMPLE_EVERY_S, False)
+        return VideoChoice(
+            name,
+            _readable(chosen, None, (), facts),
+            None,
+            (),
+            DEFAULT_SAMPLE_EVERY_S,
+            False,
+        )
     detector, wanted = _checked_detector(stored['detector']), _checked_classes(stored['classes'])
     interval, keep = stored['sample_every_s'], stored['keep_stills']
     if (
@@ -288,7 +328,9 @@ def stored_video_choice(
         raise ChoiceError('stored_malformed')
     check_stills_kept(chosen, keep)
     name = preset_of(chosen, keep)
-    return VideoChoice(name, chosen, detector, wanted, float(interval), keep)
+    return VideoChoice(
+        name, _readable(chosen, detector, wanted, facts), detector, wanted, float(interval), keep
+    )
 
 
 def narrow_video(choice: VideoChoice, override: Mapping[str, bool]) -> VideoChoice:
@@ -468,6 +510,18 @@ def reanalysis_plan(
         asked.keep_stills,
     )
     return choice, tuple(sorted(losses, key=lambda loss: VIDEO_STAGES.index(loss.stage)))
+
+
+def _readable(
+    stages: frozenset[VideoStage],
+    detector: str | None,
+    classes: tuple[str, ...],
+    facts: VideoFacts | None,
+) -> frozenset[VideoStage]:
+    """``stages`` less ``plates`` when the detections cannot give a vehicle (a read does not add it)."""
+    if 'plates' in stages and not can_read_plates(detector, classes, facts):
+        return stages - {'plates'}
+    return stages
 
 
 def _checked_detector(value: object) -> str | None:
