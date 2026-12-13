@@ -23,7 +23,8 @@ pairs back. A change of a photo's capture time (a camera clock, a time edit) mov
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Final
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final
 
 import structlog
 
@@ -32,7 +33,7 @@ from src.db.repos import near_dup as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.edited_copies import EditedCopyCutMissingError
 from src.services.curation import processing_store
-from src.services.library import edited_copies, raw_pairs
+from src.services.library import edited_copies, raw_pairs, stack_pass
 from src.services.library.stack_ranking import rank_stacks
 from src.services.near_duplicates import profiles
 from src.services.near_duplicates.plan import level_plan
@@ -81,7 +82,36 @@ async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:
     )
 
 
-async def _complete(env: Env, run_id: uuid.UUID, touched: Collection[int] | None) -> None:
+@dataclass(frozen=True)
+class Completed:
+    """What the two passes did on a run: the edited-copy pass's counts and the RAW-pair pass's, or the refusal
+    of an encoder with no measured cut (then neither pass ran)."""
+
+    edited: stack_pass.Outcome | None = None
+    raw: raw_pairs.Result | None = None
+    refused: str | None = None
+
+    def result(self) -> dict[str, Any]:
+        """The counts as the job's result carries them (the miss counts of the RAW-pair pass included)."""
+        if self.refused is not None or self.edited is None or self.raw is None:
+            return {'refused': self.refused}
+        return {
+            'edited_copies': {
+                'stacks': self.edited.stacks,
+                'joined': self.edited.joined,
+                'edits': self.edited.edits,
+            },
+            'raw_pairs': {
+                'stacks': self.raw.written.stacks,
+                'joined': self.raw.written.joined,
+                'edits': self.raw.written.edits,
+                'ambiguous': self.raw.ambiguous,
+                'unscored': self.raw.unscored,
+            },
+        }
+
+
+async def _complete(env: Env, run_id: uuid.UUID, touched: Collection[int] | None) -> Completed:
     """The edited-copy pass, then the RAW-pair pass, on the run. An encoder with no measured cut is logged and
     skipped (it refuses both passes alike), so the stacks of the run stand without them; any other failure ends
     the job."""
@@ -97,7 +127,7 @@ async def _complete(env: Env, run_id: uuid.UUID, touched: Collection[int] | None
         pairs = await raw_pairs.stack_raw_pairs(env, run_id, touched)
     except EditedCopyCutMissingError as exc:
         log.warning('edited_copies_refused', run=str(run_id), error=str(exc))
-        return
+        return Completed(refused=str(exc))
     log.info(
         'raw_pairs_stacked',
         run=str(run_id),
@@ -106,15 +136,19 @@ async def _complete(env: Env, run_id: uuid.UUID, touched: Collection[int] | None
         ambiguous=pairs.ambiguous,
         unscored=pairs.unscored,
     )
+    return Completed(edited=done, raw=pairs)
 
 
-async def after_image_run(env: Env, run_id: uuid.UUID, touched: Collection[int] | None) -> None:
+async def after_image_run(
+    env: Env, run_id: uuid.UUID, touched: Collection[int] | None
+) -> Completed | None:
     """Stack the edited copies and the RAW pairs of the image-level run ``run_id`` that just became current:
     for the photos the run regrouped (``touched``), or every photo that can be one of them (``None``: a full
-    run). Only a library project has stacks to complete."""
+    run). What the passes did is returned for the job's result; ``None`` for a project with no stacks (only a
+    library project has stacks to complete)."""
     if current_project().record.kind != 'library':
-        return
-    await _complete(env, run_id, touched)
+        return None
+    return await _complete(env, run_id, touched)
 
 
 @asynccontextmanager
