@@ -290,7 +290,9 @@ def make_upload_world(
     ) -> up.Outcome:
         facts = rows.file_facts(path)
         server.stored[facts['image_id']] = facts['sha256']
-        return up.Outcome(status=204, result='accepted', protocol=protocol, cuts=3)
+        return up.Outcome(
+            status=204, result='accepted', protocol=protocol, cuts=3, answer_seconds=0.1
+        )
 
     monkeypatch.setattr(rows, 'run_one', fake_run)
     monkeypatch.setattr(
@@ -662,3 +664,93 @@ def test_a_too_large_refusal_of_a_file_below_one_that_was_kept_still_fails(
 def test_only_the_three_answers_of_the_async_server_are_tolerated() -> None:
     assert rows.TOLERATED_RESULTS == ('accepted', 'duplicate', 'member')
     assert 'ingested' not in rows.TOLERATED_RESULTS
+
+
+# ------------------------------------------------------------------ the wait for `kept` and the answer time
+
+
+def waits_recorded(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waits: list[float] = []
+    monkeypatch.setattr(rows, 'pause', waits.append)
+    return waits
+
+
+def test_verify_is_asked_again_after_recheck_after_s_until_every_file_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, _ = make_upload_world(tmp_path, monkeypatch)
+    server.processing_rounds = 2
+    server.recheck_after_s = 7
+    waits = waits_recorded(monkeypatch)
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    got = {v['bar']: v['verdict'] for v in out}
+    assert waits == [7, 7]
+    assert got['upload_sha256_not_kept'] == 'pass'
+    assert got['upload_processing_left_after_wait'] == 'pass'
+
+
+def test_a_file_still_processing_at_the_bound_fails_the_wait_bar_and_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, paths = make_upload_world(tmp_path, monkeypatch)
+    server.processing_rounds = 10_000
+    server.recheck_after_s = 60
+    waits = waits_recorded(monkeypatch)
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    got = {v['bar']: v for v in out}
+    assert sum(waits) <= rows.VERIFY_WAIT_SECONDS
+    assert got['upload_processing_left_after_wait']['verdict'] == 'fail'
+    assert got['upload_processing_left_after_wait']['k'] == len(paths)
+    assert got['upload_sha256_not_kept']['verdict'] == 'fail'
+
+
+def test_the_answer_time_is_a_p95_over_files_up_to_20_mb_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, _ = make_upload_world(tmp_path, monkeypatch)
+    waits_recorded(monkeypatch)
+    seconds = iter([0.2, 0.3, 5.0, 0.4])
+
+    def timed_run(k: kit_mod.Kit, path: Path, protocol: str, *a: Any) -> up.Outcome:
+        facts = rows.file_facts(path)
+        server.stored[facts['image_id']] = facts['sha256']
+        return up.Outcome(
+            status=204, result='accepted', protocol=protocol, answer_seconds=next(seconds)
+        )
+
+    monkeypatch.setattr(rows, 'run_one', timed_run)
+    monkeypatch.setattr(rows, 'ANSWER_MAX_BYTES', 10)  # every test file is larger: none counts
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    assert {v['bar']: v for v in out}['upload_answer_p95_seconds']['verdict'] == 'too_few'
+
+
+def test_a_slow_final_answer_fails_the_answer_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, _ = make_upload_world(tmp_path, monkeypatch)
+    waits_recorded(monkeypatch)
+    seconds = iter([0.2, 0.3, 5.0, 0.4])
+
+    def timed_run(k: kit_mod.Kit, path: Path, protocol: str, *a: Any) -> up.Outcome:
+        facts = rows.file_facts(path)
+        server.stored[facts['image_id']] = facts['sha256']
+        return up.Outcome(
+            status=204, result='accepted', protocol=protocol, answer_seconds=next(seconds)
+        )
+
+    monkeypatch.setattr(rows, 'run_one', timed_run)
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    bar = {v['bar']: v for v in out}['upload_answer_p95_seconds']
+    assert bar['verdict'] == 'fail'
+    assert bar['value'] > 1.0
+
+
+def test_the_final_request_of_each_protocol_is_timed(tmp_path: Path) -> None:
+    path = jpeg(tmp_path / 'a.jpg')
+    done = up.ietf_upload(
+        httpx.Client(transport=FakeTusd()), 'http://t/phone/v1/uploads/', path, 6, {}, []
+    )
+    assert done.answer_seconds is not None
+    assert done.answer_seconds >= 0
+    tus = up.tus_upload('http://t/', path, {}, [], client_factory=FakeTusClient, error=FakeTusError)
+    assert tus.answer_seconds is not None

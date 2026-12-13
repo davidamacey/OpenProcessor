@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import random
 import re
 import subprocess  # nosec B404  the operator's own commands and the repo's loader, argv lists, no shell
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -58,6 +60,12 @@ TOLERATED_RESULTS = ('accepted', 'duplicate', 'member')
 REFUSED_TOO_LARGE = 413
 PHOTO_TOO_LARGE = 'photo_too_large'
 KEPT = 'kept'
+PROCESSING = 'processing'
+VERIFY_WAIT_SECONDS = 600  # the longest the row waits for the server to finish its photos
+ANSWER_MAX_BYTES = (
+    20_000_000  # the answer bar judges files up to this size (a larger file's last piece is bytes)
+)
+DEFAULT_RECHECK_SECONDS = 10
 ABSENT = 'absent'
 RESULT_KEYS = ('status', 'state', 'result')
 LOADER = Path('scripts/validation/ch4_load_library.py')
@@ -98,6 +106,36 @@ def asked(
         answer.raise_for_status()
         states |= {i['ref']: item_state(i) for i in answer.json()['items']}
     return states
+
+
+def pause(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def verified(
+    http: PhoneHttp, device: str, items: Sequence[Mapping[str, Any]]
+) -> tuple[dict[str, str], float]:
+    """Ask ``backup/verify`` until no item is ``processing`` or ``VERIFY_WAIT_SECONDS`` of pauses have passed; each
+    pause is the ``recheck_after_s`` the server named. The state of every ref, and the seconds waited."""
+    states: dict[str, str] = {}
+    pending: Sequence[Mapping[str, Any]] = items
+    waited = 0.0
+    while True:
+        recheck = 0
+        for batch in batched(pending, BATCH_VERIFY):
+            answer = http.send(
+                'POST', '/phone/backup/verify', json={'device_id': device, 'items': list(batch)}
+            )
+            answer.raise_for_status()
+            body = answer.json()
+            states |= {i['ref']: item_state(i) for i in body['items']}
+            recheck = max(recheck, body.get('recheck_after_s') or 0)
+        pending = [i for i in pending if states[i['ref']] == PROCESSING]
+        wait = recheck or DEFAULT_RECHECK_SECONDS
+        if not pending or waited + wait > VERIFY_WAIT_SECONDS:
+            return states, waited
+        pause(wait)
+        waited += wait
 
 
 def upload_base(kit: Kit) -> str:
@@ -246,7 +284,15 @@ def row_upload(
         {'ref': str(i), 'image_id': facts[i]['image_id'], 'sha256': facts[i]['sha256']}
         for i in expected
     ]
-    kept = asked(http, '/phone/backup/verify', device, items, BATCH_VERIFY)
+    kept, _ = verified(http, device, items)
+    left = sum(1 for state in kept.values() if state == PROCESSING)
+    answers = sorted(
+        o.answer_seconds
+        for i, o in enumerate(outcomes)
+        if i not in refused
+        and o.answer_seconds is not None
+        and facts[i]['size'] <= ANSWER_MAX_BYTES
+    )
     mismatched = sum(1 for i in expected if kept.get(str(i)) != KEPT)
     stored = timeline_total(http) - before
     again = asked(
@@ -270,6 +316,8 @@ def row_upload(
             cuts_by_protocol=by_protocol,
             failed_files=failed[:20],
         ),
+        score_value(bars, 'upload_answer_p95_seconds', percentile95(answers), len(answers)),
+        score(bars, 'upload_processing_left_after_wait', left, len(expected)),
         score(bars, 'upload_sha256_not_kept', mismatched, len(expected)),
         score(bars, 'upload_duplicates_stored', max(stored - len(expected), 0), len(expected)),
         score(bars, 'upload_second_run_files_sent', resent, len(expected)),
@@ -288,6 +336,13 @@ def row_upload(
             )
         )
     return out
+
+
+def percentile95(sorted_values: Sequence[float]) -> float:
+    """Nearest-rank 95th percentile of an ascending list (0 for an empty one)."""
+    if not sorted_values:
+        return 0.0
+    return sorted_values[max(math.ceil(0.95 * len(sorted_values)) - 1, 0)]
 
 
 def timeline_total(http: PhoneHttp) -> int:
