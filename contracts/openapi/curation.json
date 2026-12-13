@@ -79631,6 +79631,136 @@
         "title": "SharedRemove",
         "type": "object"
       },
+      "SharedVideoPlayback": {
+        "additionalProperties": false,
+        "description": "``GET .../videos/{image_id}/playback`` of a link, a shared album or a partner share.",
+        "examples": [
+          {
+            "duration_s": 42.5,
+            "file_url": "/curation/s/c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14/videos/3fa85f6457174562b3fc2c963f66afa6/file?copy=4f1e0e0a3c7d4d79a9d1c6a2b6d0a1e5",
+            "height": 1080,
+            "mime": "video/mp4",
+            "poster_url": "/curation/s/c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
+            "state": "ready",
+            "width": 1920
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the scan did not read it.",
+            "title": "Duration S"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file of the video under the share's own prefix, with `copy` naming the burned copy by its id or `original`. Null unless `state` is `ready`.",
+            "title": "File Url"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The content type of the file; null unless `ready`.",
+            "title": "Mime"
+          },
+          "poster_url": {
+            "description": "The poster picture, burned like any picture of the share.",
+            "title": "Poster Url",
+            "type": "string"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds to wait before asking again; only for `preparing`.",
+            "title": "Retry After S"
+          },
+          "state": {
+            "description": "`ready`: play `file_url`. `preparing`: the file is being made, ask again after `retry_after_s`. `failed`: it could not be made; `words` says why.",
+            "enum": [
+              "ready",
+              "preparing",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A served sentence for `preparing` and `failed`; null for `ready`.",
+            "title": "Words"
+          }
+        },
+        "required": [
+          "state",
+          "file_url",
+          "poster_url",
+          "duration_s",
+          "width",
+          "height",
+          "mime",
+          "words",
+          "retry_after_s"
+        ],
+        "title": "SharedVideoPlayback",
+        "type": "object"
+      },
       "SharedWithMe": {
         "additionalProperties": false,
         "description": "``GET {R}``: the albums shared with the signed-in person.",
@@ -170368,6 +170498,161 @@
         ]
       }
     },
+    "/curation/s/{link_id}/videos/{image_id}/download": {
+      "get": {
+        "description": "The video as a file, only when the link allows downloads.",
+        "operationId": "get_link_video_download_curation_s__link_id__videos__image_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Link Video Download",
+        "tags": [
+          "Sharing: links"
+        ]
+      }
+    },
+    "/curation/s/{link_id}/videos/{image_id}/file": {
+      "get": {
+        "description": "The file a playback answer named, with byte ranges; 409 when it is not ready or no longer current.",
+        "operationId": "get_link_video_file_curation_s__link_id__videos__image_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file a playback answer named: a burned copy by its id, or `original`.",
+            "in": "query",
+            "name": "copy",
+            "required": true,
+            "schema": {
+              "description": "The file a playback answer named: a burned copy by its id, or `original`.",
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Copy",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Link Video File",
+        "tags": [
+          "Sharing: links"
+        ]
+      }
+    },
+    "/curation/s/{link_id}/videos/{image_id}/playback": {
+      "get": {
+        "description": "How the link's viewer plays a video: the file (a burned copy while a face or plate is to be covered), or\nthat it is being prepared and when to ask again, or why it could not be.",
+        "operationId": "get_link_video_playback_curation_s__link_id__videos__image_id__playback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedVideoPlayback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Link Video Playback",
+        "tags": [
+          "Sharing: links"
+        ]
+      }
+    },
     "/curation/s/{link_id}/zip": {
       "post": {
         "description": "Start the zip of the link's photos (one at a time per link, five a day).",
@@ -171920,6 +172205,161 @@
         ]
       }
     },
+    "/curation/shared/albums/{share_id}/videos/{image_id}/download": {
+      "get": {
+        "description": "The video as a file, only when the album allows downloads (else the one 404).",
+        "operationId": "get_shared_video_download_curation_shared_albums__share_id__videos__image_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shared Video Download",
+        "tags": [
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/videos/{image_id}/file": {
+      "get": {
+        "description": "The file a playback answer named, with byte ranges; 409 when it is not ready or no longer current.",
+        "operationId": "get_shared_video_file_curation_shared_albums__share_id__videos__image_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file a playback answer named: a burned copy by its id, or `original`.",
+            "in": "query",
+            "name": "copy",
+            "required": true,
+            "schema": {
+              "description": "The file a playback answer named: a burned copy by its id, or `original`.",
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Copy",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shared Video File",
+        "tags": [
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/videos/{image_id}/playback": {
+      "get": {
+        "description": "How to play a video of the album: its file (a burned copy while a face or plate is to be covered), or that\nit is being prepared and when to ask again, or why it could not be.",
+        "operationId": "get_shared_video_playback_curation_shared_albums__share_id__videos__image_id__playback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedVideoPlayback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shared Video Playback",
+        "tags": [
+          "Sharing: shared with me"
+        ]
+      }
+    },
     "/curation/shared/partners": {
       "get": {
         "description": "The libraries shared whole with the signed-in person, each with its owner, its shared photo count\nand its months. A share that is not live is not listed.",
@@ -172362,6 +172802,164 @@
           }
         },
         "summary": "Get Partner Thumbnail",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/videos/{image_id}/download": {
+      "get": {
+        "description": "The video as a file, only when the share allows downloads (404 otherwise).",
+        "operationId": "download_partner_video_curation_shared_partners__partner_id__videos__image_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Partner Video",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/videos/{image_id}/file": {
+      "get": {
+        "description": "The file a playback answer named, with byte ranges; 409 when it is not ready or no longer current.",
+        "operationId": "get_partner_video_file_curation_shared_partners__partner_id__videos__image_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file a playback answer named: a burned copy by its id, or `original`.",
+            "in": "query",
+            "name": "copy",
+            "required": true,
+            "schema": {
+              "description": "The file a playback answer named: a burned copy by its id, or `original`.",
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Copy",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Video File",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/videos/{image_id}/playback": {
+      "get": {
+        "description": "How to play a video of the library: its file (a burned copy while a face or plate is to be covered), or\nthat it is being prepared and when to ask again, or why it could not be.",
+        "operationId": "get_partner_video_playback_curation_shared_partners__partner_id__videos__image_id__playback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedVideoPlayback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Video Playback",
         "tags": [
           "Sharing: shared with me",
           "Sharing: shared with me"

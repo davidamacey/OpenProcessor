@@ -19,8 +19,9 @@ and the recipe; a change of any of them is a new key and an old copy is never se
 
 A video (:func:`video_copy_for`) is the same, with the per-sample track boxes of the whole video (Q13, every page) in
 the box revision (:func:`src.domain.video_burn.video_box_digest`), the job ``privacy_video_burn`` and the copy's
-ledger stamp (Q18). A byte-range request of a video copy then checks only :func:`video_copy_current`: the row is
-ready, of the current privacy revision and of the video's current ledger stamp. That is sound because every writer
+ledger stamp (Q18). A byte-range request of a video copy then checks only :func:`video_file_current`: the row is
+ready, of the current privacy revision and styles and of the video's current ledger stamp. What a share sends of a video
+is chosen by :func:`video_send_for` (the burned copy, the original, or the share copy). That is sound because every writer
 that can add a box to a video is a ledger-tracked pass (``tests/privacy/test_video_box_writers.py``); a box only
 removed leaves a copy that covers more than is stored, never less.
 """
@@ -403,16 +404,20 @@ async def video_copy_for(
     photo: PhotoSource,
     sends: Send,
     outbox: Outbox,
+    *,
+    whole: bool = False,
 ) -> Copy:
     """The copy ``sends`` may use for the video ``photo``, by the rules of :func:`copy_for` (inside the caller's
-    ``project_tx``; the caller sends ``outbox`` after the commit)."""
+    ``project_tx``; the caller sends ``outbox`` after the commit). With ``whole`` a video with nothing to cover still
+    gets a copy, made by the job as a metadata-free stream copy (the share copy of plan 15 section 4.12); its key holds
+    the styles the send needs now, so a copy made while a style was ``show`` is never the copy of ``blur``."""
     wanted, revision = await send_styles(session, project, sends)
-    if wanted.is_show:
+    if wanted.is_show and not whole:
         return UNREDACTED
     key = await video_key(session, project, photo, wanted.text)
     if key is None:
         return Pending(PENDING_ANALYSIS)
-    if not any(t.samples for t in key.tracks):
+    if not whole and not any(t.samples for t in key.tracks):
         return UNREDACTED
     made = await copies.get_or_create(
         session,
@@ -428,18 +433,67 @@ async def video_copy_for(
     return await _serve(session, project, photo, made, outbox)
 
 
-async def video_copy_current(
-    session: AsyncSession, project: uuid.UUID, photo_key: int, copy_id: uuid.UUID
+@dataclass(frozen=True)
+class Original:
+    """The video's own file may be sent: nothing is to be covered and the share's own rules let it go."""
+
+
+ORIGINAL: Final = Original()
+
+
+async def original_allowed(session: AsyncSession, project: uuid.UUID, sends: Send) -> bool:
+    """Whether every style of ``sends`` is ``show`` now (the one condition of a video's own file leaving, beside the
+    share's own rules; inside the caller's ``project_tx``)."""
+    wanted, _revision = await send_styles(session, project, sends)
+    return wanted.is_show
+
+
+async def video_send_for(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo: PhotoSource,
+    sends: Send,
+    outbox: Outbox,
+    *,
+    original_may_go: bool,
+) -> Copy | Original:
+    """What a share sends of the video ``photo`` (plan 15 section 4.12): the burned copy while a redaction applies
+    (or pending, or failed), else the video's own file when ``original_may_go`` (the share's details choice, the
+    location policy and the file's format) and every style is ``show``, else the share copy. A video that holds no box
+    while a style is not ``show`` is sent as a share copy, not as the original: nothing here has to prove, at every
+    byte range, that no box came since."""
+    if original_may_go and await original_allowed(session, project, sends):
+        return ORIGINAL
+    return await video_copy_for(session, project, photo, sends, outbox, whole=True)
+
+
+async def video_file_current(
+    session: AsyncSession, project: uuid.UUID, photo_key: int, copy_id: uuid.UUID, sends: Send
 ) -> bool:
     """The byte-range check of a video copy named in a file URL: it is the video's, ready, of the current privacy
-    revision and of the video's current ledger stamp (Q18; inside the caller's ``project_tx``)."""
+    revision, of the styles ``sends`` needs now and of the video's current ledger stamp (Q18; inside the caller's
+    ``project_tx``)."""
+    wanted, revision = await send_styles(session, project, sends)
     row = await copies.by_copy_id(session, project, copy_id)
     if row is None or row.photo_key != photo_key or row.part != VIDEO or row.state != 'ready':
         return False
-    policy = await privacy_policies.read_policy(session, project)
-    if row.privacy_revision != (0 if policy is None else policy.revision):
+    if row.privacy_revision != revision or row.styles != wanted.text:
         return False
     return row.ledger_stamp == ledger_stamp(await copies.ledger_rows(session, project, photo_key))
+
+
+async def resolve_video(
+    project: uuid.UUID, photo: PhotoSource, sends: Send, *, original_may_go: bool
+) -> Copy | Original:
+    """:func:`video_send_for` in a transaction of its own, with the job it started sent after the commit."""
+    outbox = Outbox()
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            found = await video_send_for(
+                session, project, photo, sends, outbox, original_may_go=original_may_go
+            )
+        await outbox.send(session, project)
+    return found
 
 
 async def resolve(project: uuid.UUID, photo: PhotoSource, sends: Send) -> Copy:

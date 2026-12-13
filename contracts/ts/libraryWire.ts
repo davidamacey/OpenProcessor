@@ -4841,6 +4841,18 @@ export interface SharedRemove {
   image_ids: string[];
 }
 
+export interface SharedVideoPlayback {
+  state: string;
+  file_url: string | null;
+  poster_url: string;
+  duration_s: number | null;
+  width: number | null;
+  height: number | null;
+  mime: string | null;
+  words: string | null;
+  retry_after_s: number | null;
+}
+
 export interface SharedWithMe {
   albums: SharedAlbum[];
   sentence: string | null;

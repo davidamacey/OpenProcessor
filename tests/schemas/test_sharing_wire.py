@@ -136,8 +136,11 @@ def test_only_link_created_answers_a_link_address_and_no_answer_has_a_key_field(
         assert not [n for n in model.model_fields if 'key' in n], model.__name__
 
 
-def test_a_link_view_and_a_shared_photo_serve_no_media_kind() -> None:
-    for model in (wire.SharedPhoto, wire.SharedPhotoDetail, wire.LinkView, wire.PartnerLibrary):
+def test_a_shared_item_says_what_it_is_and_the_link_view_and_partner_library_do_not() -> None:
+    for model in (wire.SharedPhoto, wire.SharedPhotoDetail):
+        for name in ('media_kind', 'duration_s', 'playback_url', 'picture_pending'):
+            assert model.model_fields[name].is_required(), (model.__name__, name)
+    for model in (wire.LinkView, wire.PartnerLibrary):
         assert 'media_kind' not in model.model_fields, model.__name__
 
 

@@ -135,6 +135,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.sharing',
     'src.schemas.curation.sharing_account',
     'src.schemas.curation.sharing_reads',
+    'src.schemas.curation.shared_video',
     'src.schemas.curation.phone',
     'src.schemas.curation.phone_titles',
     'src.schemas.curation.phone_shared',

@@ -266,6 +266,9 @@ _PARTNER_ROUTES = (
     '/curation/shared/partners/{partner_id}/photos/{image_id}/preview',
     '/curation/shared/partners/{partner_id}/photos/{image_id}/full',
     '/curation/shared/partners/{partner_id}/photos/{image_id}/download',
+    '/curation/shared/partners/{partner_id}/videos/{image_id}/playback',
+    '/curation/shared/partners/{partner_id}/videos/{image_id}/file',
+    '/curation/shared/partners/{partner_id}/videos/{image_id}/download',
 )
 
 

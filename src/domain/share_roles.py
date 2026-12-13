@@ -50,6 +50,10 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('GET', f'{_PHOTO}/preview'): VIEWER,
         ('GET', f'{_PHOTO}/full'): VIEWER,
         ('GET', f'{_PHOTO}/download'): VIEWER,
+        # plan 15 section 4.12: a video of an album share
+        ('GET', f'{_ALBUM}/videos/{{image_id}}/playback'): VIEWER,
+        ('GET', f'{_ALBUM}/videos/{{image_id}}/file'): VIEWER,
+        ('GET', f'{_ALBUM}/videos/{{image_id}}/download'): VIEWER,
         # chapter 17's phone reads the same pictures of an album shared with the person (lane L-SA)
         ('GET', f'{_PHONE_PHOTO}/thumbnail'): VIEWER,
         ('GET', f'{_PHONE_PHOTO}/preview'): VIEWER,
@@ -73,6 +77,9 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('GET', f'{_PARTNER}/photos/{{image_id}}/preview'): PARTNER,
         ('GET', f'{_PARTNER}/photos/{{image_id}}/full'): PARTNER,
         ('GET', f'{_PARTNER}/photos/{{image_id}}/download'): PARTNER,
+        ('GET', f'{_PARTNER}/videos/{{image_id}}/playback'): PARTNER,
+        ('GET', f'{_PARTNER}/videos/{{image_id}}/file'): PARTNER,
+        ('GET', f'{_PARTNER}/videos/{{image_id}}/download'): PARTNER,
         # lane L-SL: a link visitor
         ('PUT', '/curation/s/{link_id}/me'): VISITOR,
         ('GET', '/curation/s/{link_id}'): VISITOR,
@@ -82,6 +89,9 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('GET', '/curation/s/{link_id}/photos/{image_id}/preview'): VISITOR,
         ('GET', '/curation/s/{link_id}/photos/{image_id}/full'): VISITOR,
         ('GET', '/curation/s/{link_id}/photos/{image_id}/download'): VISITOR,
+        ('GET', '/curation/s/{link_id}/videos/{image_id}/playback'): VISITOR,
+        ('GET', '/curation/s/{link_id}/videos/{image_id}/file'): VISITOR,
+        ('GET', '/curation/s/{link_id}/videos/{image_id}/download'): VISITOR,
         ('POST', '/curation/s/{link_id}/zip'): VISITOR,
         ('GET', '/curation/s/{link_id}/zip/{export_id}'): VISITOR,
         ('GET', '/curation/s/{link_id}/zip/{export_id}/file'): VISITOR,
