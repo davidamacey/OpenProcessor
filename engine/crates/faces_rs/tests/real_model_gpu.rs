@@ -11,7 +11,8 @@
 //! `blendshape::points::input_values` as the engine does (`HxW` is ignored).
 //!
 //! Files written: `<out>.b8.f32` (batch of 8 per run: SCRFD per image and level `scores`, `boxes`,
-//! `points`; ArcFace the embeddings; FaceMesh the 1434 landmark values and the presence logit;
+//! `points`; ArcFace the embeddings; FaceMesh the 1434 landmark values and the presence logit of
+//! each crop (`Mesh::split` of the program's row);
 //! Blendshape the program's row, the 52 scores first) and `<out>.b1.f32` (every input alone, for
 //! batch invariance). Plan 17 section 3.3, rows A-R3 and A-R4 (`docs/design/v080_rust/
 //! 17_culling_and_photo_quality_plan.md`).
@@ -21,7 +22,7 @@ mod common;
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::blendshape::{self, BlendshapeSpec, POINTS, points};
 use faces_rs::exec::DeviceSession;
-use faces_rs::facemesh::{self, FacemeshSpec};
+use faces_rs::facemesh::{self, FacemeshSpec, Mesh};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, Heads, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
@@ -144,6 +145,15 @@ fn a_real_face_model_on_the_card_writes_its_outputs() {
     .expect("a device session");
     let flatten = |rows: &[f32], b: usize| -> Vec<f32> {
         match &scrfd_spec {
+            None if kind == "facemesh" => rows
+                .chunks(facemesh::OUTPUT_CHANNELS)
+                .flat_map(|row| {
+                    let mesh = Mesh::split(row).expect("a landmarker row");
+                    let mut out = mesh.landmarks.to_vec();
+                    out.push(mesh.presence_logit);
+                    out
+                })
+                .collect(),
             None => rows.to_vec(),
             Some(spec) => Heads::split(spec, hw, rows, b)
                 .iter()

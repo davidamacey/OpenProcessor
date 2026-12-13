@@ -8,7 +8,9 @@ mod common;
 use common::{fixture, relative};
 use faces_rs::SpecError;
 use faces_rs::exec::HostSession;
-use faces_rs::facemesh::{FacemeshSpec, LANDMARK_VALUES, Mesh, OUTPUT_CHANNELS, lower};
+use faces_rs::facemesh::{
+    FacemeshSpec, LANDMARK_VALUES, Mesh, OUTPUT_CHANNELS, PRESENCE_CHANNEL, lower,
+};
 use faces_rs::manifest::Manifest;
 use faces_rs::recipe::{Factor, Recipe};
 use faces_rs::reference::tflite::{self, Tensor, Weights};
@@ -67,6 +69,13 @@ fn planes(image: &[f32], turned: bool) -> Vec<u8> {
 
 fn run(session: &HostSession, image: &[f32], turned: bool) -> (Vec<f32>, f32) {
     let rows = session.run(1, &planes(image, turned)).expect("a run");
+    let gaps = rows[LANDMARK_VALUES..PRESENCE_CHANNEL]
+        .iter()
+        .chain(&rows[PRESENCE_CHANNEL + 1..]);
+    assert!(
+        gaps.into_iter().all(|v| *v == 0.0),
+        "the row's channels past each head are zeros"
+    );
     let mesh = Mesh::split(&rows).expect("a row");
     (mesh.landmarks.to_vec(), mesh.presence_logit)
 }
@@ -206,7 +215,11 @@ fn the_program_has_the_steps_the_blocks_ask_for() {
     );
     let out = program.buffers[program.output.0 as usize];
     assert_eq!((out.rows, out.c), (1, OUTPUT_CHANNELS));
-    assert_eq!(LANDMARK_VALUES + 1, OUTPUT_CHANNELS);
+    assert_eq!(
+        (LANDMARK_VALUES, PRESENCE_CHANNEL, OUTPUT_CHANNELS),
+        (1434, 1436, 1440),
+        "each head's part of the row starts on 16 bytes, the row is whole 16 bytes"
+    );
 }
 
 #[test]
