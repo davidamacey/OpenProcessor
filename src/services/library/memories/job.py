@@ -17,6 +17,7 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.session import async_session_factory, project_tx
+from src.domain import memories_job_words as words
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import settings as library_settings
@@ -25,6 +26,7 @@ from src.services.library.memories.builder import KindResult, build_kind
 from src.services.library.memories.candidates import PRODUCERS
 from src.services.library.memories.cleanup import clean_memories
 from src.services.library.memories.look import look_model
+from src.services.library.memories.profile import load_profile
 from src.services.library.memories.ranking import start_after_pick
 from src.services.rejections import rejection
 
@@ -76,20 +78,35 @@ async def start_build(
 
 async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
     """``library_memories_build``: one slice per kind in :data:`PRODUCERS` order, then the clean-up.
-    The result counts what was made and rebuilt, the kinds that stopped at the bound of new memories
+    Progress is ``done`` of the kinds asked (0 before the first). The result's ``outcome`` is the one word a button
+    shows: ``made`` (something was made or rebuilt), ``up_to_date`` (every candidate was already made),
+    ``too_few_photos`` (no kind found enough eligible photos to reach its minimum), ``paused`` (stopped between
+    kinds) or ``memories_off``. The result counts what was made and rebuilt, the candidates seen, the kinds that stopped at the bound of new memories
     (``bounded``), the memories cleaned per kind (``cleaned``) and each memory removed with the reason it went
     (``removed``: ``memory_id``, ``kind`` and ``reason``, at most :data:`MAX_REMOVED_LISTED`; both left out when the
     clean-up did not run)."""
     wanted = set(ctx.params.get('kinds') or [kind for kind, _producer in PRODUCERS])
-    totals: dict[str, Any] = {'created': 0, 'rebuilt': 0, 'kinds': [], 'bounded': []}
+    totals: dict[str, Any] = {
+        'created': 0,
+        'rebuilt': 0,
+        'candidates': 0,
+        'kinds': [],
+        'bounded': [],
+    }
     async with bound_job_project(ctx) as project:
         async with async_session_factory()() as session:
             if not await memories_enabled(session, project):
-                return {**totals, 'skipped': 'memories_disabled'}
+                return {
+                    **totals,
+                    'skipped': 'memories_disabled',
+                    'outcome': 'memories_off',
+                    'sentence': words.MEMORIES_OFF,
+                }
         loaded = await document.load_set()
         look = await look_model()
         slices = [(kind, producer) for kind, producer in PRODUCERS if kind in wanted]
         results: list[KindResult] = []
+        await ctx.progress(0, len(slices), 'memories', totals, force=True)
         for done, (kind, producer) in enumerate(slices):
             if ctx.cancelled():
                 break
@@ -104,6 +121,7 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
             )
             totals['created'] += result.created
             totals['rebuilt'] += result.rebuilt
+            totals['candidates'] += result.candidates
             totals['kinds'].append(kind)
             if result.bounded:
                 totals['bounded'].append(kind)
@@ -122,7 +140,31 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
                 {'memory_id': str(r.memory_id), 'kind': r.kind, 'reason': r.reason}
                 for r in cleaned.removed[:MAX_REMOVED_LISTED]
             ]
+        totals['outcome'] = _outcome(totals, finished=len(results) == len(slices))
+        totals['sentence'] = await _sentence(totals, project)
     return totals
+
+
+def _outcome(totals: dict[str, Any], *, finished: bool) -> str:
+    if not finished:
+        return 'paused'
+    if totals['created'] or totals['rebuilt']:
+        return 'made'
+    return 'up_to_date' if totals['candidates'] else 'too_few_photos'
+
+
+async def _sentence(totals: dict[str, Any], project: uuid.UUID) -> str:
+    """The one sentence the result is shown as; for too few photos the minimum is the library's own profile's."""
+    match totals['outcome']:
+        case 'made':
+            return words.made(totals['created'], totals['rebuilt'])
+        case 'up_to_date':
+            return words.UP_TO_DATE
+        case 'paused':
+            return words.PAUSED
+    async with async_session_factory()() as session, project_tx(session, project):
+        profile = await load_profile(session, project)
+    return words.too_few_photos(words.fewest_photos(profile.minimums))
 
 
 async def fit_after_pick(ctx: JobContext, result: dict[str, Any]) -> bool:

@@ -319,7 +319,12 @@ async def read_photo_detail(
     )
     prefix = project_api_base()
     ocr, has_text_lines = await info_text(session, project, photo_key)
-    file_name = stored_file_name(base['source_identifier'], base['storage_key'])
+    file_name = stored_file_name(
+        base['source_identifier'],
+        base['storage_key'],
+        client_name=base['client_name'],
+        taken=base['taken_local'],
+    )
     return PhotoDetail(
         image_id=image_id,
         file_name=file_name,

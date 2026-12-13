@@ -87,6 +87,9 @@ MAX_DEVICE_NAME = 80
 MAX_HINTS_PER_BATCH = 200
 MAX_DEVICE_SETTINGS = 32
 MAX_LAST_ERROR = 500
+PASS_STALE_AFTER_S = 600
+MAX_PASS_TOTAL = 1_000_000
+"""The most resources one pass counts: a bound on what a phone may report, well above a library's size."""
 DEVICE_ID = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
 SHA256_HEX = 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9'
 CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
@@ -655,7 +658,8 @@ class DevicePairingClaim(LibraryWire):
 
 
 class DeviceReport(LibraryWire):
-    """``PUT {L}/phone/devices/{device_id}``: what the app reports after a run."""
+    """``PUT {L}/phone/devices/{device_id}``: what the app reports after a run and while one runs (its counts
+    and its pass: how many uploads are in flight of how many it was asked to send)."""
 
     model_config = example(
         name="Anna's iPhone",
@@ -668,6 +672,10 @@ class DeviceReport(LibraryWire):
         last_backup_at='2026-11-30T21:40:11Z',
         last_error=None,
         settings={'upload_on_cellular': False, 'include_videos': True},
+        in_flight=3,
+        pass_total=12,
+        pass_state='running',  # nosec B106 - a pass state, not a password
+        pass_started_at='2026-11-30T21:39:50Z',
     )
 
     name: str = Field(min_length=1, max_length=MAX_DEVICE_NAME)
@@ -684,6 +692,36 @@ class DeviceReport(LibraryWire):
         max_length=MAX_DEVICE_SETTINGS,
         description='The switches the app reports.',
     )
+    in_flight: int = Field(
+        default=0,
+        ge=0,
+        le=MAX_PASS_TOTAL,
+        description='Uploads of the running pass that have not finished yet; 0 while no pass runs.',
+    )
+    pass_total: int = Field(
+        default=0,
+        ge=0,
+        le=MAX_PASS_TOTAL,
+        description='The resources the running pass was asked to send, so the page can say "N of M"; 0 while '
+        'no pass runs.',
+    )
+    pass_state: phone_words.PassState = Field(
+        default='idle',
+        description='`running`, `deferred` (waiting for iOS to let it run) or `idle`.',
+    )
+    pass_started_at: str | None = Field(
+        default=None, description='When the running pass began (ISO date-time with a zone).'
+    )
+
+    @model_validator(mode='after')
+    def _the_pass_is_one_story(self) -> DeviceReport:
+        if self.in_flight > self.pass_total:
+            msg = 'in_flight is more than pass_total'
+            raise ValueError(msg)
+        if self.pass_state == 'idle' and (self.in_flight or self.pass_total):  # nosec B105 - a pass state, not a password
+            msg = 'an idle pass has no uploads in flight and no total'
+            raise ValueError(msg)
+        return self
 
 
 class PhoneDevice(LibraryResponse):
@@ -705,6 +743,10 @@ class PhoneDevice(LibraryResponse):
         settings={'upload_on_cellular': False, 'include_videos': True},
         state=phone_words.DEVICE_STATES[0],
         state_label=phone_words.DEVICE_STATE_WORDS['backed_up'],
+        pass_state='running',  # nosec B106 - a pass state, not a password
+        in_flight=3,
+        pass_total=12,
+        pass_started_at='2026-11-30T21:39:50Z',
     )
 
     device_id: str
@@ -722,6 +764,14 @@ class PhoneDevice(LibraryResponse):
     settings: dict[str, SettingValue]
     state: phone_words.DeviceState
     state_label: str = Field(description='Served words for the state, e.g. "Not seen for 9 days".')
+    pass_state: phone_words.PassState = Field(
+        description="The phone's backup pass as it last reported it: `running`, `deferred` (waiting for the "
+        'system to let it run) or `idle`. A `running` pass of a phone that has not reported for '
+        f'{PASS_STALE_AFTER_S // 60} minutes is served `idle`: nothing shows a pass that stopped.'
+    )
+    in_flight: int = Field(ge=0, description='Uploads of the running pass not finished yet.')
+    pass_total: int = Field(ge=0, description='The resources the running pass was asked to send.')
+    pass_started_at: str | None = Field(description='When the running pass began.')
 
 
 class PhoneScreenWords(LibraryResponse):

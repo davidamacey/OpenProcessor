@@ -23,6 +23,7 @@ import _motion_plan as motion
 import _near_dup_plan as near_dup
 import _phone2_plan as phone2
 import _phone_pairing_plan as phone_pairing
+import _phone_pass_plan as phone_pass
 import _phone_plan as phone
 import _prints_plan as prints
 import _privacy_reads_plan as privacy_reads
@@ -432,6 +433,7 @@ FOREIGN_KEYS |= phone2.FOREIGN_KEYS
 # 0063: the pairing columns of the phone connect codes
 UNIQUE_CONSTRAINTS |= phone_pairing.UNIQUE_CONSTRAINTS
 NAMED_CHECKS |= phone_pairing.NAMED_CHECKS
+NAMED_CHECKS |= phone_pass.NAMED_CHECKS
 
 # 0051: the memories knowledge graph's relations and details, the away evidence of an event, the located-photo index
 TABLES |= graph.TABLES

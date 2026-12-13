@@ -34,7 +34,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import EMPTY_OBJECT, NOW, Xid8, check, in_list
-from src.domain.phone_words import HintKind
+from src.domain.phone_words import PASS_STATES, HintKind
 from src.schemas.curation.library_create import TitleDraftState
 from src.schemas.curation.phone import MAX_DEVICE_NAME, MAX_LAST_ERROR, Platform
 from src.schemas.curation.phone_hints import MAX_HINT_PAYLOAD_BYTES
@@ -99,6 +99,8 @@ class PhoneDevice(Base):
         ),
         check('platform', in_list('platform', PLATFORMS)),
         check('last_error', f'last_error IS NULL OR char_length(last_error) <= {MAX_LAST_ERROR}'),
+        check('pass_state', in_list('pass_state', PASS_STATES)),
+        check('pass_counts', 'in_flight >= 0 AND in_flight <= pass_total'),
     )
 
     device_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -119,6 +121,13 @@ class PhoneDevice(Base):
     last_error: Mapped[str | None]
     settings: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     """The switches the app reports."""
+    in_flight: Mapped[int] = mapped_column(Integer, server_default=text('0'))
+    """Uploads of the running pass not finished yet, as the app last reported them (revision 0083)."""
+    pass_total: Mapped[int] = mapped_column(Integer, server_default=text('0'))
+    """The resources the running pass was asked to send."""
+    pass_state: Mapped[str] = mapped_column(server_default=text("'idle'"))
+    """``running``, ``deferred`` or ``idle`` (:data:`src.domain.phone_words.PASS_STATES`)."""
+    pass_started_at: Mapped[dt.datetime | None]
 
 
 class PhoneSyncCheckpoint(Base):

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import _phone_chain_floor_plan as chain_floor
 import _phone_pairing_plan as pairing
+import _phone_pass_plan as phone_pass
 import pytest
 from _phone_plan import COLUMNS
 from _schema_head import HEAD
@@ -95,6 +96,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         later = (
             *chain_floor.ADDED_COLUMNS.get(table, ()),  # revision 0063 appends to the checkpoints
             *pairing.ADDED_COLUMNS.get(table, ()),  # revision 0064 appends to the codes
+            *phone_pass.ADDED_COLUMNS.get(table, ()),  # revision 0083 appends to the devices
         )
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
 

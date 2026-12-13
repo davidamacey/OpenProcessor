@@ -92,7 +92,7 @@ src/db/repos/library_report.py	3	no test under tests/db names these sites yet; e
 src/db/repos/library_search_reads.py	5	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/library_smart_albums.py	1	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/library_stacks.py	3	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
-src/db/repos/library_statistics.py	2	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
+src/db/repos/library_statistics.py	1	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/library_track_reads.py	9	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/library_tracks.py	6	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/library_trash.py	1	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)

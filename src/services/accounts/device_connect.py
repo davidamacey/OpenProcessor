@@ -40,6 +40,7 @@ from src.db.session import actor_refusal, async_session_factory, deployment_tx, 
 from src.domain import phone_words
 from src.services.accounts import api_keys, audit, rate_limits
 from src.services.accounts.credentials import person_tx
+from src.services.library.scope import refuse_reserved_library
 from src.services.rejections import rejection
 
 
@@ -118,6 +119,7 @@ async def issue_code(
         rate_limits.address_key(context.ip),
         context=context,
     )
+    await refuse_reserved_library(project_slug)
     code = new_code()
     async with person_tx(user_key, 'device connect code') as session:
         project = await repo.owned_library(session, user_key, project_slug)

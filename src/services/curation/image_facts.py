@@ -11,23 +11,42 @@ fails on any other module that builds such a url. The key is read with the photo
 from __future__ import annotations
 
 import posixpath
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Final
 
 from src.domain.location_policy import COARSE_DECIMALS
 from src.schemas.curation.images import ImageLocation, ImageNearDup
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Mapping
 
     from src.db.repos.near_dup import PhotoGroup
     from src.db.repos.photo_reads import PictureRef
 
 
-def stored_file_name(source_identifier: str | None, storage_key: str) -> str:
-    """The name to show for a photo row: the uploader's own file name when there is one, else the
-    last part of its storage key."""
-    return posixpath.basename((source_identifier or storage_key).replace('\\', '/'))
+_CONTENT_HASH: Final = re.compile(r'[0-9a-f]{64}(\..*)?')
+"""A name that is a content hash (a stored original's key, a phone's local reference hash), with or without a
+suffix: the name of nobody's photo."""
+
+
+def stored_file_name(
+    source_identifier: str | None,
+    storage_key: str,
+    *,
+    client_name: str | None = None,
+    taken: dt.datetime | None = None,
+) -> str:
+    """The name to show for a photo row: the name the uploader sent (``client_name``), else the last part of
+    its source identifier or storage key, and never a content hash: a photo with no real name of its own is named
+    by when it was taken (``Photo 2026-12-06 13.15``), else just ``Photo``."""
+    if client_name:
+        return posixpath.basename(client_name.replace('\\', '/'))
+    name = posixpath.basename((source_identifier or storage_key).replace('\\', '/'))
+    if not _CONTENT_HASH.fullmatch(name):
+        return name
+    return f'Photo {taken:%Y-%m-%d %H.%M}' if taken is not None else 'Photo'
 
 
 def served_location(

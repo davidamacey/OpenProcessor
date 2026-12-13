@@ -465,7 +465,10 @@ class PlaybackQuery(LibraryWire):
     model_config = example(supported=['original', 'remux'], failed=[])
 
     supported: list[ProbeKey] = Field(
-        max_length=MAX_PROBE_KEYS, description='The probe keys the browser said yes to.'
+        default_factory=list,
+        max_length=MAX_PROBE_KEYS,
+        description='The probe keys the browser said yes to; none when it said yes to none (an empty list is '
+        'no parameter in a query string).',
     )
     failed: list[ProbeKey] = Field(
         default_factory=list,

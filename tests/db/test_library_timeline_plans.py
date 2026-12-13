@@ -9,6 +9,7 @@ otherwise ``_library_query_seed`` builds a library of 100,000 photos beside a ne
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import os
 import re
@@ -30,9 +31,9 @@ from src.db.queries.library_filter import (
     facet_sql,
     row_sql,
     smart_album_page_sql,
-    summary_buckets_sql,
 )
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
+from src.db.repos import library_statistics
 from src.domain.library_filter import LibraryFilterSpec, parse_bucket
 from src.services.library import query, timeline
 from src.services.library.tiles import TILES_SQL
@@ -161,8 +162,29 @@ def _hidden_low_quality(buckets: str | None) -> Maker:
     return make
 
 
+class _NoRows:
+    def __iter__(self) -> Any:
+        return iter(())
+
+
+class _Recorder:
+    """The session ``shown_photos_per_month`` runs on here: it keeps what the function sends."""
+
+    def __init__(self) -> None:
+        self.sent: list[Statement] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> _NoRows:
+        self.sent.append((str(statement), dict(params)))
+        return _NoRows()
+
+
 def _summary(p: Any, _mid: int) -> Statement:
-    return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
+    """The month tallies of ``sum_timeline_now`` as the repository reads them (the statistics and the
+    ``library.changed`` revision), never a copy of its text."""
+    session = _Recorder()
+    asyncio.run(library_statistics.shown_photos_per_month(session, p))  # type: ignore[arg-type]
+    assert len(session.sent) == 1, session.sent
+    return session.sent[0]
 
 
 # the rules of a page of smart albums: a favourite one, a summer, a keyword with no photo
