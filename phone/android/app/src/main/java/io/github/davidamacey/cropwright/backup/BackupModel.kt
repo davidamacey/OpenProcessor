@@ -51,6 +51,8 @@ data class LeftPage(
 data class BackupUiState(
   val access: BackupAccess = BackupAccess(MediaAccess.Denied, originals = false),
   val backedUp: Long = 0,
+  /** Held by the server and not verified yet: it may still be analysing them. */
+  val onServer: Long = 0,
   val waiting: Long = 0,
   val failed: Long = 0,
   /** The first page of the core's failures; `failed` can be larger. */
@@ -140,6 +142,7 @@ class BackupModel(
           it.copy(
             access = current,
             backedUp = counts.backedUp.toLong(),
+            onServer = counts.onServer.toLong(),
             waiting = counts.waiting.toLong(),
             failed = counts.failed.toLong(),
             left = LeftToBackUp(left.count.toLong(), left.bytes.toLong(), left.unsizedCount.toLong()),
@@ -178,7 +181,14 @@ class BackupModel(
       if (pause.isPaused()) return@launch
       val measure = library.measure(io, folders.current())
       val counts = withContext(io) { core.status() }
-      val pending = BackupEstimate.pending(measure.count, counts.backedUp, counts.waiting, counts.failed)
+      val pending =
+        BackupEstimate.pending(
+          measure.count,
+          counts.backedUp,
+          counts.onServer,
+          counts.waiting,
+          counts.failed,
+        )
       if (BackupEstimate.needsConfirmation(pending)) {
         mutable.update { it.copy(confirm = BackupConfirm(pending.toInt(), measure.bytes)) }
       } else {

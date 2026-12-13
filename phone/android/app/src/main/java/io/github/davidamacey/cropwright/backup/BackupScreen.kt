@@ -113,6 +113,7 @@ private fun Counts(
   Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       Count(R.string.backup_count_backed_up, state.backedUp, "backup.count.backedup")
+      Count(R.string.backup_count_on_server, state.onServer, "backup.count.onserver")
       Count(R.string.backup_count_waiting, state.waiting, "backup.count.waiting", onClick = onLeft)
       Count(R.string.backup_count_failed, state.failed, "backup.count.failed", error = state.failed > 0)
     }

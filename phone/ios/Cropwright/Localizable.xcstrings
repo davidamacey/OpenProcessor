@@ -2778,6 +2778,17 @@
         }
       }
     },
+    "%@ on the server, processing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ on the server, processing"
+          }
+        }
+      }
+    },
     "%@ photos and videos left to back up": {
       "extractionState": "manual",
       "localizations": {

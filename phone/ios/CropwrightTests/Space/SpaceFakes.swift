@@ -71,7 +71,7 @@ final class SpaceRig {
         let key = ResourceKey(localRef: plan.localRef, kind: plan.kind)
         try ledger.started(key)
         _ = try ledger.answered(
-          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: 0)
+          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: 0)
       }
     }
     _ = try await rig.backup.verify(cancel: CancelToken())

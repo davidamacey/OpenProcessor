@@ -67,6 +67,9 @@ class PlannerCore {
   var uploadFails: PhoneException? = null
   val resets = mutableListOf<List<UploadKey>>()
 
+  /** Originals the server has accepted and not finished with: a description of one of them is skipped. */
+  val notProved = mutableSetOf<String>()
+
   /** The next upload starts (the core marks it in flight) and never ends: the process is killed there. */
   var killedMidUpload = false
 
@@ -134,19 +137,20 @@ class PlannerCore {
         sent[ref] = File(thirdArg<String>()).readBytes()
         due.removeAll { it.localRef == ref }
         inFlight -= ref
-        UploadResult("id-$ref", "ingested")
+        UploadResult("id-$ref", "accepted")
       }
     every { core.reconcilePresent(any(), any()) } answers
       {
         reconciled += firstArg<List<String>>()
         0UL
       }
-    coEvery { core.verify(any()) } returns VerifySummary(0UL, 0UL, 0UL, 0UL)
+    coEvery { core.verify(any()) } returns VerifySummary(0UL, 0UL, 0UL, 0UL, 0UL, null, null)
     coEvery { core.describe(any(), any()) } answers
       {
         val batch = firstArg<List<AssetDescription>>()
-        described += batch
-        DescribeSummary(batch.size.toUInt(), 0u, 0u, 0u, 0u, emptyList())
+        val skipped = batch.map { it.localRef }.filter { it in notProved }
+        described += batch.filter { it.localRef !in skipped }
+        DescribeSummary((batch.size - skipped.size).toUInt(), 0u, 0u, 0u, skipped, emptyList())
       }
     coEvery { core.reportDevice(any(), any()) } answers
       {
@@ -188,6 +192,7 @@ class BackupControllerTest {
       io = io,
       device = DeviceFacts("Pixel", "16", "0.1.0"),
       settings = { settings },
+      backlog = DescribeBacklog(File(tmp.root, "describe_backlog.json")),
     )
   }
 
@@ -424,6 +429,35 @@ class BackupControllerTest {
       assertNull(description.latitude)
       assertNull(description.longitude)
       assertEquals(1, report.described)
+    }
+
+  @Test
+  fun aPhotoTheServerHasNotFinishedWithIsDescribedByTheNextRunNotDropped() =
+    runTest {
+      addPhotos(1)
+      planner.notProved += ref(1)
+
+      controller(this).run()
+      assertTrue(planner.described.isEmpty())
+
+      // The next run is a new controller over the same files; nothing in the library changed, so only the
+      // backlog can bring the photo back.
+      planner.notProved.clear()
+      val report = controller(this).run()
+
+      assertEquals(listOf(ref(1)), planner.described.map { it.localRef })
+      assertEquals(1, report.described)
+    }
+
+  @Test
+  fun aPhotoNotYetUploadedIsNotKeptInTheBacklogWhenItsDescriptionIsSkipped() =
+    runTest {
+      addPhotos(1)
+      network = MOBILE
+
+      controller(this).run()
+
+      assertEquals(emptyList<MediaItem>(), DescribeBacklog(File(tmp.root, "describe_backlog.json")).items())
     }
 
   @Test

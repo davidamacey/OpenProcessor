@@ -1,6 +1,7 @@
 import Foundation
 import Network
 @preconcurrency import OPPhoneCore
+import OSLog
 import Synchronization
 
 /// What the network path is now.
@@ -272,6 +273,18 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
       error: error)
   }
 
+  /// How long the server took to answer after the last byte of the file left the phone. The server now answers once it
+  /// has kept the file; this number is the phone-perceived wait, logged without any file name.
+  /// https://developer.apple.com/documentation/foundation/urlsessiontaskdelegate/urlsession(_:task:didfinishcollecting:)
+  func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+    guard let last = metrics.transactionMetrics.last,
+      let wait = ServerWait.milliseconds(requestEnd: last.requestEndDate, responseStart: last.responseStartDate)
+    else { return }
+    Self.log.info("upload serverWaitMs=\(wait, privacy: .public)")
+  }
+
+  static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "cropwright", category: "upload")
+
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
     onEventsFinished()
   }
@@ -314,6 +327,14 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   }
 }
 
+/// The wait between the last byte sent and the first byte of the answer, from a transaction's two dates.
+enum ServerWait {
+  static func milliseconds(requestEnd: Date?, responseStart: Date?) -> Int? {
+    guard let requestEnd, let responseStart, responseStart >= requestEnd else { return nil }
+    return Int((responseStart.timeIntervalSince(requestEnd) * 1000).rounded())
+  }
+}
+
 /// Stub mode's uploads: the stubbed server answers each file through the same ledger, at once or after `hold`
 /// seconds (so a screen can be looked at while files are in flight), with a 201 or, in the refusing mode, the
 /// refusal the server serves for a photo withheld from phones.
@@ -344,7 +365,7 @@ struct StubUploader: Uploader {
         refusing
         ? try? ledger.answered(key, status: 409, headers: [], body: Self.refusal, now: now)
         : try? ledger.answered(
-          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: now)
+          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: now)
       exporter.remove(key)
       if case .accepted? = answer { onEnded(key, .accepted) } else { onEnded(key, .failed) }
     }

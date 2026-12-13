@@ -18,6 +18,11 @@ final class DescribeQueue: Sendable {
     }
   }
 
+  /// Puts these assets back: a description the server could not take yet waits for the next pass.
+  func add(contentsOf localRefs: [String]) {
+    lock.withLock { _ in write(read().union(localRefs)) }
+  }
+
   func pending() -> Set<String> {
     lock.withLock { _ in read() }
   }

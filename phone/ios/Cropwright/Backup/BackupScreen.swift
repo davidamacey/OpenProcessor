@@ -155,7 +155,7 @@ private struct BackupStatusList: View {
 
 extension BackupStatus {
   /// Nothing listed yet: nothing backed up, waiting or failing.
-  fileprivate var isEmpty: Bool { backedUp + waiting + failed == 0 }
+  fileprivate var isEmpty: Bool { backedUp + onServer + waiting + failed == 0 }
 }
 
 /// The words of a failure: the sentence the core holds (the server's for a refusal, this app's for an

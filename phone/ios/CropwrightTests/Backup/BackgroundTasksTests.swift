@@ -75,7 +75,8 @@ import Testing
         queue.add(key.localRef)
       })
     let url = try #require(URL(string: "https://photos.example.org:4617/phone/v1/uploads/1"))
-    let response = HTTPURLResponse(url: url, statusCode: 201, httpVersion: nil, headerFields: ["OP-Result": "ingested"])
+    let response = HTTPURLResponse(
+      url: url, statusCode: 201, httpVersion: nil, headerFields: ["OP-Result": "accepted", "OP-Image-Id": "img-1"])
     session.finished(task: 1, description: UploadSession.description(of: key), response: response, error: nil)
     #expect(accepted.withLock { $0 } == [key])
     #expect(rig.describeQueue.pending() == [key.localRef])

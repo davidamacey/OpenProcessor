@@ -171,6 +171,7 @@
 
     <string name="backup_title">Backup</string>
     <string name="backup_count_backed_up">Backed up</string>
+    <string name="backup_count_on_server">Processing</string>
     <string name="backup_count_waiting">Waiting</string>
     <string name="backup_count_failed">Failed</string>
     <string name="backup_last_run">Last run %1$s</string>
