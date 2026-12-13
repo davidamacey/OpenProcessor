@@ -33,6 +33,7 @@ from src.services.library.prints import documents, layout_job, picks, served
 from src.services.library.prints.calendar_marks import CalendarMarks, DayMark
 from src.services.library.prints.captions import PhotoWords, PrintWords
 from src.services.library.prints.picks import PrintPick
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 # --- the list card -------------------------------------------------------------------------------------
@@ -47,7 +48,7 @@ def test_a_list_card_names_its_profile_and_page_size_from_the_catalogue() -> Non
         dt.datetime(2026, 12, 4, tzinfo=dt.UTC), dt.datetime(2026, 12, 4, tzinfo=dt.UTC), 60, None,
         profile.profile_id, size.page_size_id,
     )  # fmt: skip
-    card = served.served_card(row, None, '/api')
+    card = served.served_card(row, None, PhotoRedaction(), '/api')
     assert (card.profile_title, card.page_size_title) == (profile.title, size.title)
 
 

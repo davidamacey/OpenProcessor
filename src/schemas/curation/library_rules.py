@@ -32,6 +32,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.privacy_display import PictureRedaction
 from src.schemas.curation.wire_base import examples
 
 
@@ -130,7 +131,7 @@ class SmartAlbumWrite(LibraryWire):
     pinned: bool = False
 
 
-class SmartAlbum(LibraryResponse):
+class SmartAlbum(PictureRedaction):
     model_config = examples(
         {
             'smart_album_id': '7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21',
@@ -142,6 +143,8 @@ class SmartAlbum(LibraryResponse):
             'count_capped': False,
             'count_unknown': False,
             'cover_url': None,
+            'redact': [],
+            'redact_pending': False,
             'revision': 1,
             'state': 'saved',
             'mode': 'sync',
@@ -164,6 +167,8 @@ class SmartAlbum(LibraryResponse):
             'count_capped': False,
             'count_unknown': False,
             'cover_url': None,
+            'redact': [],
+            'redact_pending': False,
             'revision': 1,
             'state': 'suggested',
             'mode': 'add_only',

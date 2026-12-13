@@ -41,6 +41,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.library_rules import SmartAlbum
+from src.schemas.curation.privacy_display import PictureRedaction
 
 
 SurfacedReason = Literal[
@@ -99,7 +100,7 @@ class TodayBirthday(LibraryResponse):
     label: str = Field(description='The served sentence.')
 
 
-class CalendarAlbumCard(LibraryResponse):
+class CalendarAlbumCard(PictureRedaction):
     """The album of a calendar entry, as a suggestion or a saved one."""
 
     model_config = example(
@@ -112,6 +113,8 @@ class CalendarAlbumCard(LibraryResponse):
         photo_count_capped=False,
         count_unknown=False,
         cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
+        redact=[],
+        redact_pending=False,
     )
 
     smart_album_id: str
@@ -228,7 +231,7 @@ class EventPatch(LibraryWire):
         return self
 
 
-class CollectionHit(LibraryResponse):
+class CollectionHit(PictureRedaction):
     """A collection (event, trip, album or memory) found by the words of its title or note."""
 
     model_config = example(
@@ -239,6 +242,8 @@ class CollectionHit(LibraryResponse):
         snippet='We stayed an extra night.',
         photo_count=120,
         cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
+        redact=[],
+        redact_pending=False,
     )
 
     kind: CollectionKind

@@ -50,6 +50,8 @@ from src.services.library import albums, settings as library_settings
 from src.services.library.memories.detail import get_memory, not_found
 from src.services.library.memories.eligibility import Eligibility, eligibility
 from src.services.library.prints import layout_job, output_state, picks, served
+from src.services.privacy.cover_redaction import covers_by_key
+from src.services.privacy.redact_boxes import PhotoRedaction
 from src.services.rejections import rejection
 
 
@@ -367,7 +369,8 @@ async def standing_of(
     live = [k for k in _slot_keys(row.layout) if k in held]
     eligible = await eligible_now(session, project, live, e)
     pictures = await pin_pictures(session, sorted(eligible))
-    return served.Standing(held, eligible, pictures, project_api_base())
+    redactions = await covers_by_key(session, project, pictures)
+    return served.Standing(held, eligible, pictures, redactions, project_api_base())
 
 
 async def get(session: AsyncSession, project: uuid.UUID, print_id: str) -> PrintDocument:
@@ -422,13 +425,18 @@ async def list_prints(
         covers = sorted({r.cover_photo_key for r in page if r.cover_photo_key is not None})
         eligible = await eligible_now(session, project, covers, e)
         pictures = await pin_pictures(session, sorted(eligible))
+        redactions = await covers_by_key(session, project, pictures)
         gone = await output_state.stale_cards(session, project, e, page)
     base = project_api_base()
     last = page[-1] if len(rows) > limit and page else None
     return Prints(
         prints=[
             served.served_card(
-                r, pictures.get(r.cover_photo_key or 0), base, output_stale=r.print_key in gone
+                r,
+                pictures.get(r.cover_photo_key or 0),
+                redactions.get(r.cover_photo_key or 0, PhotoRedaction()),
+                base,
+                output_stale=r.print_key in gone,
             )
             for r in page
         ],

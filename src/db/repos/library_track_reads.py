@@ -271,7 +271,7 @@ async def photos_along(
     kept = ''.join(f' AND {w}' for w in view)
     rows = await session.execute(
         text(
-            'SELECT p.image_id, p.content_sha256, p.imohash, p.media_kind, s.taken_utc, s.lat, s.lon '  # nosec B608  constant fragments; values are bound
+            'SELECT p.photo_key, p.image_id, p.content_sha256, p.imohash, p.media_kind, s.taken_utc, s.lat, s.lon '  # nosec B608  constant fragments; values are bound
             'FROM photo_state s '
             'JOIN photos p ON p.photo_key = s.photo_key '
             'WHERE s.project_id = :project AND s.lat IS NOT NULL AND s.photo_key IN '

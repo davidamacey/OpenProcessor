@@ -17,8 +17,10 @@ from src.db.repos import library_vehicle_reads as reads
 from src.main import app
 from src.routers._access import required_scope, route_class
 from src.schemas.curation.library_vehicles import VehiclePhotosQuery, VehiclesQuery
+from src.schemas.curation.privacy_display import RedactBox
 from src.services.curation.list_cursor import CursorError
 from src.services.library import vehicles
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 PROJECT = uuid.UUID(int=9)
@@ -34,6 +36,7 @@ def _row(vehicle: str = 'AB123CD', n: int = 3, **over: Any) -> dict[str, Any]:
         'last_seen': dt.datetime.fromisoformat('2024-03-02T09:10:00'),
         'last_key': dt.datetime.fromisoformat('2024-03-02T09:10:00'),
         'shown': 'AB-123-CD',
+        'cover_key': 41,
         'cover_image_id': IMAGE,
         'content_sha256': bytes.fromhex('ab' * 32),
         'imohash': b'\x00' * 16,
@@ -89,7 +92,7 @@ def test_a_cursor_of_the_other_order_or_garbage_is_refused() -> None:
 
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'rows': [], 'asked': []}
+    state: dict[str, Any] = {'rows': [], 'asked': [], 'covers_asked': [], 'covered': {}}
 
     @asynccontextmanager
     async def tx(*_a: Any):
@@ -106,7 +109,12 @@ def served(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
         return LibraryScope(project_id=PROJECT, location_policy='store')
 
+    async def covers(_s: Any, _p: Any, keys: Any) -> dict[int, PhotoRedaction]:
+        state['covers_asked'].append(list(keys))
+        return {k: state['covered'].get(k, PhotoRedaction()) for k in keys}
+
     monkeypatch.setattr(vehicles, 'project_tx', tx)
+    monkeypatch.setattr(vehicles, 'covers_by_key', covers)
     monkeypatch.setattr(vehicles.reads, 'vehicles', fake_vehicles)
     monkeypatch.setattr(vehicles.query, 'library_scope', scope)
     monkeypatch.setattr(vehicles, 'project_api_base', lambda: '/p')
@@ -125,6 +133,23 @@ async def test_a_page_holds_the_limit_and_the_cursor_of_its_last_row(
     assert served['asked'][0][4]['limit'] == 3, 'one more than the page says there is a next page'
     assert got.vehicles[0].cover_thumbnail_url.startswith(f'/p/images/{IMAGE.hex}/thumbnail?c=')
     assert got.vehicles[0].first_seen == '2019-06-14T18:22:05'
+
+
+@pytest.mark.asyncio
+async def test_a_page_serves_the_boxes_of_each_cover_from_one_batched_read(
+    served: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plate = RedactBox(kind='plate', style='cover', box=[0.4, 0.5, 0.6, 0.6])
+    served['rows'] = [_row('A1', cover_key=41), _row('B2', cover_key=42), _row('C3', cover_key=43)]
+    served['covered'] = {41: PhotoRedaction((plate,)), 42: PhotoRedaction(pending=True)}
+    with bound_library(monkeypatch, PROJECT):
+        got = await vehicles.list_vehicles(SESSION, PROJECT, VehiclesQuery(limit=2))
+    assert served['covers_asked'] == [[41, 42]], (
+        'one read for the page, and only the covers it serves'
+    )
+    first, second = got.vehicles
+    assert (first.redact, first.redact_pending) == ([plate], False)
+    assert (second.redact, second.redact_pending) == ([], True)
 
 
 @pytest.mark.asyncio

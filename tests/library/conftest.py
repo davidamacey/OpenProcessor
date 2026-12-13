@@ -13,7 +13,7 @@ from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, new_project_record
 from src.db.repos import library_video_reads
 from src.services.library import first_reports, tiles
-from src.services.privacy import redact_boxes
+from src.services.privacy import cover_redaction, redact_boxes
 
 
 if TYPE_CHECKING:
@@ -55,6 +55,7 @@ def _no_privacy_row_in_offline_tiles(
 
     monkeypatch.setattr(tiles, 'surface_styles', show)
     monkeypatch.setattr(redact_boxes, 'surface_styles', show)
+    monkeypatch.setattr(cover_redaction, 'surface_styles', show)
 
 
 @pytest.fixture(autouse=True)

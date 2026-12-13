@@ -30,6 +30,7 @@ from src.services.curation import map_cells
 from src.services.library import query, timeline
 from src.services.library.exclusion_filters import view_filter
 from src.services.library.metadata.tracks import parse_bound, track_card
+from src.services.privacy.redact_boxes import surface_styles
 
 
 if TYPE_CHECKING:
@@ -124,7 +125,8 @@ async def library_map_cells(
         located, unlocated, _extent = await reads.counts_and_extent(
             session, built.where, built.params
         )
-    return map_cells.collection_of(
+        covered = bool(await surface_styles(session, project_id))
+    collection = map_cells.collection_of(
         kept,
         precision,
         policy,
@@ -134,6 +136,10 @@ async def library_map_cells(
         located=located,
         unlocated=unlocated,
     )
+    if covered:
+        for feature in collection.features:
+            feature.properties.thumbnail_url = None
+    return collection
 
 
 def _route_features(row: Mapping[str, Any]) -> list[MapRouteFeature]:

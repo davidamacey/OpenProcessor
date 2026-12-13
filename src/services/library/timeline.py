@@ -53,6 +53,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.image_facts import picture_preview_url, picture_thumbnail_url
 from src.services.library import list_pages, query
+from src.services.privacy.cover_redaction import covers_by_key, picture_of
 
 
 if TYPE_CHECKING:
@@ -74,6 +75,7 @@ if TYPE_CHECKING:
         TimelineLocateQuery,
         TimelinePhotosQuery,
     )
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 class PhotoNotInLibraryError(LookupError):
@@ -352,7 +354,8 @@ async def neighbours(
         position = await _position(session, built, values)
         pictures = await pin_pictures(session, [*before_keys, *after_keys])
         kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
-    return neighbours_answer(before_keys, after_keys, pictures, kinds, position, total)
+        redactions = await covers_by_key(session, project_id, [*before_keys, *after_keys])
+    return neighbours_answer(before_keys, after_keys, pictures, kinds, redactions, position, total)
 
 
 def neighbours_answer(
@@ -360,11 +363,12 @@ def neighbours_answer(
     after_keys: Sequence[int],
     pictures: Mapping[int, PictureRef],
     kinds: Mapping[int, str],
+    redactions: Mapping[int, PhotoRedaction],
     position: int | None,
     total: Total,
 ) -> PhotoNeighbours:
-    """The neighbours answer of two lists of photo keys: each side's ids, kinds and thumbnail urls
-    and preview urls (with the content cache key), nearest first."""
+    """The neighbours answer of two lists of photo keys: each side's ids, kinds, thumbnail urls
+    and preview urls (with the content cache key) and what is drawn over each thumbnail, nearest first."""
     prefix = project_api_base()
 
     def urls(keys: Sequence[int]) -> list[str]:
@@ -382,6 +386,8 @@ def neighbours_answer(
         after_thumbnail_urls=urls(after_keys),
         before_preview_urls=previews(before_keys),
         after_preview_urls=previews(after_keys),
+        before_redactions=[picture_of(redactions[k]) for k in before_keys],
+        after_redactions=[picture_of(redactions[k]) for k in after_keys],
         position=position,
         **total.as_wire(),
     )

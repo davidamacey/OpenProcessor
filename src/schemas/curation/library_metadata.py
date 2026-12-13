@@ -28,6 +28,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.privacy_display import PictureRedaction
 
 
 SidecarDestination = Literal['mirror', 'beside_original']
@@ -446,13 +447,15 @@ class TrackPoint(LibraryResponse):
     speed_mps: float | None
 
 
-class PhotoAlong(LibraryResponse):
+class PhotoAlong(PictureRedaction):
     model_config = example(
         image_id=MEDIA_ID,
         thumbnail_url=f'/curation/projects/holiday/images/{MEDIA_ID}/thumbnail?c=0123456789ab',
         taken_utc='2019-06-14T09:12:00Z',
         lat=38.72,
         lon=-9.14,
+        redact=[],
+        redact_pending=False,
     )
 
     image_id: str

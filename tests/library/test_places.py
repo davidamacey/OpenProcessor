@@ -103,8 +103,11 @@ class _NoTx:
         return None
 
 
-def _map_world(monkeypatch: pytest.MonkeyPatch, policy: str) -> dict[str, Any]:
-    from src.db.repos import library_map_reads
+def _map_world(
+    monkeypatch: pytest.MonkeyPatch, policy: str, styles: dict[str, str] | None = None
+) -> dict[str, Any]:
+    from src.db.repos import library_map_reads, photo_reads
+    from src.db.repos.photo_reads import PictureRef
     from src.services.library import map as library_map
 
     seen: dict[str, Any] = {}
@@ -114,14 +117,26 @@ def _map_world(monkeypatch: pytest.MonkeyPatch, policy: str) -> dict[str, Any]:
 
     async def map_grid(_s: Any, _p: Any, where: Any, params: Any, **kw: Any) -> list[Any]:
         seen['grid'] = (tuple(where), dict(params), kw)
-        return []
+        return (
+            [photo_reads.MapCell(x=1, y=1, n=1, lat=38.7, lon=-9.1, pin=5)]
+            if policy != 'drop'
+            else []
+        )
+
+    async def pins(_s: Any, keys: Any) -> dict[int, PictureRef]:
+        return {k: PictureRef(uuid.UUID(int=k).hex, 'abc123def456') for k in keys}
 
     async def counts(*_a: Any) -> tuple[int, int, None]:
         return 3, 4, None
 
+    async def shown(*_a: Any) -> dict[str, str]:
+        return styles or {}
+
+    monkeypatch.setattr(library_map, 'surface_styles', shown)
     monkeypatch.setattr(library_map, 'project_tx', lambda *_a: _NoTx())
     monkeypatch.setattr(library_map.timeline, 'scope_for', scope_for)
     monkeypatch.setattr(library_map_reads, 'map_grid', map_grid)
+    monkeypatch.setattr(library_map.photo_reads, 'pin_pictures', pins)
     monkeypatch.setattr(library_map_reads, 'counts_and_extent', counts)
     return seen
 
@@ -143,6 +158,24 @@ async def test_the_library_map_reads_photo_state_under_the_library_filter(
     assert kw['box'] == box
     assert out.n_located_matching == 3
     assert out.n_unlocated_matching == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('styles', 'served'), [({}, True), ({'face': 'blur'}, False), ({'plate': 'cover'}, False)]
+)
+async def test_a_map_pin_serves_its_thumbnail_only_while_nothing_is_covered(
+    monkeypatch: pytest.MonkeyPatch, styles: dict[str, str], served: bool
+) -> None:
+    from src.services.library import map as library_map
+
+    _map_world(monkeypatch, 'store', styles)
+    out = await library_map.library_map_cells(
+        cast('Any', None), PROJECT, LibraryFilterSpec(), zoom=22, box=None
+    )
+    (feature,) = out.features
+    assert feature.properties.image_id == uuid.UUID(int=5).hex
+    assert (feature.properties.thumbnail_url is not None) is served
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,7 @@ from src.domain.memory_words import SURFACED_LABEL, reason_sentence
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 if TYPE_CHECKING:
@@ -115,7 +116,9 @@ def test_a_card_is_recurring_when_its_period_is_a_week_that_comes_back_each_year
     for kind in kinds:
         row = _row(1)
         row.kind = kind
-        recurring[kind] = detail.memory_card(row, 4, PictureRef('a' * 32, 'a' * 12)).recurring
+        recurring[kind] = detail.memory_card(
+            row, 4, PictureRef('a' * 32, 'a' * 12), PhotoRedaction()
+        ).recurring
     assert recurring == {'on_this_day': True, 'tradition': True, 'period': False, 'trip': False}
 
 
@@ -127,5 +130,7 @@ def test_a_card_says_when_its_title_already_names_the_period_year(
     for title in ('December 22, 2020', 'Trip, December 2020', 'Salt air'):
         row = _row(1)
         row.name = title
-        flags[title] = detail.memory_card(row, 4, PictureRef('a' * 32, 'a' * 12)).title_is_date
+        flags[title] = detail.memory_card(
+            row, 4, PictureRef('a' * 32, 'a' * 12), PhotoRedaction()
+        ).title_is_date
     assert flags == {'December 22, 2020': True, 'Trip, December 2020': True, 'Salt air': False}

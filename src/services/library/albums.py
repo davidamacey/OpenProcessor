@@ -46,12 +46,14 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.library import album_order, query, summary
 from src.services.library.exclusion_filters import ViewFilter, view_filter
 from src.services.library.tiles import tiles_for
+from src.services.privacy.cover_redaction import cover_of, covers_by_image_id, covers_by_key, served
+from src.services.privacy.redact_boxes import PhotoRedaction
 from src.services.record import human
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,7 +96,8 @@ def _title(title: str) -> str:
     return cleaned
 
 
-def wire_of(row: repo.AlbumRow) -> Album:
+def wire_of(row: repo.AlbumRow, covers: Mapping[str, PhotoRedaction]) -> Album:
+    """The album of a row; ``covers`` holds the redaction of the cover photo (:func:`covers_by_image_id`)."""
     return Album(
         album_id=row.entity_id,
         kind='manual',
@@ -108,6 +111,7 @@ def wire_of(row: repo.AlbumRow) -> Album:
         sort=album_sort(row),
         member_count=row.member_count,
         revision=row.revision,
+        **served(cover_of(covers, row.cover)),
     )
 
 
@@ -157,6 +161,7 @@ async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
     page = await query.page_keys(session, scope, spec, cursor=None, limit=1)
     cover = await pin_pictures(session, page.photo_keys)
     first = next(iter(cover.values()), None)
+    covers = await covers_by_key(session, project, cover)
     return Album(
         album_id=favourites_album_id(project),
         kind='favourites',
@@ -166,6 +171,7 @@ async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
         sort='taken_desc',
         member_count=await summary.count_favourites(session, scope),
         revision=0,
+        **served(PhotoRedaction() if first is None else covers[next(iter(cover))]),
     )
 
 
@@ -174,7 +180,8 @@ async def get_album(session: AsyncSession, project: uuid.UUID, album_id: str) ->
     async with project_tx(session, project):
         if is_favourites(project, album_id):
             return await _favourites(session, project)
-        return wire_of(await album_row(session, project, album_id))
+        row = await album_row(session, project, album_id)
+        return wire_of(row, await covers_by_image_id(session, project, [row.cover]))
 
 
 def _after(cursor: str | None) -> tuple[int, int] | None:
@@ -223,9 +230,10 @@ async def list_albums(
             [await _favourites(session, project)] if cursor is None and listed_favourites else []
         )
         page = await _viewed(session, view, rows[:limit])
+        covers = await covers_by_image_id(session, project, [r.cover for r in page])
     last = rows[limit - 1] if len(rows) > limit else None
     return Albums(
-        albums=[*favourites, *(wire_of(r) for r in page)],
+        albums=[*favourites, *(wire_of(r, covers) for r in page)],
         next_cursor=None
         if last is None
         else encode_cursor(ALBUM_SORT_ID, [last.member_count, last.entity_key]),

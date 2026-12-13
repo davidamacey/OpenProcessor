@@ -57,7 +57,7 @@ def vehicles_sql(where: Sequence[str], text_test: str | None, sort: Sort, *, aft
         'JOIN box_state bx ON bx.item_key = i.item_key AND bx.project_id = s.project_id '
         f"WHERE {' AND '.join(where)} AND bx.state <> 'rejected' AND bx.text_fold IS NOT NULL{narrowed} "
         'GROUP BY bx.text_fold) '
-        'SELECT c.vehicle, c.n, c.first_seen, c.last_seen, c.last_key, c.shown, p.image_id AS cover_image_id, p.content_sha256, p.imohash '
+        'SELECT c.vehicle, c.n, c.first_seen, c.last_seen, c.last_key, c.shown, c.cover_key, p.image_id AS cover_image_id, p.content_sha256, p.imohash '
         f'FROM c JOIN photos p ON p.photo_key = c.cover_key {resume}ORDER BY {order} LIMIT :lim'
     )
 

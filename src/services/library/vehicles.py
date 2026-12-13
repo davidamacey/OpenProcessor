@@ -35,6 +35,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.library import plate_text_filter, query
 from src.services.library.plate_readings import reading_wire
 from src.services.library.tiles import keyed_tiles_for
+from src.services.privacy.cover_redaction import covers_by_key, served
 
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.schemas.curation.library_vehicles import VehiclePhotosQuery
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 NOT_FOUND: Final = 'vehicle_not_found'
 
@@ -52,7 +54,7 @@ def _iso(value: dt.datetime | None) -> str | None:
     return None if value is None else value.isoformat()
 
 
-def _vehicle(row: Mapping[str, Any]) -> Vehicle:
+def _vehicle(row: Mapping[str, Any], redactions: Mapping[int, PhotoRedaction]) -> Vehicle:
     prefix = project_api_base()
     image_id = to_wire(row['cover_image_id'])
     key = cache_key(row['content_sha256'], row['imohash'])
@@ -64,6 +66,7 @@ def _vehicle(row: Mapping[str, Any]) -> Vehicle:
         last_seen=_iso(row['last_seen']),
         cover_image_id=image_id,
         cover_thumbnail_url=thumbnail_url(prefix, image_id, key),
+        **served(redactions[row['cover_key']]),
     )
 
 
@@ -130,9 +133,10 @@ async def list_vehicles(session: AsyncSession, project: uuid.UUID, q: VehiclesQu
             after=after,
             limit=q.limit + 1,
         )
-    kept = rows[: q.limit]
+        kept = rows[: q.limit]
+        redactions = await covers_by_key(session, project, [r['cover_key'] for r in kept])
     more = _cursor_of(kept[-1], q.sort) if len(rows) > q.limit and kept else None
-    return VehiclePage(vehicles=[_vehicle(r) for r in kept], next_cursor=more)
+    return VehiclePage(vehicles=[_vehicle(r, redactions) for r in kept], next_cursor=more)
 
 
 async def get_vehicle(session: AsyncSession, project: uuid.UUID, vehicle_id: str) -> Vehicle:
@@ -155,11 +159,12 @@ async def get_vehicle(session: AsyncSession, project: uuid.UUID, vehicle_id: str
             after=None,
             limit=1,
         )
+        redactions = await covers_by_key(session, project, [r['cover_key'] for r in rows])
     if not rows:
         raise RequestRejectedError(
             404, {'error': NOT_FOUND, 'message': f'no photo holds {vehicle_id}'}
         )
-    return _vehicle(rows[0])
+    return _vehicle(rows[0], redactions)
 
 
 async def vehicle_photos(

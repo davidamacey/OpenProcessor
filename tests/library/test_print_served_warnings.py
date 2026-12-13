@@ -48,7 +48,9 @@ def _row(warnings: int) -> Any:
 
 
 def _standing() -> served.Standing:
-    return served.Standing(members=(), eligible=(), pictures={}, base='/curation/projects/p')
+    return served.Standing(
+        members=(), eligible=(), pictures={}, redactions={}, base='/curation/projects/p'
+    )
 
 
 def test_a_document_with_more_warnings_than_the_bound_serves_the_first_ones_and_the_count() -> None:

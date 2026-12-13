@@ -34,6 +34,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.privacy_display import PictureRedaction
 from src.schemas.curation.wire_base import examples
 
 
@@ -435,7 +436,7 @@ class PrintStarted(LibraryResponse):
 # --- the document: pages, slots, texts, shapes -----------------------------------------
 
 
-class PrintSlot(LibraryResponse):
+class PrintSlot(PictureRedaction):
     """A photo box of a page, in millimetres from the top-left of the trim box.
 
     A slot whose photo may no longer be printed (erased, or not eligible now) is `stale`: its photo
@@ -454,6 +455,8 @@ class PrintSlot(LibraryResponse):
         ppi_words=RESOLUTION_WORDS['soft'],
         locked=False,
         stale=False,
+        redact=[],
+        redact_pending=False,
     )
 
     slot_id: str
@@ -807,7 +810,7 @@ class PrintDocument(LibraryResponse):
     )
 
 
-class PrintCard(LibraryResponse):
+class PrintCard(PictureRedaction):
     """One document in the list."""
 
     model_config = example(
@@ -823,6 +826,8 @@ class PrintCard(LibraryResponse):
         output_status='done',
         created_at='2026-12-04T09:58:00Z',
         updated_at='2026-12-04T10:15:00Z',
+        redact=[],
+        redact_pending=False,
     )
 
     print_id: str

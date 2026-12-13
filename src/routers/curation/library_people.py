@@ -21,7 +21,7 @@ from src.core.cache_headers import KEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import parse_wire
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
@@ -67,6 +67,7 @@ from src.services.library.people import (
     review_counts,
 )
 from src.services.library.scope import require_library
+from src.services.privacy.cover_redaction import faces_covered
 from src.services.rejections import rejection
 
 
@@ -313,12 +314,19 @@ async def get_face_thumbnail(
 ) -> Response:
     """The crop of one face, a square-ish JPEG with a margin around the box, at most `size` pixels
     long. Written once on its first request and kept; no database session is open while the image
-    engine works, a busy engine answers 503 with `Retry-After`."""
+    engine works, a busy engine answers 503 with `Retry-After`. While the in-app display action of faces
+    is `blur` or `hide` the crop is the covered subject whole: 404 `not_found`."""
     project = current_project_id()
     wanted = parse_wire(face_id)
     if wanted is None:
         raise rejection(404, 'not_found', f'no face {face_id!r} in this library')
     async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            covered = await faces_covered(session, project)
+        if covered:
+            raise rejection(
+                404, 'not_found', 'face pictures are not shown while faces are blurred or covered'
+            )
         found, image_id = await faces.face_crop(session, project, wanted)
         photo = faces.face_source(
             derived_photo(await find_photo(session, project, image_id)), found

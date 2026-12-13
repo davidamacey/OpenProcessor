@@ -19,7 +19,9 @@ from src.domain import colours as palette
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import MAX_REACH, NeighboursQuery
+from src.schemas.curation.privacy_display import RedactBox
 from src.services.library import neighbours, search, timeline
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 if TYPE_CHECKING:
@@ -231,6 +233,7 @@ def _track(
         seen['along'] = kw
         return [
             {
+                'photo_key': k,
                 'image_id': UUIDS[k],
                 'content_sha256': None,
                 'imohash': IMOHASH[k],
@@ -393,3 +396,46 @@ async def test_a_full_undated_read_stops_before_the_dated_segment() -> None:
     got = await timeline._before(session, _built(), [None, 99], 3)  # type: ignore[arg-type]
     assert got == [9, 8, 7]
     assert len(session.sql) == 1
+
+
+FACE = RedactBox(kind='face', style='blur', box=[0.1, 0.1, 0.3, 0.3])
+
+
+class _Covers:
+    """Stands in for the privacy read of the pictures a window serves: photo 10 carries a box, photo 30 is pending."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *modules: Any) -> None:
+        self.asked: list[list[int]] = []
+        for module in modules:
+            monkeypatch.setattr(module, 'covers_by_key', self.read)
+
+    async def read(self, _s: Any, _p: Any, keys: Any) -> dict[int, PhotoRedaction]:
+        self.asked.append(sorted(keys))
+        return {k: PhotoRedaction((FACE,) if k == 10 else (), pending=k == 30) for k in keys}
+
+
+@pytest.mark.asyncio
+async def test_a_search_window_serves_what_is_drawn_over_each_thumbnail_from_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ranked(monkeypatch, [10, 20, 30])
+    covers = _Covers(monkeypatch, search)
+    got = await search.search_neighbours(
+        SESSION, PROJECT, WIRE[20], NeighboursQuery(context='search', q='beach'), ENCODER
+    )
+    assert covers.asked == [[10, 30]], 'one read, for the two neighbours served'
+    assert [(r.redact, r.redact_pending) for r in got.before_redactions] == [([FACE], False)]
+    assert [(r.redact, r.redact_pending) for r in got.after_redactions] == [([], True)]
+
+
+@pytest.mark.asyncio
+async def test_a_track_window_serves_what_is_drawn_over_each_thumbnail_from_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _track(monkeypatch, [10, 20, 30, 40])
+    covers = _Covers(monkeypatch, neighbours)
+    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[20], to_wire(uuid.uuid4()), 1)
+    assert covers.asked == [[10, 30]], 'only the window, not every photo of the track'
+    assert [(r.redact, r.redact_pending) for r in got.before_redactions] == [([FACE], False)]
+    assert [(r.redact, r.redact_pending) for r in got.after_redactions] == [([], True)]
+    assert len(got.before_redactions) == len(got.before_thumbnail_urls)

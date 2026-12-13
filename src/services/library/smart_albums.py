@@ -78,6 +78,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.library import query, rule_holidays, search, timeline
 from src.services.library.calendar.events import entry_row
 from src.services.library.tiles import tiles_for
+from src.services.privacy.cover_redaction import cover_of, covers_by_key, served
 from src.services.rejections import rejection
 
 
@@ -186,6 +187,7 @@ async def counted(
     )
     by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
     covers = await pin_pictures(session, [c for _n, c in by_row.values() if c is not None])
+    redactions = await covers_by_key(session, project_id, covers)
     events, private = await _entries_of(session, project_id, rows)
     overrides = await calendar_albums_repo.override_counts(
         session, [int(r['smart_album_key']) for r in rows if r['kind'] == 'calendar_album']
@@ -212,6 +214,7 @@ async def counted(
                 calendar_event=events.get(row['calendar_event_key']),
                 n_added=added,
                 n_removed=removed,
+                **served(cover_of(redactions, cover)),
             )
         )
     return out
