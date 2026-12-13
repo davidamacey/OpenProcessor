@@ -90,6 +90,7 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
         'DELETE',
         'DELETE',
         'DELETE',
+        'DELETE',
         'UPDATE',
     ]
     assert log[-1].startswith('UPDATE library_videos')
@@ -145,9 +146,9 @@ def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
             video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
         )
     )
-    assert not [
-        entry for entry in log if 'video_face_tracks' in entry or 'analysis_ledger' in entry
-    ]
+    assert not [entry for entry in log if 'video_face_tracks' in entry]
+    # the one ledger statement forgets the follow-up pass's kinds only (``test_video_reanalysis_ledger``)
+    assert [entry for entry in log if 'analysis_ledger' in entry] == ['DELETE analysis_ledger']
 
 
 def test_a_reset_of_nothing_writes_nothing() -> None:

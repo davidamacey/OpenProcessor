@@ -29,6 +29,7 @@ from sqlalchemy.types import REAL
 
 from src.db.models.boxes import TextLine
 from src.db.models.library_video import VideoFrame, VideoObjectTrack
+from src.db.repos.analysers import FOLLOW_UP_LEDGER_KINDS, forget_ledger_kinds
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.faces import face_keys_by_id
 from src.db.repos.photo_colours import replace_colours
@@ -594,7 +595,8 @@ async def reset_for_analysis(
 
     Every frame of the videos goes with its faces, text lines and vectors, and their object tracks, except a
     frame that holds a face a person confirmed (their decision stays, and the new analysis writes its frame
-    again in place). The still boxes of every frame go, a kept frame's too: they are machine output of the earlier
+    again in place). The follow-up pass's ledger rows go (:data:`FOLLOW_UP_LEDGER_KINDS`): the tracks and readings they
+    described are gone, so the next analysis places and reads the video again. The still boxes of every frame go, a kept frame's too: they are machine output of the earlier
     run, and their track numbers belong to tracks that are gone. The resume point and the analysed time are cleared; the caller sets the ledger rows.
     One statement per table, by key set.
     """
@@ -613,6 +615,7 @@ async def reset_for_analysis(
         await delete_for_videos(session, lock_key, spaces.track, keys)
     await session.execute(_DROP_TRACKS, {'photos': keys})
     await session.execute(_DROP_STILL_BOXES, {'photos': keys})
+    await forget_ledger_kinds(session, keys, FOLLOW_UP_LEDGER_KINDS)
     await session.execute(_REWIND, {'photos': keys})
     return Reset(len(frames), [r[1] for r in found if r[1] is not None])
 

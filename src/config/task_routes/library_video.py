@@ -12,5 +12,6 @@ ROUTES: dict[str, str] = {
     'op.library_video.prepare_ahead': TaskQueues.MEDIA_REMUX,
     'op.library_video.storyboard': TaskQueues.MEDIA_REMUX,
     'op.library_video.open_vocab': TaskQueues.OPEN_VOCAB,
+    'op.library_video.objects': TaskQueues.LIBRARY,
     'op.library_video.transcode': TaskQueues.MEDIA_TRANSCODE,
 }

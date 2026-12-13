@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cachetools import LRUCache
-from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
@@ -382,6 +382,29 @@ async def forget_ledger(
         _FORGET, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
     )
     return rows_affected(result)
+
+
+VIDEO_PLACES_KIND = 'video_track_places'
+VIDEO_READS_KIND = 'video_object_reads'
+FOLLOW_UP_LEDGER_KINDS = (VIDEO_PLACES_KIND, VIDEO_READS_KIND)
+"""The ledger kinds of the video follow-up pass: the time and place of a video's object tracks, and the plates read on
+them. Every rewrite of what they describe forgets them."""
+
+_FORGET_KINDS = text(
+    'DELETE FROM analysis_ledger WHERE photo_key = ANY(:keys) AND kind = ANY(:kinds)'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())), bindparam('kinds', type_=ARRAY(Text())))
+
+
+async def forget_ledger_kinds(
+    session: AsyncSession, photo_keys: Sequence[int], kinds: Sequence[str]
+) -> None:
+    """Delete the ledger rows of ``kinds`` of ``photo_keys`` in one statement on the primary key
+    ``(photo_key, kind)``. For work whose result a rewrite removed: the next pass sees no row."""
+    if not photo_keys or not kinds:
+        return
+    await session.execute(
+        _FORGET_KINDS, {'keys': sorted(set(photo_keys)), 'kinds': sorted(set(kinds))}
+    )
 
 
 _CLEAR_STAGE_OFF = text(

@@ -1,9 +1,10 @@
-"""Job kinds that prepare a library video a browser cannot open as it is, and the one that runs the prompt set on
-its kept stills."""
+"""Job kinds that prepare a library video a browser cannot open as it is, the one that runs the prompt set on its kept
+stills, and the follow-up pass that places the object tracks of the analysed videos."""
 
 from __future__ import annotations
 
 from src.config.job_kinds.kind import JobKind
+from src.config.job_kinds.region_text import GROUP as REGION_TEXT_GROUP
 from src.config.queue import TaskQueues
 
 
@@ -75,6 +76,22 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=6 * 60 * 60,
         exclusive_group='library_video_open_vocab',
         exclusive_scope='image_id',
+    ),
+    # The follow-up pass over the analysed videos of a library (plan 15 section 4.4): the time and place of every object
+    # track. One project-wide job that walks the analysis ledger; it reads and writes rows only, so it runs on the
+    # library queue, in the exclusive group of the other writers of readings so no purge or re-read runs beside it.
+    JobKind(
+        name='library_video_objects',
+        task_name='op.library_video.objects',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=2 * 60 * 60,
+        hard_limit_s=2 * 60 * 60 + 15 * 60,
+        max_queue_wait_s=24 * 60 * 60,
+        exclusive_group=REGION_TEXT_GROUP,
+        auto_resume=True,
+        pausable=True,
+        slice_s=600,
     ),
     # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a Triton
     # server" (src/tasks/runtime/hooks.py), which this worker is not.

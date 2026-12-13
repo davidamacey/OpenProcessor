@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete
 
 from src.db.models.library_video import VideoStillBox
+from src.db.repos.analysers import VIDEO_READS_KIND, forget_ledger_kinds
 from src.db.repos.upserts import any_of, upsert_distinct
 
 
@@ -23,6 +24,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+OBJECT_SOURCE = 'object'
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,9 @@ async def replace_still_boxes(
     source ``analysers`` names. The delete runs first, so a frame whose answer shrank keeps nothing of the old one."""
     if not boxed or not analysers.by_source:
         return
+    if OBJECT_SOURCE in analysers.by_source:
+        # the region rows below the object boxes go with them, so the plates of the video are read again
+        await forget_ledger_kinds(session, [photo_key], [VIDEO_READS_KIND])
     await session.execute(
         delete(VideoStillBox).where(
             any_of(VideoStillBox.video_frame_key, sorted(boxed)),
