@@ -125,6 +125,17 @@ impl TargetReid {
         self.extracted.as_ref()
     }
 
+    /// The gallery, for the tracklet a lost target leaves.
+    pub(super) fn gallery(&self) -> &Gallery {
+        &self.gallery
+    }
+
+    /// Folds the gallery of a tracklet this target was re-associated with into its own.
+    pub(super) fn absorb(&mut self, other: Gallery) {
+        // Both galleries are made from one configuration, so they agree; a mismatch cannot occur.
+        let _ = self.gallery.merge(other);
+    }
+
     /// The target's track vector (see `Gallery::summary`).
     pub(super) fn summary(&self) -> Option<Feature> {
         self.gallery.summary()

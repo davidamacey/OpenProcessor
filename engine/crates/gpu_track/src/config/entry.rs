@@ -25,6 +25,17 @@ pub(super) fn entry_of(line: usize, content: &str) -> Result<Entry, ConfigError>
     })
 }
 
+/// A refusal of a combination of keys, known only at the end of the file (no line).
+pub(super) fn refusal(section: &str, key: &str, value: &str, reason: &'static str) -> ConfigError {
+    ConfigError::Unsupported {
+        line: 0,
+        section: section.to_owned(),
+        key: key.to_owned(),
+        value: value.to_owned(),
+        reason,
+    }
+}
+
 impl Entry {
     pub(super) fn bad(&self, section: &str, expected: &'static str) -> ConfigError {
         ConfigError::BadValue {

@@ -14,9 +14,10 @@ backend runs the f32 emulation of the `track` kernels (`gpu_nn::reference::track
 | `lap` | `assign`: the optimal assignment of targets to detections under a cost limit, over `pathfinding`'s Kuhn-Munkres solver (the `linear_assignment` of ByteTrack), where `assoc`'s matcher is greedy |
 | `modes` | Association modes beyond the NvSORT cascade, each a tracker of its own over the shared parts and reporting through `FrameResult`: `deepsort::DeepSort` (the NvDeepSORT-equivalent: cascade, Mahalanobis gate, appearance term, aspect-ratio filter), `bytetrack::ByteTrack` (confident then weak detections, optimal assignment) and `botsort::BotSort` (ByteTrack's passes with a fused overlap and appearance cost); they take the video's `IdSource` |
 | `lifecycle` | `Lifecycle` (tentative, active, inactive in shadow tracking, terminated); `ExpiryNet`, the safety-net expiry rule ported from `engine/video_engine/src/core/track_state.cpp` |
-| `config` | `TrackerConfig::from_file` reads `tracker_nvdcf_perf.yml` (`BaseConfig`, `TargetManagement`, `DataAssociator`, `StateEstimator`, `VisualTracker`, `ReID`, `TrajectoryManagement`), one file per group under `config/`, and refuses unknown keys and options the tracker does not implement (the served-model keys of the `ReID` group, `reidType: 2` and the re-association keys among them) |
+| `config` | `TrackerConfig::from_file` reads `tracker_nvdcf_perf.yml` (`BaseConfig`, `TargetManagement`, `DataAssociator`, `StateEstimator`, `VisualTracker`, `ReID`, `TrajectoryManagement`), one file per group under `config/`, and refuses unknown keys and options the tracker does not implement (the served-model keys of the `ReID` group among them); `TrajectoryManagement` takes every key of NVIDIA's re-association table with its documented default and range, and `check_expiry` also holds the expiry above shadow age plus `maxTrackletMatchingTimeSearchRange` when the switch is on |
 | `profile` | `Profile`: class groups by name, each with its own NVIDIA-format tracker file, from a TOML file (shipped in `engine/crates/frame_engine/configs/tracker/`); refuses a class in two groups, no `default` group, unknown fields and modes, classes given by index |
 | `sort` | `SortTracker`: `step(&[Detection])` for a frame the detector ran on, `step_predict_only()` for a skipped one; `step_with` and `step_predict_only_with` take a `Visual`; `step_features(&[Detection], &[Option<Feature>])` also takes one appearance feature per detection (`ReID`: a gallery per target, its maximum cosine similarity a term of the pair score, `outputReidTensor` giving `FrameResult::features` and `ended_appearance`) |
+| `reassoc` | Target re-association (`enableReAssoc`, plan 14 section 4.2a), internal to `sort`: a reported target the detector loses leaves a tracklet (its path projected from the last `prepLength4TrajectoryProjection` boxes); a target validated later is matched to the tracklets of its class by tracklet similarity (mean IoU), the angle, speed and size floors, the search region and, with `reidType` 2 or 3, the gallery similarity, best total first; the match takes the old id and the merged gallery, and an ended target is reported ended when its tracklet is released |
 | `classes` | `ClassTrackers`: one `SortTracker` per class group of a `Profile`, all drawing ids from one `IdSource`; routes each detection and its feature by class name to its group, steps every group (one visual tracker per group, or none), refuses a frame no group can take before any moves, merges the reports in id order; `check_expiry` names the group whose shadow age the expiry does not exceed |
 | `visual` | `Visual`, the seam of a visual tracker (`localize`, `learn`, `forget`); `Localization` (shift, confidence, response map); `ResponseMap::similarity_at`; `NoVisual` |
 | `dcf` | The correlation-filter visual tracker: `DcfParams` from the `VisualTracker` keys, `VisualBackend` and `Dcf`, `CpuBackend` over `gpu_nn::reference::track` on an `RgbFrame`; the device backend over `gpu_nn::kernels::track` is owed with the video engine's frame hand-off |
@@ -41,7 +42,18 @@ Each is a point for the black-box comparison on captured tracks (plan section 9.
   rather than ignored (no shipped NVIDIA sample sets them);
 - the height-proportional noise form (`noiseWeightVar4Loc`, `noiseWeightVar4Vel`) and the aspect-ratio state are
   DeepSORT's, because the documentation names the keys and gives no formula; both weights are set together, above 0,
-  and `useAspectRatio` needs them and `stateEstimatorType: 2`.
+  and `useAspectRatio` needs them and `stateEstimatorType: 2`;
+- target re-association (`reassoc`; the page documents five steps and the keys, not the algorithm). Written from the page:
+  the target id is acquired when a target is validated (the page: "a new target gets an ID only after it is
+  validated"), not at creation; a tracklet is made when a reported target is first missed and kept until
+  `maxTrackletMatchingTimeSearchRange` detector frames after the target ends; all frame counts are detector frames. Ours:
+  the projection is a filter on the group's variances scaled by the two projection scales (the height-proportional form
+  is not carried over), seeded with the least-squares velocity of the preparation window; the tracklet similarity is the
+  mean IoU of projected and observed boxes over the frames both cover; the region floor is that each observed centre lies
+  in the projected box grown by `trackletSpacialSearchRegionScale` of its size per side; a target that moves less than
+  5 % of its box side per frame has no direction (the angle is skipped, the speed ratio decides); with `reidType` 2 or 3
+  a pair needs both galleries and the maximum cosine over them at `minMatchingScore4ReidSimilarity`, or it is refused;
+  matching is greedy, best total first.
 
 ## Tests
 

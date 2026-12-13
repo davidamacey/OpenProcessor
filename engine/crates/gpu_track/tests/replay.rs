@@ -19,7 +19,7 @@ use gpu_track::config::{RECOVERY_MAX_AGE, ReidType, TrackerConfig};
 use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
 use gpu_track::profile::Profile;
-use gpu_track::sort::{Detection, FrameResult, SortTracker};
+use gpu_track::sort::{Detection, FrameResult, SortTracker, StepError};
 use gpu_track::visual::{Localization, ResponseMap, Visual};
 use serde::Deserialize;
 
@@ -647,4 +647,74 @@ fn a_one_group_profile_replays_every_fixture_as_a_single_tracker_does() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------- re-association
+
+/// The feature of an object of `recovery_other_person.jsonl` by its reference identity: face 1 and, when
+/// `same` is set, face 101 look alike; every other object has a feature of its own.
+fn identity_feature(id: Option<u64>, same: bool) -> Feature {
+    let values = match id {
+        Some(1) => [1.0, 0.0, 0.0, 0.0],
+        Some(101) if same => [1.0, 0.0, 0.0, 0.0],
+        Some(101) => [0.0, 1.0, 0.0, 0.0],
+        _ => [0.0, 0.0, 1.0, 0.0],
+    };
+    Feature::new(values.to_vec(), 4).expect("a test feature is valid")
+}
+
+fn replay_doubting_reassoc(records: &[Record], config: &TrackerConfig, same: bool) -> Outcome {
+    let mut tracker = SortTracker::new(config.clone());
+    let mut visual = Doubting::default();
+    drive(records, |record, dets| {
+        let result = if record.inferred {
+            let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
+            let features: Vec<Option<Feature>> = dets
+                .iter()
+                .map(|(_, id)| Some(identity_feature(*id, same)))
+                .collect();
+            tracker.step_features_with(&plain, &features, |_| true, &mut visual)
+        } else {
+            tracker
+                .step_predict_only_with(&mut visual)
+                .map_err(StepError::Visual)
+        };
+        result.unwrap_or_else(|error| match error {
+            StepError::Input(error) => panic!("the fixture's features are refused: {error}"),
+            StepError::Visual(never) => match never {},
+        })
+    })
+}
+
+fn with_reassociation() -> TrackerConfig {
+    with(|c| {
+        c.reid.reid_type = ReidType::Reassociation;
+        c.reid.feature_size = 4;
+        c.reid.history_size = 10;
+        c.trajectory.enable_reassoc = true;
+    })
+}
+
+#[test]
+fn reassociation_takes_a_different_person_back_only_when_they_look_alike() {
+    // The face of id 1 leaves at a cut and, about 30 detector frames later, a different face is where it was.
+    // By motion alone the second is the first's tracklet; the appearance floor is what keeps two people apart.
+    let records = fixture("recovery_other_person.jsonl");
+    let config = with_reassociation();
+    let alike = replay_doubting_reassoc(&records, &config, true);
+    assert_eq!(alike.merges(), 1, "{:?}", alike.refs_of);
+    let apart = replay_doubting_reassoc(&records, &config, false);
+    assert_eq!(apart.merges(), 0, "{:?}", apart.refs_of);
+}
+
+#[test]
+fn the_switch_off_leaves_the_other_person_fixture_as_it_was() {
+    let records = fixture("recovery_other_person.jsonl");
+    let mut off = with_reassociation();
+    off.trajectory.enable_reassoc = false;
+    off.reid.reid_type = ReidType::NvDeepSort;
+    let plain = replay_doubting(&records, &shipped());
+    let with_features = replay_doubting_reassoc(&records, &off, true);
+    assert_eq!(plain.refs_of.len(), with_features.refs_of.len());
+    assert_eq!(plain.merges(), with_features.merges());
 }

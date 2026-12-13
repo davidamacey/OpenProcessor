@@ -17,7 +17,8 @@
 //! - [`classes`]: one tracker per class group, sharing one id space;
 //! - [`visual`]: the seam a visual tracker plugs into;
 //! - [`modes`]: the `NvDeepSORT`, `ByteTrack` and `BoT-SORT` association modes, each a tracker of its own;
-//! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
+//! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame; its
+//!   target re-association (`reassoc`, with `enableReAssoc`) takes the id of a lost target back.
 
 // The device backend lends the card side's frame to the kernels (`dcf/device.rs`); without it the
 // crate has no unsafe code at all.
@@ -36,6 +37,7 @@ pub mod lap;
 pub mod lifecycle;
 pub mod modes;
 pub mod profile;
+mod reassoc;
 pub mod sort;
 pub mod visual;
 

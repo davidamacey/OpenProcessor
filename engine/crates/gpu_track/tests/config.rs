@@ -434,8 +434,8 @@ fn refused(result: Result<TrackerConfig, ConfigError>) -> (String, String) {
 
 #[test]
 fn the_reid_group_parses_with_the_documented_keys() {
-    let c = reid(
-        "  reidType: 3\n  reidFeatureSize: 512\n  reidHistorySize: 30\n  addFeatureNormalization: 1\n  keepAspc: 0\n  outputReidTensor: 1\n  inferDims: [256, 192, 3]\n  inputOrder: 0\n  colorFormat: 1\n  offsets: [123.675, 116.28, 103.53]\n  netScaleFactor: 0.01735\n  useVPICropScaler: 0\n",
+    let c = TrackerConfig::parse(
+        "TrajectoryManagement:\n  enableReAssoc: 1\nReID:\n  reidType: 3\n  reidFeatureSize: 512\n  reidHistorySize: 30\n  addFeatureNormalization: 1\n  keepAspc: 0\n  outputReidTensor: 1\n  inferDims: [256, 192, 3]\n  inputOrder: 0\n  colorFormat: 1\n  offsets: [123.675, 116.28, 103.53]\n  netScaleFactor: 0.01735\n  useVPICropScaler: 0\n",
     )
     .unwrap();
     let r = &c.reid;
@@ -464,13 +464,19 @@ fn without_a_reid_group_there_is_no_appearance_feature() {
 }
 
 #[test]
-fn reid_type_two_is_refused_until_reassociation_is_built() {
-    match reid("  reidType: 2\n") {
-        Err(ConfigError::Unsupported { key, reason, .. }) => {
-            assert_eq!(key, "reidType");
-            assert!(reason.contains("re-association"), "{reason}");
+fn reid_type_two_and_three_need_the_reassociation_switch() {
+    for reid_type in [2, 3] {
+        let alone = format!("ReID:\n  reidType: {reid_type}\n");
+        match TrackerConfig::parse(&alone) {
+            Err(ConfigError::Unsupported { key, reason, .. }) => {
+                assert_eq!(key, "reidType");
+                assert!(reason.contains("enableReAssoc"), "{reason}");
+            }
+            other => panic!("reidType {reid_type} alone: {other:?}"),
         }
-        other => panic!("{other:?}"),
+        let on =
+            format!("ReID:\n  reidType: {reid_type}\nTrajectoryManagement:\n  enableReAssoc: 1\n");
+        TrackerConfig::parse(&on).expect("re-association on takes the ReID types that use it");
     }
     assert_eq!(refused(reid("  reidType: 4\n")).1, "reidType");
 }
@@ -586,7 +592,7 @@ fn a_reid_term_without_an_appearance_feature_is_refused() {
 }
 
 #[test]
-fn trajectory_management_reads_two_keys_and_refuses_the_reassociation_keys() {
+fn trajectory_management_reads_the_reassociation_keys() {
     let c = TrackerConfig::parse(
         "TrajectoryManagement:\n  useUniqueID: 1\n  reidExtractionInterval: -1\n",
     )
@@ -603,18 +609,23 @@ fn trajectory_management_reads_two_keys_and_refuses_the_reassociation_keys() {
     for key in [
         "enableReAssoc: 1",
         "enableReAssoc: 0",
+        "minMatchingScore4Overall: 0.4",
         "minTrackletMatchingScore: 0.4",
+        "minMatchingScore4ReidSimilarity: 0.8",
+        "matchingScoreWeight4TrackletSimilarity: 1.0",
+        "minTrajectoryLength4Projection: 20",
+        "prepLength4TrajectoryProjection: 10",
         "trajectoryProjectionLength: 90",
+        "maxAngle4TrackletMatching: 40",
+        "minSpeedSimilarity4TrackletMatching: 0.3",
+        "minBboxSizeSimilarity4TrackletMatching: 0.6",
+        "maxTrackletMatchingTimeSearchRange: 20",
+        "trajectoryProjectionProcessNoiseScale: 1.0",
+        "trajectoryProjectionMeasurementNoiseScale: 1.0",
+        "trackletSpacialSearchRegionScale: 0.0",
     ] {
-        match TrackerConfig::parse(&format!("TrajectoryManagement:\n  {key}\n")) {
-            Err(ConfigError::Unsupported {
-                reason, section, ..
-            }) => {
-                assert_eq!(section, "TrajectoryManagement");
-                assert!(reason.contains("re-association"), "{key}: {reason}");
-            }
-            other => panic!("{key}: {other:?}"),
-        }
+        TrackerConfig::parse(&format!("TrajectoryManagement:\n  {key}\n"))
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
     }
     assert_eq!(
         refused(TrackerConfig::parse(
@@ -670,13 +681,98 @@ fn nvidias_nvdeepsort_reid_block_loads_once_the_served_model_keys_are_gone() {
 }
 
 #[test]
-fn nvidias_nvdcf_accuracy_reid_block_is_refused_at_reid_type_two() {
+fn nvidias_nvdcf_accuracy_reassociation_block_loads() {
     let path = std::path::Path::new(NVIDIA).join("nvdcf_accuracy_reid.yml");
-    match TrackerConfig::from_file(&path) {
-        Err(ConfigError::Unsupported { key, reason, .. }) => {
-            assert_eq!(key, "reidType");
-            assert!(reason.contains("re-association"), "{reason}");
-        }
-        other => panic!("{other:?}"),
+    let c = TrackerConfig::from_file(&path).unwrap();
+    assert_eq!(c.reid.reid_type, ReidType::Reassociation);
+    assert!(c.reid.reid_type.reassociates() && !c.reid.reid_type.scores_association());
+    assert_eq!(c.reid.history_size, 148);
+    let t = &c.trajectory;
+    assert!(t.enable_reassoc && !t.use_unique_id);
+    assert_eq!(t.reid_extraction_interval, 2);
+    close32(t.min_overall, 0.0);
+    close32(t.min_tracklet_score, 0.5644);
+    close32(t.weight_tracklet, 1.0);
+    // Not in the sample: the key table's defaults.
+    close32(t.min_reid_similarity, 0.8);
+    close32(t.weight_reid, 0.0);
+    assert_eq!(
+        (
+            t.min_trajectory_length,
+            t.prep_length,
+            t.projection_length,
+            t.max_angle,
+            t.max_time_search_range
+        ),
+        (36, 50, 94, 106, 20)
+    );
+    close32(t.min_speed_similarity, 0.0967);
+    close32(t.min_bbox_size_similarity, 0.5577);
+    close64(t.process_noise_scale, 0.01);
+    close64(t.measurement_noise_scale, 100.0);
+    close32(t.spatial_search_region_scale, 0.2598);
+}
+
+#[test]
+fn the_reassociation_keys_have_the_documented_defaults_and_ranges() {
+    let t = TrackerConfig::parse("").unwrap().trajectory;
+    assert!(!t.enable_reassoc);
+    close32(t.min_overall, 0.4);
+    close32(t.min_tracklet_score, 0.4);
+    close32(t.min_reid_similarity, 0.8);
+    close32(t.weight_tracklet, 1.0);
+    close32(t.weight_reid, 0.0);
+    assert_eq!(
+        (
+            t.min_trajectory_length,
+            t.prep_length,
+            t.projection_length,
+            t.max_angle,
+            t.max_time_search_range
+        ),
+        (20, 10, 90, 40, 20)
+    );
+    close32(t.min_speed_similarity, 0.3);
+    close32(t.min_bbox_size_similarity, 0.6);
+    close64(t.process_noise_scale, 1.0);
+    close64(t.measurement_noise_scale, 1.0);
+    close32(t.spatial_search_region_scale, 0.0);
+    for key in [
+        "maxAngle4TrackletMatching: 181",
+        "minTrackletMatchingScore: 1.5",
+        "trajectoryProjectionLength: -1",
+        "trajectoryProjectionProcessNoiseScale: 0",
+        "trackletSpacialSearchRegionScale: -0.1",
+        "enableReAssoc: 2",
+    ] {
+        let name = key.split(':').next().unwrap();
+        assert_eq!(
+            refused(TrackerConfig::parse(&format!(
+                "TrajectoryManagement:\n  {key}\n"
+            )))
+            .1,
+            name,
+            "{key}"
+        );
     }
+}
+
+#[test]
+fn reassociation_keys_that_could_never_act_are_refused() {
+    // A ReID weight with no ReID in re-association.
+    let weight =
+        "TrajectoryManagement:\n  enableReAssoc: 1\n  matchingScoreWeight4ReidSimilarity: 0.5\n";
+    assert_eq!(
+        refused(TrackerConfig::parse(weight)).1,
+        "matchingScoreWeight4ReidSimilarity"
+    );
+    assert!(TrackerConfig::parse(&format!("ReID:\n  reidType: 2\n{weight}")).is_ok());
+    // No weight on either term: no pair can score.
+    assert_eq!(
+        refused(TrackerConfig::parse(
+            "TrajectoryManagement:\n  enableReAssoc: 1\n  matchingScoreWeight4TrackletSimilarity: 0\n"
+        ))
+        .1,
+        "matchingScoreWeight4TrackletSimilarity"
+    );
 }

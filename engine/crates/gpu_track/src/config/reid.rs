@@ -10,7 +10,7 @@
 
 use super::ConfigError;
 use super::association::DataAssociation;
-use super::entry::Entry;
+use super::entry::{Entry, refusal};
 
 const SERVED_MODEL: &str = "the encoder is a served model named by the tracker profile; its batch size, precision and files belong to the model repository";
 
@@ -21,8 +21,9 @@ pub enum ReidType {
     Dummy,
     /// `NvDEEPSORT` (1): the feature scores each target-detection pair in the association.
     NvDeepSort,
-    /// Both `NvDEEPSORT` and re-association (3): the association term. Re-association itself is not
-    /// built yet, so `reidType: 2` is refused and this one scores the association only.
+    /// `Reid based reassoc` (2): the feature is used in target re-association only.
+    Reassociation,
+    /// Both `NvDEEPSORT` and re-association (3).
     Both,
 }
 
@@ -31,6 +32,12 @@ impl ReidType {
     #[must_use]
     pub fn is_on(self) -> bool {
         self != Self::Dummy
+    }
+
+    /// Whether the appearance similarity takes part in target re-association.
+    #[must_use]
+    pub fn reassociates(self) -> bool {
+        matches!(self, Self::Reassociation | Self::Both)
     }
 
     /// Whether the appearance similarity is a term of the association score.
@@ -131,30 +138,21 @@ impl ReidConfig {
     /// Refuses a combination of keys that would have no effect, which a file can only ask for by
     /// mistake (the keys are read one by one, so the combination is known at the end of the file).
     pub(super) fn check(&self, association: &DataAssociation) -> Result<(), ConfigError> {
-        let refuse = |section: &str, key: &str, value: String, reason: &'static str| {
-            ConfigError::Unsupported {
-                line: 0,
-                section: section.to_owned(),
-                key: key.to_owned(),
-                value,
-                reason,
-            }
-        };
         if self.output_tensor && !self.reid_type.is_on() {
-            return Err(refuse(
+            return Err(refusal(
                 "ReID",
                 "outputReidTensor",
-                "1".to_owned(),
-                "the feature output needs reidType 1 or 3",
+                "1",
+                "the feature output needs reidType 1, 2 or 3",
             ));
         }
         if !self.reid_type.scores_association()
             && (association.weight_reid_similarity > 0.0 || association.min_reid_similarity > 0.0)
         {
-            return Err(refuse(
+            return Err(refusal(
                 "DataAssociator",
                 "matchingScoreWeight4ReidSimilarity/minMatchingScore4ReidSimilarity",
-                format!(
+                &format!(
                     "{}/{}",
                     association.weight_reid_similarity, association.min_reid_similarity
                 ),
@@ -187,9 +185,9 @@ fn reid_type(e: &Entry, section: &str) -> Result<ReidType, ConfigError> {
     match e.count(section)? {
         0 => Ok(ReidType::Dummy),
         1 => Ok(ReidType::NvDeepSort),
-        2 => Err(e.unsupported(section, "target re-association is not built yet")),
+        2 => Ok(ReidType::Reassociation),
         3 => Ok(ReidType::Both),
-        _ => Err(e.bad(section, "0, 1 or 3")),
+        _ => Err(e.bad(section, "0, 1, 2 or 3")),
     }
 }
 

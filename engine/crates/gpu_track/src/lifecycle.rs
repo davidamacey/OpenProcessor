@@ -41,6 +41,18 @@ pub enum LifecycleError {
         /// The tracker's `maxShadowTrackingAge`.
         max_shadow: u32,
     },
+    /// The expiry does not exceed the shadow age plus the frames a target is held for re-association.
+    #[error(
+        "track expiry of {expiry} frames does not exceed maxShadowTrackingAge {max_shadow} plus maxTrackletMatchingTimeSearchRange {search_range}; a target held for re-association would be ended and split in two"
+    )]
+    ExpiryNotAboveReassociationWindow {
+        /// The expiry asked for.
+        expiry: u32,
+        /// The tracker's `maxShadowTrackingAge`.
+        max_shadow: u32,
+        /// The tracker's `maxTrackletMatchingTimeSearchRange`.
+        search_range: u32,
+    },
 }
 
 /// Where a target is in its life.
