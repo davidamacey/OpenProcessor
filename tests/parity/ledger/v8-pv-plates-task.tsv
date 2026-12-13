@@ -1,3 +1,6 @@
 # Lane v8-pv-plates-task (plan 15, PV3): stages under a switch (faces, plates) are read from the library's settings; the tests below are renamed or moved with the rule.
 tests/test_processing_choice.py::TestStoredChoice::test_a_workspace_with_a_faces_setting_cannot_have_faces	python: tests/test_processing_choice.py::TestStoredChoice::test_a_workspace_has_no_switch_to_turn_on
 tests/test_video_choice.py::TestWhatARunIsToldAndRecords::test_a_run_that_stored_nothing_runs_the_default_choice	python: tests/library/test_video_analyse_choice.py::test_a_run_started_before_choices_were_recorded_runs_the_default_choice
+tests/library/test_plate_text_job.py::test_a_library_that_reads_no_plates_does_nothing	python: tests/library/test_plate_text_job.py::test_with_the_plates_stage_off_the_job_does_nothing
+tests/library/test_plate_text_job.py::test_a_library_with_detection_off_does_nothing	python: tests/library/test_plate_text_job.py::test_with_the_plates_stage_off_the_job_does_nothing
+tests/library/test_plate_text_job.py::test_a_library_with_detection_off_wants_no_run	python: tests/library/test_plate_text_job.py::test_a_library_with_the_plates_stage_off_wants_no_run
