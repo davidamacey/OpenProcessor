@@ -164,7 +164,12 @@ def test_the_wire_of_a_shared_photo_has_no_redact_list_and_no_motion_clip() -> N
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('action', 'served'), [('show', [READING]), ('blur', []), ('hide', [])])
 async def test_an_album_share_serves_the_reading_only_under_show(
-    world: dict[str, Any], served_real: None, super_conn: Any, action: str, served: list[str]
+    world: dict[str, Any],
+    served_real: None,
+    super_conn: Any,
+    outbound_covers_on: None,
+    action: str,
+    served: list[str],
 ) -> None:
     from test_plate_text_switch import _plant
 
@@ -172,7 +177,7 @@ async def test_an_album_share_serves_the_reading_only_under_show(
     _plant(super_conn, world['project'], s.key(0))
     s.sql('UPDATE album_shares SET include_plate_text = true WHERE share_key = %s', s.lib.share)
     super_conn.execute(
-        'INSERT INTO privacy_policies (project_id, plate_shares, updated_by) VALUES (%s, %s, %s)',
+        "INSERT INTO privacy_policies (project_id, plate_mode, plate_shares, updated_by) VALUES (%s, 'raw', %s, %s)",
         (world['project'], action, 'test'),
     )
     async with album_scope(s) as scope:

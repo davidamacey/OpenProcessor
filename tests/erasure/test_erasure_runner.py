@@ -791,7 +791,8 @@ def test_plate_text_purges_the_listed_tables_in_chunks_and_writes_counts_only(
         "SELECT counts FROM privacy_purges WHERE kind = 'plate_text' ORDER BY at DESC LIMIT 1",
         (),
     )
-    assert counts == {'smart_albums': 3}
+    # the steps after the tables are counted too: the video boxes and the alerts found by text (none here)
+    assert counts == {'smart_albums': 3, 'video_still_boxes': 0, 'following_alerts': 0}
     jobs = 'SELECT subject_kind, state FROM erasure_jobs WHERE project_id = %s'
     assert _rows(pg, jobs, (project,)) == [('plate_text', 'done')]
 
