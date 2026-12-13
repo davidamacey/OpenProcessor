@@ -829,7 +829,17 @@ def two_sessions(pg: PgDatabase) -> Iterator[tuple[Session, Session]]:
 
 @pytest.fixture
 def pg_env(pg: PgDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[PgDatabase]:
+    """Point this process's settings at ``pg`` and drop the engines a test built (:func:`point_settings_at`)."""
+    yield from point_settings_at(pg, monkeypatch, tmp_path)
+
+
+def point_settings_at(
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[PgDatabase]:
     """Point this process's settings at ``pg`` and drop the engines a test built.
+
+    A module that reads a module-own database (``pg_module_own``) and also calls a service redefines ``pg_env``
+    over this, so ``bound_async_engine`` reaches the database its plan statements read.
 
     It sets no ``WEB_CONCURRENCY``: only the API has one, so a test that exercises the API engine
     sets it itself and a test that calls a service binds ``bound_async_engine``.
