@@ -510,3 +510,64 @@ def test_a_write_that_leaves_an_action_out_is_a_422_not_a_reset_to_show() -> Non
         SurfaceActions.model_validate({'in_app': 'blur', 'shares': 'blur'})
     with pytest.raises(ValidationError):
         PrivacyUpdate.model_validate({'plate_mode': 'raw', 'expected_revision': 0})
+
+
+BLUR_SHARES = SurfaceActions(in_app='show', shares='blur', exports='show')
+
+
+@pytest.mark.asyncio
+async def test_a_changed_display_action_starts_the_sweep_of_the_burned_copies(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('raw', None, 3, PrivacyValues())
+    await service.change_policy(None, PROJECT, update('raw', 3, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    (start,) = stand_ins['starts']
+    assert start[:2] == ('outbound_sweep', PROJECT)
+    assert start[2]['idempotency_key'] == f'outbound_sweep:{PROJECT}:revision:4'
+
+
+@pytest.mark.asyncio
+async def test_the_first_row_with_an_action_that_is_not_show_starts_it_too(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    await service.change_policy(None, PROJECT, update('raw', 0, plates=BLUR_SHARES))  # type: ignore[arg-type]
+    assert [s[0] for s in stand_ins['starts']] == ['outbound_sweep']
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_changes_no_action_starts_no_sweep(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('raw', None, 3, PrivacyValues(face_shares='blur'))
+    await service.change_policy(None, PROJECT, update('raw', 3, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    assert stand_ins['starts'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_has_no_burned_copies_to_sweep(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['library'] = False
+    await service.change_policy(None, PROJECT, update('raw', 0, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    assert stand_ins['starts'] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('busy', [True, False])
+async def test_a_sweep_that_cannot_start_leaves_the_write_in_place(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any], busy: bool
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['busy'] = busy
+    if not busy:
+
+        async def broken(*_a: Any, **_k: Any) -> Any:
+            raise OSError('queue down')
+
+        monkeypatch.setattr(service, 'start_job', broken)
+    policy = await service.change_policy(None, PROJECT, update('raw', 0, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    assert policy.faces.shares == 'blur'

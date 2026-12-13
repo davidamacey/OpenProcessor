@@ -246,6 +246,20 @@ _put(
     'PHOTO_SOURCES_SQL',
 )
 _put(
+    _repo('photo_reads'),
+    'both',
+    "the photos of a batch of burned copies by key (plan 15 card PV8): a video's poster is copied as a photo is",
+    'PHOTO_SOURCES_BY_KEY_SQL',
+)
+_put(
+    _repo('outbound_copies'),
+    'both',
+    'the sweep of burned copies made under an older privacy revision or left unused (plan 15 card PV8): a '
+    "video's poster copy is swept as a photo's is",
+    'OLDER_REVISION_SQL',
+    'IDLE_SQL',
+)
+_put(
     _repo('library_compare_reads'),
     'both',
     "the folded time and the signals of the compare view's photos, read by their keys after the photo read "

@@ -148,3 +148,6 @@ PLATE_TEXT_RETENTION = 112
 # first in the transaction, so two writers of one body's clock run one after the other and the second reads the first's
 # revision.
 LIBRARY_CAMERA_CLOCKS = 113
+# pg_try_advisory_xact_lock(114, <project lock_key>): the daily tick that starts the sweep of one library's burned copies
+# (plan 15 section 4.10; the sweep itself is one at a time per project by its exclusive group).
+OUTBOUND_SWEEP = 114

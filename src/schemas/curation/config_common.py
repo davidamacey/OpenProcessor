@@ -311,6 +311,9 @@ ErrorCode = Literal[
     'share_zip_too_big',
     'share_zip_limit',
     'share_picture_busy',
+    # a picture that leaves the account with a face or plate covered (plan 15 section 4.10)
+    'redaction_pending',
+    'redaction_failed',
     'share_upload_limit',
     'share_comment_refused',
     'share_role_missing',

@@ -100,7 +100,12 @@ def test_a_chunk_with_a_speech_video_adds_a_transcript_entry_after_every_local_o
     entries = files.chunk_entries(
         [image], [], [], project_key=7, project_slug='cars', transcripts=[FILE_A, FILE_B, FILE_A]
     )
-    assert entries == [f'derived:{image.hex}', entry(FILE_A), entry(FILE_B)]
+    assert entries == [
+        f'derived:{image.hex}',
+        f'outbound:{image.hex}',
+        entry(FILE_A),
+        entry(FILE_B),
+    ]
 
 
 def test_a_chunk_with_no_speech_video_adds_none() -> None:

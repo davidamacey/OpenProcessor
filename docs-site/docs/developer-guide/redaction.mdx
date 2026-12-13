@@ -61,3 +61,103 @@ burn-in of the files that leave the app reads the same samples (`track_samples`)
 
 A face or plate that is in view for less than one sampling interval may have no box and is not covered. The owner's
 own screens draw over the stored bytes; everything that leaves the app is made with the cover in its pixels.
+
+## Burned copies
+
+Everything a person outside the account receives, and every file that leaves, is a server-made copy with the blur or
+the cover in its pixels. The owner's own screens keep drawing over the stored bytes (above); a share never gets those
+bytes. This section is the picture half: the job that makes a copy, the key that says when it is out of date, and how a
+share picture route serves it. A video's copy and the zips use the same table and the same serving rule and are added
+by their own changes.
+
+### What a copy is
+
+| Piece | Where |
+|---|---|
+| The rules: the style of each subject for a send, the digest, the pixel rectangles | `src/domain/redaction.py` |
+| Where the files live | `src/domain/outbound_keys.py`: `store/projects/<key>/derived/exports/outbound/<image id>/<copy id>/` |
+| The table | `outbound_copies` (`src/db/repos/outbound_copies.py`) |
+| Is there a copy, is it ready, start it | `src/services/privacy/outbound.py` (`copy_for`) |
+| The pixels | `src/services/privacy/redaction_render.py` (Pillow), run by the job `privacy_redact` (`src/services/privacy/redact_job.py`) |
+| Removing what nothing will serve again | the job `outbound_sweep` (`src/services/privacy/outbound_sweep.py`) |
+
+A copy holds the whole frame (`full.jpg`) and one file per thumbnail a share serves (`grid_360.jpg`, `mid_720.jpg`,
+`preview_1600.jpg`), all cut from the burned frame and written with no EXIF, no GPS and no thumbnail of the unburned
+picture; only the colour profile is kept.
+
+### Which action a send takes
+
+`styles(values, sends)` gives one action per subject for what is being sent:
+
+| Send | Action |
+|---|---|
+| A share's picture (`thumbnail`, `preview`, `full`) | `shares` |
+| A file that leaves through a share (the `download`, later a share zip) | the stricter of `shares` and `exports` |
+| A library zip or a print export | `exports` |
+
+A subject whose feature is off (faces off for the library, plate mode `off`) is not covered. The canonical text of the
+styles is `face=<action>;plate=<action>` (nine values; `hide` is drawn as an opaque cover). The workspace dataset export
+never goes through this: its modules import nothing of the privacy settings
+(`tests/privacy/test_dataset_export_ignores_privacy.py`).
+
+### The key
+
+A copy is found by `(photo, part, privacy revision, styles, box digest, recipe)`:
+
+- the **privacy revision** is `privacy_policies.revision` when the copy was asked for;
+- the **box digest** is the SHA-256 of the canonical JSON of the picture's content identity (its SHA-256, else the hash
+  and size the scan keeps), the styles' text, the recipe and the boxes the styles cover (kind, style, box rounded to four
+  decimals, sorted). The boxes are the ones the app draws (`redact_for_photos`), grown the same way, so a share covers
+  exactly what the owner's own screens cover;
+- the **recipe** (`REDACTION_VERSION`) is raised with any change of what a copy holds.
+
+A change of any of them is a new key, and an old copy is never served again; nothing is rewritten in place. Retention
+days and plate text settings are not part of the key.
+
+### Serving, fail closed
+
+`copy_for` answers in this order, and no path sends the original or an unburned thumbnail while a redaction applies:
+
+1. every style is `show`: the route sends as before;
+2. the analysis that finds the boxes has not settled (the ledger rows of `redact_boxes.ledger_kinds`): **pending**,
+   `waiting_for_analysis`, checked before the boxes because an unsettled photo may simply have no boxes yet; no copy is
+   started;
+3. a settled photo with no box of a styled subject: the route sends as before;
+4. the copy of the key: `ready` is served (its `used_at` moves at most once an hour); no row yet is inserted `pending`
+   and the job `privacy_redact` is started in the same transaction (idempotency key `outbound:<copy id>`), so a second
+   request joins it; `pending` stays pending; `failed` is reported with its reason. A copy that has been pending or
+   failed for more than an hour is started again with a new idempotency key.
+
+The share picture routes are `_pictures.send_picture` and `_pictures.send_download` (every link, album, partner and phone
+shared-album route calls one of them; a test walks the router sources). A copy that is not ready is
+**409 `redaction_pending`** with `Retry-After` and no picture; a copy that could not be made is **409
+`redaction_failed`**. Both are raised outside `_share_answer`, which turns a sender's 409 into the one 404. The
+`keep` download sends the burned `full.jpg` under the numbered name instead of the original.
+
+### The jobs
+
+`privacy_redact` (library queue, writes the store) takes up to 200 copy keys. Per copy it reads the row, the photo and the
+boxes again and recomputes the digest: a photo that is gone, an analysis that is no longer settled or a digest that moved
+**supersede** the copy (its row is deleted, nothing was written). Otherwise it asks the image engine for the photo's whole
+frame (never the original, so RAW and HEIC are the engine's), draws the boxes, writes the files and ends the row
+`ready`. A file that is gone or changed, or a frame that cannot be drawn on, ends the row `failed` with a closed reason
+(`source_missing`, `source_changed`, `render_failed`); an engine that is busy or a store that cannot be written raises,
+and the job is tried again. A row swept while its files were written has its folder removed again.
+
+`outbound_sweep` (one at a time per library) removes, files before rows, the copies of a privacy revision older than the
+current one, the copies not served for 30 days and the failed ones last tried more than a day ago. It starts when a
+privacy action changes and from a daily tick (`op.periodic.outbound_sweep`). The erasure entry `outbound:<image id>`
+removes every copy folder of an erased photo.
+
+### Drawing
+
+`blur` crops the rectangle, blurs it with Pillow's `ImageFilter.GaussianBlur` (the radius is the standard deviation;
+`max(8, 0.15 * the box's shorter side)` pixels) and pastes it back; `hide` fills it with `ImageDraw.rectangle`. A box is
+rounded outward to whole pixels and clipped to the frame, so a box never covers less than it names. The thumbnails are
+`Image.thumbnail` of the burned frame and every file is written with `Image.save` and no `exif` argument (Pillow 13:
+[ImageFilter](https://pillow.readthedocs.io/en/stable/reference/ImageFilter.html),
+[ImageDraw](https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html),
+[Image](https://pillow.readthedocs.io/en/stable/reference/Image.html)).
+The decode and the drawing happen in the worker job and never in a request handler. They sit outside the trees that
+`tests/library/test_no_python_pixels.py` guards (`src/services/library`, `src/domain`): the picture is the engine's own
+derived file, and the job only draws on it.

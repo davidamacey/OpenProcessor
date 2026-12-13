@@ -103,6 +103,7 @@ NOT_EXCLUSIVE = {
     'library_memory_from_prompt': 'each prompt makes its own memory',
     'library_search_ask': 'an interactive question; each is its own',
     'phone_marks_rule': 'started by the phone upload, not by a button',
+    'privacy_redact': 'one burned copy per key; a repeat of the key is one job, two keys are two copies',
 }
 
 

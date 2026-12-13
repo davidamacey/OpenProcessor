@@ -8,6 +8,13 @@ source root (``source_missing`` and ``source_changed``): none of that leaves her
 original is the one 404, an engine that is busy, down or failing is 503 ``share_picture_busy`` with
 ``Retry-After`` and nothing else. Share pictures are ``private, max-age=600`` and carry the headers that stop a
 browser from running a user's file; share JSON is ``no-store``.
+
+A picture is never sent unburned while a redaction applies (plan 15 section 4.10): before any byte the photo's burned
+copy is asked for (:func:`src.services.privacy.outbound.resolve`). Where a face or plate is to be blurred or covered
+the copy's file is sent (a ``keep`` download sends the burned whole frame instead of the original); while the copy is
+not ready the answer is 409 ``redaction_pending`` with ``Retry-After`` and no picture at all, and a copy that could
+not be made is 409 ``redaction_failed``. These two answers are raised outside :func:`_share_answer`, which turns a
+sender's 409 into the one 404.
 """
 
 from __future__ import annotations
@@ -17,22 +24,34 @@ from typing import TYPE_CHECKING, Final, Literal
 from fastapi import HTTPException
 from fastapi.responses import Response
 
+from src.config.project_context import current_project_key
 from src.core.exceptions import RequestRejectedError
-from src.core.store_response import content_disposition
+from src.core.store_response import content_disposition, store_response
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain.derived_keys import MAX_CUT_MAX_SIDE
+from src.domain.outbound_keys import FULL, picture_key
 from src.domain.picture_levels import PREVIEW_SIDE
+from src.domain.redaction import FAILED_WORDS, PENDING_WORDS, RETRY_AFTER_S
 from src.domain.share_words import KEEP
 from src.routers.curation._derived_send import protected, send_derived, send_stored_original
 from src.routers.curation.images import source_in_place_response
 from src.schemas.curation.config_common import error_body
-from src.services.curation.derived_files import rendition_store_key, whole_frame_store_key
+from src.services.curation.derived_files import (
+    derived_stored_file,
+    rendition_for,
+    rendition_store_key,
+    whole_frame_store_key,
+)
 from src.services.curation.image_serving import derived_photo, stored_original_key
+from src.services.privacy import outbound
 from src.services.sharing import files, views
 from src.services.sharing.refusals import not_found
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.domain.redaction import Send
     from src.services.curation.derived_files import DerivedPhoto
     from src.services.sharing.guard import ShareScope
 
@@ -64,6 +83,48 @@ def _share_answer(exc: HTTPException) -> Exception:
     return _busy((exc.headers or {}).get('Retry-After'))
 
 
+def _redaction_refusal(copy: outbound.Pending | outbound.Failed) -> HTTPException:
+    """The 409 of a picture whose burned copy cannot be sent now: no picture, only the sentence and when to ask."""
+    if isinstance(copy, outbound.Pending):
+        return HTTPException(
+            status_code=409,
+            detail=error_body('redaction_pending', PENDING_WORDS[copy.reason]),
+            headers={'Retry-After': str(DEFAULT_RETRY_S)},
+        )
+    return HTTPException(
+        status_code=409,
+        detail=error_body('redaction_failed', FAILED_WORDS[copy.reason]),
+        headers={'Retry-After': str(RETRY_AFTER_S)},
+    )
+
+
+async def _burned(
+    scope: ShareScope,
+    source: files.SharedSource,
+    sends: Send,
+    file_name: str,
+    headers: Mapping[str, str],
+) -> Response | None:
+    """The burned file ``file_name`` of the photo's copy when a redaction applies, ``None`` when none does (the
+    caller sends as before).
+
+    Raises:
+        HTTPException: 409 ``redaction_pending`` or ``redaction_failed``: nothing is sent.
+    """
+    copy = await outbound.resolve(scope.project_id, source.photo, sends)
+    if isinstance(copy, outbound.Unredacted):
+        return None
+    if not isinstance(copy, outbound.Ready):
+        raise _redaction_refusal(copy)
+    key = picture_key(current_project_key(), source.photo.image_id, copy.copy_id, file_name)
+    return store_response(derived_stored_file(key, protected(headers, locked=source.photo.locked)))
+
+
+def _thumbnail_file(size: int) -> str:
+    """The file of the copy that serves a thumbnail of ``size``: the rendition the share sends today."""
+    return f'{rendition_for(THUMBNAIL_SIZES[-1] if size > THUMBNAIL_SIZES[0] else THUMBNAIL_SIZES[0]).name}.jpg'
+
+
 async def send_picture(
     scope: ShareScope, image_id: str, kind: PictureKind, *, size: int = THUMBNAIL_SIZES[0]
 ) -> Response:
@@ -74,7 +135,21 @@ async def send_picture(
         RequestRejectedError: the photo is not in the share or its file is gone (the one 404).
         HTTPException: 503 ``share_picture_busy`` while the image engine cannot write the picture.
     """
-    photo = derived_photo((await files.shared_source(scope, image_id)).photo)
+    source = await files.shared_source(scope, image_id)
+    burned = await _burned(
+        scope,
+        source,
+        'share',
+        {
+            'thumbnail': _thumbnail_file(size),
+            'preview': f'{rendition_for(PREVIEW_SIDE).name}.jpg',
+            'full': f'{FULL}.jpg',
+        }[kind],
+        PICTURE_HEADERS,
+    )
+    if burned is not None:
+        return burned
+    photo = derived_photo(source.photo)
     key = {
         'thumbnail': lambda: rendition_store_key(
             photo, THUMBNAIL_SIZES[-1] if size > THUMBNAIL_SIZES[0] else THUMBNAIL_SIZES[0]
@@ -106,6 +181,15 @@ async def send_download(scope: ShareScope, image_id: str) -> Response:
     if not scope.allow_download:
         raise not_found('download_off')
     source = await files.shared_source(scope, image_id)
+    burned = await _burned(
+        scope,
+        source,
+        'share_file',
+        f'{FULL}.jpg',
+        {**PICTURE_HEADERS, 'Content-Disposition': content_disposition(_download_name(image_id))},
+    )
+    if burned is not None:
+        return burned
     photo = derived_photo(source.photo)
     policy = await views.location_policy(scope)
     try:

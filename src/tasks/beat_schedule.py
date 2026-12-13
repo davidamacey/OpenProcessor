@@ -61,6 +61,8 @@ LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S = 10 * 60
 the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 PROJECT_DELETE_SWEEP_INTERVAL_S = 60
+OUTBOUND_SWEEP_AT = (4, 10)
+"""The daily sweep of the burned copies of what leaves the account runs at this hour and minute (server time)."""
 REGION_TEXT_VOTE_INTERVAL_S = 60
 PLATE_TEXT_PURGE_INTERVAL_S = 10 * 60
 """A flip of the deployment ceiling to ``off`` has no request, so the purge of a library follows within this
@@ -232,6 +234,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['plate_text_retention'] = _daily_at(
         'op.periodic.plate_text_retention', *PLATE_TEXT_RETENTION_AT
     )
+    schedule['outbound_sweep'] = _daily_at('op.periodic.outbound_sweep', *OUTBOUND_SWEEP_AT)
     schedule['phone_sync_prune'] = _every(
         'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S
     )
