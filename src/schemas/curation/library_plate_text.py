@@ -61,7 +61,10 @@ class RepresentativeBox(LibraryResponse):
         max_length=4,
         description='[x1, y1, x2, y2], normalized 0..1 in the source image.',
     )
-    thumbnail_url: str
+    thumbnail_url: str | None = Field(
+        description='The crop of the box; null while the in-app action of plates is `blur` or `hide`: the crop is '
+        'the covered subject whole.'
+    )
     same_text_as: str = Field(
         description='`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.'
     )

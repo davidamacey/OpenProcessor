@@ -58,13 +58,14 @@ a subject is covered). A cover whose photo cannot be found is `redact_pending`. 
 | Operations history | its photos are `PhotoTile`s, which already carry the fields |
 | A map pin | `thumbnail_url` is `null` on the library map while any subject is covered (a pin has no boxes of its own) |
 | A person's cover | `PersonCard.cover_url` is `null` while faces are blurred or covered: the cover is a face crop, the covered subject whole. `GET {L}/faces/{face_id}/thumbnail` answers 404 `not_found` then too, so no face crop of any list is served |
+| A plate crop | `RepresentativeBox.thumbnail_url` of the plate text groups is `null` while plates are blurred or covered and the project's regions are plate text (`cover_redaction.plate_crops_covered`); `GET {P}/crops/{crop_id}/region_thumbnail` answers 404 `crop_withheld` then too |
 
 A cropped cover (`object-cover`) is drawn by `CoveredPicture.svelte`, which places the boxes in the picture's own
 rectangle from the loaded size of the picture (`RedactLayer` with `aspect` and `fit`) and covers the whole box until
 that size is known. The memory preview plays a clip only once the video's spans are all read from
 `GET {L}/videos/{image_id}/redaction`; the spans are drawn over the clip at its own time, and the whole clip is covered
 until the frame asked for has been shown (`seeked`). A video whose spans are pending or failed to read keeps its still.
-Shares are different: a recipient gets burned copies and these fields are not on the share models.
+Shares are different: a recipient gets burned copies and these fields are not on the share models. A share's words follow the `shares` action through `text_served`: its plate text is served only under `show` (and with the share's own switch), and a linked person's name only while the face action of shares is `show` (`src/services/sharing/views.py`). A share has no motion clip.
 
 ### The redaction track of a video
 

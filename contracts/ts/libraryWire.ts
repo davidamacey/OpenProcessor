@@ -4235,7 +4235,7 @@ export interface RepresentativeBox {
   crop_id: string;
   box_id: string;
   bbox_norm: number[];
-  thumbnail_url: string;
+  thumbnail_url: string | null;
   same_text_as: string;
 }
 

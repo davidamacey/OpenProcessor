@@ -68998,8 +68998,16 @@
             "type": "string"
           },
           "thumbnail_url": {
-            "title": "Thumbnail Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The crop of the box; null while the in-app action of plates is `blur` or `hide`: the crop is the covered subject whole.",
+            "title": "Thumbnail Url"
           }
         },
         "required": [

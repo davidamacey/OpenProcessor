@@ -29,6 +29,7 @@ from src.core.cache_headers import KEYED_PRIVATE, UNKEYED_PRIVATE
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
+from src.db.session import project_tx
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
 from src.routers.curation._common_models import CacheKeyQ
@@ -51,6 +52,7 @@ from src.services.curation.image_serving import (
     source_missing_detail,
     stored_original_key,
 )
+from src.services.privacy.cover_redaction import plate_crops_covered
 
 
 if TYPE_CHECKING:
@@ -383,6 +385,17 @@ async def crop_region_thumbnail(
     if not box_id:
         raise HTTPException(
             status_code=422, detail={'error': 'box_id_required', 'message': 'box_id is required'}
+        )
+    project = current_project_id()
+    async with project_tx(session, project):
+        withheld = await plate_crops_covered(session, project)
+    if withheld:
+        raise RequestRejectedError(
+            404,
+            {
+                'error': 'crop_withheld',
+                'message': 'plate crops are not shown while plates are blurred or covered',
+            },
         )
     photo, _box, stored, item_key = await _crop(session, crop_id)
     region_bbox = await find_region_box(session, current_project_id(), item_key, box_id)

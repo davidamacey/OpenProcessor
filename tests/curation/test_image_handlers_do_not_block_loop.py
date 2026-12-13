@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -64,6 +65,15 @@ def handlers(
     async def find_region_box(*_a: Any) -> Any:
         return tuple(BOX)
 
+    async def plates_shown(*_a: Any) -> bool:
+        return False
+
+    @contextlib.asynccontextmanager
+    async def transaction(*_a: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(images_router, 'project_tx', transaction)
+    monkeypatch.setattr(images_router, 'plate_crops_covered', plates_shown)
     monkeypatch.setattr(images_router, 'find_crop', find_crop)
     monkeypatch.setattr(images_router, 'find_photo', find_photo)
     monkeypatch.setattr(images_router, 'find_region_box', find_region_box)
