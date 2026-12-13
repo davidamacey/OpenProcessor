@@ -118,6 +118,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.privacy',
     'src.schemas.curation.library_photo_plate_text',
     'src.schemas.curation.library_vehicles',
+    'src.schemas.curation.library_video_plates',
     'src.schemas.curation.library_curate',
     'src.schemas.curation.library_cameras',
     'src.schemas.curation.library_encoder',

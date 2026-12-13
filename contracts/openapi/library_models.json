@@ -56188,6 +56188,214 @@
         "title": "VideoPersonSpan",
         "type": "object"
       },
+      "VideoPlate": {
+        "additionalProperties": false,
+        "description": "One plate of one vehicle track.",
+        "examples": [
+          {
+            "box": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "class_name": "car",
+            "end_s": 11.0,
+            "reading": {
+              "agreement": "agree",
+              "reader": "line_reader",
+              "text": "AB-123-CD",
+              "texts": null,
+              "tier": "confident"
+            },
+            "start_s": 3.5,
+            "still_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/still?t_ms=4000",
+            "track_no": 3
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "[x1, y1, x2, y2] normalized 0..1 in the still.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "class_name": {
+            "description": "The class of the vehicle as the registry spells it.",
+            "title": "Class Name",
+            "type": "string"
+          },
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/VideoPlateReading"
+          },
+          "start_s": {
+            "description": "When the vehicle came into view, seconds from the start: seek here.",
+            "title": "Start S",
+            "type": "number"
+          },
+          "still_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kept still the plate was read on; null when the still is not kept.",
+            "title": "Still Url"
+          },
+          "track_no": {
+            "description": "The vehicle track the plate was read on.",
+            "title": "Track No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_no",
+          "class_name",
+          "start_s",
+          "end_s",
+          "reading",
+          "still_url",
+          "box"
+        ],
+        "title": "VideoPlate",
+        "type": "object"
+      },
+      "VideoPlateReading": {
+        "additionalProperties": false,
+        "description": "What was read on a plate in a video: the text, how sure the readers are and whether they agree.",
+        "examples": [
+          {
+            "agreement": "agree",
+            "reader": "line_reader",
+            "text": "AB-123-CD",
+            "texts": null,
+            "tier": "confident"
+          }
+        ],
+        "properties": {
+          "agreement": {
+            "description": "`agree`: both readers read the same text. `disagree`: they differ, `texts` holds both. `single`: one reader read it.",
+            "enum": [
+              "agree",
+              "disagree",
+              "single"
+            ],
+            "title": "Agreement",
+            "type": "string"
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader"
+          },
+          "text": {
+            "description": "The reading to show: plain text, never markup.",
+            "title": "Text",
+            "type": "string"
+          },
+          "texts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each reader's text, by reader id, when `agreement` is `disagree`; else null.",
+            "title": "Texts"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confident",
+                  "partial",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "required": [
+          "text",
+          "tier",
+          "agreement",
+          "texts",
+          "reader"
+        ],
+        "title": "VideoPlateReading",
+        "type": "object"
+      },
+      "VideoPlates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/plates``: the plates read in the video, by track.",
+        "examples": [
+          {
+            "tracks": [
+              {
+                "box": [
+                  0.42,
+                  0.55,
+                  0.61,
+                  0.63
+                ],
+                "class_name": "car",
+                "end_s": 11.0,
+                "reading": {
+                  "agreement": "agree",
+                  "reader": "line_reader",
+                  "text": "AB-123-CD",
+                  "texts": null,
+                  "tier": "confident"
+                },
+                "start_s": 3.5,
+                "still_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/still?t_ms=4000",
+                "track_no": 3
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPlate"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tracks"
+        ],
+        "title": "VideoPlates",
+        "type": "object"
+      },
       "VideoReanalysisLoss": {
         "additionalProperties": false,
         "description": "Stored results a re-analysis would replace or drop, and how many videos it touches.",

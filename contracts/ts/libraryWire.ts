@@ -6112,6 +6112,28 @@ export interface VideoPersonSpan {
   words: string;
 }
 
+export interface VideoPlate {
+  track_no: number;
+  class_name: string;
+  start_s: number;
+  end_s: number;
+  reading: VideoPlateReading;
+  still_url: string | null;
+  box: number[];
+}
+
+export interface VideoPlateReading {
+  text: string;
+  tier: string | null;
+  agreement: string;
+  texts: Record<string, string> | null;
+  reader: string | null;
+}
+
+export interface VideoPlates {
+  tracks: VideoPlate[];
+}
+
 export interface VideoReanalysisLoss {
   kind: string;
   stage: string;
