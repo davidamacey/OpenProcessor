@@ -33,6 +33,7 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.domain.region_text import fold, lookalike_key
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_vehicles import Vehicle, VehiclePage, VehicleSort, VehiclesQuery
+from src.schemas.curation.views import SortOption
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import plate_text_filter, query
@@ -53,6 +54,14 @@ NOT_FOUND: Final = 'vehicle_not_found'
 NARROW_MAX: Final = 200
 """The most vehicles one search lists."""
 AGGREGATE_SORTS: Final = ('plate', 'count', 'last_seen', 'first_seen', 'confidence')
+SORT_LABELS: Final[Mapping[str, str]] = {
+    'plate': 'Plate',
+    'count': 'Most sightings',
+    'last_seen': 'Last seen',
+    'first_seen': 'First seen',
+    'confidence': 'Clearest reading',
+    'closest': 'Closest match',
+}
 _CLEARNESS: Final = ('partial', 'confident', 'both_readers', 'typed')
 _FAR_FUTURE: Final = 2**40
 SORT_NEEDS_SEARCH: Final = 'Without a search the vehicles are listed in plate order only; add q to sort by count, time or clearness.'
@@ -161,6 +170,10 @@ def _vehicle(entry: Entry, redactions: Mapping[int, PhotoRedaction]) -> Vehicle:
         cover_thumbnail_url=thumbnail_url(prefix, image_id, key),
         **served(redactions[entry.cover_key]),
     )
+
+
+def _sort_options(sorts: Sequence[VehicleSort]) -> list[SortOption]:
+    return [{'id': s, 'label': SORT_LABELS[s]} for s in sorts]
 
 
 def _sort_id(sort: str) -> str:
@@ -299,7 +312,9 @@ async def list_vehicles(session: AsyncSession, project: uuid.UUID, q: VehiclesQu
         redactions = await covers_by_key(session, project, [e.cover_key for e in kept])
     next_cursor = encode_cursor(_sort_id(q.sort), cursors[-1]) if more and kept else None
     return VehiclePage(
-        vehicles=[_vehicle(e, redactions) for e in kept], sorts=sorts, next_cursor=next_cursor
+        vehicles=[_vehicle(e, redactions) for e in kept],
+        sort_options=_sort_options(sorts),
+        next_cursor=next_cursor,
     )
 
 

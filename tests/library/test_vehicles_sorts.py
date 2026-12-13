@@ -173,8 +173,17 @@ async def test_the_served_sorts_follow_the_list(
         fuzzy = await vehicles.list_vehicles(
             SESSION, PROJECT, VehiclesQuery(q='AB0123', match='fuzzy')
         )
-    assert exact.sorts == ['plate', 'count', 'last_seen', 'first_seen', 'confidence']
-    assert fuzzy.sorts == [*exact.sorts, 'closest']
+    ids = ['plate', 'count', 'last_seen', 'first_seen', 'confidence']
+    assert [o['id'] for o in exact.sort_options] == ids
+    assert [o['id'] for o in fuzzy.sort_options] == [*ids, 'closest']
+    assert {o['id']: o['label'] for o in fuzzy.sort_options} == {
+        'plate': 'Plate',
+        'count': 'Most sightings',
+        'last_seen': 'Last seen',
+        'first_seen': 'First seen',
+        'confidence': 'Clearest reading',
+        'closest': 'Closest match',
+    }
 
 
 @pytest.mark.asyncio

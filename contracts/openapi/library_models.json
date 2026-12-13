@@ -45772,6 +45772,26 @@
         "title": "SmartAlbums",
         "type": "object"
       },
+      "SortOption": {
+        "additionalProperties": false,
+        "description": "One order a list serves: ``id`` is what the ``sort`` parameter takes, ``label`` is for people.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "SortOption",
+        "type": "object"
+      },
       "SourceRootGrant": {
         "additionalProperties": false,
         "description": "``PUT /admin/users/{user_id}/source_roots`` (step-up): the full list this person may use.",
@@ -53882,8 +53902,11 @@
         "examples": [
           {
             "next_cursor": null,
-            "sorts": [
-              "plate"
+            "sort_options": [
+              {
+                "id": "plate",
+                "label": "Plate"
+              }
             ],
             "vehicles": [
               {
@@ -53918,20 +53941,12 @@
             "description": "Pass as `cursor` for the next page; null at the end.",
             "title": "Next Cursor"
           },
-          "sorts": {
-            "description": "The sorts this list allows: only `plate` without `q`; with `q` also the aggregate sorts, and `closest` for a fuzzy search.",
+          "sort_options": {
+            "description": "The sorts this list allows as `{id, label}`, in the order to offer them: only `plate` without `q`; with `q` also the aggregate sorts, and `closest` for a fuzzy search. `id` is what `sort` takes.",
             "items": {
-              "enum": [
-                "plate",
-                "count",
-                "last_seen",
-                "first_seen",
-                "confidence",
-                "closest"
-              ],
-              "type": "string"
+              "$ref": "#/components/schemas/SortOption"
             },
-            "title": "Sorts",
+            "title": "Sort Options",
             "type": "array"
           },
           "vehicles": {
@@ -53944,7 +53959,7 @@
         },
         "required": [
           "vehicles",
-          "sorts",
+          "sort_options",
           "next_cursor"
         ],
         "title": "VehiclePage",
@@ -54424,7 +54439,7 @@
           },
           "sort": {
             "default": "plate",
-            "description": "`plate`: by plate text, the exact match first. With `q` also `count` (most sightings first), `last_seen` (newest first), `first_seen` (oldest first) and `confidence` (clearest reading first); `closest` only with `match=fuzzy` (nearest plate first). Without `q` only `plate` is served (400 `vehicle_sort_needs_search` otherwise): the list says which sorts it allows in `sorts`.",
+            "description": "`plate`: by plate text, the exact match first. With `q` also `count` (most sightings first), `last_seen` (newest first), `first_seen` (oldest first) and `confidence` (clearest reading first); `closest` only with `match=fuzzy` (nearest plate first). Without `q` only `plate` is served (400 `vehicle_sort_needs_search` otherwise): the list says which sorts it allows in `sort_options`.",
             "enum": [
               "plate",
               "count",

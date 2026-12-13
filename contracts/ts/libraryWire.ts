@@ -5001,6 +5001,11 @@ export interface SmartAlbums {
   smart_albums: SmartAlbum[];
 }
 
+export interface SortOption {
+  id: string;
+  label: string;
+}
+
 export interface SourceRootGrant {
   root_names: string[];
 }
@@ -5861,7 +5866,7 @@ export interface VehicleNearbyQuery {
 
 export interface VehiclePage {
   vehicles: Vehicle[];
-  sorts: string[];
+  sort_options: SortOption[];
   next_cursor: string | null;
 }
 

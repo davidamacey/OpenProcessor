@@ -135,7 +135,7 @@ async def test_the_unnarrowed_list_is_a_page_of_folds_then_the_statistics_of_tha
     served['video_rows'] = [_row('B2', 2, n=1, cover_key=77, rank=1)]
     with bound_library(monkeypatch, PROJECT):
         got = await vehicles.list_vehicles(SESSION, PROJECT, VehiclesQuery(limit=2))
-    assert got.sorts == ['plate']
+    assert got.sort_options == [{'id': 'plate', 'label': 'Plate'}]
     assert [v.vehicle_id for v in got.vehicles] == ['A1', 'B2']
     assert got.next_cursor is not None
     assert served['page_calls'] == [('photo', None, 3), ('video', None, 3)]

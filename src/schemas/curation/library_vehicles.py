@@ -26,6 +26,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.schemas.curation.library_photo_plate_text import PlateTextReading
 from src.schemas.curation.privacy_display import PictureRedaction
+from src.schemas.curation.views import SortOption
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire
 
 
@@ -64,7 +65,7 @@ class VehiclesQuery(LibraryWire):
         description='`plate`: by plate text, the exact match first. With `q` also `count` (most sightings first), '
         '`last_seen` (newest first), `first_seen` (oldest first) and `confidence` (clearest reading first); `closest` '
         'only with `match=fuzzy` (nearest plate first). Without `q` only `plate` is served (400 '
-        '`vehicle_sort_needs_search` otherwise): the list says which sorts it allows in `sorts`.',
+        '`vehicle_sort_needs_search` otherwise): the list says which sorts it allows in `sort_options`.',
     )
     cursor: str | None = Field(default=None, description='The `next_cursor` of the previous page.')
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)
@@ -127,12 +128,16 @@ class Vehicle(PictureRedaction):
 class VehiclePage(LibraryResponse):
     """``GET {L}/vehicles``: one page of vehicles in the asked order, ties by plate text."""
 
-    model_config = example(vehicles=[sample(Vehicle)], sorts=['plate'], next_cursor=None)
+    model_config = example(
+        vehicles=[sample(Vehicle)],
+        sort_options=[{'id': 'plate', 'label': 'Plate'}],
+        next_cursor=None,
+    )
 
     vehicles: list[Vehicle]
-    sorts: list[VehicleSort] = Field(
-        description='The sorts this list allows: only `plate` without `q`; with `q` also the aggregate sorts, and '
-        '`closest` for a fuzzy search.'
+    sort_options: list[SortOption] = Field(
+        description='The sorts this list allows as `{id, label}`, in the order to offer them: only `plate` without '
+        '`q`; with `q` also the aggregate sorts, and `closest` for a fuzzy search. `id` is what `sort` takes.'
     )
     next_cursor: str | None = Field(
         description='Pass as `cursor` for the next page; null at the end.'
