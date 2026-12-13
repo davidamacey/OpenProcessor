@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable, Mapping, Sequence
 
+    from sqlalchemy import Delete
     from sqlalchemy.ext.asyncio import AsyncSession
 
 EDGE_CHUNK = 4000
@@ -634,21 +635,33 @@ async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str
     await session.flush()
 
 
-async def prune_runs(
-    session: AsyncSession, project_id: uuid.UUID, level: str, keep_superseded: int
-) -> int:
-    """Delete superseded runs beyond the newest ``keep_superseded`` (cascade: groups, members)."""
-    old = (
-        select(NearDupRun.id)
+def prune_runs_statement(project_id: uuid.UUID, level: str, keep_superseded: int) -> Delete:
+    """The delete of the superseded and failed runs of a level beyond the newest ``keep_superseded``
+    (by start, the id breaking a tie): they are ranked by a window and the ones ranked past the count
+    go. A function of its own so the plan test reads the statement the application runs."""
+    ranked = (
+        select(
+            NearDupRun.id,
+            func.row_number()
+            .over(order_by=(NearDupRun.started_at.desc(), NearDupRun.id.desc()))
+            .label('place'),
+        )
         .where(
             NearDupRun.project_id == project_id,
             NearDupRun.level == level,
             NearDupRun.status.in_(('superseded', 'failed')),
         )
-        .order_by(NearDupRun.started_at.desc())
-        .offset(keep_superseded)
+        .subquery()
     )
-    result = await session.execute(delete(NearDupRun).where(NearDupRun.id.in_(old)))
+    old = select(ranked.c.id).where(ranked.c.place > keep_superseded)
+    return delete(NearDupRun).where(NearDupRun.id.in_(old))
+
+
+async def prune_runs(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keep_superseded: int
+) -> int:
+    """Delete superseded runs beyond the newest ``keep_superseded`` (cascade: groups, members)."""
+    result = await session.execute(prune_runs_statement(project_id, level, keep_superseded))
     return rows_affected(result)
 
 

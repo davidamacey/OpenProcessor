@@ -3,7 +3,6 @@ scripts/curation/seed_live_harness.py (core builder)	2	builds a statement outsid
 scripts/curation/seed_live_harness.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 scripts/curation/seed_live_harness.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/db/migrations/vector_owner.py (connection)	1	a connection outside src/db/engine.py: moves behind engine.py in SQC1 (plan 18 section 3.1)
-src/db/repos/near_dup.py (offset)	1	OFFSET outside the planner fence: keyset in SQF3a, or a retention window moved by SQC2/SQF3a review (plan 18 section 11)
 src/db/repos/records.py (offset)	1	OFFSET outside the planner fence: keyset in SQF3a, or a retention window moved by SQC2/SQF3a review (plan 18 section 11)
 src/db/schema_upgrade.py (connection)	4	kept: bootstrap and migration connections run before engine.py roles exist (plan 18 section 3.1); the one allow-listed site
 src/services/backup/dump_restore.py (connection)	2	a connection outside src/db/engine.py: moves behind engine.py in SQC1 (plan 18 section 3.1)

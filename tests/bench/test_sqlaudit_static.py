@@ -330,7 +330,13 @@ def test_section_11_offset_site_is_found(tmp_path: Path) -> None:
     [site] = inv.scan_python(src, tmp_path)
     assert 'offset' in site.flags
     assert not any('offset' in s.flags for s in _real('src/db/repos/cluster_card_reads.py'))
-    assert not any('offset' in s.flags for s in _real('src/db/repos/ingest_sources.py'))
+    for rel in (
+        'src/db/repos/ingest_sources.py',
+        'src/db/repos/training_runs.py',
+        'src/db/repos/near_dup.py',
+        'src/services/curation/dataset_import/rows.py',
+    ):
+        assert not any('offset' in s.flags for s in _real(rel)), rel
 
 
 def test_section_11_connection_sites_are_found() -> None:
