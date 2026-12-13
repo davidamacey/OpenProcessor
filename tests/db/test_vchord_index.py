@@ -39,6 +39,7 @@ from _vector_world import (
 )
 from fixtures.seed_cache import Seed, seed_handle
 
+from src.config.database import VECTOR_USER
 from src.db.engine import new_vector_async_engine
 from src.db.queries.vector_index import index_options, index_state_query
 from src.db.repos import reindex_reads, vector_index_build, vector_search
@@ -138,6 +139,8 @@ def test_the_repository_steps_build_check_swap_and_clear_an_index(
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(f'CREATE TABLE {scratch} (LIKE {table})')
+        # the vector tables are the vector role's own (it makes them and may truncate them): so is this one
+        conn.execute(f'ALTER TABLE {scratch} OWNER TO {VECTOR_USER}')
         try:
             assert asyncio.run(steps()) == [(True, True), (True, True)]
         finally:
