@@ -383,7 +383,7 @@ fn covers(record: &EngineRecord, (h, w): (usize, usize), max_batch: usize) -> bo
     record
         .profiles
         .iter()
-        .any(|p| p.shape == (h, w) && p.min <= 1 && p.max >= max)
+        .any(|p| p.shape == (h, w) && p.min <= 1 && p.max == max)
 }
 
 /// The record of `folder` when its engine may serve `expected`.
