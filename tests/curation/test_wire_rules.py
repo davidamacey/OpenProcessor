@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from curation.test_wire_record import _record, _state
-from src.domain.item_labels import clarity_label, rank_label
+from src.domain.item_labels import clarity_label, exposure_label, rank_label
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import (
     REVIEW_EXTRA_KEYS,
@@ -132,3 +132,21 @@ def test_the_new_class_and_exclusion_flags_are_served() -> None:
     assert wired['needs_new_class'] is True
     assert wired['class_excluded'] is True
     assert wired['excluded_reason'] == 'blurry'
+
+
+@pytest.mark.parametrize(
+    ('dark', 'bright', 'word'),
+    [
+        (0.0, 0.0, 'Well exposed'),
+        (0.25, 0.1, 'Well exposed'),
+        (0.3, 0.1, 'Dark'),
+        (0.1, 0.6, 'Bright'),
+        (0.5, 0.5, 'Dark'),
+        (None, 0.4, None),
+        (0.4, None, None),
+    ],
+)
+def test_the_exposure_label_names_the_larger_share_past_the_cut(
+    dark: float | None, bright: float | None, word: str | None
+) -> None:
+    assert exposure_label(dark, bright) == word

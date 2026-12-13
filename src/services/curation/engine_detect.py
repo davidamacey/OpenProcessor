@@ -228,10 +228,11 @@ def _pose_frame(
 ) -> GpuDecodeFrame:
     """The products of the people's boxes in the engine's answer (rows in the order of ``items``)."""
     blur = np.asarray(out[engine_out.BLUR_SUMS]).reshape(-1, 3)
+    exposure = np.asarray(out[engine_out.BOX_EXPOSURE]).reshape(-1, 3)
     vectors, embedded = (
         crop_rows(out, len(items)) if engine_out.CROP_EMBEDDINGS in out and items else (None, None)
     )
-    if blur.shape[0] != len(items) + 1:
+    if blur.shape[0] != len(items) + 1 or exposure.shape[0] != blur.shape[0]:
         raise ValueError(f'the engine answered the wrong number of rows for {len(items)} people')
     return GpuDecodeFrame(
         width=width,
@@ -239,6 +240,7 @@ def _pose_frame(
         whole_embedding=np.zeros(0, np.float32),
         crop_embeddings=vectors,
         blur_sums=blur,
+        exposure_sums=exposure,
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
         frame=answered_frame(out),
@@ -368,9 +370,14 @@ async def frame_for_items(
         _raise_failure(answer)
     out = answer.outputs
     blur = np.asarray(out[engine_out.BLUR_SUMS]).reshape(-1, 3)
+    exposure = np.asarray(out[engine_out.BOX_EXPOSURE]).reshape(-1, 3)
     vectors = out.get(engine_out.CROP_EMBEDDINGS)
     crops = None if vectors is None else _l2_normalize(np.asarray(vectors, np.float32))
-    if blur.shape[0] != len(items) + 1 or (crops is not None and crops.shape[0] != len(items)):
+    if (
+        blur.shape[0] != len(items) + 1
+        or exposure.shape[0] != blur.shape[0]
+        or (crops is not None and crops.shape[0] != len(items))
+    ):
         raise ValueError(f'the engine answered the wrong number of rows for {len(items)} boxes')
     whole = out.get(engine_out.WHOLE_EMBEDDING)
     return GpuDecodeFrame(
@@ -381,6 +388,7 @@ async def frame_for_items(
         else np.zeros(0, np.float32),
         crop_embeddings=crops,
         blur_sums=blur,
+        exposure_sums=exposure,
         det_of={id(item): i for i, item in enumerate(items)},
         frame=answered_frame(out),
         storage_key=file.key,

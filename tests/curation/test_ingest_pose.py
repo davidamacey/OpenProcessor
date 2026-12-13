@@ -171,6 +171,7 @@ async def test_a_photo_stored_with_pose_on_and_detect_off_has_its_person_crop_an
     assert len(record_rows.detections) == 1  # no detector: only the person
     # the blur of the person's crop is the engine's, not the zero row an absent answer left
     assert (pose['blur_full_var'], pose['blur_lap_var']) == (5.0, 2.0)
+    assert (pose['exposure_dark'], pose['exposure_bright']) == (0.3, 0.1)
 
 
 def test_the_engines_answer_to_a_pose_only_plan_has_one_crop_row_per_person_and_no_detections() -> (

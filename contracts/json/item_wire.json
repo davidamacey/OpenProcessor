@@ -66,6 +66,7 @@
     "crop_area_norm",
     "blur_lap_ratio",
     "clarity_label",
+    "exposure_label",
     "rank_label",
     "proposal_name",
     "detector_class_name",
@@ -1053,6 +1054,18 @@
         ],
         "default": null,
         "title": "Excluded Reason"
+      },
+      "exposure_label": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Exposure Label"
       },
       "geometry_locked": {
         "default": false,

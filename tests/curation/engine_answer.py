@@ -27,6 +27,9 @@ DEFAULT_BOX = (16.0, 16.0, 192.0, 192.0, 0.9)
 #: Blur sums ``[n, sum, squares]`` the fakes report: the frame's variance is 5.0, a box's 2.0.
 FRAME_BLUR = (100, 0, 500)
 BOX_BLUR = (10, 10, 30)
+#: Exposure counts ``[pixels, dark, bright]``: the frame has none clipped, a box 3 dark and 1 bright of 10.
+FRAME_EXPOSURE = (100, 0, 0)
+BOX_EXPOSURE_COUNTS = (10, 3, 1)
 #: One person of the pose branch: box (fractions of the photo), score, class id, two key points as ``x, y, v``.
 DEFAULT_POSE = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
 Pose = tuple[Sequence[float], float, int, Sequence[float]]
@@ -124,7 +127,7 @@ def engine_answer(
         if whole is None
         else whole,
         engine_out.BLUR_SUMS: np.array([FRAME_BLUR, *([BOX_BLUR] * n)], np.int64),
-        engine_out.BOX_EXPOSURE: np.zeros((n + 1, 3), np.int64),
+        engine_out.BOX_EXPOSURE: np.array([FRAME_EXPOSURE, *([BOX_EXPOSURE_COUNTS] * n)], np.int64),
         engine_out.CROP_JPEGS: crop_jpegs if crop_jpegs is not None else [jpeg] * n,
         engine_out.POSE_BOXES: np.array([p[0] for p in people], np.float32).reshape(-1, 4),
         engine_out.POSE_KEYPOINTS: np.array([p[3] for p in people], np.float32).reshape(

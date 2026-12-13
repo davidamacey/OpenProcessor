@@ -33032,6 +33032,17 @@
             ],
             "title": "Excluded Reason"
           },
+          "exposure_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure Label"
+          },
           "geometry_locked": {
             "default": false,
             "title": "Geometry Locked",
@@ -64721,6 +64732,17 @@
             ],
             "title": "Excluded Reason"
           },
+          "exposure_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure Label"
+          },
           "geometry_locked": {
             "default": false,
             "title": "Geometry Locked",
@@ -70285,6 +70307,17 @@
             ],
             "title": "Excluded Reason"
           },
+          "exposure_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure Label"
+          },
           "geometry_locked": {
             "default": false,
             "title": "Geometry Locked",
@@ -72936,6 +72969,17 @@
               }
             ],
             "title": "Excluded Reason"
+          },
+          "exposure_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure Label"
           },
           "geometry_locked": {
             "default": false,
