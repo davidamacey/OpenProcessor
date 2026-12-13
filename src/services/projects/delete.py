@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import BotoCoreError
-from sqlalchemy import text
 
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
 from src.clients.s3_client import ObjectStoreError
@@ -29,7 +28,7 @@ from src.config.project_context import ProjectHasNoKeyError
 from src.config.projects import DEFAULT_SLUG, new_project_record
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.db.repos import projects as repo
+from src.db.repos import project_purge, projects as repo
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.config_common import ModelSharingUser
 from src.services.config_store.project_usage import model_dependents
@@ -355,35 +354,11 @@ class DeleteFinished:
 # --- the batched row purge (review RR-7) ------------------------------------------------------
 
 PURGE_BATCH_ROWS = 10_000
-# The only place the immutability triggers' flag is set (tests/test_project_delete_flag_writers.py).
-_DELETE_FLAG = text("SELECT set_config('op.project_delete', :pid, true)")
 _ON_DELETE_OWNED = frozenset('acr')  # NO ACTION, CASCADE, RESTRICT: the row dies with its owner
 _ON_DELETE_KEPT = frozenset('nd')  # SET NULL / SET DEFAULT: the row outlives its owner
 # Tables with a project_id that a delete never touches: the audit log is append only for the
 # application role and outlives what it audits (its rows keep the id as plain data).
 _KEPT_BY_DESIGN = frozenset({'audit_events'})
-_FOREIGN_KEYS = text(
-    """
-    SELECT cl.relname AS child, pl.relname AS parent, c.confdeltype AS on_delete,
-      ARRAY(SELECT a.attname FROM unnest(c.conkey) WITH ORDINALITY k(num, ord)
-            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.num
-            ORDER BY k.ord) AS child_cols,
-      ARRAY(SELECT a.attname FROM unnest(c.confkey) WITH ORDINALITY k(num, ord)
-            JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.num
-            ORDER BY k.ord) AS parent_cols
-    FROM pg_constraint c
-    JOIN pg_class cl ON cl.oid = c.conrelid
-    JOIN pg_class pl ON pl.oid = c.confrelid
-    WHERE c.contype = 'f' AND cl.relnamespace = 'public'::regnamespace
-    """
-)
-_PROJECT_ID_TABLES = text(
-    """
-    SELECT c.relname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
-    WHERE a.attname = 'project_id' AND NOT a.attisdropped AND c.relkind IN ('r', 'p')
-      AND c.relnamespace = 'public'::regnamespace
-    """
-)
 
 
 @dataclass(frozen=True)
@@ -492,30 +467,24 @@ async def purge_project_rows(
     """Delete the project's rows per table in reverse foreign-key order, ``batch_rows`` per
     transaction, and return the rows deleted per table.
 
-    Every batch sets ``op.project_delete`` first: the immutability triggers honour it only while
+    Every batch sets the project-delete flag first: the immutability triggers honour it only while
     the project is ``deleting``. Re-running after a kill finds the finished tables empty and
     carries on at the table that was mid-way, so the cursor of the job is only progress.
     """
     async with async_session_factory()() as session:
         foreign_keys = [
             ForeignKey(r.child, r.parent, r.on_delete, tuple(r.child_cols), tuple(r.parent_cols))
-            for r in (await session.execute(_FOREIGN_KEYS)).all()
+            for r in await project_purge.foreign_keys(session)
         ]
-        id_tables = [r.relname for r in (await session.execute(_PROJECT_ID_TABLES)).all()]
+        id_tables = await project_purge.project_id_tables(session)
         await session.rollback()
     totals: dict[str, int] = {}
     for table, predicate in plan_purge(foreign_keys, id_tables):
-        batch = text(
-            f'WITH gone AS (DELETE FROM {_ident(table)} WHERE ctid = ANY(ARRAY('  # nosec B608  names quoted from the catalog, values bound
-            f'SELECT t.ctid FROM {_ident(table)} t WHERE {predicate} LIMIT :n)) RETURNING 1) '
-            'SELECT count(*) FROM gone'
-        )
         while True:
             async with async_session_factory()() as session, project_tx(session, project_id):
-                await session.execute(_DELETE_FLAG, {'pid': str(project_id)})
-                deleted = (
-                    await session.execute(batch, {'pid': project_id, 'n': batch_rows})
-                ).scalar_one()
+                deleted = await project_purge.delete_batch(
+                    session, project_id, _ident(table), predicate, batch_rows
+                )
             if deleted:
                 totals[table] = totals.get(table, 0) + deleted
                 if on_rows_deleted is not None:

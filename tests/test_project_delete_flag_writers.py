@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ALLOWED = {'src/services/projects/delete.py'}
+ALLOWED = {'src/db/repos/project_purge.py'}
 MIGRATIONS = 'src/db/migrations/'
 FLAG = 'op.project_delete'
 

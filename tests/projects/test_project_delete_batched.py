@@ -79,12 +79,8 @@ def test_a_kill_between_batches_resumes_where_the_table_stopped(pg: PgDatabase) 
 def test_the_order_is_read_from_the_catalog_so_a_new_table_is_covered(pg: PgDatabase) -> None:
     """Every table that carries a ``project_id`` is in the plan (bar the audit log, which outlives the
     project), children before parents."""
-    from src.services.projects.delete import (
-        _FOREIGN_KEYS,
-        _KEPT_BY_DESIGN,
-        _PROJECT_ID_TABLES,
-        ForeignKey,
-    )
+    from src.db.repos.project_purge import _FOREIGN_KEYS, _PROJECT_ID_TABLES
+    from src.services.projects.delete import _KEPT_BY_DESIGN, ForeignKey
 
     with connect(pg) as conn:
         fks = [
