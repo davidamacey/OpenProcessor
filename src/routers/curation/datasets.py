@@ -48,7 +48,6 @@ from src.services.curation.dataset_import.prepare import (
     pin_project_view,
     prepare_import,
 )
-from src.services.curation.dataset_import.rows import EntryFilter
 from src.services.curation.dataset_import.scan import FormatUndetectedError
 from src.services.curation.dataset_import.status import COMPLETED_STATUSES, RESUMABLE_STATUSES
 from src.services.curation.dataset_import.undo import undo_record
@@ -296,7 +295,9 @@ async def dataset_import_entries(
     and a cursor this route did not serve is 400 ``cursor_invalid``."""
     try:
         window, total, next_cursor = await control.ledger_of(await _open(import_id)).page(
-            filters=EntryFilter(split=split, label_state=label_state, status=status),
+            split=split,
+            label_state=label_state,
+            status=status,
             cursor=cursor,
             limit=page_size,
         )
