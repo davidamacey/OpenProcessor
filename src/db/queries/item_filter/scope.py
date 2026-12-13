@@ -45,6 +45,9 @@ class FilterScope:
     """The filter's ``region_text`` resolved by :func:`src.services.curation.region_text_search.
     resolve_box_text`: the match form, and for a fragment the item keys the fragment copy named
     (``None``: the copy named more than the list cap, so the per-item test is the predicate)."""
+    box_text_video_keys: tuple[str, ...] = ()
+    """The look-alike keys a library's plate search matched in the readings of videos (``text_key``); the plate
+    filter reads the videos that hold one beside the photos."""
     item_words: tuple[str, ...] | None = None
     item_words_keys: tuple[int, ...] | None = None
     """The filter's ``item_text`` resolved by :func:`src.db.repos.item_reads.resolve_scope`: its

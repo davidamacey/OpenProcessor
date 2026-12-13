@@ -1,5 +1,6 @@
-"""``read_candidates``: the near form turns the folds ``txt.near_folds`` found into the equality the
-statement runs (the database half is ``tests/db/test_plate_text_library_search_plans.py``)."""
+"""``read_candidates``: the near form turns the key tokens ``txt.near_folds`` found into the stored folds that hold them
+(``op_plate_folds_by_key``) and so into the equality the statement runs (the database half is
+``tests/db/test_plate_text_library_search_plans.py`` and ``tests/db/test_vehicle_analyst_plans.py``)."""
 
 from __future__ import annotations
 
@@ -24,11 +25,19 @@ async def _found(monkeypatch: pytest.MonkeyPatch, folds: list[str], capped: bool
         seen.append((key, edits))
         return folds, capped
 
+    async def by_key(_session: Any, keys: Any) -> tuple[list[str], bool]:
+        asked.append(tuple(keys))
+        return sorted(set(folds)), capped
+
+    asked: list[tuple[str, ...]] = []
     monkeypatch.setattr(region_text_search, 'near_folds', near)
+    monkeypatch.setattr(region_text_search, 'folds_by_key', by_key)
     resolved = await region_text_search.read_candidates(
         cast('AsyncSession', None), uuid.uuid4(), BoxTextQuery(near=('AB12CD', 2))
     )
     assert seen == [('AB12CD', 2)]
+    assert asked == [tuple(folds)], 'the tokens the probe found are the keys looked up'
+    assert resolved.keys == tuple(folds)
     return resolved
 
 

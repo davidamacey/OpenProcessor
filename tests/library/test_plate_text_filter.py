@@ -101,7 +101,7 @@ async def test_a_library_scope_asking_the_plates_to_check_refuses_while_reading_
 
 def test_a_fragment_is_a_like_inside_the_items_its_copy_named() -> None:
     sql = _where(_scope(BoxTextQuery(fragment='BC12'), (7, 9)), plate_text='bc12')[-1]
-    assert 'bx.text_fold LIKE :' in sql
+    assert 'txt.lookalike_key(bx.text_fold) LIKE :' in sql
     assert 'i.item_key = ANY(CAST(:' in sql
 
 
@@ -157,6 +157,15 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Any:
         return ResolvedBoxText(q, item_keys=(1,) if q.fragment else None)
 
     monkeypatch.setattr(served, 'read_candidates', candidates)
+
+    async def no_video_near(_s: Any, _key: str, _edits: int) -> tuple[list[str], bool]:
+        return [], False
+
+    async def no_video_fragment(_s: Any, _fragment: str) -> tuple[list[str], bool]:
+        return [], False
+
+    monkeypatch.setattr(served, 'video_near_keys', no_video_near)
+    monkeypatch.setattr(served, 'video_fragment_keys', no_video_fragment)
     with bound_library(monkeypatch, PROJECT) as state:
         state['seen'] = seen
         yield state
@@ -174,13 +183,13 @@ async def test_a_plate_is_folded_as_stored_so_a_hyphen_and_a_confusable_do_not_m
     library: Any,
 ) -> None:
     await served.resolve(None, PROJECT, 'AB-O12', 'exact')  # type: ignore[arg-type]
-    assert library['seen'] == [BoxTextQuery(folds=('AB012',))]
+    assert library['seen'] == [BoxTextQuery(keys=('A8012',))], 'the key of the fold: B reads as 8'
 
 
 @pytest.mark.asyncio
 async def test_fuzzy_asks_the_two_edit_probe_with_the_folded_key(library: Any) -> None:
     await served.resolve(None, PROJECT, 'ab 12 cd', 'fuzzy')  # type: ignore[arg-type]
-    assert library['seen'] == [BoxTextQuery(near=('AB12CD', 2))]
+    assert library['seen'] == [BoxTextQuery(near=('A812C0', 2))]
 
 
 @pytest.mark.asyncio
@@ -252,7 +261,12 @@ async def test_the_typed_plate_is_one_more_ranked_list_inside_the_filter(
         asked.update(where=list(where), params=dict(params), limit=limit)
         return [42]
 
+    async def folds_by_key(_s: Any, keys: Any) -> tuple[list[str], bool]:
+        asked['keys'] = list(keys)
+        return ['ABC123'], False
+
     monkeypatch.setattr(served, 'ranked_plates', ranked)
+    monkeypatch.setattr(served, 'folds_by_key', folds_by_key)
     built = query.build(_scope(None), query.ListSpec(LibraryFilterSpec()))
     keys = await served.typed_text_keys(
         NO_SESSION, PROJECT, built.where, built.params, 'ABC-123', limit=search.SEARCH_DEPTH
@@ -263,7 +277,9 @@ async def test_the_typed_plate_is_one_more_ranked_list_inside_the_filter(
         'the filter and the view come first'
     )
     assert 'bx.text_fold = ANY(' in asked['where'][-1]
-    assert ['ABC123'] in asked['params'].values()
+    assert ['ABC123'] in asked['params'].values(), 'a photo is held by the stored folds'
+    assert asked['keys'] == ['A8C123']
+    assert ['A8C123'] in asked['params'].values(), 'a video by the key'
     library['row'] = 'off'
     off = await served.typed_text_keys(
         NO_SESSION, PROJECT, built.where, built.params, 'ABC-123', limit=10

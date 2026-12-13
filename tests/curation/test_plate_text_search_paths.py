@@ -81,6 +81,10 @@ async def test_a_workspace_whose_active_profile_marks_plate_text_is_refused_whil
 async def test_a_workspace_whose_active_profile_is_ordinary_text_is_not_gated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    async def by_key(_session: Any, keys: Any) -> tuple[list[str], bool]:
+        return ['AB12CD'], False
+
+    monkeypatch.setattr(search, 'folds_by_key', by_key)
     _policy(monkeypatch, 'off')
     _project(monkeypatch, library=False, active=NEUTRAL_REGION_PROFILE)
     resolved = await search.resolve_box_text(
@@ -90,4 +94,4 @@ async def test_a_workspace_whose_active_profile_is_ordinary_text_is_not_gated(
         'exact',
         MARKED,
     )
-    assert resolved.query is not None
+    assert resolved.query.folds == ('AB12CD',)

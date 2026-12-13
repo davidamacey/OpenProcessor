@@ -104,6 +104,54 @@ async def near_folds(session: AsyncSession, key: str, max_edits: int) -> tuple[l
     return folds, len(folds) >= FUZZY_CANDIDATES_MAX
 
 
+_FOLDS_BY_KEY = text(
+    'SELECT f.fold FROM public.op_plate_folds_by_key(:keys, :cap) AS f(fold)'
+).bindparams(bindparam('keys', type_=ARRAY(Text())))
+
+
+async def folds_by_key(session: AsyncSession, keys: Sequence[str]) -> tuple[list[str], bool]:
+    """The stored folds of the live plate boxes whose look-alike key is one of ``keys`` (``op_plate_folds_by_key``,
+    which reads ``ix_box_state_text_key`` past the row policy for the bound project), and whether they reached
+    :data:`FUZZY_CANDIDATES_MAX`, so a total over them would undercount. Two folds with one key are both returned:
+    a key finds entries, it never merges them."""
+    if not keys:
+        return [], False
+    rows = await session.execute(_FOLDS_BY_KEY, {'keys': list(keys), 'cap': FUZZY_CANDIDATES_MAX})
+    folds = sorted(str(r.fold) for r in rows)
+    return folds, len(folds) >= FUZZY_CANDIDATES_MAX
+
+
+_VIDEO_NEAR_KEYS = text(
+    'SELECT n.k FROM public.op_video_plate_near_keys(:key, :edits, :cap) AS n(k)'
+)
+_VIDEO_FRAGMENT_KEYS = text(
+    'SELECT n.k FROM public.op_video_plate_fragment_keys(:frag, :cap) AS n(k)'
+)
+
+
+async def video_near_keys(
+    session: AsyncSession, key: str, max_edits: int
+) -> tuple[list[str], bool]:
+    """The look-alike keys of the plate readings of videos within ``max_edits`` edits of ``key``
+    (``op_video_plate_near_keys``: the deletion keys of ``ix_video_still_boxes_del_keys``), and whether they reached
+    :data:`FUZZY_CANDIDATES_MAX`."""
+    rows = await session.execute(
+        _VIDEO_NEAR_KEYS, {'key': key, 'edits': max_edits, 'cap': FUZZY_CANDIDATES_MAX}
+    )
+    keys = sorted(str(r.k) for r in rows)
+    return keys, len(keys) >= FUZZY_CANDIDATES_MAX
+
+
+async def video_fragment_keys(session: AsyncSession, fragment: str) -> tuple[list[str], bool]:
+    """The look-alike keys of the plate readings of videos that hold ``fragment`` (``op_video_plate_fragment_keys``:
+    ``ix_video_still_boxes_key_trgm``), and whether they reached :data:`FUZZY_CANDIDATES_MAX`."""
+    rows = await session.execute(
+        _VIDEO_FRAGMENT_KEYS, {'frag': fragment, 'cap': FUZZY_CANDIDATES_MAX}
+    )
+    keys = sorted(str(r.k) for r in rows)
+    return keys, len(keys) >= FUZZY_CANDIDATES_MAX
+
+
 _PROBE_TAIL = (
     'SELECT count(*) AS n, count(i.item_key) AS visible, '
     "coalesce(array_agg(i.item_key ORDER BY i.item_key DESC) FILTER (WHERE i.item_key IS NOT NULL), '{}') "

@@ -297,6 +297,7 @@ async def library_scope(
         today=library_settings.day_of(values),
         box_text=None if typed is None else typed.query,
         box_text_keys=None if typed is None else typed.item_keys,
+        box_text_video_keys=() if typed is None else typed.keys,
     )
 
 

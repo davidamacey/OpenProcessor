@@ -1,9 +1,11 @@
 """The box-text predicate on ``box_state b`` (15b section 8, the match table).
 
-``exact``, ``fuzzy`` over a closed alphabet and the trigram form after its keep step are one
+``exact``, ``fuzzy`` over a closed alphabet, the near form and the trigram form after its keep step are one
 equality on the stored folds, served by X33 ``ix_box_state_text (project_id, text_fold) WHERE
-text_fold IS NOT NULL``. A fragment is ``LIKE`` on rows the statement already bounds by item keys;
-its keys come from the fragment copy (X7), never from this predicate alone.
+text_fold IS NOT NULL``: the search is made by look-alike key and the folds that hold the keys are read first
+(``op_plate_folds_by_key``), because a function of ``text_fold`` is not leakproof and so cannot be an index
+condition under row-level security. A fragment is ``LIKE`` on the key of rows the statement already bounds by
+item keys; its keys come from the fragment copy (X7), never from this predicate alone.
 """
 
 from __future__ import annotations
@@ -26,14 +28,15 @@ def box_text_predicate(q: BoxTextQuery, b: Binder, alias: str = 'b') -> str:
     """The conjunct of ``q`` over ``box_state`` aliased ``alias``.
 
     Raises:
-        ValueError: ``q`` is the trigram or near form, whose candidates must be read into ``folds`` first.
+        ValueError: ``q`` is the keys, trigram or near form, whose candidates must be read into ``folds`` first.
     """
     if q.folds is not None:
         return f'{alias}.text_fold = ANY({b.bind(list(q.folds), cast="text[]")})'
     if q.fragment is not None:
-        # A fold holds only letters and digits, so the fragment needs no LIKE escaping.
-        return f'{alias}.text_fold LIKE {b.bind(f"%{q.fragment}%")}'
-    msg = 'the trigram and near forms are read into folds before they become a predicate'
+        # A fold holds only letters and digits, so the fragment needs no LIKE escaping. The fragment is a look-alike
+        # key; the rows it tests are bounded by item keys (the copy named them), so the key of the fold is no scan.
+        return f'txt.lookalike_key({alias}.text_fold) LIKE {b.bind(f"%{q.fragment}%")}'
+    msg = 'the keys, trigram and near forms are read into folds before they become a predicate'
     raise ValueError(msg)
 
 
