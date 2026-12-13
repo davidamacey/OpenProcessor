@@ -13,13 +13,11 @@ import re
 from functools import cache
 from pathlib import Path
 
-from _schema_head import HEAD  # tests/db is put on the path by tests/storage/conftest.py
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.migrations.schema_0090 import changes
 from src.db.models.config import CONFIG_KINDS
-from src.db.schema_check import code_head
 
 
 MODULE = 'src.db.migrations.versions.0090_export_template_kind'
@@ -46,9 +44,9 @@ def downgrade_sql() -> str:
     return ' '.join(_render('downgrade').split())
 
 
-def test_the_revision_chains_on_0089_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0089_and_a_later_one_may_follow() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0090_export_template_kind' == HEAD
+    assert module.revision == '0090_export_template_kind'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0089_expressions_stage'
     named = {
@@ -57,7 +55,6 @@ def test_the_revision_chains_on_0089_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD
 
 
 def test_the_model_list_is_the_revisions_and_the_kind_is_new() -> None:

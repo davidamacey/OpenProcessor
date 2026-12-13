@@ -1,0 +1,1 @@
+tests/storage/test_migration_0090_export_template_offline.py::test_the_revision_chains_on_0089_and_is_the_one_head	python: tests/storage/test_migration_0090_export_template_offline.py::test_the_revision_chains_on_0089_and_a_later_one_may_follow
