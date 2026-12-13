@@ -28,3 +28,16 @@ _PROTOTYPES = text(
 async def prototype_rows(session: AsyncSession, partition_id: uuid.UUID) -> Sequence[Row]:
     """``(cluster_uid, prototypes, calibration body)`` of every cluster, in display order."""
     return (await session.execute(_PROTOTYPES, {'id': partition_id})).all()
+
+
+_HOLDS_CLUSTER = text(
+    'SELECT 1 FROM partition_clusters WHERE partition_id = :p AND cluster_uid = :u'
+)
+
+
+async def holds_cluster(
+    session: AsyncSession, *, partition_id: uuid.UUID, cluster_uid: uuid.UUID
+) -> bool:
+    """Whether the partition has a cluster with this uid (``partition_clusters`` by its key)."""
+    row = await session.execute(_HOLDS_CLUSTER, {'p': partition_id, 'u': cluster_uid})
+    return row.first() is not None
