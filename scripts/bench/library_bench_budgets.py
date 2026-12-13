@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime as dt
 import json
 import math
 import os
@@ -41,7 +42,9 @@ REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.db.queries.library_filter import summary_buckets_sql
 from src.db.repos.library_vocabulary_reads import COUNT_CAP, HELD_TOWN_CAP, NAME_LIMIT, places_sql
+from src.db.repos.memory_surfaced import PICKS_OF_DAYS_SQL
 
 
 SCALES: Final = ('500k', '5m')
@@ -76,8 +79,8 @@ class Budget:
 BUDGETS: Final = (
     Budget(
         'timeline_buckets', '{L}/timeline/buckets', 150, 400,
-        'SELECT bucket, sum(n) AS n FROM sum_timeline_now WHERE project_id = :p AND vis = 0 '
-        'GROUP BY bucket HAVING sum(n) > 0 ORDER BY bucket DESC',
+        summary_buckets_sql('vis'),
+        binds_of=lambda v: {'sum_project': v['p'], 'vis': [0]},
     ),
     Budget(
         'timeline_photos', '{L}/timeline/photos (one month, 200 tiles)', 120, 250,
@@ -175,9 +178,11 @@ BUDGETS: Final = (
     ),
     Budget(
         'today', '{L}/today (the picks of the day and the day before)', 60, 120,
-        'SELECT s.surfaced_on, s.entity_key, s.slot, s.reason, s.years FROM memory_surfaced s '
-        'WHERE s.project_id = :p AND s.surfaced_on = ANY(ARRAY[CURRENT_DATE, CURRENT_DATE - 1]) '
-        'ORDER BY s.surfaced_on DESC, s.slot',
+        PICKS_OF_DAYS_SQL.text,
+        binds_of=lambda v: {
+            'project': v['p'],
+            'days': [dt.datetime.now(dt.UTC).date(), dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)],
+        },
     ),
     Budget(
         'today_pick', 'the daily pick: one page of 500 candidate memories', 250, 500,
