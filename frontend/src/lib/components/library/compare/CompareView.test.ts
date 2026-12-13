@@ -42,7 +42,7 @@ const member = (n: number, over: Partial<CompareMember> = {}): CompareMember => 
   levels: [{ url: `/p${n}/preview`, width: 1600, height: 1200 }],
   focus: [
     { kind: 'face', box: [0.1 * n, 0.1, 0.1 * n + 0.1, 0.2], label: 'Sharpest face' },
-    { kind: 'subject', box: [0.5, 0.5, 0.9, 0.9], label: 'Main subject: car' },
+    { kind: 'subject', box: [0.5, 0.5, 0.9, 0.9], label: 'Main subject: dog' },
   ],
   taken: '2019-06-14T18:22:05',
   facts: [

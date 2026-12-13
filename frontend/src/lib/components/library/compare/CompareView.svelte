@@ -13,6 +13,7 @@
   import Modal from '$components/Modal.svelte';
   import BackButton from '$components/ui/BackButton.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Kbd from '$components/ui/Kbd.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import ComparePane from '$components/library/compare/ComparePane.svelte';
@@ -187,13 +188,17 @@
   >
     <BackButton
       label="Back"
-      shortcut="Esc"
+      shortcut={keymapStore.glyph('library.escape')}
       onback={onclose}
       data-testid="compare-close"
     />
-    <h1 class="min-w-0 flex-1 truncate text-title font-semibold text-fg-1">
+    <h1 class="sr-only">Compare {plural(count, 'photo')}</h1>
+    <p
+      class="min-w-0 flex-1 truncate text-title font-semibold text-fg-1"
+      aria-hidden="true"
+    >
       Compare {plural(count, 'photo')}
-    </h1>
+    </p>
     <div
       class="flex items-center gap-1"
       role="group"
@@ -204,24 +209,26 @@
         size="sm"
         icon="link"
         aria-pressed={mode === 'synced'}
-        title="The photos pan and zoom together (S)"
+        title="The photos pan and zoom together"
         class={mode === 'synced' ? 'text-info-text' : ''}
         data-testid="compare-synced"
         onclick={() => setMode('synced')}
       >
         Synced
+        <Kbd combo="s" class="max-md:hidden" />
       </Button>
       <Button
         variant="ghost"
         size="sm"
         icon="focus-face"
         aria-pressed={mode === 'subject'}
-        title="Each photo shows its own subject at 100% (S)"
+        title="Each photo shows its own subject at 100%"
         class={mode === 'subject' ? 'text-info-text' : ''}
         data-testid="compare-subject"
         onclick={() => setMode('subject')}
       >
         Subject
+        <Kbd combo="s" class="max-md:hidden" />
       </Button>
     </div>
     <Button
