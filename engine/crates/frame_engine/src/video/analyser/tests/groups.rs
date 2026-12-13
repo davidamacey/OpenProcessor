@@ -176,3 +176,167 @@ mod encoders {
         }
     }
 }
+
+mod track_vectors {
+    use super::*;
+    use crate::video::encoders::{Cut, EncoderKind, GroupEncoder, TrackEncoders};
+    use crate::video::test_support::{EmbedLog, FenceLog};
+
+    /// The crop encoder the track vectors are made in: three values a crop.
+    const CROP: &str = "crop_stub";
+    /// A dedicated appearance encoder: two values a crop.
+    const REID: &str = "reid_stub";
+    const CAR: [f32; 6] = [300.0, 180.0, 400.0, 280.0, 0.9, 1.0];
+
+    fn encoder(model: &str, kind: EncoderKind, cut: Cut, feature_size: usize) -> GroupEncoder {
+        GroupEncoder {
+            model: model.to_owned(),
+            kind,
+            cut,
+            input: (224, 224),
+            feature_size,
+            batch: 32,
+        }
+    }
+
+    /// A person group with no encoder and a vehicle group (`car`) with encoder `model` whose
+    /// tracker file reports the feature (`output`) and extracts it every `extraction` detector
+    /// frames (the key's own meaning), over the crop encoder [`CROP`].
+    fn config_of(model: &str, output: bool, extraction: i32) -> AnalyserConfig {
+        let in_space = model == CROP;
+        let size = if in_space { 3 } else { 2 };
+        let mut cfg = (*config(0)).clone();
+        cfg.profile = crate::video::test_support::profile_of(
+            &format!(
+                "crop_encoder = \"{CROP}\"\n\
+                 [[group]]\nname = \"person\"\nclasses = [\"person\"]\nmode = \"cascade\"\ntracker = \"person.yml\"\n\
+                 [[group]]\nname = \"vehicle\"\nclasses = [\"car\"]\nmode = \"cascade\"\ntracker = \"vehicle.yml\"\n\
+                 reid = \"{model}\"\ncrop = \"box_rule\"\n\
+                 [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"default.yml\"\n"
+            ),
+            &[
+                ("person.yml", "TargetManagement:\n  probationAge: 1\n"),
+                (
+                    "vehicle.yml",
+                    &format!(
+                        "TargetManagement:\n  probationAge: 1\nReID:\n  reidType: 1\n  reidFeatureSize: {size}\n  reidHistorySize: 4\n  outputReidTensor: {}\n  keepAspc: 0\nTrajectoryManagement:\n  reidExtractionInterval: {extraction}\n",
+                        u8::from(output)
+                    ),
+                ),
+                ("default.yml", "TargetManagement:\n  probationAge: 1\n"),
+            ],
+        );
+        let kind = if in_space {
+            EncoderKind::Pe
+        } else {
+            EncoderKind::Reid
+        };
+        let cut = if in_space { Cut::BoxRule } else { Cut::Stretch };
+        cfg.encoders = Arc::new(
+            TrackEncoders::new(vec![None, Some(encoder(model, kind, cut, size)), None])
+                .with_crop(Some(encoder(CROP, EncoderKind::Pe, Cut::BoxRule, 3))),
+        );
+        cfg
+    }
+
+    /// `frames` detector frames over `cfg`, the car's box growing by `grow` pixels a frame.
+    fn run(cfg: AnalyserConfig, frames: usize, grow: f32) -> (Vec<Seen>, EmbedLog) {
+        let log = EmbedLog::default();
+        let track = HostTrack::embedding(&log, &FenceLog::default(), 2).model_width(CROP, 3);
+        let stub = Stub {
+            log: Arc::new(Mutex::new(Log {
+                grow,
+                ..Log::default()
+            })),
+            objects: vec![PERSON, CAR],
+            face_score: 0.0,
+            fail_load: false,
+            fail_stills: Vec::new(),
+            step: 0,
+        };
+        let mut a =
+            Driver::with_track(stub, track, Arc::new(cfg), &faces(false)).expect("an analyser");
+        let seen = (0..frames)
+            .map(|_| a.observe(&frame()).expect("observes"))
+            .collect();
+        (seen, log)
+    }
+
+    fn calls_of(log: &EmbedLog, model: &str) -> usize {
+        log.lock()
+            .expect("log")
+            .iter()
+            .filter(|call| call.model == model)
+            .count()
+    }
+
+    fn vectors(seen: &[Seen]) -> Vec<usize> {
+        seen.iter()
+            .flat_map(|s| s.obs.track_vectors.iter().map(|(_, v)| v.dim()))
+            .collect()
+    }
+
+    #[test]
+    fn a_dedicated_encoder_groups_track_gets_the_crop_encoders_vector_not_the_reid_feature() {
+        let (seen, log) = run(config_of(REID, true, 0), 4, 0.0);
+        let features: Vec<usize> = seen
+            .iter()
+            .flat_map(|s| s.obs.features.iter().map(|(_, f)| f.dim()))
+            .collect();
+        assert!(
+            !features.is_empty() && features.iter().all(|d| *d == 2),
+            "the tracker's feature is the dedicated encoder's: {features:?}"
+        );
+        // the box never improves, so the crop encoder is asked once for the track
+        assert_eq!(
+            vectors(&seen),
+            [3],
+            "one vector, in the crop encoder's width"
+        );
+        assert_eq!(calls_of(&log, CROP), 1);
+        assert!(calls_of(&log, REID) > 1, "the group's own calls go on");
+    }
+
+    #[test]
+    fn crop_calls_follow_the_improving_best_box_at_most_once_every_extraction_interval_plus_one() {
+        let every = |extraction| {
+            let (seen, log) = run(config_of(REID, true, extraction), 9, 6.0);
+            let crops = calls_of(&log, CROP);
+            (crops, vectors(&seen).len())
+        };
+        let (uncapped, vectors_uncapped) = every(0);
+        assert!(
+            uncapped >= 6,
+            "the box improves on every detector frame: {uncapped}"
+        );
+        assert_eq!(vectors_uncapped, uncapped);
+        let (capped, vectors_capped) = every(3);
+        assert_eq!(
+            capped,
+            uncapped.div_ceil(4),
+            "once every four detector frames"
+        );
+        assert_eq!(vectors_capped, capped);
+        assert_eq!(
+            every(-1).0,
+            1,
+            "-1 asks for the target's first feature only"
+        );
+    }
+
+    #[test]
+    fn a_group_whose_encoder_is_the_crop_encoder_gets_no_second_call_and_no_vector_here() {
+        let (seen, log) = run(config_of(CROP, true, 0), 4, 6.0);
+        // the group's own call is the only one: its tracker's gallery is the track vector
+        assert_eq!(calls_of(&log, CROP), log.lock().expect("log").len());
+        assert!(vectors(&seen).is_empty());
+        assert!(seen.iter().any(|s| !s.obs.features.is_empty()));
+    }
+
+    #[test]
+    fn a_group_that_does_not_report_its_features_has_no_vector_made() {
+        let (seen, log) = run(config_of(REID, false, 0), 4, 6.0);
+        assert_eq!(calls_of(&log, CROP), 0);
+        assert!(vectors(&seen).is_empty());
+    }
+}

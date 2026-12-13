@@ -491,22 +491,88 @@ fn the_best_box_is_a_detection_away_from_the_edges() {
     assert_eq!(ended.n_frames, 3);
 }
 
-#[test]
-fn an_ended_tracks_vector_is_the_trackers_summary_else_its_latest_feature_and_none_without() {
-    let feature = |x: f32, y: f32| Feature::new(vec![x, y], 2).expect("a feature");
+fn rule(source: VectorSource, model: &str) -> VectorRule {
+    VectorRule {
+        source,
+        model: model.to_owned(),
+    }
+}
+
+/// `person` has its vector from the gallery of `pe_crop`, `car` from a crop of `pe_crop`; `dog` has none.
+fn vector_book() -> TrackBook {
+    let vectors = TrackVectors::new([
+        ("person".to_owned(), rule(VectorSource::Gallery, "pe_crop")),
+        ("car".to_owned(), rule(VectorSource::CropEncoder, "pe_crop")),
+    ]);
     let mut book = TrackBook::new(31, 30).expect("expiry above shadow age");
+    book.rules = vectors;
+    book
+}
+
+fn sighting_of<'a>(
+    class_name: &'a str,
+    o: &'a ObjectObs,
+    target_id: u64,
+    t_s: f64,
+) -> Sighting<'a> {
+    Sighting {
+        class_name,
+        ..sighting(o, target_id, t_s, true)
+    }
+}
+
+#[test]
+fn an_ended_track_of_a_gallery_group_carries_the_trackers_summary_else_its_latest_feature_and_the_model()
+ {
+    let feature = |x: f32, y: f32| Feature::new(vec![x, y], 2).expect("a feature");
+    let mut book = vector_book();
+    let o = person(100.0);
     for target in [7, 8, 9] {
-        book.observe(&sighting(&person(100.0), target, 0.0, true), 1);
+        book.observe(&sighting_of("person", &o, target, 0.0), 1);
     }
     book.observe_feature(7, &feature(1.0, 0.0));
     book.observe_feature(8, &feature(0.0, 1.0));
     book.observe_feature(8, &feature(1.0, 1.0));
     // the tracker's own summary wins over the latest feature; a target with none gives no vector
-    book.end(7, Some(feature(0.0, 1.0))).expect("live");
-    book.end(8, None).expect("live");
-    book.end(9, None).expect("live");
-    let vectors: Vec<(u32, Feature)> = std::mem::take(&mut book.vectors);
-    assert_eq!(vectors, [(1, feature(0.0, 1.0)), (2, feature(1.0, 1.0))]);
+    let first = book.end(7, Some(feature(0.0, 1.0))).expect("live");
+    let second = book.end(8, None).expect("live");
+    let third = book.end(9, None).expect("live");
+    assert_eq!(first.appearance, feature(0.0, 1.0).as_slice());
+    assert_eq!(second.appearance, feature(1.0, 1.0).as_slice());
+    assert_eq!(first.appearance_model, "pe_crop");
+    assert_eq!(second.appearance_model, "pe_crop");
+    assert!(third.appearance.is_empty() && third.appearance_model.is_empty());
+}
+
+#[test]
+fn a_track_of_a_crop_encoder_group_carries_the_crop_vector_never_the_reid_feature() {
+    let feature = |x: f32, y: f32, z: f32| Feature::new(vec![x, y, z], 3).expect("a feature");
+    let mut book = vector_book();
+    let o = person(100.0);
+    book.observe(&sighting_of("car", &o, 7, 0.0), 1);
+    book.observe_feature(7, &Feature::new(vec![1.0, 0.0], 2).expect("a feature"));
+    book.observe_vector(7, &feature(1.0, 0.0, 0.0));
+    book.observe_vector(7, &feature(0.0, 0.0, 1.0));
+    let ended = book
+        .end(7, Some(Feature::new(vec![0.0, 1.0], 2).expect("a feature")))
+        .expect("live");
+    assert_eq!(ended.appearance, [0.0, 0.0, 1.0], "the latest crop vector");
+    assert_eq!(ended.appearance_model, "pe_crop");
+}
+
+#[test]
+fn a_track_whose_class_has_no_rule_or_no_vector_leaves_both_fields_empty() {
+    let mut book = vector_book();
+    let o = person(100.0);
+    book.observe(&sighting_of("dog", &o, 7, 0.0), 1);
+    book.observe(&sighting_of("car", &o, 8, 0.0), 1);
+    book.observe_feature(7, &Feature::new(vec![1.0, 0.0], 2).expect("a feature"));
+    // a crop-encoder track that was never cropped has no vector, and then no model
+    for target in [7, 8] {
+        let ended = book.end(target, None).expect("live");
+        assert!(ended.appearance.is_empty(), "{target}");
+        assert!(ended.appearance_model.is_empty(), "{target}");
+    }
 }
 
 #[test]

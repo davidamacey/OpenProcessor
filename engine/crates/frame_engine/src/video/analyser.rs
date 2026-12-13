@@ -183,6 +183,8 @@ struct TrackHalf<T: TrackCard> {
     clock: StageClock,
     /// Whether the video's zero-vector warning was given.
     warned_zero: bool,
+    /// What the video remembers of the track vectors the crop encoder makes.
+    crops: CropVectors,
 }
 
 /// Charges and the bytes they hold together.
@@ -292,6 +294,7 @@ where
         card: track,
         trackers,
         resolution,
+        crops: CropVectors::new(&config),
         config,
         visuals,
         tickets: rx,
@@ -694,13 +697,21 @@ impl<T: TrackCard> TrackHalf<T> {
             self.clock.add(StageName::Answers, started.elapsed());
             self.clock.blocking();
         }
-        let found = settled.found;
+        let (found, cuts) = (settled.found, settled.cuts);
         let started = Instant::now();
         let mut result = self
             .step(slot.as_mut(), &found, features, shown.ran)
             .map_err(|e| StageError::Fault(e.0))?;
         self.clock.add(StageName::Track, started.elapsed());
         if self.visuals.iter().any(Option::is_some) {
+            self.clock.blocking();
+        }
+        // the crop encoder's vectors of the targets the step reported, from the slot still held
+        let started = Instant::now();
+        let track_vectors =
+            self.crop_vectors(slot.as_mut(), &found, &cuts, &result, size, shown.ran)?;
+        if !track_vectors.is_empty() {
+            self.clock.add(StageName::Answers, started.elapsed());
             self.clock.blocking();
         }
         if let Some(slot) = slot {
@@ -721,6 +732,7 @@ impl<T: TrackCard> TrackHalf<T> {
                 terminated: obs.terminated,
                 features: appearance,
                 ended_appearance,
+                track_vectors,
                 decode_errors: shown.decode_errors,
             },
             still,
@@ -950,12 +962,14 @@ fn class_fault<E: std::fmt::Display>(e: &ClassStepError<E>) -> AnalyseError {
 mod appearance;
 mod boxes;
 mod cards;
+mod crop_vectors;
 mod groups;
 mod inputs;
 
 use appearance::{Cutout, Settled};
 use boxes::{clamp_box, detection, face_rect, obs};
 pub use cards::{DeviceCall, EmbedCall, FrontCard, TrackCard};
+use crop_vectors::CropVectors;
 pub use groups::visual_params;
 pub use inputs::{face_calls, object_canvas};
 

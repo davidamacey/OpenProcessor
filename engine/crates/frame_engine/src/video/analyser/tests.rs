@@ -89,6 +89,11 @@ struct Log {
     face_outputs: Vec<Vec<&'static str>>,
     /// The objects left the scene: the detector answers nothing.
     gone: bool,
+    /// Pixels each object's far corner moves outward per object detector call, so a track's best
+    /// box keeps improving.
+    grow: f32,
+    /// The object detector calls so far.
+    detects: u32,
 }
 
 struct Stub {
@@ -219,7 +224,14 @@ impl FrontCard for Stub {
                 log.rois.extend(call.resamples.iter().map(|r| r.roi));
                 log.filters.extend(call.resamples.iter().map(|r| r.filter));
                 Answer::given(Ok(if call.model == "yolo" {
-                    yolo(if log.gone { &[] } else { &self.objects })
+                    let grown = log.grow * log.detects as f32;
+                    log.detects += 1;
+                    let objects: Vec<[f32; 6]> = self
+                        .objects
+                        .iter()
+                        .map(|o| [o[0], o[1], o[2] + grown, o[3] + grown, o[4], o[5]])
+                        .collect();
+                    yolo(if log.gone { &[] } else { &objects })
                 } else if let (true, Some(floor)) = (call.outputs == cells::NAMES, log.floor) {
                     scrfd_cells(self.face_score, floor)
                 } else {
