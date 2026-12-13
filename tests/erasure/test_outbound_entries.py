@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from src.db.repos.erasure import JobRow
-from src.services.erasure import files
+from src.services.erasure import files, pending as pending_step
 
 
 PROJECT = uuid.UUID(int=3)
@@ -46,9 +46,9 @@ def pending(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         entries[:] = [e for e in entries if e not in done]
         return tuple(entries), {}
 
-    monkeypatch.setattr(files, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(pending_step, 'async_session_factory', lambda: session)
     monkeypatch.setattr(files, 'get_photo_path_client', lambda: object())
-    monkeypatch.setattr(files, 'project_tx', tx)
+    monkeypatch.setattr(pending_step, 'project_tx', tx)
     monkeypatch.setattr(files.repo, 'clear_pending', clear)
     return entries
 
