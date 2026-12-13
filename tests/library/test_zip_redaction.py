@@ -214,13 +214,11 @@ class Decide:
         self.made: list[list[int]] = []
         self.page_calls: list[dict[str, Any]] = []
         self.video_answers: dict[int, Any] = {}
-        self.video_calls: list[tuple[int, str, bool]] = []
-        self.original_ok = False
+        self.video_calls: list[tuple[list[int], str, bool]] = []
         self.outbox_sent = 0
         monkeypatch.setattr(outbound, 'page_state', self._page)
         monkeypatch.setattr(zip_redaction.redact_job, 'make_copies', self._make)
-        monkeypatch.setattr(outbound, 'video_send_for', self._video)
-        monkeypatch.setattr(outbound, 'original_allowed', self._original)
+        monkeypatch.setattr(outbound, 'video_sends_for', self._videos)
         monkeypatch.setattr(zip_redaction.photo_reads, 'photo_sources_by_key', self._sources)
 
     async def _page(
@@ -233,14 +231,11 @@ class Decide:
         self.made.append(list(keys))
         return dict.fromkeys(keys, 'ready')
 
-    async def _video(
-        self, _s: Any, _p: Any, video: PhotoSource, sends: str, _o: Any, *, original_may_go: bool
-    ) -> Any:
-        self.video_calls.append((video.photo_key, sends, original_may_go))
-        return self.video_answers[video.photo_key]
-
-    async def _original(self, _s: Any, _p: Any, _sends: str) -> bool:
-        return self.original_ok
+    async def _videos(
+        self, _s: Any, _p: Any, videos: Any, sends: str, _o: Any, *, original_may_go: bool
+    ) -> dict[int, Any]:
+        self.video_calls.append(([v.photo_key for v in videos], sends, original_may_go))
+        return {v.photo_key: self.video_answers.get(v.photo_key, outbound.ORIGINAL) for v in videos}
 
     async def _sources(self, _s: Any, _p: Any, keys: Any) -> dict[int, PhotoSource]:
         return {k: _source(k) for k in keys}
@@ -329,19 +324,16 @@ async def test_a_video_follows_the_file_rule_with_the_zips_styles(decide: Decide
         4: zip_redaction.LeftOut('video_redaction_failed'),
         5: zip_redaction.OwnVideo(),
     }
-    assert {(k, s, o) for k, s, o in decide.video_calls} == {
-        (k, 'export', True) for k in (2, 3, 4, 5)
-    }
+    assert decide.video_calls == [([2, 3, 4, 5], 'export', True)]  # one call for the slice
 
 
 @pytest.mark.asyncio
 async def test_when_every_style_is_show_and_the_choice_keeps_files_videos_are_their_own_files(
     decide: Decide,
 ) -> None:
-    decide.original_ok = True
     found = await _slice({2: _file(2, 'video'), 3: _file(3, 'video')}, original_video=True)
     assert found == {2: zip_redaction.OwnVideo(), 3: zip_redaction.OwnVideo()}
-    assert decide.video_calls == []  # one read of the styles, not one per video
+    assert decide.video_calls == [([2, 3], 'export', True)]
 
 
 @pytest.mark.asyncio
@@ -462,9 +454,8 @@ async def test_a_zip_that_keeps_files_with_every_style_show_asks_nothing_per_vid
 ) -> None:
     start.kinds = {5: 'video', 6: 'video'}
     decide.states = [outbound.PageState({}, {}, ())]
-    decide.original_ok = True
     assert await _refuse([5, 6], original_video=True) is None
-    assert decide.video_calls == []
+    assert decide.video_calls == [([5, 6], 'export', True)]
 
 
 # --- the library zip's start and the answer --------------------------------------------------------------

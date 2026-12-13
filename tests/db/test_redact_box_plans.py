@@ -306,3 +306,64 @@ def test_the_tracks_that_overlap_a_page_are_the_videos_own_rows(world: Any) -> N
     )
     _uses(plan, 'video_object_tracks_pkey|pk_video_object_tracks', 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= TRACKS + 10
+
+
+# --- Q13m: the set form of Q13 and Q18 for the videos of a zip's slice (pending the wave run) -----------
+
+
+def test_q13m_the_frames_of_a_slice_of_videos_are_read_per_key_by_the_unique_time_index(
+    world: Any,
+) -> None:
+    conn, w = world
+    plan = _plan(
+        conn,
+        reads.FRAMES_MANY_SQL,
+        {'project': w.a, 'keys': w.videos[: reads.VIDEO_SLICE], 'cap': reads.FRAMES_PER_PAGE + 1},
+        w.a,
+    )
+    _uses(plan, 'uq_video_frames_time', 'video_frames')
+    assert rows_read(plan, 'video_frames') <= FRAMES + SMALL
+
+
+def test_q13m_the_faces_of_a_slice_of_videos_are_read_per_key_through_the_frame_key(
+    world: Any,
+) -> None:
+    conn, w = world
+    plan = _plan(
+        conn,
+        reads.FRAME_FACES_MANY_SQL,
+        {'project': w.a, 'keys': w.videos[: reads.VIDEO_SLICE], 'cap': reads.FACE_ROWS_CAP + 1},
+        w.a,
+    )
+    _uses(plan, 'uq_video_frames_time', 'video_frames')
+    assert rows_read(plan, 'faces') <= FRAMES * FACES_PER_FRAME + SMALL
+
+
+def test_q13m_the_tracks_of_a_slice_of_videos_are_their_own_rows_by_the_primary_key(
+    world: Any,
+) -> None:
+    conn, w = world
+    plan = _plan(
+        conn,
+        reads.VIDEO_TRACKS_MANY_SQL,
+        {
+            'project': w.a,
+            'keys': w.videos[: reads.VIDEO_SLICE],
+            'classes': list(VEHICLE_CLASSES),
+        },
+        w.a,
+    )
+    _uses(plan, 'video_object_tracks_pkey|pk_video_object_tracks', 'video_object_tracks')
+    assert rows_read(plan, 'video_object_tracks') <= TRACKS + SMALL
+
+
+def test_q18m_the_ledger_rows_of_a_slice_of_videos_are_read_by_the_primary_key(world: Any) -> None:
+    conn, w = world
+    plan = _plan(
+        conn,
+        copies.LEDGER_MANY_SQL,
+        {'project': w.a, 'keys': w.videos[: copies.CHUNK]},
+        w.a,
+    )
+    _uses(plan, 'analysis_ledger_pkey|pk_analysis_ledger', 'analysis_ledger')
+    assert rows_read(plan, 'analysis_ledger') <= SMALL

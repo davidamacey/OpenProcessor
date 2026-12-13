@@ -313,8 +313,10 @@ The share zip (`share_zip`, the `share_file` styles) and the library zip (`libra
 writer (`zip_job._write_zip`); `src/services/library/zip_redaction.py` decides what each entry is.
 
 - **Start.** `POST /curation/s/{link_id}/zip` and `POST /curation/projects/{project}/library/exports/zip` read the copy
-  state in slices of 500 photos (`outbound.page_state`, the same reads as a share page) and ask each video's send
-  (`outbound.video_send_for`). A video whose copy is not ready starts its burn once (the job's idempotency key is the
+  state in slices of 500 photos (`outbound.page_state`, the same reads as a share page) and ask the videos' send
+  by set (`outbound.video_sends_for`: the boxes of up to 100 videos per statement, the copies and the ledger stamps
+  of the slice in one statement each, so the statements do not grow with the number of videos; a video longer than
+  one page of boxes is read page by page). A burn is still one job per video. A video whose copy is not ready starts its burn once (the job's idempotency key is the
   copy's) and the route answers 409 `zip_redaction_pending` with `Retry-After`; a photo whose analysis has not
   settled answers the same with its own sentence. A missing picture copy never refuses: the zip job makes it.
 - **Job.** Per slice of 100 photos, a picture with a box to cover gets its copy made inside the job

@@ -142,23 +142,19 @@ async def _video_sources(
     original_video: bool,
 ) -> dict[int, Source]:
     outbox = Outbox()
-    found: dict[int, Source] = {}
     async with ctx.session() as session:
-        if original_video and await outbound.original_allowed(session, project, sends):
-            return dict.fromkeys(keys, OwnVideo())
         sources = await photo_reads.photo_sources_by_key(session, project, list(keys))
-        for key in keys:
-            video = sources.get(key)
-            if video is None:
-                found[key] = LeftOut(VIDEO_PENDING)
-                continue
-            sent = await outbound.video_send_for(
-                session, project, video, sends, outbox, original_may_go=original_video
-            )
-            found[key] = _video_source(project_key, video, sent)
+        sent = await outbound.video_sends_for(
+            session, project, list(sources.values()), sends, outbox, original_may_go=original_video
+        )
     async with ctx.session() as session:
         await outbox.send(session, project)
-    return found
+    return {
+        key: _video_source(project_key, sources[key], sent[key])
+        if key in sources
+        else LeftOut(VIDEO_PENDING)
+        for key in keys
+    }
 
 
 async def slice_sources(
@@ -209,16 +205,13 @@ async def _unready_videos(
     *,
     original_video: bool,
 ) -> int:
-    if not keys or (original_video and await outbound.original_allowed(session, project, sends)):
+    if not keys:
         return 0
-    unready = 0
     sources = await photo_reads.photo_sources_by_key(session, project, list(keys))
-    for video in sources.values():
-        sent = await outbound.video_send_for(
-            session, project, video, sends, outbox, original_may_go=original_video
-        )
-        unready += isinstance(sent, outbound.Pending)
-    return unready
+    sent = await outbound.video_sends_for(
+        session, project, list(sources.values()), sends, outbox, original_may_go=original_video
+    )
+    return sum(isinstance(s, outbound.Pending) for s in sent.values())
 
 
 async def unready_at_start(
@@ -235,17 +228,13 @@ async def unready_at_start(
             for start in range(0, len(keys), START_SLICE):
                 page = keys[start : start + START_SLICE]
                 kinds = await photo_reads.pin_media_kinds(session, page)
-                state = await outbound.page_state(
-                    session,
-                    project,
-                    [k for k in page if kinds.get(k) == 'photo'],
-                    sends,
-                    create=False,
-                )
-                photos += sum(
-                    isinstance(c, outbound.Pending) and c.reason == PENDING_ANALYSIS
-                    for c in state.copies.values()
-                )
+                stills = [k for k in page if kinds.get(k) == 'photo']
+                if stills:
+                    state = await outbound.page_state(session, project, stills, sends, create=False)
+                    photos += sum(
+                        isinstance(c, outbound.Pending) and c.reason == PENDING_ANALYSIS
+                        for c in state.copies.values()
+                    )
                 videos += await _unready_videos(
                     session,
                     project,

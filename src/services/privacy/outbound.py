@@ -71,7 +71,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.photo_reads import PhotoSource
-    from src.domain.redaction_track import Kind, Style, TrackSamples
+    from src.domain.redaction_track import BestStill, Kind, Style, TrackSamples
     from src.schemas.curation.privacy_display import RedactBox
 
 JOB_KIND: Final = 'privacy_redact'
@@ -398,10 +398,25 @@ async def _samples(
             return None
         faces += [f for f in page if until is None or f.t_s < until]
         from_s = until
-    rows = [tracks[k] for k in sorted(tracks)]
-    stills = await reads.best_stills(
-        session, project, [r.best_still_box_key for r in rows if r.best_still_box_key is not None]
-    )
+    return await _assemble(session, project, video, faces, [tracks[k] for k in sorted(tracks)])
+
+
+async def _assemble(
+    session: AsyncSession,
+    project: uuid.UUID,
+    video: reads.VideoRow,
+    faces: Sequence[FaceBox],
+    rows: Sequence[reads.TrackRow],
+    stills: Mapping[int, BestStill] | None = None,
+) -> tuple[float, list[TrackSamples]] | None:
+    """The covered tracks of one video from its face boxes and vehicle tracks, with the sampling interval; ``None``
+    when a vehicle track lacks its per-sample boxes. ``stills`` are the best stills already read for a set of videos."""
+    if stills is None:
+        stills = await reads.best_stills(
+            session,
+            project,
+            [r.best_still_box_key for r in rows if r.best_still_box_key is not None],
+        )
     vehicles: list[VehicleTrack] = reads.vehicle_tracks_of(rows, stills)
     if has_no_samples(vehicles):
         return None
@@ -409,6 +424,44 @@ async def _samples(
         faces, vehicles, frame_px=video.frame_px, search_min_px=PLATE_VEHICLE_MIN_PX
     )
     return video.interval_s, found
+
+
+async def _samples_many(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int], by_kind: Mapping[Kind, Style]
+) -> dict[int, tuple[float, list[TrackSamples]] | None]:
+    """:func:`_samples` for many videos by set (Q13m, a slice of :data:`~reads.VIDEO_SLICE` videos per statement): a
+    key that is no video, or whose boxes cannot be read whole, answers ``None``. A video longer than one page is read
+    page by page, as :func:`_samples` does."""
+    found: dict[int, tuple[float, list[TrackSamples]] | None] = dict.fromkeys(keys)
+    videos = await reads.video_rows(session, project, keys)
+    present = [k for k in keys if k in videos]
+    for start in range(0, len(present), reads.VIDEO_SLICE):
+        chunk = present[start : start + reads.VIDEO_SLICE]
+        whole, longer = await reads.whole_videos(
+            session,
+            project,
+            chunk,
+            VEHICLE_CLASSES,
+            faces='face' in by_kind,
+            plates='plate' in by_kind,
+        )
+        stills = await reads.best_stills(
+            session,
+            project,
+            [
+                r.best_still_box_key
+                for w in whole.values()
+                for r in w.tracks
+                if r.best_still_box_key is not None
+            ],
+        )
+        for key, video in whole.items():
+            found[key] = await _assemble(
+                session, project, videos[key], video.faces, video.tracks, stills
+            )
+        for key in longer:
+            found[key] = await _samples(session, project, key, by_kind)
+    return found
 
 
 async def video_key(
@@ -428,6 +481,119 @@ async def video_key(
     stamp = ledger_stamp(await copies.ledger_rows(session, project, photo.photo_key))
     digest = video_box_digest(content_id(photo), styles_text, by_kind, interval_s, tracks)
     return VideoKey(digest, stamp, tuple(tracks), interval_s)
+
+
+async def video_keys(
+    session: AsyncSession, project: uuid.UUID, photos: Sequence[PhotoSource], styles_text: str
+) -> dict[int, VideoKey | None]:
+    """:func:`video_key` for many videos by set: a constant number of statements per slice of
+    :data:`~reads.VIDEO_SLICE` videos (the ledger states, Q13m, the best stills, Q18 for all of them), not one set per
+    video. A video not settled or whose boxes cannot be read whole answers ``None``."""
+    by_kind = parse_styles(styles_text).by_kind()
+    kinds = ledger_kinds(by_kind, video=True)
+    keys = [p.photo_key for p in photos]
+    states = await reads.ledger_states(session, project, keys, kinds)
+    settled = [p for p in photos if is_settled(states.get(p.photo_key, {}), kinds)]
+    out: dict[int, VideoKey | None] = dict.fromkeys(keys)
+    if not settled:
+        return out
+    samples = await _samples_many(session, project, [p.photo_key for p in settled], by_kind)
+    stamps = await copies.ledger_rows_many(session, project, [p.photo_key for p in settled])
+    for photo in settled:
+        found = samples[photo.photo_key]
+        if found is None:
+            continue
+        interval_s, tracks = found
+        digest = video_box_digest(content_id(photo), styles_text, by_kind, interval_s, tracks)
+        out[photo.photo_key] = VideoKey(
+            digest, ledger_stamp(stamps.get(photo.photo_key, [])), tuple(tracks), interval_s
+        )
+    return out
+
+
+async def _serve_many(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photos: Mapping[int, PhotoSource],
+    rows: Mapping[int, tuple[copies.CopyRow, bool]],
+    outbox: Outbox,
+) -> dict[int, Copy]:
+    """:func:`_serve` for many copies: the touch and the restart are one statement each; a job is started for each copy
+    that needs one (a burn is one job per video)."""
+    await copies.touch_used_many(
+        session, project, [r.copy_key for r, _made in rows.values() if r.state == 'ready']
+    )
+    restarted = await copies.restart_many(
+        session,
+        project,
+        [r.copy_key for r, made in rows.values() if not made and r.state != 'ready'],
+        after_s=RETRY_AFTER_S,
+    )
+    out: dict[int, Copy] = {}
+    for key, (row, made) in rows.items():
+        if row.state == 'ready':
+            out[key] = Ready(row.copy_id)
+        elif made or row.copy_key in restarted:
+            await _start(session, project, row, outbox, restarted.get(row.copy_key), photos[key])
+            out[key] = Pending(PENDING_RENDER)
+        elif row.state == 'failed' and row.reason is not None:
+            out[key] = Failed(row.reason)
+        else:
+            out[key] = Pending(PENDING_RENDER)
+    return out
+
+
+async def video_sends_for(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photos: Sequence[PhotoSource],
+    sends: Send,
+    outbox: Outbox,
+    *,
+    original_may_go: bool,
+) -> dict[int, Copy | Original]:
+    """:func:`video_send_for` for the videos of a zip's slice, by photo key, reading by set (Q13m, Q17, Q18): the
+    statements per slice do not grow with the number of videos. Every video gets a copy (the share copy where nothing is
+    to be covered), as with ``whole`` in :func:`video_copy_for`."""
+    if original_may_go and await original_allowed(session, project, sends):
+        return dict.fromkeys((p.photo_key for p in photos), ORIGINAL)
+    wanted, revision = await send_styles(session, project, sends)
+    keyed = await video_keys(session, project, photos, wanted.text)
+    out: dict[int, Copy | Original] = {
+        k: Pending(PENDING_ANALYSIS) for k, v in keyed.items() if v is None
+    }
+    present = {p.photo_key: p for p in photos if keyed[p.photo_key] is not None}
+    states = await copies.copy_states(
+        session,
+        project,
+        list(present),
+        part=VIDEO,
+        privacy_revision=revision,
+        styles=wanted.text,
+        recipe=BURN_RECIPE,
+    )
+    rows: dict[int, tuple[copies.CopyRow, bool]] = {}
+    missing: list[tuple[int, str, str]] = []
+    for key in present:
+        key_of = keyed[key]
+        assert key_of is not None
+        row = states.get((key, key_of.digest))
+        if row is None:
+            missing.append((key, key_of.digest, key_of.stamp))
+        else:
+            rows[key] = (row, False)
+    for row in await copies.create_missing_videos(
+        session,
+        project,
+        missing,
+        privacy_revision=revision,
+        styles=wanted.text,
+        recipe=BURN_RECIPE,
+    ):
+        rows[row.photo_key] = (row, True)
+    out.update(await _serve_many(session, project, present, rows, outbox))
+    out.update({k: Pending(PENDING_RENDER) for k in present if k not in out})
+    return out
 
 
 async def video_copy_for(
