@@ -291,6 +291,15 @@ where
         }
     }
 
+    /// Bytes leased on the ledger now, as `(weights, workspace)`.
+    pub fn leased_by_kind(&self) -> (u64, u64) {
+        let snapshot = self.residents.governor.snapshot();
+        (
+            snapshot.leased_weights_bytes,
+            snapshot.leased_workspace_bytes,
+        )
+    }
+
     /// Set the card gauges (`weight_store_bytes`, each model's
     /// `device_bytes`) from what the runtime holds now; the health tick calls it.
     pub fn sample(&self, metrics: &ModelMetrics, models: &[String]) {

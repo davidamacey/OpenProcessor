@@ -201,6 +201,11 @@ impl Gpu {
         (self.nvjpeg_device.in_use(), self.nvjpeg_device.peak())
     }
 
+    /// The pool every frame, scratch buffer and weight set comes from.
+    pub fn frame_pool(&self) -> &FramePool {
+        &self.shared.frames
+    }
+
     /// The CUDA context of the card all work runs on.
     pub fn context(&self) -> &Arc<Context> {
         &self.ctx

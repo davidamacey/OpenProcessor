@@ -6,7 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use frame_engine::metrics::{ByCode, ByContainer, ByImage, ByModelCall, ByOutcome, Metrics};
+use frame_engine::metrics::{
+    ByCode, ByContainer, ByImage, ByKind, ByModelCall, ByOutcome, Metrics,
+};
 use frame_engine::models::metrics::{ByExecutor, ByModel};
 use serde_json::Value;
 
@@ -69,6 +71,11 @@ fn used() -> std::sync::Arc<Metrics> {
             model: "det".into(),
             executor: "rust".into(),
             reason: "chosen".into(),
+        })
+        .set(1);
+    m.ledger_bytes
+        .get_or_create(&ByKind {
+            kind: "weights".into(),
         })
         .set(1);
     m.publish_stages([("queue", 0.0)]);

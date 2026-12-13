@@ -778,6 +778,49 @@ impl MemPool {
         })
     }
 
+    /// Device bytes the pool holds from the driver now, in use or cached
+    /// (`CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT`).
+    pub(crate) fn reserved_bytes(&self) -> Result<u64, CudaError> {
+        self.attribute(
+            "cuMemPoolGetAttribute(reserved current)",
+            sys::CUmemPool_attribute::CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT,
+        )
+    }
+
+    /// The most device bytes the pool held since the last reset
+    /// (`CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH`).
+    pub(crate) fn reserved_peak_bytes(&self) -> Result<u64, CudaError> {
+        self.attribute(
+            "cuMemPoolGetAttribute(reserved high)",
+            sys::CUmemPool_attribute::CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH,
+        )
+    }
+
+    fn attribute(
+        &self,
+        what: &'static str,
+        attr: sys::CUmemPool_attribute,
+    ) -> Result<u64, CudaError> {
+        self.ctx.bind()?;
+        let mut value: u64 = 0;
+        // SAFETY: both attributes are `cuuint64_t`; `value` lives for the call.
+        self.ctx.check(what, unsafe {
+            result::mem_pool::get_attribute(self.raw, attr, (&raw mut value).cast::<c_void>())
+        })?;
+        Ok(value)
+    }
+
+    /// Return cached, unused memory to the driver until the pool holds at most `keep_bytes`
+    /// (`cuMemPoolTrimTo`). Memory still allocated is never released; the caller synchronises
+    /// the streams first so frees queued on them have run.
+    pub(crate) fn trim_to(&self, keep_bytes: usize) -> Result<(), CudaError> {
+        self.ctx.bind()?;
+        // SAFETY: the pool is live.
+        self.ctx.check("cuMemPoolTrimTo", unsafe {
+            result::mem_pool::trim_to(self.raw, keep_bytes)
+        })
+    }
+
     pub(crate) fn context(&self) -> &Arc<Context> {
         &self.ctx
     }
