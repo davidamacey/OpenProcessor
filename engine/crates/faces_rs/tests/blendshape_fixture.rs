@@ -261,3 +261,22 @@ fn the_landmarker_does_not_read_the_blendshape_manifest() {
         SpecError::UnknownArchitecture("blendshape_v2".to_owned())
     );
 }
+
+#[test]
+fn a_landmark_subset_other_than_mediapipes_is_refused() {
+    use faces_rs::blendshape::points::LANDMARK_SUBSET;
+    let (manifest, ..) = tiny();
+    assert_eq!(
+        manifest.spec["landmark_subset"],
+        serde_json::json!(LANDMARK_SUBSET.to_vec())
+    );
+    let mut json = manifest.spec.clone();
+    let subset = json["landmark_subset"].as_array_mut().expect("a list");
+    subset.swap(0, 1);
+    let mut swapped = manifest;
+    swapped.spec = json;
+    assert!(matches!(
+        BlendshapeSpec::from_manifest(&swapped),
+        Err(SpecError::Spec(_))
+    ));
+}

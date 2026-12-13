@@ -181,7 +181,7 @@ fn check_ends(graph: &GraphSpec, manifest: &Manifest) -> Result<(), SpecError> {
         return bad(format!("output {} of shape {:?}", out.name, out.shape));
     }
     let subset = graph.landmark_subset.as_deref().unwrap_or(&[]);
-    if subset.len() != POINTS || manifest.class_names.len() != out.shape[0] {
+    if subset != super::points::LANDMARK_SUBSET || manifest.class_names.len() != out.shape[0] {
         return bad("the landmark subset or the score names do not fit the model".into());
     }
     Ok(())
