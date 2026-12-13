@@ -4,10 +4,12 @@
    * edge to edge, so the content column has no page width; each screen scrolls itself. It
    * opens only on a project the server marks a library; any other project gets a way out.
    */
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import HistoryPanel from '$components/library/history/HistoryPanel.svelte';
+  import { undoLast } from '$components/library/history/undoLast';
+  import { apiErrorText } from '$lib/api_errors';
   import LibrarySidebar from '$components/library/LibrarySidebar.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -19,13 +21,15 @@
   import { libraryPathOf } from '$lib/library/libraryUrl';
   import { rememberViewerOpener } from '$lib/library/viewerFocus';
   import { projectHref } from '$lib/projectPaths';
+  import { keyboardStore } from '$stores/keyboard.svelte';
+  import { libraryHistory } from '$stores/libraryHistory.svelte';
   import { projectsStore } from '$stores/projects.svelte';
+  import { toastStore } from '$stores/toast.svelte';
 
   let { children }: { children: Snippet } = $props();
 
   const isLibrary = $derived(projectsStore.kind === 'library');
   let summary = $state<LibrarySummary | null>(null);
-  let historyOpen = $state(false);
 
   // The photo viewer is a page of its own: remember what had focus as it opens (a tile, a pin,
   // a link), so closing it can give focus back to exactly that.
@@ -35,6 +39,24 @@
     if (to && isPhoto(to.url.pathname) && !(from && isPhoto(from.url.pathname)))
       rememberViewerOpener(document.activeElement);
   });
+
+  // The newest change of the caller's that is not undone, from any library screen; what was undone is
+  // said in the server's words, a refusal (no signed-in person) as the server worded it.
+  async function undoNewest(): Promise<void> {
+    try {
+      const undone = await undoLast();
+      toastStore.success(
+        undone === null
+          ? 'Nothing to undo'
+          : (undone.result.sentence ?? `Undone: ${undone.operation.label}`),
+      );
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    }
+  }
+  onMount(() =>
+    keyboardStore.registerAction('library.undo_last', () => void undoNewest(), 'library'),
+  );
 
   // The screens follow the library as photos arrive (a phone's backup, an ingest), with no reload.
   $effect(() => {
@@ -75,7 +97,7 @@
           aria-label="History"
           title="History"
           data-testid="library-history-button"
-          onclick={() => (historyOpen = true)}
+          onclick={() => libraryHistory.show()}
         />
       </div>
       <!-- Every screen starts at the pane's left edge: a narrow page (a form, a list) and a wide one
@@ -95,8 +117,8 @@
       </div>
     </div>
   </div>
-  {#if historyOpen}
-    <HistoryPanel onclose={() => (historyOpen = false)} />
+  {#if libraryHistory.open}
+    <HistoryPanel onclose={() => libraryHistory.hide()} />
   {/if}
 {:else}
   <PageShell>

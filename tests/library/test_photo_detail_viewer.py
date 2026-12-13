@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 
+from src.domain.blur_cause import ALL_SOFT_WORDS, Cause
 from src.domain.focus_targets import FaceFacts, SubjectFacts
-from src.services.library import photo_detail, viewer_facts
+from src.services.library import photo_detail, viewer_facts, viewer_quality
 from src.services.privacy.redact_boxes import PhotoRedaction
 
 
@@ -71,6 +72,16 @@ def served(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> dict[str, Any
     async def values(_s: Any, _p: Any) -> Any:
         return SimpleNamespace(faces_enabled=state['faces_on'])
 
+    async def quality(_s: Any, _p: Any, keys: Any, *, faces_shown: bool) -> dict[int, Any]:
+        state['quality_shown'] = faces_shown
+        return {
+            k: viewer_quality.Quality(
+                (2, 3) if faces_shown else None, Cause('all_soft', ALL_SOFT_WORDS)
+            )
+            for k in keys
+        }
+
+    monkeypatch.setattr(photo_detail, 'quality_of', quality)
     for name in ('place_row', 'text_read', 'motion_reason', 'photo_signal_row', 'covering_track'):
         monkeypatch.setattr(photo_detail.reads, name, none)
     monkeypatch.setattr(photo_detail.reads, 'text_read', _text_read)
@@ -119,6 +130,8 @@ async def test_the_detail_serves_the_focus_targets_and_the_pyramid(served: dict[
     ]
     assert [lv.width for lv in detail.levels] == [1600, 2560, 4096, 6000]
     assert detail.levels[0].url.endswith('/preview?c=' + detail.preview_url.rsplit('c=', 1)[1])
+    assert [f.label for f in detail.quality_facts] == ['Why it is soft', 'Smiles']
+    assert not any('eye' in f.label.lower() for f in detail.quality_facts)
 
 
 @pytest.mark.asyncio
@@ -129,6 +142,8 @@ async def test_a_covered_face_is_no_focus_target_in_the_detail(served: dict[str,
     assert served['faces_read'] is False
     assert [t.kind for t in detail.focus] == ['subject']
     assert detail.faces_hidden is True
+    assert served['quality_shown'] is False
+    assert [f.label for f in detail.quality_facts] == ['Why it is soft']
 
 
 @pytest.mark.asyncio
@@ -140,6 +155,8 @@ async def test_faces_off_for_the_library_is_no_focus_target_in_the_detail(
     assert detail is not None
     assert served['faces_read'] is False
     assert [t.kind for t in detail.focus] == ['subject']
+    assert served['quality_shown'] is False
+    assert 'Smiles' not in [f.label for f in detail.quality_facts]
 
 
 @pytest.mark.asyncio
@@ -147,4 +164,4 @@ async def test_a_video_has_no_pyramid_and_no_target(served: dict[str, Any]) -> N
     served['base'] = _base(media_kind='video')
     detail = await photo_detail.read_photo_detail(SESSION, PROJECT, 'store', 9)
     assert detail is not None
-    assert (detail.focus, detail.levels) == ([], [])
+    assert (detail.focus, detail.levels, detail.quality_facts) == ([], [], [])

@@ -62,6 +62,7 @@ const photo = {
   hdr_label: null,
   phone_hints: [],
   excluded_by: [],
+  quality_facts: [],
   things: [],
 };
 

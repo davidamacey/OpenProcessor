@@ -121,3 +121,15 @@ def test_a_background_below_the_limit_is_not_a_missed_focus() -> None:
 
 def test_an_empty_grid_has_no_cause() -> None:
     assert blur_cause(FocusGrid(0, 0, b''), [FACE], None, BLUR_MAX) is None
+
+
+def test_the_judged_boxes_are_the_wide_faces_else_the_subject() -> None:
+    from src.domain.blur_cause import judged_boxes
+
+    grid = _grid(SHARP)
+    tiny: Box = (0.0, 0.0, 0.05, 0.05)
+    subject: Box = (0.5, 0.5, 1.0, 1.0)
+    assert judged_boxes(grid, [FACE, tiny], subject) == ('faces_soft', [FACE])
+    assert judged_boxes(grid, [tiny], subject) == ('subject_soft', [subject])
+    assert judged_boxes(grid, [tiny], tiny) is None
+    assert judged_boxes(grid, [], None) is None

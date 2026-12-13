@@ -13,6 +13,7 @@
   import PhoneHints from '$components/library/viewer/PhoneHints.svelte';
   import TextFields from '$components/library/viewer/TextFields.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Chip from '$components/ui/Chip.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { MediaMetadata, PhotoDetail } from '$contracts/ts/libraryWire';
@@ -267,6 +268,19 @@
             : ''}
         </p>
       {/if}
+    </section>
+  {/if}
+
+  {#if photo.quality_facts.length > 0}
+    <section class="px-4 py-3" aria-labelledby="info-quality">
+      {@render heading('info-quality', 'Photo quality')}
+      <ul class="flex flex-wrap gap-1.5" data-testid="info-quality">
+        {#each photo.quality_facts as fact (fact.label)}
+          <li>
+            <Chip tone="neutral" title={fact.text}>{fact.label}: {fact.value}</Chip>
+          </li>
+        {/each}
+      </ul>
     </section>
   {/if}
 

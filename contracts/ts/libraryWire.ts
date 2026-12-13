@@ -1662,6 +1662,31 @@ export interface FeaturedPhoto {
   years_ago: number;
 }
 
+export interface FocusCause {
+  code: string;
+  sentence: string;
+}
+
+export interface FocusLegend {
+  soft: string;
+  sharp: string;
+}
+
+export interface FocusMap {
+  cols: number;
+  rows: number;
+  cells: number[];
+  regions: FocusRegion[];
+  cause: FocusCause | null;
+  legend: FocusLegend;
+}
+
+export interface FocusRegion {
+  kind: string;
+  box: number[];
+  label: string;
+}
+
 export interface FocusTarget {
   kind: string;
   box: number[];
@@ -3352,6 +3377,7 @@ export interface PhotoDetail {
   faces_hidden: boolean;
   focus: FocusTarget[];
   levels: ImageLevel[];
+  quality_facts: CompareFact[];
 }
 
 export interface PhotoFaceDrawRequest {

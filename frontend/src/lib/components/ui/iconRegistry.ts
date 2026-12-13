@@ -235,6 +235,8 @@ export const ICONS = {
   // Photos side by side (the compare view), and zoom to the sharpest face or the subject (the viewer's focus key).
   compare: Columns2,
   'focus-face': Focus,
+  // The sharpness grid drawn over a photo (the viewer's focus overlay).
+  'focus-overlay': Grid3x3,
   // Editing a photo's metadata, and sending a selection to a training project.
   'capture-time': CalendarClock,
   track: Route,

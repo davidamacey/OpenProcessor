@@ -43,13 +43,19 @@
     showFaces: boolean;
     showPlates: boolean;
     showText: boolean;
+    /** The focus overlay is on, is being read, or cannot be had (`overlayWhy` says why). */
+    showOverlay: boolean;
+    overlayLoading: boolean;
+    overlayWhy: string | undefined;
     drawing: boolean;
     lookingUp: boolean;
     more: MenuItem[];
     onclose: () => void;
     onact: (id: 'favourite') => void;
     onzoom: (act: ZoomAct) => void;
-    ontoggle: (what: 'faces' | 'plates' | 'text' | 'draw' | 'lookup' | 'info') => void;
+    ontoggle: (
+      what: 'faces' | 'plates' | 'text' | 'draw' | 'lookup' | 'info' | 'overlay',
+    ) => void;
   }
   let {
     detail,
@@ -74,6 +80,9 @@
     showFaces,
     showPlates,
     showText,
+    showOverlay,
+    overlayLoading,
+    overlayWhy,
     drawing,
     lookingUp,
     more,
@@ -196,6 +205,23 @@
     onclick={() => onact('favourite')}
   />
   {#if flat}
+    <Button
+      variant="ghost"
+      icon="focus-overlay"
+      aria-label={showOverlay ? 'Hide sharpness' : 'Show where the photo is sharp'}
+      aria-pressed={showOverlay}
+      title={overlayWhy ??
+        noPhoto ??
+        `${showOverlay ? 'Hide' : 'Show'} where the photo is sharp (${glyph(
+          'library.viewer_focus_overlay',
+        )})`}
+      class="{BAR} {showOverlay ? 'text-info-text' : ''}"
+      loading={overlayLoading}
+      disabled={!detail || overlayWhy !== undefined}
+      disabledReason={overlayWhy ?? noPhoto}
+      data-testid="viewer-focus-overlay"
+      onclick={() => ontoggle('overlay')}
+    />
     <Button
       variant="ghost"
       icon="faces"

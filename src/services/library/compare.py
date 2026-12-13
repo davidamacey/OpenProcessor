@@ -15,9 +15,10 @@ from src.db.repos import library_compare_reads as reads, photo_reads
 from src.domain.compare_facts import compare_facts
 from src.domain.derived_keys import cache_key_of_hex
 from src.domain.wire_ids import WireIdError, to_uuid
-from src.schemas.curation.library_compare import CompareFact, CompareMember, CompareResponse
+from src.schemas.curation.library_compare import CompareMember, CompareResponse
 from src.services.curation.image_serving import may_read
 from src.services.library.viewer_facts import faces_are_shown, focus_of, levels_of
+from src.services.library.viewer_quality import quality_of, wire_facts
 from src.services.privacy.redact_boxes import redact_for_photos, surface_styles
 from src.services.rejections import rejection
 
@@ -69,6 +70,7 @@ async def read_compare(
     styles = await surface_styles(session, project)
     shown = await faces_are_shown(session, project, styles)
     focus = await focus_of(session, project, keys, faces_shown=shown)
+    quality = await quality_of(session, project, keys, faces_shown=shown)
     redaction = await redact_for_photos(session, project, keys, styles)
     prefix = project_api_base()
     members = []
@@ -86,14 +88,15 @@ async def read_compare(
                 taken=None
                 if state is None or state.taken_local is None
                 else state.taken_local.isoformat(),
-                facts=[
-                    CompareFact(label=f.label, value=f.value, text=f.text)
-                    for f in compare_facts(
+                facts=wire_facts(
+                    compare_facts(
                         None if state is None else state.sharpness,
                         None if state is None else state.exposure,
                         looked.face_sharpness,
+                        quality[photo.photo_key].smiles,
+                        quality[photo.photo_key].cause,
                     )
-                ],
+                ),
                 redact=list(redaction[photo.photo_key].boxes),
                 redact_pending=redaction[photo.photo_key].pending,
             )

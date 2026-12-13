@@ -468,7 +468,21 @@ const SEEDS: ActionSeed[] = [
     'Zoom to the sharpest face or the subject',
     ['e'],
   ],
+  [
+    'library.viewer_focus_overlay',
+    'library',
+    null,
+    'Show where the photo is sharp',
+    ['o'],
+  ],
   ['library.viewer_fit', 'library', null, 'Fit the photo to the screen', ['0']],
+  [
+    'library.undo_last',
+    'library',
+    null,
+    'Undo the last library change',
+    ['ctrl+z', 'meta+z'],
+  ],
 ];
 
 function seedToAction([

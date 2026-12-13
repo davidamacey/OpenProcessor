@@ -41,6 +41,8 @@ vi.mock(
   'openseadragon',
   async () => (await import('$lib/test/fakeOpenSeadragon')).default,
 );
+const focusApi = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('$lib/api_libraryFocus', () => ({ getPhotoFocus: focusApi.get }));
 import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
 
 const detail = (over: Partial<PhotoDetail> = {}) =>
@@ -471,6 +473,36 @@ describe('the deep-zoom viewer', () => {
     );
     expect(document.querySelector('[aria-label="Fit"]')).not.toBeNull();
     expect(document.querySelector('[aria-label="Fit to screen (100%)"]')).toBeNull();
+  });
+
+  it('draws the served focus grid and its cause on the first press and hides them on the second', async () => {
+    focusApi.get.mockResolvedValue({
+      cols: 2,
+      rows: 1,
+      cells: [10, 200],
+      regions: [{ kind: 'face', box: [0, 0, 0.5, 1], label: 'Face 1' }],
+      cause: { code: 'faces_soft', sentence: 'The faces are soft' },
+      legend: { soft: 'Soft', sharp: 'Sharp' },
+    });
+    await opened();
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    expect(document.querySelector('[data-testid=focus-overlay]')).toBeNull();
+    click('viewer-focus-overlay');
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid=focus-overlay]')).not.toBeNull(),
+    );
+    expect(focusApi.get).toHaveBeenCalledWith('p1', expect.anything());
+    expect(document.querySelector('[data-testid=focus-cause]')!.textContent!.trim()).toBe(
+      'The faces are soft',
+    );
+    expect(
+      document.querySelector('[data-testid=focus-region-label]')!.textContent!.trim(),
+    ).toBe('Face 1');
+    click('viewer-focus-overlay');
+    flushSync();
+    expect(document.querySelector('[data-testid=focus-overlay]')).toBeNull();
+    expect(document.querySelector('[data-testid=focus-readout]')).toBeNull();
   });
 
   it('has no focus button for a photo with no served target', async () => {

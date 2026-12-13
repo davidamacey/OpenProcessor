@@ -70,22 +70,28 @@ def _percentile(values: Sequence[int], share: float) -> int:
     return ordered[max(math.ceil(share * len(ordered)) - 1, 0)]
 
 
+def judged_boxes(
+    grid: FocusGrid, faces: Sequence[Box], subject: Box | None
+) -> tuple[CauseCode, list[Box]] | None:
+    """The boxes the rule judges: the faces that cover :data:`MIN_CELLS` or more, else the subject's, with the code
+    a cause of that region carries; ``None`` when neither covers enough cells."""
+    wide = [box for box in faces if len(_centre_in(grid, box)) >= MIN_CELLS]
+    if wide:
+        return 'faces_soft', wide
+    if subject is not None and len(_centre_in(grid, subject)) >= MIN_CELLS:
+        return 'subject_soft', [subject]
+    return None
+
+
 def _region(
     grid: FocusGrid, faces: Sequence[Box], subject: Box | None
 ) -> tuple[CauseCode, set[int]] | None:
-    """The cells the rule judges: those of the faces that cover :data:`MIN_CELLS` or more, else the subject's."""
-    cells: set[int] = set()
-    for box in faces:
-        found = _centre_in(grid, box)
-        if len(found) >= MIN_CELLS:
-            cells |= found
-    if cells:
-        return 'faces_soft', cells
-    if subject is not None:
-        found = _centre_in(grid, subject)
-        if len(found) >= MIN_CELLS:
-            return 'subject_soft', found
-    return None
+    """The cells the rule judges: those of :func:`judged_boxes`."""
+    judged = judged_boxes(grid, faces, subject)
+    if judged is None:
+        return None
+    code, boxes = judged
+    return code, set().union(*(_centre_in(grid, box) for box in boxes))
 
 
 def blur_cause(

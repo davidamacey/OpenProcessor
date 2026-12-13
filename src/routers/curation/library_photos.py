@@ -3,6 +3,7 @@
 - ``GET {L}``                           the library summary (counts equal to the lists they open)
 - ``GET {L}/photos/by_content/{image_id}``  whether this library holds the photo with that content id
 - ``GET {L}/photos/{image_id}``         one photo with its provenance
+- ``GET {L}/photos/{image_id}/focus``   the photo's focus grid with the regions and the cause read from it
 - ``GET {L}/photos/{image_id}/text``    the photo's lines of text with their boxes
 - ``GET {L}/photos/{image_id}/preview`` the 1600 px picture, rendered on its first view
 - ``GET {L}/photos/{image_id}/files/{role}``  one member file of the photo's bundle
@@ -30,6 +31,7 @@ from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._derived_send import protected, send_derived, source_missing
+from src.schemas.curation.library_focus import FocusMap
 from src.schemas.curation.library_organise import (
     ByContentResponse,
     FileRole,
@@ -40,6 +42,7 @@ from src.schemas.curation.library_photo_detail import PhotoDetail
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.library import query
+from src.services.library.focus import read_focus
 from src.services.library.member_files import find_member_file, member_present
 from src.services.library.photo_detail import library_holds, read_photo_detail
 from src.services.library.photo_text import photo_text_lines
@@ -102,6 +105,22 @@ async def get_photo_detail(image_id: str, session: DbSessionDep) -> PhotoDetail:
     if detail is None:
         raise HTTPException(status_code=404, detail=f'image not found: {image_id}')
     return detail
+
+
+@router.get(
+    '/library/photos/{image_id}/focus',
+    response_model=FocusMap,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_photo_focus(image_id: str, session: DbSessionDep) -> FocusMap:
+    """How sharp each cell of the photo is, with the boxes and the cause the blur rule read from the grid. 404
+    `grid_absent` for a photo with no stored grid (nothing is computed here), 404 for an id this library does not
+    hold. No face region while faces are off or covered in the app."""
+    project = current_project_id()
+    found = await find_photo(session, project, image_id)
+    async with project_tx(session, project):
+        return await read_focus(session, project, found.photo_key)
 
 
 @router.get(

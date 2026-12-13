@@ -11,19 +11,9 @@ from __future__ import annotations
 from pydantic import Field
 
 from src.schemas.curation.library_organise import IMAGE_ID, WIRE_BASES, collect_wire_models
-from src.schemas.curation.library_photo_detail import FocusTarget, ImageLevel
+from src.schemas.curation.library_photo_detail import CompareFact, FocusTarget, ImageLevel
 from src.schemas.curation.privacy_display import RedactBox
 from src.schemas.curation.wire_base import LibraryResponse, example, sample
-
-
-class CompareFact(LibraryResponse):
-    """One measured signal of a photo, in words."""
-
-    model_config = example(label='Sharpness', value='412', text='Sharpness of the whole photo: 412')
-
-    label: str = Field(description='What is measured; the same label on every member that has it.')
-    value: str = Field(description='The value as printed, with its unit.')
-    text: str = Field(description='The fact as one sentence.')
 
 
 class CompareMember(LibraryResponse):

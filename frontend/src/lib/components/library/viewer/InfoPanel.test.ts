@@ -65,6 +65,7 @@ const photo = {
   hdr_kind: null,
   hdr_label: null,
   phone_hints: [],
+  quality_facts: [],
 };
 
 const SLOT_NAMES = ['files', 'actions', 'info.panel'] as const;
@@ -94,6 +95,31 @@ describe('the info panel file section', () => {
     expect(
       section?.querySelector('[data-testid=file-download]')?.getAttribute('href'),
     ).toBe('/curation/projects/p/images/p1/file');
+  });
+});
+
+describe('the info panel quality facts', () => {
+  const FACTS = [
+    {
+      label: 'Why it is soft',
+      value: 'Faces',
+      text: 'The faces are soft and the background is sharp: the focus missed the faces',
+    },
+    { label: 'Smiles', value: '2 of 3', text: 'Smiling faces: 2 of 3' },
+  ];
+
+  it('prints each served fact as a chip and no eyes chip', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...photo, quality_facts: FACTS } });
+    const chips = [...panel.querySelectorAll('[data-testid=info-quality] li')].map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(chips).toEqual(['Why it is soft: Faces', 'Smiles: 2 of 3']);
+    expect(panel.textContent?.toLowerCase()).not.toContain('eyes');
+  });
+
+  it('draws no section when nothing is served', () => {
+    const panel = mountUi(InfoPanel, { photo });
+    expect(panel.querySelector('[aria-labelledby=info-quality]')).toBeNull();
   });
 });
 

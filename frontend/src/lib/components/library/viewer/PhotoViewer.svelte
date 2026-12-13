@@ -16,6 +16,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { displayPath } from '$components/library/bundles/bundleView';
+  import FocusReadout from '$components/library/viewer/FocusReadout.svelte';
   import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
   import DrawPlateDialog from '$components/library/viewer/DrawPlateDialog.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
@@ -41,6 +42,7 @@
   import { preloadPictures } from '$lib/library/preloadPictures';
   import { isVideoDetail, mediaNoun } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
+  import { FocusOverlayState } from '$lib/library/focusOverlay.svelte';
   import { hasReadings } from '$lib/library/plateView';
   import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
@@ -56,6 +58,8 @@
     type Viewport,
   } from '$lib/library/zoomPan';
   import { keymapStore } from '$stores/keymap.svelte';
+  import { libraryHistory } from '$stores/libraryHistory.svelte';
+  import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
     viewer: PhotoViewerState;
@@ -87,6 +91,8 @@
   let showFaces = $state(false);
   let showText = $state(false);
   let showPlates = $state(false);
+  // Where the photo is sharp: the served grid, read the first time the overlay is turned on.
+  const focusOverlay = new FocusOverlayState();
   // Drawing a face: the layer while the box is drawn, then the box waiting for a person.
   let drawing = $state(false);
   let drawn = $state<Box | null>(null);
@@ -184,6 +190,7 @@
     zoom = { percent: null, atFit: true, atMost: false };
     focusAt = -1;
     focusShown = false;
+    focusOverlay.reset();
     showFaces = false;
     showText = false;
     // A list narrowed by a plate text opens each photo at its plates.
@@ -263,8 +270,19 @@
     else focusNext();
   }
 
-  function toggled(what: 'faces' | 'plates' | 'text' | 'draw' | 'lookup' | 'info'): void {
-    if (what === 'faces') showFaces = !showFaces;
+  /** Turns the focus overlay on or off (the key `o`). */
+  export async function toggleFocusOverlay(): Promise<void> {
+    if (!flat || !detail) return;
+    if (focusOverlay.status !== 'absent') await focusOverlay.toggle(detail.image_id);
+    // No grid yet, or the read failed: say so in the server's words, never nothing.
+    if (focusOverlay.error) toastStore.error(focusOverlay.error);
+  }
+
+  function toggled(
+    what: 'faces' | 'plates' | 'text' | 'draw' | 'lookup' | 'info' | 'overlay',
+  ): void {
+    if (what === 'overlay') void toggleFocusOverlay();
+    else if (what === 'faces') showFaces = !showFaces;
     else if (what === 'plates') showPlates = !showPlates;
     else if (what === 'text') showText = !showText;
     else if (what === 'draw') drawing = !drawing;
@@ -273,6 +291,12 @@
   }
 
   const more = $derived<MenuItem[]>([
+    {
+      id: 'history',
+      label: 'History',
+      icon: 'history',
+      onselect: () => libraryHistory.show(),
+    },
     {
       id: 'pick',
       label: 'Mark as pick',
@@ -447,6 +471,11 @@
     {showFaces}
     {showPlates}
     {showText}
+    showOverlay={focusOverlay.shown}
+    overlayLoading={focusOverlay.status === 'loading'}
+    overlayWhy={focusOverlay.status === 'absent'
+      ? (focusOverlay.error ?? undefined)
+      : undefined}
     {drawing}
     {lookingUp}
     {more}
@@ -507,6 +536,7 @@
                 {showOriginal}
                 {showFaces}
                 {showText}
+                focusMap={focusOverlay.shown ? focusOverlay.map : null}
                 plates={plateBoxes}
                 drawingFace={drawing}
                 drawingPlate={plateReadings.drawing}
@@ -521,6 +551,9 @@
                 onplatecancel={() => (plateReadings.drawing = false)}
               />
             {/key}
+            {#if focusOverlay.shown && focusOverlay.map}
+              <FocusReadout map={focusOverlay.map} />
+            {/if}
             {#if focusShown && targets[focusAt]}
               <p
                 class="absolute bottom-3 left-3 rounded-chip bg-surface-3 px-2 py-1 text-meta text-fg-1"
