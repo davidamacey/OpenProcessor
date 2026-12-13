@@ -22,7 +22,7 @@ import pytest
 from _app_plan import app_explain
 from _item_read_support import new_project
 
-from src.db.repos import plate_text_purge as rows
+from src.db.repos import erasure_text, plate_text_purge as rows
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import plate_text_purge as purge
 
@@ -262,3 +262,16 @@ def test_the_statements_that_take_keys_use_the_primary_keys(
             pg_env, statement, {'project': mine.project, 'keys': mine.old_boxes}, mine.project
         )
         assert index in plan, plan
+
+
+def test_the_erasure_of_region_boxes_reads_the_partial_index_of_boxes_with_a_parent(
+    pg_env: Any, worlds: tuple[World, World]
+) -> None:
+    mine, _other = worlds
+    plan = _plan(
+        pg_env,
+        erasure_text.DELETE_REGION_BOXES,
+        {'project': mine.project, 'limit': 1000},
+        mine.project,
+    )
+    assert 'ix_video_still_boxes_parent' in plan, plan
