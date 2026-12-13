@@ -259,6 +259,18 @@ async def test_the_map_is_drives_in_time_order_split_where_the_gap_exceeds_thirt
 
 
 @pytest.mark.asyncio
+async def test_a_map_point_says_what_to_open_the_photo_or_the_video_at_the_second_it_came_into_view(
+    world: dict[str, Any],
+) -> None:
+    world['rows'] = {'p': [_photo(1, 0)], 'v': [_video(1, 10)]}
+    got = await sightings.vehicle_map(SESSION, PROJECT, 'AB123', VehicleMapQuery())
+    photo, video = got.segments[0]
+    assert photo.open.model_dump() == {'image_id': IMAGE.hex, 't': None}
+    assert video.open.model_dump() == {'image_id': VIDEO.hex, 't': 6.0}
+    assert (photo.sighting_id, video.sighting_id) == (f'p.{CROP.hex}.b1', f'v.{VIDEO.hex}.3')
+
+
+@pytest.mark.asyncio
 async def test_the_map_is_thinned_to_two_thousand_points_and_keeps_the_ends(
     world: dict[str, Any],
 ) -> None:

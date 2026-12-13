@@ -22470,6 +22470,10 @@
           {
             "lat": 38.6916,
             "lon": -9.216,
+            "open": {
+              "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+              "t": 4.2
+            },
             "seen_utc": "2024-03-02T08:10:00",
             "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1"
           }
@@ -22482,6 +22486,10 @@
           "lon": {
             "title": "Lon",
             "type": "number"
+          },
+          "open": {
+            "$ref": "#/components/schemas/SightingOpen",
+            "description": "What pressing the point opens: the same as the sighting of `sighting_id`."
           },
           "seen_utc": {
             "anyOf": [
@@ -22503,7 +22511,8 @@
           "lat",
           "lon",
           "seen_utc",
-          "sighting_id"
+          "sighting_id",
+          "open"
         ],
         "title": "MapPoint",
         "type": "object"
@@ -53714,6 +53723,10 @@
                 {
                   "lat": 38.6916,
                   "lon": -9.216,
+                  "open": {
+                    "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                    "t": 4.2
+                  },
                   "seen_utc": "2024-03-02T08:10:00",
                   "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1"
                 }

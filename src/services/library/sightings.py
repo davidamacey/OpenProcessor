@@ -121,6 +121,13 @@ def _place(row: Mapping[str, Any], *, served: bool) -> SightingPlace | None:
     return SightingPlace(lat=float(row['lat']), lon=float(row['lon']))
 
 
+def _open(row: Mapping[str, Any]) -> SightingOpen:
+    video = row['kind'] == sightings_reads.VIDEO
+    return SightingOpen(
+        image_id=to_wire(row['image_id']), t=float(row['best_t_s']) if video else None
+    )
+
+
 def _wire(row: Mapping[str, Any], *, positions: bool) -> VehicleSighting:
     prefix = project_api_base()
     image_id = to_wire(row['image_id'])
@@ -142,7 +149,7 @@ def _wire(row: Mapping[str, Any], *, positions: bool) -> VehicleSighting:
         video_end_s=float(row['end_s']) if video else None,
         place=_place(row, served=positions),
         reading=_video_reading(row) if video else reading_wire(row),
-        open=SightingOpen(image_id=image_id, t=float(row['best_t_s']) if video else None),
+        open=_open(row),
     )
 
 
@@ -282,6 +289,7 @@ def _drives(rows: Sequence[Mapping[str, Any]]) -> list[list[MapPoint]]:
                 lon=float(row['lon']),
                 seen_utc=_iso(at),
                 sighting_id=_sighting_id(row),
+                open=_open(row),
             )
         )
         previous = at

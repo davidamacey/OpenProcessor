@@ -249,13 +249,20 @@ class MapPoint(LibraryResponse):
     """One positioned sighting."""
 
     model_config = example(
-        lat=38.6916, lon=-9.2160, seen_utc='2024-03-02T08:10:00', sighting_id=f'p.{CROP_ID}.b1'
+        lat=38.6916,
+        lon=-9.2160,
+        seen_utc='2024-03-02T08:10:00',
+        sighting_id=f'p.{CROP_ID}.b1',
+        open=sample(SightingOpen),
     )
 
     lat: float
     lon: float
     seen_utc: str | None
     sighting_id: str
+    open: SightingOpen = Field(
+        description='What pressing the point opens: the same as the sighting of `sighting_id`.'
+    )
 
 
 class VehicleMap(LibraryResponse):

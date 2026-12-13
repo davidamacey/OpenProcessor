@@ -2498,6 +2498,7 @@ export interface MapPoint {
   lon: number;
   seen_utc: string | null;
   sighting_id: string;
+  open: SightingOpen;
 }
 
 export interface MeaningGroup {
