@@ -49,6 +49,7 @@ def test_a_chunk_names_derived_files_sidecars_originals_and_upload_copies() -> N
     )
     assert entries == [
         f'derived:{image.hex}',
+        f'outbound:{image.hex}',
         f'original:{original}',
         f'upload:{upload}',
         'sidecar:sidecars/project_state/cars/uploads/set/a.jpg.xmp',

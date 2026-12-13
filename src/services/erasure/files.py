@@ -1,6 +1,8 @@
 """The files of an erased photo: the entries a chunk leaves in ``erasure_jobs.pending_files``.
 
 An entry is ``<kind>:<value>``. ``derived:<image id>`` names the photo's crops and thumbnails,
+``outbound:<image id>`` the burned copies of the photo that left the account (every copy folder under
+``exports/outbound/<image id>/``; plan 15 section 4.10),
 ``sidecar:<path under the derived folder>`` its exported sidecar (``INTERFACE.md`` section 7:
 ``sidecars/<root name>/<relative path>.xmp``), ``original:<key>`` an uploaded original a deleted row
 named (``store/projects/<project key>/originals/<xx>/<sha256>``; whether another row still names it
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -38,6 +41,7 @@ from src.db.repos import erasure as repo
 from src.db.repos.erasure import JobRow
 from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, project_tx
+from src.domain import outbound_keys
 from src.domain.derived_keys import SHA256, box_id, raw_preview_path
 from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
@@ -56,6 +60,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DERIVED = 'derived'
+OUTBOUND = 'outbound'
 SIDECAR = 'sidecar'
 ORIGINAL = 'original'
 UPLOAD = 'upload'
@@ -121,7 +126,8 @@ def chunk_entries(
     photo row of the deployment still names that file (a kept combine copy, a second library on the
     same root), so it stays in place. ``transcripts`` are the OpenTranscribe file ids of the chunk's ``speech``
     rows, read before the rows go; each becomes a ``transcript:`` entry after every local one."""
-    entries = [f'{DERIVED}:{to_wire(i)}' for i in image_ids]
+    wire_ids = [to_wire(i) for i in image_ids]
+    entries = [f'{DERIVED}:{i}' for i in wire_ids] + [f'{OUTBOUND}:{i}' for i in wire_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
@@ -149,6 +155,8 @@ class Pending:
     """A row's pending entries by kind; each kind keeps its entries' text to clear them."""
 
     derived: dict[str, str] = field(default_factory=dict)
+    """entry -> image id"""
+    outbound: dict[str, str] = field(default_factory=dict)
     """entry -> image id"""
     sidecars: dict[str, str] = field(default_factory=dict)
     """entry -> path under the derived folder"""
@@ -178,6 +186,14 @@ def _is_uuid(value: str) -> bool:
     return parse_dashed(value) is not None
 
 
+_WIRE_ID = re.compile(r'[0-9a-f]{32}')
+
+
+def _is_wire_id(value: str) -> bool:
+    """A photo's wire id (32 lower-case hex characters): the one shape a store folder may be named by."""
+    return _WIRE_ID.fullmatch(value) is not None
+
+
 def transcript_entries_of(entries: Iterable[str]) -> list[str]:
     """The ``transcript:`` entries among ``entries``, in their order."""
     return [e for e in entries if e.startswith(f'{TRANSCRIPT}:')]
@@ -190,6 +206,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
         kind, _, value = entry.partition(':')
         if kind == DERIVED:
             pending.derived[entry] = value
+        elif kind == OUTBOUND and _is_wire_id(value):
+            pending.outbound[entry] = value
         elif kind == SIDECAR:
             pending.sidecars[entry] = value
         elif kind == RAW_PREVIEW and SHA256.fullmatch(value):
@@ -331,6 +349,13 @@ async def remove_pending(
     if pending.derived:
         await client.forget_derived(project.lock_key, sorted(set(pending.derived.values())))
         row = await _clear(project, row, pending.derived, len(pending.derived))
+    if pending.outbound:
+        rooted = store if store is not None else build_rooted_store(storage_root_paths())
+        for image_id in sorted(set(pending.outbound.values())):
+            await asyncio.to_thread(
+                rooted.delete_prefix, outbound_keys.photo_folder(project.lock_key, image_id)
+            )
+        row = await _clear(project, row, pending.outbound, 0)
     if pending.faces:
         boxes: dict[str, list[str]] = {}
         for image, box in sorted(set(pending.faces.values())):

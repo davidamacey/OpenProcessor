@@ -37,6 +37,7 @@ from src.services.periodic import (
     model_idle_unload,
     near_dup_ticks,
     open_vocab_sweep,
+    outbound_tick,
     phone_upload_sweep,
     plate_text_purge,
     plate_text_retention,
@@ -382,3 +383,9 @@ def share_notify_tick() -> None:
 def share_sweep_tick() -> None:
     """Delete the expired and revoked visitor sessions of links and the share zip files past their 24 hours."""
     run_periodic('share_sweep', share_sweep.tick())
+
+
+@app.task(name='op.periodic.outbound_sweep', **_TICK)
+def outbound_sweep_tick() -> None:
+    """Start the sweep of the burned copies in each library."""
+    run_periodic('outbound_sweep', outbound_tick.tick())

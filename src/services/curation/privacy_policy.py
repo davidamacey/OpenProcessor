@@ -45,6 +45,7 @@ from src.services.jobs.service import start_job
 from src.services.library import plate_job
 from src.services.library.settings import read_values
 from src.services.library.video import objects_job
+from src.services.privacy import outbound_sweep
 from src.services.system_capabilities import plate_text_status
 
 
@@ -167,6 +168,25 @@ async def _start_plate_passes(project_id: uuid.UUID, revision: int) -> None:
             logger.warning('plate_pass_not_started', job=kind, revision=revision, error=str(exc))
 
 
+async def _start_sweep(session: AsyncSession, project_id: uuid.UUID, revision: int) -> None:
+    """Start the sweep of the burned copies of a library whose display action changed: the copies of the older
+    revision are never served again. The write is committed, so a start that fails does not undo it; the daily tick
+    starts the sweep again."""
+    try:
+        await start_job(
+            session,
+            outbound_sweep.JOB_KIND,
+            project_id,
+            requested_by=REQUESTER,
+            idempotency_key=f'{outbound_sweep.JOB_KIND}:{project_id}:revision:{revision}',
+        )
+    except RequestRejectedError as exc:
+        if not (isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'):
+            logger.warning('outbound_sweep_not_started', revision=revision, error=str(exc))
+    except (SQLAlchemyError, OSError) as exc:
+        logger.warning('outbound_sweep_not_started', revision=revision, error=str(exc))
+
+
 async def change_policy(
     session: AsyncSession, project_id: uuid.UUID, body: PrivacyUpdate
 ) -> PrivacySettings:
@@ -214,6 +234,8 @@ async def change_policy(
             f'The settings changed since you read them (revision {exc.current_revision}).',
         ) from exc
     policy = _wire(row, faces_enabled=faces_enabled)
+    if library and (PrivacyValues() if before is None else before.actions) != row.actions:
+        await _start_sweep(session, project_id, row.revision)
     was_off = effective_mode(None if before is None else before.plate_mode) == 'off'
     if library and policy.effective_mode == 'off' and not was_off:
         return policy.model_copy(update={'purge_job_id': await _start_purge(session, project_id)})

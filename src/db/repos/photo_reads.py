@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.types import Uuid
+from sqlalchemy.types import BigInteger, Uuid
 
 from src.db.queries.item_filter import item_filter_sql, set_fields, visibility_clauses
 from src.db.queries.item_filter.near_dups import (
@@ -804,6 +804,22 @@ async def photo_source(
         .first()
     )
     return None if row is None else photo_source_of(row)
+
+
+PHOTO_SOURCES_BY_KEY_SQL = text(
+    f'SELECT {_PHOTO_COLUMNS} FROM photos p WHERE p.project_id = :project AND p.photo_key = ANY(:keys)'  # nosec B608
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+"""A few photos by their primary key (the burned-copy job reads the photos of its copies)."""
+
+
+async def photo_sources_by_key(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, PhotoSource]:
+    """The photos among ``photo_keys`` that the project holds, by key."""
+    rows = await session.execute(
+        PHOTO_SOURCES_BY_KEY_SQL, {'project': project_id, 'keys': list(photo_keys)}
+    )
+    return {row['photo_key']: photo_source_of(row) for row in rows.mappings()}
 
 
 _CROP_SOURCES_SQL = text(

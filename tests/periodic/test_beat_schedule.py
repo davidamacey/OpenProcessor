@@ -22,6 +22,7 @@ EXPECTED = {
     'embedding_backfill',
     'plate_text_purge',
     'plate_text_retention',
+    'outbound_sweep',
     'job_stats',
     'upload_sweep',
     'direct_upload_sweep',
@@ -79,6 +80,7 @@ EVERY_HOUR = {
     'library_health',
     'share_sweep',
     'plate_text_retention',
+    'outbound_sweep',
     'video_transcript_refresh',
 }
 
