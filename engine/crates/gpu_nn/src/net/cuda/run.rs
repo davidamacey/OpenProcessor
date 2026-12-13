@@ -557,8 +557,6 @@ pub struct Bound {
     arena: DeviceArena,
     /// One overflow word per image, set by the casts; zeroed at the start of every pass.
     flag: Option<CudaSlice<u32>>,
-    /// Zeros the two-product attention reads as its bias.
-    zeros: Option<CudaSlice<f32>>,
 }
 
 impl std::fmt::Debug for Bound {
@@ -644,15 +642,11 @@ impl Bound {
             .flags
             .then(|| runner.stream.alloc_zeros::<u32>(plan.batch))
             .transpose()?;
-        let zeros = (plan.zeros > 0)
-            .then(|| runner.stream.alloc_zeros::<f32>(plan.zeros))
-            .transpose()?;
         Ok(Self {
             plan,
             table,
             arena: arena.clone(),
             flag,
-            zeros,
         })
     }
 
@@ -740,7 +734,6 @@ impl Bound {
             wide: &views,
             halves: &halves,
             input: &input,
-            zeros: self.zeros.as_ref(),
         };
         for op in &plan.ops {
             match op {
@@ -785,7 +778,6 @@ impl Bound {
                 Op::MaxBlur16(m) => fp16.max_blur(table, m)?,
                 Op::Prelu16(p) => fp16.prelu(table, p)?,
                 Op::AttnFlash(a) => fp16.attn_flash(table, a)?,
-                Op::AttnGemm(a) => fp16.attn_gemm(table, a)?,
                 Op::Cast(c) => fp16.cast(table, c, self.flag.as_mut())?,
                 Op::Window16(w) => fp16.window(table, w)?,
                 Op::GlobalPool16(p) => fp16.global_pool(table, p)?,

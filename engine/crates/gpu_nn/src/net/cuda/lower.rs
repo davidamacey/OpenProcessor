@@ -22,7 +22,7 @@ use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
 use super::lower_vit::{gelu, l2_norm, layer_norm, linear, rope, rows, sdpa, transpose};
-use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
+use super::lower16::{CastOp, ConvMmaOp};
 use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
     ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
@@ -446,8 +446,6 @@ pub enum Op {
     Prelu16(PreluOp),
     /// `convmma_attn_f16`, the fused attention.
     AttnFlash(AttnOp),
-    /// The two-product attention: value transpose, two tensor-core products and a softmax.
-    AttnGemm(AttnGemmOp),
     /// `convmma_cast_f16_f32` or `convmma_cast_f32_f16`.
     Cast(CastOp),
     /// `ocr16_window_f16`.
@@ -517,8 +515,6 @@ pub struct LaunchPlan {
     pub weight_bytes: Vec<usize>,
     /// The format each weight is read in: FP16 for the tensor-core convolutions' weights.
     pub weight_formats: Vec<Format>,
-    /// The zero-bias length the two-product attention reads (0 when no op does).
-    pub zeros: usize,
     /// Whether an op sets the pass's overflow word (the casts): the pass zeroes it first.
     pub flags: bool,
     /// The bytes of the input: `batch * 3 * h * w` of `uint8` planes, or `batch * len` four-byte
@@ -558,7 +554,6 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
         pools,
         weight_bytes: program.weights.iter().map(|w| w.len * 4).collect(),
         weight_formats: vec![Format::F32; program.weights.len()],
-        zeros: 0,
         flags: false,
         input_bytes: program.input.bytes(batch),
         vocab: match program.input {

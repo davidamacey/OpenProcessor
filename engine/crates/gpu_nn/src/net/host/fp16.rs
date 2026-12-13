@@ -5,9 +5,8 @@
 //! FP16 kernel runs the emulation of that kernel ([`crate::reference::convmma`]): the dense
 //! convolution as the tensor-core kernel sums it (16 exact products per `mma`, FP32 accumulate), the
 //! first layer and the depthwise convolution with FP32 sums, the pools and the upsample exact, the
-//! attention as the fused kernel where its shape fits (key dimension 32, value dimension 64), as the
-//! two-product form of the stride trick when tokens and key dimension are multiples of 8, and as the
-//! FP32 kernel with FP16 casts around it otherwise. Everything after the last convolution (decode, DFL,
+//! attention as the fused kernel where its shape fits (key dimension 32, value dimension 64) and as
+//! the FP32 kernel with FP16 casts around it otherwise. Everything after the last convolution (decode, DFL,
 //! softmax, the heads of the other tasks) is the FP32 island: it reads the FP16 values exactly.
 //!
 //! Dense convolution weights are rounded to FP16 here (the device holds them as FP16 bits); a
@@ -178,7 +177,6 @@ pub(super) fn attention(mem: &mut Memory<'_>, a: &Attn) {
     let qkv = &qkv[base..];
     let out = match attention_form(&shape) {
         AttnForm::Flash => convmma::attn_flash(&shape, qkv, layout),
-        AttnForm::Gemm => convmma::attn_gemm(&shape, qkv, layout),
         AttnForm::Island => {
             // The FP32 kernel between two casts.
             let wide: Vec<f32> = qkv.iter().map(|v| v.to_f32()).collect();

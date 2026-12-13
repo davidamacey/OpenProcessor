@@ -38,22 +38,10 @@ impl EagerRule {
     pub fn needs_eager(&mut self, plan: &LaunchPlan) -> bool {
         let mut new_kernel = false;
         for op in &plan.ops {
-            for entry in entries(op) {
-                new_kernel |= self.launched.insert(entry);
+            for entry in op.entries() {
+                new_kernel |= self.launched.insert(*entry);
             }
         }
         new_kernel || plan.ops.iter().any(Op::needs_linear)
     }
-}
-
-/// Every entry point `op` launches: the ones [`Op::entries`] lists and the two tiles of the
-/// two-product attention, which it leaves to the op.
-fn entries(op: &Op) -> Vec<Entry> {
-    let mut all = op.entries().to_vec();
-    if let Op::AttnGemm(a) = op {
-        let (scores, context) = a.tiles;
-        all.push((NnKernels::Convmma, scores.entry()));
-        all.push((NnKernels::Convmma, context.entry()));
-    }
-    all
 }

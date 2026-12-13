@@ -1,5 +1,5 @@
 //! Rung 2 on the host for the `convmma` area (card P2.3, kernels K1 and K7): the tensor-core
-//! convolution, attention arm A (the stride trick on the convolution) and arm B (the fused
+//! convolution and attention arm B (the fused
 //! kernel), each as the device computes it ([`gpu_nn::reference::convmma`]) against the f64
 //! oracle on the same FP16 values, judged by the rows of `engine/kernels/tolerances.toml` under the
 //! derived FP16 bound (`common/fp16_bound.rs`), then with defects a kernel could plausibly carry
@@ -20,9 +20,7 @@ mod fp16_bound;
 use common::{cmp16, halves, measuring, passes, round16, tolerance, values, wide, wide32};
 use fp16_bound::{attn_bound, cmp16_bounded, conv_bound, dw_bound, first_u8_bound, maxblur_bound};
 use gpu_nn::reference::conv::{ConvOperands, Residual, conv as conv_oracle};
-use gpu_nn::reference::convmma::{
-    self, MmaOperands, attn_flash, attn_gemm, conv as conv_mma, vtrans,
-};
+use gpu_nn::reference::convmma::{self, MmaOperands, attn_flash, conv as conv_mma};
 use gpu_nn::reference::yolo::attn_oracle;
 use gpu_nn::shape::{Activation, AttnShape, ConvShape, Layout};
 use gpu_parity::{Agreement, PLANTED_MARGIN};
@@ -476,26 +474,21 @@ fn qkv(shape: &AttnShape, seed: u32) -> (Vec<f16>, Layout) {
 }
 
 #[test]
-fn both_attention_arms_agree_with_the_oracle_and_defects_are_caught() {
+fn the_fused_attention_agrees_with_the_oracle_and_defects_are_caught() {
     let shape = attn_shape(2);
     let (qkv, layout) = qkv(&shape, 31);
     let oracle = attn_oracle::<f64>(&shape, &wide(&qkv), layout);
     let want = round16(oracle.ctx.iter().copied());
     let want_v = round16(oracle.v.iter().copied());
     let bound = attn_bound(&shape, &wide(&qkv), layout);
-    for (arm, got) in [
-        ("arm A, stride trick", attn_gemm(&shape, &qkv, layout)),
-        ("arm B, fused", attn_flash(&shape, &qkv, layout)),
-    ] {
-        passes(
-            "convmma_attn_f16",
-            arm,
-            &cmp16_bounded(&got.ctx, &want, &bound),
-        );
-        assert_eq!(got.v, want_v, "{arm}: the value copy is exact");
-    }
-    // A fused kernel that rescales its running sum wrongly shows as a gain error on the context.
     let got = attn_flash(&shape, &qkv, layout);
+    passes(
+        "convmma_attn_f16",
+        "arm B, fused",
+        &cmp16_bounded(&got.ctx, &want, &bound),
+    );
+    assert_eq!(got.v, want_v, "the value copy is exact");
+    // A fused kernel that rescales its running sum wrongly shows as a gain error on the context.
     let skewed: Vec<f16> = got
         .ctx
         .iter()
@@ -506,22 +499,6 @@ fn both_attention_arms_agree_with_the_oracle_and_defects_are_caught() {
         "a 1 % gain error on the context",
         &cmp16_bounded(&skewed, &want, &bound),
     );
-}
-
-#[test]
-fn the_value_transpose_is_exact() {
-    let shape = attn_shape(2);
-    let (qkv, layout) = qkv(&shape, 5);
-    let vt = vtrans(&shape, &qkv, layout);
-    let span = 2 * shape.key_dim + shape.head_dim;
-    let (n, hd) = (shape.tokens, shape.head_dim);
-    for (image, head, c, token) in [(1, 1, 63, 71), (0, 0, 0, 0), (1, 0, 17, 40)] {
-        let at = ((image * shape.heads + head) * hd + c) * n + token;
-        assert_eq!(
-            vt[at],
-            qkv[layout.at(image, token, head * span + 2 * shape.key_dim + c)]
-        );
-    }
 }
 
 /// The FP16 path against the FP32 path on the same FP32 data: the inputs and weights are rounded

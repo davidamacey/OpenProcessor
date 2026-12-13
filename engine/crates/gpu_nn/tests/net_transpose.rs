@@ -11,7 +11,6 @@ use gpu_nn::net::fp16::{Format, Fp16Program, island_steps};
 use gpu_nn::net::host::{run, run_tokens};
 use gpu_nn::net::vit::Transpose;
 use gpu_nn::net::{BufferDesc, Conv, Program, ProgramError, Step};
-use gpu_nn::shape::AttnShape;
 use transpose_programs::{
     BATCHES, SHAPES, arena_of, arena_of16, bits, expected, expected16, ids, program, program16,
     whole,
@@ -22,10 +21,6 @@ struct Fixed;
 impl TileChoice for Fixed {
     fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
-    }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
     }
 }
 

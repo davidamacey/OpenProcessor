@@ -20,14 +20,17 @@
 //!   wrote from the twin into the buffer just before its first island step. The FP32 buffer is the
 //!   "f32 island scratch" the card asks for; it takes arena space only while the island lives.
 //! - The attention takes the form its shape allows ([`attention_form`], as the host runner): the fused
-//!   kernel, the two-product form (three FP16 scratch buffers and a zero bias), or the FP32 kernel on
-//!   FP32 scratch between two casts.
+//!   kernel, whose scores, softmax and row sums are FP32 in registers, or the FP32 kernel on FP32
+//!   scratch between two casts. No attention score is ever stored in FP16: the softmax input is FP32
+//!   by construction (NVIDIA Mixed Precision Training guide, "Considering mixed precision": softmax
+//!   and reductions in FP32; TensorRT 10.x Developer Guide, "Reduced Precision": per-layer precision
+//!   constraints), so an FP16 attention cannot overflow before its softmax.
 //! - A cast to FP32 flags a value that is not finite and a cast to FP16 one that does not fit, in the
 //!   one overflow word per image of the pass; the session fails those images (`fp16_non_finite`).
 //!
 //! The rewritten program is an ordinary [`Program`] (its steps name the twins and scratch), so its
-//! lifetimes, validation and the island's lowering are the existing ones; the casts and the scratch
-//! touches are added by [`Fp16Program::lifetimes`].
+//! lifetimes, validation and the island's lowering are the existing ones; the casts are added by
+//! [`Fp16Program::lifetimes`].
 
 use super::program::conv_out;
 use super::{
@@ -94,38 +97,21 @@ pub struct Cast {
 /// How an FP16 attention step is computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttnForm {
-    /// The fused kernel (arm B): key dimension 32, value dimension 64.
+    /// The fused kernel (arm B): key dimension 32, value dimension 64; FP32 scores in registers.
     Flash,
-    /// Two tensor-core products and a softmax (arm A): tokens and key dimension multiples of 8.
-    Gemm,
     /// The FP32 kernel between two casts.
     Island,
 }
 
-/// The form of the attention of `shape`: the rule of the host FP16 runner and the device's.
+/// The form of the attention of `shape`: the rule of the host FP16 runner and the device's. Every
+/// other shape than the fused kernel's runs in FP32: an attention never keeps FP16 scores.
 #[must_use]
 pub fn attention_form(shape: &AttnShape) -> AttnForm {
     if shape.key_dim == 32 && shape.head_dim == 64 {
         AttnForm::Flash
-    } else if shape.tokens.is_multiple_of(8) && shape.key_dim.is_multiple_of(8) {
-        AttnForm::Gemm
     } else {
         AttnForm::Island
     }
-}
-
-/// The scratch of one two-product attention step: the scores and the probabilities (`heads * tokens^2`
-/// FP16 values per image) and the transposed values (`heads * head_dim * tokens`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AttnScratch {
-    /// The step.
-    pub step: usize,
-    /// The scores.
-    pub scores: BufferId,
-    /// The probabilities.
-    pub probs: BufferId,
-    /// The transposed values.
-    pub vt: BufferId,
 }
 
 /// Why a program has no FP16 form.
@@ -188,10 +174,6 @@ pub struct Fp16Program {
     pub weight_formats: Vec<Format>,
     /// The casts, in the order they run (by [`Cast::at`], then as listed).
     pub casts: Vec<Cast>,
-    /// The scratch of the two-product attention steps.
-    pub scratch: Vec<AttnScratch>,
-    /// The zero-bias length the two-product attention needs (0 when there is none).
-    pub zeros: usize,
     /// For each step of [`Self::program`], whether it is an FP16 step (its operands are FP16
     /// buffers) rather than an island step with FP32 buffers.
     pub fp16_steps: Vec<bool>,
@@ -588,8 +570,6 @@ impl Fp16Program {
             formats: vec![Format::F32; program.buffers.len()],
             weight_formats: vec![Format::F32; program.weights.len()],
             casts: Vec::new(),
-            scratch: Vec::new(),
-            zeros: 0,
             fp16_steps: Vec::new(),
             gelu_epilogue: false,
         };
@@ -618,7 +598,7 @@ impl Fp16Program {
         self
     }
 
-    /// Checks every step, adds the attention's scratch and returns the island steps: the
+    /// Checks every step, adds the FP32 attention's buffers and returns the island steps: the
     /// attentions that run in FP32 and the linear layers and pools a head reads
     /// ([`island_steps`]).
     fn prepare(&mut self, program: &Program) -> Result<Vec<bool>, Fp16Error> {
@@ -629,7 +609,6 @@ impl Fp16Program {
                 Step::Linear(l) if !island[index] => check_product(index, l)?,
                 Step::Attn(a) => match attention_form(&attn_shape(a)) {
                     AttnForm::Flash => {}
-                    AttnForm::Gemm => self.add_gemm_scratch(index, a),
                     AttnForm::Island => {
                         island[index] = true;
                         self.add_island_attn(index, a);
@@ -645,26 +624,6 @@ impl Fp16Program {
         self.program.buffers.push(desc);
         self.formats.push(format);
         BufferId(u32::try_from(self.program.buffers.len() - 1).unwrap_or(u32::MAX))
-    }
-
-    fn add_gemm_scratch(&mut self, step: usize, a: &Attn) {
-        let n = a.hw.0 * a.hw.1;
-        let scores = BufferDesc {
-            rows: a.heads * n,
-            c: n,
-        };
-        let vt = BufferDesc {
-            rows: a.heads * a.head_dim,
-            c: n,
-        };
-        let scratch = AttnScratch {
-            step,
-            scores: self.add_buffer(scores, Format::F16),
-            probs: self.add_buffer(scores, Format::F16),
-            vt: self.add_buffer(vt, Format::F16),
-        };
-        self.scratch.push(scratch);
-        self.zeros = self.zeros.max(n.max(a.head_dim));
     }
 
     /// Runs the FP32 attention kernel on whole FP32 buffers between a cast in and two casts out.
@@ -842,8 +801,7 @@ impl Fp16Program {
         })
     }
 
-    /// For each buffer the first and last step that touch it, the casts and the attention scratch
-    /// included (`None` for a buffer nothing touches): what a memory plan packs by.
+    /// For each buffer the first and last step that touch it, the casts included (`None` for a buffer nothing touches): what a memory plan packs by.
     #[must_use]
     pub fn lifetimes(&self) -> Vec<Option<(u32, u32)>> {
         let mut spans = self.program.lifetimes();
@@ -857,11 +815,6 @@ impl Fp16Program {
         for cast in &self.casts {
             touch(cast.src.buf, cast.at);
             touch(cast.dst.buf, cast.at);
-        }
-        for s in &self.scratch {
-            for id in [s.scores, s.probs, s.vt] {
-                touch(id, s.step);
-            }
         }
         spans
     }
@@ -914,12 +867,6 @@ impl Fp16Program {
     /// The casts that run just before step `at` (`at` equal to the step count: after the last step).
     pub fn casts_at(&self, at: usize) -> impl Iterator<Item = &Cast> {
         self.casts.iter().filter(move |c| c.at == at)
-    }
-
-    /// The scratch of the two-product attention at `step`.
-    #[must_use]
-    pub fn scratch_of(&self, step: usize) -> Option<&AttnScratch> {
-        self.scratch.iter().find(|s| s.step == step)
     }
 }
 

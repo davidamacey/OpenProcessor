@@ -24,10 +24,6 @@ impl TileChoice for Fixed {
     fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
     }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
-    }
 }
 
 fn view(buf: u32, c_off: usize, c: usize, row_off: usize) -> View {
@@ -322,29 +318,38 @@ fn the_attention_takes_the_form_its_shape_allows() {
         scale: 1.0,
     };
     assert_eq!(attention_form(&shape(400, 32, 64)), AttnForm::Flash);
-    assert_eq!(attention_form(&shape(400, 16, 32)), AttnForm::Gemm);
+    // Every other shape computes its scores in FP32: no attention keeps FP16 scores.
+    assert_eq!(attention_form(&shape(400, 16, 32)), AttnForm::Island);
     assert_eq!(attention_form(&shape(169, 16, 32)), AttnForm::Island);
     assert_eq!(attention_form(&shape(400, 12, 32)), AttnForm::Island);
 }
 
 #[test]
-fn the_fused_attention_needs_no_scratch_and_the_two_product_one_takes_three_buffers_and_a_zero_bias()
- {
+fn no_fp16_attention_stores_its_scores_the_fused_one_keeps_them_in_registers() {
+    // The fused form reads and writes FP16 buffers and adds no score buffer.
     let flash = fp16(&attention((2, 4), 1, (32, 64)));
-    assert!(flash.scratch.is_empty() && flash.zeros == 0);
-    let gemm = fp16(&attention((4, 4), 1, (8, 16)));
-    let s = gemm.scratch_of(1).expect("scratch");
-    assert_eq!(gemm.program.buffers[s.scores.0 as usize], desc(16, 16));
-    assert_eq!(gemm.program.buffers[s.probs.0 as usize], desc(16, 16));
-    assert_eq!(gemm.program.buffers[s.vt.0 as usize], desc(16, 16));
+    let Step::Attn(a) = flash.program.steps[1] else {
+        panic!("attention")
+    };
+    for v in [a.qkv, a.ctx, a.v_out] {
+        assert_eq!(flash.formats[v.buf.0 as usize], Format::F16);
+    }
     assert!(
-        [s.scores, s.probs, s.vt]
-            .iter()
-            .all(|b| gemm.formats[b.0 as usize] == Format::F16)
+        !flash.program.buffers.contains(&desc(8, 8)),
+        "no tokens x tokens score buffer"
     );
-    assert_eq!(gemm.zeros, 16);
-    // The scratch lives exactly at its step.
-    assert_eq!(gemm.lifetimes()[s.scores.0 as usize], Some((1, 1)));
+    // A shape off the fused kernel (it once took FP16 score scratch) runs the FP32 kernel.
+    let small = fp16(&attention((4, 4), 1, (8, 16)));
+    let Step::Attn(a) = small.program.steps[1] else {
+        panic!("attention")
+    };
+    for v in [a.qkv, a.ctx, a.v_out] {
+        assert_eq!(small.formats[v.buf.0 as usize], Format::F32);
+    }
+    assert!(
+        small.casts_at(1).count() == 1,
+        "qkv cast to FP32 before the attention"
+    );
 }
 
 #[test]
@@ -584,15 +589,14 @@ fn a_tensor_core_input_off_a_16_byte_row_is_refused_by_the_lowering() {
 }
 
 #[test]
-fn the_ops_name_kernels_of_the_convmma_area_or_the_norm_area() {
-    let fp = fp16(&attention((4, 4), 1, (8, 16)));
+fn the_ops_of_a_fused_fp16_attention_name_kernels_of_the_convmma_area() {
+    let fp = fp16(&attention((2, 4), 1, (32, 64)));
     let plan = launches_fp16(&fp, &arena_of(&fp, 1), 1, &Fixed).expect("lowers");
     let mut named = 0;
     for op in &plan.ops {
         for (area, entry) in op.entries() {
             let known = match area {
                 NnKernels::Convmma => convmma::ENTRIES.contains(entry),
-                NnKernels::Norm => *entry == "norm_softmax_f16",
                 other => panic!("{other:?}"),
             };
             assert!(known, "{entry}");
@@ -601,7 +605,7 @@ fn the_ops_name_kernels_of_the_convmma_area_or_the_norm_area() {
     }
     assert!(named >= 3);
     assert!(plan.ops.iter().all(Op::needs_convmma));
-    assert_eq!(plan.zeros, 16);
+    assert!(plan.ops.iter().any(|op| matches!(op, Op::AttnFlash(_))));
 }
 
 #[test]

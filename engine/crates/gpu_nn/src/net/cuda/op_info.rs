@@ -87,7 +87,6 @@ impl Op {
                 | Self::SeGate16(_)
                 | Self::DwPair16(_)
                 | Self::AttnFlash(_)
-                | Self::AttnGemm(_)
                 | Self::Cast(_)
         )
     }
@@ -174,8 +173,6 @@ impl Op {
             Self::SeGate16(_) => &[(Convmma, "convmma_se_gate_f16")],
             Self::DwPair16(_) => &[(Convmma, "convmma_dwpair_f16")],
             Self::AttnFlash(_) => &[(Convmma, "convmma_attn_f16")],
-            // The two products' tile entries are `AttnGemmOp::tiles`.
-            Self::AttnGemm(_) => &[(Convmma, "convmma_vtrans_f16"), (Norm, "norm_softmax_f16")],
             Self::Cast(c) if c.to == Format::F32 => &[(Convmma, "convmma_cast_f16_f32")],
             Self::Cast(_) => &[(Convmma, "convmma_cast_f32_f16")],
             Self::Window16(_) => &[(Ocr16, "ocr16_window_f16")],
