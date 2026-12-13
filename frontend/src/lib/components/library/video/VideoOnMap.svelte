@@ -18,6 +18,7 @@
   import { formatUtc } from '$lib/library/trackTime';
   import AnalysisNote from './AnalysisNote.svelte';
   import VideoPeoplePanel from './VideoPeoplePanel.svelte';
+  import VideoPlatesPanel from './VideoPlatesPanel.svelte';
   import VideoPlayerPane from './VideoPlayerPane.svelte';
   import VideoRouteMap, {
     flatPoints,
@@ -126,6 +127,7 @@
     />
     <AnalysisNote analysis={video.analysis} />
     <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />
+    <VideoPlatesPanel {imageId} onseek={(t) => void pane?.seek(t)} />
   </section>
 
   <section class="flex min-w-0 flex-col gap-3" aria-label="Route">

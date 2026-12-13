@@ -61,6 +61,8 @@ const VEHICLE_FEATURE_FILES: readonly string[] = [
   'lib/components/library/settings/PlateTurnOnEstimate.svelte',
   'lib/components/library/vehicles/VehiclePhotos.svelte',
   'lib/components/library/vehicles/VehiclesScreen.svelte',
+  'lib/components/library/video/VideoPlatesPanel.svelte',
+  'lib/components/library/video/VideoPlatesPanel.test.ts',
   'lib/components/library/viewer/DrawFace.svelte',
   'lib/components/library/viewer/DrawPlateDialog.svelte',
   'lib/components/library/viewer/DrawPlateDialog.test.ts',
