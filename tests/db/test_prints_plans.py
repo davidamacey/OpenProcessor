@@ -29,6 +29,7 @@ from _library9_frame import advance_identities
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import scalar
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 
 from src.db.repos import print_documents, print_outputs, print_source_reads
@@ -111,20 +112,26 @@ def _text_lines(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+def _planner_world(conn: psycopg.Connection) -> uuid.UUID:
+    """A project beside a neighbour that holds as many rows."""
+    project = make_project(conn, f'p12-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'p12-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    for _table, loader in SEEDED:
+        loader(conn, project, 0)
+        loader(conn, other, 1_000_000)
+    conn.execute('RESET session_replication_role')
+    analyse(conn, *sorted({table for table, _ in SEEDED}))
+    return project
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: a project beside a neighbour that holds as many rows."""
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['planner'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'p12-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'p12-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        for _table, loader in SEEDED:
-            loader(conn, project, 0)
-            loader(conn, other, 1_000_000)
-        conn.execute('RESET session_replication_role')
-        analyse(conn, *sorted({table for table, _ in SEEDED}))
         wire_id = scalar(
             conn,
             'SELECT print_id FROM print_documents WHERE project_id = %s AND print_key = 1554',
@@ -277,44 +284,40 @@ PEOPLE_OF_LIBRARY = 300
 PEOPLE_OF_OTHERS = 60_000
 
 
-@pytest.fixture(scope='module')
-def birthday_library(pg):
+def _birthday_world(conn: psycopg.Connection) -> uuid.UUID:
     """A library of 300 people with a birth date beside other libraries' 60,000, every one a named, shown person
     (the statement joins ``entity_state``, and a planner that sees no row there drives from it): the table is
     large, the project's part of it is small, as in a deployment."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        mine = make_project(conn, f'p7-{uuid.uuid4().hex[:8]}')
-        others = make_project(conn, f'p7-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        for project, base, n in (
-            (mine, 0, PEOPLE_OF_LIBRARY),
-            (others, 1_000_000, PEOPLE_OF_OTHERS),
-        ):
-            conn.execute(
-                'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day, birth_year) '
-                'SELECT %(base)s + g, %(p)s, m, d, 1950 + mod(g, 70) FROM generate_series(1, %(n)s) g '
-                "CROSS JOIN LATERAL (SELECT EXTRACT(month FROM DATE '2024-01-01' + mod(g, 366))::int AS m, "
-                "EXTRACT(day FROM DATE '2024-01-01' + mod(g, 366))::int AS d) AS day",
-                {'p': project, 'base': base, 'n': n},
-            )
-            conn.execute(
-                'INSERT INTO entities (entity_key, project_id, kind) OVERRIDING SYSTEM VALUE '
-                "SELECT %(base)s + g, %(p)s, 'person' FROM generate_series(1, %(n)s) g",
-                {'p': project, 'base': base, 'n': n},
-            )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
-                "SELECT %(base)s + g, %(p)s, 'person', 'n' || g, 'active', 0, now() FROM generate_series(1, %(n)s) g",
-                {'p': project, 'base': base, 'n': n},
-            )
-        conn.execute('RESET session_replication_role')
-        # the people above took their keys by hand: a library seeded later in this database draws its keys
-        # from the sequence, which must be past them
-        advance_identities(conn, {'person_details', 'entities', 'entity_state'})
-        analyse(conn, 'person_details', 'entities', 'entity_state')
-        yield conn, mine
+    mine = make_project(conn, f'p7-{uuid.uuid4().hex[:8]}')
+    others = make_project(conn, f'p7-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    for project, base, n in (
+        (mine, 0, PEOPLE_OF_LIBRARY),
+        (others, 1_000_000, PEOPLE_OF_OTHERS),
+    ):
+        conn.execute(
+            'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day, birth_year) '
+            'SELECT %(base)s + g, %(p)s, m, d, 1950 + mod(g, 70) FROM generate_series(1, %(n)s) g '
+            "CROSS JOIN LATERAL (SELECT EXTRACT(month FROM DATE '2024-01-01' + mod(g, 366))::int AS m, "
+            "EXTRACT(day FROM DATE '2024-01-01' + mod(g, 366))::int AS d) AS day",
+            {'p': project, 'base': base, 'n': n},
+        )
+        conn.execute(
+            'INSERT INTO entities (entity_key, project_id, kind) OVERRIDING SYSTEM VALUE '
+            "SELECT %(base)s + g, %(p)s, 'person' FROM generate_series(1, %(n)s) g",
+            {'p': project, 'base': base, 'n': n},
+        )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+            "SELECT %(base)s + g, %(p)s, 'person', 'n' || g, 'active', 0, now() FROM generate_series(1, %(n)s) g",
+            {'p': project, 'base': base, 'n': n},
+        )
+    conn.execute('RESET session_replication_role')
+    # the people above took their keys by hand: a library seeded later in this database draws its keys
+    # from the sequence, which must be past them
+    advance_identities(conn, {'person_details', 'entities', 'entity_state'})
+    analyse(conn, 'person_details', 'entities', 'entity_state')
+    return mine
 
 
 @pytest.mark.parametrize(
@@ -342,13 +345,42 @@ def test_p7_the_birthdays_of_the_months_read_only_the_projects_people(
     assert 'pk_entity_state' in found, found
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    """The planner's world, the birthday library and the town library, built in the order the module's
+    fixtures first used them (the first two take their keys by hand, the third from the sequences)."""
+    return {
+        'planner': str(_planner_world(conn)),
+        'birthday': str(_birthday_world(conn)),
+        'town': str(seed.seed_library_query(conn)),
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'photo_places', 'entities', 'entity_state',
+        'membership_state', 'person_details', 'print_documents', 'text_lines',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
-def town_library(pg):
-    """The 200,000-photo library of the query seed, its located photos in ``photo_places``."""
+def birthday_library(pg):
+    """A library of 300 people with a birth date beside other libraries' 60,000 (``_birthday_world``)."""
+    mine = uuid.UUID(seed_handle(pg, PG_SEED)['birthday'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_query(conn)
+        yield conn, mine
+
+
+@pytest.fixture(scope='module')
+def town_library(pg):
+    """The 200,000-photo library of the query seed, its located photos in ``photo_places``."""
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['town'])
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
         yield conn, project
 
 

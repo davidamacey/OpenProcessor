@@ -19,7 +19,9 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import APP_ROLE, app_explain
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import exclusion_body_link as repo, exclusion_sweep as sweep
 from src.domain.exclusion_body_link import PERSON_CLASS
@@ -53,57 +55,73 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people = seed.seed_people(conn, app_role=APP_ROLE)
+    project, person = people.project, people.person_keys[0]
+    conn.execute(
+        'INSERT INTO items (project_id, photo_key, crop_id) SELECT project_id, photo_key, '
+        'gen_random_uuid() FROM photos WHERE project_id = %s ORDER BY photo_key',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, region_revision, detector_class_name, created_at, '
+        "updated_at) SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', 1, 1, "
+        "'detector', 0, 0, %s, now(), now() FROM items i WHERE i.project_id = %s",
+        (PERSON_CLASS, project),
+    )
+    conn.execute(
+        "INSERT INTO entities (project_id, kind) SELECT %s, 'event' FROM generate_series(1, %s)",
+        (project, _EVENTS),
+    )
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT e.entity_key, p.project_id, 'photo', p.photo_key, 'machine' FROM ("
+        'SELECT photo_key, project_id, row_number() OVER (ORDER BY photo_key) AS n FROM photos '
+        'WHERE project_id = %s) p JOIN (SELECT entity_key, row_number() OVER (ORDER BY entity_key) '
+        "AS i FROM entities WHERE project_id = %s AND kind = 'event') e ON e.i = 1 + p.n %% %s",
+        (project, project, _EVENTS),
+    )
+    conn.execute(
+        'INSERT INTO exclusion_rules (rule_key, project_id, subject_kind, subject, level, '
+        "revision) OVERRIDING SYSTEM VALUE VALUES (%s, %s, 'person', "
+        "jsonb_build_object('entity_key', %s::bigint), 'hide', 1)",
+        (_RULE, project, person),
+    )
+    conn.execute(
+        'INSERT INTO photo_exclusions (photo_key, project_id, rule_key, decision) '
+        "SELECT photo_key, project_id, %s, 'released' FROM photos WHERE project_id = %s "
+        'ORDER BY photo_key LIMIT 500',
+        (_RULE, project),
+    )
+    for table in ('items', 'item_state', 'entities', 'membership_state', 'photo_exclusions'):
+        conn.execute(f'VACUUM ANALYZE {table}')
+    first = conn.execute(
+        "SELECT min(entity_key) FROM entities WHERE project_id = %s AND kind = 'event'",
+        (project,),
+    ).fetchone()
+    assert first is not None
+    return people_handle(people, event=first[0])
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        *PEOPLE_TABLES, 'items', 'item_state', 'membership_state', 'exclusion_rules',
+        'photo_exclusions',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
+    people = people_from_handle(handle)
+    project, person = people.project, people.person_keys[0]
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        project, person = people.project, people.person_keys[0]
-        conn.execute(
-            'INSERT INTO items (project_id, photo_key, crop_id) SELECT project_id, photo_key, '
-            'gen_random_uuid() FROM photos WHERE project_id = %s ORDER BY photo_key',
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
-            'geometry_source, geometry_revision, region_revision, detector_class_name, created_at, '
-            "updated_at) SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', 1, 1, "
-            "'detector', 0, 0, %s, now(), now() FROM items i WHERE i.project_id = %s",
-            (PERSON_CLASS, project),
-        )
-        conn.execute(
-            "INSERT INTO entities (project_id, kind) SELECT %s, 'event' FROM generate_series(1, %s)",
-            (project, _EVENTS),
-        )
-        conn.execute(
-            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
-            "SELECT e.entity_key, p.project_id, 'photo', p.photo_key, 'machine' FROM ("
-            'SELECT photo_key, project_id, row_number() OVER (ORDER BY photo_key) AS n FROM photos '
-            'WHERE project_id = %s) p JOIN (SELECT entity_key, row_number() OVER (ORDER BY entity_key) '
-            "AS i FROM entities WHERE project_id = %s AND kind = 'event') e ON e.i = 1 + p.n %% %s",
-            (project, project, _EVENTS),
-        )
-        conn.execute(
-            'INSERT INTO exclusion_rules (rule_key, project_id, subject_kind, subject, level, '
-            "revision) OVERRIDING SYSTEM VALUE VALUES (%s, %s, 'person', "
-            "jsonb_build_object('entity_key', %s::bigint), 'hide', 1)",
-            (_RULE, project, person),
-        )
-        conn.execute(
-            'INSERT INTO photo_exclusions (photo_key, project_id, rule_key, decision) '
-            "SELECT photo_key, project_id, %s, 'released' FROM photos WHERE project_id = %s "
-            'ORDER BY photo_key LIMIT 500',
-            (_RULE, project),
-        )
-        for table in ('items', 'item_state', 'entities', 'membership_state', 'photo_exclusions'):
-            conn.execute(f'VACUUM ANALYZE {table}')
-        first = conn.execute(
-            "SELECT min(entity_key) FROM entities WHERE project_id = %s AND kind = 'event'",
-            (project,),
-        ).fetchone()
-        assert first is not None
-        event = first[0]
+        event = handle['event']
         yield (
             conn,
             {

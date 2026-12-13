@@ -19,8 +19,10 @@ from typing import Any, cast
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
+from _app_plan import APP_ROLE, app_explain, app_plan_with_bodies
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import core_reads, project_sizes, vector_search
 from src.domain.embedding_spaces import Target
@@ -154,26 +156,34 @@ def _sizes_world(conn: Any) -> None:
     conn.execute('ANALYZE project_data_sizes')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people = seed.seed_people(conn, app_role=APP_ROLE)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
+        'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
+        (people.project,),
+    )
+    _other_projects_world(conn)
+    conn.execute(
+        f'CREATE INDEX ix_face_plan_hnsw ON {people.face_table} '
+        'USING hnsw (embedding halfvec_cosine_ops)'
+    )
+    conn.execute(f'ANALYZE {people.face_table}')
+    seed.text_world(conn, people)
+    _sizes_world(conn)
+    return people_handle(people)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=(*PEOPLE_TABLES, 'photo_state', 'project_data_sizes'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    people = people_from_handle(seed_handle(pg, PG_SEED))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
-            'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
-            (people.project,),
-        )
-        _other_projects_world(conn)
-        conn.execute(
-            f'CREATE INDEX ix_face_plan_hnsw ON {people.face_table} '
-            'USING hnsw (embedding halfvec_cosine_ops)'
-        )
-        conn.execute(f'ANALYZE {people.face_table}')
-        seed.text_world(conn, people)
-        _sizes_world(conn)
         yield conn, people
 
 

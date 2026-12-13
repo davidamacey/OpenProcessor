@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from typing import Any
 
 import _library_query_seed as seed
@@ -22,6 +23,7 @@ from _app_plan import app_explain, as_app, binds_settings
 from _plan_seed import analyse
 from _research_seed import make_profile
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
@@ -83,30 +85,43 @@ def _run(conn: Any, project: Any, profile: tuple[Any, int], status: str) -> Any:
     return row[0]
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed.seed_library_query(conn)
+    profile = make_profile(conn, project, 'near_dup_profile')
+    runs = [
+        _run(conn, project, profile, status) for status in ('superseded', 'superseded', 'current')
+    ]
+    sizes = (OLDER_GROUPS, OLDER_GROUPS, CURRENT_GROUPS)
+    for run, groups in zip(runs, sizes, strict=True):
+        _groups(conn, project, run, groups, ranked=run == runs[-1])
+    det = analyser(conn, 'signals', 'signals', '1')
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, exposure) '
+            'SELECT photo_key, project_id, %s, (photo_key %% 1000) / 10.0, (photo_key %% 50) / 100.0 '
+            'FROM photos WHERE project_id = %s',
+            (det, project),
+        )
+    analyse(conn, 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals')
+    return {'project': str(project), 'run': str(runs[-1])}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state',
+        'membership_state', 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def library(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_query(conn)
-        profile = make_profile(conn, project, 'near_dup_profile')
-        runs = [
-            _run(conn, project, profile, status)
-            for status in ('superseded', 'superseded', 'current')
-        ]
-        sizes = (OLDER_GROUPS, OLDER_GROUPS, CURRENT_GROUPS)
-        for run, groups in zip(runs, sizes, strict=True):
-            _groups(conn, project, run, groups, ranked=run == runs[-1])
-        det = analyser(conn, 'signals', 'signals', '1')
-        with seed.seed.unchecked_loading(conn):
-            conn.execute(
-                'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, exposure) '
-                'SELECT photo_key, project_id, %s, (photo_key %% 1000) / 10.0, (photo_key %% 50) / 100.0 '
-                'FROM photos WHERE project_id = %s',
-                (det, project),
-            )
-        analyse(conn, 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals')
-        yield conn, project, runs[-1]
+        yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['run'])
 
 
 def _nodes(plan: dict[str, Any]):

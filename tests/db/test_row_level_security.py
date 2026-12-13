@@ -13,6 +13,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _rls_seed import PROJECT_COLUMN, ids, seed_project, statements
+from fixtures.seed_cache import Seed, seed_handle
 from psycopg import errors
 from sqlalchemy import create_engine, text
 
@@ -28,21 +29,28 @@ PROTECTED = sorted(PROJECT_COLUMN)
 CHILD_ONLY = sorted(t for t, column in PROJECT_COLUMN.items() if column is None)
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    """Two seeded projects, A and B, plus a project C with nothing in it."""
+    a = seed_project(conn, 'alpha')
+    b = seed_project(conn, 'bravo')
+    c_id = uuid.uuid4()
+    conn.execute("INSERT INTO project_slugs (slug) VALUES ('charlie')")
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, 'charlie', 'c', 'active', "
+        "'projects/charlie', 'c__', 'c', 'test')",
+        (c_id,),
+    )
+    return {'a': str(a), 'b': str(b), 'c': str(c_id)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def world(pg: PgDatabase):
     """Two seeded projects, A and B, plus a project C with nothing in it."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        a = seed_project(conn, 'alpha')
-        b = seed_project(conn, 'bravo')
-        c_id = uuid.uuid4()
-        conn.execute("INSERT INTO project_slugs (slug) VALUES ('charlie')")
-        conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
-            "model_prefix, mlflow_experiment, created_by) VALUES (%s, 'charlie', 'c', 'active', "
-            "'projects/charlie', 'c__', 'c', 'test')",
-            (c_id,),
-        )
-    return {'a': a, 'b': b, 'c': c_id}
+    return {k: uuid.UUID(v) for k, v in seed_handle(pg, PG_SEED).items()}
 
 
 def _app(pg: PgDatabase):

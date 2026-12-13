@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_items
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects import postgresql
 
@@ -36,28 +37,34 @@ PHOTOS = 200_000
 UNLABELED_PHOTOS = 100_000
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = new_project(conn)
+    seed_items(conn, project, PHOTOS)
+    conn.execute(
+        'INSERT INTO items (project_id, photo_key, crop_id) '
+        'SELECT project_id, photo_key, gen_random_uuid() FROM photos '
+        'WHERE project_id = %s ORDER BY photo_key LIMIT %s',
+        (project, UNLABELED_PHOTOS),
+    )
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, class_validated, region_revision, created_at, '
+        'updated_at) SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, %s, 0.5, 2, '
+        "'detector', 0, false, 0, now(), now() FROM items i WHERE i.project_id = %s "
+        'AND NOT EXISTS (SELECT 1 FROM item_state s WHERE s.item_key = i.item_key)',
+        ('{0,0,1,1}', project),
+    )
+    conn.execute('ANALYZE item_state')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state'))
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any) -> tuple[Any, uuid.UUID]:
     """The project, with an unclassed second item on each of the first photos."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = new_project(conn)
-        seed_items(conn, project, PHOTOS)
-        conn.execute(
-            'INSERT INTO items (project_id, photo_key, crop_id) '
-            'SELECT project_id, photo_key, gen_random_uuid() FROM photos '
-            'WHERE project_id = %s ORDER BY photo_key LIMIT %s',
-            (project, UNLABELED_PHOTOS),
-        )
-        conn.execute(
-            'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
-            'geometry_source, geometry_revision, class_validated, region_revision, created_at, '
-            'updated_at) SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, %s, 0.5, 2, '
-            "'detector', 0, false, 0, now(), now() FROM items i WHERE i.project_id = %s "
-            'AND NOT EXISTS (SELECT 1 FROM item_state s WHERE s.item_key = i.item_key)',
-            ('{0,0,1,1}', project),
-        )
-        conn.execute('ANALYZE item_state')
-    return pg, project
+    return pg, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
