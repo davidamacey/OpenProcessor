@@ -866,8 +866,9 @@ pub struct DescribeSummary {
     pub kept_person_change: u32,
     /// Photos refused.
     pub refused: u32,
-    /// Photos not yet on the server.
-    pub skipped: u32,
+    /// The references of the photos not described because their original is not proved on the
+    /// server yet; keep them for the next pass.
+    pub skipped: Vec<String>,
     /// The served sentences of the refusals.
     pub refusals: Vec<String>,
 }

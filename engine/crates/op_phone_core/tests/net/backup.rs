@@ -380,9 +380,25 @@ async fn the_device_report_carries_the_counts_of_the_store() {
 }
 
 #[tokio::test]
-async fn the_import_batch_names_each_photo_by_device_and_ref_and_skips_unknown_ones() {
+async fn the_import_batch_names_each_photo_by_device_and_ref_and_leaves_unproven_ones_for_the_next_pass()
+ {
     let store = shared_store();
-    hashed(&store, 1);
+    hashed(&store, 4);
+    for (name, state) in [
+        ("L0000", "verified"),
+        ("L0001", "present"),
+        ("L0002", "uploaded"),
+    ] {
+        store
+            .lock()
+            .unwrap()
+            .conn()
+            .execute(
+                "UPDATE local_assets SET state = ?2 WHERE local_ref = ?1",
+                rusqlite::params![name, state],
+            )
+            .unwrap();
+    }
     let calls = Calls::default();
     async fn batch(State(calls): State<Calls>, body: Bytes) -> impl IntoResponse {
         calls
@@ -417,13 +433,23 @@ async fn the_import_batch_names_each_photo_by_device_and_ref_and_skips_unknown_o
 
     let summary = backup
         .describe(
-            &[described("L0000"), described("nobody")],
+            &[
+                described("L0000"),
+                described("L0001"),
+                described("L0002"),
+                described("L0003"),
+                described("nobody"),
+            ],
             &CancelToken::new(),
         )
         .await
         .unwrap();
 
-    assert_eq!((summary.written, summary.skipped), (1, 1));
+    assert_eq!(
+        summary.skipped,
+        ["L0002", "L0003", "nobody"],
+        "an upload the server accepted but has not verified would be refused as not in the library"
+    );
     let bodies = calls.bodies.lock().unwrap();
     // The album record opens the batch; the photo that names it follows.
     let album = &bodies[0]["items"][0];
@@ -436,7 +462,12 @@ async fn the_import_batch_names_each_photo_by_device_and_ref_and_skips_unknown_o
     assert_eq!(item["image_id"], format!("{:0>32}", "L0000"));
     assert_eq!(item["subject_kind"], "photo");
     assert_eq!(item["favourite"], true);
-    assert_eq!(bodies[0]["items"].as_array().unwrap().len(), 2);
+    // The album, then the verified photo and the one the library already held.
+    assert_eq!(bodies[0]["items"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        bodies[0]["items"][2]["source_ref"],
+        format!("{DEVICE}/L0001")
+    );
 }
 
 #[tokio::test]

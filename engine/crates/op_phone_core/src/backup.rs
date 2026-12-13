@@ -19,7 +19,8 @@ use crate::planner::{
     record_started, record_uploaded, record_waiting, reset_stale_in_flight, verify_batch,
 };
 use crate::store::assets::{
-    self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary, UploadRole,
+    self, AssetKey, AssetRow, AssetState, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
+    UploadRole,
 };
 use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
@@ -185,8 +186,10 @@ pub struct DescribeSummary {
     pub kept_person_change: u32,
     /// Photos refused.
     pub refused: u32,
-    /// Photos with no description to send (their original is not on the server yet).
-    pub skipped: u32,
+    /// The local references of the photos whose description was not sent because their original is
+    /// not proved on the server yet (uploaded and still processing, or not uploaded): the shell
+    /// keeps them for the next pass.
+    pub skipped: Vec<String>,
     /// The served sentences of the refusals.
     pub refusals: Vec<String>,
 }
@@ -622,7 +625,9 @@ impl Backup {
     /// Send what PhotoKit knows of photos now on the server (`POST .../imports/phone/batch`), in
     /// batches of at most [`MAX_IMPORT_ITEMS`](crate::wire::MAX_IMPORT_ITEMS), each opening with the album
     /// records its photos name ([`batches`]). The photo is named by the image id its original was
-    /// stored under; one with no uploaded original yet is skipped.
+    /// stored under. Only an original the library proved (`verified`) or already held (`present`) is
+    /// described: the server refuses a description of a photo that is not in the library, and one
+    /// it accepted but is still processing is not yet. Any other is skipped and named in the summary.
     ///
     /// # Errors
     ///
@@ -637,7 +642,7 @@ impl Backup {
         for description in descriptions {
             match self.original_image_id(&description.local_ref)? {
                 Some(image_id) => items.push(self.import_item(description, image_id)),
-                None => summary.skipped += 1,
+                None => summary.skipped.push(description.local_ref.clone()),
             }
         }
         for batch in batches(items) {
@@ -660,7 +665,9 @@ impl Backup {
                 kind,
             };
             if let Some(row) = crate::store::assets::get(store.conn(), &key)? {
-                return Ok(row.image_id);
+                return Ok(row
+                    .image_id
+                    .filter(|_| matches!(row.state, AssetState::Verified | AssetState::Present)));
             }
         }
         Ok(None)
