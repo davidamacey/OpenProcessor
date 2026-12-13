@@ -77,6 +77,8 @@ class BackupController(
   private val io: CoroutineDispatcher,
   private val device: DeviceFacts,
   private val settings: suspend () -> DeviceSettingsValues,
+  /** The uploaded photos whose description the server could not take yet; the next run sends them again. */
+  private val backlog: DescribeBacklog,
   /** Told what the server says of this phone after each report (the status card keeps it). */
   private val onReported: suspend (DeviceStatus) -> Unit = {},
 ) {
@@ -106,6 +108,10 @@ class BackupController(
     private var report = RunReport()
     private val describe = LinkedHashMap<String, MediaItem>()
 
+    /** The refs of photos this run or an earlier one uploaded: only those wait in the backlog when skipped. */
+    private val uploaded = HashSet<String>()
+    private var described = false
+
     suspend fun execute(): RunReport {
       if (settings().backupPaused) return RunReport(paused = true)
       val state = access()
@@ -113,6 +119,11 @@ class BackupController(
         return RunReport(blocked = if (state.media == MediaAccess.Denied) Blocked.NoAccess else Blocked.NoPlaceTags)
       }
       try {
+        backlog.items().forEach {
+          val ref = AssetRef.of(it)
+          describe[ref] = it
+          uploaded += ref
+        }
         scan(state)
         readNew()
         if (!uploadsAllowed()) return report.copy(offline = true)
@@ -123,6 +134,9 @@ class BackupController(
       } catch (error: PhoneException) {
         failure(error)
         report = report.copy(offline = error is PhoneException.Offline)
+      } finally {
+        // A run that ended before it described (offline, cancelled) still keeps what it uploaded for the next one.
+        if (!described) backlog.save(describe.filterKeys { it in uploaded }.values.toList())
       }
       return report
     }
@@ -224,6 +238,7 @@ class BackupController(
         core.tusUpload(plan.localRef, plan.kind, file.path, clock(), token)
         report = report.copy(uploaded = report.uploaded + 1, uploadedBytes = report.uploadedBytes + plan.size.toLong())
         describe[plan.localRef] = item
+        uploaded += plan.localRef
         reader.discard(item)
       } catch (error: PhoneException.Offline) {
         // The copy and its upload address stay: the next run continues from the server's offset.
@@ -247,14 +262,19 @@ class BackupController(
     private suspend fun finish() {
       onProgress(RunProgress(Stage.Finishing, 0, 0))
       core.verify(token)
+      val waiting = HashSet<String>()
       for (batch in describe.values.chunked(DESCRIBE_BATCH)) {
         currentCoroutineContext().ensureActive()
         val summary = core.describe(batch.map { description(it) }, token)
+        // An original the server has not finished with is described by a later run, not dropped.
+        waiting += summary.skipped
         val sent = (summary.written + summary.unchanged + summary.keptPersonChange).toInt()
         report = report.copy(described = report.described + sent)
         // The server's own sentence for a photo it refused is the last error shown.
         summary.refusals.firstOrNull()?.let { fail(it) }
       }
+      backlog.save(describe.filterKeys { it in waiting && it in uploaded }.values.toList())
+      described = true
       onReported(core.reportDevice(deviceInfo(), token))
     }
 

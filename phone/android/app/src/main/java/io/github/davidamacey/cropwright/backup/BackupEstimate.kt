@@ -25,9 +25,10 @@ object BackupEstimate {
   fun pending(
     assets: Int,
     backedUp: ULong,
+    onServer: ULong,
     waiting: ULong,
     failed: ULong,
-  ): Long = waiting.toLong() + maxOf(0L, assets - (backedUp + waiting + failed).toLong())
+  ): Long = waiting.toLong() + maxOf(0L, assets - (backedUp + onServer + waiting + failed).toLong())
 
   fun needsConfirmation(pending: Long): Boolean = pending >= CONFIRM_ABOVE
 }

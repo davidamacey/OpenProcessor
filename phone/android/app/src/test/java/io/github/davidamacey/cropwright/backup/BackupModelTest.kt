@@ -68,10 +68,11 @@ class BackupModelTest {
 
   private fun status(
     backedUp: ULong = 10UL,
+    onServer: ULong = 0UL,
     waiting: ULong = 2UL,
     failed: ULong = 0UL,
   ) {
-    every { core.status() } returns BackupStatus(backedUp, waiting, failed)
+    every { core.status() } returns BackupStatus(backedUp, onServer, waiting, failed)
     every { core.waitingTotals() } returns WaitingTotals(waiting, waiting * 1_000UL, 0UL)
   }
 
@@ -358,7 +359,7 @@ class BackupModelTest {
   @Test
   fun whatIsLeftAndItsSizeComeFromTheLocalQueueWithNoServer() =
     runTest {
-      every { core.status() } returns BackupStatus(5UL, 40UL, 1UL)
+      every { core.status() } returns BackupStatus(5UL, 0UL, 40UL, 1UL)
       every { core.waitingTotals() } returns WaitingTotals(40UL, 18_400_000_000UL, 3UL)
       every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
       val model = model(this)
@@ -389,9 +390,34 @@ class BackupModelTest {
     }
 
   @Test
+  fun photosTheServerHoldsAndIsStillProcessingAreCountedApartFromWaiting() =
+    runTest {
+      status(backedUp = 10UL, onServer = 4UL, waiting = 2UL)
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      val model = model(this)
+
+      model.refresh()
+      runCurrent()
+
+      assertEquals(4L, model.state.value.onServer)
+      assertEquals(2L, model.state.value.waiting)
+    }
+
+  @Test
   fun theEstimateCountsWhatWaitsAndWhatIsNotListedYet() {
-    assertEquals(200L, BackupEstimate.pending(assets = 300, backedUp = 90UL, waiting = 40UL, failed = 10UL))
-    assertEquals(40L, BackupEstimate.pending(assets = 100, backedUp = 90UL, waiting = 40UL, failed = 10UL))
+    assertEquals(
+      200L,
+      BackupEstimate.pending(assets = 300, backedUp = 90UL, onServer = 0UL, waiting = 40UL, failed = 10UL),
+    )
+    assertEquals(
+      40L,
+      BackupEstimate.pending(assets = 100, backedUp = 90UL, onServer = 0UL, waiting = 40UL, failed = 10UL),
+    )
+    // Photos the server holds and is still processing are listed: they are not asked about again.
+    assertEquals(
+      40L + 160L,
+      BackupEstimate.pending(assets = 300, backedUp = 60UL, onServer = 30UL, waiting = 40UL, failed = 10UL),
+    )
     assertTrue(BackupEstimate.needsConfirmation(BackupEstimate.CONFIRM_ABOVE.toLong()))
     assertFalse(BackupEstimate.needsConfirmation(BackupEstimate.CONFIRM_ABOVE - 1L))
   }

@@ -3,10 +3,12 @@ package io.github.davidamacey.cropwright.backup
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
-enum class MediaKind { Image, Video }
+@Serializable enum class MediaKind { Image, Video }
 
 /** One photo or video of the phone's media store, with the columns the backup reads. */
+@Serializable
 data class MediaItem(
   val volume: String,
   val kind: MediaKind,
