@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, update
@@ -148,14 +148,6 @@ class Probe:
 
 
 @dataclass(frozen=True)
-class ProbeLoad:
-    revision: int
-    probed_at: dt.datetime
-    ok: bool
-    result: dict[str, Any]
-
-
-@dataclass(frozen=True)
 class RuntimeReport:
     project_id: uuid.UUID
     process: str
@@ -200,14 +192,6 @@ class ActivationEventLoad:
     from_revision: int | None = None
     reason: str = 'upgrade'
     by: str = 'upgrade'
-
-
-@dataclass(frozen=True)
-class VlmEndpointLoad:
-    """One deployment-wide endpoint, its revisions, its probes and (optionally) its last probe."""
-
-    document: ConfigDocumentLoad
-    probes: Sequence[ProbeLoad] = field(default_factory=tuple)
 
 
 def body_sha256(body: Any) -> str:

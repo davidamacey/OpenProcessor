@@ -354,7 +354,6 @@ def test_section_11_per_row_sites_are_found() -> None:
         s.site.endswith(':_MERGED_INTO') and 'loop_site' in s.flags
         for s in _real('src/db/repos/gallery_state.py')
     )
-    assert any(s.site.endswith(':load_vlm_endpoint') for s in _real('src/db/repos/config.py'))
 
 
 def test_the_tool_runs_offline_and_writes_the_document(tmp_path: Path) -> None:
