@@ -116,7 +116,7 @@ def test_a_page_of_entries_reads_the_import_by_its_primary_key_without_offset(
     assert scans, plan
     for node in scans:
         assert node['Node Type'] != 'Seq Scan', plan
-        assert node.get('Index Name') == 'dataset_import_images_pkey', plan
+        assert node.get('Index Name') == 'pk_dataset_import_images', plan
     assert not any(n['Node Type'] == 'Sort' for n in nodes), plan
     assert 'JIT' not in plan[0], plan
     assert 'OFFSET' not in json.dumps(plan).upper(), plan
