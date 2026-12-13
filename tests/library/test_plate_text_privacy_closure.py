@@ -135,11 +135,11 @@ async def test_the_ceiling_off_closes_the_typed_search_and_the_filter(
 def test_a_sidecar_is_written_from_values_none_of_which_is_text_on_an_object() -> None:
     assert list(SidecarRow.__dataclass_fields__) == [
         'photo_key', 'storage_key', 'taken_local', 'taken_utc', 'lat', 'lon', 'altitude_m',
-        'title', 'caption',
+        'title', 'caption', 'favourite', 'pick',
     ]  # fmt: skip
     assert set(inspect.signature(sidecar_tags).parameters) == {
         'taken_local', 'taken_utc', 'lat', 'lon', 'altitude_m', 'title', 'caption',
-        'keyword_paths', 'location_policy', 'origin', 'region_info',
+        'keyword_paths', 'location_policy', 'origin', 'region_info', 'rating', 'people', 'template',
     }  # fmt: skip
 
 

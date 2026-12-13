@@ -144,16 +144,22 @@ class SidecarWritten:
 
 
 @dataclass(frozen=True)
-class LocationCopyItem:
-    """One copy to make: the photo's key (``source/...`` or a kept original ``store/...``), the key of the
-    copy in the store (``store/projects/<project key>/derived/exports/...``) and the choice: ``coarse``,
-    ``drop`` or ``strip``. ``allow_list`` makes the copy of a share: every tag is removed and only what
-    the choice serves is copied back (``strip`` is always such a copy)."""
+class ExportCopyItem:
+    """One copy to make: the key of its source (a photo of a source folder, a kept original ``store/...`` or a
+    burned picture of the project's outbound copies), the key of the copy in the store
+    (``store/projects/<project key>/derived/exports/...``) and the location choice: ``keep``, ``coarse``, ``drop``
+    or ``strip``. ``allow_list`` makes the copy of a share: every tag is removed and only what the choice serves is
+    copied back (``strip`` is always such a copy). ``position`` is the photo's stored position (a burned source holds
+    none; ``keep`` writes it, ``coarse`` rounds it) and ``tags`` the tags to write
+    (:func:`src.domain.sidecar_tags.copy_tags`); ``strip``, an allow-list copy and ``drop`` take no position, and
+    ``strip`` and an allow-list copy no tag."""
 
     key: str
     destination: str
     location: str
     allow_list: bool = False
+    position: Mapping[str, float] | None = None
+    tags: Mapping[str, str | list[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -176,7 +182,7 @@ class MotionAnswer:
 
 
 @dataclass(frozen=True)
-class LocationCopied:
+class ExportCopied:
     """One copy kept in the store; ``size`` is its byte count."""
 
     key: str
@@ -556,26 +562,28 @@ class PhotoPathClient:
             for e, i in zip(entries, items, strict=True)
         ]
 
-    async def location_copy(
-        self, project_key: int, items: Sequence[LocationCopyItem]
-    ) -> list[LocationCopied | PhotoPathError]:
-        """Make a copy of each photo with its place rewritten by ExifTool (``coarse``, ``drop`` or ``strip``)
-        and keep it in the project's derived exports folder; the original is read, never written. The front
-        refuses, per item, a destination outside that folder, a choice other than those three, a file too
-        large to rewrite and a copy that still holds a detail it may not (``allow_list`` and ``strip``)."""
+    async def export_copy(
+        self, project_key: int, items: Sequence[ExportCopyItem]
+    ) -> list[ExportCopied | PhotoPathError]:
+        """Make a copy of each photo with its place rewritten and tags written by ExifTool (one run per copy) and
+        keep it in the project's derived exports folder; the source is read, never written. The front refuses, per
+        item, a destination outside that folder, a choice other than the four, a file too large to rewrite, a
+        position or a tag where the choice writes none (``strip``, an allow-list copy, ``drop``), a tag outside its
+        list and a copy that still holds a detail it may not (``allow_list`` and ``strip``)."""
         wire = [
             {
                 'key': rust_key(i.key),
                 'destination': rust_key(i.destination),
                 'location': i.location,
                 'allow_list': i.allow_list,
+                **({'position': dict(i.position)} if i.position else {}),
+                **({'tags': dict(i.tags)} if i.tags else {}),
             }
             for i in items
         ]
-        entries = await self._results('location_copy', {'project_key': project_key}, 'items', wire)
+        entries = await self._results('export_copy', {'project_key': project_key}, 'items', wire)
         return [
-            error_of(e, i.key)
-            or LocationCopied(key=i.key, destination=i.destination, size=e['size'])
+            error_of(e, i.key) or ExportCopied(key=i.key, destination=i.destination, size=e['size'])
             for e, i in zip(entries, items, strict=True)
         ]
 

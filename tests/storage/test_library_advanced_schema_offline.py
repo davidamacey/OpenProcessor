@@ -191,10 +191,14 @@ MODEL_LISTS = {
 
 
 # values later revisions added to a closed list of 0020 (the revision's own render keeps the old list):
-# 0026 the ranking document, 0031 the automation document and the analysers of drawn and imported faces,
+# 0026 the ranking document, 0031 the automation document, 0090 the export template and the analysers of drawn and imported faces,
 # 0037 the analysers of a video's analysis, face tracks, captions and highlight
 LATER_VALUES = {
-    ('config_documents', 'ck_config_documents_kind'): ('memories_ranking', 'library_automation'),
+    ('config_documents', 'ck_config_documents_kind'): (
+        'memories_ranking',
+        'library_automation',
+        'export_template',
+    ),
     ('analysers', 'ck_analysers_kind'): (
         'face_drawn',
         'face_region_import',

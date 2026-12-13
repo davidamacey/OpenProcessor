@@ -115,7 +115,7 @@ async def test_a_covered_photo_is_packed_as_its_burned_jpeg_and_never_as_its_ori
 
 
 @pytest.mark.asyncio
-async def test_a_covered_photo_gets_no_location_copy_and_no_sidecar_whatever_the_choice(
+async def test_a_covered_photo_gets_no_rewritten_copy_under_strip_and_no_sidecar_whatever_the_choice(
     job: Job,
 ) -> None:
     job.order = (1, 2, 3, 4)

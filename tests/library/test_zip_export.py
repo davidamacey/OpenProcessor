@@ -23,7 +23,7 @@ from src.domain import export_words as words
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.library_tidy import ZipExportRequest
-from src.services.library import zip_export, zip_job
+from src.services.library import zip_export, zip_job, zip_tags
 from src.services.library.zip_writer import UniqueNames, ZipWriter, entry_name
 from tests.library._zip_world import (
     PROJECT_KEY,
@@ -220,8 +220,8 @@ async def test_sidecars_sit_beside_their_photos_and_the_manifest_names_them(
     async def paths(*_a: Any) -> dict[int, list[str]]:
         return {}
 
-    monkeypatch.setattr(zip_job.sidecar_repo, 'sidecar_rows', rows)
-    monkeypatch.setattr(zip_job.metadata_repo, 'keyword_paths', paths)
+    monkeypatch.setattr(zip_tags.sidecar_repo, 'sidecar_rows', rows)
+    monkeypatch.setattr(zip_tags.metadata_repo, 'keyword_paths', paths)
     ctx = Ctx({'location': 'keep', 'sidecars': True})
     result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
     z = read_zip(world, result)

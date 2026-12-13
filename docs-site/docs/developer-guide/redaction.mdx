@@ -324,7 +324,9 @@ writer (`zip_job._write_zip`); `src/services/library/zip_redaction.py` decides w
   the burned `full.jpg` with a `.jpg` name. A video is its burned copy, its own file (choice `keep` and every style
   `show`) or the share copy. What cannot be packed is left out and listed: `video_redaction_pending`,
   `video_redaction_failed`, `photo_redaction_pending`, `photo_redaction_failed`; the manifest and the job result count
-  `video_redaction_pending`. No job waits on another. A covered photo gets no location copy and no sidecar.
+  `video_redaction_pending`. No job waits on another. A covered photo gets no sidecar. Its entry is the burned `full.jpg`, to which the tags of the
+  entry (`zip_tags`, plan 17 section 9) are written with `export_copy`; the place comes only from the stored position under
+  `keep` and `coarse`, never from the burned file, and a share's zip adds no tag.
 - **Print export.** After the engine cuts a slot's crop, `export_job._burn_inputs` draws the export styles' boxes on that
   crop (`redaction.in_crop`, `redaction_render.burn_crop`) as a new file, since the engine keeps the cut. A photo not yet
   analyzed stops the export with `redaction_pending`.

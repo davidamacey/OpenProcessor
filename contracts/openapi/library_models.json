@@ -13901,6 +13901,166 @@
         "title": "ExpiryChoice",
         "type": "object"
       },
+      "ExportTemplate": {
+        "additionalProperties": false,
+        "description": "``GET`` and ``PUT {L}/exports/template``: who an exported file says it is by and from.",
+        "examples": [
+          {
+            "creator": "Bob Smith",
+            "credit": "Bob Smith Photography",
+            "json_schema": {
+              "type": "object"
+            },
+            "revision": 2,
+            "rights": "(c) 2026 Bob Smith",
+            "usage_terms": "Not for sale"
+          }
+        ],
+        "properties": {
+          "creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
+          },
+          "credit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit"
+          },
+          "json_schema": {
+            "additionalProperties": true,
+            "description": "The JSON Schema of the template document, from the model the server validates with.",
+            "title": "Json Schema",
+            "type": "object"
+          },
+          "revision": {
+            "description": "0 until the template is saved; every save is a new revision.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights"
+          },
+          "usage_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Terms"
+          }
+        },
+        "required": [
+          "creator",
+          "rights",
+          "credit",
+          "usage_terms",
+          "revision",
+          "json_schema"
+        ],
+        "title": "ExportTemplate",
+        "type": "object"
+      },
+      "ExportTemplatePut": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "creator": "Bob Smith",
+            "credit": null,
+            "expected_revision": 2,
+            "rights": "(c) 2026 Bob Smith",
+            "usage_terms": null
+          }
+        ],
+        "properties": {
+          "creator": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
+          },
+          "credit": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against (0 creates it); 409 on a mismatch.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights"
+          },
+          "usage_terms": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Terms"
+          }
+        },
+        "required": [
+          "creator",
+          "rights",
+          "credit",
+          "usage_terms",
+          "expected_revision"
+        ],
+        "title": "ExportTemplatePut",
+        "type": "object"
+      },
       "FaceActRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``.",
@@ -56414,6 +56574,7 @@
         "description": "``POST {L}/exports/zip``: the parts of a selection as one zip of their originals (a part is one\n``LibrarySelection``; a selection of many single photos is sent as several); answers a job reference\nwhose id is the export id. ``location`` is never more than the library's location policy allows.",
         "examples": [
           {
+            "embed_tags": true,
             "location": "coarse",
             "parts": [
               {
@@ -56422,10 +56583,17 @@
                 ]
               }
             ],
+            "raw_sidecars": true,
             "sidecars": true
           }
         ],
         "properties": {
+          "embed_tags": {
+            "default": true,
+            "description": "Write keywords, title, caption, rating, capture time, the export template and, where the privacy settings allow, people into each copy (JPEG, HEIC, TIFF, PNG, WebP, DNG). `strip` writes none. A share's zip never does.",
+            "title": "Embed Tags",
+            "type": "boolean"
+          },
           "location": {
             "default": "keep",
             "description": "`keep` the position, `coarse` it, `drop` it, or `strip` every detail, in the copy.",
@@ -56446,6 +56614,12 @@
             "minItems": 1,
             "title": "Parts",
             "type": "array"
+          },
+          "raw_sidecars": {
+            "default": true,
+            "description": "A camera RAW (other than DNG) gets an XMP sidecar beside it holding the same tags; the RAW file itself is never written. `strip` writes none.",
+            "title": "Raw Sidecars",
+            "type": "boolean"
           },
           "sidecars": {
             "default": false,
