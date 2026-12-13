@@ -172,14 +172,9 @@ def write_ingested(client: httpx.Client, base: str, import_id: str, state_dir: P
     out = state_dir / 'ingested'
     out.mkdir(parents=True, exist_ok=True)
     rows: dict[str, list[dict[str, Any]]] = {}
-    page = 1
+    params: dict[str, Any] = {'page_size': 500}
     while True:
-        body = _check(
-            client.get(
-                f'{base}/datasets/imports/{import_id}/entries',
-                params={'page': page, 'page_size': 500},
-            )
-        )
+        body = _check(client.get(f'{base}/datasets/imports/{import_id}/entries', params=params))
         for e in body['items']:
             if e['status'] != 'ok':
                 continue
@@ -192,9 +187,9 @@ def write_ingested(client: httpx.Client, base: str, import_id: str, state_dir: P
                     'positive': e.get('label_state') == 'labeled',
                 }
             )
-        if page * 500 >= body['total']:
+        if body['next_cursor'] is None:
             break
-        page += 1
+        params = {'page_size': 500, 'cursor': body['next_cursor']}
     for split, items in rows.items():
         (out / f'{split}.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in items))
     return sum(len(v) for v in rows.values())

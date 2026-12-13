@@ -19,22 +19,25 @@ import datetime as dt
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import Integer, cast, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.project_context import current_project_id
 from src.db.models.datasets import DatasetImport, DatasetImportImage
+from src.db.queries.keyset import sort_spec
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.rowcount import rows_affected
 from src.services.curation.dataset_import.report import ImportReport
+from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
     from contextlib import AbstractAsyncContextManager
 
+    from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.curation.dataset_import.scan import ScanEntry
@@ -250,6 +253,71 @@ async def _photo_key_of(session: AsyncSession, row: dict[str, Any]) -> int | Non
     return found.get(row['image_id'])
 
 
+ENTRY_SORT: Final = sort_spec(
+    'import_entries',
+    [],
+    tiebreak='image_key',
+    tiebreak_kind='text',
+    direction='asc',
+)
+"""A ledger's entries by image key: the order of the primary key ``(import_id, image_key)``."""
+
+
+@dataclass(frozen=True)
+class EntryFilter:
+    """The entries route's filters; ``None`` leaves a field unfiltered."""
+
+    split: str | None = None
+    label_state: str | None = None
+    status: str | None = None
+
+
+def _entry_where(import_id: uuid.UUID, filters: EntryFilter) -> list[ColumnElement[bool]]:
+    where = [DatasetImportImage.import_id == import_id]
+    if filters.split is not None:
+        where.append(DatasetImportImage.detail['split'].astext == filters.split)
+    if filters.label_state is not None:
+        where.append(DatasetImportImage.detail['label_state'].astext == filters.label_state)
+    if filters.status is not None:
+        wanted = [c for c, legacy in _LEGACY_STATUS.items() if legacy == filters.status]
+        where.append(DatasetImportImage.status.in_(wanted or [filters.status]))
+    return where
+
+
+async def entry_total(session: AsyncSession, import_id: uuid.UUID, filters: EntryFilter) -> int:
+    """How many ledger rows of the import match ``filters``."""
+    count = await session.execute(
+        select(func.count())
+        .select_from(DatasetImportImage)
+        .where(*_entry_where(import_id, filters))
+    )
+    return int(count.scalar_one())
+
+
+async def entry_rows(
+    session: AsyncSession,
+    import_id: uuid.UUID,
+    filters: EntryFilter,
+    *,
+    after: Sequence[Any] | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """``limit`` ledger rows by image key after the keyset values ``after`` (the first page when
+    ``None``); ``k0`` is the key a cursor is minted from."""
+    query = select(
+        DatasetImportImage.image_key.label('k0'),
+        DatasetImportImage.image_key,
+        DatasetImportImage.status,
+        DatasetImportImage.photo_key,
+        DatasetImportImage.error,
+        DatasetImportImage.detail,
+    ).where(*_entry_where(import_id, filters))
+    if after is not None:
+        query = query.where(DatasetImportImage.image_key > after[0])
+    found = await session.execute(query.order_by(DatasetImportImage.image_key).limit(limit))
+    return [dict(row) for row in found.mappings()]
+
+
 @dataclass(frozen=True)
 class Claimed:
     key: str
@@ -377,43 +445,40 @@ class Ledger:
     async def page(
         self,
         *,
-        split: str | None,
-        label_state: str | None,
-        status: str | None,
-        offset: int,
+        filters: EntryFilter,
+        cursor: str | None,
         limit: int,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """One page of rows and the filtered total, for the entries route."""
-        where = [DatasetImportImage.import_id == self._id]
-        if split is not None:
-            where.append(DatasetImportImage.detail['split'].astext == split)
-        if label_state is not None:
-            where.append(DatasetImportImage.detail['label_state'].astext == label_state)
-        if status is not None:
-            wanted = [c for c, legacy in _LEGACY_STATUS.items() if legacy == status]
-            where.append(DatasetImportImage.status.in_(wanted or [status]))
+    ) -> tuple[list[dict[str, Any]], int, str | None]:
+        """``(rows, total, next_cursor)`` for the entries route: ``limit`` rows by image key after
+        ``cursor``, the filtered total (counted on the first page, carried by the cursor after it) and
+        the cursor of the next page (``None`` on the last). Raises :class:`CursorError` for a foreign
+        cursor."""
+        state = None if cursor is None else decode_cursor_state(cursor, ENTRY_SORT)
+        carry = None if cursor is None else cursor_carry(cursor, sort_id=ENTRY_SORT.sort_id)
         async with self.sessions() as session:
+            found = await entry_rows(
+                session,
+                self._id,
+                filters,
+                after=None if state is None else state.after,
+                limit=limit + 1,
+            )
             total = (
-                await session.execute(
-                    select(func.count()).select_from(DatasetImportImage).where(*where)
+                int(carry['total'])
+                if carry is not None
+                else await entry_total(session, self._id, filters)
+            )
+        kept, next_cursor = split_rows(found, ENTRY_SORT, limit, {'total': total})
+        return (
+            [
+                legacy_row(
+                    r['image_key'], r['status'], r['photo_key'], r['error'], dict(r['detail'])
                 )
-            ).scalar_one()
-            found = (
-                await session.execute(
-                    select(
-                        DatasetImportImage.image_key,
-                        DatasetImportImage.status,
-                        DatasetImportImage.photo_key,
-                        DatasetImportImage.error,
-                        DatasetImportImage.detail,
-                    )
-                    .where(*where)
-                    .order_by(_ORD)
-                    .offset(offset)
-                    .limit(limit)
-                )
-            ).all()
-        return [legacy_row(k, s, i, e, dict(d)) for k, s, i, e, d in found], int(total)
+                for r in kept
+            ],
+            total,
+            next_cursor,
+        )
 
     async def finished_report(self) -> tuple[ImportReport, int]:
         """The sum of the per-image reports of the finished images, and how many there are."""
@@ -434,11 +499,15 @@ class Ledger:
 
 
 __all__ = [
+    'ENTRY_SORT',
     'FINAL_STATUSES',
     'Claimed',
+    'EntryFilter',
     'ImportRecord',
     'Ledger',
     'Sessions',
+    'entry_rows',
+    'entry_total',
     'get',
     'holder_of_active_job',
     'insert_import',

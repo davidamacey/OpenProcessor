@@ -136,7 +136,7 @@ export function getDatasetImportEntries(
     split?: string | null;
     label_state?: string | null;
     status?: string | null;
-    page?: number;
+    cursor?: string | null;
     page_size?: number;
   } = {},
   signal?: AbortSignal,
@@ -146,7 +146,7 @@ export function getDatasetImportEntries(
       split: params.split,
       label_state: params.label_state,
       status: params.status,
-      page: params.page,
+      cursor: params.cursor,
       page_size: params.page_size,
     })}`,
     {},

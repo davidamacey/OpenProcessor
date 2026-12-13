@@ -19510,9 +19510,16 @@
             "title": "Items",
             "type": "array"
           },
-          "page": {
-            "title": "Page",
-            "type": "integer"
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
           },
           "page_size": {
             "title": "Page Size",
@@ -19526,7 +19533,7 @@
         "required": [
           "items",
           "total",
-          "page",
+          "next_cursor",
           "page_size"
         ],
         "title": "DatasetImportEntryPage",
@@ -110981,6 +110988,7 @@
     },
     "/curation/projects/{project}/datasets/imports/{import_id}/entries": {
       "get": {
+        "description": "The images of the import by file path, ``page_size`` after ``cursor``. ``total`` counts the\nimages matching the filters; ``next_cursor`` is the cursor of the next page (``null`` on the last),\nand a cursor this route did not serve is 400 ``cursor_invalid``.",
         "operationId": "dataset_import_entries_curation_projects__project__datasets_imports__import_id__entries_get",
         "parameters": [
           {
@@ -111050,14 +111058,21 @@
             }
           },
           {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "page",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           },
           {

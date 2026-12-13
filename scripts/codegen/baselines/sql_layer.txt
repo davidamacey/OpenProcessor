@@ -32,7 +32,6 @@ src/services/core_library.py (execute)	1	executes a statement outside src/db: mo
 src/services/core_library.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/curation/dataset_import/rows.py (core builder)	18	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
 src/services/curation/dataset_import/rows.py (execute)	17	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/curation/dataset_import/rows.py (offset)	1	OFFSET outside the planner fence: keyset in SQF3a, or a retention window moved by SQC2/SQF3a review (plan 18 section 11)
 src/services/curation/dataset_import/rows.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/curation/dataset_import/upload_job.py (core builder)	4	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
 src/services/curation/dataset_import/upload_job.py (execute)	4	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)

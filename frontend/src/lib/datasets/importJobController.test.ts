@@ -35,7 +35,7 @@ function make(sequence: ReturnType<typeof jobFixture>[]) {
       .mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 }),
     getDatasetImportEntries: vi
       .fn()
-      .mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 }),
+      .mockResolvedValue({ items: [], total: 0, next_cursor: null, page_size: 20 }),
     subscribe: vi
       .fn()
       .mockImplementation((cb: (e: CurationEvent) => void, resync: () => void) => {
@@ -249,13 +249,48 @@ describe('actions', () => {
       page_size: 20,
     });
     job.entryFilters = { split: 'test', label_state: '', status: 'failed' };
-    await job.loadEntries(1);
+    await job.loadEntries();
     expect(deps.getDatasetImportEntries).toHaveBeenCalledWith(ID, {
       split: 'test',
       label_state: null,
       status: 'failed',
-      page: 1,
+      cursor: null,
       page_size: 20,
     });
+  });
+
+  it('pages the entries by the served cursor and steps back through the cursors it used', async () => {
+    const { job, deps } = make([jobFixture()]);
+    const page = (key: string, next: string | null) => ({
+      items: [{ rel_path: key, source_stem: key, status: 'ok' }],
+      total: 3,
+      next_cursor: next,
+      page_size: 20,
+    });
+    deps.getDatasetImportEntries
+      .mockResolvedValueOnce(page('a.jpg', 'c1'))
+      .mockResolvedValueOnce(page('b.jpg', 'c2'))
+      .mockResolvedValueOnce(page('a.jpg', 'c1'));
+    await job.loadEntries();
+    expect([job.hasPreviousEntries, job.hasNextEntries, job.entriesPage]).toEqual([
+      false,
+      true,
+      1,
+    ]);
+
+    await job.nextEntries();
+    expect(deps.getDatasetImportEntries).toHaveBeenLastCalledWith(
+      ID,
+      expect.objectContaining({ cursor: 'c1' }),
+    );
+    expect(job.entries?.items[0].rel_path).toBe('b.jpg');
+    expect(job.entriesPage).toBe(2);
+
+    await job.previousEntries();
+    expect(deps.getDatasetImportEntries).toHaveBeenLastCalledWith(
+      ID,
+      expect.objectContaining({ cursor: null }),
+    );
+    expect(job.hasPreviousEntries).toBe(false);
   });
 });

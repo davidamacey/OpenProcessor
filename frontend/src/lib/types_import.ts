@@ -395,7 +395,13 @@ export interface DatasetImportEntry {
   items?: Record<string, unknown>[];
 }
 
-export type DatasetImportEntryPage = Page<DatasetImportEntry>;
+/** A keyset page of ledger lines: `next_cursor` is `null` on the last page. */
+export interface DatasetImportEntryPage {
+  items: DatasetImportEntry[];
+  total: number;
+  next_cursor: string | null;
+  page_size: number;
+}
 
 /** `DatasetUploadAccepted`: the 202 of `POST /datasets/uploads` (the archive is
  *  stored, its extraction queued). Follow `job_id`. */

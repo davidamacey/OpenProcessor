@@ -237,7 +237,7 @@ class DatasetImportEntry(BaseModel):
 class DatasetImportEntryPage(BaseModel):
     items: list[DatasetImportEntry]
     total: int
-    page: int
+    next_cursor: str | None
     page_size: int
 
 

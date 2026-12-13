@@ -321,7 +321,7 @@
         <Disclosure
           ontoggle={(e) => {
             if ((e.currentTarget as HTMLDetailsElement).open && !job.entries)
-              void job.loadEntries(1);
+              void job.loadEntries();
           }}
           class="rounded-lg border border-line p-4"
           summaryClass="text-body font-semibold text-fg-1"
@@ -340,7 +340,7 @@
                       ...job.entryFilters,
                       [key]: (e.currentTarget as HTMLInputElement).value.trim(),
                     };
-                    void job.loadEntries(1);
+                    void job.loadEntries();
                   }}
                 />
               {/each}
@@ -368,11 +368,27 @@
                   {/each}
                 </tbody>
               </table>
-              {@render Pager({
-                page: job.entriesPage,
-                total: job.entries.total,
-                go: (p: number) => void job.loadEntries(p),
-              })}
+              <div class="flex items-center gap-2 text-meta text-fg-2">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={!job.hasPreviousEntries}
+                  onclick={() => void job.previousEntries()}
+                >
+                  Prev
+                </button>
+                <span>
+                  page {job.entriesPage} · {job.entries.total.toLocaleString()} total
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={!job.hasNextEntries}
+                  onclick={() => void job.nextEntries()}
+                >
+                  Next
+                </button>
+              </div>
             {/if}
           </div>
         </Disclosure>

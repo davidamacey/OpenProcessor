@@ -164,19 +164,18 @@ def fetch_import_entries(
     )
     out: list[dict[str, Any]] = []
     for split in splits or [None]:  # type: ignore[list-item]
-        page = 1
+        params: dict[str, Any] = {'page_size': IMPORT_ENTRY_PAGE_SIZE}
+        if split is not None:
+            params['split'] = split
         while True:
-            params: dict[str, Any] = {'page': page, 'page_size': IMPORT_ENTRY_PAGE_SIZE}
-            if split is not None:
-                params['split'] = split
             response = requests.get(url, params=params, headers=headers, timeout=60)
             if response.status_code != 200:
                 raise DatasetError(f'GET {url} -> {response.status_code}: {response.text[:200]}')
             body = response.json()
             out.extend(body['items'])
-            if page * IMPORT_ENTRY_PAGE_SIZE >= body['total']:
+            if body['next_cursor'] is None:
                 break
-            page += 1
+            params = {**params, 'cursor': body['next_cursor']}
     return out
 
 
