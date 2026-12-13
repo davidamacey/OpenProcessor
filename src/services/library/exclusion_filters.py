@@ -22,12 +22,8 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import text
-
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
-    PERSON_MERGES_SQL,
-    VIEW_REVISIONS_SQL,
     ExclusionSql,
     hidden_keys_sql,
     hidden_photos_sql,
@@ -36,7 +32,14 @@ from src.db.queries.library_filter.exclusions import (
     subset_sql,
     track_view_clauses,
 )
-from src.db.queries.totals import rows_in_budget
+from src.db.repos.library_view_reads import (
+    any_locked,
+    any_unlisted,
+    left_out_fingerprint,
+    person_merges,
+    view_revisions,
+)
+from src.db.repos.phone_view import keys_in_view
 from src.domain.library_visibility import (
     PERSON_RULE,
     VIEW_LEVELS,
@@ -131,7 +134,6 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
 
 LOCKED_PROJECT = 'xlk_project'
 """The bound name of the project in the statement of the locked keys (apart from the rules' ``xv`` names)."""
-_ANY_LOCKED = text('SELECT EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND locked)')
 _LOCKED_KEYS = (
     'SELECT xlk.photo_key FROM photo_state xlk '
     'WHERE xlk.project_id = CAST(:xlk_project AS uuid) AND xlk.locked'
@@ -153,14 +155,9 @@ async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
     """The :class:`ViewFilter` of the library's enabled rules, read once, and of its locked photos while it
     holds any."""
     view = view_filter_of(await query.library_scope(session, project, positions=False))
-    found = await session.execute(_ANY_LOCKED, {'p': project})
-    return with_locked_out(view, project) if found.scalar_one() else view
+    return with_locked_out(view, project) if await any_locked(session, project) else view
 
 
-_ANY_UNLISTED = text(
-    'SELECT EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND hidden) '
-    'OR EXISTS (SELECT 1 FROM photo_state WHERE project_id = :p AND trashed_at IS NOT NULL)'
-)
 UNLISTED_OUT: Final = ('NOT s.hidden', 's.trashed_at IS NULL')
 """The conjuncts over ``photo_state s`` that leave a hidden photo and one in the trash out."""
 
@@ -170,8 +167,7 @@ async def people_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter
     surfaces (their stored count already does, :mod:`src.db.repos.gallery_state`): one probe of the two partial
     indexes, and the view as it was for a library with none."""
     view = await view_filter(session, project)
-    found = await session.execute(_ANY_UNLISTED, {'p': project})
-    if not found.scalar_one():
+    if not await any_unlisted(session, project):
         return view
     return replace(view, where=(*view.where, *UNLISTED_OUT))
 
@@ -194,21 +190,16 @@ async def view_digest(session: AsyncSession, project: uuid.UUID) -> str:
     resolved place moves while no rule changes (audit M5); the library's locked photos are among them, so a
     stored report computed before a photo was locked is stale after it. Over :data:`DIGEST_BUDGET_MS` that last
     part is a value no other read gives, so no stored report is served on a guess."""
-    found = (
-        await session.execute(
-            text(VIEW_REVISIONS_SQL), {'project': project, 'levels': sorted(VIEW_LEVELS)}
-        )
-    ).all()
+    found = await view_revisions(session, project, sorted(VIEW_LEVELS))
     view = await view_filter(session, project)
     if not found and not view.left_out:
         return NO_VIEW
     parts = [f'{r.rule_id}:{r.revision}:{r.updated_at.isoformat()}' for r in found]
     if any(r.subject_kind == PERSON_RULE for r in found):
-        merges = await session.execute(text(PERSON_MERGES_SQL), {'project': project})
-        parts.append(f'merges:{merges.scalar_one()}')
+        parts.append(f'merges:{await person_merges(session, project)}')
     if view.left_out:
-        rows = await rows_in_budget(
-            session, text(left_out_fingerprint_sql(view.left_out)), view.params, DIGEST_BUDGET_MS
+        rows = await left_out_fingerprint(
+            session, left_out_fingerprint_sql(view.left_out), view.params, DIGEST_BUDGET_MS
         )
         parts.append(
             f'left_out:unknown:{uuid.uuid4().hex}'
@@ -223,10 +214,7 @@ async def _kept(
 ) -> list[int]:
     if not where or not photo_keys:
         return list(photo_keys)
-    found = await session.execute(
-        text(subset_sql(where)), {**params, 'keys': sorted(set(photo_keys))}
-    )
-    kept = {int(k) for k in found.scalars()}
+    kept = await keys_in_view(session, subset_sql(where), params, sorted(set(photo_keys)))
     return [k for k in photo_keys if k in kept]
 
 
