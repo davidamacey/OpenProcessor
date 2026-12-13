@@ -161,3 +161,62 @@ fn the_first_page_is_read_in_key_order_without_a_sort() {
     let joined = plan.join(" | ");
     assert!(!joined.contains("TEMP B-TREE"), "no sort: {joined}");
 }
+
+fn set_state(store: &Store, local_ref: &str, state: &str) {
+    store
+        .conn()
+        .execute(
+            "UPDATE local_assets SET state = ?2 WHERE local_ref = ?1",
+            rusqlite::params![local_ref, state],
+        )
+        .unwrap();
+}
+
+#[test]
+fn what_the_server_holds_but_has_not_verified_is_on_the_server_not_left_to_back_up() {
+    let mut store = Store::open_in_memory().unwrap();
+    list_assets(
+        &mut store,
+        &[
+            listed("new", ResourceKind::Photo, 1, Some(100)),
+            listed("hashed", ResourceKind::Photo, 2, Some(200)),
+            listed("up", ResourceKind::Photo, 3, Some(300)),
+            listed("present", ResourceKind::Photo, 4, Some(400)),
+            listed("done", ResourceKind::Photo, 5, Some(500)),
+            listed("gone", ResourceKind::Photo, 6, Some(600)),
+        ],
+    )
+    .unwrap();
+    set_state(&store, "hashed", "hashed");
+    set_state(&store, "up", "uploaded");
+    set_state(&store, "present", "present");
+    set_state(&store, "done", "verified");
+    set_state(&store, "gone", "uploaded");
+    store
+        .conn()
+        .execute(
+            "UPDATE local_assets SET local_deleted_ms = 1 WHERE local_ref = 'gone'",
+            [],
+        )
+        .unwrap();
+
+    let counts = backup_counts(store.conn()).unwrap();
+    assert_eq!(
+        (counts.backed_up, counts.on_server, counts.waiting),
+        (1, 2, 2),
+        "verified; uploaded and present; not on the server yet"
+    );
+    let totals = waiting_totals(store.conn()).unwrap();
+    assert_eq!((totals.count, totals.bytes), (2, 300));
+    let left: Vec<String> = waiting(store.conn(), None, 10)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.local_ref)
+        .collect();
+    assert_eq!(left, ["hashed", "new"]);
+    assert_eq!(
+        totals.count, counts.waiting,
+        "the card's count and the list stay one set"
+    );
+}

@@ -490,7 +490,7 @@ pub enum UploadAnswer {
     Accepted {
         /// The id the server filed it under.
         image_id: String,
-        /// What the server did: `ingested`, `duplicate`, `member` or `orphan`.
+        /// What the server did: `accepted`, `duplicate` or `member`.
         result: String,
     },
     /// The server refused the file.
@@ -708,7 +708,7 @@ impl From<CoreCheck> for CheckSummary {
 }
 
 /// A verify pass.
-#[derive(Debug, Clone, Copy, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct VerifySummary {
     /// Resources asked about.
     pub asked: u64,
@@ -718,6 +718,13 @@ pub struct VerifySummary {
     pub requeued: u64,
     /// Declined by the server on purpose; their state is kept.
     pub not_stored: u64,
+    /// Held safely by the server, which has not finished with them: nothing is sent again or
+    /// offered for deletion; ask again after `recheck_after_s`.
+    pub processing: u64,
+    /// Seconds to wait before verifying again; `None` when nothing is processing.
+    pub recheck_after_s: Option<u32>,
+    /// Why the server is held up (its served sentence), when it said.
+    pub processing_reason: Option<String>,
 }
 
 impl From<CoreVerify> for VerifySummary {
@@ -727,6 +734,9 @@ impl From<CoreVerify> for VerifySummary {
             kept: s.kept,
             requeued: s.requeued,
             not_stored: s.not_stored,
+            processing: s.processing,
+            recheck_after_s: s.recheck_after_s,
+            processing_reason: s.processing_reason,
         }
     }
 }
@@ -790,7 +800,7 @@ impl From<DueUpload> for UploadPlan {
 pub struct UploadResult {
     /// The image id the server filed it under.
     pub image_id: String,
-    /// What it did: `ingested`, `duplicate`, `member` or `orphan`.
+    /// What it did: `accepted`, `duplicate` or `member`.
     pub result: String,
 }
 
@@ -880,7 +890,9 @@ impl From<CoreDescribe> for DescribeSummary {
 pub struct BackupStatus {
     /// Verified byte for byte.
     pub backed_up: u64,
-    /// On their way.
+    /// Held by the server and not verified yet (it may still be analysing them).
+    pub on_server: u64,
+    /// Not on the server yet.
     pub waiting: u64,
     /// Failing uploads.
     pub failed: u64,

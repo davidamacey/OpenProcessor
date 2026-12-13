@@ -126,9 +126,24 @@ async fn the_backup_calls_run_end_to_end_over_the_stub() {
         .await
         .unwrap();
     assert_eq!(uploaded.image_id, hashes.image_id);
+    let held = backup.status().unwrap();
+    assert_eq!(
+        (held.on_server, held.waiting, held.backed_up),
+        (1, 0, 0),
+        "accepted by the server, not yet verified"
+    );
     let verified = backup.verify(CancelToken::new()).await.unwrap();
     assert_eq!((verified.asked, verified.kept), (1, 1));
-    assert_eq!(backup.status().unwrap().backed_up, 1);
+    assert_eq!(
+        (
+            verified.processing,
+            verified.recheck_after_s,
+            verified.processing_reason.as_deref()
+        ),
+        (0, None, None)
+    );
+    let proved = backup.status().unwrap();
+    assert_eq!((proved.backed_up, proved.on_server), (1, 0));
 
     let described = backup
         .describe(

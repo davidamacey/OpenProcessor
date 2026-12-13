@@ -400,6 +400,7 @@ impl Backup {
         let counts = self.inner.counts()?;
         Ok(BackupStatus {
             backed_up: counts.backed_up,
+            on_server: counts.on_server,
             waiting: counts.waiting,
             failed: counts.failed,
         })
