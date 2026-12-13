@@ -295,8 +295,8 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   ends, a reading may still be found; a share never serves one while the library is `off`. While the mode
   is `off`, a box a worker finds is stored with no text and a typed reading is refused. A workspace is not
   purged on its own (its scope needs an active region profile that marks plate text): there the mode
-  only stops new readings, a photo's text lines on a box are also removed when the box is written, and
-  the command below removes the stored ones. A library never hides its copy text.
+  only stops new readings, and the command below removes the stored ones. Copy text is not plate text
+  and stays in every mode, in a library and in a workspace.
 - **Keep for N days.** A reading lives as long as its photo unless the project sets `raw_retention_days`; then a
   daily check (02:50, server time) starts the purge job for each project with the setting and a reading run older
   than it, and the job removes the readings of every item whose readings are all older than that many days.
@@ -323,9 +323,9 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   or Loki logs written by older versions, exports, training sets and experiment artifacts made before
   the export manifest dropped its text field (they hold the text per box), the readings a combine
   copied into another project while that project's mode allowed it (purge that project too), and
-  copies a client already downloaded. A whole-photo text line is stored at ingest, before any box
-  exists, so a plate is word-searchable as copy text in any mode; the purge removes such a line only
-  where a box of its scope lies on it.
+  copies a client already downloaded. Copy text is whole-photo text: it is stored and
+  searchable in every mode, a plate that appears in it included, and the plate-text purge does not remove it
+  (`./openprocessor ocr purge` empties the core text index).
 
 ## External model endpoints and the research judge
 

@@ -80,5 +80,6 @@ can read. Command-line purges empty them; there is no purge route:
 `ocr purge` empties the core text index. `plate-text purge` removes the readings of text on
 objects (plates and the like) of one project that a library in `raw` mode stored; a library set to `off`
 runs it by itself, so the command is for the dry-run count and for a workspace. All write a
-counts-only record to the `privacy_purges` table. They do not reach backups you
+counts-only record to the `privacy_purges` table. The plate-text purge never removes copy text (the
+text read from the whole photo). They do not reach backups you
 took yourself. Details: `SECURITY.md` in the repository.
