@@ -50,6 +50,30 @@ From one 0.7.x release to the next, `./openprocessor upgrade` is all you need. C
 ./openprocessor gpu plan     # GPU decode on or off, and the engine's memory on the frame engine's card
 ```
 
+## Upgrading from 0.7.0
+
+`./openprocessor upgrade` carries a 0.7.0 install over on its own: your library, settings, profiles, paired phones
+and shares keep working. It rewrites `.env` (renamed and retired settings; the old file stays as `.env.pre-0.8.0`),
+copies the plate detector to its new name, installs the new model files, moves the database to 0.8.0 and keeps the
+layout of your footprint (next section).
+
+Four things need you:
+
+- **Internet access during the upgrade.** Every model is now its publisher's own file, downloaded and converted on
+  your machine. Without access the summary names the model groups that failed; run `./openprocessor models install`
+  when access is back.
+- **Detectors you uploaded or promoted in 0.7.0.** 0.8.0 cannot load their 0.7.0 engines. Before upgrading, take
+  them out of `OP_TRITON_PRELOAD`. Afterwards, convert an uploaded one with `POST /models/{model_name}/export`, or
+  promote its training run again with `"overwrite": true`.
+- **Phones.** Upgrade the server first. A 0.7.0 phone app keeps working with 0.8.0; a 0.8.0 phone app cannot report
+  to a 0.7.0 server.
+- **Your own scripts.** Identity text is plate text in routes, fields and error codes, a few request fields are gone
+  (422), three lists page by cursor, `--gpu-plan triton=N` is `engine=N`, and `identity-text purge` is
+  `plate-text purge`.
+
+Every change and what the upgrade does with it:
+[upgrade ledger](https://github.com/davidamacey/OpenProcessor/blob/main/docs/releases/upgrade_0.7.0_to_0.8.0.md).
+
 ## Upgrading from 0.7.0: the layout
 
 0.8.0 adds a layout setting (`OP_LAYOUT`, see [Layouts](../developer-guide/deployment.mdx)). An install from 0.7.0
@@ -99,7 +123,8 @@ Afterwards:
 `models status` lists every model against the release you installed: `[CURRENT]`, `[STALE]` (the
 release pins other model files; the line says what changed) or
 `[MISSING]`. The upgrade fetches stale model files itself. If a fetch cannot run, the upgrade still
-finishes and the old files keep serving; the summary and `models status` then name the group, and
+finishes and the old files keep serving (from 0.7.0 there are no old files the engine can read, so that
+model is not served until it is fetched); the summary and `models status` then name the group, and
 you fetch it again:
 
 ```bash
