@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from src.db.migrations.schema_0001.security import _SCOPE_FUNCTIONS_SQL
-from src.db.roles import TEXT_OWNER, TEXT_SCHEMA
+from src.db.migrations.schema_0011.values import TEXT_OWNER, TEXT_SCHEMA
 
 
 # the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens

@@ -8,7 +8,7 @@ partial index ``ix_photo_state_locked`` (statement A13, the locked list of a lib
 holds only the locked rows, a few. It is built in the revision's transaction: the column it reads is added
 by this revision, and ``CREATE INDEX CONCURRENTLY`` cannot run inside the transaction that adds it.
 
-``locked_set`` is seeded into ``claim_kinds`` from the catalogue (``src/domain/claim_kinds.py``), the way
+``locked_set`` is seeded into ``claim_kinds`` (its row as v0.7.0's catalogue had it), the way
 ``schema_0010.security.seed_claim_kinds`` seeds the others. A claim is never deleted, so a lock cannot be
 removed once made: the downgrade refuses, naming the count, while a ``locked_set`` claim exists, because
 dropping the flag would turn locked photos into ordinary hidden ones without saying so.
@@ -25,7 +25,6 @@ from __future__ import annotations
 from typing import Final
 
 from src.db import size_counters
-from src.domain.claim_kinds import KINDS, ClaimKind
 
 
 PHOTO_STATE_STATEMENTS: Final[tuple[str, ...]] = (
@@ -63,19 +62,18 @@ def _quoted(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+LOCKED_SET: Final = 'locked_set'
+
+
 def claim_kind_statement() -> str:
-    info = KINDS[ClaimKind.LOCKED_SET]
     return (
-        'INSERT INTO claim_kinds (kind, subject_kind, layer, pins_geometry, asserts_object) VALUES '  # nosec B608  values of the closed domain catalogue, quoted by _quoted
-        f'({_quoted(info.kind.value)}, {_quoted(info.subject_kind.value)}, {_quoted(info.layer.value)}, '
-        f'{str(info.pins_geometry).lower()}, {str(info.asserts_object).lower()}) '
+        'INSERT INTO claim_kinds (kind, subject_kind, layer, pins_geometry, asserts_object) VALUES '
+        f"({_quoted(LOCKED_SET)}, 'photo', 'photo', false, false) "  # nosec B608  literals, quoted by _quoted
         'ON CONFLICT (kind) DO NOTHING'
     )
 
 
-DOWN_CLAIM_KIND_STATEMENT: Final = (
-    f'DELETE FROM claim_kinds WHERE kind = {_quoted(ClaimKind.LOCKED_SET.value)}'  # nosec B608  a constant of the closed domain catalogue
-)
+DOWN_CLAIM_KIND_STATEMENT: Final = f'DELETE FROM claim_kinds WHERE kind = {_quoted(LOCKED_SET)}'  # nosec B608  a constant of this module
 
 _FIRST_COUNT = (
     'INSERT INTO project_data_sizes (project_id, kind, slot, bytes, rows) '  # nosec B608  module constants of size_counters

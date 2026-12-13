@@ -1,14 +1,16 @@
 """The eight tables of revision 0036: people, sessions, keys, passkeys, flows, membership, source roots, audit.
 
 Written in the form of ``schema_0010.ddl`` so every constraint gets the naming convention's name. The closed
-lists are read from ``src.domain.access`` and ``src.db.models.accounts``, the one copy the models share. A
+lists are the ones frozen in ``access.py`` and ``values.py`` (``src.domain.access`` and ``src.db.models.accounts``
+as v0.7.0 had them). A
 table is listed after the tables it references. Row security is ``security.py``'s.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, Table, ck, closed_set, pk, uq
-from src.db.models.accounts import (
+from src.db.migrations.schema_0036 import access
+from src.db.migrations.schema_0036.values import (
     API_KEY_KINDS,
     FLOW_KINDS,
     MEMBER_ROLES,
@@ -16,7 +18,6 @@ from src.db.models.accounts import (
     RETURN_TO_PATTERN,
     SOURCE_ROOT_PATTERN,
 )
-from src.domain import access
 
 
 _ID = 'id uuid NOT NULL DEFAULT uuidv7()'

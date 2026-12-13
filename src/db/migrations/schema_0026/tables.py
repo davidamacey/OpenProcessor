@@ -1,14 +1,14 @@
 """The tables of revision 0026: birth dates, the surfacing log, photo views and calendar album overrides.
 
 Every table has ``project_id`` and the row-level-security policy of ``schema_0010``. A table is listed
-after the tables it references. Closed lists are read from the model constants, so a check and its model
-cannot differ, except the override decisions, which 0027 widened (frozen here as 0026 made them).
+after the tables it references. Closed lists are the ones frozen in ``values.py`` (the models' lists as v0.7.0 had them), except the
+override decisions, which 0027 widened (frozen here as 0026 made them).
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import PROJECT, Table, ck, closed_set, pk
-from src.db.models.library_memories import BIRTH_YEAR_MAX, BIRTH_YEAR_MIN, SURFACE_REASONS
+from src.db.migrations.schema_0026.values import BIRTH_YEAR_MAX, BIRTH_YEAR_MIN, SURFACE_REASONS
 
 
 OVERRIDE_DECISIONS_0026 = ('added', 'removed')

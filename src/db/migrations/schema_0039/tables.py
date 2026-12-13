@@ -1,7 +1,7 @@
 """The five tables of revision 0039 (chapter 16 INTERFACE section 4), each listed after the tables it references.
 
 Every table has ``project_id`` and the forced row-level-security policy of ``schema_0010``. Closed lists and
-bounds are read from the model constants (``src/db/models/phone.py``), so a check and its model cannot differ.
+bounds are the ones frozen in ``values.py`` (``src/db/models/phone.py`` as v0.7.0 had it).
 ``phone_sync_marks`` has no foreign key to its subject: a mark outlives its photo, album or membership as a
 tombstone. ``phone_connect_codes.user_key`` gains its foreign key to ``users`` when chapter 13 joins this line.
 """
@@ -9,14 +9,15 @@ tombstone. ``phone_connect_codes.user_key`` gains its foreign key to ``users`` w
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.phone import (
+from src.db.migrations.schema_0039.values import (
     CHALLENGE_CHARS,
     CODE_HASH_BYTES,
     MARK_ALBUM_MEMBER,
     MARK_KINDS,
+    MAX_DEVICE_NAME,
+    MAX_LAST_ERROR,
     PLATFORMS,
 )
-from src.schemas.curation.phone import MAX_DEVICE_NAME, MAX_LAST_ERROR
 
 
 _KINDS = ck('kind', f'kind IN ({", ".join(str(k) for k in MARK_KINDS)})')

@@ -1,6 +1,6 @@
 """What revision 0026 changes in tables that exist: columns, their checks, the wider closed lists.
 
-The new closed lists are read from the model constants, so a check and its model cannot differ; the
+The new closed lists are the ones frozen in ``values.py`` (the models' lists as v0.7.0 had them); the
 ``*_0020`` and ``*_0019`` lists are what the revisions before left, for the downgrade. Every added column
 with a default has a constant default, so PostgreSQL changes the catalogue and rewrites no table.
 """
@@ -11,14 +11,16 @@ from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0019.tables import SMART_ALBUM_KINDS_0019
 from src.db.migrations.schema_0020.changes import CONFIG_KINDS_0020, swap_check
 from src.db.migrations.schema_0020.tables import MEMORY_KINDS_0020
-from src.db.models.library import SMART_ALBUM_KINDS, SMART_ALBUM_MODES, SMART_ALBUM_STATES
-from src.db.models.library_advanced import (
+from src.db.migrations.schema_0026.values import (
     CALENDAR_MATCH_DECIDERS,
     MEMORY_KINDS,
     MEMORY_STAGES,
+    NOTE_MAX_CHARS,
+    SMART_ALBUM_KINDS,
+    SMART_ALBUM_MODES,
+    SMART_ALBUM_STATES,
     TRUST_OFFERS,
 )
-from src.domain.claim_payloads import NOTE_MAX_CHARS
 
 
 # the closed list of ``config_documents.kind`` as 0026 made it; ``0031`` widens it (the model's list grows)

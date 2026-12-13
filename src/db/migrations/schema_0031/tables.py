@@ -10,7 +10,7 @@ revision.
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.library_complete import HEALTH_KINDS, IMPORT_SUBJECT_KINDS
+from src.db.migrations.schema_0031.values import HEALTH_KINDS, IMPORT_SUBJECT_KINDS
 
 
 QUEUE_NAMES_0031 = (

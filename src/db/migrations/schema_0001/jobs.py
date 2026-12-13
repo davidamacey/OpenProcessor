@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.types import UserDefinedType
 
-from src.db.types import Xid8
+
+class Xid8(UserDefinedType[int]):
+    """PostgreSQL ``xid8``: a 64-bit transaction id that does not wrap, the commit-safe event cursor."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_kw: Any) -> str:
+        return 'xid8'
 
 
 TABLES = (

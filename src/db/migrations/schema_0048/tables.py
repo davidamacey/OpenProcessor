@@ -1,7 +1,7 @@
 """The two tables of revision 0048 (chapter 17 INTERFACE section 4).
 
-Each has ``project_id`` and the forced row-level-security policy of ``schema_0010``. Closed lists and bounds are read
-from the model constants (``src/db/models/phone.py``), so a check and its model cannot differ. A hint goes with its
+Each has ``project_id`` and the forced row-level-security policy of ``schema_0010``. Closed lists and bounds are the ones
+frozen in ``values.py`` (``src/db/models/phone.py`` as v0.7.0 had it). A hint goes with its
 photo and a draft with its memory (``ON DELETE CASCADE``); both keep their row, device unnamed, when the phone that sent
 them is forgotten (``ON DELETE SET NULL``).
 """
@@ -9,8 +9,12 @@ them is forgotten (``ON DELETE SET NULL``).
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import PROJECT, Table, ck, closed_set, pk
-from src.db.models.phone import DRAFT_STATES, HINT_KINDS, HINT_PAYLOAD_TEXT_BYTES
-from src.schemas.curation.phone_titles import MAX_TITLE_DRAFT
+from src.db.migrations.schema_0048.values import (
+    DRAFT_STATES,
+    HINT_KINDS,
+    HINT_PAYLOAD_TEXT_BYTES,
+    MAX_TITLE_DRAFT,
+)
 
 
 _DEVICE = 'device_key bigint NULL -> phone_devices(device_key) SET NULL'

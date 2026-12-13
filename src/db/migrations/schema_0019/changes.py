@@ -1,14 +1,14 @@
 """What revision 0019 changes in tables that exist: columns, closed lists, one primary key, the month view.
 
 The closed lists of the purge kinds, analyser kinds and erasure subjects are the ones v0.7.0 shipped, frozen here
-(a released revision never reads a list later code widens; later revisions widen them); the project kinds are
-still the model's. The ``PREVIOUS_*`` lists are what the revision before it left, for the downgrade.
+(a released revision never reads a list later code widens; later revisions widen them); the project kinds are in
+``values.py``, frozen the same way. The ``PREVIOUS_*`` lists are what the revision before it left, for the downgrade.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
-from src.db.models.projects import PROJECT_KINDS
+from src.db.migrations.schema_0019.values import PROJECT_KINDS
 
 
 PREVIOUS_ANALYSER_KINDS = (

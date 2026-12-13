@@ -7,17 +7,74 @@ refuses UPDATE and DELETE except under the guards of 15a section 8: the project'
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from alembic import op
-
-from src.config.database import VECTOR_USER
-from src.domain.claim_kinds import KINDS
 
 
 if TYPE_CHECKING:
     from src.db.migrations.schema_0010.ddl import Table
 
+
+VECTOR_USER: Final = 'op_vector'
+"""The role that owns the ``vec`` tables, as v0.7.0 named it."""
+
+CLAIM_KIND_ROWS: Final = (
+    ('archived_set', 'photo', 'photo', False, False),
+    ('audit_sampled', 'item', 'flag', False, False),
+    ('box_created', 'box', 'box', True, True),
+    ('box_deleted', 'box', 'box', True, False),
+    ('box_moved', 'box', 'box', True, True),
+    ('box_state_set', 'box', 'box', True, True),
+    ('box_text_set', 'box', 'box', True, True),
+    ('capture_corrected', 'media', 'photo', False, False),
+    ('class_cleared', 'item', 'class', False, False),
+    ('class_moved', 'item', 'class', False, False),
+    ('class_set', 'item', 'class', True, True),
+    ('combine_conflict', 'item', 'flag', False, False),
+    ('duplicate_verdict', 'pair', 'pair', False, False),
+    ('entity_cover_set', 'entity', 'entity', False, False),
+    ('entity_created', 'entity', 'entity', False, False),
+    ('entity_described', 'entity', 'entity', False, False),
+    ('entity_hidden', 'entity', 'entity', False, False),
+    ('entity_merged', 'entity', 'entity', False, False),
+    ('entity_named', 'entity', 'entity', False, False),
+    ('entity_note_set', 'entity', 'entity', False, False),
+    ('entity_sort_set', 'entity', 'entity', False, False),
+    ('excluded', 'item', 'flag', True, False),
+    ('exclusion_forced', 'photo', 'photo', False, False),
+    ('exclusion_released', 'photo', 'photo', False, False),
+    ('face_confirmed', 'face', 'face', False, False),
+    ('face_rejected', 'face', 'face', False, False),
+    ('favourite_set', 'photo', 'photo', False, False),
+    ('geometry_set', 'item', 'geometry', True, True),
+    ('hidden_set', 'photo', 'photo', False, False),
+    ('holdout_frozen', 'item', 'class', True, True),
+    ('item_drawn', 'item', 'geometry', True, True),
+    ('locked_set', 'photo', 'photo', False, False),
+    ('member_added', 'entity', 'entity', False, False),
+    ('member_removed', 'entity', 'entity', False, False),
+    ('memory_ready_set', 'entity', 'entity', False, False),
+    ('memory_state_set', 'entity', 'entity', False, False),
+    ('memory_timeline_set', 'entity', 'entity', False, False),
+    ('needs_new_class', 'item', 'flag', False, False),
+    ('person_birth_date_set', 'entity', 'entity', False, False),
+    ('person_pinned_set', 'entity', 'entity', False, False),
+    ('pick_set', 'photo', 'photo', False, False),
+    ('probe_dismissed', 'item', 'flag', False, False),
+    ('region_status_set', 'item', 'region', True, False),
+    ('restored', 'item', 'flag', False, False),
+    ('review_dismissed', 'item', 'flag', False, False),
+    ('review_restored', 'item', 'flag', False, False),
+    ('stack_pick_set', 'photo', 'photo', False, False),
+    ('text_set', 'media', 'photo', False, False),
+    ('trashed', 'photo', 'photo', False, False),
+    ('untrashed', 'photo', 'photo', False, False),
+    ('video_trim', 'photo', 'photo', False, False),
+    ('vlm_dismissed', 'item', 'flag', False, False),
+    ('withdraw', 'claim', 'withdraw', False, False),
+)
+"""The rows of ``claim_kinds`` as v0.7.0 shipped the catalogue: (kind, subject_kind, layer, pins_geometry, asserts_object)."""
 
 PROJECT_EXPRESSION = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'
 FUNCTIONS = ('claims_append_only()', 'analysers_immutable()', 'op_erasure_allows(uuid)')
@@ -101,19 +158,18 @@ def _quoted(value: str) -> str:
 
 
 def seed_claim_kinds() -> None:
-    """The rows of ``claim_kinds`` are :data:`src.domain.claim_kinds.KINDS`: one list, read here.
+    """The rows of ``claim_kinds`` are :data:`CLAIM_KIND_ROWS`, the catalogue of v0.7.0.
 
     ``ON CONFLICT DO NOTHING``: a later revision that adds a kind inserts it the same way, so a
-    kind the catalogue gained since this revision was written is not inserted twice.
+    kind that list already holds is not inserted twice.
     """
     rows = ',\n  '.join(
-        f'({_quoted(k.value)}, {_quoted(i.subject_kind.value)}, {_quoted(i.layer.value)}, '
-        f'{str(i.pins_geometry).lower()}, {str(i.asserts_object).lower()})'
-        for k, i in sorted(KINDS.items(), key=lambda kv: kv[0].value)
+        f'({_quoted(kind)}, {_quoted(subject)}, {_quoted(layer)}, {str(pins).lower()}, {str(asserts).lower()})'
+        for kind, subject, layer, pins, asserts in CLAIM_KIND_ROWS
     )
     op.execute(
         'INSERT INTO claim_kinds (kind, subject_kind, layer, pins_geometry, asserts_object) VALUES\n'
-        f'  {rows}\nON CONFLICT (kind) DO NOTHING'  # nosec B608  rows come from the closed domain catalogue, quoted by _quoted
+        f'  {rows}\nON CONFLICT (kind) DO NOTHING'  # nosec B608  rows are the literal list above, quoted by _quoted
     )
 
 

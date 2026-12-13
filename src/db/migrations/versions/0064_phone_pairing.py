@@ -32,9 +32,11 @@ from __future__ import annotations
 from alembic import op
 
 from src.db.migrations.schema_0020.changes import swap_check
-from src.db.models.phone import PAIRING_KIND_CHECK, PAIRING_VERDICT_CHECK
-from src.domain import access
+from src.db.migrations.schema_0036 import access
 
+
+PAIRING_KIND_CHECK = '(pairing_id IS NULL AND device_name IS NOT NULL AND platform IS NOT NULL AND challenge IS NOT NULL AND state IS NOT NULL AND claimed_at IS NULL AND approved_at IS NULL AND denied_at IS NULL AND polled_at IS NULL) OR (pairing_id IS NOT NULL AND state IS NULL AND (claimed_at IS NULL) = (device_name IS NULL) AND (claimed_at IS NULL) = (platform IS NULL) AND (claimed_at IS NULL) = (challenge IS NULL))'
+PAIRING_VERDICT_CHECK = '(approved_at IS NULL OR denied_at IS NULL) AND (claimed_at IS NOT NULL OR (approved_at IS NULL AND denied_at IS NULL))'
 
 revision = '0064_phone_pairing'
 down_revision = '0063_phone_chain_floor'

@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from src.db.types import in_list
+from src.db.migrations.schema_0010.ddl import closed_set
 
 
 revision = '0007_region_text'
@@ -44,7 +44,9 @@ _DIRECT = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_pr
 
 def _replace_state_key_check(keys: tuple[str, ...]) -> None:
     op.drop_constraint(op.f('ck_project_state_key'), 'project_state', type_='check')
-    op.create_check_constraint(op.f('ck_project_state_key'), 'project_state', in_list('key', keys))
+    op.create_check_constraint(
+        op.f('ck_project_state_key'), 'project_state', closed_set('key', keys)
+    )
 
 
 def _create_runs() -> None:
@@ -73,7 +75,7 @@ def _create_runs() -> None:
         sa.Column('finished_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_by', sa.Text(), nullable=False),
         sa.CheckConstraint(
-            in_list('trigger', RUN_TRIGGERS_0007), name=op.f('ck_region_text_runs_trigger')
+            closed_set('trigger', RUN_TRIGGERS_0007), name=op.f('ck_region_text_runs_trigger')
         ),
         sa.CheckConstraint(
             '(profile_config_id IS NULL) = (profile_revision IS NULL)',
@@ -129,14 +131,14 @@ def _create_groups() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            in_list('basis', CONSENSUS_BASES), name=op.f('ck_region_text_consensus_groups_basis')
+            closed_set('basis', CONSENSUS_BASES), name=op.f('ck_region_text_consensus_groups_basis')
         ),
         sa.CheckConstraint(
-            in_list('method', CONSENSUS_METHODS),
+            closed_set('method', CONSENSUS_METHODS),
             name=op.f('ck_region_text_consensus_groups_method'),
         ),
         sa.CheckConstraint(
-            in_list('tier', CONSENSUS_TIERS), name=op.f('ck_region_text_consensus_groups_tier')
+            closed_set('tier', CONSENSUS_TIERS), name=op.f('ck_region_text_consensus_groups_tier')
         ),
         sa.CheckConstraint(
             'n_frames >= 1', name=op.f('ck_region_text_consensus_groups_n_frames')

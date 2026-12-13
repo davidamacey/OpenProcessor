@@ -3,21 +3,20 @@
 
 Both are deployment-wide: no ``project_id`` and no row-level-security policy, in the pattern of
 ``queue_controls``; the application role reaches them through the bootstrap's grant on every table of
-the schema. Neither holds a photo, so neither is in the erasure catalogue. The defaults are read from
-``src/domain/backup_policy.py`` and the closed lists from the model constants, so a default or a check and
-its model cannot differ.
+the schema. Neither holds a photo, so neither is in the erasure catalogue. The defaults are the ones of ``backup_policy.py`` of this package and the closed lists the ones of ``values.py``,
+both frozen as v0.7.0 had them.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, Table, ck, closed_set, pk, uq
-from src.db.models.backup import (
+from src.db.migrations.schema_0034 import backup_policy as policy
+from src.db.migrations.schema_0034.values import (
     BACKUP_RUN_KINDS,
     BACKUP_RUN_STATUSES,
     BACKUP_TARGET_KINDS,
     CREDENTIALS_IN_REPOSITORY,
 )
-from src.domain import backup_policy as policy
 
 
 def _bool(value: bool) -> str:

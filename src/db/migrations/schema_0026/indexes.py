@@ -6,7 +6,7 @@ revision adds. A foreign key that no key leads with has its own index; those are
 
 from __future__ import annotations
 
-from src.db.models.gallery import COLLECTION_WORDS, COLLECTION_WORDS_WHERE
+from src.db.migrations.schema_0026.values import COLLECTION_WORDS, COLLECTION_WORDS_WHERE
 
 
 INDEXES: tuple[str, ...] = (

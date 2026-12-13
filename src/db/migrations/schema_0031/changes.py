@@ -1,7 +1,7 @@
 """What revision 0031 changes in tables that exist: columns, their checks, the faces' detection, the wider lists.
 
 The config kinds and the stack reasons are the lists v0.7.0 shipped, frozen here (a released revision never reads a
-list later code widens; later revisions widen them); the pause reasons are still the model's; the ``*_0020``
+list later code widens; later revisions widen them); the pause reasons and the photo projections are in ``values.py``, frozen the same way; the ``*_0020``
 and ``*_0026`` lists are what the revisions before left, for the downgrade. Every added column with a
 default has a constant default, so PostgreSQL changes the catalogue and rewrites no table (PostgreSQL 18
 ALTER TABLE, "ADD COLUMN"). ``added_xid`` (the rules' cursor walk, PostgreSQL 18, 9.27.5 "Transaction ID and
@@ -15,8 +15,7 @@ from __future__ import annotations
 from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0020.changes import ANALYSER_KINDS_0020, swap_check
 from src.db.migrations.schema_0026.changes import CONFIG_KINDS_0026
-from src.db.models.jobs import PAUSE_REASONS
-from src.db.models.photos import PHOTO_PROJECTIONS
+from src.db.migrations.schema_0031.values import PAUSE_REASONS, PHOTO_PROJECTIONS
 
 
 # the list 0031 itself sets; 0037 widens the model's with the video kinds, so it is not the model's

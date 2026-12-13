@@ -1,8 +1,8 @@
 """What revision 0020 changes in tables that exist: columns, closed lists, the vote rename.
 
 The project state keys and the analyser and config kinds are the lists v0.7.0 shipped, frozen here (a released
-revision never reads a list later code widens; later revisions widen them); the other closed lists are still read
-from the model constants. The ``PREVIOUS_*`` lists are what the revision before it left (``analysers.kind`` as 0019 set it, the
+revision never reads a list later code widens; later revisions widen them); the other closed lists are in
+``values.py``, frozen the same way. The ``PREVIOUS_*`` lists are what the revision before it left (``analysers.kind`` as 0019 set it, the
 entity kinds of 0010, the vote trigger of 0007), for the downgrade.
 """
 
@@ -16,9 +16,7 @@ from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0010.record import ENTITY_KINDS as ENTITY_KINDS_0010
 from src.db.migrations.schema_0010.security import PROJECT_EXPRESSION
 from src.db.migrations.schema_0019.changes import ANALYSER_KINDS_0019
-from src.db.models.boxes import READERS, TEXT_TIERS
-from src.db.models.gallery import ENTITY_KINDS
-from src.db.models.region_text import RUN_TRIGGERS
+from src.db.migrations.schema_0020.values import ENTITY_KINDS, READERS, RUN_TRIGGERS, TEXT_TIERS
 
 
 _REGION_TEXT_0007 = importlib.import_module('src.db.migrations.versions.0007_region_text')

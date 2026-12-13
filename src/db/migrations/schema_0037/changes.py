@@ -15,9 +15,7 @@ from src.db.migrations.schema_0019.tables import FILE_ROLES_0019, PLAYABLE_MODES
 from src.db.migrations.schema_0020.changes import swap_check
 from src.db.migrations.schema_0031.changes import ANALYSER_KINDS_0031
 from src.db.migrations.schema_0034.changes import QUEUE_NAMES_0034
-from src.db.models.gallery import FILE_ROLES
-from src.db.models.library import PLAYABLE_MODES
-from src.db.models.photos import MEDIA_KINDS
+from src.db.migrations.schema_0037.values import FILE_ROLES, MEDIA_KINDS, PLAYABLE_MODES
 
 
 # the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens

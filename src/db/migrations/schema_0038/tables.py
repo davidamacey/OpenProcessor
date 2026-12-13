@@ -1,32 +1,30 @@
 """The fifteen tables of revision 0038 (chapter 15 INTERFACE section 4), each listed after the tables it references.
 
 Written in the form of ``schema_0010.ddl`` so every constraint gets the naming convention's name. Closed lists and
-bounds are read from ``src/db/models/sharing.py`` and ``src/schemas/curation/sharing.py``, so a check and its model
-cannot differ. Eleven tables have ``project_id`` and the forced policy of ``schema_0010``; the four user tables
+bounds are the ones frozen in ``values.py`` (``src/db/models/sharing.py`` and ``src/schemas/curation/sharing.py``
+as v0.7.0 had them). Eleven tables have ``project_id`` and the forced policy of ``schema_0010``; the four user tables
 have the own-row policies of ``security.py``. A reference to ``users`` carries no index: a person is never deleted.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.sharing import (
+from src.db.migrations.schema_0038.values import (
     ACTIVITY_ROWS,
     HASH_BYTES,
     LINK_TARGETS,
-    OUTBOX_KINDS,
-    PERSON_LINK_STATES,
-    PREFERENCE_KINDS,
-    SESSION_STATES,
-    SHARE_DETAILS,
-    SHARE_ROLES,
-)
-from src.schemas.curation.sharing import (
     LINK_UPLOAD_BYTES_MAX,
     LINK_UPLOAD_FILES_MAX,
     MAX_COMMENT,
     MAX_GROUP_NAME,
     MAX_GUEST_NAME,
     MAX_TITLE,
+    OUTBOX_KINDS,
+    PERSON_LINK_STATES,
+    PREFERENCE_KINDS,
+    SESSION_STATES,
+    SHARE_DETAILS,
+    SHARE_ROLES,
     SLUG_PATTERN,
 )
 

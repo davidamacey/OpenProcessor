@@ -18,7 +18,7 @@ loses its default ``EXECUTE`` right for ``PUBLIC``: the application role gets it
 
 from __future__ import annotations
 
-from src.domain import access
+from src.db.migrations.schema_0036 import access
 
 
 SCOPE_USER_SQL = """

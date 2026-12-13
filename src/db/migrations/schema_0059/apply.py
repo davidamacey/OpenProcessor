@@ -12,7 +12,7 @@ from typing import Final
 from alembic import op
 
 from src.db.migrations.schema_0011 import txt_search
-from src.db.roles import TEXT_OWNER, TEXT_SCHEMA
+from src.db.migrations.schema_0011.values import TEXT_OWNER, TEXT_SCHEMA
 
 
 FUNCTION: Final = 'box_text_count'
