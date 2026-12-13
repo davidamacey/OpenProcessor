@@ -31,6 +31,7 @@ from sqlalchemy import text
 
 from src.db.repos.near_dup import GroupToWrite, new_ids, write_groups
 from src.db.rowcount import rows_affected
+from src.domain.stack_pick import UNRANKED_REASONS
 
 
 if TYPE_CHECKING:
@@ -263,11 +264,11 @@ async def groups_needing_a_top(
     redo: bool = False,
 ) -> list[GroupToRank]:
     """Up to ``limit`` dedup groups of the run with no stored automatic top (every group when
-    ``redo``; an ``edited_copy`` group never: its top is its original), largest first after ``after`` (the last group's member count and lineage id), each
+    ``redo``; a group of an :data:`UNRANKED_REASONS` reason never: its top is its original or its still), largest first after ``after`` (the last group's member count and lineage id), each
     with its members: what the ranking reads. The order is the one of ``ix_near_dup_groups_run``, so
     a page reads the run's own groups and no other run's."""
     keyset = ''
-    bound: dict[str, Any] = {'run': run_id, 'lim': limit}
+    bound: dict[str, Any] = {'run': run_id, 'lim': limit, 'unranked': list(UNRANKED_REASONS)}
     if after is not None:
         keyset = 'AND (member_count < :mc OR (member_count = :mc AND lineage_id > :lid)) '
         bound |= {'mc': after[0], 'lid': after[1]}
@@ -275,7 +276,7 @@ async def groups_needing_a_top(
         'SELECT g.id, g.member_count, g.lineage_id, '  # nosec B608  constant fragments; values are bound
         'array_agg(nm.member_id ORDER BY nm.member_id) AS members '
         "FROM (SELECT id, member_count, lineage_id FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' "
-        "AND reason <> 'edited_copy' "
+        'AND reason <> ALL(:unranked) '
         f'{"" if redo else "AND auto_top_key IS NULL "}{keyset}'
         'ORDER BY member_count DESC, lineage_id LIMIT :lim) g '
         'JOIN near_dup_members nm ON nm.group_id = g.id '

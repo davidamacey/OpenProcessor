@@ -22,9 +22,14 @@ from _stack_worlds import seed_run
 from src.db.repos import library_edited_copies as edited_repo
 from src.db.repos.library_edited_copies import CandidatePair, Held
 from src.db.session import async_session_factory, project_tx
-from src.domain import edited_copies as rule
+from src.domain import edited_copies as rule, raw_pairs
 from src.domain.edited_copies import EditedCopyCutMissingError
-from src.services.library import edited_copies as service, stack_chain
+from src.services.library import (
+    edited_copies as service,
+    raw_pairs as raw_pair_pass,
+    stack_chain,
+    stack_pass,
+)
 from src.services.near_duplicates.runs import Env
 from src.services.near_duplicates.vectors import MemberDoc
 
@@ -85,29 +90,29 @@ def held(group: uuid.UUID, reason: str, rep: int, count: int = 2) -> Held:
 
 
 def test_two_loose_photos_make_one_stack_with_all_the_edits_of_the_original() -> None:
-    plan = service.plan_stacks({100: (1, 0.95), 101: (1, 0.92)}, {})
-    assert plan.stacks == (service.NewStack(1, ((100, 0.95), (101, 0.92))),)
+    plan = stack_pass.plan_stacks({100: (1, 0.95), 101: (1, 0.92)}, {})
+    assert plan.stacks == (stack_pass.NewStack(1, ((100, 0.95), (101, 0.92))),)
     assert plan.joins == ()
 
 
 def test_an_original_in_a_group_takes_its_edit_in_and_the_reason_stays() -> None:
-    plan = service.plan_stacks({100: (1, 0.95)}, {1: held(G1, 'near_copy', 1)})
+    plan = stack_pass.plan_stacks({100: (1, 0.95)}, {1: held(G1, 'near_copy', 1)})
     assert plan.stacks == ()
-    assert plan.joins == (service.Join(100, 1, G1, 0.95),)
+    assert plan.joins == (stack_pass.Join(100, 1, G1, 0.95),)
 
 
 def test_an_edit_in_a_near_copy_group_takes_its_original_in() -> None:
-    plan = service.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'near_copy', 100)})
-    assert plan.joins == (service.Join(1, 100, G1, 0.95),)
+    plan = stack_pass.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'near_copy', 100)})
+    assert plan.joins == (stack_pass.Join(1, 100, G1, 0.95),)
 
 
 def test_an_edit_already_stacked_with_another_original_keeps_that_stack() -> None:
-    plan = service.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'edited_copy', 2)})
+    plan = stack_pass.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'edited_copy', 2)})
     assert plan.empty
 
 
 def test_photos_in_two_different_groups_are_left_alone() -> None:
-    plan = service.plan_stacks(
+    plan = stack_pass.plan_stacks(
         {100: (1, 0.95)}, {1: held(G1, 'near_copy', 1), 100: held(G2, 'near_copy', 100)}
     )
     assert plan.empty
@@ -115,15 +120,15 @@ def test_photos_in_two_different_groups_are_left_alone() -> None:
 
 def test_a_second_pass_writes_nothing() -> None:
     best = {100: (1, 0.95), 101: (1, 0.92)}
-    first = service.plan_stacks(best, {})
+    first = stack_pass.plan_stacks(best, {})
     assert not first.empty
     both = held(G1, 'edited_copy', 1, 3)
-    again = service.plan_stacks(best, {1: both, 100: both, 101: both})
+    again = stack_pass.plan_stacks(best, {1: both, 100: both, 101: both})
     assert again.empty
 
 
 def test_an_original_joins_only_one_group() -> None:
-    plan = service.plan_stacks(
+    plan = stack_pass.plan_stacks(
         {100: (1, 0.95), 101: (1, 0.94)},
         {100: held(G1, 'near_copy', 100), 101: held(G2, 'near_copy', 101)},
     )
@@ -147,9 +152,9 @@ async def test_each_core_encoder_has_a_cut_so_its_pass_runs(
         for page in empty:
             yield page
 
-    monkeypatch.setattr(service, '_page_keys', no_pages)
+    monkeypatch.setattr(stack_pass, 'page_keys', no_pages)
     env: Any = SimpleNamespace(plan=SimpleNamespace(space_key=space_key))
-    assert await service.stack_edited_copies(env, uuid.uuid4(), None) == service.Outcome()
+    assert await service.stack_edited_copies(env, uuid.uuid4(), None) == stack_pass.Outcome()
 
 
 T1 = dt.datetime.fromisoformat('2024-05-01T10:00:00')
@@ -227,7 +232,7 @@ def _current_run(world: dict[str, Any]) -> uuid.UUID:
     return rows[0][0]
 
 
-async def _run_pass(world: dict[str, Any]) -> service.Outcome:
+async def _run_pass(world: dict[str, Any]) -> stack_pass.Outcome:
     return await service.stack_edited_copies(_env(world), _current_run(world), None)
 
 
@@ -314,11 +319,15 @@ async def test_an_encoder_without_a_cut_writes_nothing(
 def pass_calls(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     calls: list[Any] = []
 
-    async def stack(env: Any, run: Any, touched: Any) -> service.Outcome:
+    async def stack(env: Any, run: Any, touched: Any) -> stack_pass.Outcome:
         calls.append((run, touched))
-        return service.Outcome()
+        return stack_pass.Outcome()
+
+    async def no_raw_pairs(*_a: Any) -> raw_pair_pass.Result:
+        return raw_pair_pass.Result()
 
     monkeypatch.setattr(service, 'stack_edited_copies', stack)
+    monkeypatch.setattr(raw_pair_pass, 'stack_raw_pairs', no_raw_pairs)
     return calls
 
 
@@ -335,7 +344,7 @@ async def test_a_library_run_stacks_the_edited_copies_of_the_photos_it_touched(
 async def test_a_refused_pass_leaves_the_run_standing(
     bound_library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def refuse(*_a: Any) -> service.Outcome:
+    async def refuse(*_a: Any) -> stack_pass.Outcome:
         raise EditedCopyCutMissingError('no cut')
 
     monkeypatch.setattr(service, 'stack_edited_copies', refuse)
@@ -346,7 +355,7 @@ async def test_a_refused_pass_leaves_the_run_standing(
 async def test_any_other_failure_of_the_pass_ends_the_job(
     bound_library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def fail(*_a: Any) -> service.Outcome:
+    async def fail(*_a: Any) -> stack_pass.Outcome:
         raise RuntimeError('db')
 
     monkeypatch.setattr(service, 'stack_edited_copies', fail)
@@ -409,9 +418,7 @@ def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
     from src.domain.stack_words import REASON_LABELS, reason_label
     from src.schemas.curation.library_curate import StackReason
 
-    # ``raw_pair`` is in the stored list since revision 0085; its label and wire value come with lane CQ10
-    served = set(STACK_REASONS) - {'raw_pair'}
-    assert set(get_args(StackReason)) == served == set(REASON_LABELS)
+    assert set(get_args(StackReason)) == set(STACK_REASONS) == set(REASON_LABELS)
     assert reason_label('edited_copy') == 'Edited copy'
     with pytest.raises(KeyError):
         reason_label('burst')
@@ -420,8 +427,7 @@ def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
 def test_the_stack_reason_check_and_the_rule_agree() -> None:
     from src.db.models.near_dup import STACK_REASONS
 
-    # the rule of ``raw_pair`` comes with lane CQ10; the stored list has had it since revision 0085
-    assert {rule.NEAR_COPY, rule.EDITED_COPY} == set(STACK_REASONS) - {'raw_pair'}
+    assert {rule.NEAR_COPY, rule.EDITED_COPY, raw_pairs.RAW_PAIR} == set(STACK_REASONS)
 
 
 @pytest.mark.db

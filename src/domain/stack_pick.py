@@ -18,9 +18,12 @@ from bisect import bisect_left
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
+from src.domain.edited_copies import EDITED_COPY
+from src.domain.raw_pairs import RAW_PAIR
+
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 TIERS: Final[tuple[str, ...]] = (
     'utility',
@@ -46,6 +49,8 @@ TIER_LABELS: Final[Mapping[str, str]] = {
 }
 """The sentence served for a tier a member wins at."""
 PICKED_LABEL: Final = 'Your pick'
+UNRANKED_REASONS: Final = (EDITED_COPY, RAW_PAIR)
+"""The stack reasons the tiers never rank: the top of an edit's stack is its original, of a RAW pair's its still."""
 """The sentence served first for a member a person chose as the top."""
 TIER_HELP: Final[Mapping[str, str]] = {
     'utility': 'A photo that is a screenshot or a document ranks below one that is not.',
@@ -156,3 +161,11 @@ def rank(members: Sequence[Member], weights: Mapping[str, float] | None = None) 
             )
         )
     return out
+
+
+def fixed_top(reason: str, auto_top_key: int | None, shown: Collection[int]) -> int | None:
+    """The photo that stands for a stack the tiers never rank (:data:`UNRANKED_REASONS`): its stored
+    automatic top while that photo is shown; ``None`` for any other stack (the tiers decide)."""
+    if reason in UNRANKED_REASONS and auto_top_key in shown:
+        return auto_top_key
+    return None

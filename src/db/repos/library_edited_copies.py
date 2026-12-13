@@ -11,7 +11,8 @@ Statements, with the index each one reads (every plan runs as the application ro
   and the vector cosine are the caller's.
 - ``memberships``: the groups of the run that hold the named photos, by ``near_dup_members`` primary key
   ``(run_id, purpose, member_id)`` and ``near_dup_groups`` primary key.
-- ``write_edited_group``: one group and its members, ``write_groups`` plus the reason.
+- ``write_stack_group``: one group and its members, ``write_groups`` plus the reason (the RAW-pair pass
+  ``src.services.library.stack_pass`` writes through it as well, with ``raw_pair``).
 - ``join_group``: one member row, and the group row by primary key.
 """
 
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import text
 
 from src.db.repos.near_dup import GroupToWrite, new_ids, write_groups
-from src.domain.edited_copies import EDITED_COPY, WINDOW_SECONDS
+from src.domain.edited_copies import WINDOW_SECONDS
 
 
 if TYPE_CHECKING:
@@ -147,11 +148,12 @@ async def memberships(
     return {int(r[0]): Held(r[1], r[2], int(r[3]), int(r[4])) for r in found}
 
 
-async def write_edited_group(
-    session: AsyncSession, run_id: uuid.UUID, original: int, edits: Mapping[int, float]
+async def write_stack_group(
+    session: AsyncSession, run_id: uuid.UUID, reason: str, original: int, edits: Mapping[int, float]
 ) -> uuid.UUID:
-    """A group of reason ``edited_copy``: the original is the representative and the automatic top, each
-    edit sits at its cosine with the original. Returns the lineage id."""
+    """A group of reason ``reason`` (``edited_copy`` or ``raw_pair``): the original (the still of a RAW pair) is
+    the representative and the automatic top, each edit (the RAW) sits at its cosine with it. Returns the
+    lineage id."""
     (lineage,) = await new_ids(session, 1)
     lowest = min(edits.values())
     members = sorted({original, *edits})
@@ -168,7 +170,7 @@ async def write_edited_group(
                 min_edge_cosine=lowest,
                 min_cosine_to_rep=lowest,
                 auto_top_key=original,
-                reason=EDITED_COPY,
+                reason=reason,
             )
         ],
     )

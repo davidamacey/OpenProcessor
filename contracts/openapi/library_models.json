@@ -7831,6 +7831,7 @@
             "enum": [
               "locked",
               "edited_copy",
+              "raw_pair",
               "model_used",
               "in_holdout",
               "person_pick"
@@ -43816,7 +43817,8 @@
             "description": "Why the photos are one stack: near copies of one shot, or an edit made in another app stacked with its unedited original (its top is the original).",
             "enum": [
               "near_copy",
-              "edited_copy"
+              "edited_copy",
+              "raw_pair"
             ],
             "title": "Reason",
             "type": "string"
@@ -44223,7 +44225,8 @@
             "description": "Why the photos are one stack: near copies of one shot, or an edit made in another app stacked with its unedited original.",
             "enum": [
               "near_copy",
-              "edited_copy"
+              "edited_copy",
+              "raw_pair"
             ],
             "title": "Reason",
             "type": "string"

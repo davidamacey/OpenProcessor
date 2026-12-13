@@ -71,7 +71,7 @@ SweepState = Literal['done', 'failed']
 Evidence = Literal['face', 'context', 'body']
 CandidateDecision = Literal['forced', 'released']
 TopSource = Literal['auto', 'human']
-StackReason = Literal['near_copy', 'edited_copy']
+StackReason = Literal['near_copy', 'edited_copy', 'raw_pair']
 Suggestion = Literal['pick', 'reject', 'none']
 CullAccept = Literal['pick', 'reject', 'both']
 
