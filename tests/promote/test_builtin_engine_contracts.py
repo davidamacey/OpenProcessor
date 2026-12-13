@@ -32,13 +32,31 @@ MODELS = Path(__file__).resolve().parents[2] / 'models'
 DTYPES = {'UINT8': 'uint8', 'FP32': 'fp32', 'FP16': 'fp16', 'INT32': 'int32', 'INT64': 'int64'}
 
 
+#: Shipped configs the registry carries no row for. The face landmarker pair runs on the frame engine's own
+#: executor, a feature that degrades and never gates readiness (``scripts/lib/model_groups.sh``); the PE variants
+#: are opt-in builds that no install group, preload or catalog row names (``tests/installer/test_pe_variants_opt_in.py``).
+NOT_REGISTERED = frozenset(
+    {
+        'facemesh_v2',
+        'blendshape_v2',
+        'pe_crop_encoder_168',
+        'pe_crop_encoder_112',
+        'pe_b16_crop_encoder',
+        'pe_b16_text_encoder',
+        'pe_s16_crop_encoder',
+        'pe_t16_crop_encoder',
+    }
+)
+
+
 def shipped_engines() -> list[str]:
-    """Models whose config.pbtxt names a platform (TensorRT or ONNX); the python-backend
-    models run no engine of their own."""
+    """Models whose config.pbtxt names a platform (TensorRT or ONNX), less the ones the registry does not carry;
+    the python-backend models run no engine of their own."""
     return sorted(
         d.name
         for d in MODELS.iterdir()
-        if (d / 'config.pbtxt').is_file()
+        if d.name not in NOT_REGISTERED
+        and (d / 'config.pbtxt').is_file()
         and re.search(r'^platform:', (d / 'config.pbtxt').read_text(), re.MULTILINE)
     )
 
@@ -59,6 +77,10 @@ def tensors(name: str) -> tuple[list[tuple[str, list[int]]], list[tuple[str, lis
     return parse(inputs_text), parse(
         outputs_text.split('dynamic_batching')[0].split('instance_group')[0]
     )
+
+
+def test_every_model_left_out_of_the_registry_is_still_shipped() -> None:
+    assert all((MODELS / name / 'config.pbtxt').is_file() for name in NOT_REGISTERED)
 
 
 def test_the_seed_covers_exactly_the_shipped_engines() -> None:
