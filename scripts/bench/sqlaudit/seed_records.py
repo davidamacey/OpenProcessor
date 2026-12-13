@@ -135,12 +135,11 @@ def _record_job(
     from src.config.job_kinds import KINDS
 
     owner = wire_id(slug, f'{label}-job', n)
-    conn.execute(
-        'INSERT INTO jobs (id, project_id, kind, scope, queue, status, params, progress, result, attempt, '
-        'max_attempts, max_queue_wait, requested_by, created_at, queued_at, started_at, finished_at) '
-        "SELECT %s, %s, %s, '', %s, 'completed', '{}', '{}', '{}', 1, 3, interval '1 day', %s, %s, %s, %s, %s",
-        (owner, project, kind, KINDS[kind].queue, ACTOR, ANCHOR, ANCHOR, ANCHOR, ANCHOR),
-    )
+    row = (
+        owner, project, kind, '', KINDS[kind].queue, 'completed', '{}', '{}', '{}', None, None, 1, 3,
+        timedelta(days=1), ACTOR, None, ANCHOR, ANCHOR, ANCHOR, ANCHOR, ANCHOR, None,
+    )  # fmt: skip
+    copy_rows(conn, 'jobs', JOB_COLUMNS, [row])
     return owner
 
 
