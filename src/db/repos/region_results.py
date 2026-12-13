@@ -77,6 +77,10 @@ class NewBox:
     confidence: str | None = None
     rejection_reason: str | None = None
     texts: Sequence[Mapping[str, Any]] = ()
+    sharpness: float | None = None
+    """The Laplacian variance of the box, as ``detections.blur_lap_var``; ``None`` when not measured."""
+    exposure_dark: float | None = None
+    exposure_bright: float | None = None
 
 
 @dataclass(frozen=True)
@@ -226,6 +230,9 @@ def _writes(
                     'source': box.source,
                     'confidence': box.confidence,
                     'rejection_reason': box.rejection_reason,
+                    'sharpness': box.sharpness,
+                    'exposure_dark': box.exposure_dark,
+                    'exposure_bright': box.exposure_bright,
                 }
             )
             text_rows += [{'item_key': item.item_key, 'box_id': box_id, **t} for t in box.texts]

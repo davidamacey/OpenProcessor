@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from src.domain.region_boxes import RegionBox
     from src.services.curation.assist.slot_write import RunMeta
     from src.services.curation.item_cuts import ItemCuts
+    from src.services.detection.crop_quality import BoxQuality
     from src.services.detection.region_text import OcrLine
     from src.services.labeling.vlm_client import VlmIdentity
 
@@ -183,6 +184,9 @@ class _ItemTask:
     # by the box's id in ``pending_boxes`` (a placeholder for a fresh box;
     # the writer maps them onto the ids the write gives the boxes).
     box_vectors: dict[str, list[float]] = field(default_factory=dict)
+    # The same boxes' sharpness and dark and bright shares (``region_embed_stage``), keyed alike; a box the
+    # engine counted no pixel in has no entry.
+    box_quality: dict[str, BoxQuality] = field(default_factory=dict)
     # Detection trace — list of "<detector>:<tag>" strings the task
     # accumulates as it moves through the cascade, serialized as
     # ``region_detector_chain`` on every write that produces a

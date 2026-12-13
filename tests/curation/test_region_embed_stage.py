@@ -57,7 +57,14 @@ class _FakeEngine:
             return self.answer
         vectors = np.zeros((len(boxes), 4), np.float32)
         vectors[:, 0] = boxes[:, 0] + 1.0
-        return type('Answer', (), {'outputs': {engine_out.CROP_EMBEDDINGS: vectors}})()
+        n = len(boxes)
+        outputs = {
+            engine_out.CROP_EMBEDDINGS: vectors,
+            # the frame's row first, then one per box: 10 pixels, Laplacian sums giving variance 2.0
+            engine_out.BLUR_SUMS: np.array([[100, 0, 500], *([[10, 10, 30]] * n)], np.int64),
+            engine_out.BOX_EXPOSURE: np.array([[100, 0, 0], *([[10, 3, 1]] * n)], np.int64),
+        }
+        return type('Answer', (), {'outputs': outputs})()
 
 
 @pytest.fixture
@@ -173,3 +180,45 @@ async def test_cancellation_is_not_swallowed(
     monkeypatch.setattr(stage, 'call_frame_engine', cancelled)
     with pytest.raises(asyncio.CancelledError):
         await stage.embed_written_regions([_make_task(boxes=[_box('b1')])], object())
+
+
+@pytest.mark.asyncio
+async def test_each_accepted_box_carries_its_sharpness_and_dark_and_bright_shares(
+    engine: _FakeEngine,
+) -> None:
+    t = _make_task(boxes=[_box('b1', x=0.1), _box('b2', x=0.5)])
+    await stage.embed_written_regions([t], object())
+    assert set(t.box_quality) == {'b1', 'b2'}
+    assert tuple(t.box_quality['b1']) == (2.0, 0.3, 0.1)
+
+
+@pytest.mark.asyncio
+async def test_a_box_the_engine_counted_no_pixel_in_has_no_measure(
+    engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def zero_row(pool: Any, photo: Any, plan: Any, boxes: np.ndarray, *, caller: str) -> Any:
+        answer = await engine(pool, photo, plan, boxes, caller=caller)
+        answer.outputs[engine_out.BOX_EXPOSURE][1] = [0, 0, 0]
+        return answer
+
+    monkeypatch.setattr(stage, 'call_frame_engine', zero_row)
+    t = _make_task(boxes=[_box('b1', x=0.1), _box('b2', x=0.5)])
+    await stage.embed_written_regions([t], object())
+    assert set(t.box_quality) == {'b2'}
+    assert set(t.box_vectors) == {'b1', 'b2'}
+
+
+@pytest.mark.asyncio
+async def test_an_answer_with_the_wrong_number_of_sums_rows_gives_no_vector_and_no_measure(
+    engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def short(pool: Any, photo: Any, plan: Any, boxes: np.ndarray, *, caller: str) -> Any:
+        answer = await engine(pool, photo, plan, boxes, caller=caller)
+        answer.outputs[engine_out.BOX_EXPOSURE] = answer.outputs[engine_out.BOX_EXPOSURE][:1]
+        return answer
+
+    monkeypatch.setattr(stage, 'call_frame_engine', short)
+    t = _make_task(boxes=[_box('b1')])
+    await stage.embed_written_regions([t], object())
+    assert not t.box_quality
+    assert not t.box_vectors
