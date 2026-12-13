@@ -23,6 +23,7 @@ const pt = (lat: number, lon: number, seen_utc: string | null = null) => ({
   lon,
   seen_utc,
   sighting_id: `p.c.${lat}`,
+  open: { image_id: `img${lat}`, t: null },
 });
 
 describe('the facts under a vehicle', () => {

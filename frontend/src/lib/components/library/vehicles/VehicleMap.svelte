@@ -1,13 +1,15 @@
 <script lang="ts">
   /**
    * Where one plate was read, on the map (MapLibre GL JS, https://maplibre.org/maplibre-gl-js/docs/):
-   * each served drive as a line (a gap over 30 minutes starts a new one) and every place as a dot.
+   * each served drive as a line (a gap over 30 minutes starts a new one) and every place as a dot that opens its photo, or its video at the second the vehicle came into view.
    * Positions, drives and the sentence for an empty map are the server's; the basemap comes from
    * the tile address the server gives. Without a map for the library, or without positions, the
    * card says why. A list of the drives below the map reads the same data for a screen reader.
    */
   import { onMount, untrack } from 'svelte';
-  import type { GeoJSONSource } from 'maplibre-gl';
+  import type { GeoJSONSource, MapLayerMouseEvent } from 'maplibre-gl';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { createMap, tokenColour } from '$components/library/places/mapSetup';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -25,8 +27,10 @@
 
   interface Props {
     vehicleId: string;
+    /** The plate text: the viewer a place opens is narrowed by it, as a sighting's is. */
+    plate: string;
   }
-  let { vehicleId }: Props = $props();
+  let { vehicleId, plate }: Props = $props();
 
   /** What a GeoJSON source takes. */
   type GeoData = Parameters<GeoJSONSource['setData']>[0];
@@ -99,7 +103,7 @@
       });
       made.addSource('places', {
         type: 'geojson',
-        data: drivePoints(drives.segments) as unknown as GeoData,
+        data: drivePoints(drives.segments, plate) as unknown as GeoData,
       });
       made.addLayer({
         id: 'places',
@@ -112,6 +116,13 @@
           'circle-stroke-color': 'rgb(255, 255, 255)',
         },
       });
+      // A place opens what the server says its sighting opens.
+      made.on('click', 'places', (e: MapLayerMouseEvent) => {
+        const href = e.features?.[0]?.properties?.href;
+        if (typeof href === 'string') void goto(resolve(href as '/'));
+      });
+      made.on('mouseenter', 'places', () => (made.getCanvas().style.cursor = 'pointer'));
+      made.on('mouseleave', 'places', () => (made.getCanvas().style.cursor = ''));
     });
     return () => {
       made.remove();

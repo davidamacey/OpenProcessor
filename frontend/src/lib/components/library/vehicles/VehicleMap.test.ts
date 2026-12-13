@@ -11,7 +11,10 @@ const world = vi.hoisted(() => ({
   bounds: null as number[] | null,
   removed: 0,
   noWebgl: false,
+  clicks: [] as ((e: unknown) => void)[],
+  goto: vi.fn(),
 }));
+vi.mock('$app/navigation', () => ({ goto: world.goto }));
 const api = vi.hoisted(() => ({ getVehicleMap: vi.fn(), getLibraryMapMeta: vi.fn() }));
 vi.mock('$lib/api_libraryVehicles', () => ({ getVehicleMap: api.getVehicleMap }));
 vi.mock('$lib/api_map', () => ({ getLibraryMapMeta: api.getLibraryMapMeta }));
@@ -29,9 +32,11 @@ vi.mock('$components/library/places/mapSetup', () => ({
       return null;
     }
     const map = {
-      on: (type: string, fn: () => void) => {
-        if (type === 'load') queueMicrotask(fn);
+      on: (type: string, layerOrFn: string | (() => void), fn?: (e: unknown) => void) => {
+        if (type === 'load') queueMicrotask(layerOrFn as () => void);
+        if (type === 'click' && layerOrFn === 'places') world.clicks.push(fn!);
       },
+      getCanvas: () => ({ style: {} }),
       addSource: (id: string, source: { data: unknown }) =>
         world.sources.set(id, source.data),
       addLayer: (layer: { id: string }) => world.layers.push(layer.id),
@@ -50,6 +55,7 @@ const pt = (
   lon,
   seen_utc,
   sighting_id: `p.c.${lat}`,
+  open: { image_id: `img${lat}`, t: lat === 41 ? 12 : null },
 });
 const served = (over: Partial<VehicleMap> = {}): VehicleMap => ({
   vehicle_id: 'v1',
@@ -67,12 +73,14 @@ beforeEach(() => {
   world.layers.length = 0;
   world.removed = 0;
   world.noWebgl = false;
+  world.clicks.length = 0;
+  world.goto.mockReset();
 });
 
 describe('VehicleMap', () => {
   it('draws each drive as a line and every place as a dot, and says what it shows', async () => {
     api.getVehicleMap.mockResolvedValue(served({ thinned: true }));
-    const el = mountUi(VehicleMapView, { vehicleId: 'v1' });
+    const el = mountUi(VehicleMapView, { vehicleId: 'v1', plate: 'AB-123-CD' });
     await vi.waitFor(() => expect(world.layers).toEqual(['drives', 'places']));
     const lines = world.sources.get('drives') as {
       features: { geometry: { coordinates: number[][] } }[];
@@ -88,11 +96,30 @@ describe('VehicleMap', () => {
     expect(summary).toContain('left out');
   });
 
+  it('opens what the server says a place opens: the photo, or the video at the second the vehicle came into view', async () => {
+    api.getVehicleMap.mockResolvedValue(served());
+    mountUi(VehicleMapView, { vehicleId: 'v1', plate: 'AB-123-CD' });
+    await vi.waitFor(() => expect(world.clicks).toHaveLength(1));
+    const features = (
+      world.sources.get('places') as { features: { properties: unknown }[] }
+    ).features;
+    world.clicks[0]!({ features: [features[0]] });
+    world.clicks[0]!({ features: [features[2]] });
+    const [photo, video] = world.goto.mock.calls.map(
+      (c) => new URL(c[0] as string, 'http://x'),
+    );
+    expect(photo!.pathname).toContain('/library/photo/img38.7');
+    expect(photo!.searchParams.has('t')).toBe(false);
+    expect(photo!.searchParams.get('plate_text')).toBe('AB-123-CD');
+    expect(video!.pathname).toContain('/library/photo/img41');
+    expect(video!.searchParams.get('t')).toBe('12');
+  });
+
   it('says the served sentence when the map is empty', async () => {
     api.getVehicleMap.mockResolvedValue(
       served({ segments: [], note: 'This library keeps no positions.' }),
     );
-    const el = mountUi(VehicleMapView, { vehicleId: 'v1' });
+    const el = mountUi(VehicleMapView, { vehicleId: 'v1', plate: 'AB-123-CD' });
     await vi.waitFor(() =>
       expect(el.textContent).toContain('This library keeps no positions.'),
     );
@@ -102,7 +129,7 @@ describe('VehicleMap', () => {
   it('says there is no map for a library whose map is off, and still draws nothing', async () => {
     api.getLibraryMapMeta.mockResolvedValue(mapMeta({ available: false }));
     api.getVehicleMap.mockResolvedValue(served());
-    const el = mountUi(VehicleMapView, { vehicleId: 'v1' });
+    const el = mountUi(VehicleMapView, { vehicleId: 'v1', plate: 'AB-123-CD' });
     await vi.waitFor(() => expect(el.textContent).toContain('No map for this library'));
     expect(world.layers).toEqual([]);
   });
@@ -110,7 +137,7 @@ describe('VehicleMap', () => {
   it('says so when the browser cannot start WebGL2', async () => {
     world.noWebgl = true;
     api.getVehicleMap.mockResolvedValue(served());
-    const el = mountUi(VehicleMapView, { vehicleId: 'v1' });
+    const el = mountUi(VehicleMapView, { vehicleId: 'v1', plate: 'AB-123-CD' });
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid="map-webgl-unsupported"]')).not.toBeNull(),
     );
@@ -118,7 +145,7 @@ describe('VehicleMap', () => {
 
   it('shows a failed read with a retry', async () => {
     api.getVehicleMap.mockRejectedValueOnce(new Error('boom'));
-    const el = mountUi(VehicleMapView, { vehicleId: 'v1' });
+    const el = mountUi(VehicleMapView, { vehicleId: 'v1', plate: 'AB-123-CD' });
     await vi.waitFor(() => expect(el.textContent).toContain('The map did not load'));
     api.getVehicleMap.mockResolvedValue(served());
     [...el.querySelectorAll('button')]

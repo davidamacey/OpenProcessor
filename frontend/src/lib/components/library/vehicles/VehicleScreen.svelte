@@ -109,7 +109,7 @@
     {#if active === 'sightings'}
       <VehicleTimeline {vehicleId} plate={vehicle.text} count={vehicle.sighting_count} />
     {:else if active === 'map'}
-      <VehicleMap {vehicleId} />
+      <VehicleMap {vehicleId} plate={vehicle.text} />
     {:else if active === 'together'}
       <VehicleTogether {vehicleId} />
     {:else}

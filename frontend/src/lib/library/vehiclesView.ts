@@ -138,7 +138,7 @@ interface DrivePoints {
   type: 'FeatureCollection';
   features: {
     type: 'Feature';
-    properties: { sighting_id: string };
+    properties: { sighting_id: string; href: string };
     geometry: { type: 'Point'; coordinates: number[] };
   }[];
 }
@@ -157,13 +157,17 @@ export function driveLines(segments: readonly (readonly MapPoint[])[]): DriveLin
   };
 }
 
-/** Every served place as a point. */
-export function drivePoints(segments: readonly (readonly MapPoint[])[]): DrivePoints {
+/** Every served place as a point that carries the app path its press opens (the same as its
+ *  sighting's, from the served `open`). */
+export function drivePoints(
+  segments: readonly (readonly MapPoint[])[],
+  plate: string,
+): DrivePoints {
   return {
     type: 'FeatureCollection',
     features: segments.flat().map((p) => ({
       type: 'Feature',
-      properties: { sighting_id: p.sighting_id },
+      properties: { sighting_id: p.sighting_id, href: sightingHref(p, plate) },
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
     })),
   };
