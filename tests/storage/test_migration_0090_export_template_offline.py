@@ -48,7 +48,7 @@ def downgrade_sql() -> str:
 
 def test_the_revision_chains_on_0089_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0090_export_template_kind' == HEAD
+    assert module.revision == '0090_export_template_kind' != HEAD
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0089_expressions_stage'
     named = {

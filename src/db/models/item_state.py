@@ -9,6 +9,7 @@ import uuid
 
 from sqlalchemy import (
     BigInteger,
+    Computed,
     ForeignKey,
     Identity,
     Index,
@@ -16,7 +17,6 @@ from sqlalchemy import (
     SmallInteger,
     UniqueConstraint,
     Uuid,
-    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -281,6 +281,11 @@ class BoxStateRow(Base):
     text_frames: Mapped[int | None] = mapped_column(SmallInteger)
     text_frames_agree: Mapped[int | None] = mapped_column(SmallInteger)
     text_vote_id: Mapped[uuid.UUID | None]
+    text_key: Mapped[str | None] = mapped_column(
+        Computed('txt.lookalike_key(text_fold)', persisted=True)
+    )
+    """The look-alike search key of ``text_fold``, written by the database: a plain column, because a qual on
+    ``txt.lookalike_key`` is not leakproof and so cannot be an index condition under row-level security."""
 
 
 # X6, X26, X27, X33
@@ -308,6 +313,6 @@ Index(
 Index(
     'ix_box_state_text_key',
     BoxStateRow.project_id,
-    func.txt.lookalike_key(BoxStateRow.text_fold),
-    postgresql_where=text('text_fold IS NOT NULL'),
+    BoxStateRow.text_key,
+    postgresql_where=text('text_key IS NOT NULL'),
 )

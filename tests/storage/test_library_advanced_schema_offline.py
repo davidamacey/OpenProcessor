@@ -50,8 +50,8 @@ MODULE = 'src.db.migrations.versions.0020_library_advanced'
 VERSIONS = Path('src/db/migrations/versions')
 
 
-#: Columns a revision after this chapter appended to these tables (0073 stores the processing choice).
-LATER_COLUMNS = {'project_settings': ('processing', 'video_processing')}
+#: Columns a revision after this chapter appended to these tables (0073 stores the processing choice, 0091 the look-alike key of a plate).
+LATER_COLUMNS = {'project_settings': ('processing', 'video_processing'), 'box_state': ('text_key',)}
 
 
 def _render(module_name: str, name: str) -> str:

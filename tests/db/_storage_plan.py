@@ -434,6 +434,8 @@ ADDED_COLUMNS_0087 = {
 }
 # revision 0088: the stored digest of a capture's camera body
 ADDED_COLUMNS_0088 = camera_clock.ADDED_COLUMNS
+# revision 0091: the stored look-alike key of a photo's plate reading
+ADDED_COLUMNS_0091 = {'box_state': ('text_key',)}
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -459,6 +461,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0085.get(table, ()),  # 0085
         *ADDED_COLUMNS_0087.get(table, ()),  # 0087
         *ADDED_COLUMNS_0088.get(table, ()),  # 0088
+        *ADDED_COLUMNS_0091.get(table, ()),  # 0091
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
