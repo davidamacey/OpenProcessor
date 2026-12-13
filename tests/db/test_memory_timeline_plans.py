@@ -11,6 +11,7 @@ memory answers.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Any
 
 import _library_photos_seed as seed
@@ -19,6 +20,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import memory_timeline_reads as reads
 
@@ -110,13 +112,22 @@ def _seed_memories(conn: Any, project: Any) -> None:
     )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed.seed_library_photos(conn)
+    _seed_memories(conn, project)
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
+    project = uuid.UUID(handle['project'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_photos(conn)
-        _seed_memories(conn, project)
         chosen = conn.execute(
             "SELECT entity_key, entity_id FROM entities WHERE project_id = %s AND kind = 'memory' "
             'ORDER BY entity_key LIMIT 1 OFFSET 17',

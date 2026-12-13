@@ -21,6 +21,7 @@ from _plan_seed import NEIGHBOUR_PHOTOS, boxes, detections_and_results, library,
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo
 from fixtures.job_rows import insert_row
+from fixtures.seed_cache import Seed, seed_handle
 from psycopg.types.json import Jsonb
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
@@ -218,24 +219,44 @@ POLL_JOB_ITEMS_EVERY = 5
 FINISHED_JOBS = 300
 
 
+def _seed_poll(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'poll-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = detections_and_results(conn, project)
+    neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+    boxes(conn, project, det)
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, '
+        "started_at, finished_at) SELECT %s, CASE WHEN n %% 3 = 0 THEN 'assist_run' ELSE 'noop' END, "
+        "'jobs', 'completed', interval '1 hour', 'test', now() - n * interval '1 hour', now() "
+        'FROM generate_series(1, %s) n',
+        (project, FINISHED_JOBS),
+    )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed_poll,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'item_region_results',
+        'region_boxes',
+        'box_state',
+        'jobs',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def poll_project(pg: Any) -> uuid.UUID:
     """A project at the size a library holds with a backlog of pending region results, a box on each
     item, a running assist job holding a fifth of the items and the project's finished jobs, another
     project's rows beside them; analysed, no planner option set."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'poll-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        det = detections_and_results(conn, project)
-        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
-        boxes(conn, project, det)
-        conn.execute(
-            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, '
-            "started_at, finished_at) SELECT %s, CASE WHEN n %% 3 = 0 THEN 'assist_run' ELSE 'noop' END, "
-            "'jobs', 'completed', interval '1 hour', 'test', now() - n * interval '1 hour', now() "
-            'FROM generate_series(1, %s) n',
-            (project, FINISHED_JOBS),
-        )
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
     job = insert_row(pg, project, 'running', 'assist_run', started_at=dt.datetime.now(dt.UTC))
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
@@ -244,7 +265,7 @@ def poll_project(pg: Any) -> uuid.UUID:
             'AND item_key %% %s = 0',
             (job, project, POLL_JOB_ITEMS_EVERY),
         )
-        conn.execute('ANALYZE')
+        conn.execute('ANALYZE jobs, job_items')
     return project
 
 
