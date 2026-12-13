@@ -87,7 +87,7 @@ def world(planner: tuple[Any, dict[str, Any]]) -> tuple[Any, dict[str, Any]]:
         conn.execute(statement)
     conn.execute(
         f'INSERT INTO {table} (subject_key, project_id, input_rev, embedding) '  # nosec B608  validated name
-        "SELECT track_key, project_id, 0, ('[' || array_to_string(ARRAY(SELECT ((track_key * k) % 97) / 97.0 "
+        "SELECT track_key, project_id, 0, ('[' || array_to_string(ARRAY(SELECT ((track_key * k) %% 97) / 97.0 "
         "FROM generate_series(1, 8) k), ',') || ']')::halfvec "
         'FROM video_object_tracks WHERE project_id = %s',
         (project,),
