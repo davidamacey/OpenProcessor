@@ -1,0 +1,165 @@
+"""The seed server's helper (``tests/fixtures/seed_server.py``) and its compose file, offline.
+
+The helper's ``url``, ``status`` and ``reset`` run against a recorded fake connection and a fake Docker
+runner; the compose file is read as data. Plan: ``docs/design/db_test_speed_plan.md`` section 5.4.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import yaml
+
+from tests.fixtures import postgres, seed_server
+
+
+if TYPE_CHECKING:
+    import pytest
+
+
+COMPOSE = Path(__file__).resolve().parents[2] / 'docker' / 'test' / 'compose.seed.yml'
+
+
+class FakeCursor:
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self._rows = rows
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self._rows
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self._rows[0] if self._rows else None
+
+
+class FakeConnection:
+    """Records every statement as text; answers a SELECT from ``answers`` by a fragment of its text."""
+
+    def __init__(
+        self, log: list[tuple[str, str]], dbname: str, answers: dict[str, list[tuple[Any, ...]]]
+    ) -> None:
+        self.log, self.dbname, self.answers = log, dbname, answers
+
+    def __enter__(self) -> FakeConnection:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, query: Any, params: Any = None) -> FakeCursor:
+        text = query if isinstance(query, str) else query.as_string(None)
+        self.log.append((self.dbname, text))
+        for fragment, rows in self.answers.items():
+            if fragment in text:
+                return FakeCursor(rows)
+        return FakeCursor([])
+
+
+def fake_connect(log: list[tuple[str, str]], answers: dict[str, list[tuple[Any, ...]]]) -> Any:
+    def connect(url: str, dbname: str) -> FakeConnection:
+        assert url.startswith('postgresql://op_super:')
+        return FakeConnection(log, dbname, answers)
+
+    return connect
+
+
+def test_url_is_built_from_the_port_and_the_test_superuser(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('OP_TEST_SEED_SERVER_PORT', raising=False)
+    assert (
+        seed_server.url()
+        == f'postgresql://op_super:{postgres._PASSWORDS["super"]}@127.0.0.1:4620/postgres'
+    )
+    monkeypatch.setenv('OP_TEST_SEED_SERVER_PORT', '4777')
+    assert seed_server.url().endswith('@127.0.0.1:4777/postgres')
+
+
+def test_status_prints_size_count_and_both_image_ids() -> None:
+    answers = {'seed_cache_entries': [(3, 5_368_709_120)]}
+    docker = {'container': 'sha256:aaa', 'image': 'sha256:bbb'}
+    text = seed_server.status(fake_connect([], answers), lambda what: docker[what])
+    assert 'entries: 3' in text
+    assert 'cache size: 5.0 GiB' in text
+    assert 'running container image: sha256:aaa' in text
+    assert f'{postgres.POSTGRES_IMAGE} image: sha256:bbb' in text
+    assert 'MISMATCH' in text
+
+
+def test_status_says_match_when_the_image_ids_agree() -> None:
+    text = seed_server.status(
+        fake_connect([], {'seed_cache_entries': [(0, 0)]}), lambda what: 'sha256:same'
+    )
+    assert 'MISMATCH' not in text
+    assert 'images match' in text
+
+
+def test_reset_emits_only_drop_database_and_registry_statements() -> None:
+    log: list[tuple[str, str]] = []
+    answers = {
+        'FROM pg_database': [
+            ('op_seed_registry',),
+            ('op_seed_base_ab12',),
+            ('op_seed_cd34',),
+            ('op_t_run_gw0_1',),
+        ],
+    }
+    seed_server.reset(fake_connect(log, answers))
+    statements = [text for _db, text in log if 'FROM pg_database' not in text]
+    allowed = ('ALTER DATABASE', 'DROP DATABASE', 'DELETE FROM "seed_')
+    assert statements, 'nothing was reset'
+    assert all(s.startswith(allowed) for s in statements), statements
+    dropped = [s for s in statements if s.startswith('DROP DATABASE')]
+    assert len(dropped) == 3
+    assert all('"op_seed_registry"' not in s for s in statements)
+    assert all('WITH (FORCE)' in s for s in dropped)
+    assert {'seed_cache_entries', 'seed_runs'} <= {
+        s.split()[2].strip('"') for s in statements if s.startswith('DELETE')
+    }
+
+
+def test_reset_runs_on_the_maintenance_database_and_the_registry_only() -> None:
+    log: list[tuple[str, str]] = []
+    seed_server.reset(
+        fake_connect(log, {'FROM pg_database': [('op_seed_registry',), ('op_seed_x',)]})
+    )
+    assert {db for db, _ in log} <= {'postgres', 'op_seed_registry'}
+
+
+def test_reset_without_a_registry_drops_nothing_else() -> None:
+    log: list[tuple[str, str]] = []
+    seed_server.reset(fake_connect(log, {'FROM pg_database': []}))
+    assert not [t for _d, t in log if t.startswith(('DROP', 'DELETE'))]
+
+
+def _compose() -> dict[str, Any]:
+    return yaml.safe_load(COMPOSE.read_text())
+
+
+def _settings(command: list[str]) -> dict[str, str]:
+    pairs = [command[i + 1] for i, a in enumerate(command) if a == '-c']
+    return dict(p.split('=', 1) for p in pairs)
+
+
+def test_compose_service_shape() -> None:
+    svc = _compose()['services']['seed-pg']
+    assert svc['restart'] == 'unless-stopped'
+    assert svc['shm_size'] == '1gb'
+    assert svc['healthcheck']['test'][0] in ('CMD', 'CMD-SHELL')
+    assert 'pg_isready' in ' '.join(svc['healthcheck']['test'])
+    assert svc['ports'] == ['127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}:5432']
+    assert '/etc/passwd:/etc/passwd:ro' in svc['volumes']
+    assert svc['image'] == '${POSTGRES_IMAGE:-' + postgres.POSTGRES_IMAGE + '}'
+    assert svc['environment']['POSTGRES_PASSWORD'] == postgres._PASSWORDS['super']
+    assert svc['environment']['POSTGRES_USER'] == 'op_super'
+
+
+def test_compose_is_durable_and_otherwise_shares_the_worker_settings() -> None:
+    mine = _settings(_compose()['services']['seed-pg']['command'])
+    shared = _settings(postgres.SERVER_COMMAND)
+    assert (mine['fsync'], mine['full_page_writes'], mine['synchronous_commit']) == (
+        'on',
+        'on',
+        'on',
+    )
+    for key, value in shared.items():
+        if key not in ('fsync', 'full_page_writes'):
+            assert mine.get(key) == value, key
