@@ -189,6 +189,7 @@ _put(
     'a phone backs up its videos as well as its photos: the presence and verify reads take either (chapter 16)',
     'PRESENT_SQL',
     'VERIFY_SQL',
+    'VERIFY_MEMBERS_SQL',
 )
 _put(
     _repo('phone_sync'),
