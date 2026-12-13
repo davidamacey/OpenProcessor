@@ -229,6 +229,20 @@ _put(
     "the columns of a photo read by key, with its locked flag (chapter 13): a video's row answers too",
     '_PHOTO_COLUMNS',
 )
+_put(
+    _repo('photo_reads'),
+    'both',
+    'a few photos by public id for the compare view (plan 17 section 5): the row carries `media_kind`, and the '
+    'service refuses a video',
+    'PHOTO_SOURCES_SQL',
+)
+_put(
+    _repo('library_compare_reads'),
+    'both',
+    "the folded time and the signals of the compare view's photos, read by their keys after the photo read "
+    'has refused a video',
+    'COMPARE_STATE_SQL',
+)
 
 # --- video_aware: another lane owns what the statement says about videos ------------------------------------------
 

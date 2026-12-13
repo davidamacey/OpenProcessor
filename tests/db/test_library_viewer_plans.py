@@ -2,8 +2,8 @@
 wave run: needs PostgreSQL 18).
 
 Two projects of ``ROWS`` photos each side by side, so a project filter is selective; every photo has two faces, a
-detection. Each statement is the one the code sends
-(``src.db.repos.library_focus_reads``), explained as the
+detection, a state row and a signals row. Each statement is the one the code sends
+(``src.db.repos.library_focus_reads``, ``library_compare_reads``, ``photo_reads.PHOTO_SOURCES_SQL``), explained as the
 application role bound to the first project, for the ``COMPARE`` photos a compare view reads at most. Pass rule: the
 plan names its index, holds no sequential scan of a large table, and reads a few rows per photo.
 """
@@ -20,7 +20,11 @@ import test_redact_box_plans as plans
 from _app_plan import rows_read
 from _item_read_support import new_project, seed_items
 
-from src.db.repos import library_focus_reads as focus_reads
+from src.db.repos import (
+    library_compare_reads as compare_reads,
+    library_focus_reads as focus_reads,
+    photo_reads,
+)
 
 
 if TYPE_CHECKING:
@@ -50,6 +54,16 @@ def _seed(conn: psycopg.Connection[Any], project: uuid.UUID) -> list[int]:
         "SELECT project_id, photo_key, item_key, %s, '{0.1,0.1,0.5,0.6}', 'car', 0.9 FROM items WHERE project_id = %s",
         (detector, project),
     )
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        'SELECT photo_key, project_id, now(), 1, now() FROM photos WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, exposure) '
+        'SELECT photo_key, project_id, %s, 120.0, 0.05 FROM photos WHERE project_id = %s',
+        (face_analyser, project),
+    )
     return [
         r[0]
         for r in conn.execute(
@@ -67,7 +81,7 @@ def world(
         a, b = new_project(conn), new_project(conn)
         keys = _seed(conn, a)
         _seed(conn, b)
-        for table in ('photos', 'items', 'faces', 'detections'):
+        for table in ('photos', 'items', 'faces', 'detections', 'photo_state', 'photo_signals'):
             conn.execute(f'VACUUM ANALYZE {table}')  # nosec B608  fixed names
         ids = [
             r[0]
@@ -94,3 +108,22 @@ def test_the_main_subjects_of_a_compare_are_read_by_the_photo_key_index(world: A
     )
     plans._uses(plan, 'ix_detections_photo_key', 'detections')
     assert rows_read(plan, 'detections') <= SMALL
+
+
+def test_the_state_and_signals_of_a_compare_are_read_by_their_primary_keys(world: Any) -> None:
+    conn, project, keys, _ids = world
+    plan = plans._plan(
+        conn, compare_reads.COMPARE_STATE_SQL, {'project': project, 'keys': keys}, project
+    )
+    plans._uses(plan, 'pk_photo_state|photo_state_pkey', 'photo_state')
+    plans._uses(plan, 'pk_photo_signals|photo_signals_pkey', 'photo_signals')
+    assert rows_read(plan, 'photo_state') <= SMALL
+
+
+def test_the_photos_of_a_compare_are_read_by_the_public_id_index(world: Any) -> None:
+    conn, project, _keys, ids = world
+    plan = plans._plan(
+        conn, photo_reads.PHOTO_SOURCES_SQL, {'project': project, 'ids': ids}, project
+    )
+    plans._uses(plan, 'uq_photos_image_id', 'photos')
+    assert rows_read(plan, 'photos') <= SMALL

@@ -568,6 +568,10 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('GET', '/library/prints/{print_id}/candidates'): lambda p: {
         'params': {'page_id': p['print_page_id'], 'slot_id': p['print_slot_id']}
     },
+    # compare: the world's first two photos; a workspace answers 409, and another project's id is a 404
+    ('GET', '/library/compare'): lambda p: {
+        'params': {'image_ids': [p['image_id'], p['member_image_id']]}
+    },
     # lane L-A3: the timeline
     ('GET', '/library/timeline/photos'): lambda _p: {'params': {'bucket': '2019-06'}},
     ('GET', '/library/photos/{image_id}/motion/playback'): lambda _p: {

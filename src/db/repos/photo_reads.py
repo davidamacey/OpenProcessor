@@ -14,7 +14,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.types import Uuid
 
 from src.db.queries.item_filter import item_filter_sql, set_fields, visibility_clauses
 from src.db.queries.item_filter.near_dups import (
@@ -773,6 +775,20 @@ def photo_source_of(row: Any) -> PhotoSource:
         media_kind=row['media_kind'],
         locked=bool(row['locked']),
     )
+
+
+PHOTO_SOURCES_SQL = text(
+    f'SELECT {_PHOTO_COLUMNS} FROM photos p WHERE p.project_id = :project AND p.image_id = ANY(:ids)'  # nosec B608
+).bindparams(bindparam('ids', type_=ARRAY(Uuid())))
+"""A few photos by their public ids, through ``uq_photos_image_id`` (the compare view reads two to four)."""
+
+
+async def photo_sources(
+    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, PhotoSource]:
+    """The photos of the wire ids that the project holds, by id (an id it does not hold has no entry)."""
+    rows = await session.execute(PHOTO_SOURCES_SQL, {'project': project_id, 'ids': list(image_ids)})
+    return {row['image_id']: photo_source_of(row) for row in rows.mappings()}
 
 
 async def photo_source(

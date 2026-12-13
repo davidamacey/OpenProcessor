@@ -15502,6 +15502,219 @@
         "title": "CommonMetricBlock",
         "type": "object"
       },
+      "CompareFact": {
+        "additionalProperties": false,
+        "description": "One measured signal of a photo, in words.",
+        "examples": [
+          {
+            "label": "Sharpness",
+            "text": "Sharpness of the whole photo: 412",
+            "value": "412"
+          }
+        ],
+        "properties": {
+          "label": {
+            "description": "What is measured; the same label on every member that has it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "description": "The fact as one sentence.",
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value as printed, with its unit.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "text"
+        ],
+        "title": "CompareFact",
+        "type": "object"
+      },
+      "CompareMember": {
+        "additionalProperties": false,
+        "description": "One photo of a compare, in the order it was asked for.",
+        "examples": [
+          {
+            "facts": [
+              {
+                "label": "Sharpness",
+                "text": "Sharpness of the whole photo: 412",
+                "value": "412"
+              }
+            ],
+            "focus": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "kind": "face",
+                "label": "Sharpest face"
+              }
+            ],
+            "height": 3000,
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "levels": [
+              {
+                "height": 1920,
+                "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+                "width": 2560
+              }
+            ],
+            "redact": [],
+            "redact_pending": false,
+            "taken": "2019-06-14T18:22:05",
+            "width": 4000
+          }
+        ],
+        "properties": {
+          "facts": {
+            "description": "The measured signals of the photo in words; a signal nobody measured is absent, and no face fact is served while faces are off or covered.",
+            "items": {
+              "$ref": "#/components/schemas/CompareFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "focus": {
+            "description": "Where to look, as `PhotoDetail.focus`: no face while faces are off or covered.",
+            "items": {
+              "$ref": "#/components/schemas/FocusTarget"
+            },
+            "title": "Focus",
+            "type": "array"
+          },
+          "height": {
+            "description": "The photo's height in pixels.",
+            "exclusiveMinimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "levels": {
+            "description": "The picture pyramid, as `PhotoDetail.levels`.",
+            "items": {
+              "$ref": "#/components/schemas/ImageLevel"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`, as `PhotoDetail.redact`.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "description": "True while the analysis that finds those boxes has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effective capture time (local, ISO 8601); null when unknown.",
+            "title": "Taken"
+          },
+          "width": {
+            "description": "The photo's width in pixels.",
+            "exclusiveMinimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "levels",
+          "focus",
+          "taken",
+          "facts",
+          "redact",
+          "redact_pending"
+        ],
+        "title": "CompareMember",
+        "type": "object"
+      },
+      "CompareResponse": {
+        "additionalProperties": false,
+        "description": "``GET {L}/compare``: the asked photos, in the order asked.",
+        "examples": [
+          {
+            "members": [
+              {
+                "facts": [
+                  {
+                    "label": "Sharpness",
+                    "text": "Sharpness of the whole photo: 412",
+                    "value": "412"
+                  }
+                ],
+                "focus": [
+                  {
+                    "box": [
+                      0.3,
+                      0.1,
+                      0.5,
+                      0.4
+                    ],
+                    "kind": "face",
+                    "label": "Sharpest face"
+                  }
+                ],
+                "height": 3000,
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "levels": [
+                  {
+                    "height": 1920,
+                    "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+                    "width": 2560
+                  }
+                ],
+                "redact": [],
+                "redact_pending": false,
+                "taken": "2019-06-14T18:22:05",
+                "width": 4000
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/CompareMember"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "title": "CompareResponse",
+        "type": "object"
+      },
       "ComparisonDataset": {
         "properties": {
           "frozen_test_sha": {
@@ -120614,6 +120827,66 @@
         "tags": [
           "Curation",
           "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/compare": {
+      "get": {
+        "description": "What a compare view of two to four photos needs: for each one its picture pyramid, where to look (no face\nwhile faces are off or covered), its measured facts in words and the boxes the in-app privacy action covers.\n422 outside two to four different photos or for a video, 404 for an id this library does not hold.",
+        "operationId": "get_compare_curation_projects__project__library_compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The photos to compare, two to four, repeated: `image_ids=a&image_ids=b`.",
+            "in": "query",
+            "name": "image_ids",
+            "required": true,
+            "schema": {
+              "description": "The photos to compare, two to four, repeated: `image_ids=a&image_ids=b`.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 2,
+              "title": "Image Ids",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Compare",
+        "tags": [
+          "Curation",
+          "Library"
         ]
       }
     },

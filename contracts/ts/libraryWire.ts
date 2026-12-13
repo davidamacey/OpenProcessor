@@ -972,6 +972,28 @@ export interface CommentCreate {
   image_id: string | null;
 }
 
+export interface CompareFact {
+  label: string;
+  value: string;
+  text: string;
+}
+
+export interface CompareMember {
+  image_id: string;
+  width: number;
+  height: number;
+  levels: ImageLevel[];
+  focus: FocusTarget[];
+  taken: string | null;
+  facts: CompareFact[];
+  redact: RedactBox[];
+  redact_pending: boolean;
+}
+
+export interface CompareResponse {
+  members: CompareMember[];
+}
+
 export interface CompleteData {
   horizon: string;
   acks: string[];
