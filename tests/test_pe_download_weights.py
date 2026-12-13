@@ -62,9 +62,18 @@ class TestPins:
         assert pin.sha256 == '0cdab5b338cbaa1e7a5dcd1b2fb4c9f4d5df1abd289564658edbab64a650e7e8'
         assert pin.size_bytes == 2_684_747_432
 
+    @pytest.mark.parametrize('variant', ['PE-Core-B16-224', 'PE-Core-S16-384', 'PE-Core-T16-384'])
+    def test_each_light_variant_is_pinned_to_a_commit_and_checksum(self, variant: str) -> None:
+        pin = dl.pin_for(variant)
+        assert (pin.repo_id, pin.filename) == (f'facebook/{variant}', f'{variant}.pt')
+        assert pin.revision is not None
+        assert pin.sha256 is not None
+        assert len(pin.sha256) == 64
+        assert pin.size_bytes
+
     def test_unknown_variant_follows_the_perception_models_convention(self) -> None:
-        pin = dl.pin_for('PE-Core-B16-224')
-        assert (pin.repo_id, pin.filename) == ('facebook/PE-Core-B16-224', 'PE-Core-B16-224.pt')
+        pin = dl.pin_for('PE-Core-G14-448')
+        assert (pin.repo_id, pin.filename) == ('facebook/PE-Core-G14-448', 'PE-Core-G14-448.pt')
         assert pin.revision is None
         assert pin.sha256 is None
 
@@ -78,7 +87,7 @@ class TestVerify:
     def test_unpinned_variant_verifies_nothing(self, tmp_path: Path) -> None:
         f = tmp_path / 'w.pt'
         f.write_bytes(b'anything')
-        hub_pins.verify_file(f, dl.pin_for('PE-Core-S16-384'))
+        hub_pins.verify_file(f, dl.pin_for('PE-Core-G14-448'))
 
 
 class TestDownload:
@@ -128,5 +137,5 @@ class TestCli:
         f = tmp_path / 'w.pt'
         f.write_bytes(b'wrong bytes')
         assert dl.main(['--verify-file', str(f)]) == 1
-        assert dl.main(['--verify-file', str(f), '--variant', 'PE-Core-S16-384']) == 0
+        assert dl.main(['--verify-file', str(f), '--variant', 'PE-Core-G14-448']) == 0
         assert capsys.readouterr().out.strip().endswith('w.pt')
