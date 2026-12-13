@@ -22,8 +22,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_exponential_jitter
-
 from src.clients import photo_path
 from src.clients.photo_path_errors import (
     PhotoPathCallError,
@@ -51,22 +49,16 @@ from src.services.library.metadata.bundles import (
 )
 from src.services.phone.upload_admission import Admitted, original_key
 from src.services.phone.upload_refusal import UploadRefusedError
+from src.services.phone.upload_tracks import tracks_when_a_slot_is_free
 
 
 if TYPE_CHECKING:
-    from src.domain.gps_track import FileTracks
     from src.schemas.curation.phone import AdoptAnswer
 
 logger = get_logger(__name__)
 
 SOURCE: Final = 'phone'
 """``photos.source`` of a photo a phone uploaded (``IMPORT_SOURCE_KINDS``)."""
-
-TRACKS_WAIT_S: Final = 20.0
-"""How long a Live clip waits for a free slot of the front's ``tracks`` pool before the phone is told to retry:
-inside ``FINISH_BUDGET_S`` and the hook timeout of the upload service."""
-TRACKS_RETRY_BASE_S: Final = 0.1
-TRACKS_RETRY_MAX_S: Final = 2.0
 
 
 @dataclass(frozen=True)
@@ -141,30 +133,11 @@ async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOu
     )
 
 
-async def _tracks_when_a_slot_is_free(key: str, size: int) -> FileTracks | PhotoPathError:
-    """The front's ``tracks`` read, asked again with a jittered backoff while its ExifTool pool has no free
-    slot, up to :data:`TRACKS_WAIT_S`. The front admits only a few calls at once and answers the rest ``busy``
-    at once, so a burst of clips would otherwise be refused after their whole transfer. Past the bound the last
-    ``busy`` answer is returned and the phone is told to retry (tenacity ``stop_after_delay``,
-    ``wait_exponential_jitter``: https://tenacity.readthedocs.io/en/stable/)."""
-    retrying = AsyncRetrying(
-        retry=retry_if_result(lambda read: isinstance(read, PhotoPathError) and read.busy),
-        stop=stop_after_delay(TRACKS_WAIT_S),
-        wait=wait_exponential_jitter(multiplier=TRACKS_RETRY_BASE_S, max=TRACKS_RETRY_MAX_S),
-        retry_error_callback=lambda state: state.outcome.result() if state.outcome else None,
-    )
-
-    async def read() -> FileTracks | PhotoPathError:
-        return await photo_path.get_photo_path_client().tracks(key, size)
-
-    return await retrying(read)
-
-
 async def _record_clip(admitted: Admitted, adopted: AdoptAnswer, photo_key: int, key: str) -> None:
     """A Live clip is kept with its stream facts, read here outside any transaction: a clip whose facts do
     not read is refused (the phone sends it again), never kept without them."""
     try:
-        read = await _tracks_when_a_slot_is_free(key, adopted.size)
+        read = await tracks_when_a_slot_is_free(key, adopted.size)
     except PhotoPathUnavailableError:
         raise UploadRefusedError('storage_unavailable') from None
     if isinstance(read, PhotoPathError):

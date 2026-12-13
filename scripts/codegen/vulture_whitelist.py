@@ -164,18 +164,10 @@ _.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the pr
 
 # The phone_uploads repository (docs/design/phone_async_ingest_plan.md section 5.2): functions whose first callers are later commits of
 # lane v8-phone-async-store or lane v8-phone-async-hooks (delete each line when its caller lands); tests/phone/test_phone_uploads_repo_offline.py runs each
-_.claim_due  # src/db/repos/phone_uploads.py: called by the drain (lane L1 commit 5)
-_.defer  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
-_.fail_members_of  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
-_.finish_stored  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
-_.has_due  # src/db/repos/phone_uploads.py: called by the drain slice check (L1 commit 5)
 _.has_open  # src/db/repos/phone_uploads.py: called by the tick (L1 commit 6)
-_.release_members  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
-_.reset_dead_claims  # src/db/repos/phone_uploads.py: called by the drain start (L1 commit 5)
 _.delete_failed_orphans  # src/db/repos/phone_uploads.py: called by the tick (L1 commit 6)
 _.delete_failed_of_device  # src/db/repos/phone_uploads.py: called by devices.forget_device (lane v8-phone-async-hooks)
 _.device_summaries  # src/db/repos/phone_uploads.py: called by devices.list_devices and report_device (lane v8-phone-async-hooks)
 _.live_original_ids  # src/db/repos/phone_uploads.py: called by backup.check (lane v8-phone-async-hooks)
 _.lock_original  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
 _.requeue_failed  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
-_.ingest_kept_files  # src/services/curation/uploaded_ingest.py: called by the phone upload job (lane v8-phone-async-store, commit 5); tests/curation/test_ingest_kept_files.py runs it

@@ -21,3 +21,31 @@ MAX_ERROR_MESSAGE: Final = 500
 """The longest sentence a row keeps of why it waits or failed."""
 PROCESSING_FAILED_WORDS: Final = 'The server could not process this file. It is safe on the server and will be tried again when it is sent again.'
 """The sentence of a row that ran out of claims (``processing_failed``), served in verify and on the Phones page."""
+PROCESSING_FAILED: Final = 'processing_failed'
+"""The code a row fails with when its claims end with no outcome :data:`MAX_CRASHES` times."""
+
+# The codes a row stores when it fails (``last_error_code``); the ones that are also a refusal code of the upload
+# routes (``ErrorCode``) carry its name.
+FORMAT_UNDETECTED: Final = 'format_undetected'
+PHOTO_TOO_LARGE: Final = 'photo_too_large'
+QUOTA_EXCEEDED: Final = 'quota_exceeded'
+ORIGINAL_NOT_STORED: Final = 'upload_original_not_stored'
+ORIGINAL_UNKNOWN: Final = 'upload_original_unknown'
+
+ORIGINAL_NOT_STORED_WORDS: Final = (
+    'This part belongs to a photo the server could not store, so it was not kept.'
+)
+"""The sentence of a member whose original failed."""
+BUSY_NOTE: Final = (
+    'The server is busy with other work. Your photos are safe and will be processed shortly.'
+)
+TRANSIENT_NOTES: Final = {
+    'engine_unavailable': (
+        "The server's photo engine is not running. Your photos are safe and will be processed when it is back."
+    ),
+    'database_busy': "The server's database is busy. Your photos are safe and will be processed in a moment.",
+    'busy': BUSY_NOTE,
+    'changed_meanwhile': BUSY_NOTE,
+}
+"""The note a held-up row carries, by the kind of the failure that held it (the ingest's transient kinds): it says
+the photos are safe and when they are processed, never an error the person can do anything about."""

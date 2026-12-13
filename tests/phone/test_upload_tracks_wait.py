@@ -28,7 +28,7 @@ from phone._upload_world import (
     refusal_of,
 )
 from src.clients.photo_path_errors import PhotoPathError
-from src.services.phone import upload_finish
+from src.services.phone import upload_tracks
 from src.services.phone.upload_refusal import RETRY_AFTER_S
 
 
@@ -64,8 +64,8 @@ def finish() -> Any:
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> World:
     w = install_world(monkeypatch)
-    monkeypatch.setattr(upload_finish, 'TRACKS_RETRY_BASE_S', 0.01)
-    monkeypatch.setattr(upload_finish, 'TRACKS_RETRY_MAX_S', 0.05)
+    monkeypatch.setattr(upload_tracks, 'TRACKS_RETRY_BASE_S', 0.01)
+    monkeypatch.setattr(upload_tracks, 'TRACKS_RETRY_MAX_S', 0.05)
     return w
 
 
@@ -74,7 +74,7 @@ def _pool(monkeypatch: pytest.MonkeyPatch, answer: Callable[[], Any]) -> list[in
     inside = [0]
     peak = [0]
     reader = asyncio.Semaphore(POOL_SIZE)
-    real = upload_finish.photo_path.get_photo_path_client()
+    real = upload_tracks.photo_path.get_photo_path_client()
 
     class Client:
         async def keep(self, project_key: int, keys: list[str]) -> list[Any]:
@@ -95,7 +95,7 @@ def _pool(monkeypatch: pytest.MonkeyPatch, answer: Callable[[], Any]) -> list[in
             finally:
                 inside[0] -= 1
 
-    monkeypatch.setattr(upload_finish.photo_path, 'get_photo_path_client', lambda: Client())
+    monkeypatch.setattr(upload_tracks.photo_path, 'get_photo_path_client', lambda: Client())
     return peak
 
 
@@ -104,7 +104,7 @@ async def test_a_burst_larger_than_the_pools_admission_all_finish_within_the_bou
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     peak = _pool(monkeypatch, lambda: CLIP_TRACKS)
-    monkeypatch.setattr(upload_finish, 'TRACKS_WAIT_S', 5.0)
+    monkeypatch.setattr(upload_tracks, 'TRACKS_WAIT_S', 5.0)
     started = time.monotonic()
 
     answers = await asyncio.gather(*(create(finish()) for _ in range(ADMITTED + 8)))
@@ -120,7 +120,7 @@ async def test_a_pool_that_stays_busy_past_the_bound_is_a_503_with_retry_after(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _pool(monkeypatch, lambda: BUSY)
-    monkeypatch.setattr(upload_finish, 'TRACKS_WAIT_S', 0.2)
+    monkeypatch.setattr(upload_tracks, 'TRACKS_WAIT_S', 0.2)
 
     answer = await create(finish())
 
@@ -140,7 +140,7 @@ async def test_a_read_that_fails_for_another_reason_is_not_waited_for(
         return PhotoPathError(key='k', kind='failed', detail='exiftool')
 
     _pool(monkeypatch, unreadable)
-    monkeypatch.setattr(upload_finish, 'TRACKS_WAIT_S', 5.0)
+    monkeypatch.setattr(upload_tracks, 'TRACKS_WAIT_S', 5.0)
 
     answer = await create(finish())
 

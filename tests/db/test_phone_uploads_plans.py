@@ -229,7 +229,6 @@ def test_q8_the_rows_of_a_dead_drain_are_found_by_the_processing_index(uploads_s
         repo.RESET_DEAD_SQL,
         {
             'project': project,
-            'live_job': uuid.uuid4(),
             'max_crashes': 3,
             'code': 'processing_failed',
             'message': 'm',

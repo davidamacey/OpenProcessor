@@ -37,7 +37,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import IntegrityError
 
 from src.db.rowcount import rows_affected
-from src.domain.phone_processing import MAX_CRASHES, PROCESSING_FAILED_WORDS
+from src.domain.phone_processing import MAX_CRASHES, PROCESSING_FAILED, PROCESSING_FAILED_WORDS
 
 
 if TYPE_CHECKING:
@@ -54,8 +54,6 @@ _BYTES = ARRAY(LargeBinary())
 UQ_ORIGINAL_ID: Final = 'uq_phone_uploads_original_id'
 QUEUED: Final = 'queued'
 FAILED: Final = 'failed'
-PROCESSING_FAILED: Final = 'processing_failed'
-"""The code a row fails with when its claims end with no outcome :data:`MAX_CRASHES` times."""
 
 _COLUMNS: Final = (
     'upload_key, device_key, role, content_sha256, imohash, size_bytes, kept_key, extension, image_id, '
@@ -106,7 +104,7 @@ SET state = CASE WHEN crashes + 1 >= :max_crashes THEN 'failed' ELSE 'queued' EN
     last_error_code = CASE WHEN crashes + 1 >= :max_crashes THEN :code ELSE last_error_code END,
     last_error_message = CASE WHEN crashes + 1 >= :max_crashes THEN :message ELSE last_error_message END,
     updated_at = now()
-WHERE project_id = :project AND state = 'processing' AND job_id IS DISTINCT FROM :live_job
+WHERE project_id = :project AND state = 'processing'
 RETURNING state, role, image_id"""
 )
 
@@ -143,7 +141,7 @@ WHERE project_id = :project AND state = 'waiting' AND of_image_id = ANY(CAST(:id
 
 DEFER_SQL = text(
     """UPDATE phone_uploads
-SET state = 'queued', due_at = :due, job_id = NULL, last_error_code = :code,
+SET state = 'queued', due_at = now() + make_interval(secs => :pause), job_id = NULL, last_error_code = :code,
     last_error_message = :message, updated_at = now()
 WHERE project_id = :project AND upload_key = ANY(CAST(:keys AS bigint[]))
   AND job_id = :job AND state = 'processing'"""
@@ -374,18 +372,16 @@ async def requeue_failed(session: AsyncSession, project: uuid.UUID, upload_key: 
     return _row(found)
 
 
-async def reset_dead_claims(
-    session: AsyncSession, project: uuid.UUID, live_job: uuid.UUID
-) -> Reset:
-    """Give back the rows a drain other than ``live_job`` left ``processing``: each counts one crash and returns to
-    ``queued``; the claim that makes :data:`MAX_CRASHES` fails the row ``processing_failed``. Run at the start of a
-    drain, after the job runtime's fenced claim has made it the only one."""
+async def reset_dead_claims(session: AsyncSession, project: uuid.UUID) -> Reset:
+    """Give back every row left ``processing``: each counts one crash and returns to ``queued``; the claim that makes
+    :data:`MAX_CRASHES` fails the row ``processing_failed``. Run at the start of a delivery of the drain, when the job
+    runtime's fenced claim has made it the library's only one and nothing of its own is in flight: a row that is
+    ``processing`` then belongs to an attempt that died."""
     rows = (
         await session.execute(
             RESET_DEAD_SQL,
             {
                 'project': project,
-                'live_job': live_job,
                 'max_crashes': MAX_CRASHES,
                 'code': PROCESSING_FAILED,
                 'message': PROCESSING_FAILED_WORDS,
@@ -452,11 +448,12 @@ async def defer(
     project: uuid.UUID,
     job_id: uuid.UUID,
     keys: Sequence[int],
-    due_at: dt.datetime,
-    code: str,
-    message: str,
+    pause_s: float,
+    code: str | None,
+    message: str | None,
 ) -> int:
-    """Put claimed rows back as ``queued``, due at ``due_at``, with the transient note; no attempt is spent."""
+    """Put claimed rows back as ``queued``, due ``pause_s`` seconds from now (the database's clock), with the
+    transient note (none when the drain only stops); no attempt is spent."""
     if not keys:
         return 0
     result = await session.execute(
@@ -465,7 +462,7 @@ async def defer(
             'project': project,
             'job': job_id,
             'keys': sorted(set(keys)),
-            'due': due_at,
+            'pause': pause_s,
             'code': code,
             'message': message,
         },

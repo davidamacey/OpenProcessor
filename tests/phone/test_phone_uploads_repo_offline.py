@@ -185,7 +185,7 @@ def test_a_dead_drains_rows_count_a_crash_and_fail_at_the_limit_with_the_served_
     sql = _sql(repo.RESET_DEAD_SQL)
     assert 'crashes = crashes + 1' in sql
     assert 'crashes + 1 >= :max_crashes' in sql
-    assert "state = 'processing' AND job_id IS DISTINCT FROM :live_job" in sql
+    assert "project_id = :project AND state = 'processing'" in sql
 
 
 # --- the functions ---------------------------------------------------------------------------------------------
@@ -262,12 +262,11 @@ async def test_reset_dead_claims_returns_the_originals_that_ran_out_of_claims() 
             ]
         )
     )
-    reset = await repo.reset_dead_claims(session, PROJECT, JOB)  # type: ignore[arg-type]
+    reset = await repo.reset_dead_claims(session, PROJECT)  # type: ignore[arg-type]
     assert reset == repo.Reset(requeued=1, failed_originals=(gone,))
     params = session.calls[0][1]
     assert params['max_crashes'] == 3
     assert params['code'] == repo.PROCESSING_FAILED
-    assert params['live_job'] == JOB
 
 
 @pytest.mark.asyncio
@@ -304,7 +303,7 @@ async def test_an_empty_set_sends_no_statement() -> None:
     assert await repo.finish_stored(s, PROJECT, JOB, []) == []
     assert await repo.release_members(s, PROJECT, []) == 0
     assert await repo.fail_members_of(s, PROJECT, [], 'c', 'm') == 0
-    assert await repo.defer(s, PROJECT, JOB, [], NOW, 'c', 'm') == 0
+    assert await repo.defer(s, PROJECT, JOB, [], 0.0, 'c', 'm') == 0
     assert await repo.fail(s, PROJECT, JOB, []) == []
     assert await repo.live_original_ids(s, PROJECT, []) == set()
     assert await repo.device_summaries(s, PROJECT, []) == {}
