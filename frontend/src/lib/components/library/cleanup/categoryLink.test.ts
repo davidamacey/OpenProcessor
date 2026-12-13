@@ -28,7 +28,6 @@ const NONE: LibraryFilter = {
   visibility: 'visible',
   collapse_stacks: null,
   quality: null,
-  eyes: null,
   smiling: null,
   event: null,
   trip: null,

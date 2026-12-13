@@ -146,7 +146,7 @@ def _event_count(p: Any, _mid: int) -> Statement:
 
 
 def _expressions(**f: Any) -> Maker:
-    """A page of the photos the ``eyes`` or ``smiling`` filter keeps, the scope serving expressions."""
+    """A page of the photos the ``smiling`` filter keeps, the scope serving expressions."""
     return lambda p, _mid: _built(
         p, scope=LibraryScope(project_id=p, location_policy='store', expressions_served=True), **f
     ).statement('v', None, 201)
@@ -256,8 +256,6 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
     ('summary buckets', 'sum_timeline', _summary),
     ('photos of one event', 'ix_photo_state_taken', _page(event=(str(seed.EVENT_ID),))),
     ('count of one event', 'ix_membership_state_weight', _event_count),
-    ('eyes closed page', 'ix_photo_face_traits_closed', _expressions(eyes='closed')),
-    ('eyes open page', 'ix_photo_face_traits_open|ix_photo_state_taken', _expressions(eyes='open')),
     ('smiling page', 'ix_photo_face_traits_smiling', _expressions(smiling=True)),
     ('count with low quality hidden', 'ix_photo_state_added', _hidden_low_quality(None)),
     ('undated count with low quality hidden', 'ix_photo_state_taken', _hidden_low_quality('undated')),

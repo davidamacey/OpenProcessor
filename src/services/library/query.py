@@ -230,7 +230,7 @@ async def library_scope(
     ``typed_text`` (a typed plate: its text and match) resolved into the folds or items it matches
     (:mod:`src.services.library.plate_readings_filter`; 400 for a refusal), and ``reading_check`` (the filter
     asks for the plates to check): refused while plate reading is off. ``expressions`` (the filter names
-    ``eyes`` or ``smiling``): refused with 409 ``faces_off`` while faces are off or covered in the app.
+    ``smiling``): refused with 409 ``faces_off`` while faces are off or covered in the app.
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
@@ -324,8 +324,8 @@ def typed_text_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, TextMatch]
 
 
 def expressions_of(f: LibraryFilter | LibraryFilterSpec) -> bool:
-    """Whether a filter names ``eyes`` or ``smiling``: what :func:`library_scope` refuses while faces are off."""
-    return f.eyes is not None or f.smiling is not None
+    """Whether a filter names ``smiling``: what :func:`library_scope` refuses while faces are off."""
+    return f.smiling is not None
 
 
 def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:

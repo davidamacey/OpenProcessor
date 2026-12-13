@@ -14,9 +14,7 @@ const COLLAPSE_KEY = 'collapse_stacks';
 const QUALITY_KEY = 'quality';
 /** The values the wire's `quality` takes. */
 const QUALITY_VALUES = ['low', 'ok'];
-/** The URL keys and values of the expression terms (the wire's `eyes` and `smiling`). */
-const EYES_KEY = 'eyes';
-const EYES_VALUES = ['open', 'closed'];
+/** The URL key of the expression term (the wire's `smiling`). */
 const SMILING_KEY = 'smiling';
 
 /** A path inside the library, from the project root: `/library`, `/library/albums/abc`. */
@@ -103,7 +101,6 @@ export function filterOf(url: { searchParams: ParamsIn }): LibraryFilter {
   const classes = params.getAll(CLASS_KEY);
   const collapse = params.getAll(COLLAPSE_KEY)[0];
   const quality = params.getAll(QUALITY_KEY)[0];
-  const eyes = params.get(EYES_KEY);
   const smiling = params.get(SMILING_KEY);
   const colours = params.getAll(COLOUR_KEY);
   return {
@@ -112,7 +109,6 @@ export function filterOf(url: { searchParams: ParamsIn }): LibraryFilter {
     // Left out means the server's own choice (the library's setting), never a client default.
     collapse_stacks: collapse === 'true' ? true : collapse === 'false' ? false : null,
     quality: quality !== undefined && QUALITY_VALUES.includes(quality) ? quality : null,
-    eyes: eyes !== null && EYES_VALUES.includes(eyes) ? eyes : null,
     smiling: smiling === 'true' ? true : smiling === 'false' ? false : null,
     folder: params.get(FOLDER_KEY) || null,
     colour: colours.length > 0 ? colours : null,
@@ -150,7 +146,6 @@ export function filterQuery(filter: LibraryFilter): string {
   if (filter.collapse_stacks !== null)
     params.set(COLLAPSE_KEY, String(filter.collapse_stacks));
   if (filter.quality) params.set(QUALITY_KEY, filter.quality);
-  if (filter.eyes) params.set(EYES_KEY, filter.eyes);
   if (filter.smiling !== null) params.set(SMILING_KEY, String(filter.smiling));
   if (filter.taken_from) params.set(FROM_KEY, filter.taken_from);
   if (filter.taken_to) params.set(TO_KEY, filter.taken_to);
@@ -163,7 +158,6 @@ const FILTER_KEYS = [
   CLASS_KEY,
   COLLAPSE_KEY,
   QUALITY_KEY,
-  EYES_KEY,
   SMILING_KEY,
   FOLDER_KEY,
   COLOUR_KEY,
@@ -193,14 +187,13 @@ export function withFilter(
   return `${url.pathname}${q ? `?${q}` : ''}`;
 }
 
-/** The same address with the stack, quality and expression terms set; a key given as `null` is taken out,
+/** The same address with the stack, quality and smile terms set; a key given as `null` is taken out,
  *  a key not given is kept as it is. */
 export function withStackTerms(
   url: Pick<URL, 'pathname' | 'search'>,
   terms: {
     collapse_stacks?: boolean | null;
     quality?: string | null;
-    eyes?: string | null;
     smiling?: boolean | null;
   },
 ): string {
@@ -212,7 +205,6 @@ export function withStackTerms(
   };
   set(COLLAPSE_KEY, terms.collapse_stacks);
   set(QUALITY_KEY, terms.quality);
-  set(EYES_KEY, terms.eyes);
   set(SMILING_KEY, terms.smiling);
   const q = params.toString();
   return `${url.pathname}${q ? `?${q}` : ''}`;

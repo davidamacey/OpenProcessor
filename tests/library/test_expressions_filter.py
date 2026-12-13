@@ -1,4 +1,4 @@
-"""The eyes and smiling library filter (plan 17 CQ9): the statements, the refusal with faces off or covered, and
+"""The smiling library filter (plan 17 CQ9; the eyes filter was cut: its gate missed, section 3.3): the statements, the refusal with faces off or covered, and
 the read of what expressions a library serves. The statements are proved by ``tests/db/test_expressions_filter_plans.py``
 (pending the wave run)."""
 
@@ -32,21 +32,21 @@ def _where(scope: FilterScope, **f: Any) -> tuple[str, ...]:
     return query.build(scope, query.ListSpec(LibraryFilterSpec(**f))).where
 
 
-def test_the_family_is_served_and_both_fields_are_filter_fields() -> None:
-    assert FAMILIES['expressions'].fields == frozenset({'eyes', 'smiling'})
-    assert {'eyes', 'smiling'} <= known_fields() <= FILTER_FIELDS | {'smart_album', 'rule'}
+def test_the_family_serves_smiling_alone() -> None:
+    assert FAMILIES['expressions'].fields == frozenset({'smiling'})
+    assert 'smiling' in known_fields()
+    assert 'eyes' not in known_fields()
+    assert 'eyes' not in FILTER_FIELDS
     assert expressions.RULE_FIELDS == ()
 
 
 @pytest.mark.parametrize(
     ('filter_', 'test'),
     [
-        ({'eyes': 'open'}, 't.judged_faces > 0 AND t.closed_faces = 0'),
-        ({'eyes': 'closed'}, 't.closed_faces > 0'),
         ({'smiling': True}, 't.smiling_faces > 0'),
     ],
 )
-def test_each_term_is_one_exists_over_the_photo_face_traits_of_the_project(
+def test_the_smiling_term_is_one_exists_over_the_photo_face_traits_of_the_project(
     filter_: dict[str, Any], test: str
 ) -> None:
     sql = _where(SERVED, **filter_)[-1]
@@ -65,27 +65,35 @@ def test_not_smiling_is_every_other_photo() -> None:
 
 def test_a_scope_that_did_not_resolve_the_served_state_is_refused_not_read() -> None:
     with pytest.raises(ValueError, match='not resolved as served'):
-        _where(LibraryScope(project_id=PROJECT), eyes='open')
+        _where(LibraryScope(project_id=PROJECT), smiling=True)
 
 
 def test_an_operator_the_family_does_not_serve_is_refused() -> None:
     with pytest.raises(ValueError, match='not served'):
-        expressions.condition('eyes', 'is', 'sleepy', SERVED, query.Binder())
+        expressions.condition('smiling', 'is', 'sleepy', SERVED, query.Binder())
 
 
-def test_the_wire_filter_takes_the_two_terms_and_turns_them_into_the_spec() -> None:
-    f = LibraryFilter(eyes='open', smiling=True)
+def test_the_wire_filter_takes_smiling_and_turns_it_into_the_spec() -> None:
+    f = LibraryFilter(smiling=True)
     spec = query.spec_of(f)
-    assert (spec.eyes, spec.smiling) == ('open', True)
+    assert spec.smiling is True
     assert query.expressions_of(spec)
     assert query.expressions_of(f)
     assert not query.expressions_of(LibraryFilterSpec(quality='low'))
+
+
+def test_a_filter_naming_eyes_is_refused_and_no_spec_field_carries_it() -> None:
+    wire: Any = LibraryFilter
+    spec: Any = LibraryFilterSpec
     with pytest.raises(ValidationError):
-        LibraryFilter(eyes='shut')
+        wire(eyes='open')
+    with pytest.raises(TypeError):
+        spec(eyes='open')
+    assert 'eyes' not in LibraryFilter.model_fields
 
 
 @pytest.mark.anyio
-async def test_a_filter_naming_eyes_with_faces_off_is_refused_409_before_any_read(
+async def test_a_filter_naming_smiling_with_faces_off_is_refused_409_before_any_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def off(session: Any, project: uuid.UUID) -> str:

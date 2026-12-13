@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
-   * The stack, quality and expression (eyes, smile) terms of the Photos list (the `list.filterbar` mount point). The
+   * The stack, quality and smile terms of the Photos list (the `list.filterbar` mount point). The
    * terms live in the address (`filterOf`); a term left out is the server's own choice, so the
    * first choice of each switch takes the term out. Other lists do not read these terms, so
-   * nothing is drawn there. The eyes and smile switches are drawn only while face recognition
-   * is on for the library; with it off the server refuses the terms (409 `faces_off`).
+   * nothing is drawn there. The smile switch is drawn only while face recognition
+   * is on for the library; with it off the server refuses the term (409 `faces_off`).
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -31,22 +31,6 @@
     },
   ];
 
-  /** The eyes term (`LibraryFilter.eyes`) of the photo list: left out keeps every photo. */
-  const EYES_OPTIONS = [
-    { value: 'any', label: 'Any', title: 'Do not filter by eyes' },
-    {
-      value: 'open',
-      label: 'Open',
-      icon: 'eye',
-      title: 'Photos where the main faces have open eyes',
-    },
-    {
-      value: 'closed',
-      label: 'Closed',
-      icon: 'eye-closed',
-      title: 'Photos where a main face has closed eyes',
-    },
-  ] as const;
   /** The smile term (`LibraryFilter.smiling`): left out keeps every photo. */
   const SMILE_OPTIONS = [
     { value: 'any', label: 'Any', title: 'Do not filter by smile' },
@@ -94,14 +78,6 @@
     onchange={(v) => go({ quality: v === 'default' ? null : v })}
   />
   {#if facesOn}
-    <Segmented
-      label="Eyes"
-      showLabel
-      size="sm"
-      value={filter.eyes ?? 'any'}
-      options={[...EYES_OPTIONS]}
-      onchange={(v) => go({ eyes: v === 'any' ? null : v })}
-    />
     <Segmented
       label="Smile"
       showLabel

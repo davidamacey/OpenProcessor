@@ -16,7 +16,6 @@ from src.domain.region_text import TextMatch
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked', 'unlocked']
 Quality = Literal['low', 'ok']
-Eyes = Literal['open', 'closed']
 
 
 @dataclass(frozen=True)
@@ -44,7 +43,6 @@ class LibraryFilterSpec:
     visibility: Visibility = 'default'
     collapse_stacks: bool | None = None
     quality: Quality | None = None
-    eyes: Eyes | None = None
     smiling: bool | None = None
     event: tuple[str, ...] | None = None
     trip: tuple[str, ...] | None = None
@@ -132,7 +130,6 @@ __all__ = [
     'UNDATED',
     'UNDATED_BUCKET',
     'BucketRange',
-    'Eyes',
     'LibraryFilterSpec',
     'Visibility',
     'parse_bucket',

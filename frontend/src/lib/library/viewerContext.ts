@@ -48,7 +48,6 @@ const TEXT_TERMS = [
   'text',
   'smart_album',
   'quality',
-  'eyes',
   'plate_text',
   'plate_text_match',
   'media_kind',
