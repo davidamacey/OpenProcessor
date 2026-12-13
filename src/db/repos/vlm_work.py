@@ -9,9 +9,9 @@ import's class and a holdout item are never sent to the model; a person's box do
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from src.db.queries.item_filter import FilterSql
 from src.db.repos.items import item_keys_by_crop_id
@@ -232,6 +232,11 @@ async def autolabel_count(
     return int(
         (await session.execute(text(statement), _autolabel_params(project_id, where))).scalar_one()
     )
+
+
+def database_clock() -> Any:
+    """The database clock as a column value of an insert or an update."""
+    return func.now()
 
 
 @dataclass(frozen=True)
