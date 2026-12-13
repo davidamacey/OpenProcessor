@@ -450,7 +450,7 @@ def read_engine_json(folder: Path) -> EngineJson:
 
 def _covers(engine: EngineJson, shape: tuple[int, int], max_batch: int) -> bool:
     return any(
-        list(shape) == p.shape and p.min <= 1 and p.max >= max_batch for p in engine.profiles
+        list(shape) == p.shape and p.min <= 1 and p.max == max_batch for p in engine.profiles
     )
 
 
