@@ -260,6 +260,20 @@ _put(
     'IDLE_SQL',
 )
 _put(
+    _repo('absent_analysis'),
+    'photo_only',
+    'the photos an analysis never ran on, for the expressions and focus backfills (plan 17 card CQ7): a video '
+    'has its own analysis job, never the photo engine',
+    '_page',
+)
+_put(
+    _repo('face_scores'),
+    'both',
+    'the stored still faces of a backfill chunk (plan 17 card CQ7): the keys come from the photo-only page and a '
+    "video frame's face is left out by `video_frame_key IS NULL`",
+    'STORED_FACES',
+)
+_put(
     _repo('library_compare_reads'),
     'both',
     "the folded time and the signals of the compare view's photos, read by their keys after the photo read "

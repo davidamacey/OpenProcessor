@@ -36,7 +36,8 @@ from src.domain.quality_signals import (
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_index import commit_group
 from src.services.curation.ingest_library import LIBRARY_BRANCHES, library_answer
-from src.services.engine_inference import Engine, face_result
+from src.services.engine_faces import face_result
+from src.services.engine_inference import Engine
 from tests.library.conftest import library_record
 from tests.library.test_library_ingest import (  # fixtures and builders of the library ingest tests
     H,

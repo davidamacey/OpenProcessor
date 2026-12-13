@@ -1,6 +1,6 @@
 """Size and head turn of a detected face, from the engine's box and five landmarks.
 
-Both take what :func:`~src.services.engine_inference.face_result` gives (boxes and landmarks as
+Both take what :func:`~src.services.engine_faces.face_result` gives (boxes and landmarks as
 fractions of the oriented frame) and the frame's size in pixels, so a frame that is not square is
 measured in pixels, not in fractions.
 """

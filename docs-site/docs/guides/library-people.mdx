@@ -44,5 +44,11 @@ a person out of what the library shows or makes.
   have; on a library with no people yet it groups all the faces instead, so the first people appear without waiting for the nightly run.
 - Face recognition can be switched off at install time (`--no-faces`) or per library; then there are no
   people, and **Settings** can remove what was stored.
+- Closed eyes and smiles are read from each face by a small model that looks at the face's landmarks. It is meant for
+  sorting photos, not for any decision about a person, and it does not tell who someone is. It is least sure of faces
+  turned more than about 80 degrees from the camera, faces that are less than half in the picture, and faces under
+  64 pixels, and a face it cannot read has no score at all (the photo then counts as not read, never as "eyes open").
+  It follows the same switch as faces: with faces off nothing is read and nothing stored is shown, and **Settings** can
+  remove what was stored.
 - Faces and people never go to a labeling project when you [send photos to a project](./send-to-project.mdx).
 - Developer view: [People, for developers](../developer-guide/library-people-dev.mdx).

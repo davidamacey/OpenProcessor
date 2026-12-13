@@ -75,11 +75,10 @@ from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
+from src.services.engine_faces import FACE_CONFIDENCE, expression_spec, face_spec
 from src.services.engine_inference import (
-    FACE_CONFIDENCE,
     crop_spec_of,
     embed_spec_of,
-    face_spec,
     fit_batches,
     ocr_spec,
     pose_spec,
@@ -546,8 +545,8 @@ def ingest_engine_plan(
 ) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
     choice runs. The crop vectors are also left out when no class can be embedded (the policy's
-    class lists). A ``library`` adds the faces with their vectors (unless faces are off), the
-    whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
+    class lists). A ``library`` adds the faces with their vectors (unless faces are off) and, when the choice runs
+    ``expressions``, the blink and smile scores of those faces, the whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
     photo's sharpness and exposure; an engine built before the branch refuses the plan:
     ``unknown_branch``). The branch list may be empty: the photo is then stored with its thumbnail and
     metadata only, and no detector is needed. ``pose`` is the spec of the pose model
@@ -581,11 +580,14 @@ def ingest_engine_plan(
         branches.append('embed_crops')
         crop_embed = recipe.crop_embed
         embed_classes = _embed_class_ids(service, service.profile) if detect else None
-    faces = ocr = None
+    faces = ocr = expressions = None
     if library:
         if recipe.runs_faces():
             branches += ['faces', 'face_embed']
             faces = face_spec(FACE_CONFIDENCE)
+            if recipe.runs('expressions'):
+                branches.append('expressions')
+                expressions = expression_spec()
         if recipe.runs_text():
             branches.append('ocr')
             ocr = ocr_spec()
@@ -599,6 +601,7 @@ def ingest_engine_plan(
         embed_classes=embed_classes,
         crops='inline' if crops else 'none',
         faces=faces,
+        expressions=expressions,
         ocr=ocr,
         pose=pose,
         more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
@@ -710,6 +713,7 @@ async def run_engine_stage(
             faces_pending=service.recipe.defers_faces(),
             text_pending=service.recipe.defers_text(),
             signals_on=service.recipe.runs('signals'),
+            expressions_on=service.recipe.runs('expressions'),
         )
         if library
         else None,

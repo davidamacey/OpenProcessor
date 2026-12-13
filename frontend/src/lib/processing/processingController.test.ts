@@ -119,6 +119,7 @@ describe('ProcessingEditor', () => {
     expect(ed.backfill.map((s) => s.stage)).toEqual([
       'detect',
       'faces',
+      'expressions',
       'near_duplicates',
       'clustering',
     ]);

@@ -30,6 +30,9 @@ def test_no_share_answer_has_a_field_for_text_a_face_a_favourite_a_pick_or_a_med
         'text', 'lines', 'ocr', 'box', 'boxes', 'faces', 'face_id', 'bbox', 'favourite', 'pick',
         'rating', 'note', 'notes', 'media_kind', 'caption', 'keywords', 'image_path', 'storage_key',
         'source_identifier', 'folder', 'person_id',
+        # what a face's expressions and the photo's focus grid are served as: never to a share (plan 17 section 3.7)
+        'eyes_closed', 'smile', 'smiling', 'eyes', 'judged_faces', 'closed_faces', 'smiling_faces',
+        'face_traits', 'focus', 'focus_grid', 'sharpness_grid', 'grid',
     }  # fmt: skip
     for model in (
         sharing_reads.SharedPhoto,
@@ -39,6 +42,18 @@ def test_no_share_answer_has_a_field_for_text_a_face_a_favourite_a_pick_or_a_med
         sharing_reads.ShareActivityItem,
     ):
         assert not forbidden & _walk(model.model_json_schema(), set()), model.__name__
+
+
+def test_the_walk_finds_a_score_name_in_a_nested_answer() -> None:
+    from pydantic import BaseModel
+
+    class Inner(BaseModel):
+        smile: float
+
+    class Outer(BaseModel):
+        photos: list[Inner]
+
+    assert 'smile' in _walk(Outer.model_json_schema(), set())
 
 
 def test_the_words_a_frontend_needs_are_served() -> None:

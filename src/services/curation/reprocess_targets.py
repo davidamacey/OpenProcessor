@@ -18,6 +18,7 @@ from src.db.queries.item_filter import (
     item_filter_sql,
     refuse_pending,
 )
+from src.db.repos.absent_analysis import photos_absent
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.items import item_keys_by_crop_id, item_keys_of_photos
 from src.db.repos.rerun_reads import (
@@ -113,9 +114,10 @@ def validate_targets(targets: ReprocessTargets) -> str:
         and has_image_selector(targets.filter)
         and not targets.filter.analysis_pending
         and not targets.filter.analysis_skipped
+        and not targets.filter.analysis_absent
     ):
         raise ReprocessTargetsError(
-            'limit applies to item filters and to analysis_pending and analysis_skipped, '
+            'limit applies to item filters and to analysis_pending, analysis_skipped and analysis_absent, '
             'not to the other image-level selectors'
         )
     if targets.filter is not None:
@@ -133,6 +135,7 @@ def has_image_selector(f: ReprocessFilter) -> bool:
         or bool(f.open_vocab_status)
         or bool(f.analysis_pending)
         or bool(f.analysis_skipped)
+        or bool(f.analysis_absent)
     )
 
 
@@ -200,6 +203,12 @@ async def _stage_off_page(
     return await photos_stage_off(session, project, kind, after=after, limit=n)
 
 
+async def _absent_page(
+    session: AsyncSession, project: uuid.UUID, kind: str, after: int, n: int
+) -> list[StoredPhoto]:
+    return await photos_absent(session, project, kind, after=after, limit=n)
+
+
 async def _photos_with_rows(
     wanted: Sequence[tuple[AnalysisScope, PageReader]], limit: int | None
 ) -> list[StoredPhoto]:
@@ -243,17 +252,20 @@ async def photos_pending_analysis(
 
 async def _photos_waiting(f: ReprocessFilter, *, limit: int | None) -> list[StoredPhoto]:
     """The photos ``f`` selects by their ledger rows: ``pending`` for ``analysis_pending``, ``skipped`` for
-    ``stage_off`` for ``analysis_skipped`` (a row skipped for another reason is never selected)."""
-    wanted = [(s, _pending_page) for s in f.analysis_pending] + [
-        (s, _stage_off_page) for s in f.analysis_skipped
-    ]
+    ``stage_off`` for ``analysis_skipped`` (a row skipped for another reason is never selected), and no row at all
+    for ``analysis_absent`` (a photo stored before the analysis existed)."""
+    wanted = (
+        [(s, _pending_page) for s in f.analysis_pending]
+        + [(s, _stage_off_page) for s in f.analysis_skipped]
+        + [(s, _absent_page) for s in f.analysis_absent]
+    )
     return await _photos_with_rows(wanted, limit)
 
 
 async def photos_for_filter(f: ReprocessFilter, *, limit: int | None = None) -> list[StoredPhoto]:
     """The photos an image-unit filter names: every photo (``all_images``), the photos whose
     open-vocabulary ledger entry is in the named states, the photos whose faces or text analysis is
-    ``pending`` (``analysis_pending``) or was skipped for ``stage_off`` (``analysis_skipped``), both bounded by
+    ``pending`` (``analysis_pending``), was skipped for ``stage_off`` (``analysis_skipped``) or has no row (``analysis_absent``), all bounded by
     ``limit``, or the photos holding an item the item filter
     selects. Walked by keyset; a selection above :data:`MAX_SELECTION_SCAN` photos is refused (never
     truncated).
@@ -261,7 +273,7 @@ async def photos_for_filter(f: ReprocessFilter, *, limit: int | None = None) -> 
     Raises:
         ReprocessTargetsError: more photos than the bound.
     """
-    if f.analysis_pending or f.analysis_skipped:
+    if f.analysis_pending or f.analysis_skipped or f.analysis_absent:
         return await _photos_waiting(f, limit=limit)
     project = current_project_id()
     where = None if has_image_selector(f) else await item_base_where(f)

@@ -338,7 +338,7 @@ class TestRefusals:
     def test_a_preset_means_its_stages_this_server_can_run(self, name: PresetName) -> None:
         # faces off for the server: the preset leaves faces out and keeps its name
         choice = resolve_choice('library', preset=name, allowed=faces_switch(False))
-        assert choice.stages == _set(name, 'library') - {'faces'}
+        assert choice.stages == _set(name, 'library') - {'faces', 'expressions'}
         assert choice.preset == name
 
     def test_a_stage_set_naming_faces_is_still_refused_not_trimmed(self) -> None:
@@ -348,7 +348,10 @@ class TestRefusals:
 
     def test_a_default_library_reads_as_full_on_a_server_with_faces_off(self) -> None:
         choice = stored_choice('library', None, allowed=faces_switch(False), on=faces_switch(True))
-        assert (choice.preset, choice.stages) == ('full', _set('full', 'library') - {'faces'})
+        assert (choice.preset, choice.stages) == (
+            'full',
+            _set('full', 'library') - {'faces', 'expressions'},
+        )
 
     def test_a_preset_without_faces_does_not_care_about_the_switch(self) -> None:
         choice = resolve_choice('library', preset='detect_and_label', allowed=faces_switch(False))
@@ -417,7 +420,7 @@ class TestStoredChoice:
 
     def test_the_default_without_faces_is_full_minus_faces(self) -> None:
         off = stored_choice('library', None, allowed=faces_switch(True), on=faces_switch(False))
-        assert off.stages == _set('full', 'library') - {'faces'}
+        assert off.stages == _set('full', 'library') - {'faces', 'expressions'}
 
     @pytest.mark.parametrize('kind', KINDS)
     @pytest.mark.parametrize('name', NAMED)
@@ -546,15 +549,10 @@ class TestEnginePlan:
 
     def test_the_full_library_runs_every_branch_of_a_library_ingest(self) -> None:
         choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
-        # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6); ``expressions`` is
-        # one no stage sets yet (plan 17 section 14.2: its stage is lane CQ7's)
-        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {
-            'region',
-            'pose',
-            'expressions',
-        }
+        # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6)
+        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region', 'pose'}
         every = resolve_choice('library', stages=set(STAGES) - {'previews'}, allowed=ALL)
-        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region', 'expressions'}
+        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
         for stages in (set(), {'previews'}):
@@ -625,7 +623,9 @@ def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
     assert needed_by('pose') == ('embed_crops',)
     assert needed_by('embed_crops') == ('clustering',)
     assert needed_by('embed_frame') == ('near_duplicates',)
-    assert needed_by('faces') == ()
+    # the blink and smile scores need the faces switch's stage
+    assert needed_by('faces') == ('expressions',)
+    assert needed_by('expressions') == ()
 
 
 class TestNarrow:

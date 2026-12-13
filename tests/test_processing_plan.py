@@ -247,3 +247,30 @@ class TestPoseBranch:
     def test_an_ingest_route_runs_it_alone_or_beside_the_detector(self, route: RouteKey) -> None:
         assert _plan(route, 'pose').branches == ('pose',)
         assert _plan(route, 'pose', 'detect').branches == ('detect', 'pose')
+
+
+class TestExpressionsBranch:
+    """The blink and smile scores (plan 17 section 3.7, item 1): a library ingest branch of the faces switch."""
+
+    def test_a_library_ingest_may_run_it_beside_the_faces(self) -> None:
+        plan = _plan('library_ingest', 'detect', 'faces', 'face_embed', 'expressions')
+        assert plan.runs('expressions')
+        assert plan.branches.index('face_embed') < plan.branches.index('expressions')
+
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch', 'curation_ingest'])
+    def test_a_route_that_stores_no_faces_refuses_it(self, route: RouteKey) -> None:
+        err = _reason(route, 'detect', 'expressions')
+        assert (err.reason, err.branch) == ('branch_not_supported', 'expressions')
+
+    def test_it_needs_the_faces(self) -> None:
+        err = _reason('library_ingest', 'detect', 'expressions')
+        assert (err.reason, err.branch) == ('missing_dependency', 'faces')
+
+    def test_with_the_faces_switch_off_a_plan_naming_it_is_refused(self) -> None:
+        err = _reason('library_ingest', 'detect', 'expressions', faces_enabled=False)
+        assert (err.reason, err.branch) == ('faces_disabled', 'expressions')
+
+    def test_it_is_one_of_the_face_branches_the_default_plan_leaves_out(self) -> None:
+        from src.domain.processing_plan import FACE_BRANCHES
+
+        assert 'expressions' in FACE_BRANCHES

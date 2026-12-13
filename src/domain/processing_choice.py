@@ -31,7 +31,8 @@ that breaks one is refused with :class:`ChoiceError`, never repaired (ingest the
 
 A library's ``faces`` stage is the library setting ``faces_enabled`` and its ``plates`` stage the plate
 mode of its privacy settings; the stored document never holds either (design section 3.5, plan 15 section
-4.1). :func:`stored_choice` takes the switches from the caller.
+4.1). :func:`stored_choice` takes the switches from the caller. The ``expressions`` stage is stored, but runs only
+while the faces switch is on (:data:`SWITCH_NEEDS`, plan 17 section 3.5).
 
 The rules themselves are the shared core :mod:`src.domain.stage_choice`; this module is the photo family
 of it (one per kind of project) with the photo-only parts: the kinds, the engine branches of a stage and
@@ -45,7 +46,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from src.domain import stage_choice
-from src.domain.processing_plan import BRANCHES, Branch, ResolvedPlan, RouteKey
+from src.domain.processing_plan import BRANCHES, Branch, ResolvedPlan, RouteKey, unmet_need
 from src.domain.stage_choice import FeatureEffect, StageFamily, Switch
 
 
@@ -61,6 +62,7 @@ ProcessingStage = Literal[
     'embed_crops',
     'embed_frame',
     'faces',
+    'expressions',
     'ocr',
     'plates',
     'near_duplicates',
@@ -87,6 +89,10 @@ STAGE_REQUIRES_ANY: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]]
     # a crop is cut from a detector's box or a pose model's person box
     'embed_crops': ('detect', 'pose'),
 }
+SWITCH_NEEDS: Final[Mapping[ProcessingStage, Switch]] = {'expressions': 'faces'}
+"""The stages that are stored like any other but run only while a switch is on: the blink and smile scores are of the
+faces the faces stage finds, so with faces off the stage is dropped on a read and its stored value comes back with
+faces (:mod:`src.domain.stage_choice`)."""
 KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
     'library': frozenset(STAGES),
     'workspace': frozenset(
@@ -114,6 +120,7 @@ _FULL_LIBRARY: Final = frozenset[ProcessingStage](
         'embed_crops',
         'embed_frame',
         'faces',
+        'expressions',
         'ocr',
         'near_duplicates',
         'signals',
@@ -151,6 +158,7 @@ _STAGE_BRANCHES: Final[Mapping[ProcessingStage, tuple[Branch, ...]]] = {
     'embed_crops': ('embed_crops',),
     'embed_frame': ('embed_frame',),
     'faces': ('faces', 'face_embed'),
+    'expressions': ('expressions',),
     'ocr': ('ocr',),
     'signals': ('signals',),
 }
@@ -160,6 +168,7 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[ProcessingStage, ...]]] = {
     'things': ('embed_frame',),
     'near_duplicate_stacks': ('near_duplicates',),
     'people': ('faces',),
+    'eye_and_smile': ('expressions',),
     'text_search': ('ocr',),
     'colours_culling': ('signals',),
     'objects': ('detect',),
@@ -196,6 +205,7 @@ def _family(kind: ChoiceKind) -> StageFamily[ProcessingStage, PresetName]:
         requires_any=STAGE_REQUIRES_ANY,
         feature_needs=FEATURE_NEEDS,
         switched={'faces': 'faces', 'plates': 'plates'},
+        switch_needs=SWITCH_NEEDS,
         allowed=KIND_ALLOWED[kind],
         built=frozenset(STAGES),
         default='full',
@@ -326,7 +336,8 @@ def engine_branches(choice: ProcessingChoice) -> tuple[Branch, ...]:
     """The plan branches the engine runs for ``choice``, in canonical order. May be empty: a bare
     store (decode, thumbnail, metadata) is valid."""
     wanted = {b for s in choice.stages for b in _STAGE_BRANCHES.get(s, ())}
-    return tuple(b for b in BRANCHES if b in wanted)
+    # a stored ``expressions`` without ``faces`` (faces off for the library) has no face to judge: the plan never has it
+    return tuple(b for b in BRANCHES if b in wanted and unmet_need(b, wanted) is None)
 
 
 def ingest_plan(choice: ProcessingChoice) -> ResolvedPlan:

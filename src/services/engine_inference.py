@@ -41,16 +41,16 @@ import numpy as np
 
 from src.clients import frame_engine
 from src.clients.model_residency import call_reloading, ensure_loaded, load_unloaded
-from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
+from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, Branch, PlanRequest, RouteKey, resolve, unmet_need
-from src.domain.quality_signals import face_sharpness
 from src.domain.suppression import SuppressionSettings
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
 from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
+from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
 from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
@@ -73,13 +73,6 @@ CROP_BATCH = 32
 #: The detector size a model with a dynamic or absent ``images`` shape runs at (the size a fused
 #: detector is exported at by default).
 DEFAULT_DETECTOR_SIZE = 640
-#: ``POST /faces`` and the search routes: the confidence of a face the route does not take as a query.
-FACE_CONFIDENCE = 0.5
-FACE_NMS = 0.4
-MAX_FACES = 128
-#: Faces per recogniser call the plan asks for; :func:`fit_batches` cuts it to the loaded model's limit.
-FACE_BATCH = 32
-FACE_INPUT_SIZE = 640
 OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
 #: The line reader of the ``ocr`` branch (``export/plate_reader_source.py``, whose own copy of
@@ -193,21 +186,6 @@ def crop_spec_of(use: EncoderUse) -> wire.CropEmbedSpec:
 def crop_embed_spec() -> wire.CropEmbedSpec:
     """The crop encoder of the core routes (``OP_CORE_ENCODER``)."""
     return crop_spec_of(_use('crop'))
-
-
-def face_spec(confidence: float, regions: Sequence[Sequence[float]] = ()) -> wire.FaceSpec:
-    """One whole-frame SCRFD pass (the old route's), ArcFace on the aligned faces; with ``regions``
-    (boxes a person drew) a pass over each and its template face (:class:`wire.FaceSpec`)."""
-    return wire.FaceSpec(
-        detector=FRAME_ENGINE_FACE_DETECTOR,
-        input_size=FACE_INPUT_SIZE,
-        recogniser=FRAME_ENGINE_FACE_RECOGNISER,
-        batch=FACE_BATCH,
-        score_min=confidence,
-        nms=FACE_NMS,
-        max_faces=MAX_FACES,
-        regions=tuple((r[0], r[1], r[2], r[3]) for r in regions),
-    )
 
 
 def ocr_spec() -> wire.OcrSpec:
@@ -592,77 +570,6 @@ def detections(eng: Engine, model_name: str) -> list[dict[str, Any]]:
     """The formatted detections (normalized ``x1 y1 x2 y2``, ``confidence``, ``class``,
     ``class_name``) in the order of the engine's rows."""
     return format_detections_from_triton(detection_result(eng), model_name=model_name)
-
-
-def _quality(boxes: np.ndarray, height: int, width: int) -> np.ndarray:
-    """Face quality in [0, 1] from the pixel box and the frame (size share, edge margin, aspect)."""
-    if len(boxes) == 0:
-        return np.array([], np.float32)
-    face_w = boxes[:, 2] - boxes[:, 0]
-    face_h = boxes[:, 3] - boxes[:, 1]
-    size_score = np.clip((face_w * face_h) / (height * width) * 10, 0, 1)
-    margin = 0.02
-    at_edge = (
-        (boxes[:, 0] < width * margin)
-        | (boxes[:, 2] > width * (1 - margin))
-        | (boxes[:, 1] < height * margin)
-        | (boxes[:, 3] > height * (1 - margin))
-    )
-    boundary = np.where(at_edge, 0.8, 1.0)
-    aspect = np.minimum(face_w, face_h) / (np.maximum(face_w, face_h) + 1e-6)
-    quality: np.ndarray = np.clip(size_score * boundary * aspect, 0, 1).astype(np.float32)
-    return quality
-
-
-def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, Any]:
-    """The faces as the old face client gave them: ``num_faces``, normalized ``face_boxes``,
-    ``face_scores``, ``face_landmarks`` (flat 10), ``face_quality``, ``face_sharpness`` (the Laplacian
-    variance of the face box, 0.0 under 2 pixels on a side), ``orig_shape`` (height, width)
-    and, with ``embedded``, ``face_embeddings`` (ArcFace, 512, L2-normalized). ``face_regions`` names
-    for each face the plan's region whose template face it is, -1 for a detected face: with
-    ``regions`` boxes in the plan the engine's last ``regions`` rows are those template faces."""
-    eng.require('faces', *(('face_embed',) if embedded else ()))
-    out = eng.outputs
-    boxes = np.asarray(out[engine_out.FACE_BOXES], np.float32).reshape(-1, 4)
-    landmarks = np.asarray(out[engine_out.FACE_LANDMARKS], np.float32).reshape(-1, 10)
-    scores = np.asarray(out[engine_out.FACE_SCORES], np.float32).reshape(-1)
-    region_of = np.full(len(boxes), -1, np.int64)
-    if regions:
-        region_of[len(boxes) - regions :] = np.arange(regions)
-    keep = np.ones(len(boxes), np.bool_)
-    vectors = np.empty((0, 512), np.float32)
-    if embedded:
-        keep = np.asarray(out[engine_out.FACE_EMBEDDED], np.bool_).reshape(-1)
-        vectors = unit_rows(
-            np.asarray(out[engine_out.FACE_EMBEDDINGS], np.float32).reshape(-1, 512)
-        )
-    blur = np.asarray(out[engine_out.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
-    boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
-    region_of = region_of[keep]
-    w, h = eng.width, eng.height
-    # SCRFD regresses boxes that run past the frame; a stored box outside [0, 1] cannot be cut, so
-    # it is clipped here like the object boxes (`inverse_letterbox_coords`) and a face with no
-    # area left inside the frame is dropped with its row of every list.
-    norm = np.clip(boxes / np.array([w, h, w, h], np.float32), 0.0, 1.0)
-    inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
-    boxes, norm, landmarks = boxes[inside], norm[inside], landmarks[inside]
-    scores, blur, region_of = scores[inside], blur[inside], region_of[inside]
-    if embedded:
-        vectors = vectors[inside]
-    result: dict[str, Any] = {
-        'status': 'success',
-        'num_faces': len(boxes),
-        'face_boxes': norm.tolist(),
-        'face_scores': scores.tolist(),
-        'face_landmarks': (landmarks / np.array([w, h] * 5, np.float32)).tolist(),
-        'face_quality': _quality(boxes, h, w).tolist(),
-        'face_sharpness': face_sharpness(blur, boxes, w, h),
-        'orig_shape': (h, w),
-        'face_regions': region_of.tolist(),
-    }
-    if embedded:
-        result['face_embeddings'] = vectors.tolist()
-    return result
 
 
 def _text(value: Any) -> str:

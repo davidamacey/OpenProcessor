@@ -212,7 +212,7 @@ def test_the_anchor_tables_have_one_row_per_anchor_of_the_three_strides() -> Non
 
 
 def test_the_thresholds_are_the_photo_engines() -> None:
-    from src.services.engine_inference import FACE_CONFIDENCE, FACE_NMS
+    from src.services.engine_faces import FACE_CONFIDENCE, FACE_NMS
 
     assert scrfd_end2end.SCORE_MIN == FACE_CONFIDENCE
     assert scrfd_end2end.NMS_IOU == FACE_NMS

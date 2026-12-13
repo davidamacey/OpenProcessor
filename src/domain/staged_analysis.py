@@ -12,17 +12,23 @@ from __future__ import annotations
 from typing import Final, Literal, TypeGuard, get_args
 
 
-AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose']
+AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose', 'expressions', 'focus']
 ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
+AbsentScope = Literal['expressions', 'focus']
+"""The scopes whose waiting photos include the ones with no ledger row at all, every photo stored before the stage
+existed (:mod:`src.db.repos.absent_analysis`)."""
 
 LEDGER_KIND: Final[dict[AnalysisScope, str]] = {
     'faces': 'face_detector',
     'ocr': 'text_reader',
     'signals': 'signals',
     'pose': 'pose',
+    'expressions': 'face_expressions',
+    'focus': 'focus_grid',
 }
 """The analysis-ledger kind of each scope. ``faces``, ``ocr`` and ``signals`` fill the library's stores; ``pose``
-makes items (:mod:`src.services.curation.reprocess_pose`)."""
+makes items (:mod:`src.services.curation.reprocess_pose`); ``expressions`` and ``focus`` add the blink and smile scores
+and the sharpness grid to what is stored."""
 
 STAGED_REASON: Final = 'staged'
 """The reason of a ``pending`` row a staged ingest wrote."""
@@ -47,6 +53,7 @@ __all__ = [
     'LEDGER_KIND',
     'STAGED_REASON',
     'STAGE_OFF_REASON',
+    'AbsentScope',
     'AnalysisScope',
     'is_analysis_scope',
 ]

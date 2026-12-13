@@ -146,7 +146,7 @@ def read_tag(text: str) -> list[TagFrame]:
 def expression_plan() -> Any:
     """Library ingest's faces plan plus the ``expressions`` branch; refused when the wire has no such branch."""
     from src.domain import frame_engine_wire as wire
-    from src.services.engine_inference import FACE_CONFIDENCE, face_spec
+    from src.services.engine_faces import FACE_CONFIDENCE, face_spec
 
     spec_type = getattr(wire, 'ExpressionSpec', None)
     if spec_type is None or not hasattr(wire.EnginePlan, 'expressions'):

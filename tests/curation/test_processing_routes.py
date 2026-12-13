@@ -298,15 +298,24 @@ class TestPut:
         library.put(URL, json={'preset': 'photo_library', 'expected_revision': 1})
         body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
         steps = {s['stage']: s for s in body['backfill']}
-        assert steps['signals']['suggested_reprocess']['scopes'] == ['signals']
+        # the focus map of the photos measured before it existed rides the signals request
+        assert steps['signals']['suggested_reprocess']['scopes'] == ['signals', 'focus']
         flt = steps['signals']['suggested_reprocess']['targets']['filter']
         assert flt == {
             'all_images': False,
             'missing_status': False,
             'analysis_pending': [],
             'analysis_skipped': ['signals'],
+            'analysis_absent': ['focus'],
             'open_vocab_status': [],
         }
+        # the blink and smile scores of the photos stored while the stage was off, and of every photo before it
+        assert steps['expressions']['suggested_reprocess']['scopes'] == ['expressions']
+        flt = steps['expressions']['suggested_reprocess']['targets']['filter']
+        assert (flt['analysis_skipped'], flt['analysis_absent']) == (
+            ['expressions'],
+            ['expressions'],
+        )
         assert steps['detect']['suggested_reprocess']['targets']['filter']['all_images'] is True
 
     def test_a_library_faces_write_moves_both_columns_in_one_call_and_one_revision(
@@ -608,7 +617,7 @@ class TestClone:
 
         with pytest.raises(ChoiceError) as err:
             check_clone(self._source('library', 'full'), 'workspace')
-        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'expressions')
 
     def test_a_choice_both_kinds_can_run_clones_across_kinds(self) -> None:
         from src.services.curation.processing_store import check_clone
@@ -680,7 +689,7 @@ class TestClone:
         assert err.value.detail['error'] == 'processing_invalid'
         assert (err.value.detail['reason'], err.value.detail['stage']) == (
             'stage_not_supported',
-            'ocr',
+            'expressions',
         )
         assert written == []
         assert fake.writes == []
