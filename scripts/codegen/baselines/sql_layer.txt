@@ -46,8 +46,6 @@ src/services/embedding_spaces/reindex_runs.py (core builder)	8	builds a statemen
 src/services/embedding_spaces/reindex_runs.py (execute)	6	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/embedding_spaces/resolve.py (core builder)	2	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
 src/services/embedding_spaces/resolve.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/jobs/blockers.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/jobs/blockers.py (text)	2	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/automations.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/calendar/albums.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/library/calendar/albums.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
