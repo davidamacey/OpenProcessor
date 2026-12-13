@@ -334,7 +334,15 @@ def test_prepare_only_installs_the_old_release_from_its_published_installer(fake
     rel = tmp_path / 'rel'
     rel.mkdir()
     installer = rel / 'setup-openprocessor.sh'
-    installer.write_text(f'#!/bin/bash\necho "$@" > {tmp_path}/installer.args\n')
+    # the old installer leaves a model repository, an .env and the cached checkpoint, which --prepare-only seeds
+    installer.write_text(
+        f'#!/bin/bash\necho "$@" > {tmp_path}/installer.args\n'
+        'while (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\n'
+        'mkdir -p "$d/models/yolo26_small_trt" "$d/pytorch_models"\n'
+        'echo \'name: "yolo26_small_trt"\' > "$d/models/yolo26_small_trt/config.pbtxt"\n'
+        'echo OP_FOOTPRINT=tiny > "$d/.env"\n'
+        'echo cached > "$d/pytorch_models/acc_legacy_up.pt"\n'
+    )
     digest = subprocess.run(
         ['sha256sum', str(installer)], capture_output=True, text=True, check=True
     ).stdout.split()[0]

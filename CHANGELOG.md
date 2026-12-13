@@ -66,7 +66,10 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
   a `home-members` job. `backup-worker` stays its own container on home, so the database owner and superuser
   passwords and the backup secrets are not mounted in the combined one.
 - Acceptance: `scripts/release/acceptance_run.sh --layout home|scale` and `--upgrade-from vX.Y.Z`, with `layout` and
-  `upgrade_layout` phases; the release checklist runs the acceptance once per layout.
+  `upgrade_layout` phases; the release checklist runs the acceptance once per layout. The upgrade run seeds a 0.7.0
+  install (`upgrade_seed`, and the files `--prepare-only` writes) and `upgrade_carry` checks each row of the upgrade
+  ledger that the upgrade carries: the raw-detector profile, the retired `.env` names, plate reads, search results, a
+  share link, a paired phone, a paused job and the converted legacy models.
 - Every model runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO detectors (detect,
   segment, pose, oriented boxes, classify), SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
   PP-OCRv6 and the plate reader. Nothing is compiled for your card at install.

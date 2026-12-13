@@ -275,6 +275,7 @@ prepare_old_install() {
         || die_usage "setup-openprocessor.sh of ${UPGRADE_FROM} does not match its SHA256SUMS"
     bash "$dl/setup-openprocessor.sh" --unattended --version "$UPGRADE_FROM" --dir "$INSTALL_DIR" \
         --project "$PROJECT_NAME" "${old_args[@]}" || return 1
+    upgrade_seed_files || return 1
     echo "old release ${UPGRADE_FROM} installed in ${INSTALL_DIR} (project ${PROJECT_NAME})."
     echo "next: make the owner key (${INSTALL_DIR}/openprocessor user setup-link), export OP_API_KEY, then run"
     echo "acceptance_run.sh again with the same --upgrade-from, --install-dir, --project-name and the new release's"

@@ -13,6 +13,10 @@ The rule behind it: an owner who upgrades keeps the library, the settings, the p
 with no step to take, unless a row of class C says otherwise. There is no compatibility code in the app: the upgrade
 moves the data, the settings and the files once.
 
+The release acceptance run proves the class A rows on a real 0.7.0 install (`scripts/release/acceptance_run.sh
+--upgrade-from v0.7.0`, phases `upgrade_seed`, `upgrade_layout`, `upgrade_carry`; the steps are in
+`docs/releases/RELEASE_CHECKLIST.md`), and `tests/db/test_upgrade_from_release.py` proves the database rows.
+
 How the upgrade runs: `./openprocessor upgrade` runs the new release's installer over the install. In order it
 backs up the release files and `.env`, upgrades `.env` (`scripts/lib/retired_env.sh`, `migrate_retired_env`), carries
 the plate model files over (`scripts/lib/model_renames.sh`), refuses any setting it cannot carry, plans the GPUs and

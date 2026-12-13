@@ -15,19 +15,28 @@ release stands and proves the way up:
 2. That database, with the closed lists the release shipped (read from the dump, which is what the released revisions build) and
    rows in the tables the later revisions rewrite, upgrades to head; the catalogue then equals a fresh head's (the
    comparison of ``test_installed_catchup.py``) and the rows are where the later revisions put them.
+3. The rows the release acceptance upgrade seeds (ingest profiles with a fused and a raw detector, a region profile
+   with ``identity_text``, an open-vocabulary set that ran on ingest, a lazy embedding policy, a paused plate job)
+   land where ``0071``, ``0074``, ``0076``, ``0078`` and ``0094`` put them.
 """
 
 from __future__ import annotations
 
+import json
 import re
-from typing import TYPE_CHECKING
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
 from _schema_head import HEAD
+from fixtures.job_rows import make_project
 from test_installed_catchup import CATALOGUE, catalogue
 
 from scripts.db import migrate, released_revisions
+from src.db.repos.config_base import body_sha256
+from src.schemas.curation.ingest_profile import IngestProfileBody
 
 
 if TYPE_CHECKING:
@@ -197,3 +206,236 @@ def test_an_install_of_the_release_upgrades_to_the_fresh_head(
     assert link == ({'state': 'connected'},)
     assert policy == ('raw', 30)
     assert old_table == (None,)
+
+
+FUSED_AND_RAW = {
+    'detectors': [
+        {'model': 'yolov11_small_trt_end2end', 'output': 'fused'},
+        {'model': 'second', 'output': 'raw'},
+    ]
+}
+ONLY_FUSED = {'detectors': [{'model': 'yolov11_small_trt_end2end', 'output': 'fused'}]}
+NOTE = '0.8.0 upgrade: "output": "raw" removed from detector 2;'
+
+
+def _document(
+    conn: psycopg.Connection[Any],
+    project: uuid.UUID,
+    kind: str,
+    bodies: list[dict[str, Any]],
+    *,
+    axis: str | None = None,
+) -> uuid.UUID:
+    """A config document of the project with one revision per body (the last one current), activated on ``axis``."""
+    row = conn.execute(
+        'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
+        "VALUES (%s, %s, %s, %s, 'test') RETURNING id",
+        (project, kind, f'd{uuid.uuid4().hex[:8]}', len(bodies)),
+    ).fetchone()
+    assert row is not None
+    for number, body in enumerate(bodies, start=1):
+        conn.execute(
+            'INSERT INTO config_revisions (config_id, revision, body, body_sha256, description, '
+            "created_by) VALUES (%s, %s, %s, %s, %s, 'test')",
+            (row[0], number, json.dumps(body), body_sha256(body), f'rev {number}'),
+        )
+    if axis is not None:
+        conn.execute(
+            'INSERT INTO config_activations (project_id, axis, kind, config_id, revision, activated_by) '
+            "VALUES (%s, %s, %s, %s, %s, 'test')",
+            (project, axis, kind, row[0], len(bodies)),
+        )
+    return row[0]
+
+
+def _settings_row(
+    conn: psycopg.Connection[Any], project: uuid.UUID, policy: dict[str, Any] | None
+) -> None:
+    conn.execute(
+        'INSERT INTO project_settings (project_id, updated_by, ingest_policy) VALUES (%s, %s, %s)',
+        (project, 'test', None if policy is None else json.dumps(policy)),
+    )
+
+
+def _one(conn: psycopg.Connection[Any], query: str, params: tuple[Any, ...]) -> tuple[Any, ...]:
+    row = conn.execute(query, params).fetchone()
+    assert row is not None, query
+    return row
+
+
+def _seed_profiles_and_policies(pg: PgDatabase) -> dict[str, Any]:
+    """What the acceptance upgrade seeds through the API, as rows of the 0.7.0 tables: ingest profiles with a
+    fused and a raw detector, a region profile with ``identity_text``, an open-vocabulary set that ran on ingest,
+    an ingest policy with a lazy embedding, and a paused ``library_identity_text`` job."""
+    ingest, vocab, lazy, plain = (make_project(pg) for _ in range(4))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('UPDATE projects SET kind = %s WHERE id = %s', ('library', vocab))
+        profiles = _document(conn, ingest, 'ingest_profile', [FUSED_AND_RAW], axis='ingest_profile')
+        fused_only = _document(conn, ingest, 'ingest_profile', [ONLY_FUSED])
+        region = _document(
+            conn,
+            ingest,
+            'region_profile',
+            [{'name': 'p', 'identity_text': True, '_identity_text_comment': 'c'}],
+            axis='detection_profile',
+        )
+        open_set = _document(
+            conn,
+            vocab,
+            'open_vocab_set',
+            [{'targets': [], 'run_on_ingest': True}],
+            axis='open_vocab',
+        )
+        _settings_row(conn, vocab, None)
+        _settings_row(
+            conn, lazy, {'embedding': {'mode': 'lazy'}, 'clustering': {'automatic': True}}
+        )
+        _settings_row(conn, plain, {'embedding': {'mode': 'all'}})
+        job = conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, params, requested_by, max_queue_wait, '
+            'auto_resume, pause_reason, pause_requested_at) VALUES (%s, %s, %s, %s, %s, %s, '
+            "interval '1 day', true, 'user', now()) RETURNING id",
+            (
+                vocab,
+                'library_identity_text',
+                'library',
+                'paused',
+                json.dumps({'include_identity_text': True}),
+                'test',
+            ),
+        ).fetchone()
+        assert job is not None
+    return {
+        'ingest': ingest,
+        'vocab': vocab,
+        'lazy': lazy,
+        'plain': plain,
+        'profile': profiles,
+        'fused_only': fused_only,
+        'region': region,
+        'open_set': open_set,
+        'job': job[0],
+    }
+
+
+def test_the_seeded_rows_land_where_each_revision_puts_them(
+    pg_empty: PgDatabase,
+) -> None:
+    """0071 (fused removed), 0094 (raw removed with a note), 0074 (lazy policy becomes stages), 0076 (identity
+    text names), 0078 (``run_on_ingest`` turns the stage on): what the acceptance run seeds in a 0.7.0 install."""
+    _install_of_the_release(pg_empty)
+    seeded = _seed_profiles_and_policies(pg_empty)
+
+    migrate.upgrade(pg_empty.settings, super_user=pg_empty.server.super_user)
+
+    with psycopg.connect(pg_empty.conninfo('super'), autocommit=True) as conn:
+        body, sha, description = _one(
+            conn,
+            'SELECT body, body_sha256, description FROM config_revisions WHERE config_id = %s',
+            (seeded['profile'],),
+        )
+        assert body == {'detectors': [{'model': 'yolov11_small_trt_end2end'}, {'model': 'second'}]}
+        IngestProfileBody.model_validate(body)
+        assert sha == body_sha256(body)
+        assert description.startswith(f'rev 1 {NOTE}')
+        body, description = _one(
+            conn,
+            'SELECT body, description FROM config_revisions WHERE config_id = %s',
+            (seeded['fused_only'],),
+        )
+        assert body == {'detectors': [{'model': 'yolov11_small_trt_end2end'}]}
+        assert description == 'rev 1', 'a profile with no raw detector gets no note'
+        active = _one(
+            conn,
+            'SELECT config_id, revision FROM config_activations WHERE project_id = %s AND axis = %s',
+            (seeded['ingest'], 'ingest_profile'),
+        )
+        assert active == (seeded['profile'], 1), 'the activation keeps its revision'
+
+        (region_body,) = _one(
+            conn, 'SELECT body FROM config_revisions WHERE config_id = %s', (seeded['region'],)
+        )
+        assert region_body == {'name': 'p', 'plate_text': True, '_plate_text_comment': 'c'}
+
+        (set_body,) = _one(
+            conn, 'SELECT body FROM config_revisions WHERE config_id = %s', (seeded['open_set'],)
+        )
+        assert 'run_on_ingest' not in set_body
+        (vocab_processing,) = _one(
+            conn,
+            'SELECT processing FROM project_settings WHERE project_id = %s',
+            (seeded['vocab'],),
+        )
+        assert vocab_processing['stages']['open_vocab'] is True
+
+        policy, processing = _one(
+            conn,
+            'SELECT ingest_policy, processing FROM project_settings WHERE project_id = %s',
+            (seeded['lazy'],),
+        )
+        assert policy == {'embedding': {'mode': 'all'}}
+        assert processing['stages']['embed_crops'] is False
+        assert processing['stages']['clustering'] is False
+        assert processing['stages']['embed_frame'] is True
+        policy, processing = _one(
+            conn,
+            'SELECT ingest_policy, processing FROM project_settings WHERE project_id = %s',
+            (seeded['plain'],),
+        )
+        assert policy == {'embedding': {'mode': 'all'}}
+        assert processing is None, 'a policy that says nothing retired leaves the choice alone'
+
+        job = _one(
+            conn,
+            'SELECT kind, status, pause_reason, auto_resume, params FROM jobs WHERE id = %s',
+            (seeded['job'],),
+        )
+        assert job == ('library_plates', 'paused', 'user', True, {'include_plate_text': True})
+    migrate.check(pg_empty.settings)
+
+
+PROMOTED_SEED = (
+    Path(__file__).resolve().parents[2]
+    / 'scripts'
+    / 'release'
+    / 'upgrade_seed'
+    / 'promoted_model.sql'
+)
+CHECKPOINT = '/var/lib/openprocessor/training_runs/acc-legacy/best.pt'
+LIVE_PROMOTION = (
+    'SELECT p.triton_model_name, p.triton_version, m.labels, r.manifest -> %s ->> %s '
+    'FROM promotions p JOIN models m ON m.id = p.model_id JOIN jobs j ON j.id = p.job_id '
+    "JOIN training_runs r ON r.job_id = (j.params ->> 'run_job_id')::uuid "
+    'WHERE p.superseded_at IS NULL AND p.triton_model_name = %s'
+)
+
+
+def test_the_promoted_model_seed_is_a_live_promotion_before_and_after_the_upgrade(
+    pg_empty: PgDatabase,
+) -> None:
+    """``scripts/release/upgrade_seed/promoted_model.sql`` run as the owner role, with the settings the acceptance
+    run sets, leaves what ``model_registry.promoted_source`` reads: the live promotion, the run behind it and the
+    checkpoint path its manifest records; the upgrade to head keeps all of it."""
+    _install_of_the_release(pg_empty)
+    make_project(pg_empty, 'acc-legacy')
+    settings = {
+        'op.scope': 'deployment',
+        'acc.slug': 'acc-legacy',
+        'acc.name': 'acc_legacy_pr',
+        'acc.ckpt': CHECKPOINT,
+        'acc.classes': json.dumps(['person', 'traffic light']),
+    }
+    with psycopg.connect(pg_empty.conninfo('owner')) as conn:
+        for key, value in settings.items():
+            conn.execute('SELECT set_config(%s, %s, true)', (key, value))
+        conn.execute(PROMOTED_SEED.read_text(encoding='utf-8'))
+
+    want = ('acc_legacy_pr', 1, ['person', 'traffic light'], CHECKPOINT)
+    for stage in ('release', 'head'):
+        if stage == 'head':
+            migrate.upgrade(pg_empty.settings, super_user=pg_empty.server.super_user)
+        with psycopg.connect(pg_empty.conninfo('super'), autocommit=True) as conn:
+            found = conn.execute(
+                LIVE_PROMOTION, ('results', 'checkpoint_path', 'acc_legacy_pr')
+            ).fetchall()
+        assert found == [want], stage

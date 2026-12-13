@@ -1,0 +1,525 @@
+#!/bin/bash
+# =============================================================================
+# acceptance_phases_upgrade.sh - what a 0.7.0 install carries over: seed, then check
+# =============================================================================
+# Sourced by acceptance_run.sh after acceptance_phases_layout.sh (it uses the helpers of acceptance_lib.sh,
+# acceptance_phases.sh and acceptance_phases_layout.sh). The ledger is docs/releases/upgrade_0.7.0_to_0.8.0.md: every
+# class A row there is something the upgrade carries, and each is a named check below.
+#
+#   prepare_old_install (acceptance_phases_layout.sh) calls upgrade_seed_files: the files of the old install that have
+#       no API (the three legacy model folders, the source weights, the .env lines). No API key, no restart.
+#   ph_upgrade_seed   (before upgrade_layout) seeds the old install through its own API: a library with photos, an ingest
+#       profile with a raw detector, the searches to compare, a share link, a phone device, a paused job.
+#   ph_upgrade_layout runs the upgrade (acceptance_phases_layout.sh).
+#   ph_upgrade_carry  (after it) runs one check per ledger row. A check that fails does not stop the others: the phase
+#       fails with the first sentence, and the evidence lists every check.
+#
+# Public data only: the photos of --images-dir and Ultralytics' public yolo11s.pt (the pin of export/model_sources.py).
+# One exception to "through the product's own API": the registry rows of a promoted model, because 0.7.0 makes them only
+# by a finished training run (upgrade_seed/promoted_model.sql says why and is proved against the 0.7.0 schema).
+# Not runnable on its own.
+
+# Variables are assigned by acceptance_run.sh before this file is sourced.
+# shellcheck disable=SC2154
+
+UP_MODEL_UPLOADED=acc_legacy_up
+UP_MODEL_PROMOTED=acc_legacy_pr
+UP_MODEL_GONE=acc_legacy_gone
+UP_LEGACY_MODELS=("$UP_MODEL_UPLOADED" "$UP_MODEL_PROMOTED" "$UP_MODEL_GONE")
+# The pin of export/model_sources.py YOLO11S (tests/release/test_acceptance_upgrade.py compares them).
+UP_CHECKPOINT_URL=https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s.pt
+UP_CHECKPOINT_SHA256=85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5
+UP_CLASSES=80
+UP_PROFILE=acc-raw-up
+UP_RAW_NOTE='"output": "raw" removed from detector 2'
+UP_PRELOAD_DEFAULT=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder
+UP_RUN_DIR=/var/lib/openprocessor/training_runs/acc-legacy
+# The settings of 0.7.0 that 0.8.0 renames or refuses, as the old stack read them (name=value).
+UP_OLD_ENV=(
+    OP_INGEST_SECONDARY_DETECTOR_OUTPUT=fused
+    OP_TRT_WORKSPACE_GB=8
+    OP_REGION_DETECTION_IDENTITY_TEXT=true
+)
+
+# weights_dir: the host folder compose mounts at /app/pytorch_models (OP_MODEL_CACHE_DIR, default the install dir).
+weights_dir() {
+    local set
+    set="$(env_value OP_MODEL_CACHE_DIR | tr -d "\"'")"
+    set="${set:-.}"
+    [[ "$set" == /* ]] || set="${INSTALL_DIR}/${set}"
+    echo "${set}/pytorch_models"
+}
+
+# env_list_add KEY DEFAULT NAME...: add whole names to the comma list of the last KEY= line of the install's .env;
+# without such a line, a line with DEFAULT and the names.
+env_list_add() {
+    local key="$1" default="$2" file="${INSTALL_DIR}/.env" tmp
+    shift 2
+    tmp="$(mktemp "${file}.XXXXXX")"
+    awk -v key="$key" -v def="$default" -v add="$*" '
+        { lines[NR] = $0; i = index($0, "="); if (i > 1 && substr($0, 1, i - 1) == key) last = NR }
+        END {
+            n = split(add, names, " ")
+            for (r = 1; r <= NR; r++) {
+                if (r != last) { print lines[r]; continue }
+                i = index(lines[r], "="); v = substr(lines[r], i + 1)
+                q = ""; if (v ~ /^["\047]/) { q = substr(v, 1, 1); v = substr(v, 2) }
+                if (q != "" && v ~ /["\047]$/) v = substr(v, 1, length(v) - 1)
+                for (j = 1; j <= n; j++) if (index("," v ",", "," names[j] ",") == 0) v = v (v == "" ? "" : ",") names[j]
+                print substr(lines[r], 1, i) q v q
+            }
+            if (!last) { v = def; for (j = 1; j <= n; j++) v = v "," names[j]; print key "=" v }
+        }' "$file" > "$tmp" && cat -- "$tmp" > "$file"
+    rm -f -- "$tmp"
+}
+
+# env_has_name KEY FILE: the file has a KEY= line.
+env_has_name() { grep -q -- "^${1}=" "$2" 2> /dev/null; }
+
+# env_list_has KEY NAME [FILE]: NAME is a whole item of the last KEY= list of the .env (or FILE).
+env_list_has() {
+    local file="${3:-${INSTALL_DIR}/.env}"
+    sed -n -E "s/^${1}=//p" "$file" | tail -n 1 | tr -d "\"'" | tr ',' '\n' | grep -qx -- "$2"
+}
+
+# upgrade_fetch_checkpoint DEST: the public yolo11s.pt, checked against its pinned SHA-256.
+upgrade_fetch_checkpoint() {
+    local dest="$1" tmp
+    [[ -f "$dest" ]] && return 0
+    tmp="$(mktemp "${dest}.XXXXXX")"
+    curl -fsSL --max-time 600 -o "$tmp" "$UP_CHECKPOINT_URL" \
+        && [[ "$(sha256sum "$tmp" | cut -d' ' -f1)" == "$UP_CHECKPOINT_SHA256" ]] || {
+            rm -f -- "$tmp"
+            echo "acceptance_run.sh: cannot fetch ${UP_CHECKPOINT_URL} matching its pinned SHA-256" >&2
+            return 1
+        }
+    mv -- "$tmp" "$dest"
+}
+
+# upgrade_seed_files: the old install's files that 0.7.0 had no API for (see the header). Runs in --prepare-only,
+# after the old release is installed and healthy, and edits only files: the old stack is not restarted, so it never
+# loads the stub engines.
+upgrade_seed_files() {
+    local weights model config labels models="${INSTALL_DIR}/models"
+    weights="$(weights_dir)"
+    config="${models}/yolo26_small_trt/config.pbtxt"
+    labels="${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt"
+    [[ -f "$config" ]] || {
+        echo "acceptance_run.sh: ${config} not found: the old install has no model repository to copy a config from" >&2
+        return 1
+    }
+    mkdir -p "$weights" || return 1
+    upgrade_fetch_checkpoint "${weights}/${UP_MODEL_UPLOADED}.pt" || return 1
+    for model in "${UP_LEGACY_MODELS[@]}"; do
+        rm -rf -- "${models:?}/${model}"
+        mkdir -p "${models}/${model}/1" || return 1
+        # an engine of 0.7.0 is a TensorRT plan; the 0.8.0 engine cannot load any, so the bytes do not matter
+        head -c 4096 /dev/urandom > "${models}/${model}/1/model.plan"
+        sed "s/yolo26_small_trt/${model}/g" "$config" > "${models}/${model}/config.pbtxt"
+        cp -- "$labels" "${models}/${model}/labels.txt"
+    done
+    env_list_add OP_TRITON_PRELOAD "$UP_PRELOAD_DEFAULT" "${UP_LEGACY_MODELS[@]}"
+    printf '%s\n' "${UP_OLD_ENV[@]}" >> "${INSTALL_DIR}/.env"
+    echo "seeded the old install: legacy models ${UP_LEGACY_MODELS[*]} (model.plan only, in OP_TRITON_PRELOAD), the source weights of ${UP_MODEL_UPLOADED}, and the .env lines ${UP_OLD_ENV[*]%%=*}."
+}
+
+# upgrade_assert_old_install: the install is the old release and answers.
+upgrade_assert_old_install() {
+    local recorded
+    recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "${INSTALL_DIR}/.install/state.json" | head -n1)"
+    [[ "$recorded" == "$UPGRADE_FROM" ]] || fail "the install records ${recorded:-no version}, not ${UPGRADE_FROM}: it is not the old install"
+    api GET /health
+    expect 200
+}
+
+# upgrade_search_top API [curl args]: the first five image ids of a library search, comma separated.
+upgrade_search_top() {
+    local api_base="$1"
+    shift
+    api GET "${api_base}/library/search" -G --data-urlencode limit=5 "$@"
+    expect 200
+    jqb '[.photos[:5][].image_id] | join(",")'
+}
+
+# upgrade_job_counts API: {kind: count} of the project's jobs (one page of 200).
+upgrade_job_counts() {
+    api GET "${1}/jobs?limit=200"
+    expect 200
+    jq -c '[.items[]?.kind] | group_by(.) | map({(.[0]): length}) | add // {}' "$BODY"
+}
+
+# upgrade_count_of COUNTS KIND...: the sum of the counts of the kinds (0 for a kind that is absent).
+upgrade_count_of() {
+    local counts="$1"
+    shift
+    jq -n --argjson c "$counts" '$ARGS.positional | map($c[.] // 0) | add // 0' --args "$@"
+}
+
+# jqa JQ_ARGS... FILTER: jqb with named arguments (jq --arg n v 'filter') on the last answer.
+jqa() { jq -r "$@" "$BODY" 2> /dev/null; }
+
+# upgrade_ingest_count COUNTS: how many jobs of the counts have an ingest kind.
+upgrade_ingest_count() {
+    jq -n --argjson c "$1" '[$c | to_entries[] | select(.key | test("ingest")) | .value] | add // 0'
+}
+
+# --- seeds (the old install, through its API) -----------------------------------------------------------------
+
+upgrade_seed_ingest_profile() {
+    local lib_api="$1"
+    api_json POST "${lib_api}/ingest_profiles" "$(jq -nc --arg n "$UP_PROFILE" '
+        {name:$n, description:"acceptance upgrade: a raw second detector",
+         body:{detectors:[{model:"yolov11_small_trt_end2end"}, {model:"yolo26_small_trt", output:"raw"}]}}')"
+    expect 200 201
+    ev "old install: ingest profile ${UP_PROFILE} saved with a detector that says \"output\": \"raw\""
+}
+
+upgrade_seed_searches() {
+    local lib_api="$1" text image example
+    example="$(upgrade_search_top "$lib_api" | cut -d, -f1)"
+    [[ -n "$example" ]] || fail "the old install's library search lists no photo: nothing to compare after the upgrade"
+    text="$(upgrade_search_top "$lib_api" --data-urlencode "q=a person walking")"
+    image="$(upgrade_search_top "$lib_api" --data-urlencode "example_image_id=${example}")"
+    [[ -n "$text" && -n "$image" ]] || fail "the old install's text search found '${text}' and its image search '${image}': both must find photos"
+    st_set upgrade_example "$example"
+    st_set upgrade_text_top "$text"
+    st_set upgrade_image_top "$image"
+    ev "old install: text search top five ${text}; image search (like ${example}) top five ${image}"
+}
+
+upgrade_seed_share() {
+    local lib_api="$1" slug="${SLUG}-shr" ids link
+    ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_search_top "$lib_api")")"
+    api_json POST "${lib_api}/library/shares/links" "$(jq -nc --arg s "$slug" --argjson ids "$ids" '
+        {target:"photos", image_ids:$ids, details:"keep", slug:$s, title:"acceptance upgrade", allow_download:true}')"
+    expect 200 201
+    link="$(jqb '.link.link_id')"
+    api_json POST /curation/s/open "$(jq -nc --arg s "$slug" '{slug:$s}')"
+    expect 200
+    [[ "$(jqb '.link_id')" == "$link" ]] || fail "the old install opens the share link ${slug} as $(jqb '.link_id'), not ${link}"
+    st_set upgrade_share_slug "$slug"
+    st_set upgrade_share_link "$link"
+    ev "old install: share link ${slug} (${link}) created and opens"
+}
+
+# 0.7.0 shape of a phone's report: no pass fields.
+upgrade_device_report() {
+    jq -nc '{name:"Acceptance phone", platform:"ios", os_version:"17.5", app_version:"0.7.0", backed_up:12, waiting:3, failed:0}'
+}
+
+# upgrade_device_id: the phone's id, a UUID derived from the run's project name (the device routes take a UUID).
+upgrade_device_id() {
+    printf '%s' "${SLUG}-acceptance-phone" | md5sum | sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/\1-\2-\3-\4-\5/'
+}
+
+upgrade_seed_device() {
+    local lib_api="$1" device
+    device="$(upgrade_device_id)"
+    api_json PUT "${lib_api}/library/phone/devices/${device}" "$(upgrade_device_report)"
+    expect 200
+    api GET "${lib_api}/library/phone/devices"
+    expect 200
+    [[ "$(jqa --arg d "$device" '[.devices[] | select(.device_id == $d)] | length')" == 1 ]] \
+        || fail "the old install does not list the phone ${device} it just took a report from"
+    st_set upgrade_device "$device"
+    ev "old install: phone ${device} reported and listed"
+}
+
+upgrade_seed_plate_and_jobs() {
+    local lib_api="$1" src="" ext groups counts
+    for ext in onnx pt; do
+        [[ -f "$(weights_dir)/identity_text_detector/identity_text_detector.${ext}" ]] \
+            && src="$(weights_dir)/identity_text_detector/identity_text_detector.${ext}"
+    done
+    st_set upgrade_plate_src "$src"
+    api GET "${lib_api}/identity_text/groups?limit=1"
+    groups="none"
+    [[ "$HTTP_CODE" == 200 ]] && groups="$(jqb '.total // 0')"
+    st_set upgrade_plate_groups "$groups"
+    counts="$(upgrade_job_counts "$lib_api")"
+    st_set upgrade_job_counts "$counts"
+    ev "old install: plate source ${src:-<none: the plate check will be skipped>}; plate read groups ${groups}; jobs ${counts}"
+}
+
+upgrade_seed_paused_job() {
+    local lib_api="$1" job status
+    api POST "${lib_api}/pause"
+    expect 200
+    api POST "${lib_api}/reprocess" -H 'Content-Type: application/json' -H "Idempotency-Key: ${SLUG}-upgrade-paused" \
+        --data '{"targets":{"limit":3},"scopes":["ocr"],"dry_run":false}'
+    expect 200 202
+    job="$(jqb '.job.job_id')"
+    [[ -n "$job" && "$job" != null ]] || fail "the old install started no reprocess job while the project was paused: $(snippet)"
+    api GET "${lib_api}/reprocess/jobs/${job}"
+    expect 200
+    status="$(jqb '.status')"
+    case "$status" in completed | completed_with_errors | failed | cancelled) fail "the reprocess job ${job} is ${status} before the upgrade: nothing was left paused" ;; esac
+    st_set upgrade_paused_job "$job"
+    ev "old install: project paused, reprocess job ${job} is ${status}"
+}
+
+# upgrade_seed_legacy_models LIB: the registry and the run output of the promoted legacy model, and the checks that
+# prepare did its part.
+upgrade_seed_legacy_models() {
+    local lib="$1" model weights classes
+    weights="$(weights_dir)"
+    for model in "${UP_LEGACY_MODELS[@]}"; do
+        [[ -f "${INSTALL_DIR}/models/${model}/1/model.plan" ]] || fail "${INSTALL_DIR}/models/${model}/1/model.plan is missing: run --prepare-only first (it seeds the legacy models)"
+        env_list_has OP_TRITON_PRELOAD "$model" || fail "OP_TRITON_PRELOAD of the old install does not list ${model}: run --prepare-only first"
+    done
+    [[ -f "${weights}/${UP_MODEL_UPLOADED}.pt" ]] || fail "${weights}/${UP_MODEL_UPLOADED}.pt is missing: run --prepare-only first"
+    docker compose -p "$PROJECT_NAME" exec -T api mkdir -p "$UP_RUN_DIR" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
+        && docker compose -p "$PROJECT_NAME" cp "${weights}/${UP_MODEL_UPLOADED}.pt" "api:${UP_RUN_DIR}/best.pt" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
+        || fail "copying the run's best.pt into the old stack failed: $(tail -c 300 "$WORKDIR/upgrade_seed.log")"
+    classes="$(jq -Rsc 'split("\n") | map(select(length > 0))' "${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt")"
+    {
+        printf "SELECT set_config('op.scope', 'deployment', true), set_config('acc.slug', :'slug', true), set_config('acc.name', :'name', true), set_config('acc.ckpt', :'ckpt', true), set_config('acc.classes', :'classes', true);\n"
+        cat "${_ACC_DIR}/upgrade_seed/promoted_model.sql"
+    } | docker compose -p "$PROJECT_NAME" exec -T postgres psql -U op_owner -d openprocessor -v ON_ERROR_STOP=1 -1 -q \
+        -v "slug=${lib}" -v "name=${UP_MODEL_PROMOTED}" -v "ckpt=${UP_RUN_DIR}/best.pt" -v "classes=${classes}" -f - \
+        >> "$WORKDIR/upgrade_seed.log" 2>&1 \
+        || fail "seeding the promotion of ${UP_MODEL_PROMOTED} failed: $(tail -c 300 "$WORKDIR/upgrade_seed.log")"
+    ev "old install: ${UP_LEGACY_MODELS[*]} are model.plan folders in OP_TRITON_PRELOAD; ${UP_MODEL_UPLOADED} has its pytorch_models source, ${UP_MODEL_PROMOTED} a live promotion whose run holds best.pt, ${UP_MODEL_GONE} neither"
+}
+
+ph_upgrade_seed() {
+    [[ -n "$UPGRADE_FROM" ]] || skip "pass --upgrade-from vX.Y.Z to enable"
+    need_install_dir
+    [[ -n "$PROJECT_NAME" ]] || fail "needs --project-name"
+    upgrade_assert_old_install
+    local lib="${SLUG}-sd" lib_api="${API_PREFIX}/projects/${SLUG}-sd" n stored
+    api GET "$lib_api"
+    [[ "$HTTP_CODE" == 404 ]] || fail "project '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    track_extra_project "$lib"
+    create_project_and_wait "$lib" "" library
+    # three photos stay out of the first ingest: the check after the upgrade ingests them
+    n="$(collect_images | wc -l)"
+    ((n >= 4)) || fail "the seed needs at least 4 images (got ${n}); pass --images-dir"
+    # shellcheck disable=SC2034  # read by collect_images
+    IMAGE_COUNT=$((n - 3))
+    ingest_images_into "$lib_api"
+    api GET "${lib_api}/ingest/status"
+    expect 200
+    stored="$(jqb '.total // 0')"
+    st_set upgrade_lib "$lib"
+    st_set upgrade_stored "$stored"
+    ev "old install: ${lib} stores ${stored} public photos; 3 are held back"
+    upgrade_seed_ingest_profile "$lib_api"
+    upgrade_seed_searches "$lib_api"
+    upgrade_seed_share "$lib_api"
+    upgrade_seed_device "$lib_api"
+    upgrade_seed_plate_and_jobs "$lib_api"
+    upgrade_seed_legacy_models "$lib"
+    upgrade_seed_paused_job "$lib_api"
+}
+
+# --- checks (the upgraded install) -----------------------------------------------------------------------------
+
+# run_check NAME FUNCTION: one named check in a subshell, so a failing one does not hide the others.
+run_check() {
+    local name="$1"
+    shift
+    if ("$@"); then
+        ev "CHECK PASS: ${name}"
+    else
+        ev "CHECK FAIL: ${name}"
+    fi
+}
+
+carry_ingest_profile() {
+    local lib_api="$1" held name listing
+    held="$(mktemp -d "$WORKDIR/held.XXXXXX")"
+    api GET "${lib_api}/ingest_profiles"
+    expect 200
+    [[ "$(jqa --arg n "$UP_PROFILE" '[.profiles[] | select(.name == $n and .valid == true)] | length')" == 1 ]] \
+        || fail "ingest profile ${UP_PROFILE} (a raw detector in 0.7.0) is not listed as valid after the upgrade: $(jqa --arg n "$UP_PROFILE" '[.profiles[] | select(.name == $n)] | tostring' | head -c 300)"
+    api GET "${lib_api}/ingest_profiles/${UP_PROFILE}/revisions"
+    expect 200
+    [[ "$(jqa --arg t "$UP_RAW_NOTE" '[.revisions[] | select(.description | contains($t))] | length')" -ge 1 ]] \
+        || fail "the revision history of ${UP_PROFILE} has no 0094_raw_detector_output note (\"${UP_RAW_NOTE}\"): $(snippet)"
+    api_json POST "${lib_api}/ingest_profiles/${UP_PROFILE}/activate" '{}'
+    expect 200
+    # the three photos held back from the first ingest, through the revived profile
+    listing="$(collect_images)" || exit 1
+    while IFS= read -r name; do ln -s -- "$name" "$held/$(basename -- "$name")"; done < <(tail -n 3 <<< "$listing")
+    IMAGES_DIR="$held" IMAGE_COUNT=3 ingest_images_into "$lib_api"
+    api_json POST "${lib_api}/ingest_profiles/deactivate" '{}'
+    ev "profile ${UP_PROFILE} lists as valid, its history has the 0094 note, and it ingested 3 new photos"
+}
+
+carry_env() {
+    local env="${INSTALL_DIR}/.env" old="${INSTALL_DIR}/.env.pre-0.8.0" line key
+    [[ -f "$old" ]] || fail ".env.pre-0.8.0 does not exist: the upgrade did not keep the old .env"
+    for line in OP_TRITON_PRELOAD "${UP_OLD_ENV[@]%%=*}"; do
+        env_has_name "$line" "$old" || fail ".env.pre-0.8.0 has no ${line} line: it is not the old file"
+    done
+    for key in OP_TRITON_PRELOAD OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT; do
+        ! env_has_name "$key" "$env" || fail "the upgraded .env still has ${key}: the upgrade must rename or remove it"
+    done
+    env_has_name OP_MODEL_PRELOAD "$env" || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env"
+    [[ "$(env_value OP_REGION_DETECTION_PLATE_TEXT)" == true ]] \
+        || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried to OP_REGION_DETECTION_PLATE_TEXT=true (found '$(env_value OP_REGION_DETECTION_PLATE_TEXT)')"
+    api GET /health
+    expect 200
+    ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is OP_REGION_DETECTION_PLATE_TEXT, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
+}
+
+carry_plate() {
+    local lib_api="$1" src before after weights ext
+    src="$(st_get upgrade_plate_src)"
+    if [[ -z "$src" ]]; then
+        ev "plate: the old install held no plate detector source (no <weights>/identity_text_detector/identity_text_detector.{onnx,pt}); nothing to carry"
+        return 0
+    fi
+    weights="$(weights_dir)"
+    op_cli models status 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -Eq '\[INSTALLED\] +plate_detector' \
+        || fail "models status does not show plate_detector as installed after the upgrade"
+    ext="${src##*.}"
+    [[ -f "${weights}/plate_detector/plate_detector.${ext}" ]] || fail "the supplied detector was not carried to ${weights}/plate_detector/plate_detector.${ext}"
+    [[ -f "$src" ]] || fail "the old copy ${src} is gone: the upgrade must copy, not move, the detector"
+    before="$(st_get upgrade_plate_groups)"
+    if [[ "$before" != none ]]; then
+        api GET "${lib_api}/plate_text/groups?limit=1"
+        expect 200
+        after="$(jqb '.total // 0')"
+        [[ "$after" == "$before" ]] || fail "plate read groups were ${before} before the upgrade and are ${after} after: the plate reads were redone or lost"
+    fi
+    ev "plate: models status shows plate_detector, the detector is copied and the old copy stays, plate read groups unchanged (${before})"
+}
+
+carry_search() {
+    local lib_api="$1" example text image
+    example="$(st_get upgrade_example)"
+    text="$(upgrade_search_top "$lib_api" --data-urlencode "q=a person walking")"
+    image="$(upgrade_search_top "$lib_api" --data-urlencode "example_image_id=${example}")"
+    [[ "$text" == "$(st_get upgrade_text_top)" ]] || fail "the text search top five was $(st_get upgrade_text_top) before the upgrade and is ${text} after: words or vectors were lost"
+    [[ "$image" == "$(st_get upgrade_image_top)" ]] || fail "the image search top five was $(st_get upgrade_image_top) before the upgrade and is ${image} after: vectors were lost"
+    api GET "${lib_api}/ingest/status"
+    expect 200
+    [[ "$(jqb '.total // 0')" == "$(st_get upgrade_stored)" ]] || fail "the library stores $(jqb '.total // 0') photos after the upgrade, not $(st_get upgrade_stored)"
+    local before after
+    before="$(st_get upgrade_job_counts)"
+    after="$(upgrade_job_counts "$lib_api")"
+    [[ "$(upgrade_ingest_count "$before")" == "$(upgrade_ingest_count "$after")" ]] \
+        || fail "the ingest jobs were ${before} before the upgrade and are ${after} after: photos were ingested again"
+    [[ "$(upgrade_count_of "$before" library_identity_text)" == "$(upgrade_count_of "$after" library_plates)" ]] \
+        || fail "the plate jobs were $(upgrade_count_of "$before" library_identity_text) before the upgrade and are $(upgrade_count_of "$after" library_plates) after: a plate job ran for old photos"
+    ev "search: text and image top five are the same, ${text}; no photo or ingest job or plate job is new"
+}
+
+carry_share() {
+    local slug link lib_api="$1"
+    slug="$(st_get upgrade_share_slug)"
+    link="$(st_get upgrade_share_link)"
+    api_json POST /curation/s/open "$(jq -nc --arg s "$slug" '{slug:$s}')"
+    [[ "$HTTP_CODE" == 200 ]] || fail "the share link ${slug} made in 0.7.0 answers HTTP ${HTTP_CODE} after the upgrade: $(snippet)"
+    [[ "$(jqb '.link_id')" == "$link" ]] || fail "the share link ${slug} opens as $(jqb '.link_id') after the upgrade, not ${link}"
+    api GET "${lib_api}/library/shares/links"
+    expect 200
+    [[ "$(jqa --arg l "$link" '[.links[] | select(.link_id == $l and .state == "active")] | length')" == 1 ]] \
+        || fail "the share link ${link} is not listed as active after the upgrade"
+    ev "share: link ${slug} still opens and is listed active"
+}
+
+carry_phone() {
+    local lib_api="$1" device
+    device="$(st_get upgrade_device)"
+    api GET "${lib_api}/library/phone/devices"
+    expect 200
+    [[ "$(jqa --arg d "$device" '[.devices[] | select(.device_id == $d)] | length')" == 1 ]] \
+        || fail "the phone ${device} paired in 0.7.0 is not listed after the upgrade"
+    api_json PUT "${lib_api}/library/phone/devices/${device}" "$(upgrade_device_report)"
+    [[ "$HTTP_CODE" == 200 ]] || fail "a 0.7.0 device report (no pass fields) is refused with HTTP ${HTTP_CODE}: $(snippet)"
+    [[ "$(jqb '.device_id')" == "$device" ]] || fail "the device report answered for $(jqb '.device_id'), not ${device}"
+    ev "phone: ${device} is still listed and a 0.7.0-shaped device report is accepted"
+}
+
+# carry_converted NAME: the model has the converted pair beside its engine file, is in OP_MODEL_PRELOAD, keeps its labels
+# and is served with them.
+carry_converted() {
+    local model="$1" dir="${INSTALL_DIR}/models/$1" shown=""
+    local f
+    for f in model.json model.safetensors model.plan; do
+        [[ -f "${dir}/1/${f}" ]] || fail "${model}: ${dir}/1/${f} is missing: the upgrade did not convert it in the same version folder"
+    done
+    cmp -s "${dir}/labels.txt" "${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt" || fail "${model}: labels.txt changed"
+    env_list_has OP_MODEL_PRELOAD "$model" || fail "${model}: not back in OP_MODEL_PRELOAD"
+    _served() {
+        api GET /models/
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        shown="$(jqa --arg n "$model" '[.models[] | select(.name == $n and .has_labels == true and .num_classes == '"$UP_CLASSES"')] | length')"
+        [[ "$shown" == 1 ]]
+    }
+    poll "$PHASE_TIMEOUT" _served || fail "${model}: GET /models does not serve it with its ${UP_CLASSES} labels within ${PHASE_TIMEOUT}s"
+}
+
+# repair_snapshot: a digest of what a repair may change.
+repair_snapshot() {
+    (cd "$INSTALL_DIR" && sha256sum .env models/acc_legacy_*/labels.txt models/acc_legacy_*/config.pbtxt models/acc_legacy_*/1/* 2> /dev/null | sort)
+}
+
+carry_legacy_models() {
+    local model weights summary first second
+    weights="$(weights_dir)"
+    api GET /health
+    expect 200
+    [[ "$(jqb '.services.models.ok // false')" == true ]] || fail "the engine is not healthy with the legacy models held out: $(jqb '.services.models.detail // ""')"
+    carry_converted "$UP_MODEL_UPLOADED"
+    ev "uploaded model ${UP_MODEL_UPLOADED}: converted in place from pytorch_models, in OP_MODEL_PRELOAD, served with ${UP_CLASSES} labels"
+    carry_converted "$UP_MODEL_PROMOTED"
+    ev "promoted model ${UP_MODEL_PROMOTED}: converted in place from the run's best.pt, in OP_MODEL_PRELOAD, served with ${UP_CLASSES} labels"
+    [[ ! -f "${INSTALL_DIR}/models/${UP_MODEL_GONE}/1/model.json" ]] || fail "${UP_MODEL_GONE} has no source and was converted anyway"
+    ! env_list_has OP_MODEL_PRELOAD "$UP_MODEL_GONE" || fail "${UP_MODEL_GONE} has no source but is in OP_MODEL_PRELOAD: the engine would stop on it"
+    summary="$(sed -n '/Detectors from 0.7.0 that are not converted/,$p' "$WORKDIR/installer.log")"
+    grep -q -- "${UP_MODEL_GONE}:" <<< "$summary" || fail "the install summary does not name ${UP_MODEL_GONE}, whose source is gone"
+    grep -q -- 'upload it again' <<< "$summary" || fail "the install summary names ${UP_MODEL_GONE} without the fix (upload it again, or promote the run again)"
+    ! grep -Eq -- "(${UP_MODEL_UPLOADED}|${UP_MODEL_PROMOTED}):" <<< "$summary" || fail "the install summary names a model that was converted"
+    ev "model ${UP_MODEL_GONE}: held out of OP_MODEL_PRELOAD and named in the install summary with the fix; the install did not fail"
+    cp -- "${weights}/${UP_MODEL_UPLOADED}.pt" "${weights}/${UP_MODEL_GONE}.pt"
+    op_cli repair --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
+        || fail "repair after supplying the source of ${UP_MODEL_GONE} failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    poll "$PHASE_TIMEOUT" live_ok || fail "the stack did not answer /live within ${PHASE_TIMEOUT}s after the repair"
+    carry_converted "$UP_MODEL_GONE"
+    first="$(repair_snapshot)"
+    op_cli repair --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
+        || fail "the second repair failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    poll "$PHASE_TIMEOUT" live_ok || fail "the stack did not answer /live within ${PHASE_TIMEOUT}s after the second repair"
+    second="$(repair_snapshot)"
+    [[ "$first" == "$second" ]] || fail "a second repair changed files: $(diff <(echo "$first") <(echo "$second") | head -n 6 | tr '\n' ' ')"
+    ev "repair converted ${UP_MODEL_GONE} once its source was supplied; a second repair changed nothing"
+}
+
+carry_paused_job() {
+    local lib_api="$1" job status
+    job="$(st_get upgrade_paused_job)"
+    api GET "${lib_api}/reprocess/jobs/${job}"
+    [[ "$HTTP_CODE" == 200 ]] || fail "the reprocess job ${job} paused before the upgrade answers HTTP ${HTTP_CODE} after it"
+    api POST "${lib_api}/resume"
+    expect 200
+    _job_done() {
+        api GET "${lib_api}/reprocess/jobs/${job}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        status="$(jqb '.status')"
+        case "$status" in failed | cancelled) fail "the reprocess job ${job} ended ${status} after the upgrade: $(jqb '.error // ""')" ;; esac
+        [[ "$status" == completed || "$status" == completed_with_errors ]]
+    }
+    poll "$PHASE_TIMEOUT" _job_done || fail "the reprocess job ${job} paused before the upgrade did not finish within ${PHASE_TIMEOUT}s after the project was resumed (last status ${status:-unknown})"
+    ev "paused job: ${job} resumed after the upgrade and finished (${status})"
+}
+
+ph_upgrade_carry() {
+    [[ -n "$UPGRADE_FROM" ]] || skip "pass --upgrade-from vX.Y.Z to enable"
+    need_install_dir
+    local lib lib_api
+    lib="$(st_get upgrade_lib)"
+    [[ -n "$lib" ]] || fail "upgrade_seed did not run or did not finish: there is nothing to compare the upgraded install with"
+    lib_api="${API_PREFIX}/projects/${lib}"
+    run_check "env: the retired settings are renamed or removed, the stack is healthy" carry_env
+    run_check "search: the same top results, no re-ingest, no new plate job" carry_search "$lib_api"
+    run_check "plates: plate_detector is installed and no plate was read again" carry_plate "$lib_api"
+    run_check "share: a link made in 0.7.0 still opens" carry_share "$lib_api"
+    run_check "phone: the device is still listed and a 0.7.0 report is accepted" carry_phone "$lib_api"
+    run_check "paused job: it resumes after the upgrade" carry_paused_job "$lib_api"
+    run_check "ingest profile: a raw detector lists as valid, ingests, history has the note" carry_ingest_profile "$lib_api"
+    run_check "legacy models: converted in place, summary, repair, second repair" carry_legacy_models
+}
