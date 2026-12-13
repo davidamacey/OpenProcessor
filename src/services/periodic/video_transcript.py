@@ -27,7 +27,7 @@ from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory, project_tx, system_actor
 from src.domain.video_transcript import SWEEP_POLL_BUDGET_S
-from src.services.erasure import files as erasure_files
+from src.services.erasure import transcripts as erasure_transcripts
 from src.services.library.settings import read_values
 from src.services.library.video import transcript_link as link
 from src.services.periodic.runner import read_tick_projects, start_job_or_busy, tick_lock
@@ -75,8 +75,8 @@ async def _erasure_leftovers(project: TickProject, client: OpenTranscribeClient)
     """Delete the OpenTranscribe files of erased videos that an earlier erasure could not; the files still left."""
     left = 0
     for row in await link.pending_transcript_rows(project.id):
-        after = await erasure_files.remove_transcripts(project.id, row, client)
-        left += len(erasure_files.transcript_entries_of(after.pending_files))
+        after = await erasure_transcripts.remove_transcripts(project.id, row, client)
+        left += len(erasure_transcripts.transcript_entries_of(after.pending_files))
     return left
 
 

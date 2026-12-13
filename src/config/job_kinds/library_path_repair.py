@@ -26,5 +26,6 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='bulk_ingest',
         auto_resume=True,
         api_scopes=('curation.write',),
+        writes_store=True,
     ),
 )

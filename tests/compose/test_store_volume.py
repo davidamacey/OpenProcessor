@@ -55,6 +55,7 @@ STORE_WRITERS = (
     'backup-worker',
     'media-analyse-worker',
     'library-worker',
+    'library-scan-worker',
 )
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
