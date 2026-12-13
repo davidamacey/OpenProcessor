@@ -37,6 +37,8 @@ mod photo_bucket;
 #[cfg(test)]
 mod photo_capture;
 #[cfg(test)]
+mod photo_export_copy;
+#[cfg(test)]
 mod photo_fingerprint;
 #[cfg(test)]
 mod photo_forget_derived;

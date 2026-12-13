@@ -236,7 +236,7 @@ impl ExifToolPool {
             self.settings.read_timeout,
             MAX_OUTPUT,
             1,
-            !writes_structure(assignments),
+            !leaves_process_changed(assignments),
             parse_created,
         )
         .await
@@ -267,7 +267,7 @@ impl ExifToolPool {
             self.settings.read_timeout,
             MAX_OUTPUT,
             1,
-            !writes_structure(assignments),
+            !leaves_process_changed(assignments),
             parse_copy_made,
         )
         .await
@@ -532,14 +532,17 @@ fn request_lines_write(out: &Path, assignments: &[String]) -> Result<Vec<Vec<u8>
     Ok(lines)
 }
 
-/// Whether a write assigns a structure (`Tag={...}` or `Tag=[...]`). A process that wrote one no
-/// longer prints the flattened fields of structure tags (`XMP-mwg-rs:RegionType` and the like,
-/// measured with ExifTool 12.76 in `-stay_open` mode, and `-struct0` does not undo it), so a pool
-/// process that did is stopped after the write instead of being reused by a read.
-fn writes_structure(assignments: &[String]) -> bool {
+/// Whether a write leaves its process changed for the reads after it: it assigns a structure
+/// (`Tag={...}` or `Tag=[...]`), which makes a process stop printing the flattened fields of structure
+/// tags (`XMP-mwg-rs:RegionType` and the like, measured with ExifTool 12.76 in `-stay_open` mode, and
+/// `-struct0` does not undo it), or it names a tag of the `MWG:` group, whose first use loads the
+/// Metadata Working Group module and from then on adds its `MWG:` composite tags to every read of
+/// that process (measured with ExifTool 12.76), which the read-back of an allow-list copy would take
+/// for tags of the file. A pool process that did is stopped after the write instead of being reused.
+fn leaves_process_changed(assignments: &[String]) -> bool {
     assignments
         .iter()
-        .any(|a| a.contains("={") || a.contains("=["))
+        .any(|a| a.contains("={") || a.contains("=[") || a.starts_with("-MWG:"))
 }
 
 /// ExifTool prints `    1 image files created` when it made the one file.
@@ -733,17 +736,21 @@ mod tests {
     }
 
     #[test]
-    fn a_write_that_assigns_a_structure_retires_its_process() {
+    fn a_write_that_assigns_a_structure_or_loads_a_module_retires_its_process() {
         let plain = ["-XMP-dc:Title={braces in a title}".to_owned()];
         assert!(
-            writes_structure(&plain),
+            leaves_process_changed(&plain),
             "a value that opens with a brace is read as a structure"
         );
-        assert!(writes_structure(&[
+        assert!(leaves_process_changed(&[
             "-XMP-mwg-rs:RegionInfo={RegionList=[]}".to_owned()
         ]));
-        assert!(!writes_structure(&["-XMP-dc:Title=Sunset {x}".to_owned()]));
-        assert!(!writes_structure(&["-XMP-dc:Subject=a".to_owned()]));
+        assert!(leaves_process_changed(&["-MWG:Keywords=a".to_owned()]));
+        assert!(leaves_process_changed(&["-MWG:Description=a".to_owned()]));
+        assert!(!leaves_process_changed(&[
+            "-XMP-dc:Title=Sunset {x}".to_owned()
+        ]));
+        assert!(!leaves_process_changed(&["-XMP-dc:Subject=a".to_owned()]));
     }
 
     #[test]
