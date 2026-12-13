@@ -179,6 +179,8 @@ class TrackWrite:
     """The track's appearance vector as the engine sent it (``None``: the track's group makes none)."""
     appearance_model: str | None = None
     """The served model name that made ``appearance``."""
+    sample_boxes: Sequence[float] | None = None
+    """Flat ``t_s, x1, y1, x2, y2`` of each sampled still where the track had a box, in time order (``None``: none)."""
 
 
 @dataclass(frozen=True)
@@ -402,6 +404,7 @@ async def store_window(
                 'best_box': list(t.best_box),
                 'score': t.score,
                 'n_frames': t.n_frames,
+                'sample_boxes': None if t.sample_boxes is None else list(t.sample_boxes),
             }
             for t in window.tracks
         ],

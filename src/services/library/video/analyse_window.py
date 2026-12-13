@@ -16,6 +16,11 @@ the fallback is the poster.
 While the choice keeps stills for labeling (``keep_stills``) a still that holds a box is kept as well, and its boxes
 (the objects of the video engine, the people of the pose model) are written with its frame; a boxed pick that a
 better still replaces keeps its file. With ``keep_stills`` off no box is written and no still is kept for one.
+
+Whatever the choice keeps, the box of every tracked object on every sampled still is collected per open track
+(:attr:`Carry.track_samples`) and written with the track when the engine ends it (``video_object_tracks.sample_boxes``:
+what the redaction track and the poster boxes read, plan 15 section 4.4). A track keeps at most
+``MAX_FRAMES_PER_VIDEO`` samples, so the memory is bounded by the open tracks times that.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.video_frames import FaceWrite, FrameWrite, TrackWrite, WindowWrite
 from src.db.repos.video_still_boxes import StillBoxWrite
-from src.domain.video_analysis import StillShape, still_shapes
+from src.domain.video_analysis import MAX_FRAMES_PER_VIDEO, StillShape, still_shapes
 from src.domain.video_track_join import TrackedFace, join_faces
 from src.services.library.video.analyse_stills import StillAnalysis, StillBox, StillFailure
 
@@ -37,6 +42,17 @@ if TYPE_CHECKING:
     from src.domain.video_track_join import Box
 
 FIRST_THIRD: float = 1 / 3
+SAMPLE_WIDTH: int = 5
+"""Numbers in one sample of ``video_object_tracks.sample_boxes``: ``t_s, x1, y1, x2, y2``."""
+
+
+@dataclass(frozen=True)
+class TrackBox:
+    """The box of one tracked object on a still: the engine's own track number and the box normalized to the displayed
+    frame."""
+
+    track_no: int
+    box: tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -50,6 +66,8 @@ class EngineStill:
     boxes: Sequence[StillBox] = ()
     """The still's objects and people with the class as the registry spells it (the job fills it only while the choice
     keeps stills)."""
+    tracked: Sequence[TrackBox] = ()
+    """The boxes of the still's tracked objects, whatever the choice keeps (the job fills it from the engine's answer)."""
 
 
 @dataclass(frozen=True)
@@ -131,6 +149,21 @@ class Carry:
     """A would-be poster candidate whose next still has not arrived: kept on disk until it is known to have no cut after it."""
     fallback: Pick = field(default_factory=Pick)
     failed_stills: int = 0
+    track_samples: dict[int, list[float]] = field(default_factory=dict)
+    """Per open track (its number already offset), the flat ``t_s, x1, y1, x2, y2`` of each sampled still where it had
+    a box. Not part of the checkpoint: a stream that starts again numbers its tracks afresh, so the job clears it
+    when a stream starts."""
+
+    def add_samples(self, t_s: float, tracked: Sequence[TrackBox], base: int) -> None:
+        """Append this still's box of each tracked object to its track, up to ``MAX_FRAMES_PER_VIDEO`` per track."""
+        for item in tracked:
+            samples = self.track_samples.setdefault(base + item.track_no, [])
+            if len(samples) < MAX_FRAMES_PER_VIDEO * SAMPLE_WIDTH:
+                samples.extend((t_s, *item.box))
+
+    def take_samples(self, track_no: int) -> list[float] | None:
+        """The samples of a track the engine ended, removed from the carry; ``None`` for a track that had none."""
+        return self.track_samples.pop(track_no, None) or None
 
     def poster_pick(self) -> Pick:
         """The poster: the best usable still of the first third with no cut next to it, else the best still
@@ -231,6 +264,7 @@ def assemble_window(
     to_write: dict[str, bytes] = {}
     to_delete: list[str] = []
     for still in stills:
+        carry.add_samples(still.t_s, still.tracked, base)
         analysis = still.analysis
         if not isinstance(analysis, StillAnalysis):
             carry.failed_stills += 1
@@ -277,7 +311,7 @@ def assemble_window(
     tracks = [
         TrackWrite(
             base + t.track_no, t.class_name, t.start_s, t.end_s, t.best_t_s, t.best_box, t.score,
-            t.n_frames, t.appearance, t.appearance_model,
+            t.n_frames, t.appearance, t.appearance_model, carry.take_samples(base + t.track_no),
         )
         for t in ended
     ]  # fmt: skip
