@@ -435,6 +435,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the calendar routes and the sync (lanes L-C2a, L-C2b)',
         'chapter 5',
     ),
+    'camera_clocks': (
+        'the camera clock route and its undo (plan 17, lane CQ12)',
+        'the photo fold, the cameras list and the apply job (plan 17, lane CQ12)',
+        'plan 17, section 8',
+    ),
     'event_details': (
         'the event segmenter (lane L-C1)',
         'the events routes, the calendar matching and the memory candidates (lanes L-C1, L-C2b, L-C3a)',

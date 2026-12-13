@@ -31,6 +31,7 @@ from sqlalchemy.types import REAL
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import EMPTY_ARRAY, NOW, Xid8, check, in_list
+from src.domain.camera_clock import DIGEST_SQL, PRESENT_SQL
 from src.domain.phone_words import HdrKind
 
 
@@ -284,4 +285,12 @@ Index(
     PhotoCapture.camera_make,
     PhotoCapture.camera_model,
     postgresql_where=text('camera_model IS NOT NULL'),
+)
+# plan 17 section 8: a body's photos in key order, by the digest of its key (revision 0087)
+Index(
+    'ix_photo_capture_camera_digest',
+    PhotoCapture.project_id,
+    text(DIGEST_SQL),
+    PhotoCapture.photo_key,
+    postgresql_where=text(PRESENT_SQL),
 )

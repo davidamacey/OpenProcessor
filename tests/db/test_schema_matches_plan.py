@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import _accounts_plan as accounts
 import _backup_plan as backup
+import _camera_clock_plan as camera_clock
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
@@ -333,6 +334,15 @@ NAMED_CHECKS |= culling.NAMED_CHECKS
 POLICIES |= culling.POLICIES
 UNPROTECTED |= culling.UNPROTECTED
 FOREIGN_KEYS |= culling.FOREIGN_KEYS
+# 0087: the camera clocks and the digest index of the photos' cameras
+TABLES |= camera_clock.TABLES
+PARTIAL_INDEXES |= camera_clock.PARTIAL_INDEXES
+PLAIN_INDEXES |= camera_clock.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= camera_clock.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= camera_clock.NAMED_CHECKS
+POLICIES |= camera_clock.POLICIES
+UNPROTECTED |= camera_clock.UNPROTECTED
+FOREIGN_KEYS |= camera_clock.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

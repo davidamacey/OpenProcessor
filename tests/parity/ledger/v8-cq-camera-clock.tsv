@@ -1,0 +1,2 @@
+# Lane v8-cq-camera-clock: 0087 chains on 0085 through 0086, so 0085 is no longer the head (the base already failed it at 0086)
+tests/storage/test_migration_0085_culling_offline.py::test_the_revision_chains_on_0084_and_is_the_one_head	python: tests/storage/test_migration_0085_culling_offline.py::test_the_revision_chains_on_0084_and_is_followed_by_the_head
