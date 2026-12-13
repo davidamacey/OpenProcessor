@@ -168,6 +168,37 @@ class PhotoMotion(LibraryResponse):
     note: str = Field(description='The served sentence for `code`.')
 
 
+class ImageLevel(LibraryResponse):
+    """One level of a photo's picture pyramid: a whole-frame picture of the photo at one size."""
+
+    model_config = example(
+        url=f'/curation/projects/holiday/images/{IMAGE_ID}/file?max_dim=2560&c=ab12',
+        width=2560,
+        height=1920,
+    )
+
+    url: str = Field(
+        description='The served path of the picture (the preview, or the image file route with `max_dim`).'
+    )
+    width: int = Field(gt=0, description='The width of the picture in pixels.')
+    height: int = Field(gt=0, description='The height of the picture in pixels.')
+
+
+FocusKind = Literal['face', 'subject']
+
+
+class FocusTarget(LibraryResponse):
+    """A place the viewer can zoom to: a face, or the photo's main subject."""
+
+    model_config = example(kind='face', box=BOX, label='Sharpest face')
+
+    kind: FocusKind = Field(
+        description='`face` for a face of the photo, `subject` for its main detection.'
+    )
+    box: list[float] = Field(min_length=4, max_length=4, description='Normalized x1, y1, x2, y2.')
+    label: str = Field(description='Served words that name the target.')
+
+
 class ExcludedBy(LibraryResponse):
     """An exclusion rule that covers a photo, served on its detail."""
 
@@ -221,6 +252,8 @@ class PhotoDetail(LibraryResponse):
         redact=[],
         redact_pending=False,
         faces_hidden=False,
+        focus=[sample(FocusTarget)],
+        levels=[sample(ImageLevel)],
     )
 
     image_id: str
@@ -295,6 +328,16 @@ class PhotoDetail(LibraryResponse):
         default=False,
         description='True while the in-app display action of faces is `blur` or `hide`: `faces` and `people` '
         'are empty.',
+    )
+    focus: list[FocusTarget] = Field(
+        default_factory=list,
+        description='Where the viewer can zoom to, in order: the faces by sharpness (only with faces on, only faces '
+        'of at least 32 px, only while the in-app action of faces is `show`), then the main subject of the photo.',
+    )
+    levels: list[ImageLevel] = Field(
+        default_factory=list,
+        description="The picture pyramid, smallest first: the preview, then the editor's whole-frame levels up to the "
+        "first one at or above the photo's long side. A video has none.",
     )
 
 

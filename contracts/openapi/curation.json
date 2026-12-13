@@ -27122,6 +27122,55 @@
         "title": "FilterTarget",
         "type": "object"
       },
+      "FocusTarget": {
+        "additionalProperties": false,
+        "description": "A place the viewer can zoom to: a face, or the photo's main subject.",
+        "examples": [
+          {
+            "box": [
+              0.3,
+              0.1,
+              0.5,
+              0.4
+            ],
+            "kind": "face",
+            "label": "Sharpest face"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "kind": {
+            "description": "`face` for a face of the photo, `subject` for its main detection.",
+            "enum": [
+              "face",
+              "subject"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Served words that name the target.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "box",
+          "label"
+        ],
+        "title": "FocusTarget",
+        "type": "object"
+      },
       "FolderNode": {
         "additionalProperties": false,
         "description": "One child of a folder: a source folder, the uploads node, or a folder below.",
@@ -29367,6 +29416,43 @@
           "in_holdout"
         ],
         "title": "ImageInfo",
+        "type": "object"
+      },
+      "ImageLevel": {
+        "additionalProperties": false,
+        "description": "One level of a photo's picture pyramid: a whole-frame picture of the photo at one size.",
+        "examples": [
+          {
+            "height": 1920,
+            "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+            "width": 2560
+          }
+        ],
+        "properties": {
+          "height": {
+            "description": "The height of the picture in pixels.",
+            "exclusiveMinimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "url": {
+            "description": "The served path of the picture (the preview, or the image file route with `max_dim`).",
+            "title": "Url",
+            "type": "string"
+          },
+          "width": {
+            "description": "The width of the picture in pixels.",
+            "exclusiveMinimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "width",
+          "height"
+        ],
+        "title": "ImageLevel",
         "type": "object"
       },
       "ImageLocate": {
@@ -52238,6 +52324,18 @@
                 "size_bytes": 25400000
               }
             ],
+            "focus": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "kind": "face",
+                "label": "Sharpest face"
+              }
+            ],
             "folder": "Trips/2019",
             "has_text_lines": true,
             "hdr_kind": "gain_map",
@@ -52246,6 +52344,13 @@
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "keywords": [
               "Travel/Portugal"
+            ],
+            "levels": [
+              {
+                "height": 1920,
+                "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+                "width": 2560
+              }
             ],
             "media_kind": "photo",
             "objects": [
@@ -52394,6 +52499,14 @@
             "title": "Files",
             "type": "array"
           },
+          "focus": {
+            "description": "Where the viewer can zoom to, in order: the faces by sharpness (only with faces on, only faces of at least 32 px, only while the in-app action of faces is `show`), then the main subject of the photo.",
+            "items": {
+              "$ref": "#/components/schemas/FocusTarget"
+            },
+            "title": "Focus",
+            "type": "array"
+          },
           "folder": {
             "title": "Folder",
             "type": "string"
@@ -52448,6 +52561,14 @@
               "type": "string"
             },
             "title": "Keywords",
+            "type": "array"
+          },
+          "levels": {
+            "description": "The picture pyramid, smallest first: the preview, then the editor's whole-frame levels up to the first one at or above the photo's long side. A video has none.",
+            "items": {
+              "$ref": "#/components/schemas/ImageLevel"
+            },
+            "title": "Levels",
             "type": "array"
           },
           "media_kind": {
@@ -52631,7 +52752,9 @@
           "phone_hints",
           "redact",
           "redact_pending",
-          "faces_hidden"
+          "faces_hidden",
+          "focus",
+          "levels"
         ],
         "title": "PhotoDetail",
         "type": "object"

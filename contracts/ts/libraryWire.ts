@@ -1578,6 +1578,12 @@ export interface FeaturedPhoto {
   years_ago: number;
 }
 
+export interface FocusTarget {
+  kind: string;
+  box: number[];
+  label: string;
+}
+
 export interface FolderNode {
   name: string;
   path: string;
@@ -1815,6 +1821,12 @@ export interface HolidaysQuery {
 
 export interface IcsUrlRequest {
   url: string;
+}
+
+export interface ImageLevel {
+  url: string;
+  width: number;
+  height: number;
 }
 
 export interface ImportBatchRequest {
@@ -3243,6 +3255,8 @@ export interface PhotoDetail {
   redact: RedactBox[];
   redact_pending: boolean;
   faces_hidden: boolean;
+  focus: FocusTarget[];
+  levels: ImageLevel[];
 }
 
 export interface PhotoFaceDrawRequest {

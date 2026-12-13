@@ -21,10 +21,10 @@ from src.core.exceptions import RequestRejectedError
 from src.core.store_response import content_disposition
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain.derived_keys import MAX_CUT_MAX_SIDE
+from src.domain.picture_levels import PREVIEW_SIDE
 from src.domain.share_words import KEEP
 from src.routers.curation._derived_send import protected, send_derived, send_stored_original
 from src.routers.curation.images import source_in_place_response
-from src.routers.curation.library_photos import PREVIEW_SIDE
 from src.schemas.curation.config_common import error_body
 from src.services.curation.derived_files import rendition_store_key, whole_frame_store_key
 from src.services.curation.image_serving import derived_photo, stored_original_key
