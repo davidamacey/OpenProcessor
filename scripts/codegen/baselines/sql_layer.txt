@@ -74,8 +74,6 @@ src/services/projects/delete.py (execute)	4	executes a statement outside src/db:
 src/services/projects/delete.py (text)	4	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/serving_router.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/serving_router.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/services/sharing/views.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/sharing/views.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/training/builtin_engines.py (core builder)	2	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
 src/services/training/builtin_engines.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/training/trainer_reachability.py (core builder)	2	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
