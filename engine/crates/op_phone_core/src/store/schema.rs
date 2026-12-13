@@ -6,10 +6,10 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 9;
+pub const CURRENT_VERSION: u32 = 10;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7, V8, V9];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7, V8, V9, V10];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
@@ -266,4 +266,10 @@ ALTER TABLE local_assets ADD COLUMN hinted_ms INTEGER;
 CREATE INDEX local_assets_unhinted ON local_assets (created_ms, local_ref)
     WHERE resource_kind = 'photo' AND hinted_ms IS NULL AND local_deleted_ms IS NULL
       AND image_id IS NOT NULL AND state IN ('present', 'uploaded', 'verified');
+";
+
+// The name PhotoKit gives a resource (`PHAssetResource.originalFilename`, e.g. `IMG_1234.HEIC`): the
+// upload sends it as `OP-Name`, so the library can serve the file under the name it had on the phone.
+const V10: &str = "
+ALTER TABLE local_assets ADD COLUMN original_name TEXT;
 ";

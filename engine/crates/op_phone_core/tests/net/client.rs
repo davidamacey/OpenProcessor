@@ -222,6 +222,10 @@ async fn a_cancelled_call_returns_at_once_instead_of_waiting_for_the_server() {
         last_backup_at: None,
         last_error: None,
         settings: BTreeMap::default(),
+        in_flight: 0,
+        pass_total: 0,
+        pass_state: op_phone_core::wire::PassState::Idle,
+        pass_started_at: None,
     };
     let started = Instant::now();
     let error = client_for(&server.url)

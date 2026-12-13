@@ -19,12 +19,15 @@ enum BackupScope: Equatable, Sendable {
 }
 
 /// One asset of the library as the backup reads it: its identifier, its dates and the kinds of the
-/// resources PhotoKit holds for it.
+/// resources PhotoKit holds for it, each with the file name PhotoKit gives it (`originalFilename`).
 struct LibraryAsset: Equatable, Sendable {
   let identifier: String
   let created: Date?
   let modified: Date?
   let kinds: [ResourceKind]
+  var names: [ResourceKind: String] = [:]
+  /// The size PhotoKit gives each resource (`PHAssetResource.dataSize`, iOS 27); a kind is left out when it gives none.
+  var sizes: [ResourceKind: UInt64] = [:]
 }
 
 /// An album the person may choose to back up.
@@ -94,6 +97,18 @@ struct LibraryScanner: Sendable {
     Listing(assets: reader.assets(in: scope))
   }
 
+  /// What a backup of the scope would send, from the assets' resources.
+  @concurrent func estimate(in scope: BackupScope) async -> ScopeEstimate {
+    var estimate = ScopeEstimate(items: 0, bytes: 0, unsized: 0)
+    for asset in reader.assets(in: scope) {
+      estimate.items += 1
+      for kind in Set(asset.kinds) {
+        if let size = asset.sizes[kind] { estimate.bytes += size } else { estimate.unsized += 1 }
+      }
+    }
+    return estimate
+  }
+
   /// How many assets the scope holds, for the question before a large backup.
   @concurrent func count(in scope: BackupScope) async -> Int {
     reader.count(in: scope)
@@ -146,7 +161,11 @@ struct LibraryScanner: Sendable {
     for kind in asset.kinds where !seen.contains(kind) {
       seen.append(kind)
     }
-    return seen.map { LocalResource(localRef: ref, kind: $0, modifiedMs: modified, size: nil, createdMs: created) }
+    return seen.map {
+      LocalResource(
+        localRef: ref, kind: $0, modifiedMs: modified, size: nil, createdMs: created,
+        originalName: asset.names[$0].flatMap { $0.isEmpty ? nil : $0 })
+    }
   }
 
   static func milliseconds(_ date: Date?) -> Int64 {
@@ -196,41 +215,52 @@ struct PhotoKitLibrary: LibraryReader {
     }
   }
 
+  /// What a backup reads. PhotoKit's default fetch leaves out hidden assets and every burst frame but the
+  /// picked one, so an album would list fewer files than it holds; a backup keeps them all.
+  /// https://developer.apple.com/documentation/photos/phfetchoptions/includehiddenassets
+  /// https://developer.apple.com/documentation/photos/phfetchoptions/includeallburstassets
+  static func backupFetchOptions() -> PHFetchOptions {
+    let options = PHFetchOptions()
+    options.includeHiddenAssets = true
+    options.includeAllBurstAssets = true
+    return options
+  }
+
   func assets(in scope: BackupScope) -> [LibraryAsset] {
-    collect(scope, options: nil)
+    collect(scope, options: Self.backupFetchOptions())
   }
 
   func count(in scope: BackupScope) -> Int {
     switch scope {
     case .everything:
-      return PHAsset.fetchAssets(with: nil).count
+      return PHAsset.fetchAssets(with: Self.backupFetchOptions()).count
     case .albums(let albums):
       var total = 0
       let collections = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: Array(albums), options: nil)
       collections.enumerateObjects { collection, _, _ in
-        total += PHAsset.fetchAssets(in: collection, options: nil).count
+        total += PHAsset.fetchAssets(in: collection, options: Self.backupFetchOptions()).count
       }
       return total
     }
   }
 
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
-    let options = PHFetchOptions()
+    let options = Self.backupFetchOptions()
     options.predicate = NSPredicate(format: "localIdentifier IN %@", Array(identifiers))
     return collect(scope, options: options)
   }
 
   func allIdentifiers() -> [String] {
     var identifiers: [String] = []
-    let options = PHFetchOptions()
-    options.includeHiddenAssets = true
-    PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in identifiers.append(asset.localIdentifier) }
+    PHAsset.fetchAssets(with: Self.backupFetchOptions()).enumerateObjects { asset, _, _ in
+      identifiers.append(asset.localIdentifier)
+    }
     return identifiers
   }
 
   func details(of identifiers: [String]) -> [AssetDetails] {
     var found: [AssetDetails] = []
-    let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+    let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: Self.backupFetchOptions())
     fetched.enumerateObjects { asset, _, _ in
       var albums: [String] = []
       let containing = PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil)
@@ -251,9 +281,9 @@ struct PhotoKitLibrary: LibraryReader {
     var found: [LibraryAlbum] = []
     let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
     collections.enumerateObjects { album, _, _ in
-      found.append(
-        LibraryAlbum(
-          id: album.localIdentifier, title: album.localizedTitle ?? "", count: max(0, album.estimatedAssetCount)))
+      // The exact count of what a backup of the album reads, not PhotoKit's estimate (which may be unknown).
+      let count = PHAsset.fetchAssets(in: album, options: Self.backupFetchOptions()).count
+      found.append(LibraryAlbum(id: album.localIdentifier, title: album.localizedTitle ?? "", count: count))
     }
     return found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
   }
@@ -277,82 +307,25 @@ struct PhotoKitLibrary: LibraryReader {
     return found
   }
 
+  /// The resource's size in bytes where PhotoKit says (iOS 27); `nil` is unknown, not zero.
+  /// https://developer.apple.com/documentation/photos/phassetresource
+  private static func size(of resource: PHAssetResource) -> UInt64? {
+    guard #available(iOS 27, *), let bytes = resource.dataSize, bytes > 0 else { return nil }
+    return UInt64(bytes)
+  }
+
   static func asset(_ asset: PHAsset) -> LibraryAsset {
-    LibraryAsset(
-      identifier: asset.localIdentifier, created: asset.creationDate, modified: asset.modificationDate,
-      kinds: PHAssetResource.assetResources(for: asset).compactMap { ResourceKind(photoKit: $0.type) })
-  }
-}
-
-/// Stub mode's library: three photos (a still, a Live Photo, an edited photo) in two albums, or none in
-/// the empty scenario; its access comes from `-stub-photos full|limited|denied|undetermined`, and
-/// `-stub-delay` holds each listing so the loading state can be looked at.
-struct StubLibrary: LibraryReader {
-  let assets: [LibraryAsset]
-  let granted: LibraryAccess
-  let delay: TimeInterval
-  /// What the person deleted through the stub's `LibraryDeleter`; the listings leave it out.
-  let removed = StubRemovals()
-
-  static let albumMembers = ["stub-album-trips": ["stub-1", "stub-2"], "stub-album-garden": ["stub-3"]]
-  static let albumTitles = ["stub-album-trips": "Trips", "stub-album-garden": "Garden"]
-
-  init(stub: StubLaunch, arguments: [String]) {
-    let day = Date(timeIntervalSince1970: 1_780_000_000)
-    assets =
-      stub.scenario == .empty
-      ? []
-      : [
-        LibraryAsset(identifier: "stub-1", created: day, modified: day, kinds: [.photo]),
-        LibraryAsset(identifier: "stub-2", created: day, modified: day, kinds: [.photo, .pairedVideo]),
-        LibraryAsset(
-          identifier: "stub-3", created: day, modified: day, kinds: [.photo, .fullSizePhoto, .adjustmentData]),
-      ]
-    switch StubLaunch.value(of: "-stub-photos", in: arguments) {
-    case "limited": granted = .limited
-    case "denied": granted = .denied
-    case "undetermined": granted = .undetermined
-    default: granted = .full
+    var kinds: [ResourceKind] = []
+    var names: [ResourceKind: String] = [:]
+    var sizes: [ResourceKind: UInt64] = [:]
+    for resource in PHAssetResource.assetResources(for: asset) {
+      guard let kind = ResourceKind(photoKit: resource.type) else { continue }
+      kinds.append(kind)
+      if names[kind] == nil { names[kind] = resource.originalFilename }
+      if sizes[kind] == nil, let size = Self.size(of: resource) { sizes[kind] = size }
     }
-    delay = stub.delay
-  }
-
-  func access() -> LibraryAccess { granted }
-
-  func requestAccess() async -> LibraryAccess { granted }
-
-  func assets(in scope: BackupScope) -> [LibraryAsset] {
-    if delay > 0 { Thread.sleep(forTimeInterval: delay) }
-    let present = assets.filter { !removed.contains($0.identifier) }
-    guard case .albums(let chosen) = scope else { return present }
-    let members = Set(chosen.flatMap { Self.albumMembers[$0] ?? [] })
-    return present.filter { members.contains($0.identifier) }
-  }
-
-  func count(in scope: BackupScope) -> Int { assets(in: scope).count }
-
-  func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
-    assets(in: scope).filter { identifiers.contains($0.identifier) }
-  }
-
-  func allIdentifiers() -> [String] { assets.map(\.identifier).filter { !removed.contains($0) } }
-
-  func details(of identifiers: [String]) -> [AssetDetails] {
-    assets.filter { identifiers.contains($0.identifier) }.map { asset in
-      AssetDetails(
-        identifier: asset.identifier, created: asset.created, latitude: nil, longitude: nil, altitude: nil,
-        favourite: false, albums: Self.titles(of: asset.identifier))
-    }
-  }
-
-  static func titles(of identifier: String) -> [String] {
-    albumMembers.filter { $0.value.contains(identifier) }.keys.sorted().compactMap { albumTitles[$0] }
-  }
-
-  func albums() -> [LibraryAlbum] {
-    guard !assets.isEmpty else { return [] }
-    return Self.albumMembers.keys.sorted().map {
-      LibraryAlbum(id: $0, title: Self.albumTitles[$0] ?? $0, count: Self.albumMembers[$0]?.count ?? 0)
-    }
+    return LibraryAsset(
+      identifier: asset.localIdentifier, created: asset.creationDate, modified: asset.modificationDate, kinds: kinds,
+      names: names, sizes: sizes)
   }
 }

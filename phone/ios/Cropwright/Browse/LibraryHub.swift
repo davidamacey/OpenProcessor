@@ -74,6 +74,7 @@ final class LibraryHub {
   private(set) var version: UInt64
   private(set) var syncState: SyncState = .idle
   private(set) var attempted = false
+  private var refreshAgain = false
   private let engine: SyncEngine
   private let pause: () async -> Void
   private let cancel = CancelToken()
@@ -117,18 +118,25 @@ final class LibraryHub {
     }
   }
 
-  /// Read the feed to its end. A failure keeps what the phone holds and says why.
+  /// Read the feed to its end. A failure keeps what the phone holds and says why. A read asked for while one runs
+  /// makes it read once more when it ends, since that one may have started before what the asker knows of.
   func refresh() async {
-    guard syncState != .syncing else { return }
-    syncState = .syncing
-    await pause()
-    do {
-      _ = try await engine.sync(cancel: cancel)
-      syncState = .idle
-    } catch {
-      syncState = .failed(BrowseWords.sentence(for: error))
+    guard syncState != .syncing else {
+      refreshAgain = true
+      return
     }
-    attempted = true
+    repeat {
+      refreshAgain = false
+      syncState = .syncing
+      await pause()
+      do {
+        _ = try await engine.sync(cancel: cancel)
+        syncState = .idle
+      } catch {
+        syncState = .failed(BrowseWords.sentence(for: error))
+      }
+      attempted = true
+    } while refreshAgain
   }
 
   /// The first read of the feed when a screen appears.
@@ -176,8 +184,27 @@ struct LibraryScope<Content: View>: View {
 
   var body: some View {
     if let core = model.core {
-      content.environment(holder.hub(for: core, model: model))
+      let hub = holder.hub(for: core, model: model)
+      content.environment(hub).modifier(FeedRefresh(hub: hub))
     }
+  }
+}
+
+/// Reads the feed again when the app comes to the foreground and when the backup says the server may hold new
+/// photos (a pass ended, an upload was accepted), so the Photos tab needs no pull. iOS keeps no stream open in the
+/// background, so the foreground is where a change made meanwhile is picked up.
+private struct FeedRefresh: ViewModifier {
+  let hub: LibraryHub
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await hub.refresh() } }
+      }
+      .onChange(of: BackupCenter.shared.controller?.libraryTick) {
+        Task { await hub.refresh() }
+      }
   }
 }
 

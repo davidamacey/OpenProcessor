@@ -63,6 +63,7 @@ fn queued(refs: &[&str]) -> (Backup, Arc<Mutex<Store>>) {
                 modified_ms: 1,
                 size: Some(10),
                 created_ms: i64::try_from(i).unwrap(),
+                original_name: None,
             })
             .collect();
         list_assets(&mut held, &listed).unwrap();
@@ -418,6 +419,7 @@ async fn the_request_headers_equal_the_tus_metadata_for_the_same_job() {
         image_id: "id-a".into(),
         of_image_id: None,
         local_ref: "a".into(),
+        original_name: None,
     };
     client
         .tus_upload(&config.upload_base_url, &job, None, &CancelToken::new())
@@ -448,6 +450,7 @@ async fn the_request_headers_equal_the_tus_metadata_for_the_same_job() {
         UploadRole::Original,
         "sha-a",
         "a",
+        None,
         None,
     )
     .into_iter()
@@ -481,5 +484,61 @@ fn nobody_signed_in_is_a_failure_not_a_request_without_a_key() {
     assert!(
         matches!(result, Err(BackupError::Client(ClientError::Protocol(_)))),
         "{result:?}"
+    );
+}
+
+#[test]
+fn the_original_name_is_sent_as_op_name_cut_to_255_bytes_at_a_character_boundary() {
+    let field = |name: Option<&str>| -> Option<String> {
+        upload_fields("lib", "dev", UploadRole::Original, "sha", "ref", None, name)
+            .into_iter()
+            .find(|(n, _)| n == "OP-Name")
+            .map(|(_, v)| v)
+    };
+    assert_eq!(field(None), None, "no name: no field");
+    assert_eq!(field(Some("")), None);
+    assert_eq!(
+        field(Some("IMG_1234.HEIC")).as_deref(),
+        Some("IMG_1234.HEIC")
+    );
+    assert_eq!(
+        field(Some("Straße am See – Ünï.HEIC")).as_deref(),
+        Some("Straße am See – Ünï.HEIC"),
+        "UTF-8 goes through whole"
+    );
+    // 128 two-byte characters are 256 bytes: the last one does not fit, so it is dropped whole.
+    let long = "é".repeat(128);
+    let cut = field(Some(&long)).unwrap();
+    assert_eq!(cut.len(), 254);
+    assert!(cut.chars().all(|c| c == 'é'));
+    let ascii = "a".repeat(400);
+    assert_eq!(field(Some(&ascii)).unwrap().len(), 255);
+}
+
+#[test]
+fn the_name_the_shell_listed_is_in_the_sessions_headers_for_that_resource() {
+    let (backup, store) = queued(&["a"]);
+    // The resource was listed before names were carried; listed again unchanged it takes the name.
+    list_assets(
+        &mut store.lock().unwrap(),
+        &[LocalAsset {
+            key: key("a", ResourceKind::Photo),
+            modified_ms: 1,
+            size: Some(10),
+            created_ms: 0,
+            original_name: Some("IMG_0042.HEIC".into()),
+        }],
+    )
+    .unwrap();
+    let config = config("https://h.example/phone/v1/uploads/");
+    let request = backup
+        .upload_request(&config, &key("a", ResourceKind::Photo))
+        .unwrap();
+    assert!(
+        request
+            .headers
+            .contains(&("OP-Name".to_owned(), "IMG_0042.HEIC".to_owned())),
+        "{:?}",
+        request.headers
     );
 }

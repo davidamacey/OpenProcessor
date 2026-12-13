@@ -6,7 +6,9 @@
 # Steps: SwiftLint and swift-format run over the app; the core and project are built; Periphery scans the
 # app for unused code; then the unit tests and the stub-mode UI tests run on a simulator named with $OP_SIM_PREFIX. Honours the variables of
 # mac_build.sh (OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR, TMPDIR).
-# Results: $OP_RESULTS_DIR/summary.txt (counts per group) and one JSON summary per group.
+# Results: $OP_RESULTS_DIR/summary.txt (counts per group) and one JSON summary per group. A simulator run passes with
+# the four device-only skips of lib.sh (DEVICE_ONLY_SKIPS: HDR display, Live Text) and fails on any other skip; a device
+# run allows no skip.
 # Every test is bounded: xcodebuild runs with test timeouts on, so a test that stalls fails by name after
 # $OP_TEST_ALLOWANCE_S seconds (default 300; a class may ask for more with `executionTimeAllowance`, up to
 # $OP_TEST_MAX_ALLOWANCE_S, default 1800). The log of each group is streamed one line per test while it runs and kept
@@ -21,6 +23,8 @@
 #   --ui-class    only these UI test classes (for example SpaceUITests, or Class/testMethod), and no unit tests; repeatable
 #   --device-udid run the UI tests on the phone with this UDID (cabled, unlocked, Developer Mode on; `xcrun devicectl
 #                 list devices`) instead of a simulator; needs --team, the Apple development team that signs the build.
+#                 The screen sweep (the *ScreenshotTests classes, screens.sh) is left out of a device run: it launches the app
+#                 once per screen, state and text size, and its images come from the simulators.
 #                 The app and the UI test runner stay installed on the phone: remove them with `xcrun devicectl device
 #                 uninstall app`. The tests run in stub mode: nothing of the phone's own library is read.
 #                 Signing runs in the Mac user's login session, so the login keychain must be unlocked there.
@@ -134,13 +138,7 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
             -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" 2>&1 | tee "$OP_RESULTS_DIR/$label.log" | progress || status=$?
     fi
     tail -15 "$OP_RESULTS_DIR/$label.log"
-    # A simulator cannot run the tests that name themselves a device row (no HDR display, no Live Text analyzer): they
-    # skip there by design and run with --device-udid. Any other skip fails the group.
-    local device_rows=0
-    if [[ -z $DEVICE_UDID ]]; then
-        device_rows=$(grep -c "Test skipped - the simulator .*: a device row" "$OP_RESULTS_DIR/$label.log" || true)
-    fi
-    summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" "$device_rows" || status=1
+    summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" "$([[ -n $DEVICE_UDID ]] || echo simulator)" || status=1
     return "$status"
 }
 
@@ -149,7 +147,9 @@ screen_classes() { grep -rhoE "class [A-Za-z]*ScreenshotTests" "$IOS_DIR/Cropwri
 
 STATUS=0
 if [[ -n $DEVICE_UDID && ${#UI_CLASSES[@]} -eq 0 ]]; then
-    run_group ui CropwrightUITests || STATUS=1
+    skips=()
+    while read -r arg; do skips+=("$arg"); done < <(screenshot_test_args -skip-testing)
+    run_group ui CropwrightUITests "${skips[@]}" || STATUS=1
     exit "$STATUS"
 fi
 if [[ ${#UI_CLASSES[@]} -gt 0 ]]; then

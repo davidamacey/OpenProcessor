@@ -27,9 +27,7 @@ use op_phone_core::store::space::HeldAsset as CoreHeld;
 use op_phone_core::store::uploads::DueUpload;
 use op_phone_core::store::waiting::{WaitingItem as CoreWaiting, WaitingTotals as CoreTotals};
 use op_phone_core::stub::Scenario;
-use op_phone_core::wire::{
-    DevicePairingPreview, PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting,
-};
+use op_phone_core::wire::{DevicePairingPreview, PhoneConfig};
 
 use crate::PhoneError;
 use crate::browse_records::HttpHeader;
@@ -323,6 +321,10 @@ pub struct LocalResource {
     pub size: Option<u64>,
     /// Creation time, milliseconds since the epoch.
     pub created_ms: i64,
+    /// The name the platform gives the resource (PhotoKit: `PHAssetResource.originalFilename`),
+    /// sent with its upload as `OP-Name`.
+    #[uniffi(default = None)]
+    pub original_name: Option<String>,
 }
 
 impl From<LocalResource> for LocalAsset {
@@ -335,6 +337,7 @@ impl From<LocalResource> for LocalAsset {
             modified_ms: r.modified_ms,
             size: r.size,
             created_ms: r.created_ms,
+            original_name: r.original_name,
         }
     }
 }
@@ -347,6 +350,7 @@ impl From<AssetRow> for LocalResource {
             modified_ms: row.modified_ms,
             size: row.size,
             created_ms: row.created_ms,
+            original_name: row.original_name,
         }
     }
 }
@@ -867,100 +871,6 @@ impl From<CoreDescribe> for DescribeSummary {
             refused: s.refused,
             skipped: s.skipped,
             refusals: s.refusals,
-        }
-    }
-}
-
-/// The platform of this device.
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
-pub enum DevicePlatform {
-    /// An iPhone.
-    Ios,
-    /// An Android phone.
-    Android,
-}
-
-impl From<DevicePlatform> for Platform {
-    fn from(p: DevicePlatform) -> Self {
-        match p {
-            DevicePlatform::Ios => Self::Ios,
-            DevicePlatform::Android => Self::Android,
-        }
-    }
-}
-
-/// One switch the app reports.
-#[derive(Debug, Clone, uniffi::Enum)]
-pub enum SettingValue {
-    /// On or off.
-    Flag {
-        /// The value.
-        value: bool,
-    },
-    /// A number.
-    Number {
-        /// The value.
-        value: i64,
-    },
-    /// A short word.
-    Word {
-        /// The value.
-        value: String,
-    },
-}
-
-impl From<SettingValue> for CoreSetting {
-    fn from(s: SettingValue) -> Self {
-        match s {
-            SettingValue::Flag { value } => Self::Flag(value),
-            SettingValue::Number { value } => Self::Number(value),
-            SettingValue::Word { value } => Self::Word(value),
-        }
-    }
-}
-
-/// What the app knows about itself for the device report; the counts come from the store.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct DeviceInfo {
-    /// The device's name.
-    pub name: String,
-    /// The platform.
-    pub platform: DevicePlatform,
-    /// The operating system's version.
-    pub os_version: String,
-    /// The app's version.
-    pub app_version: String,
-    /// When the last run finished (UTC).
-    pub last_backup_at: Option<String>,
-    /// The last error, at most 500 characters.
-    pub last_error: Option<String>,
-    /// The switches.
-    pub settings: HashMap<String, SettingValue>,
-}
-
-/// How this device stands, as the server says it.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct DeviceStatus {
-    /// The state word (`backed_up`, `waiting`, `failing`, `not_seen`).
-    pub state: String,
-    /// The served words of the state.
-    pub state_label: String,
-    /// Resources verified on the server.
-    pub backed_up: u32,
-    /// Resources still to upload.
-    pub waiting: u32,
-    /// Resources whose upload keeps failing.
-    pub failed: u32,
-}
-
-impl From<PhoneDevice> for DeviceStatus {
-    fn from(d: PhoneDevice) -> Self {
-        Self {
-            state: d.state,
-            state_label: d.state_label,
-            backed_up: d.backed_up,
-            waiting: d.waiting,
-            failed: d.failed,
         }
     }
 }

@@ -34,6 +34,14 @@ import Testing
     #expect(resources.allSatisfy { $0.size == nil })
   }
 
+  @Test func eachResourceCarriesTheNamePhotoKitGivesIt() {
+    var asset = LibraryAsset.live("NAMED/L0/001")
+    asset.names = [.photo: "IMG_0042.HEIC", .pairedVideo: ""]
+    let resources = LibraryScanner.resources(of: asset)
+    #expect(resources.map(\.originalName) == ["IMG_0042.HEIC", nil], "an empty name is no name")
+    #expect(LibraryScanner.resources(of: .still("PLAIN/L0/001")).map(\.originalName) == [nil])
+  }
+
   @Test func anEditedPhotoListsTheOriginalTheEditAndTheRecipeOnce() {
     var asset = LibraryAsset.edited("EDIT-1/L0/001")
     asset = LibraryAsset(

@@ -20,6 +20,7 @@ pub mod content_key;
 pub mod engine;
 pub mod feed;
 pub mod hints;
+pub mod import_batches;
 pub mod placeholder;
 pub mod planner;
 pub mod space;

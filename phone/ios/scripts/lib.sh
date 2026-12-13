@@ -40,6 +40,20 @@ probe_tools() {
         || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
 }
 
+# screenshot_classes: the UI test classes of the screen sweep, one per line. A file CropwrightUITests/**/<Name>ScreenshotTests.swift
+# holds the class of its file name. screens.sh runs exactly these on simulators (one app launch per screen, state and text
+# size: minutes per class); test.sh leaves them out of a device run, where every launch sets up an automation session of
+# 10 to 100 s and the sweep's images come from the simulators.
+screenshot_classes() {
+    find "$IOS_DIR/CropwrightUITests" -name '*ScreenshotTests.swift' -print | sed 's|.*/||; s|\.swift$||' | sort
+}
+
+# screenshot_test_args <-only-testing|-skip-testing>: that xcodebuild option for each screen sweep class, one per line.
+screenshot_test_args() {
+    local class
+    while read -r class; do echo "$1:CropwrightUITests/$class"; done < <(screenshot_classes)
+}
+
 # in_login_session <log> <command...>: runs the command as a launchd job in the Mac user's login (gui) domain, with no
 # window, and returns its exit status; its output goes to <log>. Code signing needs this: the login keychain the person
 # unlocked is usable there, while an ssh session cannot read the signing key (errSecInternalComponent). Nothing is
@@ -156,17 +170,66 @@ ensure_periphery() {
     echo "$dir/periphery"
 }
 
-# summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
-# and the console; returns 1 unless something ran, nothing failed and nothing was skipped beyond the <expected_skips>
-# (default 0) that the caller counted as simulator device rows.
+# The UI tests that skip on a simulator by design: each asserts something only a phone shows (the HDR display, the
+# Live Text analyzer) and is a device row of the gate (HdrUITests, LiveTextUITests). A simulator run allows these
+# skips and no other; a device run allows none.
+DEVICE_ONLY_SKIPS=(
+    HdrUITests/testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange
+    HdrUITests/testAnHdrSampleOnAMeteredNetworkWaitsForTheAsk
+    HdrUITests/testThePhonesOwnCopyShowsWithoutAskingEvenOnAMeteredNetwork
+    LiveTextUITests/testTextInAPhotoCanBeSelectedAndCopied
+)
+
+# skipped_tests <tests.json>: the Class/test name of each test case skipped in the document that
+# `xcresulttool get test-results tests` writes, one per line.
+skipped_tests() {
+    python3 - "$1" << 'PY'
+import json
+import sys
+
+
+def walk(nodes):
+    for node in nodes:
+        if node.get("nodeType") == "Test Case" and node.get("result") == "Skipped":
+            yield (node.get("nodeIdentifier") or node.get("name", "")).removesuffix("()")
+        yield from walk(node.get("children", []))
+
+
+for name in walk(json.load(open(sys.argv[1])).get("testNodes", [])):
+    print(name)
+PY
+}
+
+# unexpected_skips <tests.json> <skipped count>: how many of the skipped tests are not a named device-only skip. A skip
+# the document does not name counts as unexpected.
+unexpected_skips() {
+    local allowed=0 name known
+    while read -r name; do
+        for known in "${DEVICE_ONLY_SKIPS[@]}"; do
+            [[ $name == "$known" ]] && allowed=$((allowed + 1))
+        done
+    done < <(skipped_tests "$1")
+    echo $(($2 - allowed))
+}
+
+# summarise <xcresult> <label> [simulator]: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
+# and the console; returns 1 unless something ran, nothing failed and nothing was skipped. With "simulator" the
+# DEVICE_ONLY_SKIPS may be skipped; any other skip still fails the run.
 summarise() {
-    local bundle=$1 label=$2 expected_skips=${3:-0} json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
+    local bundle=$1 label=$2 where=${3:-} json="$OP_RESULTS_DIR/$2.json" total passed failed skipped unexpected
     xcrun xcresulttool get test-results summary --path "$bundle" > "$json" 2> /dev/null \
         || die "no test summary in $bundle" 6
     total=$(plutil -extract totalTestCount raw -o - "$json" 2> /dev/null || echo 0)
     passed=$(plutil -extract passedTests raw -o - "$json" 2> /dev/null || echo 0)
     failed=$(plutil -extract failedTests raw -o - "$json" 2> /dev/null || echo 0)
     skipped=$(plutil -extract skippedTests raw -o - "$json" 2> /dev/null || echo 0)
-    echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
-    [[ $total -gt 0 && $failed -eq 0 && $skipped -eq $expected_skips ]]
+    unexpected=$skipped
+    if [[ $where == simulator && $skipped -gt 0 ]]; then
+        xcrun xcresulttool get test-results tests --path "$bundle" > "$OP_RESULTS_DIR/$label.tests.json" 2> /dev/null \
+            || die "no test list in $bundle" 6
+        unexpected=$(unexpected_skips "$OP_RESULTS_DIR/$label.tests.json" "$skipped")
+    fi
+    echo "$label: total $total, passed $passed, failed $failed, skipped $skipped (device-only $((skipped - unexpected)), unexpected $unexpected)" \
+        | tee -a "$OP_RESULTS_DIR/summary.txt"
+    [[ $total -gt 0 && $failed -eq 0 && $unexpected -eq 0 ]]
 }
