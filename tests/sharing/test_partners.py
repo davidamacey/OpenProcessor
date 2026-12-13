@@ -3,8 +3,8 @@
 Offline: the owner's routes with the service replaced (statuses, the wire, the words), the refusals that need no
 database (nobody to share with, a choice the library's location policy refuses), the routes' classes and
 roles. Database tier (``-m db``, pending the wave run): a partner's page is the owner's library under
-``where_shared`` with every planted kind of photo left out, serves no favourite, pick or person, month counts
-exclude videos, ending a share is the next request's 404, a disabled or deleting owner's partner gets 404, a
+``where_media`` with every planted kind of photo left out (a video is not one of them), serves no favourite, pick
+or person, month counts include videos, ending a share is the next request's 404, a disabled or deleting owner's partner gets 404, a
 person who is not the library's owner cannot make a share, and the email and audit rows are written with it.
 """
 
@@ -266,6 +266,9 @@ _PARTNER_ROUTES = (
     '/curation/shared/partners/{partner_id}/photos/{image_id}/preview',
     '/curation/shared/partners/{partner_id}/photos/{image_id}/full',
     '/curation/shared/partners/{partner_id}/photos/{image_id}/download',
+    '/curation/shared/partners/{partner_id}/videos/{image_id}/playback',
+    '/curation/shared/partners/{partner_id}/videos/{image_id}/file',
+    '/curation/shared/partners/{partner_id}/videos/{image_id}/download',
 )
 
 
@@ -408,13 +411,13 @@ def _make(
 
 
 async def _shared_order(world: dict[str, Any]) -> list[str]:
-    """The library's photos under ``where_shared`` in the taken order (newest first, undated last), as the
+    """The library's photos and videos under ``where_media`` in the taken order (newest first, undated last), as the
     statement a page runs, read independently of the query builder."""
     from src.services.library.memories.eligibility import shared_eligibility
 
     async with async_session_factory()() as session:
         rule = await shared_eligibility(session, world['project'])
-    where = ' AND '.join(rule.where_shared)
+    where = ' AND '.join(rule.where_media)
     statement = text(
         'SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
         f'WHERE s.project_id = :p AND {where} '
@@ -458,7 +461,7 @@ async def test_a_partners_page_is_the_owners_library_under_where_shared_with_eve
         served = await _partner_ids(scope)
     expected = await _shared_order(world)
     assert served == expected
-    assert served == [world['ids'][keys[2]], world['ids'][keys[7]]]
+    assert set(served) == {world['ids'][keys[2]], world['ids'][keys[6]], world['ids'][keys[7]]}
     assert world['ids'][unprocessed] not in served
 
 
@@ -500,12 +503,12 @@ async def _sync_month_summary(world: dict[str, Any]) -> None:
 
 
 async def _months_by_the_rule(world: dict[str, Any]) -> list[tuple[int, int, int]]:
-    """The oracle: the dated photos under ``where_shared`` grouped by month in one pass over ``photo_state``."""
+    """The oracle: the dated photos and videos under ``where_media`` grouped by month in one pass over ``photo_state``."""
     from src.services.library.memories.eligibility import shared_eligibility
 
     async with async_session_factory()() as session:
         rule = await shared_eligibility(session, world['project'])
-    where = ' AND '.join(rule.where_shared)
+    where = ' AND '.join(rule.where_media)
     statement = text(
         "SELECT date_part('year', s.taken_local)::int, date_part('month', s.taken_local)::int, count(*) "
         f'FROM photo_state s WHERE s.project_id = :p AND s.taken_local IS NOT NULL AND {where} '
@@ -542,13 +545,14 @@ async def test_the_months_are_the_summary_less_every_kind_of_photo_the_share_rul
         page = await partners.library_of(scope, made.partner_id)
     got = [(m.year, m.month, m.count) for m in page.months]
     assert got == await _months_by_the_rule(world)
-    assert got == [(2019, 7, 1)]
+    assert (2019, 7, 1) in got
+    assert sum(n for _y, _m, n in got) == 2  # keys[2] and the video keys[6]
     assert page.undated == 1
 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_the_library_page_counts_and_months_are_under_where_shared_and_exclude_videos(
+async def test_the_library_page_counts_and_months_are_under_where_media_and_include_videos(
     world: dict[str, Any], served_real: None, super_conn: Any
 ) -> None:
     owner_key = _own(world, super_conn)
@@ -561,7 +565,7 @@ async def test_the_library_page_counts_and_months_are_under_where_shared_and_exc
     made = await _as(owner_key, world, _make(owner_key, world, str(friend_id)))
     async with guard.partner_binding(made.partner_id, user_key=friend, method='GET') as scope:
         page = await partners.library_of(scope, made.partner_id)
-    assert page.n_photos == MEMBERS + 2 - 2
+    assert page.n_photos == MEMBERS + 2 - 1  # the video is shared, the hidden photo is not
     assert [(m.year, m.month, m.count) for m in page.months] == [(2019, 6, page.n_photos - 1)]
     assert page.undated == 1
     assert page.owner_name

@@ -117,6 +117,16 @@ class World:
     async def _stills(self, *_a: Any, **_k: Any) -> dict[int, Any]:
         return {}
 
+    async def send(self, *, original_may_go: bool) -> outbound.Copy | outbound.Original:
+        return await outbound.video_send_for(
+            None,  # type: ignore[arg-type]
+            PROJECT,
+            VIDEO,
+            'share',
+            outbound.Outbox(),
+            original_may_go=original_may_go,
+        )
+
     async def ask(self) -> outbound.Copy:
         return await outbound.video_copy_for(None, PROJECT, VIDEO, 'share', outbound.Outbox())  # type: ignore[arg-type]
 
@@ -168,19 +178,62 @@ async def test_the_key_holds_the_faces_of_every_page(world: World) -> None:
     assert sorted(len(t.samples) for t in key.tracks) == [1, 2]
 
 
-async def test_the_byte_range_check_holds_the_row_the_revision_and_the_stamp(world: World) -> None:
+async def test_the_byte_range_check_holds_the_row_the_revision_the_styles_and_the_stamp(
+    world: World,
+) -> None:
     await world.ask()
     ((k, row),) = world.rows.items()
     world.rows[k] = row = dataclasses.replace(row, state='ready')
-    check = outbound.video_copy_current
-    assert await check(None, PROJECT, VIDEO.photo_key, row.copy_id)  # type: ignore[arg-type]
-    assert not await check(None, PROJECT, VIDEO.photo_key + 1, row.copy_id)  # type: ignore[arg-type]
-    assert not await check(None, PROJECT, VIDEO.photo_key, uuid.uuid4())  # type: ignore[arg-type]
+
+    async def check(photo_key: int = VIDEO.photo_key, copy_id: uuid.UUID = row.copy_id) -> bool:
+        return await outbound.video_file_current(None, PROJECT, photo_key, copy_id, 'share')  # type: ignore[arg-type]
+
+    assert await check()
+    assert not await check(photo_key=VIDEO.photo_key + 1)
+    assert not await check(copy_id=uuid.uuid4())
     world.ledger = [*LEDGER, ('video_object_reads', 5, 'done', NOW)]
-    assert not await check(None, PROJECT, VIDEO.photo_key, row.copy_id)  # type: ignore[arg-type]
+    assert not await check()
     world.ledger = list(LEDGER)
     world.policy.revision = 4
-    assert not await check(None, PROJECT, VIDEO.photo_key, row.copy_id)  # type: ignore[arg-type]
+    assert not await check()
     world.policy.revision = 3
+    world.policy.actions = PrivacyValues(
+        face_shares='hide'
+    )  # the styles the send needs are not the copy's
+    assert not await check()
+    world.policy.actions = PrivacyValues(face_shares='blur')
     world.rows[k] = dataclasses.replace(row, state='pending')
-    assert not await check(None, PROJECT, VIDEO.photo_key, row.copy_id)  # type: ignore[arg-type]
+    assert not await check()
+
+
+async def test_a_video_with_nothing_to_cover_gets_a_share_copy_when_the_original_may_not_go(
+    world: World,
+) -> None:
+    world.faces = []
+    sent = await world.send(original_may_go=True)
+    assert sent == outbound.Pending('rendering')  # not the original: a style is blur
+    (row,) = world.rows.values()
+    assert (row.part, row.styles) == ('video', 'face=blur;plate=show')
+    assert world.started[0]['kind'] == 'privacy_video_burn'
+
+
+async def test_the_original_goes_only_while_every_style_is_show_and_the_share_allows_it(
+    world: World,
+) -> None:
+    world.policy.actions = PrivacyValues()
+    sent = await world.send(original_may_go=True)
+    assert sent is outbound.ORIGINAL
+    assert world.rows == {}
+    again = await world.send(original_may_go=False)
+    assert again == outbound.Pending('rendering')
+    (row,) = world.rows.values()
+    assert row.styles == 'face=show;plate=show'
+    assert world.started[0]['kind'] == 'privacy_video_burn'
+
+
+async def test_a_redaction_is_never_answered_with_the_original(world: World) -> None:
+    sent = await world.send(original_may_go=True)
+    assert sent == outbound.Pending('rendering')
+    (row,) = world.rows.values()
+    assert row.styles == 'face=blur;plate=show'
+    assert row.box_digest  # the digest holds the covered samples

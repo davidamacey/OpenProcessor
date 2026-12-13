@@ -43,7 +43,7 @@ from src.services.curation.derived_files import (
 )
 from src.services.curation.image_serving import derived_photo
 from src.services.jobs.bound import bound_job_project
-from src.services.privacy.outbound import content_id, covered
+from src.services.privacy.outbound import MAX_COPIES, content_id, covered
 from src.services.privacy.redact_boxes import redact_for_photos
 from src.services.privacy.redaction_render import FrameUnreadableError, burn_frame
 from src.tasks.runtime.context import JobResult
@@ -60,7 +60,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MAX_COPIES: Final = 200
 METHOD: Final = 'picture'
 
 

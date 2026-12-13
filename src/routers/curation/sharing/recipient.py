@@ -21,6 +21,7 @@ from src.domain.share_words import ACTIVITY_PAGE
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
+from src.routers.curation.sharing import _videos
 from src.routers.curation.sharing._pictures import send_download, send_picture, set_no_store
 from src.routers.curation.sharing.scopes import (
     AlbumScopeDep,
@@ -30,6 +31,7 @@ from src.routers.curation.sharing.scopes import (
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import PageQuery
+from src.schemas.curation.shared_video import SharedVideoPlayback
 from src.schemas.curation.sharing_reads import (
     CommentCreate,
     LikeCreate,
@@ -247,6 +249,32 @@ async def download_partner_photo(image_id: str, scope: PartnerScopeDep) -> Respo
     return await send_download(scope, image_id)
 
 
+@partner_router.get('/videos/{image_id}/playback', response_model=SharedVideoPlayback)
+async def get_partner_video_playback(
+    partner_id: str, image_id: str, scope: PartnerScopeDep, response: Response
+) -> SharedVideoPlayback:
+    """How to play a video of the library: its file (a burned copy while a face or plate is to be covered), or
+    that it is being prepared and when to ask again, or why it could not be."""
+    set_no_store(response)
+    return await _videos.send_playback(scope, image_id, base=_partner_base(partner_id))
+
+
+@partner_router.get('/videos/{image_id}/file', response_class=Response)
+async def get_partner_video_file(
+    request: Request, image_id: str, scope: PartnerScopeDep, copy: _videos.CopyQ
+) -> Response:
+    """The file a playback answer named, with byte ranges; 409 when it is not ready or no longer current."""
+    return await _videos.send_file(request, scope, image_id, copy)
+
+
+@partner_router.get('/videos/{image_id}/download', response_class=Response)
+async def download_partner_video(
+    request: Request, image_id: str, scope: PartnerScopeDep
+) -> Response:
+    """The video as a file, only when the share allows downloads (404 otherwise)."""
+    return await _videos.send_download(request, scope, image_id)
+
+
 router.include_router(partner_router)
 
 
@@ -332,6 +360,32 @@ async def get_shared_full(
 async def get_shared_download(scope: AlbumScopeDep, image_id: str) -> Response:
     """The photo as a file, only when the album allows downloads (else the one 404)."""
     return await send_download(scope, image_id)
+
+
+@router.get('/albums/{share_id}/videos/{image_id}/playback', response_model=SharedVideoPlayback)
+async def get_shared_video_playback(
+    scope: AlbumScopeDep, share_id: str, image_id: str, response: Response
+) -> SharedVideoPlayback:
+    """How to play a video of the album: its file (a burned copy while a face or plate is to be covered), or that
+    it is being prepared and when to ask again, or why it could not be."""
+    set_no_store(response)
+    return await _videos.send_playback(scope, image_id, base=albums.album_base(share_id))
+
+
+@router.get('/albums/{share_id}/videos/{image_id}/file', response_class=Response)
+async def get_shared_video_file(
+    request: Request, scope: AlbumScopeDep, image_id: str, copy: _videos.CopyQ
+) -> Response:
+    """The file a playback answer named, with byte ranges; 409 when it is not ready or no longer current."""
+    return await _videos.send_file(request, scope, image_id, copy)
+
+
+@router.get('/albums/{share_id}/videos/{image_id}/download', response_class=Response)
+async def get_shared_video_download(
+    request: Request, scope: AlbumScopeDep, image_id: str
+) -> Response:
+    """The video as a file, only when the album allows downloads (else the one 404)."""
+    return await _videos.send_download(request, scope, image_id)
 
 
 @router.patch('/albums/{share_id}', response_model=SharedAlbum)

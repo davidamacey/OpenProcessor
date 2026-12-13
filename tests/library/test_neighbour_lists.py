@@ -423,7 +423,7 @@ async def test_a_search_window_serves_what_is_drawn_over_each_thumbnail_from_one
     got = await search.search_neighbours(
         SESSION, PROJECT, WIRE[20], NeighboursQuery(context='search', q='beach'), ENCODER
     )
-    assert covers.asked == [[10, 30]], 'one read, for the two neighbours served'
+    assert covers.asked == [[10, 30]], 'one read, for the two neighbors served'
     assert [(r.redact, r.redact_pending) for r in got.before_redactions] == [([FACE], False)]
     assert [(r.redact, r.redact_pending) for r in got.after_redactions] == [([], True)]
 

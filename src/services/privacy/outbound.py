@@ -19,24 +19,32 @@ and the recipe; a change of any of them is a new key and an old copy is never se
 
 A video (:func:`video_copy_for`) is the same, with the per-sample track boxes of the whole video (Q13, every page) in
 the box revision (:func:`src.domain.video_burn.video_box_digest`), the job ``privacy_video_burn`` and the copy's
-ledger stamp (Q18). A byte-range request of a video copy then checks only :func:`video_copy_current`: the row is
-ready, of the current privacy revision and of the video's current ledger stamp. That is sound because every writer
+ledger stamp (Q18). A byte-range request of a video copy then checks only :func:`video_file_current`: the row is
+ready, of the current privacy revision and styles and of the video's current ledger stamp. What a share sends of a video
+is chosen by :func:`video_send_for` (the burned copy, the original, or the share copy). That is sound because every writer
 that can add a box to a video is a ledger-tracked pass (``tests/privacy/test_video_box_writers.py``); a box only
 removed leaves a copy that covers more than is stored, never less.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.config.library_plates import PLATE_VEHICLE_MIN_PX, VEHICLE_CLASSES
 from src.config.plate_text import effective_mode
-from src.db.repos import outbound_copies as copies, privacy_policies, redact_box_reads as reads
+from src.db.repos import (
+    outbound_copies as copies,
+    photo_reads,
+    privacy_policies,
+    redact_box_reads as reads,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.privacy_display import PrivacyValues
 from src.domain.redaction import (
+    FAILURE_RENDER,
     PENDING_ANALYSIS,
     PENDING_RENDER,
     REDACTION_VERSION,
@@ -58,7 +66,7 @@ from src.services.privacy.redact_boxes import is_settled, ledger_kinds, redact_f
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +77,8 @@ if TYPE_CHECKING:
 JOB_KIND: Final = 'privacy_redact'
 VIDEO_JOB_KIND: Final = 'privacy_video_burn'
 REQUESTER: Final = 'outbound'
+MAX_COPIES: Final = 200
+"""The most copy keys one ``privacy_redact`` job takes (a page of a share asks once for as many as this)."""
 PICTURES: Final = 'pictures'
 VIDEO: Final = 'video'
 
@@ -101,6 +111,8 @@ class Ready:
 
 Copy = Unredacted | Pending | Failed | Ready
 UNREDACTED: Final = Unredacted()
+WAITING: Final = (Pending, Failed)
+"""The answers that say a picture cannot be sent now."""
 
 
 def content_id(photo: PhotoSource) -> str:
@@ -207,6 +219,100 @@ async def copy_for(
     return await _serve(session, project, photo, made, outbox)
 
 
+async def page_copies(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    sends: Send,
+    outbox: Outbox,
+) -> dict[int, Copy]:
+    """The picture copy ``sends`` needs of each photo of a page (a share's list, a zip's start), by photo key (inside
+    the caller's ``project_tx``; the caller sends ``outbox`` after the commit). A photo that needs no copy is not in
+    the answer. One read of the boxes (Q11), one of the copies (Q17) and one statement that makes the missing ones;
+    those are asked for in jobs of at most :data:`MAX_COPIES` keys, the idempotency key the digest of the keys, so a
+    second request for the same page joins the first. A failed copy is tried again when its own picture is asked for
+    (:func:`copy_for`), not by a page."""
+    wanted, revision = await send_styles(session, project, sends)
+    if wanted.is_show or not photo_keys:
+        return {}
+    sources = await photo_reads.photo_sources_by_key(session, project, list(photo_keys))
+    found = await redact_for_photos(session, project, list(sources), wanted.by_kind())
+    out: dict[int, Copy] = {}
+    digests: dict[int, str] = {}
+    for key, redaction in found.items():
+        if redaction.pending:
+            out[key] = Pending(PENDING_ANALYSIS)
+        elif redaction.boxes:
+            digests[key] = box_digest(
+                content_id(sources[key]), wanted.text, REDACTION_VERSION, covered(redaction.boxes)
+            )
+    if not digests:
+        return out
+    states = await copies.copy_states(
+        session,
+        project,
+        list(digests),
+        part=PICTURES,
+        privacy_revision=revision,
+        styles=wanted.text,
+        recipe=REDACTION_VERSION,
+    )
+    missing: list[tuple[int, str]] = []
+    for key, digest in digests.items():
+        row = states.get((key, digest))
+        if row is None:
+            missing.append((key, digest))
+        out[key] = _of_row(row)
+    if missing:
+        made = await copies.create_missing(
+            session,
+            project,
+            missing,
+            part=PICTURES,
+            privacy_revision=revision,
+            styles=wanted.text,
+            recipe=REDACTION_VERSION,
+        )
+        await _start_page(session, project, [r.copy_key for r in made], outbox)
+    return out
+
+
+def _of_row(row: copies.CopyRow | None) -> Copy:
+    """What a stored copy says to a sender; a copy with no row is being made."""
+    if row is None or row.state == 'pending':
+        return Pending(PENDING_RENDER)
+    if row.state == 'ready':
+        return Ready(row.copy_id)
+    return Failed(row.reason or FAILURE_RENDER)
+
+
+async def _start_page(
+    session: AsyncSession, project: uuid.UUID, copy_keys: Sequence[int], outbox: Outbox
+) -> None:
+    for start in range(0, len(copy_keys), MAX_COPIES):
+        keys = sorted(copy_keys[start : start + MAX_COPIES])
+        digest = hashlib.sha256(','.join(map(str, keys)).encode()).hexdigest()
+        await start_job(
+            session,
+            JOB_KIND,
+            project,
+            params={'copy_keys': keys},
+            idempotency_key=f'outbound:page:{digest}',
+            requested_by=REQUESTER,
+            outbox=outbox,
+        )
+
+
+async def page_for(project: uuid.UUID, photo_keys: Sequence[int], sends: Send) -> dict[int, Copy]:
+    """:func:`page_copies` in a transaction of its own, with the jobs it started sent after the commit."""
+    outbox = Outbox()
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            found = await page_copies(session, project, photo_keys, sends, outbox)
+        await outbox.send(session, project)
+    return found
+
+
 @dataclass(frozen=True)
 class VideoKey:
     """A video's boxes for one styles text now: the box revision, the ledger stamp and the samples they hold."""
@@ -298,16 +404,20 @@ async def video_copy_for(
     photo: PhotoSource,
     sends: Send,
     outbox: Outbox,
+    *,
+    whole: bool = False,
 ) -> Copy:
     """The copy ``sends`` may use for the video ``photo``, by the rules of :func:`copy_for` (inside the caller's
-    ``project_tx``; the caller sends ``outbox`` after the commit)."""
+    ``project_tx``; the caller sends ``outbox`` after the commit). With ``whole`` a video with nothing to cover still
+    gets a copy, made by the job as a metadata-free stream copy (the share copy of plan 15 section 4.12); its key holds
+    the styles the send needs now, so a copy made while a style was ``show`` is never the copy of ``blur``."""
     wanted, revision = await send_styles(session, project, sends)
-    if wanted.is_show:
+    if wanted.is_show and not whole:
         return UNREDACTED
     key = await video_key(session, project, photo, wanted.text)
     if key is None:
         return Pending(PENDING_ANALYSIS)
-    if not any(t.samples for t in key.tracks):
+    if not whole and not any(t.samples for t in key.tracks):
         return UNREDACTED
     made = await copies.get_or_create(
         session,
@@ -323,18 +433,67 @@ async def video_copy_for(
     return await _serve(session, project, photo, made, outbox)
 
 
-async def video_copy_current(
-    session: AsyncSession, project: uuid.UUID, photo_key: int, copy_id: uuid.UUID
+@dataclass(frozen=True)
+class Original:
+    """The video's own file may be sent: nothing is to be covered and the share's own rules let it go."""
+
+
+ORIGINAL: Final = Original()
+
+
+async def original_allowed(session: AsyncSession, project: uuid.UUID, sends: Send) -> bool:
+    """Whether every style of ``sends`` is ``show`` now (the one condition of a video's own file leaving, beside the
+    share's own rules; inside the caller's ``project_tx``)."""
+    wanted, _revision = await send_styles(session, project, sends)
+    return wanted.is_show
+
+
+async def video_send_for(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo: PhotoSource,
+    sends: Send,
+    outbox: Outbox,
+    *,
+    original_may_go: bool,
+) -> Copy | Original:
+    """What a share sends of the video ``photo`` (plan 15 section 4.12): the burned copy while a redaction applies
+    (or pending, or failed), else the video's own file when ``original_may_go`` (the share's details choice, the
+    location policy and the file's format) and every style is ``show``, else the share copy. A video that holds no box
+    while a style is not ``show`` is sent as a share copy, not as the original: nothing here has to prove, at every
+    byte range, that no box came since."""
+    if original_may_go and await original_allowed(session, project, sends):
+        return ORIGINAL
+    return await video_copy_for(session, project, photo, sends, outbox, whole=True)
+
+
+async def video_file_current(
+    session: AsyncSession, project: uuid.UUID, photo_key: int, copy_id: uuid.UUID, sends: Send
 ) -> bool:
     """The byte-range check of a video copy named in a file URL: it is the video's, ready, of the current privacy
-    revision and of the video's current ledger stamp (Q18; inside the caller's ``project_tx``)."""
+    revision, of the styles ``sends`` needs now and of the video's current ledger stamp (Q18; inside the caller's
+    ``project_tx``)."""
+    wanted, revision = await send_styles(session, project, sends)
     row = await copies.by_copy_id(session, project, copy_id)
     if row is None or row.photo_key != photo_key or row.part != VIDEO or row.state != 'ready':
         return False
-    policy = await privacy_policies.read_policy(session, project)
-    if row.privacy_revision != (0 if policy is None else policy.revision):
+    if row.privacy_revision != revision or row.styles != wanted.text:
         return False
     return row.ledger_stamp == ledger_stamp(await copies.ledger_rows(session, project, photo_key))
+
+
+async def resolve_video(
+    project: uuid.UUID, photo: PhotoSource, sends: Send, *, original_may_go: bool
+) -> Copy | Original:
+    """:func:`video_send_for` in a transaction of its own, with the job it started sent after the commit."""
+    outbox = Outbox()
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            found = await video_send_for(
+                session, project, photo, sends, outbox, original_may_go=original_may_go
+            )
+        await outbox.send(session, project)
+    return found
 
 
 async def resolve(project: uuid.UUID, photo: PhotoSource, sends: Send) -> Copy:

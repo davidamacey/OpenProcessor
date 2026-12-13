@@ -71,6 +71,13 @@ STREAM_OR_FILE = frozenset(
         'GET /curation/shared/partners/{partner_id}/photos/{image_id}/preview',
         'GET /curation/shared/partners/{partner_id}/photos/{image_id}/thumbnail',
         'GET /curation/s/{link_id}/zip/{export_id}/file',
+        # the file and the download of a shared video: the burned copy or the video itself, with byte ranges
+        'GET /curation/s/{link_id}/videos/{image_id}/download',
+        'GET /curation/s/{link_id}/videos/{image_id}/file',
+        'GET /curation/shared/albums/{share_id}/videos/{image_id}/download',
+        'GET /curation/shared/albums/{share_id}/videos/{image_id}/file',
+        'GET /curation/shared/partners/{partner_id}/videos/{image_id}/download',
+        'GET /curation/shared/partners/{partner_id}/videos/{image_id}/file',
     }
 )
 

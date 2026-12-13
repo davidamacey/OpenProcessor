@@ -151,9 +151,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def album_counts(*_a: Any) -> dict[int, int]:
         return {}
 
-    async def media_photos(_s: Any, keys: list[int]) -> set[int]:
-        return {k for k in keys if k % 100 != 99}  # keys ending in 99 are videos
-
     async def album_rows(*_a: Any, **_k: Any) -> dict[int, Any]:
         return {}
 
@@ -183,7 +180,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'revoke_link': revoke_link,
         'photo_counts': photo_counts,
         'album_counts': album_counts,
-        'media_photos': media_photos,
     }.items():
         monkeypatch.setattr(links.repo, name, fn)
     monkeypatch.setattr(links.album_shares, 'ensure_share', ensure_share)
@@ -234,10 +230,13 @@ async def _create(body: LinkCreate) -> Any:
 
 
 async def _no_chosen(
-    monkeypatch: pytest.MonkeyPatch, keys: dict[str, int], sendable: set[int]
+    monkeypatch: pytest.MonkeyPatch,
+    keys: dict[str, int],
+    sendable: set[int],
+    videos: set[int] = frozenset(),  # type: ignore[assignment]
 ) -> None:
     async def resolve(project: uuid.UUID, selection: Any) -> Any:
-        return SimpleNamespace(keys=tuple(sorted(sendable)))
+        return SimpleNamespace(keys=tuple(sorted(sendable)), video_keys=tuple(sorted(videos)))
 
     async def by_id(_s: Any, _p: Any, image_ids: list[str]) -> dict[str, int]:
         return {i: keys[i] for i in image_ids if i in keys}
@@ -406,11 +405,11 @@ async def test_a_photos_link_keeps_the_owners_order_and_counts_what_it_leaves_ou
 ) -> None:
     ids = [uuid.UUID(int=i).hex for i in (1, 2, 3, 4, 5)]
     keys = {ids[0]: 50, ids[1]: 10, ids[2]: 299, ids[3]: 30, ids[4]: 40}
-    # 30 is kept out by a rule (not in the sendable set); 299 is a video; ids 5's key 40 is fine
-    await _no_chosen(monkeypatch, keys, sendable={50, 10, 299, 40})
+    # 30 is kept out by a rule (not in the sendable set); 299 is a video and stays; nothing else is left out
+    await _no_chosen(monkeypatch, keys, sendable={50, 10, 40}, videos={299})
     answer = await _create(_photos_link(image_ids=ids))
-    assert world.photos == [50, 10, 40]
-    assert '2 of the chosen photos were left out' in answer.sentence
+    assert world.photos == [50, 10, 299, 40]
+    assert '1 of the chosen photos and videos were left out' in answer.sentence
 
 
 @pytest.mark.asyncio
@@ -418,7 +417,9 @@ async def test_a_photos_link_of_nothing_shareable_is_refused(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ids = [uuid.UUID(int=1).hex]
-    await _no_chosen(monkeypatch, {ids[0]: 299}, sendable={299})  # the one photo is a video
+    await _no_chosen(
+        monkeypatch, {ids[0]: 299}, sendable=set()
+    )  # the one photo is kept out by a rule
     with pytest.raises(RequestRejectedError) as refused:
         await _create(_photos_link(image_ids=ids))
     assert refused.value.status_code == 422

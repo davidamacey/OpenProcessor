@@ -164,11 +164,9 @@ async def _wire(
     named: dict[int, AlbumRow] = await library_albums.album_rows(session, album_keys)
     photo_links = [r.link_key for r in rows if r.target == 'photos']
     album_shares = [r.share_key for r in rows if r.share_key is not None]
-    on_links = await repo.photo_counts(
-        session, project, photo_links, rule.where_shared, rule.params
-    )
+    on_links = await repo.photo_counts(session, project, photo_links, rule.where_media, rule.params)
     on_albums = await repo.album_counts(
-        session, project, album_shares, rule.where_shared, rule.params, LINK_COUNT_CAP + 1
+        session, project, album_shares, rule.where_media, rule.params, LINK_COUNT_CAP + 1
     )
     out = []
     for row in rows:
@@ -296,20 +294,18 @@ class _Photos:
 async def _chosen_photos(
     session: AsyncSession, project: uuid.UUID, image_ids: list[str]
 ) -> _Photos:
-    """The photos of a ``photos`` link in the order the owner chose them, resolved to keys now: a photo a
-    rule keeps out of created outputs, one in the trash or locked, an unknown one and every video is left out
-    and counted. The session has no transaction open (the resolution opens its own)."""
+    """The photos and videos of a ``photos`` link in the order the owner chose them, resolved to keys now: one a
+    rule keeps out of created outputs, one in the trash or locked and an unknown one are left out and counted.
+    The session has no transaction open (the resolution opens its own)."""
     wanted = list(dict.fromkeys(image_ids))
     try:
         sendable = await resolve_photos_to_send(project, LibrarySelection(image_ids=wanted))
     except WireIdError:
         raise rejection(422, 'validation_failed', LINK_PHOTOS_NONE_WORDS) from None
-    allowed = set(sendable.keys)
+    allowed = {*sendable.keys, *sendable.video_keys}
     async with project_tx(session, project):
         by_id = await photo_keys_by_image_id(session, project, wanted)
-        ordered = [by_id[i] for i in wanted if i in by_id and by_id[i] in allowed]
-        photos = await repo.media_photos(session, ordered)
-    keys = [k for k in ordered if k in photos]
+    keys = [by_id[i] for i in wanted if i in by_id and by_id[i] in allowed]
     if not keys:
         raise rejection(422, 'validation_failed', LINK_PHOTOS_NONE_WORDS)
     if len(keys) > MAX_LINK_PHOTOS:

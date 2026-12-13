@@ -25,10 +25,10 @@ def _walk(schema: Any, found: set[str]) -> set[str]:
     return found
 
 
-def test_no_share_answer_has_a_field_for_text_a_face_a_favourite_a_pick_or_a_media_kind() -> None:
+def test_no_share_answer_has_a_field_for_text_a_face_a_favourite_or_a_pick() -> None:
     forbidden = {
         'text', 'lines', 'ocr', 'box', 'boxes', 'faces', 'face_id', 'bbox', 'favourite', 'pick',
-        'rating', 'note', 'notes', 'media_kind', 'caption', 'keywords', 'image_path', 'storage_key',
+        'rating', 'note', 'notes', 'caption', 'keywords', 'image_path', 'storage_key',
         'source_identifier', 'folder', 'person_id',
         # what a face's expressions and the photo's focus grid are served as: never to a share (plan 17 section 3.7)
         'eyes_closed', 'smile', 'smiling', 'eyes', 'judged_faces', 'closed_faces', 'smiling_faces',

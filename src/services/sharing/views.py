@@ -2,14 +2,17 @@
 let a person read of a library, through one set of functions over a :class:`~src.services.sharing.guard.ShareScope`.
 
 A page of photos, one photo's detail, the counts and the cover of an album, a partner's months and what an
-album share leaves out all pass the same rule, ``scope.rule`` (``where_shared``), read at that request: a photo
+album share leaves out all pass the same rule, ``scope.rule`` (``where_media``), read at that request: a photo
 hidden, archived, trashed, kept out by a rule, not processed or erased a second ago is not in the next answer.
 Pages come from the one query builder (``ListSpec.also`` carries the rule into it) or, for a link's chosen
 photos, from the statement of S7. Every read runs in a read-only transaction. Every picture URL of an answer is
 under the share's own prefix (``base``, the route lane's ``<prefix>/shared/albums/<share_id>``,
 ``<prefix>/shared/partners/<partner_id>`` or ``<prefix>/s/<link_id>``): the owner's URLs never leave. A share
-answer has no text line, face box, favourite, pick, note or media kind, and a photo's date, place and camera
-facts are the details choice's, joined with the library's location policy (``src.domain.share_details``). A photo's
+answer has no text line, face box, favourite, pick or note, and a photo's date, place and camera
+facts are the details choice's, joined with the library's location policy (``src.domain.share_details``).
+A share holds photos and videos (``scope.rule.where_media``): a video item says so (``media_kind``, ``duration_s``),
+its thumbnail and preview are its poster, and an item whose burned picture is not ready says ``picture_pending``
+(plan 15 section 4.12). A photo's
 plate text is served, in the detail only, when the share's owner turned plate text on for that share and the
 library's mode of plate text is not ``off``.
 """
@@ -75,6 +78,7 @@ from src.services.curation.plate_text_mode import project_mode, text_admitted
 from src.services.library import albums, query
 from src.services.library.memories.eligibility import shown_clauses
 from src.services.library.photo_detail import place_of
+from src.services.privacy import outbound
 from src.services.sharing import credentials
 from src.services.sharing.guard import (
     AlbumSource,
@@ -183,7 +187,7 @@ async def owner_of(session: AsyncSession, scope: ShareScope) -> tuple[int | None
 
 
 def _also(scope: ShareScope) -> query.Also:
-    return query.Also(scope.rule.where_shared, scope.rule.params)
+    return query.Also(scope.rule.where_media, scope.rule.params)
 
 
 async def _query_page(
@@ -214,7 +218,7 @@ async def _album_row(
 ) -> library_albums.AlbumRow:
     """The live album, its cover the first photo the share rule lets through when the picked one fails it."""
     rows = await library_albums.album_rows(
-        session, [album], scope.rule.where_shared, scope.rule.params
+        session, [album], scope.rule.where_media, scope.rule.params
     )
     row = rows.get(album)
     if row is None or not row.visible:
@@ -225,7 +229,7 @@ async def _album_row(
 async def _link_page(
     session: AsyncSession, scope: ShareScope, link: int, cursor: str | None, limit: int
 ) -> tuple[list[int], str | None, Total]:
-    rule, params = scope.rule.where_shared, scope.rule.params
+    rule, params = scope.rule.where_media, scope.rule.params
     after = None
     if cursor is not None:
         position, key = decode_cursor(cursor, sort_id=LINK_SORT_ID)[:2]
@@ -245,7 +249,9 @@ async def _link_page(
 
 async def _tiles(
     session: AsyncSession, scope: ShareScope, keys: Sequence[int], base: str, policy: str
-) -> list[SharedPhoto]:
+) -> list[tuple[int, SharedPhoto]]:
+    """The page's items by photo key, in the page's order. ``picture_pending`` is false here: whether a burned
+    picture is ready is read after the read-only transaction (:func:`_with_pending`)."""
     rows = await share_reads.tiles(session, scope.project_id, keys, _contribution_share(scope))
     owner, owner_name = (
         await owner_of(session, scope) if isinstance(scope.source, AlbumSource) else (None, '')
@@ -258,9 +264,24 @@ async def _tiles(
         row = rows.get(key)
         if row is not None:
             out.append(
-                _photo(row, scope, base, level, _author(scope, owner, owner_name, row, names))
+                (
+                    key,
+                    _photo(row, scope, base, level, _author(scope, owner, owner_name, row, names)),
+                )
             )
     return out
+
+
+async def _with_pending(
+    scope: ShareScope, tiles: Sequence[tuple[int, SharedPhoto]]
+) -> list[SharedPhoto]:
+    """The items with ``picture_pending`` set: true while the burned copy of the picture a redaction needs is not
+    ready, or its analysis has not settled (plan 15 section 4.10). The copies the page lacks are asked for in one job."""
+    sent = await outbound.page_for(scope.project_id, [key for key, _photo in tiles], 'share')
+    return [
+        photo.model_copy(update={'picture_pending': isinstance(sent.get(key), outbound.WAITING)})
+        for key, photo in tiles
+    ]
 
 
 def _can_remove(scope: ShareScope, row: TileRow) -> bool:
@@ -274,6 +295,7 @@ def _photo(
 ) -> SharedPhoto:
     image_id = to_wire(row.image_id)
     dated = serves_date(scope.details)
+    video = row.media_kind == 'video'
     return SharedPhoto(
         image_id=image_id,
         width=row.width,
@@ -283,10 +305,16 @@ def _photo(
         preview_url=shared_picture_url(base, image_id, 'preview', row.cache_key),
         full_url=shared_picture_url(base, image_id, 'full', row.cache_key),
         download_url=(
-            shared_picture_url(base, image_id, 'download', row.cache_key)
-            if scope.allow_download
-            else None
-        ),
+            f'{base}/videos/{image_id}/download'
+            if video
+            else shared_picture_url(base, image_id, 'download', row.cache_key)
+        )
+        if scope.allow_download
+        else None,
+        media_kind='video' if video else 'photo',
+        duration_s=row.duration_s if video else None,
+        playback_url=f'{base}/videos/{image_id}/playback' if video else None,
+        picture_pending=False,
         taken=row.taken.isoformat() if dated and row.taken is not None else None,
         added_by=added_by,
         can_remove=_can_remove(scope, row),
@@ -297,7 +325,7 @@ async def photo_page(
     scope: ShareScope, cursor: str | None, limit: int, *, base: str
 ) -> SharedPhotos:
     """One page of the share's photos: an album in its own sort, a link's photos by position, a partner's
-    library in the taken order. Every photo passes ``where_shared`` now; the totals are counted under it.
+    library in the taken order. Every photo passes ``where_media`` now; the totals are counted under it.
 
     Raises:
         CursorError: the cursor is garbage or belongs to another list (400).
@@ -311,8 +339,10 @@ async def photo_page(
             )
         else:
             keys, next_cursor, total = await _query_page(session, scope, cursor, limit)
-        photos = await _tiles(session, scope, keys, base, policy)
-    return SharedPhotos(photos=photos, next_cursor=next_cursor, **total.as_wire())
+        tiles = await _tiles(session, scope, keys, base, policy)
+    return SharedPhotos(
+        photos=await _with_pending(scope, tiles), next_cursor=next_cursor, **total.as_wire()
+    )
 
 
 # --- one photo ---------------------------------------------------------------------------------------------
@@ -332,7 +362,7 @@ async def shared_photo_key(session: AsyncSession, scope: ShareScope, image_id: s
         scope.project_id,
         source,
         refs,
-        scope.rule.where_shared,
+        scope.rule.where_media,
         scope.rule.params,
         wanted,
     )
@@ -440,7 +470,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         policy = await policy_of(session, scope)
         level = place_level(scope.details, policy)
         key = await shared_photo_key(session, scope, image_id)
-        (tile,) = await _tiles(session, scope, [key], base, policy)
+        tiles = await _tiles(session, scope, [key], base, policy)
         facts = await reads.photo_base(session, scope.project_id, key)
         if facts is None:
             raise not_found('photo_gone')
@@ -449,6 +479,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         people = await _linked_people(session, scope, key)
         liked = await _liked(session, scope, key)
         readings = await shared_plate_text(session, scope, key)
+    (tile,) = await _with_pending(scope, tiles)
     cameras = serves_camera(scope.details)
     return SharedPhotoDetail(
         **tile.model_dump(),
@@ -497,7 +528,7 @@ async def shared_count(scope: ShareScope) -> Total:
                 session,
                 scope.project_id,
                 scope.source.link_key,
-                scope.rule.where_shared,
+                scope.rule.where_media,
                 scope.rule.params,
                 _COUNT_CAP + 1,
             )
@@ -557,7 +588,7 @@ async def partner_months(scope: ShareScope) -> tuple[list[PartnerMonth], int]:
     async with share_read(scope) as session:
         lib = await query.library_scope(session, scope.project_id)
         found = await share_reads.months(
-            session, scope.project_id, lib, scope.rule.where_shared, scope.rule.params
+            session, scope.project_id, lib, scope.rule.where_media, scope.rule.params
         )
     months = [
         PartnerMonth(year=m.year, month=m.month, count=n)

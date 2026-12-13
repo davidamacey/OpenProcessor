@@ -497,7 +497,7 @@ describe('PhotoViewerState: tiles use the served thumbnail URLs', () => {
     expect(of('p5')).toEqual({ redact: [face], redact_pending: false });
   });
 
-  it('a neighbour the route served no redaction for is covered whole', async () => {
+  it('a neighbor the route served no redaction for is covered whole', async () => {
     serveContext(IDS);
     vi.mocked(getPhotoNeighbours).mockResolvedValue({
       ...(answer(IDS, 'p4', 1) as object),

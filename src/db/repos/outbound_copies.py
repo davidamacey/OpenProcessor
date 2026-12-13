@@ -1,11 +1,12 @@
-"""The burned copies of everything that leaves the account (``outbound_copies``; plan 15 section 4.10, Q14 to Q16,
-Q18).
+"""The burned copies of everything that leaves the account (``outbound_copies``; plan 15 section 4.10, Q14 to Q18).
 
 Every function takes a session already inside ``project_tx`` and never commits. The statements are module constants
 so the plan test (``tests/db/test_outbound_plans.py``) reads the very text the code sends.
 
 * Q14, one copy by its key ``(project_id, photo_key, part, privacy_revision, styles, box_digest, recipe)``:
   :data:`INSERT_SQL` (``ON CONFLICT DO NOTHING``) then :data:`BY_KEY_SQL`, both through ``uq_outbound_copies_key``.
+* Q17, the copy state of a page of share or zip items: :data:`STATES_SQL` (``photo_key = ANY`` in slices of :data:`CHUNK`
+  through ``uq_outbound_copies_key``) and the one-statement batch :data:`INSERT_MANY_SQL` that makes the missing ones.
 * The state changes and the ``used_at`` touch go through the primary key ``copy_key``.
 * Q15, the copies of an older privacy revision, keyset ``(privacy_revision, copy_key)`` (written as a range on the leading column and the exact position, which row-level security lets serve as index conditions) through
   ``ix_outbound_copies_revision``; Q16, the copies not served for a while and the failed ones, keyset
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.types import BigInteger
+from sqlalchemy.types import BigInteger, Text
 
 from src.domain.wire_ids import to_wire
 
@@ -83,6 +84,21 @@ BY_COPY_ID_SQL = text(
 LEDGER_SQL = text(
     'SELECT kind, analyser_id, state, updated_at FROM analysis_ledger WHERE project_id = :project '
     'AND photo_key = :photo ORDER BY kind'
+)
+STATES_SQL = text(
+    f'SELECT {_COLUMNS} FROM outbound_copies WHERE project_id = :project '  # nosec B608
+    'AND photo_key = ANY(:keys) AND part = :part AND privacy_revision = :revision '
+    'AND styles = :styles AND recipe = :recipe'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+INSERT_MANY_SQL = text(
+    'INSERT INTO outbound_copies (project_id, photo_key, part, privacy_revision, styles, box_digest, recipe) '
+    'SELECT CAST(:project AS uuid), w.photo_key, CAST(:part AS text), CAST(:revision AS integer), '
+    'CAST(:styles AS text), w.box_digest, CAST(:recipe AS smallint) '
+    'FROM unnest(:photos, :digests) AS w(photo_key, box_digest) '
+    'ON CONFLICT ON CONSTRAINT uq_outbound_copies_key DO NOTHING '
+    f'RETURNING {_COLUMNS}'  # nosec B608  a fixed column list
+).bindparams(
+    bindparam('photos', type_=ARRAY(BigInteger())), bindparam('digests', type_=ARRAY(Text()))
 )
 BY_COPY_KEYS_SQL = text(
     f'SELECT {_COLUMNS} FROM outbound_copies WHERE project_id = :project AND copy_key = ANY(:keys)'  # nosec B608
@@ -192,6 +208,73 @@ async def get_or_create(
         return _row(made), True
     found = (await session.execute(BY_KEY_SQL, key)).mappings().one()
     return _row(found), False
+
+
+async def copy_states(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    *,
+    part: str,
+    privacy_revision: int,
+    styles: str,
+    recipe: int,
+) -> dict[tuple[int, str], CopyRow]:
+    """Q17: the copies of a page of share or zip items for one ``part``, privacy revision, styles text and recipe, by
+    ``(photo key, box digest)``. One statement per slice of :data:`CHUNK` keys through ``uq_outbound_copies_key``
+    (``project_id``, then ``photo_key = ANY``); an older box revision of a photo is in the answer too, so the caller
+    looks a photo up by the digest it computed now."""
+    found: dict[tuple[int, str], CopyRow] = {}
+    keys = sorted(set(photo_keys))
+    for start in range(0, len(keys), CHUNK):
+        rows = await session.execute(
+            STATES_SQL,
+            {
+                'project': project,
+                'keys': keys[start : start + CHUNK],
+                'part': part,
+                'revision': privacy_revision,
+                'styles': styles,
+                'recipe': recipe,
+            },
+        )
+        for row in rows.mappings():
+            copy = _row(row)
+            found[(copy.photo_key, copy.box_digest)] = copy
+    return found
+
+
+async def create_missing(
+    session: AsyncSession,
+    project: uuid.UUID,
+    wanted: Sequence[tuple[int, str]],
+    *,
+    part: str,
+    privacy_revision: int,
+    styles: str,
+    recipe: int,
+) -> list[CopyRow]:
+    """The rows this call made ``pending`` for the ``(photo key, box digest)`` pairs ``wanted`` (a picture part: no
+    ledger stamp), in one statement per slice of :data:`CHUNK`. A pair another caller made first is not in the answer:
+    that caller started its job."""
+    made: list[CopyRow] = []
+    pairs = sorted(set(wanted))
+    for start in range(0, len(pairs), CHUNK):
+        chunk = pairs[start : start + CHUNK]
+        rows = await session.execute(
+            INSERT_MANY_SQL,
+            {
+                'project': project,
+                'part': part,
+                'revision': privacy_revision,
+                'styles': styles,
+                'recipe': recipe,
+                'photos': [p for p, _d in chunk],
+                'digests': [d for _p, d in chunk],
+            },
+        )
+        made.extend(_row(r) for r in rows.mappings())
+    return made
 
 
 async def touch_used(session: AsyncSession, project: uuid.UUID, copy_key: int) -> None:
