@@ -44,11 +44,22 @@ def wire_state(status: str, stage: str | None, error_code: str | None) -> str:
     return stage if stage in _LIVE_STAGES else 'running'
 
 
+def _live_values(run: RunRow) -> dict[str, Any]:
+    """The run's latest values: the job's counters, overridden by the manifest's results."""
+    counters: dict[str, Any] = dict(run.progress.get('counters') or {})
+    results: dict[str, Any] = dict((run.manifest or {}).get('results') or {})
+    return {**counters, **{k: v for k, v in results.items() if v is not None}}
+
+
+def checkpoint_path_of(run: RunRow) -> str | None:
+    """Where the trainer wrote the run's checkpoint (``best.pt`` or ``best.onnx``), if it did."""
+    return _live_values(run).get('checkpoint_path')
+
+
 def to_status(run: RunRow) -> TrainJobStatus:
     progress = run.progress
     counters: dict[str, Any] = dict(progress.get('counters') or {})
-    results: dict[str, Any] = dict((run.manifest or {}).get('results') or {})
-    live = {**counters, **{k: v for k, v in results.items() if v is not None}}
+    live = _live_values(run)
     state = wire_state(run.status, progress.get('stage'), run.error_code)
     status = TrainJobStatus(
         job_id=str(run.job_id),
