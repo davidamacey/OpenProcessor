@@ -35,9 +35,16 @@ from typing import Final
 from alembic import op
 
 from src.db.migrations.schema_0024.definer_reads import FUNCTION_HEAD
-from src.db.repos.search_copy import WHERE_OBJECT_TEXT, rebuild_sql
+from src.db.repos.search_copy import rebuild_sql
 from src.db.search_config import SEARCH_CONFIG
 
+
+WHERE_OBJECT_TEXT: Final = (
+    'WHERE EXISTS (SELECT 1 FROM items xi JOIN box_state xb ON xb.item_key = xi.item_key '
+    'WHERE xi.photo_key = p.photo_key AND xb.text IS NOT NULL)'
+)
+"""The scope of the rebuild this revision runs: the documents holding text read on an object
+(ix_items_photo_key, then uq_box_state_item_box). The text is kept here as released."""
 
 VISIBLE_WEIGHTS: Final = 'ABD'
 """Every weight label but the plate weight ``C``."""
@@ -81,11 +88,17 @@ def _matching(args: str, body: str) -> str:
     )
 
 
-def upgrade_all() -> None:
+def create_functions() -> None:
+    """The two helpers and the two-argument ``op_photos_matching``, with its revoke: the function steps of this
+    revision. Revision 0085 runs them again on its downgrade."""
     op.execute(QUERY_FUNCTION)
     op.execute(DOC_FUNCTION)
     op.execute(_matching(MATCHING_ARGS, MATCHING_BODY))
     op.execute(f'REVOKE ALL ON FUNCTION {NEW_SIGNATURE} FROM PUBLIC')
+
+
+def upgrade_all() -> None:
+    create_functions()
     op.execute(rebuild_sql(SEARCH_CONFIG, scope=WHERE_OBJECT_TEXT))
     op.execute(f'DROP FUNCTION IF EXISTS {OLD_SIGNATURE}')
 

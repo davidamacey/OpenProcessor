@@ -87,7 +87,6 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
-from src.services.curation.plate_text_mode import plate_text_searchable
 from src.services.library import culling_profile, plate_text_filter, settings as library_settings
 from src.services.library.meanings import document as meanings_document, status as meanings_status
 
@@ -283,7 +282,6 @@ async def library_scope(
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
         reading_check=reading_check,
-        plate_text_searchable=await plate_text_searchable(session, project_id),
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),

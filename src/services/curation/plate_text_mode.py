@@ -95,14 +95,6 @@ def require_text_admitted(mode: PlateTextMode, *, marked: bool, action: str = 's
         raise PlateTextOffError(action)
 
 
-async def plate_text_searchable(session: AsyncSession, project_id: uuid.UUID) -> bool:
-    """Whether the word search may match the text read on objects of the project's photos: the library's
-    effective mode is not ``off`` (its policy row and the deployment ceiling both allow it). Readings an earlier
-    ``raw`` period left in the search documents stay hidden from the search while this is false, until the purge
-    removes them. Runs inside the caller's ``project_tx``."""
-    return text_admitted(await project_mode(session, project_id), marked=True)
-
-
 async def require_search_allowed(session: AsyncSession, project_id: uuid.UUID) -> None:
     """Refuse a search of plate text while the mode is ``off`` for the project's regions
     (:func:`region_text_marked`).
@@ -133,7 +125,6 @@ __all__ = [
     'active_profile_marks_plate_text',
     'admitted_readings',
     'marks_plate_text',
-    'plate_text_searchable',
     'project_is_library',
     'project_mode',
     'region_text_marked',

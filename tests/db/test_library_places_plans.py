@@ -108,7 +108,6 @@ def _words(project: Any) -> Statement:
         **built.params,
         'search_words': 'word42',
         'search_limit': 400,
-        'search_plates': False,
     }
 
 

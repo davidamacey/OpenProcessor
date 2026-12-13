@@ -10,27 +10,20 @@ and ingest after a photo's text lines are stored. Text search configuration ``op
 PostgreSQL 18, "Controlling Text Search". :func:`rebuild_sql` is the same statement over every photo, for
 the revision that changes the configuration.
 
-The text read on objects is the plate text of a library. It is stored in the document under the tsvector
-weight :data:`PLATE_TEXT_WEIGHT` (``setweight``: PostgreSQL 18, "Manipulating Documents"), every other text under
-the default weight, so one document and one GIN index serve both questions of the word search: with plate text
-(the library's mode is ``raw``) and without it (``off`` by the policy row or the deployment ceiling, whatever
-readings an earlier ``raw`` period left in the document). The weight is the word search's own marker; the
-query side drops it (``public.op_search_query`` and ``public.op_search_doc``, revision
-``0067_plate_search_weight``), so turning a library ``off`` hides its plate text from search at once, with no
-rebuild, and the purge job removes it from the documents afterwards. A whole-photo line that lies on a stored box
-(:mod:`src.db.repos.line_on_box`) is plate text read a second time as ordinary text: it is left out of the document in
-every mode (revision ``0068_plate_line_search`` made the stored documents again), so the plate reaches the search only
-through the box reading and its weight.
+The text read on objects (a registration plate) and every whole-photo copy-text line are in the document as
+ordinary text under one weight, with no plate argument anywhere: the word search reads every text of the photo
+(plan 15b, revision ``0085_copy_text_searchable``). A plate setting never narrows it; the plate feature (the
+Vehicles screen, the plate filter) has its own gates. The plate-text purge removes the readings from the document
+by rebuilding it from the record without them, and never a copy-text line.
 """
 
 from __future__ import annotations
 
 from itertools import batched
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
-from src.db.repos.line_on_box import LINE_OVERLAP, line_on_box
 from src.db.search_config import SEARCH_CONFIG
 
 
@@ -41,28 +34,15 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CHUNK = 1000
-PLATE_TEXT_WEIGHT: Final = 'C'
-"""The tsvector weight label of text read on objects. The query side keeps ``ABD`` while plate text is hidden
-(``0067_plate_search_weight``); the two must agree, which ``tests/db/test_plate_search_mode_db.py`` proves."""
-
-# A whole-photo line that lies on a stored box (src.db.repos.line_on_box, a box of any state) is plate text, and plate
-# text reaches the document only through the box reading under PLATE_TEXT_WEIGHT: the line is left out in every
-# mode, so a library that turns plate reading off cannot find the plate by the copy text that read the same
-# characters (the plate-reading plan, section 2.5). ix_items_photo_key, then uq_box_state_item_box.
-_LINE_ON_STORED_BOX = (
-    'EXISTS (SELECT 1 FROM items li JOIN box_state b ON b.item_key = li.item_key '  # nosec B608  constants
-    f'WHERE li.photo_key = tl.photo_key AND {line_on_box(str(LINE_OVERLAP))})'
-)
 
 # keyword names: membership_state rows of the photo whose entity is a keyword (ix_membership_state_subject);
-# whole-photo text: the text_lines with no item (ix_text_lines_photo_key); plate text: the folded
+# whole-photo text: the text_lines with no item (ix_text_lines_photo_key); text read on objects: the folded
 # box_state text of the photo's items (ix_items_photo_key, then uq_box_state_item_box), a rejected box
 # excluded, the reading and its fold both so a plate matches as read and as folded. A photo with no
 # photo_state row gets the text only. The row policy of the transaction scopes every table to the bound project.
 _DOC_SQL = """
     SELECT p.photo_key, p.project_id,
-           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body))
-           || setweight(to_tsvector('{config}', coalesce(bx.body, '')), '{weight}') AS doc
+           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body)) AS doc
     FROM photos p
     LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key
     LEFT JOIN LATERAL (
@@ -75,7 +55,7 @@ _DOC_SQL = """
     LEFT JOIN LATERAL (
         SELECT string_agg(tl.text, ' ' ORDER BY tl.seq) AS body
         FROM text_lines tl
-        WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL AND NOT {line_on_box}
+        WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL
     ) tx ON true
     LEFT JOIN LATERAL (
         SELECT string_agg(concat_ws(' ', bs.text, bs.text_fold), ' ' ORDER BY bs.item_key, bs.ordinal) AS body
@@ -84,7 +64,7 @@ _DOC_SQL = """
         WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'{boxes}
     ) bx ON true
     {scope}
-    """.replace('{line_on_box}', _LINE_ON_STORED_BOX)  # nosec B608  constant fragments; no braces in the fragment, so .format stays safe
+    """
 _REFRESH_SQL = (
     'INSERT INTO photo_search (photo_key, project_id, doc)'  # nosec B608  constant fragments
     + _DOC_SQL
@@ -95,10 +75,8 @@ _KEYS_SCOPE = 'WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
 _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
     _REFRESH_SQL.format(
         config=SEARCH_CONFIG,
-        weight=PLATE_TEXT_WEIGHT,
         scope=_KEYS_SCOPE,
         boxes='',
-        line_on_box=_LINE_ON_STORED_BOX,
     )
 )
 
@@ -110,42 +88,23 @@ HOLDING_OBJECT_TEXT = text(
     'SELECT count(*) AS n FROM photo_search s JOIN ('  # nosec B608  constant fragments; keys bound
     + _DOC_SQL.format(
         config=SEARCH_CONFIG,
-        weight=PLATE_TEXT_WEIGHT,
         scope=f'{_KEYS_SCOPE} AND p.project_id = :project',
         boxes=' AND it.item_key <> ALL(CAST(:items AS bigint[]))',
-        line_on_box=_LINE_ON_STORED_BOX,
     )
     + ') d ON d.photo_key = s.photo_key '
     'WHERE s.project_id = :project AND s.doc IS DISTINCT FROM d.doc'
 )
 
 
-WHERE_LINE_ON_BOX: Final = (
-    'WHERE EXISTS (SELECT 1 FROM text_lines tl WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL '
-    f'AND {_LINE_ON_STORED_BOX})'  # nosec B608  constant fragments only
-)
-"""The scope of a rebuild that only the documents that once held a line on a box need (ix_text_lines_photo_key, then
-the box lookup of the line rule): revision ``0068_plate_line_search``."""
-
-WHERE_OBJECT_TEXT: Final = (
-    'WHERE EXISTS (SELECT 1 FROM items xi JOIN box_state xb ON xb.item_key = xi.item_key '
-    'WHERE xi.photo_key = p.photo_key AND xb.text IS NOT NULL)'
-)
-"""The scope of a rebuild that only the documents holding text read on an object need (ix_items_photo_key, then
-uq_box_state_item_box): revision ``0067_plate_search_weight`` gives that text its weight."""
-
-
 def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
     """The statement that makes the document of every photo ``scope`` keeps again with text search
     configuration ``config``, in one pass; a row that would not change is not written. For a revision that
-    changes the configuration or the weights, run by the owner role, which bypasses row security. The default
+    changes the configuration, run by the owner role, which bypasses row security. The default
     scope ``WHERE true`` keeps the parser from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
     return _REFRESH_SQL.format(
         config=config,
-        weight=PLATE_TEXT_WEIGHT,
         scope=scope,
         boxes='',
-        line_on_box=_LINE_ON_STORED_BOX,
     )  # nosec B608  the caller's constants
 
 
