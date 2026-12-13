@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, delete, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, insert, text
 
 from src.db.models.library_video import VideoStillBox
 from src.db.repos.analysers import VIDEO_READS_KIND, forget_ledger_kinds
@@ -21,12 +21,13 @@ from src.db.repos.upserts import any_of, upsert_distinct
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
 OBJECT_SOURCE = 'object'
+REGION_SOURCE = 'region'
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,19 @@ class BestStill:
     t_s: float
     ordinal: int
     box: tuple[float, float, float, float]
+    score: float
+
+
+@dataclass(frozen=True)
+class PlateWrite:
+    """One plate found in a vehicle's box: the vehicle's ``object`` box (its parent), the frame it lies in, the
+    vehicle's track, the plate's place among that vehicle's plates, and the plate's box in the still's frame."""
+
+    parent_key: int
+    frame_key: int
+    track_no: int
+    ordinal: int
+    box: Sequence[float]
     score: float
 
 
@@ -171,3 +185,57 @@ async def store_best_stills(
             'keys': [keys[frame, best.ordinal] for _, (_, frame, best) in ordered],
         },
     )
+
+
+_DROP_REGIONS = text(
+    'DELETE FROM video_still_boxes WHERE parent_still_box_key = ANY(:parents)'
+).bindparams(bindparam('parents', type_=ARRAY(BigInteger())))
+REGION_INSERT_CHUNK = 2_000
+"""Plates per insert statement: twelve columns each, under the 65,535 parameters of the wire protocol."""
+
+
+async def replace_region_boxes(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_key: int,
+    parents: Collection[int],
+    plates: Sequence[PlateWrite],
+    analyser: int,
+    class_name: str,
+) -> dict[tuple[int, int], int]:
+    """Replace the plates under the vehicle boxes ``parents`` by ``plates``: the old ``region`` rows go (with their
+    readings, by the cascade of ``parent_still_box_key``), the new ones are inserted; the key of each new row by
+    ``(vehicle box key, ordinal)``. One delete by ``ix_video_still_boxes_parent`` and one insert per
+    :data:`REGION_INSERT_CHUNK` plates."""
+    if parents:
+        await session.execute(_DROP_REGIONS, {'parents': sorted(parents)})
+    keys: dict[tuple[int, int], int] = {}
+    for start in range(0, len(plates), REGION_INSERT_CHUNK):
+        chunk = plates[start : start + REGION_INSERT_CHUNK]
+        rows = [
+            {
+                'project_id': project,
+                'photo_key': photo_key,
+                'video_frame_key': p.frame_key,
+                'source': REGION_SOURCE,
+                'ordinal': p.ordinal,
+                'track_no': p.track_no,
+                'class_name': class_name,
+                'analyser_id': analyser,
+                'box': list(p.box),
+                'score': p.score,
+                'parent_still_box_key': p.parent_key,
+            }
+            for p in chunk
+        ]
+        result = await session.execute(
+            insert(VideoStillBox)
+            .values(rows)
+            .returning(
+                VideoStillBox.still_box_key,
+                VideoStillBox.parent_still_box_key,
+                VideoStillBox.ordinal,
+            )
+        )
+        keys.update({(r.parent_still_box_key, r.ordinal): r.still_box_key for r in result})
+    return keys
