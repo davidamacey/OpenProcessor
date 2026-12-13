@@ -93,7 +93,7 @@ def test_the_waiting_rows_of_a_chunk_are_read_by_the_ledger_key(planned: Planned
             'stage_off': STAGE_OFF_REASON,
         },
     )
-    assert 'analysis_ledger_pkey' in plan or 'ix_analysis_ledger_open' in plan, plan
+    assert 'pk_analysis_ledger' in plan or 'ix_analysis_ledger_open' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
 
 
@@ -164,5 +164,5 @@ def test_the_photos_a_pass_has_not_run_on_are_found_by_the_ledger_key_not_a_scan
             'n': 5_000,
         },
     )
-    assert 'analysis_ledger_pkey' in plan, plan
+    assert 'pk_analysis_ledger' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
