@@ -62,6 +62,7 @@ mod seq16;
 mod suppression;
 mod transformer;
 mod trunk;
+mod values_ops;
 #[expect(
     unsafe_code,
     reason = "slices at raw device addresses and an f32 reading of weight bytes; invariant in the module docs"
@@ -101,3 +102,4 @@ pub use trunk::{
     TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
     bind_contexts, check_scratch_alignment,
 };
+pub use values_ops::LoadOp;

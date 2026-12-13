@@ -130,6 +130,7 @@ fn role(step: &Step) -> (Role, &'static str) {
         Step::PoolEot(_) => (Network, "pool eot"),
         Step::Prelu(_) => (Network, "prelu"),
         Step::MapLinear(_) => (Network, "map linear"),
+        Step::LoadValues(_) => (Network, "load values"),
     }
 }
 

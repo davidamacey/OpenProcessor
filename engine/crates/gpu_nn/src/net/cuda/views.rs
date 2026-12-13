@@ -184,3 +184,11 @@ pub(super) fn i32_ids(bytes: &CudaSlice<u8>, len: usize) -> Option<CudaView<'_, 
     // and every bit pattern is a valid `i32`.
     unsafe { bytes.transmute::<i32>(len) }
 }
+
+/// `bytes` as `len` `f32` input values: the program's values input, uploaded as little-endian words.
+pub(super) fn f32_values(bytes: &CudaSlice<u8>, len: usize) -> Option<CudaView<'_, f32>> {
+    // SAFETY: the caller uploaded `len` `f32` words as the session's input (`transmute` returns
+    // `None` if the buffer is shorter than `len` words); device allocations are 256-byte aligned
+    // and every bit pattern is a valid `f32`.
+    unsafe { bytes.transmute::<f32>(len) }
+}

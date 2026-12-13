@@ -29,6 +29,7 @@ use super::run16::{self, Fp16Kernels};
 use super::segpose;
 use super::seq16::{self, Ocr16Kernels};
 use super::transformer::{self, Transformer};
+use super::values_ops::load_values;
 use super::views::{Table, f16_weights, f32_weights, i32_ids};
 use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
@@ -730,6 +731,7 @@ impl Bound {
             })?),
             None => None,
         };
+        let device_input = input;
         let input = input.buffer.slice(0..input.len);
         let table = &mut self.table;
         if let Some(flag) = self.flag.as_mut() {
@@ -760,6 +762,7 @@ impl Bound {
                 Op::Rows(r) => transformer::rows(runner, table, r, &views)?,
                 Op::L2Norm(n) => transformer::l2_norm(runner, table, n)?,
                 Op::Transpose(t) => transformer::transpose(runner, table, t)?,
+                Op::Load(l) => load_values(runner, table, l, &device_input.buffer)?,
                 Op::AvgPool(p) => avg_pool(runner, table, p)?,
                 Op::Softmax(x) => softmax(runner, table, x)?,
                 Op::Dfl(d) => distribution(runner, table, d)?,

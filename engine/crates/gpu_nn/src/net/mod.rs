@@ -27,6 +27,7 @@ mod program;
 pub mod segpose;
 pub mod session;
 pub mod tune;
+mod values;
 pub mod vit;
 
 pub use program::{
@@ -34,3 +35,4 @@ pub use program::{
     MaxBlur, Pool, Program, ProgramError, ProgramInput, RowForm, Step, TooManyMaps, View,
     WeightDesc, WeightId, Window,
 };
+pub use values::LoadValues;

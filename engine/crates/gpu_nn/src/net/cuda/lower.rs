@@ -27,6 +27,7 @@ use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
     ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
 };
+use super::values_ops::{LoadOp, load};
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
 use crate::net::fp16::Format;
@@ -400,6 +401,8 @@ pub enum Op {
     L2Norm(L2NormOp),
     /// `elementwise_nhwc_to_nchw_f32`.
     Transpose(TransposeOp),
+    /// The program's input values copied into a buffer.
+    Load(LoadOp),
     /// `yolo_avgpool_f32`.
     AvgPool(AvgPoolOp),
     /// `norm_softmax_f32`.
@@ -563,7 +566,9 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
         input_bytes: program.input.bytes(batch),
         vocab: match program.input {
             ProgramInput::Tokens { vocab, .. } => Some(vocab),
-            ProgramInput::Planes { .. } | ProgramInput::Maps(_) => None,
+            ProgramInput::Planes { .. } | ProgramInput::Maps(_) | ProgramInput::Values { .. } => {
+                None
+            }
         },
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,
@@ -723,6 +728,7 @@ pub(super) fn lower_step(
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
         Step::Prelu(p) => Op::Prelu(prelu(at, &mut pools.f32_write, p)),
         Step::MapLinear(l) => Op::Linear(map_linear(at, pools, index, l)?),
+        Step::LoadValues(l) => Op::Load(load(at, &mut pools.f32_write, l)),
         Step::BoxDecode(d) => Op::BoxDecode(box_decode(at, pools, d)),
         Step::AnchorDecode(d) => Op::Anchor(anchor_decode(at, pools, d)),
         Step::Nms(n) => Op::Nms(nms(at, pools, n)),

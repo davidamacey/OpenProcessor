@@ -130,7 +130,7 @@ impl Op {
                 (Yolo, "yolo_decode_rows_f32"),
             ],
             // cuBLASLt, not a kernel of an area.
-            Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_) => &[],
+            Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_) | Self::Load(_) => &[],
             Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
             Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
             Self::Transpose(_) => &[(Elementwise, "elementwise_nhwc_to_nchw_f32")],

@@ -55,7 +55,7 @@ fn form(input: ProgramInput, precision: Precision) -> Result<Form, DeviceError> 
         (ProgramInput::Tokens { .. }, Precision::Fp16) => Err(DeviceError::Batch(
             "a tower fed token ids has no FP16 session".into(),
         )),
-        (ProgramInput::Maps(_), _) => Err(DeviceError::Batch(
+        (ProgramInput::Maps(_) | ProgramInput::Values { .. }, _) => Err(DeviceError::Batch(
             "only a tower fed pixels or token ids is served".into(),
         )),
     }

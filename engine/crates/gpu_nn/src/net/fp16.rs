@@ -553,10 +553,13 @@ impl Written {
 struct Touches {
     /// The first and last FP16 use, by step index (casts count at their `at`).
     fp16: Option<(usize, usize)>,
-    /// The first island use.
-    island: Option<usize>,
+    /// The first and last island use.
+    island: Option<(usize, usize)>,
     /// What FP16 steps wrote.
     written: Option<Written>,
+    /// The program's input values fill the buffer ([`Step::LoadValues`]): the one island result an FP16
+    /// step may read, through a cast to FP16.
+    loaded: bool,
 }
 
 impl Touches {
@@ -565,7 +568,10 @@ impl Touches {
     }
 
     fn island_at(&mut self, at: usize) {
-        self.island = Some(self.island.map_or(at, |a| a.min(at)));
+        self.island = Some(
+            self.island
+                .map_or((at, at), |(a, b)| (a.min(at), b.max(at))),
+        );
     }
 
     fn wrote(&mut self, w: Written) {
@@ -752,7 +758,32 @@ impl Fp16Program {
             let id = BufferId(u32::try_from(index).unwrap_or(u32::MAX));
             match (t.fp16, t.island) {
                 (Some(_), None) => self.formats[index] = Format::F16,
-                (Some((_, last)), Some(first)) => {
+                (Some((first16, _)), Some((_, last_island)))
+                    if t.loaded && last_island < first16 =>
+                {
+                    // the program's input values filled the buffer before any FP16 step reads it: the
+                    // FP16 steps read a twin, and a cast to FP16 precedes the first of them
+                    if t.written.is_some() {
+                        return Err(Fp16Error::Interleaved { buffer: id.0 });
+                    }
+                    let desc = self.program.buffers[index];
+                    let twin = self.add_buffer(desc, Format::F16);
+                    twins[index] = Some(twin);
+                    let whole = |buf| View {
+                        buf,
+                        c_off: 0,
+                        c: desc.c,
+                        row_off: 0,
+                    };
+                    self.casts.push(Cast {
+                        at: first16,
+                        to: Format::F16,
+                        src: whole(id),
+                        dst: whole(twin),
+                        pixels: desc.rows,
+                    });
+                }
+                (Some((_, last)), Some((first, _))) => {
                     let Some(written) = t.written.filter(|_| last <= first) else {
                         return Err(Fp16Error::Interleaved { buffer: id.0 });
                     };
@@ -789,6 +820,9 @@ impl Fp16Program {
             } else {
                 for id in step.buffers() {
                     touches[id.0 as usize].island_at(index);
+                }
+                if let Step::LoadValues(l) = step {
+                    touches[l.dst.buf.0 as usize].loaded = true;
                 }
             }
         }
