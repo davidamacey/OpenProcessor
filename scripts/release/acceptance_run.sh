@@ -41,7 +41,7 @@ SCHEMA_VERSION=1
 # name:required(1|0): run order. Optional phases never set a non-zero exit
 # unless they were named in --only or --strict is given.
 PHASES=(
-    upgrade_layout:0 health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
+    upgrade_seed:0 upgrade_layout:0 upgrade_carry:0 health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
     ingest_folder:0 video:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
@@ -157,13 +157,19 @@ Options:
   --layout home|scale    the container layout the stack was installed with (passed to the installer phases);
                          enables the layout phase (container set; on home the s6 supervision, stop order and
                          restart/reload checks), which is then required
-  --upgrade-from vX.Y.Z  the stack under test is an install of that older release: the upgrade_layout phase
-                         ingests public photos, runs the upgrade with --installer-args, and checks the layout
-                         the footprint maps to, no leftover container, one api-py address, one beat and the
-                         photos kept; required. Step 1 is --prepare-only (below), step 2 this run
+  --upgrade-from vX.Y.Z  the stack under test is an install of that older release: the upgrade_seed phase fills
+                         it (a library of public photos, an ingest profile with a raw detector, a share link, a
+                         phone, a paused job, searches to compare; the legacy models and .env lines come from
+                         --prepare-only), upgrade_layout ingests, runs the upgrade with --installer-args and
+                         checks the layout the footprint maps to, no leftover container, one api-py address, one
+                         beat and the photos kept, and upgrade_carry checks one ledger row each (docs/releases/
+                         upgrade_0.7.0_to_0.8.0.md) and repairs the legacy model whose source was gone; all
+                         required. Step 1 is --prepare-only (below), step 2 this run
   --prepare-only         with --upgrade-from: install that release from its published installer
                          (gh release download, checksum checked) into the empty --install-dir and stop;
-                         needs no API key. Make the owner key, then run the acceptance run for step 2
+                         needs no API key, then seeds the files 0.7.0 had no API for (legacy model folders in
+                         OP_TRITON_PRELOAD, source weights, retired .env lines). Make the owner key, then run
+                         the acceptance run for step 2
   --old-install-args "A.."  extra arguments of the old installer in --prepare-only, e.g.
                          "--footprint tiny --tiers core,cropwright,curation --port-base 4700"
   --video-dir DIR        folder inside the stack's source root that holds ONE public video clip; enables the
@@ -376,6 +382,8 @@ source "${_ACC_DIR}/acceptance_phases_import.sh"
 source "${_ACC_DIR}/acceptance_phases_library.sh"
 # shellcheck source=scripts/release/acceptance_phases_layout.sh
 source "${_ACC_DIR}/acceptance_phases_layout.sh"
+# shellcheck source=scripts/release/acceptance_phases_upgrade.sh
+source "${_ACC_DIR}/acceptance_phases_upgrade.sh"
 
 if ((PREPARE_ONLY)); then
     prepare_old_install
@@ -416,7 +424,7 @@ for entry in "${PHASES[@]}"; do
     [[ "$name" == library_ingest || "$name" == send_to_project ]] && ((WITH_LIBRARY)) && required=1
     [[ "$name" == exclusion_rule && -n "$EXCLUDE_CLASS" ]] && required=1
     [[ "$name" == layout && -n "$LAYOUT" ]] && required=1
-    [[ "$name" == upgrade_layout && -n "$UPGRADE_FROM" ]] && required=1
+    [[ "$name" == upgrade_* && -n "$UPGRADE_FROM" ]] && required=1
     [[ "$name" == video ]] && video_required && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once

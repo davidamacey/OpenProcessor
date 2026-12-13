@@ -1,0 +1,545 @@
+"""acceptance_run.sh --upgrade-from: what a 0.7.0 install carries over, against a fake API, a fake `docker` and a fake
+install CLI that plays the upgrade (the ledger is docs/releases/upgrade_0.7.0_to_0.8.0.md).
+
+The fake CLI renames the .env lines, converts the models that have a source and prints the install summary the way
+the installer does; the fake API answers the same before and after unless a test says otherwise, so a check that
+fails here fails because the upgrade (the fake) lost something, and each failing test names the sentence the check
+says."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from tests.release.test_acceptance_layout_phases import (
+    HOME_SERVICES,
+    N,
+    _exe,
+    _fake_docker,
+    _lib_routes,
+)
+from tests.release.test_acceptance_run import KEY, REPO_ROOT, SCRIPT, SLUG, by_name, run
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+NAME = 'op-acc-test'
+LIB = f'{SLUG}-sd'
+L = f'/curation/projects/{LIB}'
+LEGACY = ('acc_legacy_up', 'acc_legacy_pr', 'acc_legacy_gone')
+LABELS = REPO_ROOT / 'models' / 'yolov11_small_trt_end2end' / 'labels.txt'
+_HASH = hashlib.md5(f'{SLUG}-acceptance-phone'.encode(), usedforsecurity=False).hexdigest()
+DEVICE = f'{_HASH[:8]}-{_HASH[8:12]}-{_HASH[12:16]}-{_HASH[16:20]}-{_HASH[20:32]}'
+NOTE = '0.8.0 upgrade: "output": "raw" removed from detector 2; the detector now answers fused rows'
+OLD_ENV = (
+    'OP_FOOTPRINT=tiny\nOP_TRITON_PRELOAD=yolov11_small_trt_end2end,acc_legacy_up,acc_legacy_pr,acc_legacy_gone\n'
+    'OP_INGEST_SECONDARY_DETECTOR_OUTPUT=fused\nOP_TRT_WORKSPACE_GB=8\nOP_REGION_DETECTION_IDENTITY_TEXT=true\n'
+)
+
+
+def _upgrade_script(inst: Path) -> str:
+    """The fake CLI: `upgrade` does what the ledger says the installer does; `repair` converts what has a source."""
+    return f"""cd {inst}
+echo "$*" >> cli.log
+convert() {{ touch models/$1/1/model.json models/$1/1/model.safetensors; }}
+has_source() {{ [[ -f pytorch_models/$1.pt ]]; }}
+case "$1" in
+  upgrade)
+    [[ -n "$FAKE_UPGRADE_LOSES" && "$FAKE_UPGRADE_LOSES" == env ]] || cp -p .env .env.pre-0.8.0
+    [[ "$FAKE_UPGRADE_LOSES" == env ]] || sed -i -e 's/^OP_TRITON_PRELOAD=/OP_MODEL_PRELOAD=/' \\
+      -e '/^OP_INGEST_SECONDARY_DETECTOR_OUTPUT=/d' -e '/^OP_TRT_WORKSPACE_GB=/d' \\
+      -e 's/^OP_REGION_DETECTION_IDENTITY_TEXT=/OP_REGION_DETECTION_PLATE_TEXT=/' .env
+    echo OP_LAYOUT=home >> .env
+    mkdir -p pytorch_models/plate_detector
+    cp pytorch_models/identity_text_detector/identity_text_detector.onnx pytorch_models/plate_detector/plate_detector.onnx
+    for m in acc_legacy_up acc_legacy_pr; do convert $m; done
+    sed -i -E 's/,acc_legacy_gone//' .env
+    [[ "$FAKE_UPGRADE_LOSES" == preload ]] && sed -i -E 's/,acc_legacy_pr//' .env
+    echo "  Detectors from 0.7.0 that are not converted (this release cannot load a 0.7.0 engine):"
+    echo "    acc_legacy_gone: no stored weights and no live promotion; upload it again: POST /models/upload"
+    ;;
+  repair)
+    if has_source acc_legacy_gone && [[ ! -f models/acc_legacy_gone/1/model.json ]]; then
+      convert acc_legacy_gone; sed -i -E 's/^(OP_MODEL_PRELOAD=.*)$/\\1,acc_legacy_gone/' .env
+    fi
+    ;;
+  models)
+    printf '  \\033[0;32m[INSTALLED]\\033[0m yolov11_small_trt_end2end (group yolo)\\n'
+    [[ "$FAKE_UPGRADE_LOSES" == plate ]] || printf '  \\033[0;32m[INSTALLED]\\033[0m plate_detector (group plate_detector)\\n'
+    ;;
+esac
+exit 0
+"""
+
+
+def _routes(inst: Path, **flaws: Any) -> dict:
+    """The old-then-new API of one library. `upgraded` is read from the install's files, so a route answers the way the
+    stack would on either side of the upgrade; `flaws` names what the upgraded API loses."""
+    routes = _lib_routes(LIB)
+    life: dict[str, Any] = {'total': 0, 'paused': False, 'resumed': False}
+    projects: set[str] = set()
+    up = f'{SLUG}-up'
+
+    def create(payload: str):
+        projects.add(json.loads(payload)['slug'])
+        return 202, {
+            'project': {'slug': json.loads(payload)['slug'], 'status': 'building'},
+            'job_id': 'j',
+        }
+
+    def project_of(slug: str):
+        return lambda _p: (
+            (200, {'slug': slug, 'status': 'active'})
+            if slug in projects
+            else (404, {'detail': 'nf'})
+        )
+
+    up_total = {'n': 0}
+
+    def delete_of(slug: str):
+        def delete(_payload: str):
+            projects.discard(slug)
+            return 200, {}
+
+        return delete
+
+    def up_upload(payload: str):
+        up_total['n'] += payload.count('name="images"')
+        return 200, {}
+
+    routes[('POST', '/curation/projects')] = (202, create)
+    for slug in (LIB, up):
+        routes[('GET', f'/curation/projects/{slug}')] = (200, project_of(slug))
+        routes[('DELETE', f'/curation/projects/{slug}')] = (200, delete_of(slug))
+    routes[('POST', f'/curation/projects/{up}/ingest/upload')] = (200, up_upload)
+    routes[('GET', f'/curation/projects/{up}/ingest/status')] = (
+        200,
+        lambda _p: (200, {'total': up_total['n']}),
+    )
+
+    def upgraded() -> bool:
+        return (inst / '.env.pre-0.8.0').exists()
+
+    def upload(payload: str):
+        life['total'] += payload.count('name="images"')
+        return 200, {}
+
+    def search(_payload: str, query: dict):
+        if 'q' in query:
+            top = ['t1', 't2', 't3', 't4', 't5']
+        elif 'example_image_id' in query:
+            top = ['i1', 'i2', 'i3', 'i4', 'i5']
+        else:
+            top = ['p1', 'p2', 'p3', 'p4', 'p5']
+        if upgraded() and flaws.get('search') and 'q' in query:
+            top = ['x1', *top[1:]]
+        return 200, {'photos': [{'image_id': i} for i in top]}
+
+    def models(_payload: str):
+        served = [
+            {'name': m, 'has_labels': True, 'num_classes': 80}
+            for m in LEGACY
+            if (inst / 'models' / m / '1' / 'model.json').exists()
+        ]
+        return 200, {'models': served}
+
+    def revisions(_payload: str):
+        note = NOTE if upgraded() and not flaws.get('note') else ''
+        return 200, {'revisions': [{'revision': 1, 'description': f'first save {note}'}]}
+
+    def reprocess_job(_payload: str):
+        done = life['resumed']
+        return 200, {'status': 'completed' if done else 'paused'}
+
+    def resume(_payload: str):
+        life['resumed'] = True
+        return 200, {'paused': False}
+
+    def groups(_payload: str):
+        return 200, {'total': 7 if flaws.get('plates') and upgraded() else 0}
+
+    def jobs(_payload: str):
+        plate = 'library_plates' if upgraded() else 'library_identity_text'
+        extra = [{'kind': 'ingest_bulk'}] if flaws.get('ingest') and upgraded() else []
+        return 200, {'items': [{'kind': 'ingest_bulk'}, {'kind': plate}, *extra]}
+
+    def share_open(_payload: str):
+        if upgraded() and flaws.get('share'):
+            return 404, {'detail': 'nf'}
+        return 200, {'link_id': 'link-1', 'needs_password': False}
+
+    def device_report(_payload: str):
+        if upgraded() and flaws.get('device'):
+            return 422, {'detail': 'pass fields required'}
+        return 200, {'device_id': DEVICE}
+
+    def devices(_payload: str):
+        gone = upgraded() and flaws.get('device')
+        return 200, {'devices': [] if gone else [{'device_id': DEVICE}]}
+
+    routes[('POST', f'{L}/ingest/upload')] = (200, upload)
+    routes[('GET', f'{L}/ingest/status')] = (200, lambda _p: (200, {'total': life['total']}))
+    routes[('GET', f'{L}/library/search')] = (200, search)
+    routes[('POST', f'{L}/ingest_profiles')] = (201, {})
+    routes[('GET', f'{L}/ingest_profiles')] = (
+        200,
+        lambda _p: (
+            200,
+            {
+                'profiles': [
+                    {'name': 'acc-raw-up', 'valid': not (upgraded() and flaws.get('profile'))}
+                ]
+            },
+        ),
+    )
+    routes[('GET', f'{L}/ingest_profiles/acc-raw-up/revisions')] = (200, revisions)
+    routes[('POST', f'{L}/ingest_profiles/acc-raw-up/activate')] = (200, {})
+    routes[('POST', f'{L}/ingest_profiles/deactivate')] = (200, {})
+    routes[('POST', f'{L}/library/shares/links')] = (201, {'link': {'link_id': 'link-1'}})
+    routes[('POST', '/curation/s/open')] = (200, share_open)
+    routes[('GET', f'{L}/library/shares/links')] = (
+        200,
+        {'links': [{'link_id': 'link-1', 'state': 'active'}]},
+    )
+    routes[('PUT', f'{L}/library/phone/devices/{DEVICE}')] = (200, device_report)
+    routes[('GET', f'{L}/library/phone/devices')] = (200, devices)
+    routes[('GET', f'{L}/identity_text/groups')] = (200, groups)
+    routes[('GET', f'{L}/plate_text/groups')] = (200, groups)
+    routes[('GET', f'{L}/jobs')] = (200, jobs)
+    routes[('POST', f'{L}/pause')] = (200, {'paused': True})
+    routes[('POST', f'{L}/reprocess')] = (202, {'job': {'job_id': 'jr'}})
+    routes[('GET', f'{L}/reprocess/jobs/jr')] = (200, reprocess_job)
+    routes[('POST', f'{L}/resume')] = (200, resume)
+    routes[('GET', '/models/')] = (200, models)
+    return routes
+
+
+@pytest.fixture
+def world(tmp_path):
+    """An old install seeded the way --prepare-only leaves it, with a fake docker and a fake CLI."""
+    bindir, state, inst = tmp_path / 'bin', tmp_path / 'state', tmp_path / 'inst'
+    for d in (bindir, state, inst / '.install', inst / 'pytorch_models' / 'identity_text_detector'):
+        d.mkdir(parents=True)
+    (state / 'cid').write_text('cid-first\n')
+    (state / 'started').write_text('t0\n')
+    (state / 'services').write_text('\n'.join(HOME_SERVICES) + '\n')
+    (inst / '.env').write_text(OLD_ENV)
+    (inst / '.install' / 'state.json').write_text('{\n  "version": "v0.7.0"\n}\n')
+    (inst / 'pytorch_models' / 'acc_legacy_up.pt').write_bytes(b'weights')
+    (
+        inst / 'pytorch_models' / 'identity_text_detector' / 'identity_text_detector.onnx'
+    ).write_bytes(b'plate')
+    for m in LEGACY:
+        (inst / 'models' / m / '1').mkdir(parents=True)
+        (inst / 'models' / m / '1' / 'model.plan').write_bytes(b'plan')
+        (inst / 'models' / m / 'labels.txt').write_text(LABELS.read_text())
+    log = _fake_docker(bindir, state)
+    docker = bindir / 'docker'
+    docker.write_text(
+        docker.read_text().replace(
+            'case "$1" in\n  ps)',
+            f'case "$*" in *" psql "*) cat > {state}/psql.stdin; echo "$*" > {state}/psql.args; exit 0;; esac\n'
+            'case "$1" in\n  ps)',
+            1,
+        )
+    )
+    _exe(inst / 'openprocessor', _upgrade_script(inst))
+    images = tmp_path / 'images'
+    images.mkdir()
+    for i in range(N * 2):
+        (images / f'p{i}.jpg').write_bytes(b'x')
+    return {
+        'bin': bindir,
+        'state': state,
+        'inst': inst,
+        'log': log,
+        'tmp': tmp_path,
+        'images': images,
+    }
+
+
+def _run(world, fake, *phases, loses: str = '', args: tuple[str, ...] = ()):
+    only = ','.join(phases)
+    return run(
+        fake, world['tmp'], '--only', only, '--upgrade-from', 'v0.7.0', '--project-name', NAME,
+        '--install-dir', str(world['inst']), '--images-dir', str(world['images']),
+        '--installer-args', '--image-tag wave', '--phase-timeout', '5', *args,
+        path_prefix=f'{world["bin"]}:', extra_env={'FAKE_UPGRADE_LOSES': loses},
+    )  # fmt: skip
+
+
+def _whole(world, fake, loses: str = ''):
+    return _run(world, fake, 'upgrade_seed', 'upgrade_layout', 'upgrade_carry', loses=loses)
+
+
+def _carry_failure(data: dict) -> str:
+    ph = by_name(data)['upgrade_carry']
+    assert ph['status'] == 'fail', ph
+    return ph['message']
+
+
+# --- registration ------------------------------------------------------------------------------------------
+
+
+def test_the_upgrade_phases_run_in_order_and_are_required_with_upgrade_from(fake, tmp_path) -> None:
+    out = subprocess.run(
+        ['bash', str(SCRIPT), '--list'], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert out.index('upgrade_seed') < out.index('upgrade_layout') < out.index('upgrade_carry')
+    proc, data = run(fake(), tmp_path, '--only', 'health')
+    assert proc.returncode == 0
+    for name in ('upgrade_seed', 'upgrade_carry'):
+        assert by_name(data)[name]['status'] == 'skip'
+        assert by_name(data)[name]['required'] is False
+
+
+def test_the_checkpoint_pin_is_the_one_of_the_model_sources() -> None:
+    sources = (REPO_ROOT / 'export' / 'model_sources.py').read_text()
+    block = re.search(
+        r"YOLO11S = SourceFile\(\s*'yolo11s.pt',\s*\(f'\{_ULTRALYTICS_ASSETS\}/(.*?)',\),\s*'(\w+)'",
+        sources,
+    )
+    assert block, 'YOLO11S is no longer in export/model_sources.py'
+    script = (REPO_ROOT / 'scripts' / 'release' / 'acceptance_phases_upgrade.sh').read_text()
+    assert (
+        f'UP_CHECKPOINT_URL=https://github.com/ultralytics/assets/releases/download/{block[1]}'
+        in script
+    )
+    assert f'UP_CHECKPOINT_SHA256={block[2]}' in script
+
+
+# --- prepare: the files 0.7.0 had no API for -----------------------------------------------------------------
+
+
+def _prepare(tmp_path: Path, fake, *, env: str, checkpoint: bool, curl_body: str = ''):
+    bindir, rel, inst = tmp_path / 'bin', tmp_path / 'rel', tmp_path / 'newinst'
+    bindir.mkdir()
+    rel.mkdir()
+    installer = rel / 'setup-openprocessor.sh'
+    # the old installer: a model repository with one config, the .env it wrote, and the cached checkpoint
+    installer.write_text(
+        '#!/bin/bash\nwhile (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\n'
+        'mkdir -p "$d/models/yolo26_small_trt" "$d/pytorch_models"\n'
+        'printf \'name: "yolo26_small_trt"\\nplatform: "tensorrt_plan"\\n\' > "$d/models/yolo26_small_trt/config.pbtxt"\n'
+        f'printf \'{env}\' > "$d/.env"\n'
+        + ('echo cached > "$d/pytorch_models/acc_legacy_up.pt"\n' if checkpoint else '')
+    )
+    digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+    (rel / 'SHA256SUMS').write_text(f'{digest}  setup-openprocessor.sh\n')
+    _exe(
+        bindir / 'gh',
+        f'while (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\ncp {rel}/* "$d"/\n',
+    )
+    if curl_body:
+        _exe(bindir / 'curl', curl_body)
+    proc, _ = run(
+        fake(), tmp_path, '--upgrade-from', 'v0.7.0', '--prepare-only', '--install-dir', str(inst),
+        '--project-name', NAME, path_prefix=f'{bindir}:',
+    )  # fmt: skip
+    return proc, inst
+
+
+def test_prepare_seeds_the_legacy_models_and_the_old_env_lines(fake, tmp_path) -> None:
+    proc, inst = _prepare(tmp_path, fake, env='OP_TRITON_PRELOAD=a,b\\n', checkpoint=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    for model in LEGACY:
+        folder = inst / 'models' / model
+        assert (folder / '1' / 'model.plan').is_file()
+        assert not (folder / '1' / 'model.json').exists(), 'a 0.7.0 folder holds the engine only'
+        assert f'name: "{model}"' in (folder / 'config.pbtxt').read_text()
+        assert len((folder / 'labels.txt').read_text().splitlines()) == 80
+    assert (inst / 'pytorch_models' / 'acc_legacy_up.pt').is_file()
+    lines = (inst / '.env').read_text().splitlines()
+    assert 'OP_TRITON_PRELOAD=a,b,acc_legacy_up,acc_legacy_pr,acc_legacy_gone' in lines
+    for line in (
+        'OP_INGEST_SECONDARY_DETECTOR_OUTPUT=fused',
+        'OP_TRT_WORKSPACE_GB=8',
+        'OP_REGION_DETECTION_IDENTITY_TEXT=true',
+    ):
+        assert line in lines
+    assert not (inst / 'pytorch_models' / 'acc_legacy_gone.pt').exists(), (
+        'the source of the third stays gone'
+    )
+
+
+def test_prepare_writes_the_preload_line_when_the_old_env_has_none(fake, tmp_path) -> None:
+    proc, inst = _prepare(tmp_path, fake, env='OP_FOOTPRINT=tiny\\n', checkpoint=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    preload = [
+        x for x in (inst / '.env').read_text().splitlines() if x.startswith('OP_TRITON_PRELOAD=')
+    ]
+    assert preload == [
+        'OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder,acc_legacy_up,acc_legacy_pr,acc_legacy_gone'
+    ]
+
+
+def test_prepare_refuses_a_checkpoint_that_does_not_match_its_pin(fake, tmp_path) -> None:
+    proc, inst = _prepare(
+        tmp_path, fake, env='OP_FOOTPRINT=tiny\\n', checkpoint=False,
+        curl_body='while (( $# )); do [[ "$1" == -o ]] && o="$2"; shift; done\necho tampered > "$o"\n',
+    )  # fmt: skip
+    assert proc.returncode != 0
+    assert 'pinned SHA-256' in proc.stderr
+    assert not (inst / 'pytorch_models' / 'acc_legacy_up.pt').exists()
+
+
+# --- seed and carry --------------------------------------------------------------------------------------------
+
+
+def test_every_check_passes_when_the_upgrade_carries_everything(fake, world) -> None:
+    f = fake(_routes(world['inst']))
+    proc, data = _whole(world, f)
+    ph = by_name(data)
+    assert ph['upgrade_seed']['status'] == 'pass', (ph['upgrade_seed'], proc.stderr)
+    assert ph['upgrade_layout']['status'] == 'pass', ph['upgrade_layout']
+    assert ph['upgrade_carry']['status'] == 'pass', (ph['upgrade_carry'], proc.stderr)
+    assert ph['upgrade_carry']['required'] is True
+    evidence = '\n'.join(ph['upgrade_carry']['evidence'])
+    assert evidence.count('CHECK PASS') == 8
+    assert 'CHECK FAIL' not in evidence
+    assert KEY not in proc.stdout + proc.stderr
+    # the promoted model's rows and the checkpoint went into the old stack, through the product's database user
+    args = (world['state'] / 'psql.args').read_text()
+    for part in ('-U op_owner', 'name=acc_legacy_pr', f'slug={LIB}'):
+        assert part in args
+    stdin = (world['state'] / 'psql.stdin').read_text()
+    assert "set_config('op.scope', 'deployment', true)" in stdin
+    assert 'INSERT INTO promotions' in stdin
+    assert 'compose -p op-acc-test cp ' in world['log'].read_text()
+    # the three photos held back are ingested by the profile check, after the upgrade
+    uploads = [r for r in f.raw if r[0] == 'POST' and r[1] == f'{L}/ingest/upload']
+    assert [r[2].count('name="images"') for r in uploads] == [N, N]
+
+
+def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project_is_addressed(
+    fake, world
+) -> None:
+    f = fake(_routes(world['inst']))
+    _whole(world, f)
+    seq = [(m, p.split('?')[0]) for m, p, _ in f.raw]
+    assert (world['inst'] / 'cli.log').exists()
+    seed_calls = [
+        ('POST', f'{L}/ingest_profiles'),
+        ('POST', f'{L}/library/shares/links'),
+        ('PUT', f'{L}/library/phone/devices/{DEVICE}'),
+        ('POST', f'{L}/reprocess'),
+    ]
+    for call in seed_calls:
+        assert call in seq, call
+    assert seq.index(('POST', f'{L}/reprocess')) < seq.index(('GET', f'{L}/plate_text/groups'))
+    for c in world['log'].read_text().splitlines():
+        assert c.startswith((f'compose -p {NAME} ', 'ps ', 'inspect ')), c
+
+
+@pytest.mark.parametrize(
+    ('flaw', 'fragment'),
+    [
+        ({'profile': True}, 'is not listed as valid after the upgrade'),
+        ({'note': True}, 'no 0094_raw_detector_output note'),
+        ({'search': True}, 'text search top five'),
+        ({'ingest': True}, 'photos were ingested again'),
+        ({'plates': True}, 'plate reads were redone'),
+        ({'share': True}, 'share link'),
+        ({'device': True}, 'is not listed after the upgrade'),
+    ],
+)
+def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, fragment) -> None:
+    proc, data = _whole(world, fake(_routes(world['inst'], **flaw)))
+    assert fragment in _carry_failure(data), (proc.stderr, by_name(data)['upgrade_carry'])
+    evidence = '\n'.join(by_name(data)['upgrade_carry']['evidence'])
+    assert evidence.count('CHECK FAIL') == 1, evidence
+    assert evidence.count('CHECK PASS') == 7, 'a failing check does not hide the others'
+
+
+@pytest.mark.parametrize(
+    ('loses', 'fragment'),
+    [
+        ('env', '.env.pre-0.8.0 does not exist'),
+        ('plate', 'plate_detector as installed'),
+        ('preload', 'acc_legacy_pr: not back in OP_MODEL_PRELOAD'),
+    ],
+)
+def test_a_file_the_upgrade_does_not_carry_fails_its_check(fake, world, loses, fragment) -> None:
+    _proc, data = _whole(world, fake(_routes(world['inst'])), loses=loses)
+    assert fragment in _carry_failure(data)
+
+
+def test_the_phone_report_of_0_7_0_is_refused_by_a_server_that_wants_pass_fields(
+    fake, world
+) -> None:
+    routes = _routes(world['inst'])
+    life = {'listed': True}
+    routes[('GET', f'{L}/library/phone/devices')] = (200, {'devices': [{'device_id': DEVICE}]})
+    routes[('PUT', f'{L}/library/phone/devices/{DEVICE}')] = (
+        200,
+        lambda _p: (
+            (200, {'device_id': DEVICE})
+            if not (world['inst'] / '.env.pre-0.8.0').exists() or not life['listed']
+            else (422, {'detail': 'x'})
+        ),
+    )
+    _proc, data = _whole(world, fake(routes))
+    assert 'a 0.7.0 device report (no pass fields) is refused' in _carry_failure(data)
+
+
+def test_the_paused_job_must_finish_after_the_resume(fake, world) -> None:
+    routes = _routes(world['inst'])
+    routes[('GET', f'{L}/reprocess/jobs/jr')] = (200, lambda _p: (200, {'status': 'paused'}))
+    _proc, data = _whole(world, fake(routes))
+    assert 'did not finish' in _carry_failure(data)
+
+
+def test_repair_converts_the_third_model_once_and_a_second_repair_changes_nothing(
+    fake, world
+) -> None:
+    f = fake(_routes(world['inst']))
+    _proc, data = _whole(world, f)
+    assert by_name(data)['upgrade_carry']['status'] == 'pass'
+    gone = world['inst'] / 'models' / 'acc_legacy_gone' / '1'
+    assert (gone / 'model.json').exists()
+    assert (gone / 'model.safetensors').exists()
+    log = (world['inst'] / 'cli.log').read_text().splitlines()
+    assert [x.split()[0] for x in log].count('repair') == 2
+    assert log.index(
+        next(x for x in log if x.startswith('upgrade --yes --image-tag wave'))
+    ) < log.index(next(x for x in log if x.startswith('repair --yes --image-tag wave')))
+
+
+def test_a_model_whose_source_is_gone_is_not_converted_by_the_upgrade(fake, world) -> None:
+    f = fake(_routes(world['inst']))
+    _whole(world, f)
+    summary = (world['tmp'] / 'work' / 'installer.log').read_text()
+    assert 'acc_legacy_gone: no stored weights' in summary
+    assert 'upload it again' in summary
+
+
+def test_the_carry_phase_says_when_the_seed_did_not_run(fake, world) -> None:
+    _proc, data = _run(world, fake(_routes(world['inst'])), 'upgrade_carry')
+    assert 'upgrade_seed did not run' in _carry_failure(data)
+
+
+def test_the_seed_refuses_an_install_that_was_not_prepared(fake, world) -> None:
+    (world['inst'] / 'models' / 'acc_legacy_pr' / '1' / 'model.plan').unlink()
+    _proc, data = _run(world, fake(_routes(world['inst'])), 'upgrade_seed')
+    ph = by_name(data)['upgrade_seed']
+    assert ph['status'] == 'fail'
+    assert 'run --prepare-only first' in ph['message']
+
+
+def test_the_seed_needs_four_images(fake, world) -> None:
+    for extra in list(world['images'].glob('*.jpg'))[3:]:
+        extra.unlink()
+    _proc, data = _run(world, fake(_routes(world['inst'])), 'upgrade_seed')
+    assert 'at least 4 images' in by_name(data)['upgrade_seed']['message']
+
+
+def test_the_seed_json_check_script_is_valid_bash() -> None:
+    for name in ('acceptance_phases_upgrade.sh', 'acceptance_run.sh'):
+        subprocess.run(['bash', '-n', str(REPO_ROOT / 'scripts' / 'release' / name)], check=True)
+    json.dumps({})  # keeps the json import honest for the helpers above

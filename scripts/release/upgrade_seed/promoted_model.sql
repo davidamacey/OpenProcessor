@@ -37,4 +37,4 @@ WITH proj AS (
     RETURNING id
 )
 INSERT INTO promotions (project_id, model_id, triton_model_name, triton_version, job_id, promoted_by)
-SELECT m.project_id, m.id, current_setting('acc.name'), 1, j.id, 'acceptance' FROM model m, promote_job j
+SELECT m.project_id, m.id, current_setting('acc.name'), 1, j.id, 'acceptance' FROM model m, promote_job j;
