@@ -210,29 +210,44 @@ pub fn record_failure(
     code: &str,
     error: Option<&str>,
 ) -> Result<i64, StoreError> {
-    store.write(|tx| {
-        assets::set_state(tx, key, AssetState::Absent, error)?;
-        uploads::record_failure(tx, key, now, code, error)
-    })
+    record_failure_after(store, key, now, code, error, None)
 }
 
-/// A member (a Live Photo's clip, an edit) was refused because the server does not know its original
-/// yet: it waits [`uploads::BACKOFF_BASE_SECS`] and is asked again, with no attempt counted (it did
-/// nothing wrong) and the same wait each time. The original is on the server by the plan (the member
-/// is listed only then); if the server lost it, the next verify finds it `missing` and queues it
-/// again, and the member waits behind it. Returns when it is due.
+/// The upload waits `wait_secs` and is asked again, with no attempt counted: the server did not
+/// fail, it asked the phone to wait (its still is not known yet, or it is processing earlier photos).
+/// Returns when it is due.
 ///
 /// # Errors
 ///
 /// A store error.
-pub fn record_waiting_for_original(
+pub fn record_waiting(
     store: &mut Store,
     key: &AssetKey,
     now: i64,
+    wait_secs: i64,
 ) -> Result<i64, StoreError> {
-    let due = now.saturating_add(uploads::BACKOFF_BASE_SECS);
+    let due = now.saturating_add(wait_secs);
     store.write(|tx| uploads::defer(tx, key, due))?;
     Ok(due)
+}
+
+/// [`record_failure`] for an answer that carried a `Retry-After` of `retry_after` seconds.
+///
+/// # Errors
+///
+/// A store error.
+pub fn record_failure_after(
+    store: &mut Store,
+    key: &AssetKey,
+    now: i64,
+    code: &str,
+    error: Option<&str>,
+    retry_after: Option<u64>,
+) -> Result<i64, StoreError> {
+    store.write(|tx| {
+        assets::set_state(tx, key, AssetState::Absent, error)?;
+        uploads::record_failure_after(tx, key, now, code, error, retry_after)
+    })
 }
 
 /// The server found the file other than the core said (`digest_mismatch`): the file changed after

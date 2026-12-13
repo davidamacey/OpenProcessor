@@ -166,13 +166,33 @@ pub fn record_failure(
     code: &str,
     error: Option<&str>,
 ) -> Result<i64, StoreError> {
+    record_failure_after(conn, key, now, code, error, None)
+}
+
+/// [`record_failure`] for an answer that asked the phone to wait `retry_after` seconds
+/// (`Retry-After`, RFC 9110 section 10.2.3): it is tried again after the longer of that and the
+/// back-off, never after more than [`BACKOFF_CAP_SECS`].
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn record_failure_after(
+    conn: &Connection,
+    key: &AssetKey,
+    now: i64,
+    code: &str,
+    error: Option<&str>,
+    retry_after: Option<u64>,
+) -> Result<i64, StoreError> {
     let attempts: u32 = conn.query_row(
         "SELECT attempts FROM uploads WHERE local_ref = ?1 AND resource_kind = ?2",
         params![key.local_ref, key.kind.as_str()],
         |row| row.get(0),
     )?;
     let attempts = attempts.saturating_add(1);
-    let due = now.saturating_add(backoff_secs(attempts));
+    let asked = retry_after.map_or(0, |s| i64::try_from(s).unwrap_or(i64::MAX));
+    let wait = backoff_secs(attempts).max(asked).min(BACKOFF_CAP_SECS);
+    let due = now.saturating_add(wait);
     conn.execute(
         "UPDATE uploads SET state = 'queued', attempts = ?3, next_attempt_at = ?4, last_code = ?5,
                             last_error = ?6
@@ -183,7 +203,8 @@ pub fn record_failure(
 }
 
 /// Put an upload back in the queue to wait, not to retry: due at `due`, with its attempts and its
-/// last failure as they were. It is what a clip does while the server does not know its still yet.
+/// last failure as they were. It is what a clip does while the server does not know its still yet,
+/// and what any upload does while the server asks the phone to slow down.
 ///
 /// # Errors
 ///

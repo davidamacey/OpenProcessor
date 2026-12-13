@@ -15,8 +15,8 @@ use crate::content_key::{FileHashes, hash_file};
 use crate::import_batches::batches;
 use crate::planner::{
     apply_check, apply_verify, check_batch, drop_outside_scope, list_assets, needs_hashing,
-    plan_uploads, record_changed_under, record_failure, record_hashes, record_started,
-    record_uploaded, record_waiting_for_original, reset_stale_in_flight, verify_batch,
+    plan_uploads, record_changed_under, record_failure, record_failure_after, record_hashes,
+    record_started, record_uploaded, record_waiting, reset_stale_in_flight, verify_batch,
 };
 use crate::store::assets::{
     self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary, UploadRole,
@@ -24,10 +24,12 @@ use crate::store::assets::{
 use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
 use crate::store::failures::{Failure, failures};
-use crate::store::uploads::DueUpload;
+use crate::store::uploads::{BACKOFF_BASE_SECS, BACKOFF_CAP_SECS, DueUpload};
 use crate::store::waiting::{WaitingItem, WaitingTotals, waiting, waiting_totals};
 use crate::store::{Store, StoreError};
-use crate::upload_answer::{ORIGINAL_UNKNOWN, RawAnswer, Verdict, parse, refusal_words};
+use crate::upload_answer::{
+    ORIGINAL_UNKNOWN, PROCESSING_BACKLOG, RawAnswer, Verdict, parse, refusal_words,
+};
 use crate::wire::{
     CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, PhoneConfig,
     PhoneDevice, VerifyResult,
@@ -83,7 +85,7 @@ pub enum UploadAnswer {
     Accepted {
         /// The id the server filed it under.
         image_id: String,
-        /// What the server did: `ingested`, `duplicate`, `member`, `orphan`.
+        /// What the server did: `accepted`, `duplicate` or `member`.
         result: String,
     },
     /// The server refused the file.
@@ -451,8 +453,13 @@ impl Backup {
                     retry_at,
                 })
             }
-            Verdict::Retry => {
-                let retry_at = record_failure(&mut self.store(), key, now, "server", None)?;
+            Verdict::Retry {
+                code,
+                sentence,
+                retry_after,
+            } => {
+                let retry_at =
+                    self.record_retry(key, now, &code, sentence.as_deref(), retry_after)?;
                 Ok(UploadAnswer::Retry { retry_at })
             }
         }
@@ -523,9 +530,42 @@ impl Backup {
     ) -> Result<i64, BackupError> {
         let mut store = self.store();
         if code == ORIGINAL_UNKNOWN && key.kind.role() != UploadRole::Original {
-            return Ok(record_waiting_for_original(&mut store, key, now)?);
+            return Ok(record_waiting(&mut store, key, now, BACKOFF_BASE_SECS)?);
         }
         Ok(record_failure(&mut store, key, now, code, sentence)?)
+    }
+
+    /// The server failed or asked the phone to wait (`Retry-After`). A failure waits the back-off, or
+    /// the longer `Retry-After`; a `processing_backlog` is the server saying it is still working on
+    /// earlier photos, so the upload waits as long as it asked, without a failure. Returns when it
+    /// may start again.
+    fn record_retry(
+        &self,
+        key: &AssetKey,
+        now: i64,
+        code: &str,
+        sentence: Option<&str>,
+        retry_after: Option<u64>,
+    ) -> Result<i64, BackupError> {
+        let mut store = self.store();
+        if code == PROCESSING_BACKLOG {
+            let asked =
+                retry_after.map_or(BACKOFF_BASE_SECS, |s| i64::try_from(s).unwrap_or(i64::MAX));
+            return Ok(record_waiting(
+                &mut store,
+                key,
+                now,
+                asked.min(BACKOFF_CAP_SECS),
+            )?);
+        }
+        Ok(record_failure_after(
+            &mut store,
+            key,
+            now,
+            code,
+            sentence,
+            retry_after,
+        )?)
     }
 
     fn requeue_now(&self, key: &AssetKey) -> Result<(), BackupError> {
