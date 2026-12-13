@@ -1,0 +1,31 @@
+%YAML:1.0
+BaseConfig:
+  minDetectorConfidence: 0.1
+  checkClassMatch: 1
+TargetManagement:
+  maxTargetsPerStream: 50
+  probationAge: 1
+  maxShadowTrackingAge: 2
+  earlyTerminationAge: 1
+TrajectoryManagement:
+  useUniqueID: 0
+DataAssociator:
+  dataAssociatorType: 0
+  associationMatcherType: 1
+  minMatchingScore4Overall: 0.0
+  minMatchingScore4SizeSimilarity: 0.0
+  minMatchingScore4Iou: 0.1
+  minMatchingScore4VisualSimilarity: 0.0
+  matchingScoreWeight4VisualSimilarity: 0.0
+  matchingScoreWeight4SizeSimilarity: 0.0
+  matchingScoreWeight4Iou: 1.0
+StateEstimator:
+  stateEstimatorType: 2
+  noiseWeightVar4Loc: 0.0853
+  noiseWeightVar4Vel: 0.0061
+  useAspectRatio: 1
+ReID:
+  reidType: 1
+  reidFeatureSize: 4
+  outputReidTensor: 1
+  keepAspc: 1
