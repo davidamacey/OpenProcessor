@@ -2,7 +2,7 @@
 
 A ``PUT`` replaces the whole row, so the compare-and-set carries the six actions with the mode and the retention;
 a write that left them out would keep an older action, and one that defaulted them would reset a person's blur to
-``show``. The plans against PostgreSQL are in ``tests/db/test_plate_text_policy_db.py``.
+``show``. The plans against PostgreSQL are in ``tests/db/test_privacy_policy_db.py``.
 """
 
 from __future__ import annotations
