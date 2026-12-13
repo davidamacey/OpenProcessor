@@ -122,6 +122,8 @@ fn served_shapes(
                 None,
             )))
         }
+        // the landmark models have no TensorRT form: the engine serves them on the rust executor
+        Family::Faces if matches!(architecture, "facemesh_v2" | "blendshape_v2") => Ok(None),
         Family::Faces => {
             let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = manifest_hw(&m).map_err(|e| e.to_string())?;

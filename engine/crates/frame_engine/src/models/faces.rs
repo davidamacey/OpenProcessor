@@ -1,5 +1,6 @@
-//! The SCRFD detector and the ArcFace recogniser as families of the in-process path (card P4.2,
-//! wired by P2.4): behind the existing [`gpu_runtime::ModelBuilder`] trait.
+//! The SCRFD detector, the ArcFace recogniser and the two models of the face landmarker as families of
+//! the in-process path (card P4.2, wired by P2.4): behind the existing [`gpu_runtime::ModelBuilder`]
+//! trait.
 //!
 //! [`FacesBuilder`] reads a converted model's manifest, names which network it is, checks its spec
 //! (`faces_rs::scrfd::ScrfdSpec`, `faces_rs::arcface::ArcfaceSpec`) and lowers it at the manifest's
@@ -9,6 +10,9 @@
 //! non-maximum suppression, the alignment and the embedding's normalisation stay where they are.
 
 use faces_rs::arcface::{self, ArcfaceSpec};
+use faces_rs::blendshape::points::{INPUT_CHANNELS, INPUT_ROWS};
+use faces_rs::blendshape::{self, BlendshapeSpec};
+use faces_rs::facemesh::{self, FacemeshSpec};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::{Lowered, SpecError};
@@ -35,6 +39,10 @@ pub enum Network {
     Detector(Box<ScrfdSpec>),
     /// The ArcFace IResNet-50 recogniser.
     Recogniser(Box<ArcfaceSpec>),
+    /// The face landmarker (`FaceMesh` V2): 478 landmarks of a 256 x 256 crop.
+    Landmarker(Box<FacemeshSpec>),
+    /// The blendshape model: 52 expression scores of 146 landmark points.
+    Blendshapes(Box<BlendshapeSpec>),
 }
 
 /// The memory plan of one face network's session: which network it is and its program at each input
@@ -147,6 +155,29 @@ impl<D: DeviceBackend> FacesBuilder<D> {
                 let programs = lower_all(&|hw| arcface::lower(&spec, hw))?;
                 (Network::Recogniser(Box::new(spec)), programs)
             }
+            "facemesh_v2" => {
+                let spec = FacemeshSpec::from_manifest(manifest)?;
+                if shapes != [(spec.side, spec.side)] {
+                    return Err(SpecError::Manifest(format!(
+                        "the landmarker is served at its own {0} x {0}",
+                        spec.side
+                    ))
+                    .into());
+                }
+                let programs = lower_all(&|_| facemesh::lower(&spec))?;
+                (Network::Landmarker(Box::new(spec)), programs)
+            }
+            "blendshape_v2" => {
+                if shapes != [(INPUT_ROWS, INPUT_CHANNELS)] {
+                    return Err(SpecError::Manifest(
+                        "the blendshape model is served at its one input".into(),
+                    )
+                    .into());
+                }
+                let spec = BlendshapeSpec::from_manifest(manifest)?;
+                let programs = lower_all(&|_| blendshape::lower(&spec))?;
+                (Network::Blendshapes(Box::new(spec)), programs)
+            }
             other => return Err(SpecError::UnknownArchitecture(other.to_owned()).into()),
         };
         Ok(Self::with_plan(
@@ -160,15 +191,27 @@ impl<D: DeviceBackend> FacesBuilder<D> {
     }
 }
 
-/// The manifest's `[3, height, width]` input as `(height, width)`.
+/// The manifest's input as the `(height, width)` it is served at: `[3, height, width]` of the
+/// networks that read planar pixels, `[height, width, 3]` of the landmarker (the source graph's
+/// NHWC) and the program's own rows and channels for the blendshape model (its points are
+/// `[146, 2]`).
 ///
 /// # Errors
 ///
 /// [`FacesError::Spec`] for any other shape.
 pub fn manifest_hw(manifest: &Manifest) -> Result<(usize, usize), FacesError> {
-    match manifest.input_shape.as_slice() {
-        [3, h, w] => Ok((*h, *w)),
-        other => Err(SpecError::Manifest(format!(
+    match (
+        manifest.architecture.as_str(),
+        manifest.input_shape.as_slice(),
+    ) {
+        ("facemesh_v2", [h, w, 3]) => Ok((*h, *w)),
+        ("blendshape_v2", [_, 2]) => Ok((INPUT_ROWS, INPUT_CHANNELS)),
+        ("facemesh_v2" | "blendshape_v2", other) => Err(SpecError::Manifest(format!(
+            "input_shape {other:?} is not the shape of its model"
+        ))
+        .into()),
+        (_, [3, h, w]) => Ok((*h, *w)),
+        (_, other) => Err(SpecError::Manifest(format!(
             "input_shape {other:?} is not [3, height, width]"
         ))
         .into()),
@@ -200,8 +243,43 @@ mod tests {
     }
 
     #[test]
+    fn the_landmark_networks_are_named_and_lowered_at_their_own_input() {
+        let mesh = FacesBuilder::new(&fixture("tiny_facemesh"), wiring(4)).expect("a landmarker");
+        assert!(matches!(mesh.plan().network(), Network::Landmarker(_)));
+        assert_eq!(mesh.plan().input_hw(), (16, 16));
+        let blend =
+            FacesBuilder::new(&fixture("tiny_blendshape"), wiring(4)).expect("a blendshape model");
+        assert!(matches!(blend.plan().network(), Network::Blendshapes(_)));
+        assert_eq!(blend.plan().input_hw(), (INPUT_ROWS, INPUT_CHANNELS));
+        // another size than the one input of each is refused
+        assert!(
+            FacesBuilder::with_shapes(
+                &fixture("tiny_facemesh"),
+                wiring(4),
+                Precision::Fp32,
+                &[(32, 32)]
+            )
+            .is_err()
+        );
+        assert!(
+            FacesBuilder::with_shapes(
+                &fixture("tiny_blendshape"),
+                wiring(4),
+                Precision::Fp32,
+                &[(8, 8)]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn the_arena_of_each_network_is_its_largest_memory_plan_and_grows_with_the_batch() {
-        for folder in ["tiny_scrfd", "tiny_arcface"] {
+        for folder in [
+            "tiny_scrfd",
+            "tiny_arcface",
+            "tiny_facemesh",
+            "tiny_blendshape",
+        ] {
             let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
             assert_arena_follows_plan(folder, &builder, |batch| {
                 faces_rs::plan::arena(&builder.plan().programs[0].1, batch)
@@ -211,37 +289,54 @@ mod tests {
         }
     }
 
+    /// `(lease, the planners' own largest figure over batches 1 to 4)` of `folder` at FP32 and FP16.
+    fn leases(folder: &str) -> [(u64, u64); 2] {
+        let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
+        let program = &builder.plan().programs[0].1;
+        let fp = gpu_nn::net::fp16::Fp16Program::new(program).expect("an FP16 form");
+        let largest = |plan: &dyn Fn(usize) -> u64| (1..=4).map(plan).max().expect("a size");
+        let largest32 = largest(&|b| {
+            faces_rs::plan::arena(program, b)
+                .expect("a plan")
+                .total_bytes
+        });
+        let largest16 = largest(&|b| {
+            faces_rs::plan::arena_fp16(&fp, b)
+                .expect("a plan")
+                .total_bytes
+        });
+        let lease = |precision| {
+            FacesBuilder::with_precision(&fixture(folder), wiring(4), precision)
+                .expect("a network")
+                .session_bytes()
+                .expect("a plan")
+        };
+        [
+            (lease(Precision::Fp32), largest32),
+            (lease(Precision::Fp16), largest16),
+        ]
+    }
+
     #[test]
     fn the_lease_of_a_network_is_the_largest_plan_of_the_precision_it_serves() {
+        for folder in [
+            "tiny_scrfd",
+            "tiny_arcface",
+            "tiny_facemesh",
+            "tiny_blendshape",
+        ] {
+            let [(lease32, largest32), (lease16, largest16)] = leases(folder);
+            assert_eq!(lease32, largest32, "{folder}");
+            assert_eq!(lease16, largest16, "{folder}");
+        }
+    }
+
+    #[test]
+    fn the_fp16_plan_of_a_face_network_is_smaller_than_its_fp32_plan() {
+        // the tiny landmark models are not here: their arenas are dominated by the FP32 rows of
+        // their answers, which no precision shrinks
         for folder in ["tiny_scrfd", "tiny_arcface"] {
-            let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
-            let program = &builder.plan().programs[0].1;
-            let fp = gpu_nn::net::fp16::Fp16Program::new(program).expect("an FP16 form");
-            // the planners' own figures, not the session's shape function
-            let largest32 = (1..=4)
-                .map(|b| {
-                    faces_rs::plan::arena(program, b)
-                        .expect("a plan")
-                        .total_bytes
-                })
-                .max()
-                .expect("a size");
-            let largest16 = (1..=4)
-                .map(|b| {
-                    faces_rs::plan::arena_fp16(&fp, b)
-                        .expect("a plan")
-                        .total_bytes
-                })
-                .max()
-                .expect("a size");
-            let lease = |precision| {
-                FacesBuilder::with_precision(&fixture(folder), wiring(4), precision)
-                    .expect("a network")
-                    .session_bytes()
-                    .expect("a plan")
-            };
-            assert_eq!(lease(Precision::Fp32), largest32, "{folder}");
-            assert_eq!(lease(Precision::Fp16), largest16, "{folder}");
+            let [(_, largest32), (_, largest16)] = leases(folder);
             assert!(largest16 < largest32, "{folder}");
         }
     }

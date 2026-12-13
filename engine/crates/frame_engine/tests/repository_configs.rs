@@ -44,6 +44,8 @@ const GOLDEN: &[Golden] = &[
         4096,
         1,
     ),
+    g("facemesh_v2", 32, &[], 2000, 4096, 1),
+    g("blendshape_v2", 64, &[], 2000, 4096, 1),
     g("plate_detector", 8, &[8], 5000, 4096, 1),
     g("plate_reader", 32, &[], 2000, 4096, 1),
     g(

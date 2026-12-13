@@ -623,21 +623,13 @@ impl Sessions<CudaDevice> for CudaSessions {
         shapes: &[(usize, usize)],
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let lower = |hw: (usize, usize)| -> Result<(faces_rs::Lowered, faces_rs::weights::Checkpoint), LoadError> {
-            let (lowered, plan) = if manifest.architecture == "scrfd" {
-                let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
-                (
-                    faces_rs::scrfd::lower(&spec, hw).map_err(failed)?,
-                    spec.tensors(),
-                )
-            } else {
-                let spec =
-                    faces_rs::arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
-                (
-                    faces_rs::arcface::lower(&spec, hw).map_err(failed)?,
-                    spec.tensors(),
-                )
-            };
+            let (lowered, plan) = lower_faces(manifest, hw)?;
             let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
+            if manifest.architecture == "blendshape_v2" {
+                faces_rs::blendshape::BlendshapeSpec::from_manifest(manifest)
+                    .and_then(|spec| spec.check_constants(&ckpt))
+                    .map_err(failed)?;
+            }
             Ok((lowered, ckpt))
         };
         let precision = Sessions::<CudaDevice>::faces_precision(self);
@@ -766,6 +758,32 @@ fn vit_failed(error: vit_rs::exec::DeviceError) -> LoadError {
         vit_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
         other => failed(other),
     }
+}
+
+/// The program of the face network `manifest` describes at `hw`, and the tensors of its file.
+fn lower_faces(
+    manifest: &faces_rs::manifest::Manifest,
+    hw: (usize, usize),
+) -> Result<(faces_rs::Lowered, Vec<faces_rs::weights::TensorPlan>), LoadError> {
+    use faces_rs::{arcface, blendshape, facemesh, scrfd};
+    Ok(match manifest.architecture.as_str() {
+        "scrfd" => {
+            let spec = scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
+            (scrfd::lower(&spec, hw).map_err(failed)?, spec.tensors())
+        }
+        "facemesh_v2" => {
+            let spec = facemesh::FacemeshSpec::from_manifest(manifest).map_err(failed)?;
+            (facemesh::lower(&spec).map_err(failed)?, spec.tensors())
+        }
+        "blendshape_v2" => {
+            let spec = blendshape::BlendshapeSpec::from_manifest(manifest).map_err(failed)?;
+            (blendshape::lower(&spec).map_err(failed)?, spec.tensors())
+        }
+        _ => {
+            let spec = arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
+            (arcface::lower(&spec, hw).map_err(failed)?, spec.tensors())
+        }
+    })
 }
 
 #[cfg(test)]

@@ -28,7 +28,8 @@ use super::pe::{self, PeBuilder};
 use super::plate_reader::PlateReaderBuilder;
 use super::reid::{self, ReidManifest};
 use super::rows::{
-    EmbedForward, OcrDetForward, OcrRecForward, PlateForward, RowsRun, ScrfdForward,
+    BlendshapeForward, EmbedForward, LandmarkForward, OcrDetForward, OcrRecForward, PlateForward,
+    Reduction, RowsRun, ScrfdForward,
 };
 use super::trt::embed::{self, Rows, RowsPlacement, TrtRowsPlacement};
 use super::trt::ocr as trt_ocr;
@@ -48,7 +49,7 @@ pub enum Family {
     Clip,
     /// The plate reader.
     Plate,
-    /// SCRFD and ArcFace.
+    /// SCRFD, ArcFace and the face landmarker's two models.
     Faces,
     /// The PP-OCR detector and recogniser.
     Ocr,
@@ -97,7 +98,7 @@ impl Family {
             "pe" => Some(Self::Pe),
             "mobileclip" | "clip_text" => Some(Self::Clip),
             "cct" => Some(Self::Plate),
-            "scrfd" | "iresnet" => Some(Self::Faces),
+            "scrfd" | "iresnet" | "facemesh_v2" | "blendshape_v2" => Some(Self::Faces),
             "ppocr_det" | "ppocr_rec" => Some(Self::Ocr),
             "reid" => Some(Self::Reid),
             _ => None,
@@ -682,34 +683,7 @@ impl<D: DeviceBackend> Job<'_, D> {
             .place_faces(self.name, &self.at, &manifest, &shapes, &self.governor)
             .map_err(|e| refused(self.name, e))?;
         let lease = placement.lease();
-        let (sessions, at, m, set) = (
-            Arc::clone(&self.sessions),
-            self.at.clone(),
-            manifest.clone(),
-            shapes.clone(),
-        );
-        let make: Open<D> = if detector {
-            let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(&manifest)
-                .map_err(|e| refused(self.name, e))?;
-            let floors = Arc::clone(&self.floors);
-            open(move |ctx| {
-                let offer = floors.offer(ctx.id.as_str(), m.decode_score_floor);
-                Ok(Box::new(
-                    ScrfdForward::new(
-                        sessions.faces_on(ctx, &at, &m, &set, &placement)?,
-                        spec.clone(),
-                    )
-                    .offering(offer),
-                ))
-            })
-        } else {
-            open(move |ctx| {
-                Ok(Box::new(EmbedForward::new(
-                    sessions.faces_on(ctx, &at, &m, &set, &placement)?,
-                    "output",
-                )))
-            })
-        };
+        let make = self.faces_forward(&manifest, shapes.clone(), placement)?;
         let wiring = self.wiring(make);
         if let Some(bytes) = lease {
             // the TensorRT session's lease, planned from its engine's record
@@ -721,6 +695,59 @@ impl<D: DeviceBackend> Job<'_, D> {
         let builder =
             FacesBuilder::with_shapes(&manifest, wiring, self.sessions.faces_precision(), &shapes);
         self.finish(builder)
+    }
+
+    /// What opens the session of the face network of `manifest`: its forward pass.
+    fn faces_forward(
+        &self,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: Vec<(usize, usize)>,
+        placement: Placement,
+    ) -> Result<Open<D>, FamilyError> {
+        let (sessions, at, m) = (
+            Arc::clone(&self.sessions),
+            self.at.clone(),
+            manifest.clone(),
+        );
+        Ok(match self.architecture.as_str() {
+            "scrfd" => {
+                let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest)
+                    .map_err(|e| refused(self.name, e))?;
+                let floors = Arc::clone(&self.floors);
+                open(move |ctx| {
+                    let offer = floors.offer(ctx.id.as_str(), m.decode_score_floor);
+                    Ok(Box::new(
+                        ScrfdForward::new(
+                            sessions.faces_on(ctx, &at, &m, &shapes, &placement)?,
+                            spec.clone(),
+                        )
+                        .offering(offer),
+                    ))
+                })
+            }
+            "facemesh_v2" => open(move |ctx| {
+                Ok(Box::new(LandmarkForward::new(
+                    sessions.faces_on(ctx, &at, &m, &shapes, &placement)?,
+                )))
+            }),
+            "blendshape_v2" => {
+                let names = faces_rs::blendshape::BlendshapeSpec::from_manifest(manifest)
+                    .map_err(|e| refused(self.name, e))?
+                    .names;
+                Reduction::of(&names).map_err(|e| refused(self.name, e))?;
+                open(move |ctx| {
+                    let run = sessions.faces_on(ctx, &at, &m, &shapes, &placement)?;
+                    let forward = BlendshapeForward::new(run, &names).map_err(LoadError::Failed)?;
+                    Ok(Box::new(forward))
+                })
+            }
+            _ => open(move |ctx| {
+                Ok(Box::new(EmbedForward::new(
+                    sessions.faces_on(ctx, &at, &m, &shapes, &placement)?,
+                    "output",
+                )))
+            }),
+        })
     }
 
     fn ocr(self, ocr_shapes: &[Shape]) -> Result<(), FamilyError> {

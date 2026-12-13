@@ -1,0 +1,46 @@
+# FaceMesh V2, the landmarker of MediaPipe's Face Landmarker (Apache-2.0), on the engine's own executor
+#
+# Input:
+#   - images: [B, 3, 256, 256] uint8 RGB planes, the face crop of the expressions branch turned 180 degrees
+#             (the network's first layer pads at the end only; see engine/crates/faces_rs/src/facemesh)
+#
+# Output:
+#   - landmarks: [B, 1434] FP32, x, y, z of the 478 points in pixels of the 256 x 256 crop (turned back)
+#   - presence:  [B, 1] FP32, the probability that a face is in the crop
+
+name: "facemesh_v2"
+platform: "tensorrt_plan"
+max_batch_size: 32
+
+input [
+  {
+    name: "images"
+    data_type: TYPE_UINT8
+    dims: [ 3, 256, 256 ]
+  }
+]
+
+output [
+  {
+    name: "landmarks"
+    data_type: TYPE_FP32
+    dims: [ 1434 ]
+  },
+  {
+    name: "presence"
+    data_type: TYPE_FP32
+    dims: [ 1 ]
+  }
+]
+
+dynamic_batching {
+  max_queue_delay_microseconds: 2000
+}
+
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+    gpus: [ 0 ]
+  }
+]

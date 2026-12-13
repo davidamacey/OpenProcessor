@@ -1,0 +1,40 @@
+# Blendshape V2, the expression model of MediaPipe's Face Landmarker (Apache-2.0), on the engine's own executor
+#
+# Input:
+#   - values: [B, 4864] uint8, the little-endian bytes of 8 x 152 float32 values: the 146 landmark points
+#             of a face centred and scaled by the host (x row, then y row, zeros past them)
+#
+# Output:
+#   - expressions: [B, 2] FP32, eyes_closed and smile, reduced by score name from the model's 52 scores
+
+name: "blendshape_v2"
+platform: "tensorrt_plan"
+max_batch_size: 64
+
+input [
+  {
+    name: "values"
+    data_type: TYPE_UINT8
+    dims: [ 4864 ]
+  }
+]
+
+output [
+  {
+    name: "expressions"
+    data_type: TYPE_FP32
+    dims: [ 2 ]
+  }
+]
+
+dynamic_batching {
+  max_queue_delay_microseconds: 2000
+}
+
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+    gpus: [ 0 ]
+  }
+]
