@@ -50,6 +50,7 @@ scripts/datasets/manifests/oi_plates_detector.json:storage\.googleapis\.com/open
 src/config/retired_env.py # spells every retired env-var name on purpose (clean-break guard with no aliases); see src/app/lifespan.py's lifespan for where it is invoked
 contracts/json/retired_env.json # the generated copy of src/config/retired_env.py (scripts/codegen/retired_env_contract.py) that every Rust server role refuses to start from; it spells the same retired names on purpose
 tests/config/test_retired_env.py # exercises every retired env-var name in src/config/retired_env.py
+tests/installer/test_env_upgrade.py:GEMMA_CROP_CACHE_DIR # the frozen list of the names v0.7.0 refused, copied from its retired_env.json, spells this retired name on purpose
 
 # Guard-test vendor regexes (built as literal regexes rather than by string
 # concatenation -- either is permitted) and other negative/guard assertions
