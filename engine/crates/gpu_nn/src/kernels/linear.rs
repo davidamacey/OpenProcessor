@@ -12,7 +12,7 @@
 //! accumulation, the operands rounded to TF32's 10-bit mantissa on the tensor cores
 //! (`CUBLAS_COMPUTE_32F_FAST_TF32`, cuBLAS 13 docs, `cublasComputeType_t`). TF32 keeps FP32's
 //! 8-bit exponent, so a TF32 product overflows only where the FP32 one does: it needs no
-//! rerun guard, unlike FP16 activations.
+//! overflow guard, unlike FP16 activations.
 //!
 //! The FP16 form ([`Linear::run`] at `u16`) is cudakit's `Operands::F16` with `Output::F16`:
 //! `CUDA_R_16F` inputs, output and bias with `CUBLAS_COMPUTE_32F`, so the products accumulate in

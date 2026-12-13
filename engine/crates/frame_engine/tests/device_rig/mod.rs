@@ -234,7 +234,7 @@ pub fn place_at(
         run,
         shapes: shapes.unwrap_or(&first.shapes).to_vec(),
         precision: on.engine.record.build.precision.clone(),
-        guarded: on.rerun.is_some(),
+        guarded: on.guard,
         channels: on.tails.channels(),
     }
 }

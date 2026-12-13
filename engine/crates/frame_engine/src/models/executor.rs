@@ -18,7 +18,7 @@ use gpu_runtime::EvictingGovernor;
 use super::accuracy::Served;
 use super::families::Family;
 use super::trt::detect::{DetectorTails, detector_lease};
-use super::trt::engine_dir::{CurrentEngine, Expected};
+use super::trt::engine_dir::CurrentEngine;
 use super::trt::engine_json::EngineRecord;
 use super::trt::faces::{FaceTails, face_lease};
 use super::trt::trunk::{LeasedTails, RoleMaps, TrunkTails};
@@ -364,9 +364,9 @@ pub struct TrtPlacement {
     pub tails: PlacedTails,
     /// The bytes of the session: arena, input and guard flags.
     pub lease: u64,
-    /// For an FP16 engine, what the FP32 engine its flagged images rerun on must be.
-    pub rerun: Option<Expected>,
-    /// The card's ledger: TensorRT's weights and the rerun's arena are leased from it.
+    /// Whether the session flags an image whose outputs are not finite: an FP16 engine's guard.
+    pub guard: bool,
+    /// The card's ledger: TensorRT's weights are leased from it.
     pub governor: Arc<EvictingGovernor>,
 }
 
@@ -375,7 +375,7 @@ impl fmt::Debug for TrtPlacement {
         f.debug_struct("TrtPlacement")
             .field("engine", &self.engine.dir)
             .field("lease", &self.lease)
-            .field("rerun", &self.rerun.is_some())
+            .field("guard", &self.guard)
             .finish_non_exhaustive()
     }
 }

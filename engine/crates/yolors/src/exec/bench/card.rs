@@ -176,17 +176,10 @@ pub fn run(request: &Request<'_>, mut emit: impl FnMut(&Row)) -> Result<(), Benc
         let replay = sample(request.warmup, request.samples, || {
             session.time_replay(batch)
         })?;
-        let (mut calls, mut reruns) = (0usize, 0usize);
         let full = sample(request.warmup, request.samples, || {
             let started = Instant::now();
-            let outcome = session.run_at(request.precision, batch, &input)?;
-            let ms = started.elapsed().as_secs_f32() * 1e3;
-            // The warm-up's reruns are not part of the timed figure.
-            if calls >= request.warmup {
-                reruns += outcome.reran;
-            }
-            calls += 1;
-            Ok::<_, DeviceError>(ms)
+            session.run_at(request.precision, batch, &input)?;
+            Ok::<_, DeviceError>(started.elapsed().as_secs_f32() * 1e3)
         })?;
         emit(&Row::new(
             &evidence,
@@ -194,7 +187,6 @@ pub fn run(request: &Request<'_>, mut emit: impl FnMut(&Row)) -> Result<(), Benc
             label,
             summarize(&replay)?,
             summarize(&full)?,
-            reruns,
         ));
     }
     Ok(())

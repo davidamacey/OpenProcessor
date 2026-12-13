@@ -88,8 +88,7 @@ fn fp16_distance(net: &Net, batch: usize) -> f32 {
     let run = net
         .session
         .run_at(Precision::Fp16, batch, input)
-        .expect("fp16");
-    assert!(!run.fell_back, "the fixture must not overflow FP16");
+        .expect("fp16: the fixture must not overflow FP16");
     assert_eq!(run.precision, Precision::Fp16);
     let scale = fp32.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     fp32.iter()

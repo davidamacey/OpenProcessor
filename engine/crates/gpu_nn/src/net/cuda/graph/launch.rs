@@ -4,7 +4,7 @@
 //! the first one ([`CapturedSession::wait_read`], [`CapturedSession::wait_compact`]).
 //!
 //! **What keeps the session's fixed buffers safe.** Every command of a session (the input copies,
-//! the graph, the suppression rows, the compact gathers, the copies out, the FP32 rerun) is queued
+//! the graph, the suppression rows, the compact gathers, the copies out) is queued
 //! on the session's one stream, and the commands of a stream run in the order they were issued,
 //! each after the one before has completed (CUDA C++ Programming Guide 13.x, "Streams"; a graph
 //! launched into a stream runs as one unit of that order, "CUDA Graphs", `cuGraphLaunch`: "each
@@ -47,8 +47,7 @@ use gpu_runtime::{MAX_IN_FLIGHT, TransferSink};
 use super::{CapturedSession, ReadMode};
 use crate::net::cuda::run::{KeptLayout, ReadLayout};
 use crate::net::cuda::{
-    CompactRead, Completion, Consumed, CudaRunError, DeviceInput, DeviceSource, Read, Readback,
-    Runner, expect_total,
+    CompactRead, Completion, Consumed, CudaRunError, DeviceSource, Read, Readback, expect_total,
 };
 use crate::shape::SuppressParams;
 
@@ -412,25 +411,6 @@ impl CapturedSession {
         launched.read_done = self.runner.record_read()?;
         launched.restaged = true;
         Ok(())
-    }
-
-    /// What an FP32 rerun of `launched`'s images needs: the runner, the session's input (copied
-    /// again by [`Self::restage`] first) and the batch's own pinned block.
-    ///
-    /// # Errors
-    ///
-    /// [`CudaRunError::Operands`] for a batch already landed or whose input was not copied again.
-    pub fn rerun_parts_of<'a>(
-        &'a mut self,
-        launched: &'a mut Launched,
-    ) -> Result<(&'a Runner, &'a DeviceInput, &'a mut Readback), CudaRunError> {
-        if !launched.restaged {
-            return Err(CudaRunError::Operands(
-                "a launched batch reruns from its own input, which was not copied again".into(),
-            ));
-        }
-        let block = landed_block(launched)?;
-        Ok((&self.runner, &self.input, &mut block.readback))
     }
 
     /// Ends `launched`: its block goes back to the session once its copies are complete, and each

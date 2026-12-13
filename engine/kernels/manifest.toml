@@ -153,7 +153,6 @@ entry_points = [
     "convmma_f16_t64x32",
     "convmma_f16_t32x32",
     "convmma_attn_f16",
-    "convmma_vtrans_f16",
     "convmma_first_u8_f16",
     "convmma_dw_f16",
     "convmma_maxpool5_f16",

@@ -3,7 +3,7 @@
 //! Per model, precision and batch size, two figures sit side by side: the **replay** (CUDA events
 //! around the graph launch only, the input already on the card; the quantity a `TensorRT` arm timed
 //! with a CUDA graph and a device input reports) and the full **run** (upload, replay, overflow
-//! flag, read-back, FP32 rerun of an overflowed image; host clock). Each is the median of
+//! flag, read-back; host clock). Each is the median of
 //! `samples` runs after `warmup` discarded ones, with the 10th and 90th percentile beside it.
 //!
 //! This file holds what needs no card (the statistics, the sampling loop, the row schema); the
@@ -177,7 +177,7 @@ pub struct Row {
     pub replay_p90_ms: f32,
     /// `replay_median_ms / batch`.
     pub replay_ms_per_image: f32,
-    /// Full run (upload, replay, flag, read-back, rerun), host clock, median ms per batch.
+    /// Full run (upload, replay, flag, read-back), host clock, median ms per batch.
     pub run_median_ms: f32,
     /// Its 10th percentile.
     pub run_p10_ms: f32,
@@ -185,9 +185,6 @@ pub struct Row {
     pub run_p90_ms: f32,
     /// `run_median_ms / batch`.
     pub run_ms_per_image: f32,
-    /// Images rerun in FP32 after an FP16 overflow, summed over the timed full runs (always 0 at
-    /// `fp32`).
-    pub fp16_reruns: usize,
 }
 
 impl Row {
@@ -199,7 +196,6 @@ impl Row {
         input: String,
         replay: Stats,
         run: Stats,
-        fp16_reruns: usize,
     ) -> Self {
         let per_image = |ms: f32| ms / batch as f32;
         Self {
@@ -222,7 +218,6 @@ impl Row {
             run_p10_ms: run.p10,
             run_p90_ms: run.p90,
             run_ms_per_image: per_image(run.median),
-            fp16_reruns,
         }
     }
 }

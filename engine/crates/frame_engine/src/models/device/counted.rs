@@ -1,8 +1,8 @@
 //! The one-network row sessions (the image encoders, the plate reader, the OCR networks) as
-//! [`RowsRun`]: each wraps the family's device session with the counters of its model, so an FP16
-//! batch that overflowed and was rerun in FP32 shows up in `op_frame_engine_model_fp16_fallbacks`
-//! and `op_frame_engine_model_fp16_reruns` exactly as the detectors' and face networks' do. An FP32
-//! session never falls back and counts nothing. The OCR networks lower an input shape on its first
+//! [`RowsRun`]: each wraps the family's device session with the counters of its model, so an image
+//! whose FP16 pass is not finite fails its call with `fp16_non_finite` and shows up in
+//! `op_frame_engine_model_fp16_non_finite` exactly as the detectors' and face networks' do. The OCR
+//! networks lower an input shape on its first
 //! call: such a call is counted in `op_frame_engine_model_shape_loads` and its seconds in
 //! `op_frame_engine_model_shape_load_seconds`.
 
@@ -12,14 +12,15 @@ use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::Fault;
 use ppocr_rs::buckets::Shape;
 
-use super::{Reruns, ShapeLoads};
+use super::{ShapeLoads, calls, fault_of};
+use crate::models::non_finite::NonFinite;
 use crate::models::rows::{BestRows, RowsRun};
 use crate::models::wired::fault;
 
 /// A device session of a family and the counters of its model.
 pub(super) struct Counted<S> {
     pub(super) session: S,
-    pub(super) reruns: Reruns,
+    pub(super) non_finite: NonFinite,
     /// The shape-load counters, for a session that lowers a shape on its first call.
     pub(super) loads: Option<ShapeLoads>,
 }
@@ -56,8 +57,7 @@ impl RowsRun for Counted<vit_rs::exec::DeviceSession> {
         let out = self
             .session
             .run_from_device_at(hw, batch, parts)
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(&self.non_finite, &e, &calls(parts, batch)))?;
         Ok(out.rows)
     }
 }
@@ -72,8 +72,7 @@ impl RowsRun for Counted<vit_rs::clip::DeviceSession> {
         let out = self
             .session
             .run_image_from_device_at(batch, parts)
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(&self.non_finite, &e, &calls(parts, batch)))?;
         Ok(out.rows)
     }
 }
@@ -88,8 +87,7 @@ impl RowsRun for Counted<vit_rs::cct::exec::DeviceSession> {
         let out = self
             .session
             .run_from_device_at(batch, parts)
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(&self.non_finite, &e, &calls(parts, batch)))?;
         Ok(out.rows)
     }
 }
@@ -104,8 +102,7 @@ impl RowsRun for Counted<ppocr_rs::exec::DeviceSession> {
         let shape = ocr_shape(trailing)?;
         let out = self
             .at_shape(shape, |s| s.run_from_device_at(shape, batch, parts))
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(&self.non_finite, &e, &calls(parts, batch)))?;
         Ok(out.rows)
     }
 
@@ -128,8 +125,7 @@ impl RowsRun for Counted<ppocr_rs::exec::DeviceSession> {
             .at_shape(shape, |s| {
                 s.best_classes_from_device_at(shape, batch, parts)
             })
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(&self.non_finite, &e, &calls(parts, batch)))?;
         Ok(Some((out.classes, out.scores)))
     }
 }

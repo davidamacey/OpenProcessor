@@ -11,7 +11,6 @@ use gpu_nn::net::cuda::{Op, TileChoice, launches_fp16};
 use gpu_nn::net::fp16::Fp16Program;
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::{BufferId, Conv};
-use gpu_nn::shape::AttnShape;
 use vit_rs::cct::{CctSpec, Stop, lower};
 
 /// The shape of the reader the product installs (`model.json` `spec`): 64 x 128 crops, 512 tokens,
@@ -44,10 +43,6 @@ struct Fixed;
 impl TileChoice for Fixed {
     fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
-    }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
     }
 }
 

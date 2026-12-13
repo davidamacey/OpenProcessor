@@ -40,12 +40,6 @@ impl PrecisionSessions {
         columns: usize,
     ) -> Result<(Vec<u32>, Vec<f32>), PrecisionError> {
         self.check(Precision::Fp32, batch)?;
-        if self.has_fp16() {
-            return Err(PrecisionError::Batch(
-                "a best-class read is an FP32 session's: an FP16 pass reports its overflow with its rows"
-                    .into(),
-            ));
-        }
         self.captured.stage_from_device(batch, parts)?;
         Ok(self
             .captured

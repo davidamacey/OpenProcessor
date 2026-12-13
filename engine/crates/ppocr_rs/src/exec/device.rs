@@ -1,11 +1,11 @@
 //! [`DeviceSession`]: a network on a card, one program per input shape, run by `gpu_nn` at FP32
-//! (the reference) or FP16 (the tensor-core form with a per-image FP32 rerun).
+//! (the reference) or FP16 (the tensor-core form), one precision per loaded network.
 //!
 //! One path serves both precisions ([`captured`]): each shape is lowered at the session's
 //! precision and every batch size of it is captured as a CUDA graph when the shape loads, in that
 //! precision only (card F3 of plan 12; [`gpu_nn::net::cuda::PrecisionSessions`], as `yolors` and
-//! `faces_rs` run theirs). At FP16 the images whose casts flagged a value FP16 cannot hold are rerun
-//! in FP32 eagerly. Both take the registry's shape list when they load, and a call at another shape
+//! `faces_rs` run theirs). At FP16 a batch in which an image's casts flagged a value FP16 cannot
+//! hold fails naming it (`fp16_non_finite`). Both take the registry's shape list when they load, and a call at another shape
 //! of the network lowers and captures that shape on its first use ([`crate::buckets::ShapeSlots`]);
 //! a call is never run at a near shape. A binary without the kernel areas the path needs refuses
 //! before anything is read or allocated; there is no fallback to the host path or to the other
@@ -134,8 +134,8 @@ impl DeviceSession {
 
     /// [`Self::new`] at `precision`. FP16 lowers every shape to its FP16 form (the normalised input
     /// is padded to eight channels so the first convolution can run on the tensor cores), uploads
-    /// the dense weights as FP16 and captures the FP16 graphs only; an image that overflows is rerun
-    /// in FP32 eagerly ([`Self::run_at`]). `tiles` holds the measured tensor-core tiles (the
+    /// the dense weights as FP16 and captures the FP16 graphs only; a batch with an image that
+    /// overflows fails naming it ([`Self::run_at`]). `tiles` holds the measured tensor-core tiles (the
     /// heuristic where it has none).
     ///
     /// # Errors
@@ -296,10 +296,9 @@ impl DeviceSession {
         Ok(self.sessions.run_at(shape, precision, batch, input)?.rows)
     }
 
-    /// [`Self::run`] with what the pass came to: the precision the rows were computed in, whether an
-    /// FP16 pass overflowed and how many images were rerun in FP32, as a typed result and never an
-    /// FP16 answer computed from infinities. An FP32 request on an FP16 session runs every image in
-    /// FP32; FP16 asked of an FP32 session is refused.
+    /// [`Self::run`] with the precision the rows were computed in, which must be the session's: a
+    /// batch whose FP16 pass is not finite fails naming its images (`PrecisionError::NonFinite`),
+    /// never an FP16 answer computed from infinities.
     ///
     /// # Errors
     ///

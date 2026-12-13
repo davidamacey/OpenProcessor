@@ -99,8 +99,8 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Session`] when the pass, a copy or the FP32 rerun failed, or `pending` was
-    /// launched with the full read.
+    /// [`DeviceError::Session`] when the pass or a copy failed, an image's FP16 pass is not finite
+    /// (`PrecisionError::NonFinite`), or `pending` was launched with the full read.
     pub fn finish_compact(&mut self, pending: PendingRun) -> Result<CompactOutcome, DeviceError> {
         Ok(self.sessions.finish_compact(pending)?)
     }

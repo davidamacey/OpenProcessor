@@ -11,7 +11,7 @@ use gpu_nn::net::heads::{GlobalPool, Softmax};
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::vit::{InPlace, LayerNorm};
 use gpu_nn::net::{BufferId, Conv, FirstConv, Program, ProgramInput, Step, WeightId};
-use gpu_nn::shape::{Activation, AttnShape};
+use gpu_nn::shape::Activation;
 
 mod seq_programs;
 use seq_programs::{attention, block, conv, desc, linear, weight, whole};
@@ -21,10 +21,6 @@ struct Fixed;
 impl TileChoice for Fixed {
     fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
-    }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
     }
 }
 

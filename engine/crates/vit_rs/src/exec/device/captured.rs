@@ -4,10 +4,9 @@
 //! The sessions share the runtime's stream and the arena of the largest plan of the set
 //! ([`PrecisionSessions::shared_arena`], [`PrecisionSessions::load_in_with`]); they run one at a
 //! time. The weights are uploaded once through the store (a tensor two programs share is resident
-//! once). At FP16 an image whose casts flagged a value FP16 cannot hold is rerun alone in FP32,
-//! eagerly, by the session; the set reports it in the [`Outcome`] and counts nothing itself: the
-//! counters (`op_frame_engine_model_fp16_fallbacks`, `_reruns`) are the engine's, read from the
-//! outcome. At FP32 the graphs hold the forward of the eager runner step for step (the same plans,
+//! once). At FP16 a batch in which an image's casts flagged a value FP16 cannot hold fails naming
+//! it (`PrecisionError::NonFinite`); the set counts nothing itself: the counter
+//! (`op_frame_engine_model_fp16_non_finite`) is the engine's, read from the error. At FP32 the graphs hold the forward of the eager runner step for step (the same plans,
 //! launches and products, TF32 where [`Math::Tf32`] names it), so a replay answers the bytes an
 //! eager run did.
 
@@ -62,7 +61,7 @@ fn check_items(max_batch: usize, items: &[Item]) -> Result<(), DeviceError> {
 impl CapturedSet {
     /// Loads every item as a captured session at `precision` for batches of up to `max_batch`
     /// images, all in one arena. At FP32 the linear layers multiply at `math`; at FP16 `math` names
-    /// nothing (the rerun is the exact FP32 forward) and must be [`Math::Fp32`]. The convolution
+    /// nothing (the head island keeps exact FP32 products) and must be [`Math::Fp32`]. The convolution
     /// tiles are the heuristic's: the products of a transformer are cuBLASLt's, and the few
     /// convolutions left (squeeze-excite, the plate reader's stem) are small.
     ///

@@ -7,8 +7,7 @@
 //! copied into it one after the other and read after a single wait. The copies can be queued
 //! without the wait ([`Readback::queue_download`], [`Readback::queue_kept`]) and the block read
 //! later ([`Readback::take_read`], [`Readback::take_kept`]) once an event behind them is complete:
-//! a session that keeps a batch in flight holds a second block for it (`graph::launch`). The FP32
-//! rerun of an FP16 batch reads through that batch's own block.
+//! a session that keeps a batch in flight holds a second block for it (`graph::launch`).
 //!
 //! **Blocks are pooled, never freed while the process runs.** `cuMemFreeHost` waits for the work
 //! queued on every stream of the context (measured: a free next to a stream held back by a host

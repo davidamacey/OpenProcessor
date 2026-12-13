@@ -412,20 +412,6 @@ impl CapturedSession {
         read(bound, &self.runner)
     }
 
-    /// What an FP32 rerun of the staged images needs: the runner, the input of the last upload
-    /// (the images it reads again) and a pinned block of the session no launched batch holds.
-    ///
-    /// # Errors
-    ///
-    /// [`CudaRunError::Operands`] when every block is held by a launched batch.
-    pub fn rerun_parts(&mut self) -> Result<(&Runner, &DeviceInput, &mut Readback), CudaRunError> {
-        Ok((
-            &self.runner,
-            &self.input,
-            self.blocks.idle(self.runner.stream())?,
-        ))
-    }
-
     /// Uploads `input` as the session's input without running it.
     ///
     /// # Errors

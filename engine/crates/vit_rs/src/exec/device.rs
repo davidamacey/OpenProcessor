@@ -240,9 +240,9 @@ fn launch(
     Ok(bound.read_output(runner)?)
 }
 
-/// The math the linear layers of a session at `precision` multiply at. FP16 names none: its rerun is
-/// the exact FP32 forward, so the engine's TF32 setting (the default on compute capability 8.0 and
-/// newer) must not reach it.
+/// The math the linear layers of a session at `precision` multiply at. FP16 names none: its head
+/// island keeps exact FP32 products, so the engine's TF32 setting (the default on compute
+/// capability 8.0 and newer) must not reach it.
 fn products(precision: Precision, named: Math) -> Math {
     match precision {
         Precision::Fp32 => named,
@@ -322,9 +322,9 @@ impl DeviceSession {
     /// [`Precision::Fp16`] the activations are FP16 (products on the tensor cores with FP32
     /// accumulation, layer norm and attention softmax with FP32 statistics, the final
     /// normalisation in FP32), the weights are uploaded as FP16, every bucket's graphs are captured
-    /// at FP16 only, and an image whose casts flagged a value FP16 cannot hold is rerun alone in
-    /// FP32, eagerly ([`Outcome::fell_back`]); `math` then names nothing (the rerun is the exact
-    /// FP32 forward). At [`Precision::Fp32`] it is [`Self::new`]'s forward at `math`.
+    /// at FP16 only, and a batch in which an image's casts flagged a value FP16 cannot hold fails
+    /// naming it (`fp16_non_finite`); `math` then names nothing (the head island keeps exact FP32
+    /// products). At [`Precision::Fp32`] it is [`Self::new`]'s forward at `math`.
     ///
     /// # Errors
     ///
@@ -428,9 +428,8 @@ impl DeviceSession {
         Ok(self.run_at(hw, batch, input)?.rows)
     }
 
-    /// [`Self::run`] with what the precision came to: at FP16 an image that overflowed was rerun
-    /// alone in FP32 and the outcome says so ([`Outcome::fell_back`], [`Outcome::reran`]), so the
-    /// engine can count it.
+    /// [`Self::run`] with the precision the rows were computed in; at FP16 a batch in which an image
+    /// overflowed fails naming it (`PrecisionError::NonFinite`), so the engine fails and counts it.
     ///
     /// # Errors
     ///
@@ -456,7 +455,7 @@ mod tests {
     fn the_engines_tf32_setting_reaches_an_fp32_session_and_never_an_fp16_one() {
         assert_eq!(products(Precision::Fp32, Math::Tf32), Math::Tf32);
         assert_eq!(products(Precision::Fp32, Math::Fp32), Math::Fp32);
-        // An FP16 session refuses TF32 products (its rerun is the exact forward), and the engine's
+        // An FP16 session refuses TF32 products (its head island is exact FP32), and the engine's
         // PE setting is TF32 on every card from 8.0 up, FP16 included.
         assert_eq!(products(Precision::Fp16, Math::Tf32), Math::Fp32);
     }

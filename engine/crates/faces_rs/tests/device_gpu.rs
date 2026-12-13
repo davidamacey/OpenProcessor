@@ -137,7 +137,7 @@ fn fp16_on_the_card(folder: &str, hw: (usize, usize), detector: bool) {
     let run = device
         .run_at(Precision::Fp16, 3, &input)
         .expect("device run");
-    assert!(!run.fell_back && run.precision == Precision::Fp16);
+    assert_eq!(run.precision, Precision::Fp16);
     let distance = relative(&want, &run.rows);
     eprintln!("{folder}: device FP16 against host FP16, relative {distance:e}");
     assert!(distance < 5e-3, "{folder}: {distance}");

@@ -1,5 +1,6 @@
 //! The one-output networks' TensorRT side without a card: the tails built from a record, the lease,
-//! the refusals of a record that is not the family's, and the run's choice of shape.
+//! the refusals of a record that is not the family's, the run's choice of shape, and the
+//! `fp16_non_finite` refusal of the call holding a flagged image (no FP32 rerun).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use gpu_nn::net::cuda::{BestRead, DeviceSource, TrunkRead};
 
 use super::*;
-use crate::models::trt::detect::{OpenRerun, Rerun, RerunCounts};
+use crate::models::non_finite::NonFinite;
 use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
 };
@@ -242,8 +243,12 @@ fn an_engine_that_flags_an_image_is_never_answered_from() {
         plain(),
         &tails,
     );
+    // parts that name no call: the flagged image fails the whole batch, never answered
     let why = rows.rows(&[3, 224, 224], 2, &[]).expect_err("flagged");
-    assert!(format!("{why:?}").contains("no FP16 guard"), "{why:?}");
+    assert!(
+        matches!(&why, Fault::Failed(m) if m.starts_with("fp16_non_finite")),
+        "{why:?}"
+    );
 }
 
 /// A trunk session whose rows are `classes` probabilities per step with the best class last; it
@@ -354,103 +359,29 @@ fn a_session_with_no_best_class_read_fails_the_recogniser_never_falls_back_to_th
     assert!(format!("{why:?}").contains("no best-class read"), "{why:?}");
 }
 
-fn counts(metrics: &crate::models::ModelMetrics) -> RerunCounts {
+/// The non-finite counter of model `enc` in `metrics`.
+fn counted(metrics: &crate::models::ModelMetrics) -> NonFinite {
+    NonFinite::of(metrics, &gpu_runtime::ModelId::new(BY))
+}
+
+/// A counter nothing reads: the runs that flag nothing.
+fn plain() -> NonFinite {
+    counted(&crate::models::ModelMetrics::default())
+}
+
+fn non_finite_of(metrics: &crate::models::ModelMetrics) -> u64 {
     let by = crate::models::metrics::ByModel {
         model: BY.to_owned(),
     };
-    RerunCounts {
-        batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
-        images: metrics.fp16_reruns.get_or_create(&by).clone(),
-    }
-}
-
-/// The rerun path of an FP32 engine: none.
-fn plain() -> Reruns {
-    Reruns::new(None, counts(&crate::models::ModelMetrics::default()))
-}
-
-/// What the FP32 engine's session was asked: `(shape, batch, columns)` (`0` columns for a full read)
-/// and the ranges of the parts.
-type Asked = Arc<Mutex<Vec<(usize, usize, usize, Vec<(u64, usize)>)>>>;
-
-/// The FP32 engine: answers `rows` for a full read and `best` for a best-class read, never flagged,
-/// and records what it was asked.
-struct Fp32 {
-    rows: Vec<f32>,
-    best: (Vec<u32>, Vec<f32>),
-    asked: Asked,
-}
-
-impl TrunkRun for Fp32 {
-    fn run(
-        &mut self,
-        shape: usize,
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<TrunkRead, Fault> {
-        self.asked.lock().expect("lock").push((
-            shape,
-            batch,
-            0,
-            parts.iter().map(|p| (p.addr, p.bytes)).collect(),
-        ));
-        Ok(TrunkRead {
-            rows: self.rows.clone(),
-            flagged: Vec::new(),
-        })
-    }
-
-    fn run_best(
-        &mut self,
-        shape: usize,
-        batch: usize,
-        parts: &[DeviceSource],
-        columns: usize,
-    ) -> Result<BestRead, Fault> {
-        self.asked.lock().expect("lock").push((
-            shape,
-            batch,
-            columns,
-            parts.iter().map(|p| (p.addr, p.bytes)).collect(),
-        ));
-        Ok(BestRead {
-            index: self.best.0.clone(),
-            value: self.best.1.clone(),
-            flagged: Vec::new(),
-        })
-    }
-}
-
-/// A rerun path whose FP32 session answers as `fp32`; the number of times it was opened is counted.
-fn reruns_over(fp32: Fp32, metrics: &crate::models::ModelMetrics) -> (Reruns, Arc<AtomicUsize>) {
-    let opened = Arc::new(AtomicUsize::new(0));
-    let (o, fp32) = (Arc::clone(&opened), Mutex::new(Some(fp32)));
-    let open: OpenRerun = Box::new(move || {
-        o.fetch_add(1, Ordering::SeqCst);
-        let session = fp32.lock().expect("lock").take().expect("opened once");
-        Ok(Box::new(session) as Box<dyn TrunkRun>)
-    });
-    (Reruns::new(Some(Rerun::new(open)), counts(metrics)), opened)
-}
-
-fn reruns_counted(metrics: &crate::models::ModelMetrics) -> (u64, u64) {
-    let c = counts(metrics);
-    (c.batches.get(), c.images.get())
+    metrics.fp16_non_finite.get_or_create(&by).get()
 }
 
 #[test]
-fn a_flagged_embedding_is_rerun_alone_on_the_fp32_engine_opened_once_and_counted() {
+fn a_flagged_embedding_fails_its_call_with_fp16_non_finite_and_is_counted() {
     let hw = [(224, 224)];
     let tails =
         RowsTails::of(&record("embedding", &hw, &[1], 2), &hw, Rows::Embedding).expect("tails");
-    let asked = Asked::default();
     let metrics = crate::models::ModelMetrics::default();
-    let fp32 = Fp32 {
-        rows: vec![0.6, 0.8],
-        best: (Vec::new(), Vec::new()),
-        asked: Arc::clone(&asked),
-    };
-    let (reruns, opened) = reruns_over(fp32, &metrics);
     // image 1 of 3 came back as infinities; the primary answers its rows as NaN
     struct Primary;
     impl TrunkRun for Primary {
@@ -466,29 +397,23 @@ fn a_flagged_embedding_is_rerun_alone_on_the_fp32_engine_opened_once_and_counted
             })
         }
     }
-    let mut rows = TrtRows::new(Box::new(Primary), reruns, &tails);
+    let mut rows = TrtRows::new(Box::new(Primary), counted(&metrics), &tails);
     let bytes = 3 * 224 * 224;
+    // image 1 is the first call's second image
     let parts = [
         DeviceSource::new(0x1000_0000, 2 * bytes),
         DeviceSource::new(0x2000_0000, bytes),
     ];
-    let out = rows.rows(&[3, 224, 224], 3, &parts).expect("settled");
-    assert_eq!(
-        out,
-        [1.0, 0.0, 0.6, 0.8, 0.0, 1.0],
-        "image 1 is the FP32 answer"
+    let refused = rows.rows(&[3, 224, 224], 3, &parts);
+    assert!(
+        matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.starts_with("fp16_non_finite: enc:")),
+        "{refused:?}"
     );
-    assert_eq!(
-        *asked.lock().expect("lock"),
-        [(0, 1, 0, vec![(0x1000_0000 + bytes as u64, bytes)])],
-        "image 1 alone, from its own range of the first part"
-    );
-    assert_eq!(opened.load(Ordering::SeqCst), 1);
-    assert_eq!(reruns_counted(&metrics), (1, 1));
+    assert_eq!(non_finite_of(&metrics), 1);
 }
 
 #[test]
-fn a_flagged_recogniser_image_takes_the_fp32_engines_best_classes_and_is_counted() {
+fn a_flagged_recogniser_best_read_fails_its_call_and_counts_its_images() {
     let (steps, classes) = (3usize, 4usize);
     let hw = [(48, 160)];
     let tails = RowsTails::of(
@@ -497,14 +422,7 @@ fn a_flagged_recogniser_image_takes_the_fp32_engines_best_classes_and_is_counted
         Rows::Probabilities,
     )
     .expect("tails");
-    let asked = Asked::default();
     let metrics = crate::models::ModelMetrics::default();
-    let fp32 = Fp32 {
-        rows: Vec::new(),
-        best: (vec![2, 2, 1], vec![0.9, 0.8, 0.7]),
-        asked: Arc::clone(&asked),
-    };
-    let (reruns, opened) = reruns_over(fp32, &metrics);
     struct Primary(usize);
     impl TrunkRun for Primary {
         fn run(
@@ -531,74 +449,19 @@ fn a_flagged_recogniser_image_takes_the_fp32_engines_best_classes_and_is_counted
             })
         }
     }
-    let mut run = TrtRows::new(Box::new(Primary(steps)), reruns, &tails);
+    let mut run = TrtRows::new(Box::new(Primary(steps)), counted(&metrics), &tails);
     let bytes = 3 * 48 * 160;
     let parts = [DeviceSource::new(0x1000_0000, 2 * bytes)];
-    let (index, value) = run
-        .best_rows(&[3, 48, 160], 2, &parts)
-        .expect("settled")
-        .expect("a best read");
-    assert_eq!(index, [2, 2, 1, 2, 2, 1]);
-    assert_eq!(value, [0.9, 0.8, 0.7, 0.9, 0.8, 0.7]);
-    // both images rerun alone at a batch of one, at the class width, each from its own range
-    assert_eq!(
-        *asked.lock().expect("lock"),
-        [
-            (0, 1, classes, vec![(0x1000_0000, bytes)]),
-            (0, 1, classes, vec![(0x1000_0000 + bytes as u64, bytes)]),
-        ]
+    let refused = run.best_rows(&[3, 48, 160], 2, &parts);
+    assert!(
+        matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.contains("2 image(s)")),
+        "{refused:?}"
     );
-    assert_eq!(opened.load(Ordering::SeqCst), 1);
     assert_eq!(
-        reruns_counted(&metrics),
-        (1, 2),
-        "one batch, two images rerun"
+        non_finite_of(&metrics),
+        2,
+        "both images of the one call counted"
     );
-}
-
-#[test]
-fn a_recogniser_with_no_fp32_engine_never_answers_a_flagged_best_read() {
-    let hw = [(48, 160)];
-    let tails = RowsTails::of(
-        &record("probabilities", &hw, &[2], 4),
-        &hw,
-        Rows::Probabilities,
-    )
-    .expect("tails");
-    struct Flagged;
-    impl TrunkRun for Flagged {
-        fn run(
-            &mut self,
-            _shape: usize,
-            _batch: usize,
-            _parts: &[DeviceSource],
-        ) -> Result<TrunkRead, Fault> {
-            Err(Fault::Failed("a best-class read only".to_owned()))
-        }
-
-        fn run_best(
-            &mut self,
-            _shape: usize,
-            _batch: usize,
-            _parts: &[DeviceSource],
-            _columns: usize,
-        ) -> Result<BestRead, Fault> {
-            Ok(BestRead {
-                index: vec![0, 0],
-                value: vec![0.5, 0.5],
-                flagged: vec![0],
-            })
-        }
-    }
-    let mut run = TrtRows::new(Box::new(Flagged), plain(), &tails);
-    let why = run
-        .best_rows(
-            &[3, 48, 160],
-            1,
-            &[DeviceSource::new(0x1000_0000, 3 * 48 * 160)],
-        )
-        .expect_err("refused");
-    assert!(format!("{why:?}").contains("no FP16 guard"), "{why:?}");
 }
 
 #[test]

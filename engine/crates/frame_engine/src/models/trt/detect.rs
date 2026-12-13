@@ -9,19 +9,20 @@
 //! - [`detector_lease`]: the bytes of the session (arena, input, guard flags) from `engine.json`
 //!   alone, leased before the engine is deserialized.
 //! - [`TrtDetect`]: the [`DetectRun`] of a loaded engine. An FP16 engine's guard flags an image
-//!   whose trunk outputs hold a NaN or an infinity; that image alone is rerun on the model's FP32
-//!   engine, opened on the first flag, and counted in `op_frame_engine_model_fp16_fallbacks` and
-//!   `op_frame_engine_model_fp16_reruns`. A flagged image is never answered from its infinities.
+//!   whose trunk outputs hold a NaN or an infinity; the call holding it fails with
+//!   `fp16_non_finite` and is counted in `op_frame_engine_model_fp16_non_finite` ([`finite_rows`]).
+//!   A flagged image is never answered from its infinities, and no FP32 engine is kept for it (one
+//!   precision per loaded model).
 
 use gpu_nn::net::cuda::{BestRead, CompactRead, DeviceSource, TrunkLayout, TrunkRead};
 use gpu_nn::net::{BufferId, Program, ProgramInput, Step};
 use gpu_runtime::Fault;
-use prometheus_client::metrics::counter::Counter;
 use yolors::arch::{Spec, Task, lower, lower_tail};
 use yolors::{Answer, AnswerShape};
 
 use super::engine_json::EngineRecord;
-use super::trunk::{CHANNELS, PlannedTrunk, RoleMaps, TrunkTails};
+use super::trunk::{PlannedTrunk, RoleMaps, TrunkTails};
+use crate::models::non_finite::{NonFinite, images_per_call};
 use crate::models::rows::BestRows;
 use crate::models::yolo::DetectRun;
 use gpu_nn::shape::SuppressParams;
@@ -315,227 +316,60 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
     }
 }
 
-/// Opens the FP32 engine's session the first time an image is flagged.
-pub type OpenRerun = Box<dyn FnMut() -> Result<Box<dyn TrunkRun>, Fault> + Send>;
-
-/// The FP32 session of an FP16 detector, opened on the first flag.
-pub struct Rerun {
-    open: OpenRerun,
-    session: Option<Box<dyn TrunkRun>>,
+/// The rows of a batch whose guard flagged no image; a flagged image fails the call that holds it
+/// with `fp16_non_finite`, counted ([`NonFinite::refuse`]), and is never answered from its
+/// infinities. An engine without the guard (FP32) flags nothing.
+///
+/// # Errors
+///
+/// [`Fault::Refused`] naming the call of the first flagged image of `batch` images read from
+/// `parts`, or [`Fault::Failed`] when the parts are not whole images.
+pub fn finite_rows(
+    counted: &NonFinite,
+    read: TrunkRead,
+    (batch, parts): (usize, &[DeviceSource]),
+) -> Result<Vec<f32>, Fault> {
+    let TrunkRead { rows, flagged } = read;
+    if flagged.is_empty() {
+        return Ok(rows);
+    }
+    Err(counted.refuse(&flagged, &images_per_call(parts, batch).unwrap_or_default()))
 }
 
-impl Rerun {
-    /// A rerun path opened by `open` when first needed.
-    pub fn new(open: OpenRerun) -> Self {
-        Self {
-            open,
-            session: None,
-        }
+/// [`finite_rows`] for a best-class read (the recogniser's, [`TrunkRun::run_best`]).
+///
+/// # Errors
+///
+/// As [`finite_rows`].
+pub fn finite_best(
+    counted: &NonFinite,
+    read: BestRead,
+    (batch, parts): (usize, &[DeviceSource]),
+) -> Result<BestRows, Fault> {
+    let BestRead {
+        index,
+        value,
+        flagged,
+    } = read;
+    if flagged.is_empty() {
+        return Ok((index, value));
     }
-
-    fn session(&mut self) -> Result<&mut Box<dyn TrunkRun>, Fault> {
-        if self.session.is_none() {
-            self.session = Some((self.open)()?);
-        }
-        self.session
-            .as_mut()
-            .ok_or_else(|| Fault::Failed("the FP32 session did not open".to_owned()))
-    }
-}
-
-/// The counts of a detector's FP32 reruns: batches with a flag, images rerun.
-pub struct RerunCounts {
-    /// `op_frame_engine_model_fp16_fallbacks`.
-    pub batches: Counter,
-    /// `op_frame_engine_model_fp16_reruns`.
-    pub images: Counter,
-}
-
-/// The range of image `image` of `parts` (consecutive images of `per_image` bytes), read again by
-/// the rerun: its writer's event was waited for by the first run, and the slot stays held while the
-/// call is alive, its read reported to the same place.
-fn image_source(parts: &[DeviceSource], image: usize, per_image: usize) -> Option<DeviceSource> {
-    let mut first = 0;
-    for part in parts {
-        let images = part.bytes / per_image.max(1);
-        if image < first + images {
-            let mut source =
-                DeviceSource::new(part.addr + ((image - first) * per_image) as u64, per_image);
-            source.consumed.clone_from(&part.consumed);
-            return Some(source);
-        }
-        first += images;
-    }
-    None
-}
-
-/// A family's FP32 rerun path: the FP32 engine's session, opened on the first flag, and the counts.
-pub struct Reruns {
-    rerun: Option<Rerun>,
-    counts: RerunCounts,
-}
-
-impl Reruns {
-    /// An FP16 engine has the FP32 `rerun`, an FP32 one none.
-    pub fn new(rerun: Option<Rerun>, counts: RerunCounts) -> Self {
-        Self { rerun, counts }
-    }
-
-    /// Runs `read` on the FP32 session for each of the `flagged` images of a batch, alone at its own
-    /// range of `parts` (`per_image` input bytes each), counted once for the batch. A flagged image
-    /// is never answered from its infinities: an engine with no FP32 path and an image outside the
-    /// batch fail.
-    ///
-    /// # Errors
-    ///
-    /// The FP32 engine's failure, or the text above as [`Fault::Failed`].
-    fn rerun_each<T>(
-        &mut self,
-        (per_image, flagged): (usize, &[usize]),
-        parts: &[DeviceSource],
-        mut read: impl FnMut(&mut dyn TrunkRun, DeviceSource, usize) -> Result<T, Fault>,
-    ) -> Result<Vec<T>, Fault> {
-        let rerun = self.rerun.as_mut().ok_or_else(|| {
-            Fault::Failed("an engine with no FP16 guard reported a non-finite image".to_owned())
-        })?;
-        let mut out = Vec::with_capacity(flagged.len());
-        for &image in flagged {
-            let source = image_source(parts, image, per_image).ok_or_else(|| {
-                Fault::Failed(format!("image {image} is outside the batch of its parts"))
-            })?;
-            out.push(read(&mut **rerun.session()?, source, image)?);
-        }
-        self.counts.batches.inc();
-        self.counts.images.inc_by(flagged.len() as u64);
-        Ok(out)
-    }
-
-    /// The rows of the `flagged` images of a batch, each rerun alone at `shape` on the FP32 engine
-    /// from its own range of `parts` (`per_image` input bytes each) and `each` values long, counted
-    /// once for the batch. `suppression` is the batch's row per image (a detector's), and each rerun
-    /// takes its own image's row. An answer that is flagged or of another size fails.
-    ///
-    /// # Errors
-    ///
-    /// The FP32 engine's failure, or the text above as [`Fault::Failed`].
-    pub fn rows(
-        &mut self,
-        (shape, per_image): (usize, usize),
-        parts: &[DeviceSource],
-        (flagged, suppression): (&[usize], Option<&[SuppressParams]>),
-        each: usize,
-    ) -> Result<Vec<Vec<f32>>, Fault> {
-        self.rerun_each((per_image, flagged), parts, |session, source, image| {
-            if let Some(rows) = suppression {
-                let row = rows.get(image).copied().ok_or_else(|| {
-                    Fault::Failed(format!("no suppression row for image {image}"))
-                })?;
-                session.set_suppression(vec![row])?;
-            }
-            let again = session.run(shape, 1, &[source])?;
-            if again.rows.len() != each || !again.flagged.is_empty() {
-                return Err(Fault::Failed(format!(
-                    "the FP32 rerun of image {image} answered {} values (flagged {:?}), {each} expected",
-                    again.rows.len(),
-                    again.flagged
-                )));
-            }
-            Ok(again.rows)
-        })
-    }
-
-    /// `read`'s rows with each flagged image's rows replaced by its FP32 rerun
-    /// ([`Self::rows`]); `batch` images, `per_image` input bytes each, at `shape`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::rows`].
-    pub fn settle_rows(
-        &mut self,
-        (shape, batch, per_image): (usize, usize, usize),
-        parts: &[DeviceSource],
-        (read, suppression): (TrunkRead, Option<&[SuppressParams]>),
-    ) -> Result<Vec<f32>, Fault> {
-        let TrunkRead { mut rows, flagged } = read;
-        if flagged.is_empty() {
-            return Ok(rows);
-        }
-        let each = rows.len() / batch.max(1);
-        let again = self.rows((shape, per_image), parts, (&flagged, suppression), each)?;
-        for (&image, again) in flagged.iter().zip(&again) {
-            rows[image * each..(image + 1) * each].copy_from_slice(again);
-        }
-        Ok(rows)
-    }
-}
-
-impl Reruns {
-    /// `read`'s best class of every row with each flagged image's rows replaced by the best class of
-    /// its FP32 rerun (the recogniser's read, [`TrunkRun::run_best`] at `columns` values per row);
-    /// `batch` images, `per_image` input bytes each, at `shape`.
-    ///
-    /// # Errors
-    ///
-    /// The FP32 engine's failure, or an answer that is flagged or of another size, or a read whose
-    /// rows are not whole images.
-    pub fn settle_best(
-        &mut self,
-        (shape, batch, per_image): (usize, usize, usize),
-        columns: usize,
-        parts: &[DeviceSource],
-        read: BestRead,
-    ) -> Result<BestRows, Fault> {
-        let BestRead {
-            mut index,
-            mut value,
-            flagged,
-        } = read;
-        if flagged.is_empty() {
-            return Ok((index, value));
-        }
-        if batch == 0 || index.len() % batch != 0 || index.len() != value.len() {
-            return Err(Fault::Failed(format!(
-                "a best-class read of {} indices and {} values for {batch} images",
-                index.len(),
-                value.len()
-            )));
-        }
-        let each = index.len() / batch;
-        let again = self.rerun_each((per_image, &flagged), parts, |session, source, image| {
-            let again = session.run_best(shape, 1, &[source], columns)?;
-            if again.index.len() != each
-                || again.value.len() != each
-                || !again.flagged.is_empty()
-            {
-                return Err(Fault::Failed(format!(
-                    "the FP32 rerun of image {image} answered {} rows (flagged {:?}), {each} expected",
-                    again.index.len(),
-                    again.flagged
-                )));
-            }
-            Ok(again)
-        })?;
-        for (&image, again) in flagged.iter().zip(&again) {
-            index[image * each..(image + 1) * each].copy_from_slice(&again.index);
-            value[image * each..(image + 1) * each].copy_from_slice(&again.value);
-        }
-        Ok((index, value))
-    }
+    Err(counted.refuse(&flagged, &images_per_call(parts, batch).unwrap_or_default()))
 }
 
 /// A detector's TensorRT session (module docs).
 pub struct TrtDetect {
     primary: Box<dyn TrunkRun>,
-    reruns: Reruns,
+    non_finite: NonFinite,
     tails: DetectorTails,
 }
 
 impl TrtDetect {
-    /// `primary` serving `tails`; an FP16 engine's `reruns` have the FP32 engine.
-    pub fn new(primary: Box<dyn TrunkRun>, reruns: Reruns, tails: DetectorTails) -> Self {
+    /// `primary` serving `tails`, counting its images that fail as not finite in `non_finite`.
+    pub fn new(primary: Box<dyn TrunkRun>, non_finite: NonFinite, tails: DetectorTails) -> Self {
         Self {
             primary,
-            reruns,
+            non_finite,
             tails,
         }
     }
@@ -574,12 +408,7 @@ impl DetectRun for TrtDetect {
             self.primary.set_suppression(rows.to_vec())?;
         }
         let read = self.primary.run(shape, batch, parts)?;
-        let (h, w) = self.tails.hw[shape];
-        let rows = self.reruns.settle_rows(
-            (shape, batch, CHANNELS * h * w),
-            parts,
-            (read, suppression),
-        )?;
+        let rows = finite_rows(&self.non_finite, read, (batch, parts))?;
         Ok(Answer::split(&self.tails.answers[shape], &rows, batch))
     }
 }

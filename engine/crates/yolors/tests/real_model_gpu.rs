@@ -176,14 +176,14 @@ fn a_real_model_on_the_card_writes_its_rows() {
         )
         .expect("a device session");
         let mut rows = Outputs::default();
-        let mut fell_back = false;
         for chunk in bytes.chunks(batch * pixels) {
             let b = chunk.len() / pixels;
-            let outcome = session.run_at(precision, b, chunk).expect("a batch");
-            fell_back |= outcome.fell_back;
+            let outcome = session
+                .run_at(precision, b, chunk)
+                .expect("a batch, every value finite");
             rows.extend(flat(&outcome.answers, &shape));
         }
-        eprintln!("{name}: {n} images, fell back to FP32: {fell_back}");
+        eprintln!("{name}: {n} images, every value finite");
         let alone = session
             .run_at(precision, 1, &bytes[..pixels])
             .expect("one image");

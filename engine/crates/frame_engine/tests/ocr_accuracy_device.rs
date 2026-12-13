@@ -284,11 +284,12 @@ fn run_set() {
         }
     }
     eprintln!("ocracc: done in {:.1}s", started.elapsed().as_secs_f64());
-    report_reruns(&rig, &precision);
+    report_non_finite(&rig, &precision);
 }
 
-/// The FP16 reruns the session counted, for every model name this run could have used.
-fn report_reruns(rig: &Rig, precision: &str) {
+/// The images the session failed as not finite in FP16, for every model name this run could have
+/// used.
+fn report_non_finite(rig: &Rig, precision: &str) {
     let mut total = 0u64;
     for name in [
         model_name("OP_OCRACC_DET", "paddleocr_det_trt_uint8"),
@@ -299,11 +300,10 @@ fn report_reruns(rig: &Rig, precision: &str) {
             format!("{name}@{:?}", choice(precision)),
         ] {
             let by = ByModel { model: id };
-            total += rig.metrics.models.fp16_reruns.get_or_create(&by).get();
-            total += rig.metrics.models.fp16_fallbacks.get_or_create(&by).get();
+            total += rig.metrics.models.fp16_non_finite.get_or_create(&by).get();
         }
     }
-    eprintln!("ocracc: fp16 reruns or fallbacks counted: {total}");
+    eprintln!("ocracc: fp16 non-finite images counted: {total}");
 }
 
 #[test]

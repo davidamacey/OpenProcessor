@@ -6,7 +6,8 @@
 //!   4.4), over [`engine_json`], the strict reader of `engine.json`.
 //! - [`trunk`]: a deserialized engine as the trunk of a `gpu_nn` trunk session, checked against its
 //!   record and bound by role.
-//! - [`detect`]: the box detectors: their tails, their lease, their run and the FP32 rerun.
+//! - [`detect`]: the box detectors: their tails, their lease, their run and the guard's
+//!   `fp16_non_finite` refusal.
 //! - [`faces`]: SCRFD and ArcFace: their empty tails, the compact read of the detector, their run.
 //! - [`embed`], [`ocr`]: the one-output networks (the encoders, PP-OCR, the line reader): their
 //!   tails, lease, run and placement.
@@ -82,7 +83,7 @@ pub trait TrtSide<D: DeviceBackend>: Send + Sync + 'static {
     fn host(&self) -> Result<&TrtHost, String>;
 
     /// A box detector on the engine `placement` names, serving its tails; an FP16 engine's
-    /// flagged images rerun on an engine that is `placement.rerun`.
+    /// flagged images fail their calls with `fp16_non_finite`.
     ///
     /// # Errors
     ///
@@ -95,7 +96,7 @@ pub trait TrtSide<D: DeviceBackend>: Send + Sync + 'static {
     ) -> Result<Box<dyn DetectRun>, LoadError>;
 
     /// SCRFD or ArcFace on the engine `placement` names, serving its tails; an FP16 engine's
-    /// flagged images rerun on an engine that is `placement.rerun`.
+    /// flagged images fail their calls with `fp16_non_finite`.
     ///
     /// # Errors
     ///
@@ -204,8 +205,6 @@ pub struct Found {
     pub state: EngineState,
     /// The current engine.
     pub current: Option<CurrentEngine>,
-    /// What it was checked against.
-    pub expected: Option<Expected>,
 }
 
 /// The engine of model `name` (folder `at`) that may serve `shapes` at `precision`, or why none
@@ -221,7 +220,6 @@ pub fn find_engine(
     let missing = |why: String| Found {
         state: EngineState::Missing(why),
         current: None,
-        expected: None,
     };
     let host = match host {
         Ok(host) => host,
@@ -235,7 +233,6 @@ pub fn find_engine(
         Ok(current) => Found {
             state: EngineState::Current,
             current: Some(current),
-            expected: Some(expected),
         },
         Err(refusal) => Found {
             state: if refusal.status == Status::Missing {
@@ -244,7 +241,6 @@ pub fn find_engine(
                 EngineState::Stale(refusal.to_string())
             },
             current: None,
-            expected: Some(expected),
         },
     }
 }

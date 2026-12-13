@@ -57,7 +57,6 @@ const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/conv
 const CONVMMA_ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/attn_flash.rs");
 const CONVMMA_LAYERS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/layers.rs");
 const CONVMMA_SE_GATE: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/se_gate.rs");
-const CONVMMA_VTRANS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/vtrans.rs");
 
 const OCR16_WINDOW: &str = include_str!("../../../kernels/op-nn-kernels/src/ocr16/window.rs");
 const OCR16_GPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/ocr16/gpool.rs");
@@ -70,7 +69,7 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 49] = [
+const SOURCES: [&str; 48] = [
     FINITE,
     ROWS_ABOVE,
     VPREP_CONVERT,
@@ -84,7 +83,6 @@ const SOURCES: [&str; 49] = [
     CONVMMA_MOD,
     CONVMMA_CONV,
     CONVMMA_ATTN,
-    CONVMMA_VTRANS,
     CONVMMA_SE_GATE,
     ACTIVATION,
     EPILOGUE,

@@ -12,7 +12,6 @@ use gpu_nn::kernels::convmma::Tile;
 use gpu_nn::net::cuda::{Bound, Runner, TileChoice, launches_fp16};
 use gpu_nn::net::fp16::{Format, Fp16Program};
 use gpu_nn::net::{Conv, Program};
-use gpu_nn::shape::AttnShape;
 use half::f16;
 
 use crate::device::open;
@@ -25,10 +24,6 @@ struct Fixed;
 impl TileChoice for Fixed {
     fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
-    }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
     }
 }
 

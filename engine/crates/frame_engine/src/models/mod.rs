@@ -18,6 +18,7 @@ pub mod in_process;
 pub mod job;
 pub mod ledger;
 pub mod metrics;
+pub mod non_finite;
 pub mod ocr;
 pub mod pe;
 pub mod plate_reader;

@@ -413,8 +413,8 @@ fn a_current_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
     let placement = load(&f, &s, &at).expect("loads on TensorRT");
     assert_eq!(placement.resolution.executor, Executor::TensorRt);
     let p = placement.trt.as_ref().expect("an engine");
-    // the fake sessions run FP32: no guard, no rerun engine
-    assert!(p.rerun.is_none());
+    // the fake sessions run FP32: no guard
+    assert!(!p.guard);
     let tails = DetectorTails::of(&spec(), &[HW]).expect("tails");
     assert_eq!(
         placement.lease(),
@@ -737,7 +737,7 @@ fn precision_of(p: &TrtRowsPlacement) -> &str {
 }
 
 #[test]
-fn under_auto_an_encoder_runs_its_fp16_engine_guarded_with_the_fp32_engine_to_rerun_on() {
+fn under_auto_an_encoder_runs_its_fp16_engine_guarded_and_opens_no_other_engine() {
     let f = fixture_card();
     let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
     let (_both, at) = embedding_with_both_engines();
@@ -750,22 +750,16 @@ fn under_auto_an_encoder_runs_its_fp16_engine_guarded_with_the_fp32_engine_to_re
         Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, true).expect("a lease")),
         "the guard's flags are in the lease"
     );
-    let rerun = p.rerun.as_ref().expect("the FP32 engine to rerun on");
-    assert_eq!(rerun.precision, "fp32");
-    let fp32 = crate::models::trt::engine_dir::verdict(
-        &at.dir.join(crate::models::trt::engine_dir::TRT_DIR),
-        rerun,
-    )
-    .expect("the FP32 engine is current");
-    assert_eq!(fp32.record.build.precision, "fp32");
+    assert!(p.guard, "an FP16 engine runs with the guard");
     assert_eq!(
         *trt.opened.lock().expect("lock"),
-        std::slice::from_ref(&p.engine.dir)
+        std::slice::from_ref(&p.engine.dir),
+        "one precision per loaded model: the FP32 engine beside it is never opened"
     );
 }
 
 #[test]
-fn a_named_fp32_runs_the_fp32_engine_with_no_guard_and_no_rerun() {
+fn a_named_fp32_runs_the_fp32_engine_with_no_guard() {
     let f = fixture_card();
     let (s, _) = sessions_at(
         &f,
@@ -777,7 +771,7 @@ fn a_named_fp32_runs_the_fp32_engine_with_no_guard_and_no_rerun() {
     let placement = load_embedding(&f, &s, &at).expect("loads");
     let p = placement.trt.as_ref().expect("an engine");
     assert_eq!(precision_of(p), "fp32");
-    assert!(p.rerun.is_none());
+    assert!(!p.guard);
     assert_eq!(
         placement.lease(),
         Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, false).expect("a lease"))
@@ -793,7 +787,7 @@ fn under_auto_a_missing_or_stale_fp16_engine_serves_the_fp32_engine_and_under_fp
     let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
     let placement = load_embedding(&f, &auto, &only_fp32).expect("the FP32 engine serves");
     let p = placement.trt.as_ref().expect("an engine");
-    assert_eq!((precision_of(p), p.rerun.is_none()), ("fp32", true));
+    assert_eq!((precision_of(p), p.guard), ("fp32", false));
     assert_eq!(
         gauge(&f.metrics),
         "op_frame_engine_model_executor{model=\"det\",executor=\"tensorrt\",reason=\"chosen\"} 1"
@@ -891,7 +885,7 @@ fn the_encoder_setting_does_not_choose_the_ocr_or_plate_precision() {
         .expect("places");
     let p = placement.trt.as_ref().expect("an engine");
     assert_eq!(precision_of(p), "fp16", "the OCR setting is still auto");
-    assert!(p.rerun.is_some());
+    assert!(p.guard);
     let (ocr, _) = sessions_at(
         &f,
         Ok(host()),
@@ -923,17 +917,17 @@ fn the_recogniser_stays_fp32_under_auto_as_on_the_rust_executor_and_the_detector
             .place_rows(Family::Ocr, "det", &at, (kind, &[HW]), &f.governor)
             .expect("places");
         let p = placement.trt.as_ref().expect("an engine");
-        (precision_of(p).to_owned(), p.rerun.is_some())
+        (precision_of(p).to_owned(), p.guard)
     };
     assert_eq!(
         place(&auto, "probabilities", Rows::Probabilities),
         ("fp32".to_owned(), false),
-        "its FP16 form misses the 99 % bar: auto serves the FP32 engine, with no rerun"
+        "its FP16 form misses the 99 % bar: auto serves the FP32 engine, with no guard"
     );
     assert_eq!(
         place(&auto, "map", Rows::Map),
         ("fp16".to_owned(), true),
-        "the detector's FP16 engine with the FP32 one to rerun on"
+        "the detector's FP16 engine, guarded"
     );
     let (named, _) = sessions_at(
         &f,

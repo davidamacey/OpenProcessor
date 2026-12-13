@@ -10,10 +10,10 @@
 //!   leased before the engine is deserialized.
 //! - [`TrtRows`]: the [`RowsRun`] of a loaded engine over a trunk session. An FP32 engine (TF32
 //!   allowed) flags nothing. An FP16 engine's guard flags an image whose outputs hold a NaN or an
-//!   infinity; that image alone is rerun on the FP32 engine through the same [`Reruns`] the
-//!   detectors use (opened on the first flag, counted in `op_frame_engine_model_fp16_fallbacks`
-//!   and `op_frame_engine_model_fp16_reruns`), in the full read and in the recogniser's best-class
-//!   read. A flagged image is never answered from its infinities.
+//!   infinity; the call holding it fails with `fp16_non_finite`, counted in
+//!   `op_frame_engine_model_fp16_non_finite`, in the full read and in the recogniser's best-class
+//!   read ([`finite_rows`], [`finite_best`]). A flagged image is never answered from its
+//!   infinities.
 //! - [`RowsPlacement`]: what a load of such a model runs on, decided before its arena is leased.
 
 use std::fmt;
@@ -24,13 +24,14 @@ use gpu_nn::net::vit::L2Norm;
 use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
 use gpu_runtime::{EvictingGovernor, Fault};
 
-use super::detect::{Reruns, TrunkRun, trunk_lease};
-use super::engine_dir::{CurrentEngine, Expected};
+use super::detect::{TrunkRun, finite_best, finite_rows, trunk_lease};
+use super::engine_dir::CurrentEngine;
 use super::engine_json::EngineRecord;
-use super::trunk::{CHANNELS, LeasedTails, RoleMaps, TrunkTails};
+use super::trunk::{LeasedTails, RoleMaps, TrunkTails};
 use crate::models::accuracy::Served;
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
+use crate::models::non_finite::NonFinite;
 use crate::models::rows::{BestRows, RowsRun};
 use crate::models::rows_precision::RowsNet;
 use crate::repository::ServingConfig;
@@ -301,17 +302,18 @@ pub fn rows_lease(
 /// A one-output network's TensorRT session as the family's rows run reads it.
 pub struct TrtRows {
     run: Box<dyn TrunkRun>,
-    reruns: Reruns,
+    non_finite: NonFinite,
     hw: Vec<(usize, usize)>,
     channels: usize,
 }
 
 impl TrtRows {
-    /// `run` serving the shapes of `tails`; an FP16 engine's `reruns` have the FP32 engine.
-    pub fn new(run: Box<dyn TrunkRun>, reruns: Reruns, tails: &RowsTails) -> Self {
+    /// `run` serving the shapes of `tails`, counting its images that fail as not finite in
+    /// `non_finite`.
+    pub fn new(run: Box<dyn TrunkRun>, non_finite: NonFinite, tails: &RowsTails) -> Self {
         Self {
             run,
-            reruns,
+            non_finite,
             hw: tails.hw.clone(),
             channels: tails.channels(),
         }
@@ -348,9 +350,7 @@ impl RowsRun for TrtRows {
     ) -> Result<Vec<f32>, Fault> {
         let shape = self.shape_of(trailing)?;
         let read = self.run.run(shape, batch, parts)?;
-        let (h, w) = self.hw[shape];
-        self.reruns
-            .settle_rows((shape, batch, CHANNELS * h * w), parts, (read, None))
+        finite_rows(&self.non_finite, read, (batch, parts))
     }
 
     /// The best class of every row of the engine's output, taken on the card by the session's
@@ -363,10 +363,7 @@ impl RowsRun for TrtRows {
     ) -> Result<Option<BestRows>, Fault> {
         let shape = self.shape_of(trailing)?;
         let read = self.run.run_best(shape, batch, parts, self.channels)?;
-        let (h, w) = self.hw[shape];
-        self.reruns
-            .settle_best((shape, batch, CHANNELS * h * w), self.channels, parts, read)
-            .map(Some)
+        finite_best(&self.non_finite, read, (batch, parts)).map(Some)
     }
 }
 
@@ -378,9 +375,9 @@ pub struct TrtRowsPlacement {
     pub tails: Arc<RowsTails>,
     /// The bytes of the session: arena, input and guard flags.
     pub lease: u64,
-    /// For an FP16 engine, what the FP32 engine its flagged images rerun on must be.
-    pub rerun: Option<Expected>,
-    /// The card's ledger: TensorRT's weights and the rerun's arena are leased from it.
+    /// Whether the session flags an image whose outputs are not finite: an FP16 engine's guard.
+    pub guard: bool,
+    /// The card's ledger: TensorRT's weights are leased from it.
     pub governor: Arc<EvictingGovernor>,
 }
 
@@ -389,7 +386,7 @@ impl fmt::Debug for TrtRowsPlacement {
         f.debug_struct("TrtRowsPlacement")
             .field("engine", &self.engine.dir)
             .field("lease", &self.lease)
-            .field("rerun", &self.rerun.is_some())
+            .field("guard", &self.guard)
             .finish_non_exhaustive()
     }
 }

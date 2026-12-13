@@ -98,24 +98,25 @@ fn a_real_face_model_on_the_card_writes_its_outputs() {
                 .collect(),
         }
     };
-    let mut fell_back = 0usize;
     let mut all = Vec::new();
     for chunk in bytes.chunks(batch * pixels) {
         let b = chunk.len() / pixels;
-        let out = session.run_at(precision, b, chunk).expect("a batch");
-        fell_back += usize::from(out.fell_back);
+        let out = session
+            .run_at(precision, b, chunk)
+            .expect("a batch, every value finite");
         all.extend(flatten(&out.rows, b));
     }
     write(format!("{out}.b8.f32"), &all);
     let mut alone = Vec::new();
     for image in bytes.chunks(pixels) {
-        let out = session.run_at(precision, 1, image).expect("one image");
-        fell_back += usize::from(out.fell_back);
+        let out = session
+            .run_at(precision, 1, image)
+            .expect("one image, every value finite");
         alone.extend(flatten(&out.rows, 1));
     }
     write(format!("{out}.b1.f32"), &alone);
     eprintln!(
-        "{kind} {}: {n} images, batch 8 and alone identical: {}, batches rerun in FP32: {fell_back}",
+        "{kind} {}: {n} images, batch 8 and alone identical: {}",
         precision.name(),
         all == alone
     );

@@ -101,10 +101,9 @@ pub struct ModelMetrics {
     pub loads: Family<ByModel, Counter>,
     /// Models unloaded (`op_frame_engine_model_unloads`).
     pub unloads: Family<ByModel, Counter>,
-    /// FP16 batches that overflowed and were rerun in FP32 (`op_frame_engine_model_fp16_fallbacks`).
-    pub fp16_fallbacks: Family<ByModel, Counter>,
-    /// Images rerun in FP32 after their FP16 pass overflowed (`op_frame_engine_model_fp16_reruns`).
-    pub fp16_reruns: Family<ByModel, Counter>,
+    /// Images whose FP16 pass reached a value that is not finite: each failed its call with
+    /// `fp16_non_finite` (`op_frame_engine_model_fp16_non_finite`).
+    pub fp16_non_finite: Family<ByModel, Counter>,
     /// Input shapes a model lowered and loaded on their first call, the OCR networks' lazy shapes
     /// (`op_frame_engine_model_shape_loads`).
     pub shape_loads: Family<ByModel, Counter>,
@@ -133,8 +132,7 @@ impl Default for ModelMetrics {
             load_seconds: Family::default(),
             loads: Family::default(),
             unloads: Family::default(),
-            fp16_fallbacks: Family::default(),
-            fp16_reruns: Family::default(),
+            fp16_non_finite: Family::default(),
             shape_loads: Family::default(),
             shape_load_seconds: Family::default(),
             weight_store_bytes: Gauge::default(),
@@ -195,14 +193,9 @@ impl ModelMetrics {
                 &self.loads,
             ),
             (
-                "model_fp16_fallbacks",
-                "FP16 batches that overflowed and were rerun in FP32, by model",
-                &self.fp16_fallbacks,
-            ),
-            (
-                "model_fp16_reruns",
-                "Images rerun in FP32 after their FP16 pass overflowed, by model",
-                &self.fp16_reruns,
+                "model_fp16_non_finite",
+                "Images whose FP16 pass reached a value that is not finite and failed with fp16_non_finite, by model",
+                &self.fp16_non_finite,
             ),
             (
                 "model_unloads",

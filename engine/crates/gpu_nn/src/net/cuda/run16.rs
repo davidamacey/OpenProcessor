@@ -7,7 +7,7 @@ use cudakit::cudarc::driver::{CudaSlice, CudaView};
 use super::face_ops::PreluOp;
 use super::fused_ops::{DwPairOp, SeGateOp};
 use super::lower::{AttnOp, ConvOp, FirstOp, MaxBlurOp, PoolOp};
-use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
+use super::lower16::{CastOp, ConvMmaOp};
 use super::run::{CudaRunError, Runner};
 use super::views::Table;
 use crate::kernels::NnRuntime;
@@ -32,14 +32,13 @@ impl Fp16Kernels {
     }
 }
 
-/// What one pass gives every FP16 launch: the runner, the weights in both formats, the input
-/// planes and the zero bias.
+/// What one pass gives every FP16 launch: the runner, the weights in both formats and the input
+/// planes.
 pub(super) struct Pass<'a> {
     pub(super) runner: &'a Runner,
     pub(super) wide: &'a [CudaView<'a, f32>],
     pub(super) halves: &'a [CudaView<'a, u16>],
     pub(super) input: &'a CudaView<'a, u8>,
-    pub(super) zeros: Option<&'a CudaSlice<f32>>,
 }
 
 fn wrong(what: &str) -> CudaRunError {
@@ -243,36 +242,6 @@ impl Pass<'_> {
             },
             (&mut ctx_view, a.ctx.layout),
             (&mut v_view, a.v.layout),
-        )?;
-        Ok(())
-    }
-
-    pub(super) fn attn_gemm(&self, table: &mut Table, a: &AttnGemmOp) -> Result<(), CudaRunError> {
-        let qkv = table.u16_read[a.qkv.slot].view();
-        let [ctx, v, scores, probs, vt] = table
-            .u16_write
-            .get_disjoint_mut([a.ctx.slot, a.v.slot, a.scores, a.probs, a.vt])
-            .map_err(|_| wrong("the two-product attention"))?;
-        let zeros = self
-            .zeros
-            .ok_or_else(|| CudaRunError::Operands("no zero bias for the attention".into()))?
-            .as_view();
-        self.kernels()?.conv.attn_gemm(
-            (self.runner.stream(), self.runner.norm()),
-            &a.shape,
-            Operand {
-                data: &qkv,
-                layout: a.qkv.layout,
-            },
-            (&mut ctx.view_mut(), a.ctx.layout),
-            (&mut v.view_mut(), a.v.layout),
-            (
-                &mut scores.view_mut(),
-                &mut probs.view_mut(),
-                &mut vt.view_mut(),
-            ),
-            &zeros,
-            a.tiles,
         )?;
         Ok(())
     }
