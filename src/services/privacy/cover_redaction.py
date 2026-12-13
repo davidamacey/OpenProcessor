@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.photos import photo_keys_by_image_id
 from src.schemas.curation.privacy_display import PictureRedaction
 from src.services.curation.plate_text_mode import project_is_library
-from src.services.privacy.redact_boxes import PhotoRedaction, redact_for_photos, surface_styles
+from src.services.privacy.redact_boxes import (
+    PhotoRedaction,
+    redact_for_frames,
+    redact_for_photos,
+    surface_styles,
+)
 
 
 if TYPE_CHECKING:
@@ -23,6 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.redact_box_reads import Frame
 
 NOT_FOUND = PhotoRedaction(pending=True)
 """A cover whose photo is not in the library: nothing says what it shows, so it is covered."""
@@ -38,6 +45,17 @@ async def covers_by_key(
         return {}
     styles = await surface_styles(session, project)
     return await redact_for_photos(session, project, wanted, styles)
+
+
+async def covers_by_frame(
+    session: AsyncSession, project: uuid.UUID, frames: Iterable[Frame]
+) -> dict[Frame, PhotoRedaction]:
+    """The boxes and the pending flag of each frame (photo key and time) of a video among ``frames``: the picture is
+    the kept still of the frame, not the video's poster; inside the caller's ``project_tx``."""
+    wanted = sorted(set(frames))
+    if not wanted:
+        return {}
+    return await redact_for_frames(session, project, wanted, await surface_styles(session, project))
 
 
 async def covers_by_image_id(

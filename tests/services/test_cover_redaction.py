@@ -118,3 +118,24 @@ def test_a_card_with_no_cover_has_nothing_to_draw_and_an_unasked_cover_raises() 
         'redact': [FACE],
         'redact_pending': True,
     }
+
+
+@pytest.mark.asyncio
+async def test_covers_of_frames_are_one_styles_read_and_one_batched_frame_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, {'face': 'blur'})
+    asked: list[list[tuple[int, float]]] = []
+
+    async def frames(
+        _s: Any, _p: Any, wanted: list[tuple[int, float]], _styles: dict[str, str]
+    ) -> dict[tuple[int, float], PhotoRedaction]:
+        asked.append(list(wanted))
+        return {f: PhotoRedaction((FACE,)) for f in wanted}
+
+    monkeypatch.setattr(covers, 'redact_for_frames', frames)
+    got = await covers.covers_by_frame(None, PROJECT, [(2, 4.0), (1, 2.0), (2, 4.0)])  # type: ignore[arg-type]
+    assert (world.style_reads, asked) == (1, [[(1, 2.0), (2, 4.0)]])
+    assert got[(1, 2.0)] == PhotoRedaction((FACE,))
+    assert await covers.covers_by_frame(None, PROJECT, []) == {}  # type: ignore[arg-type]
+    assert world.style_reads == 1

@@ -8,6 +8,9 @@ them (``uq_library_videos_photo``), a photo's faces (``ix_faces_photo_key``), th
 (``uq_video_frames_time``, ``fk_index('faces', 'video_frame_key')``), a photo's plate boxes (``ix_item_state_photo_rank``,
 then ``uq_box_state_item_box``), and the vehicle tracks that run over a poster's time (primary key of
 ``video_object_tracks``).
+Q11f, the faces and vehicle tracks of a page of video frames named by (photo key, time), for the kept stills a
+page shows: ``unnest`` of the pairs, the same indexes as Q11 (``uq_video_frames_time``, the primary key of
+``video_object_tracks``).
 Q13m, the set form of Q13 for the videos of a zip or a page of a list (``photo_key`` through ``unnest``, each key with
 its own row cap, so one long video cannot crowd out the others): the same indexes as Q13 (``uq_video_frames_time``,
 the primary key of ``video_object_tracks``). It answers only for a video whose frames, faces and tracks fit one page of
@@ -24,7 +27,7 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.types import BigInteger, Text
+from sqlalchemy.types import BigInteger, Float, Text
 
 from src.domain.redaction_track import SAMPLE_TOLERANCE_S, BestStill, Box, FaceBox, VehicleTrack
 from src.domain.video_analysis import SAMPLE_EVERY_S
@@ -43,6 +46,10 @@ FACE_ROWS_CAP: Final = 20_000
 
 _KEYS = bindparam('keys', type_=ARRAY(BigInteger()))
 _CLASSES = bindparam('classes', type_=ARRAY(Text()))
+_TIMES = bindparam('times', type_=ARRAY(Float(53)))
+
+Frame = tuple[int, float]
+"""One frame of a video: its photo key and its time in seconds, as ``video_frames`` stores them."""
 
 LEDGER_SQL = text(
     'SELECT photo_key, kind, state FROM analysis_ledger WHERE project_id = :project '
@@ -84,6 +91,29 @@ POSTER_TRACKS_SQL = text(
     'AND t.start_s <= v.poster_t_s + :tol AND t.end_s >= v.poster_t_s - :tol '
     'ORDER BY t.photo_key, t.track_no'
 ).bindparams(_KEYS, _CLASSES)
+
+_FRAME_PAIRS = (
+    'unnest(:keys, :times, CAST(:lows AS real[]), CAST(:highs AS real[])) AS k(key, t, lo, hi)'
+)
+"""The frames of a page: the photo key and time of each, and the time's tolerance window as ``real`` (the type of
+``t_s``), computed by the caller. The bounds are values, not an expression of the row, so the row-level policy's
+leak rule keeps them as index conditions (an expression such as ``k.t - :tol`` is not leak-proof)."""
+
+FRAME_FACES_AT_SQL = text(
+    f'SELECT k.key AS photo_key, k.t AS t_s, f.bbox FROM {_FRAME_PAIRS} '  # nosec B608  constant fragment
+    'JOIN video_frames vf ON vf.project_id = :project AND vf.photo_key = k.key '
+    'AND vf.t_s >= k.lo AND vf.t_s <= k.hi '
+    'JOIN faces f ON f.video_frame_key = vf.video_frame_key AND f.project_id = :project '
+    'ORDER BY k.key, k.t, f.face_key'
+).bindparams(_KEYS, _TIMES)
+
+FRAME_TRACKS_AT_SQL = text(
+    'SELECT k.key AS photo_key, k.t AS t_s, t.track_no, t.sample_boxes, t.best_still_box_key '  # nosec B608
+    f'FROM {_FRAME_PAIRS} '
+    'JOIN video_object_tracks t ON t.project_id = :project AND t.photo_key = k.key '
+    'AND lower(t.class_name) = ANY(:classes) AND t.start_s <= k.hi AND t.end_s >= k.lo '
+    'ORDER BY k.key, k.t, t.track_no'
+).bindparams(_KEYS, _TIMES, _CLASSES)
 
 BEST_STILLS_SQL = text(
     'SELECT p.still_box_key, p.box AS vehicle_box, r.box AS plate_box '
@@ -250,6 +280,40 @@ async def poster_tracks(
         },
     )
     return [_track(r) for r in found]
+
+
+def _frame_params(project: uuid.UUID, frames: Sequence[Frame]) -> dict[str, object]:
+    return {
+        'project': project,
+        'keys': [k for k, _ in frames],
+        'times': [t for _, t in frames],
+        'lows': [t - SAMPLE_TOLERANCE_S for _, t in frames],
+        'highs': [t + SAMPLE_TOLERANCE_S for _, t in frames],
+    }
+
+
+async def frame_faces_at(
+    session: AsyncSession, project: uuid.UUID, frames: Sequence[Frame]
+) -> dict[Frame, list[Box]]:
+    """The face boxes on each sampled frame among ``frames``, one statement for all of them."""
+    found = await session.execute(FRAME_FACES_AT_SQL, _frame_params(project, frames))
+    boxes: dict[Frame, list[Box]] = {}
+    for row in found:
+        boxes.setdefault((row.photo_key, float(row.t_s)), []).append(_box(row.bbox))
+    return boxes
+
+
+async def frame_tracks_at(
+    session: AsyncSession, project: uuid.UUID, frames: Sequence[Frame], classes: Sequence[str]
+) -> dict[Frame, list[TrackRow]]:
+    """The vehicle tracks that run over the time of each frame among ``frames``, one statement for all of them."""
+    found = await session.execute(
+        FRAME_TRACKS_AT_SQL, {**_frame_params(project, frames), 'classes': list(classes)}
+    )
+    tracks: dict[Frame, list[TrackRow]] = {}
+    for row in found:
+        tracks.setdefault((row.photo_key, float(row.t_s)), []).append(_track(row))
+    return tracks
 
 
 async def video_tracks(

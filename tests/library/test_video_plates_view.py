@@ -11,7 +11,9 @@ import pytest
 from _plate_text_library import bound_library
 
 from src.core.exceptions import RequestRejectedError
+from src.schemas.curation.privacy_display import RedactBox
 from src.services.library.video import plates_view
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 PROJECT = uuid.UUID(int=9)
@@ -41,7 +43,14 @@ def _row(track: int, text: str, **over: Any) -> dict[str, Any]:
 
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'video': {'photo_key': 7}, 'plates': [], 'still': 'k/7/2', 'asked': []}
+    state: dict[str, Any] = {
+        'video': {'photo_key': 7},
+        'plates': [],
+        'still': 'k/7/2',
+        'asked': [],
+        'by_frame': {},
+        'frame_reads': [],
+    }
 
     async def video_by_image_id(_s: Any, _p: Any, image_id: uuid.UUID) -> Any:
         return state['video']
@@ -54,6 +63,11 @@ def served(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state['asked'].append(('still', photo_key, t_ms))
         return state['still']
 
+    async def by_frame(_s: Any, _p: Any, frames: Any) -> dict[Any, PhotoRedaction]:
+        state['frame_reads'].append(sorted(frames))
+        return {f: state['by_frame'].get(f, PhotoRedaction()) for f in frames}
+
+    monkeypatch.setattr(plates_view, 'covers_by_frame', by_frame)
     monkeypatch.setattr(plates_view.videos, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(plates_view.reads, 'plates_of_video', plates)
     monkeypatch.setattr(plates_view.reads, 'still_key_at', still_key)
@@ -88,6 +102,30 @@ async def test_the_plates_of_a_video_are_readings_with_the_second_to_seek_and_th
     assert second.reading.texts == {'ocr': 'XY-9', 'line_reader': 'XY-8'}
     assert (third.still_url, third.reading.agreement, third.reading.tier) == (None, 'single', None)
     assert served['asked'] == [('plates', 7)]
+
+
+@pytest.mark.asyncio
+async def test_a_kept_still_carries_the_cover_of_its_own_frame_and_one_without_still_carries_none(
+    served: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plate = RedactBox(kind='plate', style='blur', box=[0.4, 0.5, 0.6, 0.6])
+    served['plates'] = [
+        _row(1, 'AB-123', still_t_s=4.0),
+        _row(2, 'XY-9', still_t_s=8.0),
+        _row(3, 'ZZ-1', still_kept=False, still_t_s=9.0),
+    ]
+    served['by_frame'] = {
+        (7, 4.0): PhotoRedaction((plate,)),
+        (7, 8.0): PhotoRedaction(pending=True),
+    }
+    with bound_library(monkeypatch, PROJECT):
+        got = await plates_view.plates_of_video(SESSION, PROJECT, VIDEO)
+    assert got is not None
+    first, second, third = got.tracks
+    assert (first.redact, first.redact_pending) == ([plate], False)
+    assert (second.redact, second.redact_pending) == ([], True)
+    assert (third.redact, third.redact_pending) == ([], False)
+    assert served['frame_reads'] == [[(7, 4.0), (7, 8.0)]], 'one batched read of the kept stills'
 
 
 @pytest.mark.asyncio

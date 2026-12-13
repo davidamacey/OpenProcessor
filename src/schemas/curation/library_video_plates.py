@@ -12,6 +12,7 @@ from pydantic import Field
 
 from src.schemas.curation.library_organise import collect_wire_models, example, sample
 from src.schemas.curation.library_photo_plate_text import Agreement, Tier
+from src.schemas.curation.privacy_display import PictureRedaction
 from src.schemas.curation.wire_base import LibraryResponse
 
 
@@ -43,8 +44,9 @@ class VideoPlateReading(LibraryResponse):
     reader: str | None
 
 
-class VideoPlate(LibraryResponse):
-    """One plate of one vehicle track."""
+class VideoPlate(PictureRedaction):
+    """One plate of one vehicle track. `redact` and `redact_pending` are what the in-app display action draws over the
+    kept still (`still_url`); empty when there is no still."""
 
     model_config = example(
         track_no=3,
@@ -54,6 +56,8 @@ class VideoPlate(LibraryResponse):
         reading=sample(VideoPlateReading),
         still_url=STILL_URL,
         box=[0.42, 0.55, 0.61, 0.63],
+        redact=[],
+        redact_pending=False,
     )
 
     track_no: int = Field(description='The vehicle track the plate was read on.')

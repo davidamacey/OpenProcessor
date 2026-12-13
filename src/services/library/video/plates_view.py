@@ -14,6 +14,8 @@ from src.domain.text_consensus import TEXT_CHOICE_AGREE
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video_plates import VideoPlate, VideoPlateReading, VideoPlates
 from src.services.library import plate_text_filter
+from src.services.privacy.cover_redaction import covers_by_frame, served
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 if TYPE_CHECKING:
@@ -60,6 +62,11 @@ async def plates_of_video(
     if video is None:
         return None
     found = await reads.plates_of_video(session, project, video['photo_key'])
+    covers = await covers_by_frame(
+        session,
+        project,
+        [(video['photo_key'], float(r['still_t_s'])) for r in found if r['still_kept']],
+    )
     return VideoPlates(
         tracks=[
             VideoPlate(
@@ -70,6 +77,11 @@ async def plates_of_video(
                 reading=_reading(r),
                 still_url=still_url(image_id, r['still_t_s']) if r['still_kept'] else None,
                 box=[float(v) for v in r['box']],
+                **served(
+                    covers[(video['photo_key'], float(r['still_t_s']))]
+                    if r['still_kept']
+                    else PhotoRedaction()
+                ),
             )
             for r in found
         ]

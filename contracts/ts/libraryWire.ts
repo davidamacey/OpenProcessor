@@ -5872,6 +5872,8 @@ export interface VehiclePage {
 }
 
 export interface VehicleSighting {
+  redact: RedactBox[];
+  redact_pending: boolean;
   sighting_id: string;
   kind: string;
   image_id: string;
@@ -6120,6 +6122,8 @@ export interface VideoPersonSpan {
 }
 
 export interface VideoPlate {
+  redact: RedactBox[];
+  redact_pending: boolean;
   track_no: number;
   class_name: string;
   start_s: number;

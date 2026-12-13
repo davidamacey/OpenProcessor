@@ -53980,7 +53980,7 @@
       },
       "VehicleSighting": {
         "additionalProperties": false,
-        "description": "One time the plate was read, in a photo or in a video.",
+        "description": "One time the plate was read, in a photo or in a video. `redact` and `redact_pending` are what the in-app\ndisplay action draws over `thumbnail_url`: the photo, the kept still of the frame, or the video's poster.",
         "examples": [
           {
             "box": [
@@ -54018,6 +54018,8 @@
               "tier": "partial",
               "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
             },
+            "redact": [],
+            "redact_pending": false,
             "seen_at": "2024-03-02T09:10:00",
             "seen_utc": "2024-03-02T08:10:00",
             "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1",
@@ -54066,6 +54068,20 @@
           "reading": {
             "$ref": "#/components/schemas/PlateTextReading",
             "description": "What was read. For a video `vehicle_item` is the video image id and `box_id` is `t<track number>`; a video reading is not editable."
+          },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "seen_at": {
             "anyOf": [
@@ -54127,6 +54143,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "sighting_id",
           "kind",
           "image_id",
@@ -54186,6 +54204,8 @@
                   "tier": "partial",
                   "vehicle_item": "7c0e5d1a3b524c8e9a416d2f8b0c3e17"
                 },
+                "redact": [],
+                "redact_pending": false,
                 "seen_at": "2024-03-02T09:10:00",
                 "seen_utc": "2024-03-02T08:10:00",
                 "sighting_id": "p.7c0e5d1a3b524c8e9a416d2f8b0c3e17.b1",
@@ -56233,7 +56253,7 @@
       },
       "VideoPlate": {
         "additionalProperties": false,
-        "description": "One plate of one vehicle track.",
+        "description": "One plate of one vehicle track. `redact` and `redact_pending` are what the in-app display action draws over the\nkept still (`still_url`); empty when there is no still.",
         "examples": [
           {
             "box": [
@@ -56251,6 +56271,8 @@
               "texts": null,
               "tier": "confident"
             },
+            "redact": [],
+            "redact_pending": false,
             "start_s": 3.5,
             "still_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/still?t_ms=4000",
             "track_no": 3
@@ -56279,6 +56301,20 @@
           "reading": {
             "$ref": "#/components/schemas/VideoPlateReading"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "start_s": {
             "description": "When the vehicle came into view, seconds from the start: seek here.",
             "title": "Start S",
@@ -56303,6 +56339,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "track_no",
           "class_name",
           "start_s",
@@ -56417,6 +56455,8 @@
                   "texts": null,
                   "tier": "confident"
                 },
+                "redact": [],
+                "redact_pending": false,
                 "start_s": 3.5,
                 "still_url": "/curation/projects/holiday/library/videos/3fa85f6457174562b3fc2c963f66afa6/still?t_ms=4000",
                 "track_no": 3

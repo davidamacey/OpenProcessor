@@ -162,8 +162,9 @@ class SightingOpen(LibraryResponse):
     t: float | None = Field(description='Seconds from the start of a video; null for a photo.')
 
 
-class VehicleSighting(LibraryResponse):
-    """One time the plate was read, in a photo or in a video."""
+class VehicleSighting(PictureRedaction):
+    """One time the plate was read, in a photo or in a video. `redact` and `redact_pending` are what the in-app
+    display action draws over `thumbnail_url`: the photo, the kept still of the frame, or the video's poster."""
 
     model_config = example(
         sighting_id=f'p.{CROP_ID}.b1',
@@ -178,6 +179,8 @@ class VehicleSighting(LibraryResponse):
         place=sample(SightingPlace),
         reading=sample(PlateTextReading),
         open=sample(SightingOpen),
+        redact=[],
+        redact_pending=False,
     )
 
     sighting_id: str = Field(

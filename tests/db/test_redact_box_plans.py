@@ -333,6 +333,56 @@ def test_the_tracks_that_overlap_a_page_are_the_videos_own_rows(world: Any) -> N
     assert rows_read(plan, 'video_object_tracks') <= TRACKS + 10
 
 
+# --- Q11f: the faces and tracks of a page of video frames named by (photo key, time) (pending the wave run) ------
+
+
+def _frames(w: World) -> tuple[list[int], list[float]]:
+    """Three frames of the long video and the first frame of forty other videos: the kept stills of a page."""
+    pairs = [(w.clip, 0.0), (w.clip, 600.0), (w.clip, 1200.0), *[(k, 2.0) for k in w.videos[1:41]]]
+    return [k for k, _ in pairs], [t for _, t in pairs]
+
+
+def _frame_params(w: World, keys: list[int], times: list[float]) -> dict[str, Any]:
+    return {
+        'project': w.a,
+        'keys': keys,
+        'times': times,
+        'lows': [t - 0.001 for t in times],
+        'highs': [t + 0.001 for t in times],
+    }
+
+
+def test_q11f_the_faces_of_a_page_of_frames_are_read_per_frame_by_the_unique_time_index(
+    world: Any,
+) -> None:
+    conn, w = world
+    keys, times = _frames(w)
+    plan = _plan(
+        conn,
+        reads.FRAME_FACES_AT_SQL,
+        _frame_params(w, keys, times),
+        w.a,
+    )
+    _uses(plan, 'uq_video_frames_time', 'video_frames')
+    assert rows_read(plan, 'video_frames') <= 2 * len(keys)
+    assert rows_read(plan, 'faces') <= len(keys) * FACES_PER_FRAME + SMALL
+
+
+def test_q11f_the_tracks_over_the_time_of_a_page_of_frames_are_the_videos_own_rows(
+    world: Any,
+) -> None:
+    conn, w = world
+    keys, times = _frames(w)
+    plan = _plan(
+        conn,
+        reads.FRAME_TRACKS_AT_SQL,
+        {**_frame_params(w, keys, times), 'classes': list(VEHICLE_CLASSES)},
+        w.a,
+    )
+    _uses(plan, TRACK_INDEXES, 'video_object_tracks')
+    assert rows_read(plan, 'video_object_tracks') <= 3 * TRACKS + SMALL
+
+
 # --- Q13m: the set form of Q13 and Q18 for the videos of a zip's slice (pending the wave run) -----------
 
 

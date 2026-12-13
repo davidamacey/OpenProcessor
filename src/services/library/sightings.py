@@ -44,6 +44,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.library import vehicles
 from src.services.library.plate_readings import reading_wire
 from src.services.library.video.plates_view import still_url
+from src.services.privacy.cover_redaction import covers_by_frame, covers_by_key, served
 
 
 if TYPE_CHECKING:
@@ -51,6 +52,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 TOO_MANY: Final = 'vehicle_too_many_sightings'
 TOO_MANY_SENTENCE: Final = (
@@ -128,7 +131,32 @@ def _open(row: Mapping[str, Any]) -> SightingOpen:
     )
 
 
-def _wire(row: Mapping[str, Any], *, positions: bool) -> VehicleSighting:
+def _frame(row: Mapping[str, Any]) -> tuple[int, float] | None:
+    """The frame of the kept still a video sighting's thumbnail shows; ``None`` when it shows a photo or a poster."""
+    if row['kind'] == sightings_reads.VIDEO and row['still_kept']:
+        return int(row['photo_key']), float(row['still_t_s'])
+    return None
+
+
+async def _covers(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> list[PhotoRedaction]:
+    """What each row's thumbnail is covered with, in the rows' order: one batched read for the photos and posters
+    and one for the kept stills (inside the caller's ``project_tx``)."""
+    frames = [_frame(r) for r in rows]
+    by_key = await covers_by_key(
+        session,
+        project,
+        [int(r['photo_key']) for r, f in zip(rows, frames, strict=True) if f is None],
+    )
+    by_frame = await covers_by_frame(session, project, [f for f in frames if f is not None])
+    return [
+        by_key[int(r['photo_key'])] if f is None else by_frame[f]
+        for r, f in zip(rows, frames, strict=True)
+    ]
+
+
+def _wire(row: Mapping[str, Any], *, positions: bool, cover: PhotoRedaction) -> VehicleSighting:
     prefix = project_api_base()
     image_id = to_wire(row['image_id'])
     video = row['kind'] == sightings_reads.VIDEO
@@ -150,6 +178,7 @@ def _wire(row: Mapping[str, Any], *, positions: bool) -> VehicleSighting:
         place=_place(row, served=positions),
         reading=_video_reading(row) if video else reading_wire(row),
         open=_open(row),
+        **served(cover),
     )
 
 
@@ -249,7 +278,8 @@ async def vehicle_sightings(
             seen_to=seen_to,
             after=after,
         )
-    page = rows[: q.limit]
+        page = rows[: q.limit]
+        covers = await _covers(session, project, page)
     last = page[-1] if page else None
     more = (
         encode_cursor(
@@ -262,7 +292,9 @@ async def vehicle_sightings(
     positions = scope.location_policy != 'drop'
     return VehicleSightings(
         vehicle_id=vehicle_id,
-        sightings=[_wire(r, positions=positions) for r in page],
+        sightings=[
+            _wire(r, positions=positions, cover=c) for r, c in zip(page, covers, strict=True)
+        ],
         next_cursor=more,
     )
 

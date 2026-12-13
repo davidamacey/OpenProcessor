@@ -14,8 +14,10 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import sighting_reads as reads
 from src.schemas.curation.library_vehicles import VehicleMapQuery, VehicleSightingsQuery
+from src.schemas.curation.privacy_display import RedactBox
 from src.services.curation.list_cursor import CursorError
 from src.services.library import sightings
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 PROJECT = uuid.UUID(int=9)
@@ -87,7 +89,16 @@ def _video(ref: int, minutes: int, **over: Any) -> dict[str, Any]:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'rows': {'p': [], 'v': []}, 'asked': [], 'total': 0, 'policy': 'store'}
+    state: dict[str, Any] = {
+        'rows': {'p': [], 'v': []},
+        'asked': [],
+        'total': 0,
+        'policy': 'store',
+        'by_key': {},
+        'by_frame': {},
+        'key_reads': [],
+        'frame_reads': [],
+    }
 
     @asynccontextmanager
     async def tx(*_a: Any):
@@ -120,6 +131,16 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def count(*_a: Any, **_k: Any) -> int:
         return state['total']
 
+    async def by_key(_s: Any, _p: Any, keys: Any) -> dict[int, PhotoRedaction]:
+        state['key_reads'].append(sorted(keys))
+        return {k: state['by_key'].get(k, PhotoRedaction()) for k in keys}
+
+    async def by_frame(_s: Any, _p: Any, frames: Any) -> dict[Any, PhotoRedaction]:
+        state['frame_reads'].append(sorted(frames))
+        return {f: state['by_frame'].get(f, PhotoRedaction()) for f in frames}
+
+    monkeypatch.setattr(sightings, 'covers_by_key', by_key)
+    monkeypatch.setattr(sightings, 'covers_by_frame', by_frame)
     monkeypatch.setattr(sightings, 'project_tx', tx)
     monkeypatch.setattr(sightings.vehicles, 'visible', visible)
     monkeypatch.setattr(sightings.sightings_reads, 'sightings', fetch)
@@ -159,6 +180,42 @@ async def test_photo_and_video_sightings_are_merged_newest_first_with_ids_from_p
     )
     assert str(PROJECT) not in got.model_dump_json(), 'no integer key or project id is on the wire'
     assert not any(k in got.model_dump_json() for k in ('photo_key', 'still_box_key'))
+
+
+@pytest.mark.asyncio
+async def test_each_sighting_carries_the_cover_of_the_picture_its_thumbnail_shows(
+    world: dict[str, Any],
+) -> None:
+    face = RedactBox(kind='face', style='blur', box=[0.1, 0.1, 0.3, 0.3])
+    plate = RedactBox(kind='plate', style='cover', box=[0.4, 0.5, 0.6, 0.6])
+    # the photo, a video whose still was kept (its frame), and a video whose still was not (its poster)
+    world['rows'] = {
+        'p': [_photo(1, 0)],
+        'v': [_video(1, 15), _video(2, 30, still_kept=False)],
+    }
+    world['by_key'] = {11: PhotoRedaction((face,)), 52: PhotoRedaction(pending=True)}
+    world['by_frame'] = {(51, 6.0): PhotoRedaction((plate,))}
+    got = await sightings.vehicle_sightings(SESSION, PROJECT, 'AB123', VehicleSightingsQuery())
+    photo, *videos = sorted(got.sightings, key=lambda s: s.kind)
+    kept = next(s for s in videos if 'still' in s.thumbnail_url)
+    poster = next(s for s in videos if 'thumbnail' in s.thumbnail_url)
+    assert (photo.redact, photo.redact_pending) == ([face], False)
+    assert (kept.redact, kept.redact_pending) == ([plate], False)
+    assert (poster.redact, poster.redact_pending) == ([], True)
+    assert world['key_reads'] == [[11, 52]]
+    assert world['frame_reads'] == [[(51, 6.0)]]
+
+
+@pytest.mark.asyncio
+async def test_only_the_page_is_read_for_covers_not_the_extra_row_that_tells_there_is_more(
+    world: dict[str, Any],
+) -> None:
+    world['rows'] = {'p': [_photo(n, n) for n in range(1, 4)], 'v': []}
+    got = await sightings.vehicle_sightings(
+        SESSION, PROJECT, 'AB123', VehicleSightingsQuery(limit=2)
+    )
+    assert len(got.sightings) == 2
+    assert world['key_reads'] == [[12, 13]]
 
 
 @pytest.mark.asyncio
