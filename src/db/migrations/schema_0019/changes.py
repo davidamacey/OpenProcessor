@@ -1,14 +1,13 @@
 """What revision 0019 changes in tables that exist: columns, closed lists, one primary key, the month view.
 
-The closed lists are read from the model constants, so the check and the model cannot differ (the
-analyser kinds and the erasure subjects are frozen here: later revisions widen the model's); the
-``PREVIOUS_*`` lists are what the revision before it left, for the downgrade.
+The closed lists of the purge kinds, analyser kinds and erasure subjects are the ones v0.7.0 shipped, frozen here
+(a released revision never reads a list later code widens; later revisions widen them); the project kinds are
+still the model's. The ``PREVIOUS_*`` lists are what the revision before it left, for the downgrade.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
-from src.db.models.ops import PURGE_KINDS
 from src.db.models.projects import PROJECT_KINDS
 
 
@@ -24,6 +23,8 @@ ANALYSER_KINDS_0019 = (
     'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
 )  # fmt: skip
 PREVIOUS_PURGE_KINDS = ('faces', 'ocr')
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+PURGE_KINDS_0019 = ('faces', 'ocr', 'photos', 'person', 'project', 'identity_text')
 PREVIOUS_ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project')
 # the list 0019 itself sets; 0019h widens it with the purge subjects, so it is not the model's
 ERASURE_SUBJECT_KINDS_0019 = (*PREVIOUS_ERASURE_SUBJECT_KINDS, 'identity_text')
@@ -65,7 +66,7 @@ _CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...
         ANALYSER_KINDS_0019,
         PREVIOUS_ANALYSER_KINDS,
     ),
-    ('privacy_purges', 'kind', 'kind', PURGE_KINDS, PREVIOUS_PURGE_KINDS),
+    ('privacy_purges', 'kind', 'kind', PURGE_KINDS_0019, PREVIOUS_PURGE_KINDS),
     (
         'erasure_jobs',
         'subject_kind',

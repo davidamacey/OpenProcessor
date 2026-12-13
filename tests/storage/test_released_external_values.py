@@ -35,22 +35,6 @@ reported by gitleaks as an API key."""
 OUTSIDE = ('src.', 'scripts.')
 INSIDE = 'src.db.migrations'
 
-# The constants a released revision still reads live whose value has changed since v0.7.0. Each entry goes when the
-# revision that reads it carries the literal (the owner decided on 13 Dec 2026 to freeze them in the released
-# revisions); a value that drifts and is not listed fails, and so does an entry that no longer drifts.
-KNOWN_DRIFT: frozenset[str] = frozenset(
-    {
-        'src.db.models.analysis:ANALYSER_KINDS',
-        'src.db.models.claims:ERASURE_SUBJECT_KINDS',
-        'src.db.models.config:CONFIG_KINDS',
-        'src.db.models.config:PROJECT_STATE_KEYS',
-        'src.db.models.embeddings:SPACE_TARGETS',
-        'src.db.models.near_dup:STACK_REASONS',
-        'src.db.models.ops:PURGE_KINDS',
-        'src.db.roles:TEXT_FUNCTIONS',
-    }
-)
-
 
 def _imports_from_outside() -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
@@ -96,8 +80,7 @@ def test_the_values_a_released_revision_imports_are_the_ones_the_release_shipped
     stale = sorted(set(pins) - set(values))
     assert not stale, f'no released revision imports {stale} any more: remove the pin'
     drifted = {key for key, digest in values.items() if digest != pins[key]}
-    assert drifted == KNOWN_DRIFT, (
-        f'drifted since v0.7.0: {sorted(drifted - KNOWN_DRIFT)}; '
-        f'frozen already, remove from KNOWN_DRIFT: {sorted(KNOWN_DRIFT - drifted)}. '
+    assert not drifted, (
+        f'drifted since v0.7.0: {sorted(drifted)}. '
         'Freeze the list as a literal in the revision and widen the live one in a new revision.'
     )

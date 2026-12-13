@@ -229,10 +229,8 @@ LATER_VALUES = {
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.CLOSED_LISTS[table, name]
-    # 0019 renders the purge kinds from the models (0076 renamed one) but the erasure kinds from its own frozen
-    # list, which keeps the name it created
-    rendered = as_released(expected) if table == 'erasure_jobs' else expected
-    assert _check_list(upgrade_sql(), table, name) == rendered
+    # 0019 renders the lists v0.7.0 shipped, frozen in the revision: the names it created, which 0076 renamed later
+    assert _check_list(upgrade_sql(), table, name) == as_released(expected)
     assert MODEL_LISTS[table, name] == expected + LATER_VALUES.get((table, name), ())
 
 

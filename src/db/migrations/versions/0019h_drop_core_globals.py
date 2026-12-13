@@ -42,8 +42,17 @@ from alembic import op
 
 from src.db.migrations.schema_0003 import tables as near_dup_tables
 from src.db.migrations.schema_0010.ddl import closed_set
-from src.db.models.claims import ERASURE_SUBJECT_KINDS
 
+
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+ERASURE_SUBJECT_KINDS_0019H = (
+    'photo',
+    'person',
+    'project',
+    'identity_text',
+    'faces_all',
+    'text_all',
+)
 
 revision = '0019h_drop_core_globals'
 down_revision = '0019g_project_data_sizes'
@@ -191,7 +200,7 @@ def upgrade() -> None:
         'CHECK (profile_config_id IS NOT NULL)'
     )
     _drop_core_scope()
-    _set_subjects(ERASURE_SUBJECT_KINDS)
+    _set_subjects(ERASURE_SUBJECT_KINDS_0019H)
 
 
 def downgrade() -> None:

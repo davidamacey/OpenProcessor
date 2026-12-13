@@ -40,11 +40,6 @@
   "ad0ec12e"
  ],
  [
-  "src.db.models.analysis",
-  "ANALYSER_KINDS",
-  "07cb7674"
- ],
- [
   "src.db.models.backup",
   "BACKUP_RUN_KINDS",
   "d4baacee"
@@ -73,26 +68,6 @@
   "src.db.models.boxes",
   "TEXT_TIERS",
   "127bac08"
- ],
- [
-  "src.db.models.claims",
-  "ERASURE_SUBJECT_KINDS",
-  "33982319"
- ],
- [
-  "src.db.models.config",
-  "CONFIG_KINDS",
-  "71e02945"
- ],
- [
-  "src.db.models.config",
-  "PROJECT_STATE_KEYS",
-  "1ff3c93d"
- ],
- [
-  "src.db.models.embeddings",
-  "SPACE_TARGETS",
-  "aabf451f"
  ],
  [
   "src.db.models.gallery",
@@ -325,19 +300,9 @@
   "c3d91ad0"
  ],
  [
-  "src.db.models.near_dup",
-  "STACK_REASONS",
-  "b2351d99"
- ],
- [
   "src.db.models.ops",
   "COUNTS_ONLY",
   "207148e0"
- ],
- [
-  "src.db.models.ops",
-  "PURGE_KINDS",
-  "2993e4b3"
  ],
  [
   "src.db.models.phone",
@@ -468,11 +433,6 @@
   "src.db.models.sharing",
   "SHARE_ROLES",
   "ba473076"
- ],
- [
-  "src.db.roles",
-  "TEXT_FUNCTIONS",
-  "e77e15a8"
  ],
  [
   "src.db.roles",

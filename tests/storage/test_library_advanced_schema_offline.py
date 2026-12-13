@@ -192,8 +192,9 @@ MODEL_LISTS = {
 
 # values later revisions added to a closed list of 0020 (the revision's own render keeps the old list):
 # 0026 the ranking document, 0031 the automation document, 0090 the export template and the analysers of drawn and imported faces,
-# 0037 the analysers of a video's analysis, face tracks, captions and highlight
+# 0037 the analysers of a video's analysis, face tracks, captions and highlight, 0077 the nightly re-open cursor
 LATER_VALUES = {
+    ('project_state', 'ck_project_state_key'): ('video_reopen_cursor',),
     ('config_documents', 'ck_config_documents_kind'): (
         'memories_ranking',
         'library_automation',
@@ -221,8 +222,6 @@ LATER_RENDERED = {
     # 0058: the same for the plate line reader and the library pass (0020 reads the models' lists of both)
     ('box_texts', 'ck_box_texts_reader'): ('line_reader',),
     ('region_text_runs', 'ck_region_text_runs_trigger'): ('library_pass',),
-    # 0077: the nightly re-open cursor of video refusals (0020 reads the model's list of state keys)
-    ('project_state', 'ck_project_state_key'): ('video_reopen_cursor',),
 }
 
 

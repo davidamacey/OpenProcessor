@@ -10,8 +10,12 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from src.db.models.ops import COUNTS_ONLY, PURGE_KINDS
+from src.db.models.ops import COUNTS_ONLY
 from src.db.types import in_list
+
+
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+PURGE_KINDS_0004 = ('faces', 'ocr', 'photos', 'person', 'project', 'identity_text')
 
 
 revision = '0004_privacy_purges'
@@ -31,7 +35,7 @@ def upgrade() -> None:
         sa.Column('counts', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column('actor', sa.Text(), nullable=False),
         sa.Column('host', sa.Text(), nullable=False),
-        sa.CheckConstraint(in_list('kind', PURGE_KINDS), name=op.f('ck_privacy_purges_kind')),
+        sa.CheckConstraint(in_list('kind', PURGE_KINDS_0004), name=op.f('ck_privacy_purges_kind')),
         sa.CheckConstraint(COUNTS_ONLY, name=op.f('ck_privacy_purges_counts_only')),
         sa.PrimaryKeyConstraint('id', name=op.f('pk_privacy_purges')),
     )

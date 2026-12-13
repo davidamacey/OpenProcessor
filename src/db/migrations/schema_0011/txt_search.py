@@ -18,9 +18,16 @@ from pathlib import Path
 from typing import Final
 
 from src.db.migrations.schema_0001.security import _SCOPE_FUNCTIONS_SQL
-from src.db.roles import TEXT_FUNCTIONS, TEXT_OWNER, TEXT_SCHEMA
+from src.db.roles import TEXT_OWNER, TEXT_SCHEMA
 
 
+# the list v0.7.0 shipped, frozen here: a released revision never reads a list later code widens
+TEXT_FUNCTIONS_0011: Final = (
+    'fragment_items(text, integer)', 'word_items(text[], integer)', 'fuzzy_items(text, real, integer)',
+    'box_text_has(bigint, text)', 'line_text_has(bigint, text[])', 'put_box_text(bigint[], text[])',
+    'put_line_text(bigint[], text[])', 'deletion_keys(text, integer)', 'near_folds(text, integer, integer)',
+    'box_text_count(bigint[], integer)',
+)  # fmt: skip
 SQL_FILE: Final = Path(__file__).resolve().parents[2] / 'sql' / 'txt_search.sql'
 PARTS: Final = ('tables', 'indexes', 'functions')
 """The order the migration runs them; the restore runs tables, functions, the refill, then indexes."""
@@ -131,7 +138,7 @@ DOWNGRADE_STATEMENTS: Final = (
     f'SET ROLE {TEXT_OWNER}',
     *(
         f'DROP FUNCTION IF EXISTS {TEXT_SCHEMA}.{signature}'
-        for signature in reversed(TEXT_FUNCTIONS)
+        for signature in reversed(TEXT_FUNCTIONS_0011)
     ),
     'DROP TABLE IF EXISTS ' + ', '.join(f'{TEXT_SCHEMA}.{table}' for table in reversed(TABLES)),
     'RESET ROLE',

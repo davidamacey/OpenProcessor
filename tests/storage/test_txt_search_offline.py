@@ -230,8 +230,12 @@ def test_the_upgrade_runs_the_check_the_scope_functions_the_grants_then_the_thre
 
 def test_the_downgrade_removes_every_object_the_upgrade_made_in_txt_and_keeps_the_schema() -> None:
     downgrade = _render('downgrade')
-    for function in roles.TEXT_FUNCTIONS:
+    # the list v0.7.0 shipped, frozen in the revision: 0081 added ``lookalike_key`` and its downgrade drops it
+    released = [f for f in roles.TEXT_FUNCTIONS if not f.startswith('lookalike_key')]
+    assert len(released) == len(roles.TEXT_FUNCTIONS) - 1
+    for function in released:
         assert f'DROP FUNCTION IF EXISTS txt.{function}' in downgrade
+    assert 'lookalike_key' not in downgrade
     assert 'DROP TABLE IF EXISTS txt.item_line_text, txt.item_box_text' in downgrade
     assert 'DROP FUNCTION op_bound_project_strict()' in downgrade
     assert 'DROP SCHEMA' not in downgrade
