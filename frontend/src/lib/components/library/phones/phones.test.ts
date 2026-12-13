@@ -135,6 +135,47 @@ describe('PhoneRow', () => {
     expect(idle.querySelector('[data-testid="phone-pass"]')).toBeNull();
   });
 
+  it('says how many photos the server is still processing, with its served note', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({
+        processing: 3,
+        processing_note: 'The photo engine is not running. Your photos are safe.',
+        state: 'processing',
+        state_label: 'Processing on the server',
+      }),
+      onforget: vi.fn(),
+    });
+    expect(root.textContent).toContain('Processing on the server');
+    expect(root.querySelector('[data-testid="phone-processing"]')?.textContent).toContain(
+      '3',
+    );
+    expect(
+      root.querySelector('[data-testid="phone-processing-note"]')?.textContent,
+    ).toContain('Your photos are safe.');
+    expect(root.querySelector('.chip-info')?.textContent).toContain(
+      'Processing on the server',
+    );
+  });
+
+  it('says how many photos the server did not store, with its served note', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({ not_stored: 2, not_stored_note: 'The photo could not be read.' }),
+      onforget: vi.fn(),
+    });
+    expect(root.querySelector('[data-testid="phone-not-stored"]')?.textContent).toContain(
+      '2',
+    );
+    expect(
+      root.querySelector('[data-testid="phone-not-stored-note"]')?.textContent,
+    ).toContain('could not be read');
+  });
+
+  it('shows no processing or not-stored note when the server has none', () => {
+    const root = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(root.querySelector('[data-testid="phone-processing-note"]')).toBeNull();
+    expect(root.querySelector('[data-testid="phone-not-stored-note"]')).toBeNull();
+  });
+
   it('shows when the phone was last seen beside its last backup', () => {
     const root = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
     expect(root.querySelector('[data-testid="phone-last-seen"]')?.textContent).toContain(
