@@ -702,14 +702,17 @@ def _server_image_id(server: PgServer) -> str:
     return str(container.get_wrapped_container().image.id)
 
 
-@pytest.fixture(scope='session')
-def _seed_host(_pg_template: tuple[PgServer, str, Path]) -> _SeedHost:
-    """Where this process's seeded modules cache: the seed server when ``OP_TEST_SEED_SERVER_URL`` names a
-    running one on the current image, else this process's own server for the run (the same code path)."""
-    server, template, secrets = _pg_template
-    choice = seed_cache.choose_cache_server(
-        os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
-    )
+def build_seed_host(
+    server: PgServer,
+    template: str,
+    secrets: Path,
+    choice: seed_cache.CacheChoice,
+    *,
+    run_id: str = _RUN_ID,
+    worker: str = 'main',
+) -> _SeedHost:
+    """The seed cache of a process: on the seed server when ``choice`` names one, else on ``server``, this
+    process's own, where the migrated ``template`` is the base."""
     cache_server = _server_from_url(choice.url) if choice.url else server
 
     def template_parts() -> dict[str, str]:
@@ -738,10 +741,27 @@ def _seed_host(_pg_template: tuple[PgServer, str, Path]) -> _SeedHost:
         template_parts=template_parts,
         image_id=choice.image_id or _server_image_id(server),
         server_command=SERVER_COMMAND,
-        run_id=_RUN_ID,
-        worker=os.environ.get('PYTEST_XDIST_WORKER', 'main'),
+        run_id=run_id,
+        worker=worker,
     )
     return _SeedHost(seed_cache.SeedCache(setup), cache_server)
+
+
+@pytest.fixture(scope='session')
+def _seed_host(_pg_template: tuple[PgServer, str, Path]) -> _SeedHost:
+    """Where this process's seeded modules cache: the seed server when ``OP_TEST_SEED_SERVER_URL`` names a
+    running one on the current image, else this process's own server for the run (the same code path)."""
+    server, template, secrets = _pg_template
+    choice = seed_cache.choose_cache_server(
+        os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
+    )
+    return build_seed_host(
+        server,
+        template,
+        secrets,
+        choice,
+        worker=os.environ.get('PYTEST_XDIST_WORKER', 'main'),
+    )
 
 
 def _database_size(server: PgServer, name: str) -> int:
