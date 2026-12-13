@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from src.config.library_plates import (
-    BOXES_PER_VEHICLE,
     LIBRARY_PLATE_PROFILE,
     PLATE_VEHICLE_MIN_PX,
     VEHICLES_PER_PHOTO,
@@ -22,6 +21,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.db.repos.analysers import config_sha256
 from src.db.repos.library_text_box_reads import PlatePhoto, Vehicle
 from src.db.repos.region_text_reread import ReadableBox, ReadableItem
+from src.domain.plate_finds import VehicleBox, cut_out
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.library import plate_pass as passes
 
@@ -43,19 +43,18 @@ def _small(photo: int, item: int, bbox: tuple[float, float, float, float]) -> Ve
     return Vehicle(item, photo, f'img{photo}', f'store/{photo}', bbox, 576, 432)
 
 
+def _boxed(v: Vehicle) -> VehicleBox:
+    return VehicleBox(v.item_key, v.bbox, v.long_side_px)
+
+
 def _plate(score: float, box: tuple[float, float, float, float] = (0.2, 0.7, 0.5, 0.8)) -> Any:
     return RegionCandidate(bbox_norm=box, score=score, source='plate_detector', rectangularity=None)
 
 
-def test_a_vehicle_is_cut_out_and_searched_from_the_fitted_long_side_up() -> None:
-    just_over = _vehicle(1, 10, width=PLATE_VEHICLE_MIN_PX, height=100)
-    just_under = _vehicle(2, 20, width=PLATE_VEHICLE_MIN_PX - 1, height=100)
-    tall = _vehicle(3, 30, width=100, height=PLATE_VEHICLE_MIN_PX)
+def test_every_vehicle_photo_is_searched_whole_and_a_photo_keeps_its_vehicles_in_order() -> None:
+    chosen = passes.select_vehicles([_vehicle(1, 10), _vehicle(2, 20), _vehicle(3, 30)])
 
-    chosen = passes.select_vehicles([just_over, just_under, tall])
-
-    assert sorted(chosen) == [1, 2, 3]  # every vehicle holds plates the whole photo's search finds
-    assert [passes.cut_out(v) for v in (just_over, just_under, tall)] == [True, False, True]
+    assert sorted(chosen) == [1, 2, 3]
 
 
 def test_at_most_sixteen_vehicles_of_a_photo_are_searched_largest_first() -> None:
@@ -66,18 +65,11 @@ def test_at_most_sixteen_vehicles_of_a_photo_are_searched_largest_first() -> Non
     assert [v.item_key for v in chosen[1]] == list(range(VEHICLES_PER_PHOTO))
 
 
-def test_a_vehicle_keeps_its_two_best_plates() -> None:
-    kept = passes.keep_plates([_plate(0.6), _plate(0.9), _plate(0.7)])
-
-    assert [p.score for p in kept] == [0.9, 0.7]
-    assert len(kept) == BOXES_PER_VEHICLE
-
-
 def test_a_found_plate_is_stored_in_the_photos_frame_as_an_accepted_machine_box() -> None:
     vehicle = _vehicle(1, 10, bbox=(0.2, 0.2, 0.6, 0.6))
 
     box = passes._new_box(
-        passes._in_photo(_plate(0.8, (0.25, 0.5, 0.75, 0.75)), vehicle.bbox), PROFILE
+        passes.in_photo(_plate(0.8, (0.25, 0.5, 0.75, 0.75)), vehicle.bbox), PROFILE
     )
 
     assert box.bbox == pytest.approx((0.3, 0.4, 0.5, 0.5))
@@ -246,7 +238,7 @@ async def test_a_plate_on_a_vehicle_too_small_to_cut_out_is_found_on_the_whole_p
     plates; the detector on the whole photo (letterboxed to its input, as research run R-DET measured it) finds
     the plate, stored on the vehicle it lies in."""
     small = _small(1, 10, (0.2, 0.2, 0.6, 0.6))
-    assert not passes.cut_out(small)
+    assert not cut_out(_boxed(small))
     world.vehicles = [small]
     world.candidates = {0: [_plate(0.8, (0.3, 0.4, 0.5, 0.5))]}  # index 0: the whole photo
     counts = _counts()
@@ -266,7 +258,7 @@ async def test_a_plate_found_in_the_vehicle_and_on_the_whole_photo_is_stored_onc
     world: _World,
 ) -> None:
     big = _vehicle(1, 10, bbox=(0.2, 0.2, 0.6, 0.6))
-    assert passes.cut_out(big)
+    assert cut_out(_boxed(big))
     world.vehicles = [big]
     world.candidates = {
         0: [
@@ -298,16 +290,6 @@ async def test_a_plate_in_no_vehicle_is_counted_and_not_stored(world: _World) ->
     (item,) = world.prepared
     assert item.boxes == []
     assert (counts['outside_vehicle'], counts['boxes_found'], counts['no_plate']) == (1, 0, 1)
-
-
-def test_a_plate_mostly_inside_a_vehicle_is_kept_clipped_to_it_and_goes_to_the_smallest() -> None:
-    outer = _vehicle(1, 10, bbox=(0.0, 0.0, 1.0, 1.0))
-    inner = _vehicle(1, 11, bbox=(0.2, 0.2, 0.6, 0.6))
-    edge = _plate(0.9, (0.5, 0.5, 0.65, 0.55))  # two thirds inside ``inner``
-
-    assert passes.holder_of(edge.bbox_norm, [outer, inner]) is inner
-    assert passes.holder_of((0.55, 0.5, 0.75, 0.55), [inner]) is None  # a quarter inside
-    assert passes.clipped(edge.bbox_norm, inner.bbox) == pytest.approx((0.5, 0.5, 0.6, 0.55))
 
 
 def test_the_box_analyser_changes_with_the_whole_photo_search() -> None:
