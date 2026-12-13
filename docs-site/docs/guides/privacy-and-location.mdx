@@ -112,7 +112,7 @@ into a new copy; your original file is never opened for writing. `POST .../libra
 | Keywords | `dc:Subject` and `lr:HierarchicalSubject`; IPTC `Keywords` only where the file already holds IPTC | not with "only the picture" |
 | Title and caption | `dc:Title`, `dc:Description` (also the EXIF and IPTC caption where the file holds them) | not with "only the picture" |
 | People | `PersonInImage` (names); with the library setting for face regions also the face regions | only with faces on, the Exports faces choice on Show, and not "only the picture" |
-| Favourite and reject | `xmp:Rating`: 5 for a favourite, -1 for a reject | not with "only the picture" |
+| Favorite and reject | `xmp:Rating`: 5 for a favorite, -1 for a reject | not with "only the picture" |
 | Place | the GPS tags | only as your location choice says: keep the stored position, blur it to about 1 km, or none |
 | Time taken | `DateTimeOriginal` with its offset, `DateCreated` | the time the library shows, after a camera clock or an edit |
 | Export template | creator, rights, credit, usage terms | not with "only the picture"; set under Settings, Export template (`GET` and `PUT .../library/exports/template`) |
