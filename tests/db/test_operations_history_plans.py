@@ -53,7 +53,7 @@ def _claims(conn: Any, project: uuid.UUID, base: int) -> None:
         'INSERT INTO claims (project_id, actor_kind, actor, actor_user_key, op_id, kind, subject_kind, '
         'photo_key) '
         f"SELECT %(p)s, 'human', 'api', CASE WHEN g %% 3 = 0 THEN %(person)s END, {_op(base)}, "
-        "'favourite_set', 'media', %(base)s + g * 1000 + s "
+        "'favourite_set', 'media', %(base)s + (g - 1) * %(per)s + s "
         'FROM generate_series(1, %(n)s) g, generate_series(1, %(per)s) s',
         {
             'p': project,
@@ -67,10 +67,12 @@ def _claims(conn: Any, project: uuid.UUID, base: int) -> None:
 
 @seeded('photo_state')
 def _photo_state(conn: Any, project: uuid.UUID, base: int) -> None:
-    """The state row of every photo the claims name: the detail joins each to it by the primary key."""
+    """The state row of every photo the claims name: the detail joins each to it by the primary key. The
+    operations' photos take consecutive keys (``OPERATIONS * PHOTOS_PER_OPERATION`` of them), so the project's
+    keys stay below the neighbour's base of 1,000,000 (``photo_state`` is keyed by the photo alone)."""
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-        "SELECT %(base)s + g * 1000 + s, %(p)s, TIMESTAMP '2015-01-01' + g * interval '1 minute', 1, now() "
+        "SELECT %(base)s + (g - 1) * %(per)s + s, %(p)s, TIMESTAMP '2015-01-01' + g * interval '1 minute', 1, now() "
         'FROM generate_series(1, %(n)s) g, generate_series(1, %(per)s) s',
         {'p': project, 'base': base, 'n': OPERATIONS, 'per': PHOTOS_PER_OPERATION},
     )
