@@ -145,6 +145,11 @@ impl<const N: usize> Core<N> {
         Some(d.dot(&solved))
     }
 
+    fn set_velocity(&mut self, dx: f64, dy: f64) {
+        self.state[4] = dx;
+        self.state[5] = dy;
+    }
+
     fn state_row(&self) -> Vec<f64> {
         self.state.iter().copied().collect()
     }
@@ -269,6 +274,15 @@ impl BboxKalman {
         match &self.inner {
             Inner::Six(core) => core.gating_distance(&z, &noise),
             Inner::Eight(core) => core.gating_distance(&z, &noise),
+        }
+    }
+
+    /// Sets the velocity of the box's position, in pixels per frame, right and down (the same index in
+    /// every kind: `dx` and `dy` follow the four box entries).
+    pub fn set_velocity(&mut self, dx: f64, dy: f64) {
+        match &mut self.inner {
+            Inner::Six(core) => core.set_velocity(dx, dy),
+            Inner::Eight(core) => core.set_velocity(dx, dy),
         }
     }
 

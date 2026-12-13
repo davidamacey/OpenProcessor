@@ -217,6 +217,20 @@ impl Gallery {
             .max_by(f32::total_cmp)
     }
 
+    /// Similarity of two galleries: the maximum cosine similarity over every pair of their features
+    /// (target re-association compares what a lost target looked like with what a new one looks like);
+    /// `None` while either is empty or for galleries of another size.
+    #[must_use]
+    pub fn similarity_to(&self, other: &Self) -> Option<f32> {
+        if self.dim != other.dim {
+            return None;
+        }
+        self.entries
+            .iter()
+            .filter_map(|(_, stored)| other.similarity(stored))
+            .max_by(f32::total_cmp)
+    }
+
     /// The track vector: the L2-normalised mean of the stored features (`Max`) or the smoothed vector
     /// (`Ema`). `None` while empty, or when the features cancel exactly.
     #[must_use]

@@ -43,6 +43,13 @@
 //! (`NvDeepSORT`'s, Gst-nvtracker documentation), and with `outputReidTensor` each reported target's
 //! feature and each ended target's gallery summary come back in the [`FrameResult`]. A group with no
 //! appearance feature runs exactly the code above.
+//!
+//! With `enableReAssoc` (`crate::reassoc`, plan 14 section 4.2a) a reported target the detector loses
+//! leaves a tracklet, its projected path; a target validated later is checked against the tracklets and,
+//! where one matches, takes its id (the new target's own id was never reported) and the galleries merge.
+//! A target that ends while a tracklet holds it is reported ended only when the tracklet is released,
+//! `maxTrackletMatchingTimeSearchRange` detector frames after the end, so a reappearing target never
+//! finds its id already closed. The recovery stage runs first, and re-association sees what it left.
 
 mod reid;
 
@@ -55,6 +62,7 @@ use crate::config::{MatcherType, TrackerConfig};
 use crate::ids::IdSource;
 use crate::kalman::BboxKalman;
 use crate::lifecycle::{Lifecycle, Observation, TargetState};
+use crate::reassoc::{Lost, Newcomer, Params, Tracklet, Tracklets, Trail};
 use crate::visual::{Localization, NoVisual, Visual};
 use reid::{TargetReid, check_features};
 use std::sync::Arc;
@@ -108,7 +116,10 @@ pub struct FrameResult {
 
 #[derive(Debug)]
 struct Target {
+    /// The id the target is reported under; a re-associated target takes the id of its tracklet.
     id: u64,
+    /// The id the target was created with: what the visual tracker knows it by, never changed.
+    key: u64,
     class_id: i32,
     confidence: f32,
     reported: bool,
@@ -121,6 +132,21 @@ struct Target {
     lifecycle: Lifecycle,
     /// The appearance memory; `None` when the configuration has no appearance feature.
     reid: Option<TargetReid>,
+    /// What re-association keeps of the target.
+    course: Course,
+}
+
+/// What re-association keeps of a target.
+#[derive(Debug, Default)]
+struct Course {
+    /// With re-association on: the boxes of the last matched detections, for the projection and the matching.
+    trail: Trail,
+    /// Detector frames the target has lived, the missed ones included (`minTrajectoryLength4Projection`).
+    length: u32,
+    /// Lost since it was last matched to a detection.
+    lost: bool,
+    /// Whether re-association has looked at the target since it was validated.
+    acquired: bool,
 }
 
 /// What a frame's association reads: the detections, the visual tracker's answers and the features.
@@ -150,6 +176,16 @@ struct Removed {
     appearance: Vec<(u64, Feature)>,
 }
 
+impl Removed {
+    /// A target the tracklets held is reported ended once its tracklet is released.
+    fn release(&mut self, tracklet: &Tracklet, output: bool) {
+        self.ended.push(tracklet.id);
+        if let Some(summary) = tracklet.summary().filter(|_| output) {
+            self.appearance.push((tracklet.id, summary));
+        }
+    }
+}
+
 /// The tracker of one stream.
 #[derive(Debug)]
 pub struct SortTracker {
@@ -161,6 +197,8 @@ pub struct SortTracker {
     ids: Arc<IdSource>,
     /// Detector frames stepped so far; the clock of the galleries' extraction interval.
     frame: u64,
+    /// The projected paths of lost targets (always empty without `enableReAssoc`).
+    tracklets: Tracklets,
 }
 
 impl SortTracker {
@@ -181,6 +219,7 @@ impl SortTracker {
             in_play: Vec::new(),
             ids,
             frame: 0,
+            tracklets: Tracklets::default(),
         }
     }
 
@@ -325,13 +364,17 @@ impl SortTracker {
         );
         let noise = self.config.noise_params();
         let min_conf = self.config.targets.min_tracker_confidence;
-        for ((((t, matched), loc), &play), &restart) in self
+        let reassoc = self.config.trajectory.enable_reassoc;
+        let (now, trail_cap) = (self.frame, self.trail_cap());
+        let (mut lost, mut found) = (Vec::new(), Vec::new());
+        for (index, ((((t, matched), loc), &play), &restart)) in self
             .targets
             .iter_mut()
             .zip(&self.matched_detection)
             .zip(&locs)
             .zip(&self.in_play)
             .zip(&restart)
+            .enumerate()
         {
             let confident = loc.as_ref().filter(|l| l.confidence >= min_conf);
             if let Some(l) = confident {
@@ -343,7 +386,17 @@ impl SortTracker {
                 t.learn = confident.is_some();
                 continue;
             }
+            t.course.length = t.course.length.saturating_add(1);
             if let Some(d) = matched.and_then(|i| detections.get(i)) {
+                if reassoc {
+                    t.course.trail.push_back((now, d.bbox));
+                    while t.course.trail.len() > trail_cap {
+                        t.course.trail.pop_front();
+                    }
+                    if std::mem::take(&mut t.course.lost) {
+                        found.push(t.key);
+                    }
+                }
                 if restart {
                     t.kalman = BboxKalman::initiate(d.bbox, noise, var_det);
                 } else {
@@ -354,13 +407,26 @@ impl SortTracker {
                 t.lifecycle.step(Observation::Matched, None);
             } else {
                 t.lifecycle.step(Observation::Missed, t.tracker_confidence);
+                if reassoc && t.reported && !t.course.lost {
+                    t.course.lost = true;
+                    lost.push(index);
+                }
             }
             t.learn = matched.is_some() || confident.is_some();
         }
         self.take_features(features);
-        let removed = self.remove_terminated();
+        self.store_tracklets(&lost, &found);
+        let mut removed = self.remove_terminated();
         visual.forget(&removed.all);
         self.spawn(detections, features);
+        if reassoc {
+            visual.forget(&self.acquire());
+            let output = self.config.reid.output_tensor;
+            let hold = self.config.trajectory.hold_frames();
+            for tracklet in self.tracklets.release(now, hold) {
+                removed.release(&tracklet, output);
+            }
+        }
         self.learn(visual)?;
         self.frame += 1;
         Ok(self.report(removed.ended, removed.appearance))
@@ -417,7 +483,7 @@ impl SortTracker {
         let boxes: Vec<(u64, BBox)> = self
             .targets
             .iter()
-            .map(|t| (t.id, t.kalman.bbox()))
+            .map(|t| (t.key, t.kalman.bbox()))
             .collect();
         let mut locs = visual.localize(&boxes)?;
         locs.resize(self.targets.len(), None);
@@ -430,7 +496,7 @@ impl SortTracker {
             .targets
             .iter()
             .filter(|t| t.learn)
-            .map(|t| (t.id, t.kalman.bbox()))
+            .map(|t| (t.key, t.kalman.bbox()))
             .collect();
         if learn.is_empty() {
             return Ok(());
@@ -659,13 +725,16 @@ impl SortTracker {
     /// `outputReidTensor` the gallery summary of each reported one.
     fn remove_terminated(&mut self) -> Removed {
         let output = self.config.reid.output_tensor;
+        let (reassoc, now) = (self.config.trajectory.enable_reassoc, self.frame);
         let mut removed = Removed::default();
         let mut keep = Vec::with_capacity(self.targets.len());
         self.targets.retain(|t| {
             let gone = t.lifecycle.state() == TargetState::Terminated;
             if gone {
-                removed.all.push(t.id);
-                if t.reported {
+                removed.all.push(t.key);
+                // A target its tracklet holds is reported ended when the tracklet is released.
+                let held = reassoc && t.reported && self.tracklets.end(t.key, now);
+                if t.reported && !held {
                     removed.ended.push(t.id);
                     let summary = t.reid.as_ref().and_then(TargetReid::summary);
                     if let Some(summary) = summary.filter(|_| output) {
@@ -717,6 +786,10 @@ impl SortTracker {
         let var = self.config.estimator.measurement_noise_detector;
         let lifecycle = Lifecycle::new(self.config.lifecycle_params());
         let mut reid = TargetReid::new(&self.config.reid);
+        let mut trail = Trail::new();
+        if self.config.trajectory.enable_reassoc {
+            trail.push_back((self.frame, d.bbox));
+        }
         if let (Some(reid), Some(feature)) = (&mut reid, feature) {
             reid.offer(
                 self.frame,
@@ -724,8 +797,10 @@ impl SortTracker {
                 self.config.trajectory.reid_extraction_interval,
             );
         }
+        let id = self.ids.next_id();
         self.targets.push(Target {
-            id: self.ids.next_id(),
+            id,
+            key: id,
             class_id: d.class_id,
             confidence: d.confidence,
             reported: false,
@@ -735,8 +810,89 @@ impl SortTracker {
             kalman: BboxKalman::initiate(d.bbox, noise, var),
             lifecycle,
             reid,
+            course: Course {
+                trail,
+                length: 1,
+                ..Course::default()
+            },
         });
         self.matched_detection.push(Some(index));
+    }
+
+    /// Boxes a target's trail keeps: what the projection reads, and what a target on probation has shown.
+    fn trail_cap(&self) -> usize {
+        let cfg = &self.config.trajectory;
+        (cfg.prep_length as usize)
+            .max(self.config.targets.probation_age as usize + 2)
+            .max(1)
+    }
+
+    /// Tracklet prediction: stores the path of each target lost in this frame, and drops those of
+    /// targets the detector found again.
+    fn store_tracklets(&mut self, lost: &[usize], found: &[u64]) {
+        let params = Params::of(&self.config);
+        for &key in found {
+            self.tracklets.found(key);
+        }
+        for &index in lost {
+            let t = &self.targets[index];
+            self.tracklets.lose(
+                &Lost {
+                    key: t.key,
+                    id: t.id,
+                    class_id: t.class_id,
+                    trail: &t.course.trail,
+                    length: t.course.length,
+                    gallery: t.reid.as_ref().map(TargetReid::gallery),
+                },
+                &params,
+            );
+        }
+    }
+
+    /// Target id acquisition and tracklet fusion: each target validated in this frame is checked against
+    /// the tracklets; one that matches takes the tracklet's id and its gallery, and the target the
+    /// tracklet came from, when it is still tracked in shadow mode, is dropped. Returns the keys of the
+    /// dropped targets.
+    fn acquire(&mut self) -> Vec<u64> {
+        let candidates: Vec<usize> = (0..self.targets.len())
+            .filter(|&i| {
+                let t = &self.targets[i];
+                t.lifecycle.state() == TargetState::Active && !t.course.acquired
+            })
+            .collect();
+        for &i in &candidates {
+            self.targets[i].course.acquired = true;
+        }
+        let params = Params::of(&self.config);
+        let newcomers: Vec<Newcomer<'_>> = candidates
+            .iter()
+            .map(|&i| {
+                let t = &self.targets[i];
+                Newcomer {
+                    class_id: t.class_id,
+                    trail: &t.course.trail,
+                    gallery: t.reid.as_ref().map(TargetReid::gallery),
+                }
+            })
+            .collect();
+        let fusions = self.tracklets.acquire(&newcomers, &params);
+        let cap = self.trail_cap();
+        let mut dropped = Vec::with_capacity(fusions.len());
+        for (row, tracklet) in fusions {
+            dropped.push(tracklet.key);
+            fuse(&mut self.targets[candidates[row]], tracklet, cap);
+        }
+        let mut keep = Vec::with_capacity(self.targets.len());
+        self.targets.retain(|t| {
+            let stays = !dropped.contains(&t.key);
+            keep.push(stays);
+            stays
+        });
+        let mut flags = keep.into_iter();
+        self.matched_detection
+            .retain(|_| flags.next().unwrap_or(false));
+        dropped
     }
 
     fn report(
@@ -771,6 +927,23 @@ impl SortTracker {
             features,
             ended_appearance,
         }
+    }
+}
+
+/// The target takes over the tracklet it matched: its id, its life so far, its trail and its gallery.
+fn fuse(target: &mut Target, tracklet: Tracklet, trail_cap: usize) {
+    target.id = tracklet.id;
+    // The id was reported before, so the target is reported ended when it ends.
+    target.reported = true;
+    target.course.length = target.course.length.saturating_add(tracklet.length);
+    let mut trail = tracklet.trail;
+    trail.append(&mut target.course.trail);
+    while trail.len() > trail_cap {
+        trail.pop_front();
+    }
+    target.course.trail = trail;
+    if let (Some(reid), Some(gallery)) = (&mut target.reid, tracklet.gallery) {
+        reid.absorb(gallery);
     }
 }
 
