@@ -38,17 +38,17 @@ def seeded(pg):
         neighbour = make_project(conn, f'runs-nb-{uuid.uuid4().hex[:8]}')
         conn.execute(
             'WITH j AS (INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, '
-            "created_at) SELECT %(p)s, 'train', 'jobs', 'completed', interval '1 hour', 'test', "
-            "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g RETURNING id) "
+            "created_at, finished_at) SELECT %(p)s, 'train', 'jobs', 'completed', interval '1 hour', 'test', "
+            "now() - g * interval '1 minute', now() FROM generate_series(1, %(n)s) g RETURNING id) "
             'INSERT INTO training_runs (project_id, job_id, spec, class_names, family, base_model, '
             "artifact_prefix) SELECT %(p)s, id, '{}', '{car}', 'yolo26', 'yolo26n', 'runs/' || id FROM j",
             {'p': project, 'n': RUNS},
         )
         for owner in (project, neighbour):
             conn.execute(
-                'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, created_at) '
-                "SELECT %(p)s, 'library_places', 'jobs', 'completed', interval '1 hour', 'test', "
-                "now() - g * interval '1 second' FROM generate_series(1, %(n)s) g",
+                'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, created_at, '
+                "finished_at) SELECT %(p)s, 'library_places', 'jobs', 'completed', interval '1 hour', 'test', "
+                "now() - g * interval '1 second', now() FROM generate_series(1, %(n)s) g",
                 {'p': owner, 'n': OTHER_JOBS // 2},
             )
         conn.execute('ANALYZE jobs')
