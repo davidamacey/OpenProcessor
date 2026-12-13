@@ -123,6 +123,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The open-vocabulary sweep and drain find the photos ingest marked pending.** The pending-photo read left out every row with no reason (`reason IS DISTINCT FROM NULL` is false for a NULL reason), so the sweep started no drain and a drain read nothing.
 - **The memberless-alert delete probes each alert's members by key.** The `NOT EXISTS` became an anti join over a scan of every project's sightings; it is one probe of `pk_following_alert_sightings` per alert.
 - **The re-analysis read of videos that lack a stage probes each video's ledger row by its primary key.** The `NOT EXISTS` became an anti join that sorted or hashed the refusal rows; it is a per-video probe again.
 - **A burned copy names a fallback only with its method.** Revision `0092_outbound_fallback_check` makes `ck_outbound_copies_fallback` refuse a fallback with no method: the expression of revision `0082` was NULL there, and a CHECK passes a NULL.
