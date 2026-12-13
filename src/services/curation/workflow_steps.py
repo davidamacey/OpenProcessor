@@ -13,15 +13,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from sqlalchemy import exists, func, select
-
-from src.db.models.jobs import Job
-from src.db.models.training import Promotion, TrainingRun
-from src.db.repos import near_dup as near_dup_repo, settings as settings_repo
+from src.db.repos import near_dup as near_dup_repo, settings as settings_repo, workflow_reads
 from src.db.repos.photo_reads import photo_totals
 from src.db.repos.review_counts import has_probe_predictions, tab_totals
 from src.db.session import project_tx
-from src.domain import job_states as js
 from src.domain.class_hotkeys import free_letters
 from src.schemas.curation.workflow_steps import DetailLink, WorkflowStep, WorkflowSteps
 from src.services.classes.registry import keymap_letters
@@ -319,20 +314,6 @@ def build_steps(f: WorkflowFacts) -> WorkflowSteps:
     )
 
 
-async def _finished_run_classes(session: AsyncSession, project: uuid.UUID) -> list[list[str]]:
-    """The class names of each finished run of the project, newest first."""
-    stmt = (
-        select(TrainingRun.class_names)
-        .join(Job, Job.id == TrainingRun.job_id)
-        .where(
-            TrainingRun.project_id == project,
-            Job.status.in_((js.COMPLETED, js.COMPLETED_WITH_ERRORS)),
-        )
-        .order_by(Job.created_at.desc(), Job.id.desc())
-    )
-    return [list(names) for names in (await session.execute(stmt)).scalars()]
-
-
 def classes_left_out(
     classes: list[Any], counts: ClassCounts, latest_finished: list[list[str]]
 ) -> int:
@@ -349,15 +330,6 @@ def classes_left_out(
         and counts.trainable(c.class_id) >= HARD_MIN_CROPS_PER_CLASS
         and c.class_name not in trained
     )
-
-
-async def _flag(session: AsyncSession, query: Any) -> bool:
-    return bool((await session.execute(select(exists(query)))).scalar_one())
-
-
-async def _count(session: AsyncSession, model: Any, project: uuid.UUID) -> int:
-    stmt = select(func.count()).select_from(model).where(model.project_id == project)
-    return int((await session.execute(stmt)).scalar_one())
 
 
 def class_facts(
@@ -400,7 +372,7 @@ async def gather_facts(
         active, missing, below, free = class_facts(
             classes, counts, await keymap_letters(session, project)
         )
-        finished = await _finished_run_classes(session, project)
+        finished = await workflow_reads.finished_run_classes(session, project)
         partitions = await list_partitions(session, target='item', limit=1)
         serving = await serving_partition_id(
             session, project=project, target='item', level=ITEM_LEVEL
@@ -418,7 +390,7 @@ async def gather_facts(
             image_near_dup_run=await near_dup_repo.current_run(session, project, 'image')
             is not None,
             exports=len(await asyncio.to_thread(scan_export_datasets)),
-            training_runs=await _count(session, TrainingRun, project),
+            training_runs=await workflow_reads.count_training_runs(session, project),
             training_finished=len(finished),
             training_classes_missing=classes_left_out(classes, counts, finished[:1]),
             probe_scored=probe_scored,
@@ -428,10 +400,5 @@ async def gather_facts(
             detector_classes_missing=len(plan.create),
             detector_items_undecided=plan.items,
             machine_labels_unchecked=unchecked,
-            promoted_model=await _flag(
-                session,
-                select(Promotion.id).where(
-                    Promotion.project_id == project, Promotion.superseded_at.is_(None)
-                ),
-            ),
+            promoted_model=await workflow_reads.has_live_promotion(session, project),
         )
