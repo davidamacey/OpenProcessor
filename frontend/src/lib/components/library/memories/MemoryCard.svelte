@@ -25,6 +25,8 @@
     title={memory.title}
     detail={memoryLine(memory)}
     coverUrl={memory.cover_url}
+    redact={memory.redact}
+    redactPending={memory.redact_pending}
     icon="memories"
     testid="memory-link"
   />

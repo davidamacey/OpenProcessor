@@ -25,7 +25,7 @@ each video opens where its best track is seen. Any other filter-only search is t
 
 On the first page of a typed query of at least :data:`COLLECTION_MIN_CHARS` characters the answer also names
 the events, trips, albums and memories whose title, description or note match the words
-(:func:`collections_found`): at most ten, each served only while it holds a photo the person may see.
+(:func:`~src.services.library.search_collections.collections_found`): at most ten, each served only while it holds a photo the person may see.
 """
 
 from __future__ import annotations
@@ -35,14 +35,9 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import (
-    entity_words,
-    library_event_reads,
-    library_memory_reads as eligible_reads,
-    library_memory_views as memory_views,
     library_search_reads as reads,
     library_smart_albums as smart_album_repo,
     library_video_reads,
@@ -78,18 +73,18 @@ from src.schemas.curation.library_search import (
 )
 from src.schemas.curation.library_today import CollectionHit
 from src.schemas.curation.library_video_analysis import VideoMoments
-from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
-from src.services.library import event_lists, plate_text_filter, query, settings, timeline
+from src.services.library import plate_text_filter, query, settings, timeline
 from src.services.library.exclusion_filters import view_filter, visible_photo_keys
 from src.services.library.meanings import document
-from src.services.library.memories.eligibility import eligibility
 from src.services.library.people.listing import person_wire
+from src.services.library.search_collections import collections_found
 from src.services.library.search_language import search_text
 from src.services.library.tiles import keyed_tiles_for
 from src.services.library.video import moments
+from src.services.privacy.cover_redaction import covers_by_key
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
 
@@ -112,10 +107,6 @@ RRF_RANK_CONSTANT = 60
 SEARCH_DEPTH = 500
 COLLECTION_MIN_CHARS = 2
 """A typed query shorter than this names no collections: one letter would match half the titles."""
-KIND_LABELS = {
-    'en': {'event': 'Event', 'trip': 'Trip', 'album': 'Album', 'memory': 'Memory'},
-}
-"""The kind of a collection hit in the library's language (the languages of ``settings.TITLE_LANGUAGES``)."""
 """How many ranked photos each list reads; the fused list holds at most twice this."""
 _SORT_ID = 'library_search'
 
@@ -677,7 +668,10 @@ async def search_neighbours(
         before_keys, after_keys = around(ranked.keys, at, q.reach)
         pictures = await pin_pictures(session, [*before_keys, *after_keys])
         kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
-    return timeline.neighbours_answer(before_keys, after_keys, pictures, kinds, at, total)
+        redactions = await covers_by_key(session, project_id, [*before_keys, *after_keys])
+    return timeline.neighbours_answer(
+        before_keys, after_keys, pictures, kinds, redactions, at, total
+    )
 
 
 class _Prepared(NamedTuple):
@@ -820,110 +814,6 @@ def _answer(
     )
 
 
-@dataclass(frozen=True)
-class _Shown:
-    """What a person may see of a collection: its title, how many photos and the cover."""
-
-    title: str
-    photo_count: int
-    cover_url: str | None
-
-
-async def _album_shown(
-    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[entity_words.CollectionRow]
-) -> dict[int, _Shown]:
-    """The albums among ``rows`` that hold a photo the library's view keeps, with that count and the
-    first photo by time as the cover (one statement by keys: the grid's own filter)."""
-    if not rows:
-        return {}
-    f = LibraryFilterSpec()
-    built = query.build(await timeline.scope_for(session, project_id, f), query.ListSpec(f))
-    summaries = await library_event_reads.member_summaries(
-        session, [r.entity_key for r in rows], built.where, built.params
-    )
-    covers = await pin_pictures(session, [s.cover_photo_key for s in summaries.values()])
-    base = project_api_base()
-    shown: dict[int, _Shown] = {}
-    for r in rows:
-        if (summary := summaries.get(r.entity_key)) is None:
-            continue
-        cover = covers.get(summary.cover_photo_key) if summary.cover_photo_key is not None else None
-        shown[r.entity_key] = _Shown(
-            r.name or '',
-            summary.n,
-            None if cover is None else picture_thumbnail_url(base, cover),
-        )
-    return shown
-
-
-async def _memory_shown(
-    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[entity_words.CollectionRow]
-) -> dict[int, _Shown]:
-    """The memories among ``rows`` that hold a photo a memory may show now (the eligibility of created
-    outputs, as the memories list applies it). Opens its own transactions."""
-    if not rows:
-        return {}
-    e = await eligibility(session, project_id)
-    keys = [r.entity_key for r in rows]
-    async with project_tx(session, project_id):
-        counts = await eligible_reads.eligible_counts(
-            session, project_id, keys, e.member_where, e.params
-        )
-        covers = await memory_views.eligible_covers(
-            session, project_id, keys, e.member_where, e.params
-        )
-        pictures = await pin_pictures(session, list(covers.values()))
-    base = project_api_base()
-    return {
-        r.entity_key: _Shown(
-            r.name or '',
-            counts[r.entity_key],
-            picture_thumbnail_url(base, pictures[covers[r.entity_key]]),
-        )
-        for r in rows
-        if counts.get(r.entity_key) and covers.get(r.entity_key) in pictures
-    }
-
-
-async def collections_found(
-    session: AsyncSession, project_id: uuid.UUID, words: str
-) -> list[CollectionHit]:
-    """The events, trips, albums and memories whose title, description or note match ``words``, newest
-    change first, at most ten (statement N1), each only while it holds a photo the person may see: an
-    event or trip as the events list counts it, an album as the grid does, a memory as the memories list
-    does. A dismissed memory and a hidden album are never found. No query per collection: one read for
-    the words, then one by keys for each kind. Call it outside ``project_tx``."""
-    async with project_tx(session, project_id):
-        rows = await entity_words.find_collections(session, project_id, words)
-        if not rows:
-            return []
-        language = (await settings.read_values(session, project_id)).language
-        of = {k: [r for r in rows if r.kind == k] for k in KIND_LABELS['en']}
-        event_keys = [r.entity_key for k in ('event', 'trip') for r in of[k]]
-        cards = await event_lists.cards_of(session, project_id, event_keys) if event_keys else {}
-        albums = await _album_shown(session, project_id, of['album'])
-    memories = await _memory_shown(session, project_id, of['memory'])
-    shown = {
-        **{k: _Shown(c.title, c.photo_count, c.cover_url) for k, c in cards.items()},
-        **albums,
-        **memories,
-    }
-    labels = KIND_LABELS[language]
-    return [
-        CollectionHit(
-            kind=r.kind,
-            kind_label=labels[r.kind],
-            collection_id=str(r.entity_id),
-            title=shown[r.entity_key].title,
-            snippet=(r.snippet or '').strip() or None,
-            photo_count=shown[r.entity_key].photo_count,
-            cover_url=shown[r.entity_key].cover_url,
-        )
-        for r in rows
-        if r.entity_key in shown
-    ]
-
-
 def _suggest_names(prefix: str) -> list[tuple[str, str]]:
     low = prefix.casefold()
     return sorted(
@@ -980,7 +870,6 @@ __all__ = [
     'TextEncoder',
     'above_floor',
     'class_ranked',
-    'collections_found',
     'encode_query_text',
     'frame_space',
     'fuse_ranked',

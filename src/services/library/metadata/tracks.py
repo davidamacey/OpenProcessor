@@ -76,6 +76,7 @@ from src.services.curation.list_cursor import (
     split_rows,
 )
 from src.services.library.exclusion_filters import view_filter
+from src.services.privacy.cover_redaction import covers_by_key, served
 
 
 if TYPE_CHECKING:
@@ -86,6 +87,7 @@ if TYPE_CHECKING:
 
     from src.schemas.curation.library_metadata import TrackQuery, TracksQuery
     from src.schemas.curation.library_organise import PageQuery
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 COARSEN_PAGE: Final = 20
@@ -355,6 +357,7 @@ async def track_detail(
             view=view.where,
             view_params=view.params,
         )
+        redactions = await covers_by_key(session, project_id, [r['photo_key'] for r in along])
     page = points[: query.limit]
     more = len(points) > query.limit
     prefix = project_api_base()
@@ -374,11 +377,11 @@ async def track_detail(
         next_points_cursor=(
             encode_cursor(POINTS_CURSOR_SORT, [page[-1]['seq']]) if more and page else None
         ),
-        photos_along=[_photo_along(r, prefix) for r in along],
+        photos_along=[_photo_along(r, prefix, redactions[r['photo_key']]) for r in along],
     )
 
 
-def _photo_along(row: Mapping[str, Any], prefix: str) -> PhotoAlong:
+def _photo_along(row: Mapping[str, Any], prefix: str, redaction: PhotoRedaction) -> PhotoAlong:
     image_id = to_wire(row['image_id'])
     return PhotoAlong(
         image_id=image_id,
@@ -388,6 +391,7 @@ def _photo_along(row: Mapping[str, Any], prefix: str) -> PhotoAlong:
         taken_utc=_iso_z(as_utc(row['taken_utc'])),
         lat=row['lat'],
         lon=row['lon'],
+        **served(redaction),
     )
 
 

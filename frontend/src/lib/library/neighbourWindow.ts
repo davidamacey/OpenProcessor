@@ -4,7 +4,7 @@
  * are the same list, so stepping to one of them is answered from it (its own window is a slice) and
  * only the side that ran out is read again.
  */
-import type { PhotoNeighbours } from '$contracts/ts/libraryWire';
+import type { PhotoNeighbours, PictureRedaction } from '$contracts/ts/libraryWire';
 
 /** The most photos each side one read can ask for: the route's `reach` maximum, which
  *  `neighbourWindow.test.ts` pins to the generated contract. */
@@ -43,19 +43,36 @@ export function kindHeld(id: string, windows: Iterable<Held>): string | null {
   return null;
 }
 
+/** What is known of the photo a window was read for, which the route lists no picture for: its served
+ *  thumbnail ('' when none is known) and what is drawn over it. */
+export interface OwnPicture {
+  thumbnailUrl: string;
+  redaction: PictureRedaction;
+}
+
 /** The photos of the window in list order, with the photo it was read for at `at`. */
 function ordered(
   id: string,
   kind: string,
-  thumbnailUrl: string,
+  own: OwnPicture,
   n: PhotoNeighbours,
-): { ids: string[]; kinds: string[]; urls: string[]; previews: string[]; at: number } {
+): {
+  ids: string[];
+  kinds: string[];
+  urls: string[];
+  previews: string[];
+  redactions: PictureRedaction[];
+  at: number;
+} {
   return {
     ids: [...n.before].reverse().concat(id, n.after),
     kinds: [...n.before_kinds].reverse().concat(kind, n.after_kinds),
     urls: [...n.before_thumbnail_urls]
       .reverse()
-      .concat(thumbnailUrl, n.after_thumbnail_urls),
+      .concat(own.thumbnailUrl, n.after_thumbnail_urls),
+    redactions: [...n.before_redactions]
+      .reverse()
+      .concat(own.redaction, n.after_redactions),
     // The route serves no preview for the photo it was read for, and that one is on screen.
     previews: [...n.before_preview_urls].reverse().concat('', n.after_preview_urls),
     at: n.before.length,
@@ -63,15 +80,15 @@ function ordered(
 }
 
 /** Every other photo of the window as if it had been read: its own before and after are the slices
- *  of the same list, its place shifts by how far it is from the photo read. `thumbnailUrl` is the
- *  served thumbnail of the photo read (the route serves none for it), '' when none is known. */
+ *  of the same list, its place shifts by how far it is from the photo read. `own` is what is known
+ *  of the photo read (the route serves no picture for it). */
 export function around(
   id: string,
   kind: string,
-  thumbnailUrl: string,
+  own: OwnPicture,
   held: Held,
 ): Map<string, Held> {
-  const { ids, kinds, urls, previews, at } = ordered(id, kind, thumbnailUrl, held.n);
+  const { ids, kinds, urls, previews, redactions, at } = ordered(id, kind, own, held.n);
   const out = new Map<string, Held>();
   ids.forEach((other, j) => {
     if (j === at) return;
@@ -83,6 +100,8 @@ export function around(
     const afterUrls = urls.slice(j + 1);
     const beforePreviews = previews.slice(0, j).reverse();
     const afterPreviews = previews.slice(j + 1);
+    const beforeRedactions = redactions.slice(0, j).reverse();
+    const afterRedactions = redactions.slice(j + 1);
     out.set(other, {
       n: {
         ...held.n,
@@ -94,6 +113,8 @@ export function around(
         after_thumbnail_urls: afterUrls,
         before_preview_urls: beforePreviews,
         after_preview_urls: afterPreviews,
+        before_redactions: beforeRedactions,
+        after_redactions: afterRedactions,
         position: held.n.position === null ? null : held.n.position + (j - at),
       },
       before: held.before === Infinity ? Infinity : before.length,

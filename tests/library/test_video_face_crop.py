@@ -29,6 +29,20 @@ IMAGE = uuid.UUID(int=5)
 BOX = (0.3, 0.3, 0.5, 0.5)
 
 
+def _faces_shown(monkeypatch: pytest.MonkeyPatch, *, covered: bool = False) -> None:
+    """The route reads the in-app action of faces in a short transaction first: answer it without a database."""
+
+    @contextlib.asynccontextmanager
+    async def transaction(*_a: Any) -> Any:
+        yield None
+
+    async def is_covered(*_a: Any) -> bool:
+        return covered
+
+    monkeypatch.setattr(library_people, 'project_tx', transaction)
+    monkeypatch.setattr(library_people, 'faces_covered', is_covered)
+
+
 def _video() -> DerivedPhoto:
     return DerivedPhoto(IMAGE.hex, '/data/clip.mp4', 'source/clip.mp4', None, 'video')
 
@@ -90,6 +104,7 @@ async def test_the_thumbnail_of_a_video_face_asks_the_engine_for_a_cut_of_the_st
 
     monkeypatch.setattr(library_people, 'async_session_factory', lambda: lambda: session())
     monkeypatch.setattr(library_people, 'current_project_id', lambda: uuid.UUID(int=1))
+    _faces_shown(monkeypatch)
     monkeypatch.setattr(library_people.faces, 'face_crop', face_crop)
     monkeypatch.setattr(library_people, 'find_photo', find)
     monkeypatch.setattr(library_people, 'derived_photo', lambda _source: _video())
@@ -102,6 +117,31 @@ async def test_the_thumbnail_of_a_video_face_asks_the_engine_for_a_cut_of_the_st
     [photo] = asked
     assert photo.storage_key == STILL
     assert photo.media_kind == 'photo'
+
+
+@pytest.mark.asyncio
+async def test_no_face_picture_is_served_while_faces_are_blurred_or_covered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A face crop is the covered subject whole: the route answers 404 before it reads the face or cuts anything."""
+    read: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    async def face_crop(*_a: Any) -> tuple[reads.FaceForCrop, str]:
+        read.append('face_crop')
+        return _found(STILL), IMAGE.hex
+
+    monkeypatch.setattr(library_people, 'async_session_factory', lambda: lambda: session())
+    monkeypatch.setattr(library_people, 'current_project_id', lambda: uuid.UUID(int=1))
+    monkeypatch.setattr(library_people.faces, 'face_crop', face_crop)
+    _faces_shown(monkeypatch, covered=True)
+    with pytest.raises(RequestRejectedError) as refused:
+        await library_people.get_face_thumbnail(uuid.UUID(int=9).hex, FaceThumbnailQuery(size=160))
+    assert refused.value.status_code == 404
+    assert read == []
 
 
 @pytest.mark.asyncio
@@ -173,6 +213,7 @@ async def test_the_thumbnail_of_a_video_face_whose_still_cannot_be_read_is_the_t
 
     monkeypatch.setattr(library_people, 'async_session_factory', lambda: lambda: session())
     monkeypatch.setattr(library_people, 'current_project_id', lambda: uuid.UUID(int=1))
+    _faces_shown(monkeypatch)
     monkeypatch.setattr(library_people.faces, 'face_crop', face_crop)
     monkeypatch.setattr(library_people, 'find_photo', find)
     monkeypatch.setattr(library_people, 'derived_photo', lambda _source: _video())

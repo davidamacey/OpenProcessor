@@ -973,6 +973,8 @@
             "description": null,
             "kind": "manual",
             "member_count": 120,
+            "redact": [],
+            "redact_pending": false,
             "revision": 3,
             "sort": "position",
             "title": "Portugal 2019"
@@ -1018,6 +1020,20 @@
             "title": "Member Count",
             "type": "integer"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -1037,6 +1053,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "album_id",
           "kind",
           "title",
@@ -1697,6 +1715,8 @@
                 "description": null,
                 "kind": "manual",
                 "member_count": 120,
+                "redact": [],
+                "redact_pending": false,
                 "revision": 3,
                 "sort": "position",
                 "title": "Portugal 2019"
@@ -5403,6 +5423,8 @@
             "mode": "sync",
             "photo_count": 64,
             "photo_count_capped": false,
+            "redact": [],
+            "redact_pending": false,
             "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
             "state": "suggested",
             "title": "Lisbon weekend"
@@ -5455,6 +5477,20 @@
             "title": "Photo Count Capped",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "smart_album_id": {
             "title": "Smart Album Id",
             "type": "string"
@@ -5474,6 +5510,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "smart_album_id",
           "title",
           "state",
@@ -5538,6 +5576,8 @@
                 "mode": "sync",
                 "photo_count": 64,
                 "photo_count_capped": false,
+                "redact": [],
+                "redact_pending": false,
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
                 "state": "suggested",
                 "title": "Lisbon weekend"
@@ -5923,6 +5963,8 @@
               "kind": "event",
               "photo_count": 84,
               "place_label": "Sintra, Portugal",
+              "redact": [],
+              "redact_pending": false,
               "start_local": "2026-06-13T10:02:00",
               "title": "Saturday in Sintra"
             },
@@ -6086,6 +6128,8 @@
                   "kind": "event",
                   "photo_count": 84,
                   "place_label": "Sintra, Portugal",
+                  "redact": [],
+                  "redact_pending": false,
                   "start_local": "2026-06-13T10:02:00",
                   "title": "Saturday in Sintra"
                 },
@@ -8292,6 +8336,8 @@
             "kind": "trip",
             "kind_label": "Trip",
             "photo_count": 120,
+            "redact": [],
+            "redact_pending": false,
             "snippet": "We stayed an extra night.",
             "title": "Lisbon, June 2026"
           }
@@ -8333,6 +8379,20 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "snippet": {
             "anyOf": [
               {
@@ -8351,6 +8411,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "kind",
           "kind_label",
           "collection_id",
@@ -11380,6 +11442,8 @@
             "note_suggestion": null,
             "photo_count": 84,
             "place_label": "Sintra, Portugal",
+            "redact": [],
+            "redact_pending": false,
             "revision": 2,
             "start_local": "2026-06-13T10:02:00",
             "title": "Saturday in Sintra"
@@ -11481,6 +11545,20 @@
             "description": "Null under the location policy `drop`.",
             "title": "Place Label"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "default": 0,
             "description": "Send as `expected_revision` with a change.",
@@ -11498,6 +11576,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "event_id",
           "kind",
           "title",
@@ -11533,6 +11613,8 @@
             "kind": "event",
             "photo_count": 84,
             "place_label": "Sintra, Portugal",
+            "redact": [],
+            "redact_pending": false,
             "start_local": "2026-06-13T10:02:00",
             "title": "Saturday in Sintra"
           }
@@ -11591,6 +11673,20 @@
             "description": "Null under the location policy `drop`.",
             "title": "Place Label"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "start_local": {
             "title": "Start Local",
             "type": "string"
@@ -11601,6 +11697,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "event_id",
           "kind",
           "title",
@@ -11801,6 +11899,8 @@
                 "kind": "event",
                 "photo_count": 84,
                 "place_label": "Sintra, Portugal",
+                "redact": [],
+                "redact_pending": false,
                 "start_local": "2026-06-13T10:02:00",
                 "title": "Saturday in Sintra"
               }
@@ -19789,6 +19889,8 @@
                 "kind": "trip",
                 "kind_label": "Trip",
                 "photo_count": 120,
+                "redact": [],
+                "redact_pending": false,
                 "snippet": "We stayed an extra night.",
                 "title": "Lisbon, June 2026"
               }
@@ -22131,6 +22233,8 @@
             "label": "Beach",
             "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
             "name": "beach",
+            "redact": [],
+            "redact_pending": false,
             "threshold": "measured"
           }
         ],
@@ -22182,6 +22286,20 @@
             "title": "Name",
             "type": "string"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "threshold": {
             "description": "`measured`: the thing's own threshold for the library's image model was used; `phrase_floor`: it has none and the encoder's general limit was used.",
             "enum": [
@@ -22193,6 +22311,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "meaning_id",
           "name",
           "label",
@@ -22226,6 +22346,8 @@
                 "label": "Beach",
                 "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
                 "name": "beach",
+                "redact": [],
+                "redact_pending": false,
                 "threshold": "measured"
               }
             ],
@@ -22859,6 +22981,8 @@
                 "period_start": "2026-06-10",
                 "photo_count": 120,
                 "recurring": false,
+                "redact": [],
+                "redact_pending": false,
                 "stage": "ready",
                 "state": "suggested",
                 "subtitle": "5 days",
@@ -23178,6 +23302,8 @@
               }
             ],
             "recurring": false,
+            "redact": [],
+            "redact_pending": false,
             "revision": 4,
             "score_terms": {
               "people": 1.1,
@@ -23333,6 +23459,20 @@
             "title": "Recurring",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "description": "Send as `expected_revision` with a change.",
             "title": "Revision",
@@ -23440,6 +23580,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "memory_id",
           "kind",
           "title",
@@ -23903,6 +24045,8 @@
             "period_start": "2026-06-10",
             "photo_count": 120,
             "recurring": false,
+            "redact": [],
+            "redact_pending": false,
             "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
@@ -23987,6 +24131,20 @@
             "title": "Recurring",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "stage": {
             "default": "ready",
             "description": "`draft` while the period is still collecting photos.",
@@ -24041,6 +24199,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "memory_id",
           "kind",
           "title",
@@ -28277,6 +28437,7 @@
                 "type": "null"
               }
             ],
+            "description": "The person's cover face crop; null for a person with no face picture, and while the in-app display action of faces is `blur` or `hide` (the crop is the covered subject whole).",
             "title": "Cover Url"
           },
           "face_count": {
@@ -28387,6 +28548,7 @@
                 "type": "null"
               }
             ],
+            "description": "The person's cover face crop; null for a person with no face picture, and while the in-app display action of faces is `blur` or `hide` (the crop is the covered subject whole).",
             "title": "Cover Url"
           },
           "hidden": {
@@ -29960,6 +30122,8 @@
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "lat": 38.72,
             "lon": -9.14,
+            "redact": [],
+            "redact_pending": false,
             "taken_utc": "2019-06-14T09:12:00Z",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=0123456789ab"
           }
@@ -29977,6 +30141,20 @@
             "title": "Lon",
             "type": "number"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "taken_utc": {
             "title": "Taken Utc",
             "type": "string"
@@ -29987,6 +30165,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "image_id",
           "thumbnail_url",
           "taken_utc",
@@ -31108,12 +31288,19 @@
             "after_preview_urls": [
               "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview?c=3f9a1c04d2b7"
             ],
+            "after_redactions": [
+              {
+                "redact": [],
+                "redact_pending": false
+              }
+            ],
             "after_thumbnail_urls": [
               "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
             ],
             "before": [],
             "before_kinds": [],
             "before_preview_urls": [],
+            "before_redactions": [],
             "before_thumbnail_urls": [],
             "position": 0,
             "total": 412,
@@ -31150,6 +31337,14 @@
             "title": "After Preview Urls",
             "type": "array"
           },
+          "after_redactions": {
+            "description": "What to draw over the thumbnail of each id of `after`, same order; empty exactly when `after_thumbnail_urls` is.",
+            "items": {
+              "$ref": "#/components/schemas/PictureRedaction"
+            },
+            "title": "After Redactions",
+            "type": "array"
+          },
           "after_thumbnail_urls": {
             "description": "The served thumbnail url of each id of `after`, same order, with the content cache key; empty when not served.",
             "items": {
@@ -31184,6 +31379,14 @@
               "type": "string"
             },
             "title": "Before Preview Urls",
+            "type": "array"
+          },
+          "before_redactions": {
+            "description": "What to draw over the thumbnail of each id of `before`, same order (the filmstrip); the boxes are empty under the action `show`. Empty exactly when `before_thumbnail_urls` is.",
+            "items": {
+              "$ref": "#/components/schemas/PictureRedaction"
+            },
+            "title": "Before Redactions",
             "type": "array"
           },
           "before_thumbnail_urls": {
@@ -31230,6 +31433,8 @@
           "after_thumbnail_urls",
           "before_preview_urls",
           "after_preview_urls",
+          "before_redactions",
+          "after_redactions",
           "position",
           "total",
           "total_capped",
@@ -32211,6 +32416,49 @@
         "title": "PhotosViewedRequest",
         "type": "object"
       },
+      "PictureRedaction": {
+        "additionalProperties": false,
+        "description": "What to draw over one in-app picture that stands for a photo: the boxes of the covered faces and plates and\nwhether they are all there yet. A card whose cover is a photo, or a list entry for a photo, inherits it (or\ncarries one per picture in a list); under the action `show` the list is empty and `redact_pending` false.",
+        "examples": [
+          {
+            "redact": [
+              {
+                "box": [
+                  0.41,
+                  0.52,
+                  0.58,
+                  0.61
+                ],
+                "kind": "plate",
+                "style": "blur"
+              }
+            ],
+            "redact_pending": false
+          }
+        ],
+        "properties": {
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "redact",
+          "redact_pending"
+        ],
+        "title": "PictureRedaction",
+        "type": "object"
+      },
       "PinSet": {
         "additionalProperties": false,
         "description": "``PUT /account/pin`` (step-up): set or reset; locked photos stay locked.",
@@ -32262,7 +32510,9 @@
             "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "key": "country:PT",
             "name": "Portugal",
-            "photo_count": 1200
+            "photo_count": 1200,
+            "redact": [],
+            "redact_pending": false
           }
         ],
         "properties": {
@@ -32288,9 +32538,25 @@
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "key",
           "name",
           "photo_count",
@@ -32494,7 +32760,9 @@
                 "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "key": "country:PT",
                 "name": "Portugal",
-                "photo_count": 1200
+                "photo_count": 1200,
+                "redact": [],
+                "redact_pending": false
               }
             ],
             "total": 1,
@@ -34534,6 +34802,8 @@
             "photo_count": 60,
             "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
             "profile_title": "Prodigi photo book",
+            "redact": [],
+            "redact_pending": false,
             "state": "draft",
             "title": "Summer in Lisbon",
             "updated_at": "2026-12-04T10:15:00Z"
@@ -34610,6 +34880,20 @@
             "title": "Profile Title",
             "type": "string"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "laying_out",
@@ -34629,6 +34913,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "print_id",
           "kind",
           "title",
@@ -35566,6 +35852,8 @@
                 "ppi": 212.0,
                 "ppi_level": "soft",
                 "ppi_words": "May look soft at this size.",
+                "redact": [],
+                "redact_pending": false,
                 "slot_id": "s1",
                 "stale": false,
                 "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
@@ -36163,6 +36451,8 @@
             "ppi": 212.0,
             "ppi_level": "soft",
             "ppi_words": "May look soft at this size.",
+            "redact": [],
+            "redact_pending": false,
             "slot_id": "s1",
             "stale": false,
             "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
@@ -36255,6 +36545,20 @@
             "description": "The sentence for `ppi_level`; null when `stale`.",
             "title": "Ppi Words"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "slot_id": {
             "title": "Slot Id",
             "type": "string"
@@ -36277,6 +36581,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "slot_id",
           "box_mm",
           "image_id",
@@ -36735,6 +37041,8 @@
                 "photo_count": 60,
                 "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
                 "profile_title": "Prodigi photo book",
+                "redact": [],
+                "redact_pending": false,
                 "state": "draft",
                 "title": "Summer in Lisbon",
                 "updated_at": "2026-12-04T10:15:00Z"
@@ -44290,6 +44598,8 @@
             "n_added": 0,
             "n_removed": 0,
             "pinned": false,
+            "redact": [],
+            "redact_pending": false,
             "revision": 1,
             "rule": {
               "match": "all",
@@ -44332,6 +44642,8 @@
             "n_added": 3,
             "n_removed": 1,
             "pinned": false,
+            "redact": [],
+            "redact_pending": false,
             "revision": 1,
             "rule": {
               "match": "all",
@@ -44426,6 +44738,20 @@
             "title": "Pinned",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -44454,6 +44780,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "smart_album_id",
           "title",
           "kind",
@@ -44609,6 +44937,8 @@
               "n_added": 0,
               "n_removed": 0,
               "pinned": false,
+              "redact": [],
+              "redact_pending": false,
               "revision": 1,
               "rule": {
                 "match": "all",
@@ -44743,6 +45073,8 @@
                 "n_added": 0,
                 "n_removed": 0,
                 "pinned": false,
+                "redact": [],
+                "redact_pending": false,
                 "revision": 1,
                 "rule": {
                   "match": "all",
@@ -50323,6 +50655,8 @@
                 "mode": "sync",
                 "photo_count": 64,
                 "photo_count_capped": false,
+                "redact": [],
+                "redact_pending": false,
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
                 "state": "suggested",
                 "title": "Lisbon weekend"
@@ -50378,6 +50712,8 @@
                   "period_start": "2026-06-10",
                   "photo_count": 120,
                   "recurring": false,
+                  "redact": [],
+                  "redact_pending": false,
                   "stage": "ready",
                   "state": "suggested",
                   "subtitle": "5 days",
@@ -50517,6 +50853,8 @@
               "period_start": "2026-06-10",
               "photo_count": 120,
               "recurring": false,
+              "redact": [],
+              "redact_pending": false,
               "stage": "ready",
               "state": "suggested",
               "subtitle": "5 days",
@@ -50608,6 +50946,8 @@
                 "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "lat": 38.72,
                 "lon": -9.14,
+                "redact": [],
+                "redact_pending": false,
                 "taken_utc": "2019-06-14T09:12:00Z",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=0123456789ab"
               }
@@ -52611,6 +52951,8 @@
             "first_seen": "2019-06-14T18:22:05",
             "last_seen": "2024-03-02T09:10:00",
             "photo_count": 14,
+            "redact": [],
+            "redact_pending": false,
             "text": "AB-123-CD",
             "vehicle_id": "AB123CD"
           }
@@ -52655,6 +52997,20 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "text": {
             "description": "The clearest reading of it as read or typed: plain text, never markup.",
             "title": "Text",
@@ -52667,6 +53023,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "vehicle_id",
           "text",
           "photo_count",
@@ -52691,6 +53049,8 @@
                 "first_seen": "2019-06-14T18:22:05",
                 "last_seen": "2024-03-02T09:10:00",
                 "photo_count": 14,
+                "redact": [],
+                "redact_pending": false,
                 "text": "AB-123-CD",
                 "vehicle_id": "AB123CD"
               }

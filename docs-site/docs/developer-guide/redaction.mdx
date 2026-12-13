@@ -40,6 +40,32 @@ rows `face_detector`; `plate_boxes` and `plate_read` for a photo; `video_object_
 `skipped` both count as settled). The frontend then draws a placeholder instead of the picture. It fails closed: no
 ledger row at all is pending.
 
+### Pictures that stand for a photo
+
+A cover, a filmstrip frame or a photo along a track is the thumbnail of one photo that its card names, so it is
+covered the same way as a tile. `src/services/privacy/cover_redaction.py` reads the in-app styles once for a page and
+the boxes of every photo the page names in one batched read (`covers_by_key` for cards that hold the photo key,
+`covers_by_image_id` for cards that hold its wire id; the second maps the ids to keys in one more read, and only while
+a subject is covered). A cover whose photo cannot be found is `redact_pending`. A model that carries one cover inherits
+`PictureRedaction` (`redact`, `redact_pending`); a list of pictures carries one `PictureRedaction` per picture.
+
+| Surface | Served by |
+|---|---|
+| Album, smart album, calendar album suggestion, event or trip, place, memory (list, detail, today), print, thing (meaning) and vehicle covers | `redact` and `redact_pending` on `Album`, `SmartAlbum`, `CalendarAlbumCard`, `EventCard` (and `Event`), `PlaceEntry`, `MemoryCard` (and `Memory`), `PrintCard`, `MeaningItem`, `Vehicle`, `CollectionHit` |
+| A photo slot of a print document | `redact`, `redact_pending` on `PrintSlot`; a stale slot has no picture and none |
+| The viewer filmstrip | `before_redactions` and `after_redactions` on `PhotoNeighbours`, one `PictureRedaction` per thumbnail, in the order of the ids; the open photo's own tile takes its `PhotoDetail` fields |
+| Photos along a track | `redact`, `redact_pending` on `PhotoAlong` |
+| Operations history | its photos are `PhotoTile`s, which already carry the fields |
+| A map pin | `thumbnail_url` is `null` on the library map while any subject is covered (a pin has no boxes of its own) |
+| A person's cover | `PersonCard.cover_url` is `null` while faces are blurred or covered: the cover is a face crop, the covered subject whole. `GET {L}/faces/{face_id}/thumbnail` answers 404 `not_found` then too, so no face crop of any list is served |
+
+A cropped cover (`object-cover`) is drawn by `CoveredPicture.svelte`, which places the boxes in the picture's own
+rectangle from the loaded size of the picture (`RedactLayer` with `aspect` and `fit`) and covers the whole box until
+that size is known. The memory preview plays a clip only once the video's spans are all read from
+`GET {L}/videos/{image_id}/redaction`; the spans are drawn over the clip at its own time, and the whole clip is covered
+until the frame asked for has been shown (`seeked`). A video whose spans are pending or failed to read keeps its still.
+Shares are different: a recipient gets burned copies and these fields are not on the share models.
+
 ### The redaction track of a video
 
 `src/domain/redaction_track.py` turns the stored samples into spans. The samples are the face boxes on each sampled

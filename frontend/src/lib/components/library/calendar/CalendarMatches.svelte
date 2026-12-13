@@ -15,7 +15,7 @@
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { CalendarMatch } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import {
     acceptMatch,
@@ -198,11 +198,11 @@
                       class="size-14 shrink-0 overflow-hidden rounded-control bg-surface-2"
                     >
                       {#if m.library_event.cover_url}
-                        <img
-                          src={resolveApiUrl(m.library_event.cover_url)}
-                          alt=""
-                          loading="lazy"
-                          class="size-full object-cover"
+                        <CoveredPicture
+                          src={m.library_event.cover_url}
+                          boxes={m.library_event.redact}
+                          pending={m.library_event.redact_pending}
+                          class="size-full"
                         />
                       {/if}
                     </span>

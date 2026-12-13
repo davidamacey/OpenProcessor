@@ -6,7 +6,9 @@
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import ScrollStrip from '$components/ScrollStrip.svelte';
+  import type { RedactBox } from '$contracts/ts/libraryWire';
   import { tilesThatFit } from '$lib/library/filmstripWindow';
 
   interface FilmstripTile {
@@ -15,6 +17,9 @@
     label: string;
     /** Absent when the wire serves no thumbnail for the tile: it shows no picture. */
     thumbUrl?: string;
+    /** The served blur and cover of the thumbnail (the library; the workspace serves none). */
+    redact?: readonly RedactBox[];
+    redactPending?: boolean;
     /** Set: the tile is a link to it; unset: a button that calls `onSelect`. */
     href?: string;
   }
@@ -70,11 +75,11 @@
 
 {#snippet thumb(tile: FilmstripTile)}
   {#if tile.thumbUrl && !failed[tile.id]}
-    <img
+    <CoveredPicture
       src={tile.thumbUrl}
-      alt=""
-      loading="lazy"
-      class="h-full w-full object-cover"
+      boxes={tile.redact}
+      pending={tile.redactPending}
+      class="h-full w-full"
       onerror={() => (failed[tile.id] = true)}
     />
   {/if}

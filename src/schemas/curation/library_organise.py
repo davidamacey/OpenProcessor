@@ -28,7 +28,7 @@ from src.domain.colours import index_of
 from src.domain.display_names import class_display_name
 from src.domain.library_filter import Eyes, Quality
 from src.domain.title_words import MAX_TITLE_CHARS
-from src.schemas.curation.privacy_display import RedactBox
+from src.schemas.curation.privacy_display import PictureRedaction, RedactBox
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
@@ -624,6 +624,8 @@ class PhotoNeighbours(LibraryResponse):
         after_preview_urls=[
             f'/curation/projects/holiday/library/photos/{IMAGE_ID}/preview?c=3f9a1c04d2b7'
         ],
+        before_redactions=[],
+        after_redactions=[{'redact': [], 'redact_pending': False}],
     )
 
     before: list[str] = Field(
@@ -659,6 +661,16 @@ class PhotoNeighbours(LibraryResponse):
         default_factory=list,
         description='The served preview url of each id of `after`, same order, with the content '
         'cache key; empty when not served.',
+    )
+    before_redactions: list[PictureRedaction] = Field(
+        default_factory=list,
+        description='What to draw over the thumbnail of each id of `before`, same order (the filmstrip); the '
+        'boxes are empty under the action `show`. Empty exactly when `before_thumbnail_urls` is.',
+    )
+    after_redactions: list[PictureRedaction] = Field(
+        default_factory=list,
+        description='What to draw over the thumbnail of each id of `after`, same order; empty exactly when '
+        '`after_thumbnail_urls` is.',
     )
     position: int | None = Field(description='Null when the photo is not in this context.')
     total: int

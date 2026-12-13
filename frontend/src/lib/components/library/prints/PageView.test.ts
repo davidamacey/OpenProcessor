@@ -16,6 +16,8 @@ const slot = (over: Partial<PrintSlot> = {}): PrintSlot => ({
   ppi_words: 'Sharp.',
   locked: false,
   stale: false,
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 const page = (over: Partial<PrintPage> = {}): PrintPage => ({
@@ -93,9 +95,40 @@ describe('PageView', () => {
       }),
       width: 210,
     });
-    const img = el(root, 'page-slot').querySelector('img')!;
+    const img = el(root, 'page-slot').querySelector('img')!.parentElement!;
     expect(img.style.left).toBe('-52.5px');
     expect(img.style.width).toBe('210px');
+  });
+
+  it('draws the served blur and cover in the photo rectangle of a filled slot', () => {
+    const root = mountUi(PageView, {
+      page: page({
+        slots: [
+          slot({
+            box_mm: [0, 0, 105, 105],
+            crop: [0.25, 0, 0.75, 1],
+            redact: [{ kind: 'face', style: 'blur', box: [0.3, 0.2, 0.5, 0.4] }],
+          }),
+        ],
+      }),
+      width: 210,
+    });
+    const picture = el(root, 'page-slot').querySelector('img')!.parentElement!;
+    const drawn = picture.querySelector<HTMLElement>('[data-testid=redact-box]')!;
+    expect(drawn.style.left).toBe('30%');
+    expect(drawn.dataset.style).toBe('blur');
+  });
+
+  it('covers the slot whole while its boxes are pending, in a filled slot and a whole one', () => {
+    for (const fit of ['fill', 'whole'] as const) {
+      const root = mountUi(PageView, {
+        page: page({ slots: [slot({ fit, redact_pending: true })] }),
+        width: 210,
+      });
+      expect(
+        el(root, 'page-slot').querySelector('[data-testid=redact-pending]'),
+      ).not.toBeNull();
+    }
   });
 
   it('shows a photo that fits whole inside its box', () => {

@@ -25,6 +25,8 @@ const album = (id: string): CalendarAlbumCard => ({
   photo_count_capped: false,
   count_unknown: false,
   cover_url: null,
+  redact: [],
+  redact_pending: false,
 });
 const today = (): Today => ({
   day: '2026-06-12',

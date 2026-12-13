@@ -36,6 +36,8 @@
       'page',
     )}, {plural(print.photo_count, 'photo')}, made {formatInstant(print.created_at)}"
     coverUrl={print.cover_url}
+    redact={print.redact}
+    redactPending={print.redact_pending}
     icon={kindIcon(print.kind)}
     testid="print-link"
   />

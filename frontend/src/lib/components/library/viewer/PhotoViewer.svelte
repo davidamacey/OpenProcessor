@@ -581,6 +581,8 @@
               id: t.id,
               label: stripLabel(i),
               thumbUrl: t.thumbUrl && resolveApiUrl(t.thumbUrl),
+              redact: t.redact.redact,
+              redactPending: t.redact.redact_pending,
             }))}
             focusedId={viewer.activeId || null}
             navLabel="Photos around this one"

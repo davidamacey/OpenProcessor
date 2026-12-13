@@ -241,6 +241,8 @@
           title={v.text}
           detail={vehicleDetail(v)}
           coverUrl={v.cover_thumbnail_url}
+          redact={v.redact}
+          redactPending={v.redact_pending}
           icon="car"
           testid="vehicle-card"
         />

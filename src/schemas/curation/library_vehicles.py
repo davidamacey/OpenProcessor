@@ -25,6 +25,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.library_photo_plate_text import PlateTextReading
+from src.schemas.curation.privacy_display import PictureRedaction
 
 
 VehicleSort = Literal['count', 'last_seen']
@@ -57,7 +58,7 @@ class VehiclesQuery(LibraryWire):
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)
 
 
-class Vehicle(LibraryResponse):
+class Vehicle(PictureRedaction):
     """One vehicle: a plate text and the photos it is read in."""
 
     model_config = example(
@@ -68,6 +69,8 @@ class Vehicle(LibraryResponse):
         last_seen='2024-03-02T09:10:00',
         cover_image_id=IMAGE_ID,
         cover_thumbnail_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
+        redact=[],
+        redact_pending=False,
     )
 
     vehicle_id: str = Field(

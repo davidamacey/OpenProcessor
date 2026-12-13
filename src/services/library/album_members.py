@@ -38,6 +38,7 @@ from src.services.jobs.service import start_job
 from src.services.library import albums, annotations as photo_acts, query
 from src.services.library.metadata import batch_edit
 from src.services.library.metadata.edits import EditOutcome, paged_builder_for
+from src.services.privacy.cover_redaction import covers_by_image_id
 from src.services.record import human
 from src.services.sharing import audience
 from src.services.sharing.email.outbox import tell_photos_added
@@ -285,7 +286,7 @@ async def delete_album(project: uuid.UUID, album_id: str) -> Album:
         raise albums.read_only_album()
     async with async_session_factory()() as session, project_tx(session, project):
         row = await albums.album_row(session, project, album_id)
-        was = albums.wire_of(row)
+        was = albums.wire_of(row, await covers_by_image_id(session, project, [row.cover]))
         members: list[int] = []
         while page := await repo.member_keys_after(
             session, row.entity_key, members[-1] if members else 0, CHUNK

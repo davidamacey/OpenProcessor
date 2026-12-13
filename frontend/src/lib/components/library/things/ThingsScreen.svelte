@@ -146,6 +146,8 @@
             title={entry.thing.label}
             detail={pluralTotal(entry.thing.count, entry.thing.count_capped, 'photo')}
             coverUrl={entry.thing.cover_url}
+            redact={entry.thing.redact}
+            redactPending={entry.thing.redact_pending}
             icon="things"
             testid="thing-card"
           />

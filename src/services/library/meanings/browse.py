@@ -28,6 +28,8 @@ from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import list_pages, query
 from src.services.library.meanings import document, status
+from src.services.privacy.cover_redaction import covers_by_key, served
+from src.services.privacy.redact_boxes import PhotoRedaction
 from src.services.rejections import rejection
 
 
@@ -87,15 +89,18 @@ async def _counts(
 
 async def _covers(
     session: AsyncSession, project: uuid.UUID, scope: FilterScope, rows: Sequence[reads.MeaningRow]
-) -> dict[int, str]:
-    """``{key: thumbnail url}`` of the best visible photo of each thing, in two set reads."""
+) -> dict[int, tuple[str, PhotoRedaction]]:
+    """``{key: (thumbnail url, what is drawn over it)}`` of the best visible photo of each thing, in set reads."""
     built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
     best = await reads.cover_photos(
         session, project, [r.entity_key for r in rows], built.where, built.params
     )
     ids = await photo_reads.pin_pictures(session, list(best.values()))
+    redactions = await covers_by_key(session, project, ids)
     return {
-        k: picture_thumbnail_url(project_api_base(), ids[p]) for k, p in best.items() if p in ids
+        k: (picture_thumbnail_url(project_api_base(), ids[p]), redactions[p])
+        for k, p in best.items()
+        if p in ids
     }
 
 
@@ -104,7 +109,7 @@ def _item(
     cur: status.Current,
     limits: Limits,
     count: tuple[int, bool],
-    cover: str | None,
+    cover: tuple[str, PhotoRedaction] | None,
 ) -> MeaningItem:
     assert cur.loaded is not None
     return MeaningItem(
@@ -116,7 +121,8 @@ def _item(
         count=count[0],
         count_capped=count[1],
         threshold=limits.source,
-        cover_url=cover,
+        cover_url=None if cover is None else cover[0],
+        **served(PhotoRedaction() if cover is None else cover[1]),
     )
 
 

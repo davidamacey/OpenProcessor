@@ -22,6 +22,7 @@ from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import PhotoNeighbours
 from src.services.curation.image_facts import preview_url, thumbnail_url
 from src.services.library import search, timeline
+from src.services.privacy.cover_redaction import covers_by_key, picture_of
 
 
 if TYPE_CHECKING:
@@ -93,16 +94,18 @@ async def track_neighbours(
             start_utc=row['start_utc'],
             end_utc=row['end_utc'],
         )
-    ids = [to_wire(r['image_id']) for r in along]
+        ids = [to_wire(r['image_id']) for r in along]
+        total = Total(len(ids), capped=len(ids) >= PHOTOS_ALONG_MAX)
+        if own not in ids:
+            return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
+        at = ids.index(own)
+        before_keys, after_keys = around([r['photo_key'] for r in along], at, reach)
+        redactions = await covers_by_key(session, project_id, [*before_keys, *after_keys])
     kinds = [r['media_kind'] for r in along]
     prefix = project_api_base()
     keys = [cache_key(r['content_sha256'], r['imohash']) for r in along]
     urls = [thumbnail_url(prefix, wire, key) for wire, key in zip(ids, keys, strict=True)]
     previews = [preview_url(prefix, wire, key) for wire, key in zip(ids, keys, strict=True)]
-    total = Total(len(ids), capped=len(ids) >= PHOTOS_ALONG_MAX)
-    if own not in ids:
-        return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
-    at = ids.index(own)
     before, after = around(ids, at, reach)
     before_kinds, after_kinds = around(kinds, at, reach)
     before_urls, after_urls = around(urls, at, reach)
@@ -116,6 +119,8 @@ async def track_neighbours(
         after_thumbnail_urls=after_urls,
         before_preview_urls=before_previews,
         after_preview_urls=after_previews,
+        before_redactions=[picture_of(redactions[k]) for k in before_keys],
+        after_redactions=[picture_of(redactions[k]) for k in after_keys],
         position=at,
         **total.as_wire(),
     )

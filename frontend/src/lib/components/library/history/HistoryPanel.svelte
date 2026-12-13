@@ -24,7 +24,7 @@
     OperationDetail,
     OperationRow,
   } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getLibraryOperation,
@@ -217,11 +217,12 @@
               <ul class="mt-2 flex flex-wrap gap-1" data-testid="history-photos">
                 {#each detail.photos as photo (photo.image_id)}
                   <li>
-                    <img
-                      class="size-14 rounded-chip object-cover"
-                      src={resolveApiUrl(photo.thumbnail_url)}
+                    <CoveredPicture
+                      class="size-14 rounded-chip"
+                      src={photo.thumbnail_url}
                       alt={photo.alt}
-                      loading="lazy"
+                      boxes={photo.redact}
+                      pending={photo.redact_pending}
                     />
                   </li>
                 {/each}

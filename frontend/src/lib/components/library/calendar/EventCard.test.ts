@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import type { EventCard } from '$contracts/ts/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
 import EventCardView from './EventCard.svelte';
@@ -20,6 +21,25 @@ const event = {
     state: 'suggested',
   },
 } as unknown as EventCard;
+
+describe('EventCard cover', () => {
+  it('draws the served blur and cover over the cover photo', () => {
+    const el = mountUi(EventCardView, {
+      event: {
+        ...event,
+        cover_url: '/t/1',
+        redact: [{ kind: 'plate', style: 'cover', box: [0.3, 0.6, 0.5, 0.7] }],
+        redact_pending: false,
+      } as unknown as EventCard,
+    });
+    const img = el.querySelector('img')!;
+    Object.defineProperty(img, 'naturalWidth', { value: 1500 });
+    Object.defineProperty(img, 'naturalHeight', { value: 1000 });
+    img.dispatchEvent(new Event('load'));
+    flushSync();
+    expect(el.querySelectorAll('[data-testid=redact-box]')).toHaveLength(1);
+  });
+});
 
 describe('EventCard', () => {
   it('lets the review chip drop below a long entry name instead of wrapping inside the card', () => {

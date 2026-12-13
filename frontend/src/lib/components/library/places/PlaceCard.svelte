@@ -8,7 +8,7 @@
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import type { PlaceEntry } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { plural } from '$lib/format/plural';
 
   interface Props {
@@ -35,13 +35,11 @@
     data-testid="place-open"
   >
     {#if place.cover_url}
-      <img
-        src={resolveApiUrl(place.cover_url)}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        draggable="false"
-        class="size-full object-cover"
+      <CoveredPicture
+        src={place.cover_url}
+        boxes={place.redact}
+        pending={place.redact_pending}
+        class="size-full"
       />
     {:else}
       <Icon name="location" size={28} class="text-fg-3" />

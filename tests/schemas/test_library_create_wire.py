@@ -246,6 +246,8 @@ def test_the_meaning_item_names_its_group_and_cap() -> None:
         'count_capped',
         'threshold',
         'cover_url',
+        'redact',
+        'redact_pending',
     } == set(wire.MeaningItem.model_fields)
     assert wire.MeaningItem.model_validate(_example(wire.MeaningItem)).threshold == 'measured'
     with pytest.raises(ValidationError):

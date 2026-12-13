@@ -115,6 +115,8 @@ export interface AdminUsersQuery {
 }
 
 export interface Album {
+  redact: RedactBox[];
+  redact_pending: boolean;
   album_id: string;
   kind: string;
   title: string;
@@ -600,6 +602,8 @@ export interface CalendarAccounts {
 }
 
 export interface CalendarAlbumCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   smart_album_id: string;
   title: string;
   state: string;
@@ -947,6 +951,8 @@ export interface CollageOptions {
 }
 
 export interface CollectionHit {
+  redact: RedactBox[];
+  redact_pending: boolean;
   kind: string;
   kind_label: string;
   collection_id: string;
@@ -1274,6 +1280,8 @@ export interface EncoderProgress {
 }
 
 export interface Event {
+  redact: RedactBox[];
+  redact_pending: boolean;
   event_id: string;
   kind: string;
   title: string;
@@ -1291,6 +1299,8 @@ export interface Event {
 }
 
 export interface EventCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   event_id: string;
   kind: string;
   title: string;
@@ -2452,6 +2462,8 @@ export interface MeaningGroup {
 }
 
 export interface MeaningItem {
+  redact: RedactBox[];
+  redact_pending: boolean;
   meaning_id: string;
   name: string;
   label: string;
@@ -2553,6 +2565,8 @@ export interface MemoriesQuery {
 }
 
 export interface Memory {
+  redact: RedactBox[];
+  redact_pending: boolean;
   memory_id: string;
   kind: string;
   title: string;
@@ -2625,6 +2639,8 @@ export interface MemoryCandidatesQuery {
 }
 
 export interface MemoryCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   memory_id: string;
   kind: string;
   title: string;
@@ -3285,6 +3301,8 @@ export interface PhoneScreenWords {
 }
 
 export interface PhotoAlong {
+  redact: RedactBox[];
+  redact_pending: boolean;
   image_id: string;
   thumbnail_url: string;
   taken_utc: string;
@@ -3415,6 +3433,8 @@ export interface PhotoNeighbours {
   after_thumbnail_urls: string[];
   before_preview_urls: string[];
   after_preview_urls: string[];
+  before_redactions: PictureRedaction[];
+  after_redactions: PictureRedaction[];
   position: number | null;
   total: number;
   total_capped: boolean;
@@ -3523,6 +3543,11 @@ export interface PhotosViewedRequest {
   image_ids: string[];
 }
 
+export interface PictureRedaction {
+  redact: RedactBox[];
+  redact_pending: boolean;
+}
+
 export interface PinSet {
   pin: string;
 }
@@ -3532,6 +3557,8 @@ export interface PinUnlock {
 }
 
 export interface PlaceEntry {
+  redact: RedactBox[];
+  redact_pending: boolean;
   key: string;
   name: string;
   photo_count: number;
@@ -3768,6 +3795,8 @@ export interface PrintCandidates {
 }
 
 export interface PrintCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   print_id: string;
   kind: string;
   title: string;
@@ -3908,6 +3937,8 @@ export interface PrintSize {
 }
 
 export interface PrintSlot {
+  redact: RedactBox[];
+  redact_pending: boolean;
   slot_id: string;
   box_mm: number[];
   image_id: string | null;
@@ -4836,6 +4867,8 @@ export interface SlotEdit {
 }
 
 export interface SmartAlbum {
+  redact: RedactBox[];
+  redact_pending: boolean;
   smart_album_id: string;
   title: string;
   kind: string;
@@ -5703,6 +5736,8 @@ export interface UserSelf {
 }
 
 export interface Vehicle {
+  redact: RedactBox[];
+  redact_pending: boolean;
   vehicle_id: string;
   text: string;
   photo_count: number;

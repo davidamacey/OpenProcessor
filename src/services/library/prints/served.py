@@ -29,6 +29,8 @@ from src.schemas.curation.library_prints import (
 )
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.library.prints.layout_job import options_of, source_of
+from src.services.privacy.cover_redaction import served
+from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 if TYPE_CHECKING:
@@ -46,6 +48,8 @@ class Standing:
     members: Collection[int]
     eligible: Collection[int]
     pictures: Mapping[int, PictureRef]
+    redactions: Mapping[int, PhotoRedaction]
+    """What is drawn over each picture of ``pictures`` (the in-app display action of faces and plates)."""
     base: str
 
     def printable(self, photo_key: int) -> bool:
@@ -76,6 +80,7 @@ def served_slot(slot: Mapping[str, Any], standing: Standing) -> PrintSlot:
             'box_mm': slot['box_mm'],
             'image_id': image_id,
             'thumb_url': None if picture is None else picture_thumbnail_url(standing.base, picture),
+            **served(PhotoRedaction() if stale else standing.redactions[key]),
             'crop': slot['crop'],
             'fit': slot['fit'],
             'ppi': None if stale else slot['ppi'],
@@ -246,10 +251,15 @@ def served_document(
 
 
 def served_card(
-    card: repo.CardRow, cover: PictureRef | None, base: str, *, output_stale: bool = False
+    card: repo.CardRow,
+    cover: PictureRef | None,
+    redaction: PhotoRedaction,
+    base: str,
+    *,
+    output_stale: bool = False,
 ) -> PrintCard:
-    """One document of the list; its newest output reads ``stale`` by the rule of the document's own
-    ``output`` when ``output_stale``."""
+    """One document of the list; ``redaction`` is what is drawn over its cover; its newest output reads
+    ``stale`` by the rule of the document's own ``output`` when ``output_stale``."""
     catalogue = load_catalogue()
     return PrintCard.model_validate(
         {
@@ -265,5 +275,6 @@ def served_card(
             'output_status': 'stale' if output_stale else card.output_status,
             'created_at': stamp(card.created_at),
             'updated_at': stamp(card.updated_at),
+            **served(redaction),
         }
     )
