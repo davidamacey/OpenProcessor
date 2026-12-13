@@ -19,9 +19,9 @@ a person's rule keeps, without the capture-time test (an undated photo is still 
 person shared). It is derived from the same ``shown`` list, so a conjunct added to ``shown`` later reaches a
 share too; a share reads neither the meanings, the culling profile nor the stacks, so an unreadable culling
 profile stops a memory and no share. The rule has two forms: :func:`media_where` for the surfaces that serve
-videos (the share lists, a share's pictures and its video routes) and :func:`shared_where`, the same with one more
+videos (the share lists, a share's pictures and its video routes, the share zip, the digest of new photos) and :func:`shared_where`, the same with one more
 conjunct, that it is a photo, for the ones that still serve photos only (uploads, copies, the phone's shared
-albums, the share zip, the digest of new photos).
+albums).
 
 ``eligibility`` opens its own transactions: call it with a session that is not inside ``project_tx``.
 """

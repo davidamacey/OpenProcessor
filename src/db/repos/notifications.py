@@ -343,9 +343,9 @@ async def count_shared(
     where_shared: Sequence[str],
     params: Mapping[str, Any],
 ) -> int:
-    """How many of ``image_ids`` are in the album now and pass the share rule: one set statement (the photos by
+    """How many of ``image_ids`` (photos and videos) are in the album now and pass the share rule: one set statement (the photos by
     ``uq_photos_image_id``, their membership and state by primary key). ``where_shared`` are the conjuncts of
-    :func:`~src.services.library.memories.eligibility.shared_eligibility` over ``photo_state s``; the session is
+    :attr:`~src.services.library.memories.eligibility.SharedEligibility.where_media` over ``photo_state s``; the session is
     inside the library's ``project_tx``."""
     conjuncts = ''.join(f' AND {clause}' for clause in where_shared)
     found = await session.execute(

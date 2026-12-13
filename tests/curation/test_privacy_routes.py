@@ -36,6 +36,7 @@ def _settings(update: PrivacyUpdate | None = None) -> PrivacySettings:
         faces=SurfaceActions(**SHOW) if update is None else update.faces,
         plates=SurfaceActions(**SHOW) if update is None else update.plates,
         faces_enabled=True,
+        outbound_covers=False,
         revision=0 if update is None else update.expected_revision + 1,
     )
 
@@ -79,6 +80,7 @@ def test_get_serves_the_settings_with_every_action_and_the_face_switch(client: A
     assert body['faces'] == SHOW
     assert body['plates'] == SHOW
     assert body['faces_enabled'] is True
+    assert body['outbound_covers'] is False
     assert body['revision'] == 0
     assert PrivacySettings.model_validate(body)
 

@@ -3,7 +3,8 @@
    * The privacy settings of a project: whether plates are read (the modes the server offers, the
    * deployment ceiling and what is in effect), how long a stored reading is kept, and what faces
    * and plates look like on each surface: in the app, in a share and in an export (show, blur or
-   * hide). One save writes the whole row against the revision on screen; a refusal, a stale
+   * hide); the share and export columns are offered only while the server says this build covers
+   * what leaves the account (`outbound_covers`). One save writes the whole row against the revision on screen; a refusal, a stale
    * revision included, shows the server's own sentence. Whether faces are found is the library's
    * own setting and is only shown here.
    */
@@ -37,7 +38,7 @@
     { id: 'faces', label: 'Faces' },
     { id: 'plates', label: 'Plates' },
   ];
-  const SURFACES: ReadonlyArray<{ id: PrivacySurface; label: string }> = [
+  const ALL_SURFACES: ReadonlyArray<{ id: PrivacySurface; label: string }> = [
     { id: 'in_app', label: 'In the app' },
     { id: 'shares', label: 'Shares' },
     { id: 'exports', label: 'Exports' },
@@ -58,6 +59,15 @@
   });
 
   const served = $derived(privacy.settings);
+  const surfaces = $derived(
+    ALL_SURFACES.filter((s) => s.id === 'in_app' || served?.outbound_covers),
+  );
+  // Whole class names, so Tailwind sees them.
+  const columns = $derived(
+    surfaces.length === ALL_SURFACES.length
+      ? 'md:grid-cols-[6rem_repeat(3,minmax(0,1fr))]'
+      : 'md:grid-cols-[6rem_minmax(0,1fr)]',
+  );
   const modes = $derived(
     served
       ? served.modes_offered.map((m) => {
@@ -172,12 +182,9 @@
       aria-label="What faces and plates look like"
       class="flex flex-col gap-3"
     >
-      <div
-        role="row"
-        class="hidden md:grid md:grid-cols-[6rem_repeat(3,minmax(0,1fr))] md:gap-3"
-      >
+      <div role="row" class="hidden md:grid {columns} md:gap-3">
         <span role="columnheader" class="text-meta text-fg-3">Shown as</span>
-        {#each SURFACES as surface (surface.id)}
+        {#each surfaces as surface (surface.id)}
           <span role="columnheader" class="text-meta font-medium text-fg-2">
             {surface.label}
           </span>
@@ -186,12 +193,12 @@
       {#each SUBJECTS as subject (subject.id)}
         <div
           role="row"
-          class="grid gap-2 rounded-card border border-line p-3 md:grid-cols-[6rem_repeat(3,minmax(0,1fr))] md:items-center md:gap-3 md:border-0 md:p-0"
+          class="grid gap-2 rounded-card border border-line p-3 {columns} md:items-center md:gap-3 md:border-0 md:p-0"
         >
           <span role="rowheader" class="text-body font-medium text-fg-1">
             {subject.label}
           </span>
-          {#each SURFACES as surface (surface.id)}
+          {#each surfaces as surface (surface.id)}
             <div
               role="cell"
               class="flex flex-wrap items-center gap-2"
@@ -209,9 +216,12 @@
           {/each}
         </div>
       {/each}
-      <p class="text-meta text-fg-3">
+      <p class="text-meta text-fg-3" data-testid="privacy-outbound-note">
         Blur and Hide are drawn over your pictures in the app; the stored files are
-        untouched. A share or an export is made with the blur or cover in the picture.
+        untouched.
+        {served.outbound_covers
+          ? 'A share or an export is made with the blur or cover in the picture.'
+          : 'A share or an export is not blurred or covered in this version.'}
       </p>
     </div>
 

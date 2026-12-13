@@ -12,6 +12,7 @@ const SETTINGS: PrivacySettings = {
   faces: { in_app: 'show', shares: 'blur', exports: 'blur' },
   plates: { in_app: 'show', shares: 'hide', exports: 'hide' },
   faces_enabled: true,
+  outbound_covers: true,
   revision: 3,
   purge_job_id: null,
 };

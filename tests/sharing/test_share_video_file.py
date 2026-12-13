@@ -37,6 +37,8 @@ from src.services.sharing import videos
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.UTC)
+pytestmark = pytest.mark.usefixtures('outbound_covers_on')
+
 PROJECT = uuid.uuid4()
 VIDEO = PhotoSource(9, 'b' * 32, 'store/v', 10, 'ab' * 8, 'cd' * 32, 1920, 1080, media_kind='video')
 COPY = uuid.UUID(int=77)

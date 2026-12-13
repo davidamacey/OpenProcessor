@@ -130,5 +130,5 @@ def test_the_library_document_holds_every_model_of_this_file() -> None:
     assert {'plate_mode', 'faces', 'plates', 'expected_revision'} <= set(
         schemas['PrivacyUpdate']['required']
     )
-    assert 'faces_enabled' in schemas['PrivacySettings']['required']
+    assert {'faces_enabled', 'outbound_covers'} <= set(schemas['PrivacySettings']['required'])
     assert wire.__name__ in export.LIBRARY_MODEL_MODULES

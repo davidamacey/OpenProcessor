@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.privacy_policies import PolicyRevisionConflictError, PolicyRow
+from src.domain import redaction
 from src.domain.privacy_display import PrivacyValues
 from src.schemas.curation.privacy import PrivacyUpdate, SurfaceActions
 from src.services.curation import privacy_policy as service
@@ -123,6 +124,15 @@ async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatc
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
     assert (policy.plate_mode, policy.effective_mode, policy.revision) == ('raw', 'raw', 0)
     assert policy.modes_offered == ['off', 'raw']
+
+
+@pytest.mark.asyncio
+async def test_the_settings_say_whether_this_build_covers_what_leaves_the_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert (await service.get_policy(None, PROJECT)).outbound_covers is False  # type: ignore[arg-type]
+    monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', True)
+    assert (await service.get_policy(None, PROJECT)).outbound_covers is True  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio

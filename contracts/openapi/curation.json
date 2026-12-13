@@ -59979,6 +59979,7 @@
               "off",
               "raw"
             ],
+            "outbound_covers": false,
             "plate_mode": "raw",
             "plates": {
               "exports": "hide",
@@ -60000,6 +60001,7 @@
               "off",
               "raw"
             ],
+            "outbound_covers": true,
             "plate_mode": "raw",
             "plates": {
               "exports": "show",
@@ -60057,6 +60059,11 @@
             "title": "Modes Offered",
             "type": "array"
           },
+          "outbound_covers": {
+            "description": "Whether this build covers faces and plates in what leaves the account (a share, a zip, a print export). While false the `shares` and `exports` actions are stored but have no effect and a screen does not offer them; what `in_app` shows is not affected.",
+            "title": "Outbound Covers",
+            "type": "boolean"
+          },
           "plate_mode": {
             "description": "What the project asked for; `raw` while the project has no row (plates are read by default). `off` stops reading plates in new photos and videos and turns the plate feature off; the plate text already stored is removed by a purge.",
             "enum": [
@@ -60109,6 +60116,7 @@
           "faces",
           "plates",
           "faces_enabled",
+          "outbound_covers",
           "revision",
           "purge_job_id"
         ],
@@ -83327,7 +83335,7 @@
         ],
         "properties": {
           "exports": {
-            "description": "Files that leave the app (a library zip, a print export): made with the blur or cover burned in. Workspace dataset exports are training data and are never changed.",
+            "description": "Files that leave the app (a library zip, a print export) while `outbound_covers` is true: made with the blur or cover burned in. Stored but not applied while it is false. Workspace dataset exports are training data and are never changed.",
             "enum": [
               "show",
               "blur",
@@ -83347,7 +83355,7 @@
             "type": "string"
           },
           "shares": {
-            "description": "What a share recipient receives: pictures and video are made on the server with the blur or cover burned in, and a share item waits as a placeholder until its copy is ready.",
+            "description": "What a share recipient receives while `outbound_covers` is true: pictures and video are made on the server with the blur or cover burned in, and a share item waits as a placeholder until its copy is ready. Stored but not applied while `outbound_covers` is false.",
             "enum": [
               "show",
               "blur",

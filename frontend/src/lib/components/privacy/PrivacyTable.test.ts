@@ -27,6 +27,7 @@ const SETTINGS: PrivacySettings = {
   faces: { in_app: 'show', shares: 'blur', exports: 'blur' },
   plates: { in_app: 'show', shares: 'hide', exports: 'hide' },
   faces_enabled: true,
+  outbound_covers: true,
   revision: 3,
   purge_job_id: null,
 };
@@ -60,6 +61,35 @@ beforeEach(async () => {
 });
 
 describe('PrivacyTable', () => {
+  it('offers no share or export choice while the server says this build does not cover them', async () => {
+    const el = await open({ outbound_covers: false });
+    for (const subject of ['faces', 'plates']) {
+      expect(radios(el, `privacy-${subject}-in_app`).length).toBe(3);
+      for (const surface of ['shares', 'exports']) {
+        expect(
+          el.querySelector(`[data-testid=privacy-${subject}-${surface}]`),
+        ).toBeNull();
+      }
+    }
+    expect(text(group(el, 'privacy-outbound-note'))).toContain('not blurred or covered');
+  });
+
+  it('keeps the stored share and export choices when only the in-app choice is saved', async () => {
+    const el = await open({ outbound_covers: false });
+    api.putPrivacy.mockImplementation(async (body) => ({
+      ...SETTINGS,
+      ...body,
+      revision: 4,
+    }));
+    pick(el, 'privacy-faces-in_app', 'Blur');
+    flushSync();
+    saveButton(el).click();
+    await vi.waitFor(() => expect(api.putPrivacy).toHaveBeenCalled());
+    const sent = api.putPrivacy.mock.calls[0][0];
+    expect(sent.faces).toEqual({ in_app: 'blur', shares: 'blur', exports: 'blur' });
+    expect(sent.plates).toEqual({ in_app: 'show', shares: 'hide', exports: 'hide' });
+  });
+
   it('draws faces and plates against each surface, with the choice the server holds', async () => {
     const el = await open();
     for (const subject of ['faces', 'plates']) {

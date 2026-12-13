@@ -23,6 +23,7 @@ const privacy = (effective_mode: string) => ({
   faces: { in_app: 'show', shares: 'show', exports: 'show' },
   plates: { in_app: 'show', shares: 'show', exports: 'show' },
   faces_enabled: null,
+  outbound_covers: false,
   revision: 1,
   purge_job_id: null,
 });

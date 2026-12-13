@@ -849,3 +849,12 @@ def _process_config_caches_cleared() -> Iterator[None]:
     yield
     base_curation_config.cache_clear()
     get_gpu_arbiter_config.cache_clear()
+
+
+@pytest.fixture
+def outbound_covers_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The burn pipeline's own tests: turn on the switch that parks covering of what leaves the account
+    (``OUTBOUND_COVERS_ENABLED``, owner decision 13 Dec 2026)."""
+    from src.domain import redaction
+
+    monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', True)

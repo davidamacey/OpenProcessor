@@ -30,6 +30,7 @@ from src.db.repos.privacy_policies import (
     read_policy,
 )
 from src.db.session import project_tx
+from src.domain import redaction
 from src.domain.privacy_display import (
     ACTION_COLUMNS,
     PrivacyValues,
@@ -100,6 +101,7 @@ def _wire(row: PolicyRow | None, *, faces_enabled: bool | None) -> PrivacySettin
         faces=_surfaces(actions, 'face'),
         plates=_surfaces(actions, 'plate'),
         faces_enabled=faces_enabled,
+        outbound_covers=redaction.OUTBOUND_COVERS_ENABLED,
         revision=0 if row is None else row.revision,
     )
 
