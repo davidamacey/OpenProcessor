@@ -166,7 +166,8 @@ impl DetectorBook {
             }
         }
         if !request.run_objects {
-            return self.check_profile(&[]);
+            // the labels `config_for` gives the run: the shared configuration's, none
+            return self.check_profile(&self.shared.labels);
         }
         let name = &request.object_model;
         if !self.detectors.is_ready(name) {

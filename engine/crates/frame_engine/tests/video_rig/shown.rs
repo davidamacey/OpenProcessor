@@ -73,7 +73,7 @@ impl Shown {
     /// # Panics
     ///
     /// Before the first load.
-    pub fn add_reader(&mut self, release: Release<gpu_frame::Event>) {
+    pub fn add_reader(&mut self, release: Release<std::sync::Arc<gpu_frame::Event>>) {
         self.held
             .as_mut()
             .expect("a frame was loaded")
