@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _vector_world import World, _bare, _plan_run
+from _vector_world import WORLD_TABLES, World, _bare, _plan_run, late_world_seed
+from fixtures.seed_cache import Seed
 
 from src.db.queries.cluster_pool import residual_pool_where
 from src.db.repos import vector_search
@@ -31,6 +32,13 @@ if TYPE_CHECKING:
 
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    return late_world_seed(conn)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
 
 
 def _count(pg: PgDatabase, world: World) -> tuple[int, list[str]]:
