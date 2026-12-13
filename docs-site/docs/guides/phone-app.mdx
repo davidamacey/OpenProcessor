@@ -34,6 +34,9 @@ how to report a problem: [the phone testing guide](https://github.com/davidamace
   A file above that limit, or a photo too large for the image engine to read (256 MiB by default), is refused
   with the limit in its sentence. A large **Back up now** asks first and shows the count. **Pause backup** keeps
   the queue until you resume.
+- **Know what the server did with a file.** A file is first uploaded (safe on the server), then processing on the
+  server, then backed up, or not stored with the reason. The phone deletes nothing until it is backed up. A server
+  that is busy or whose photo engine is down holds the file and says so; it is processed when it can be.
 - **See where it stands** without the server: what is left and how big, what failed, and why it is not sending
   (paused, no network, waiting for Wi-Fi).
 - **Change library** backs the phone up into another of your libraries; your sign-in stays.
