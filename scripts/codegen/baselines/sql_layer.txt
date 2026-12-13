@@ -54,8 +54,6 @@ src/services/library/timeline.py (execute)	7	executes a statement outside src/db
 src/services/library/timeline.py (text)	8	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/video/remux.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/library/video/transcode.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/periodic/runner.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/periodic/runner.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/periodic/serving_inventory.py (execute)	5	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/periodic/serving_inventory.py (text)	5	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/periodic/upload_sweep.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
