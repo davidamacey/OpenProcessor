@@ -1,0 +1,73 @@
+# =============================================================================
+# The seed server: one long-lived PostgreSQL that holds the cached seed databases of the db tier, so a
+# local run copies a seeded library instead of building it (plan docs/design/db_test_speed_plan.md,
+# section 5.4). Always run under its own project name, never the live stack's:
+#
+#   docker compose -p op-test-seed -f docker/test/compose.seed.yml up -d --wait seed-pg
+#   docker compose -p op-test-seed -f docker/test/compose.seed.yml down        # keeps the data folder
+#
+# `make test-seed-server` does this and sets the variables below. Compose reads them (no default for
+# the three that must exist, so a bare `up` fails instead of creating root-owned folders):
+#
+#   OP_TEST_SEED_DATA_DIR  the bind-mounted data folder: <main checkout>/.claude/cache/test-seed-pg, made
+#                          before `up` (a missing source path would be created as root). A folder on the
+#                          NVMe drive, never a Docker volume: Docker's data root on this host is a network drive.
+#   OP_TEST_SEED_UID/GID   the developer's ids (`id -u`, `id -g`): the files belong to the developer.
+#   OP_TEST_SEED_SERVER_PORT (default 4620), POSTGRES_IMAGE (default the tag the fixture builds).
+#
+# * Unlike the per-worker test servers, this one is durable: fsync, full_page_writes and synchronous_commit
+#   are on, so a crash cannot leave a damaged seed in a cache that outlives the run. The rest of the
+#   settings are those of SERVER_COMMAND in tests/fixtures/postgres.py (a test compares them).
+# * --user needs /etc/passwd mounted read-only: the postgres image's "Arbitrary --user Notes"
+#   (https://hub.docker.com/_/postgres): initdb fails with "could not look up effective user ID" without it.
+# * The published port is on 127.0.0.1 only. The password is the throwaway one of the test superuser.
+# =============================================================================
+services:
+  seed-pg:
+    image: ${POSTGRES_IMAGE:-openprocessor-postgres:test}
+    container_name: op-test-seed-pg
+    restart: unless-stopped
+    user: "${OP_TEST_SEED_UID:?set by make test-seed-server}:${OP_TEST_SEED_GID:?set by make test-seed-server}"
+    shm_size: 1gb
+    environment:
+      POSTGRES_USER: op_super
+      POSTGRES_PASSWORD: op-test-super-password
+      POSTGRES_DB: postgres
+    command:
+      - postgres
+      - -c
+      - fsync=on
+      - -c
+      - full_page_writes=on
+      - -c
+      - synchronous_commit=on
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_connections=400
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
+      - -c
+      - max_wal_size=1GB
+      - -c
+      - checkpoint_timeout=1h
+      - -c
+      - scram_iterations=1
+      - -c
+      - maintenance_work_mem=1GB
+      - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+    ports:
+      - "127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}:5432"
+    volumes:
+      - ${OP_TEST_SEED_DATA_DIR:?set by make test-seed-server}:/var/lib/postgresql
+      - /etc/passwd:/etc/passwd:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U op_super -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
