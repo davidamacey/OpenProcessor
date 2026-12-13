@@ -36,7 +36,7 @@ pub const PIXEL_UNIT: [(&str, Mapping); 7] = [
 ];
 
 /// Tensors with no unit, or normalised to something that does not change with the frame.
-pub const UNIT_FREE: [&str; 29] = [
+pub const UNIT_FREE: [&str; 31] = [
     "frame",
     "det_scores",
     "det_classes",
@@ -51,6 +51,8 @@ pub const UNIT_FREE: [&str; 29] = [
     "face_overflow",
     "face_embeddings",
     "face_embedded",
+    "face_expressions",
+    "face_expressed",
     "ocr_scores",
     "ocr_char_min",
     "ocr_det_scores",

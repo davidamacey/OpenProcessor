@@ -8,7 +8,7 @@ const FACES_LATE: &str = r#"{"version": 1, "branches": ["detect", "faces", "face
 fn a_conditional_branch_and_what_needs_it_run_late_and_follow_the_detectors_classes() {
     use crate::photo::late::{Verdict, dependents, late, verdict};
     let plan = parse_plan(FACES_LATE.as_bytes(), false, false).expect("plan");
-    assert_eq!(dependents("faces"), ["face_embed"]);
+    assert_eq!(dependents("faces"), ["face_embed", "expressions"]);
     assert_eq!(dependents("detect"), ["embed_crops"]);
     let built = [
         "detect",
@@ -66,6 +66,7 @@ fn late_bed<'a>(
         cancel: request.cancel_token().clone(),
         request,
         size: (1000, 750),
+        photo: (1000, 750),
         derived: None,
     };
     (work, frame)

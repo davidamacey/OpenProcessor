@@ -187,6 +187,46 @@ pub struct FaceSpec {
     pub regions: Vec<[f64; 4]>,
 }
 
+/// A stored face the `expressions` branch judges with no detector run (`GivenFace`): its box and,
+/// when the detector found it, its five points, in the photo's pixels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GivenFace {
+    /// `x1, y1, x2, y2`.
+    #[serde(rename = "box")]
+    pub bbox: [f64; 4],
+    /// The detector's five points, `x, y` each; `None` for a face a person drew (not judged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landmarks: Option<[f64; 10]>,
+}
+
+/// The `expressions` branch (`ExpressionSpec`): the face landmarker and the blendshape model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExpressionSpec {
+    /// The model server's name of the landmarker.
+    pub landmarker: String,
+    /// The model server's name of the blendshape model.
+    pub blendshapes: String,
+    /// Face crops per landmarker call.
+    #[serde(default = "expression_batch")]
+    pub batch: u32,
+    /// A face narrower or lower than this, photo pixels, is not judged.
+    #[serde(default = "min_side_px")]
+    pub min_side_px: u32,
+    /// Stored faces judged in place of the `faces` branch's (backfill); `None` in ingest mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<Vec<GivenFace>>,
+}
+
+fn expression_batch() -> u32 {
+    16
+}
+
+fn min_side_px() -> u32 {
+    64
+}
+
 /// A one-line reader of the `ocr` branch (`OcrSpec::line_reader`): the whole picture is one line,
 /// stretched to `width x height` and read in one call of `model`; slot `i` of its answer is
 /// `alphabet[indices[i]]` and `pad_char` marks an empty slot.

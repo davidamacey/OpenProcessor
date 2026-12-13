@@ -30,7 +30,7 @@ use tokio::time::Instant;
 
 use super::Stop;
 use super::clock::StageClock;
-use super::device::{Device, ModelCall};
+use super::device::{CallInput, Device, ModelCall, ValuesSpec};
 use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::detect;
@@ -290,6 +290,33 @@ impl<D: Device> PhotoCalls<D> {
         stage: &'static str,
         model: &str,
         input: InputSpec,
+        slice: D::Input,
+        outputs: Vec<&'static str>,
+    ) -> CallId {
+        let input = CallInput::Pixels(input);
+        self.send_input(owner, stage, model, input, slice, outputs)
+    }
+
+    /// Send one call reading the values [`Device::upload`] wrote into `slice`, as [`Self::send`].
+    pub fn send_values(
+        &mut self,
+        owner: &'static str,
+        stage: &'static str,
+        model: &str,
+        input: ValuesSpec,
+        slice: D::Input,
+        outputs: Vec<&'static str>,
+    ) -> CallId {
+        let input = CallInput::Values(input);
+        self.send_input(owner, stage, model, input, slice, outputs)
+    }
+
+    fn send_input(
+        &mut self,
+        owner: &'static str,
+        stage: &'static str,
+        model: &str,
+        input: CallInput,
         slice: D::Input,
         outputs: Vec<&'static str>,
     ) -> CallId {

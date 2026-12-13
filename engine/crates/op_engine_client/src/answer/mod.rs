@@ -21,8 +21,8 @@ pub use self::branches::{
 };
 pub use self::error::AnswerError;
 pub use self::outputs::{
-    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Poses, QualitySums,
-    Regions, TextLines, expected_outputs,
+    Detections, DetectorError, FaceEmbeddings, FaceExpressions, Faces, FrameSize, Letterbox, Poses,
+    QualitySums, Regions, TextLines, expected_outputs,
 };
 pub use self::tensor::Matrix;
 use self::tensor::Outputs;
@@ -60,6 +60,8 @@ pub struct Answer {
     pub faces: Option<Faces>,
     /// `face_embed`: one vector per embedded face, and which faces were embedded.
     pub face_embeddings: Option<FaceEmbeddings>,
+    /// `expressions`: eyes-closed and smile per face, and which faces were judged.
+    pub face_expressions: Option<FaceExpressions>,
     /// `ocr`: one row per text line.
     pub text: Option<TextLines>,
     /// `pose`: the people the key-point model found, with their key points.
@@ -124,6 +126,7 @@ impl Answer {
             crop_jpegs: None,
             faces: None,
             face_embeddings: None,
+            face_expressions: None,
             text: None,
             poses: None,
             regions: None,

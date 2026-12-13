@@ -546,10 +546,15 @@ class TestEnginePlan:
 
     def test_the_full_library_runs_every_branch_of_a_library_ingest(self) -> None:
         choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
-        # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6)
-        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region', 'pose'}
+        # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6); ``expressions`` is
+        # one no stage sets yet (plan 17 section 14.2: its stage is lane CQ7's)
+        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {
+            'region',
+            'pose',
+            'expressions',
+        }
         every = resolve_choice('library', stages=set(STAGES) - {'previews'}, allowed=ALL)
-        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
+        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region', 'expressions'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
         for stages in (set(), {'previews'}):

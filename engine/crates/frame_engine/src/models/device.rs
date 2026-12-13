@@ -375,10 +375,15 @@ struct FacesDevice {
     non_finite: NonFinite,
 }
 
-/// The `(height, width)` of a face call's trailing input shape `[c, h, w]`.
+/// The `(height, width)` of a face call's trailing input shape `[c, h, w]`; the blendshape model's
+/// `[bytes]` (its `values`, `models/blendshape_v2/config.pbtxt`) is its program's rows and channels.
 pub(crate) fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
+    use faces_rs::blendshape::points::{INPUT_CHANNELS, INPUT_ROWS};
     match trailing {
         [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
+        [bytes] if *bytes == crate::models::rows::INPUT_BYTES as i64 => {
+            Some((INPUT_ROWS, INPUT_CHANNELS))
+        }
         _ => None,
     }
     .ok_or_else(|| Fault::Failed(format!("input shape {trailing:?} is not [c, h, w]")))
@@ -826,6 +831,14 @@ fn lower_faces(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blendshape_call_is_served_at_the_programs_rows_and_channels() {
+        // `models/blendshape_v2/config.pbtxt`: `values` [B, 4864], the bytes of 8 x 152 f32
+        assert_eq!(face_hw(&[4864]).expect("the values"), (8, 152));
+        assert_eq!(face_hw(&[3, 256, 256]).expect("a crop"), (256, 256));
+        assert!(face_hw(&[4863]).is_err());
+    }
 
     #[test]
     fn a_shape_lowered_on_its_first_call_is_counted_with_its_seconds() {

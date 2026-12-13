@@ -328,6 +328,30 @@ fn face_tensor(name: &str, plan: &EnginePlan, frame: (u32, u32)) -> Option<Tenso
     })
 }
 
+/// The `expressions` tensors: one row per face (the plan's `given` faces, else the stub's faces),
+/// `[0.25, 0.75]` for a face with the detector's points and NaN (not judged) for one without.
+fn expression_tensor(name: &str, plan: &EnginePlan, frame: (u32, u32)) -> Option<Tensor> {
+    let judged: Vec<bool> = match plan.expressions.as_ref().and_then(|e| e.given.as_ref()) {
+        Some(given) => given.iter().map(|g| g.landmarks.is_some()).collect(),
+        None => vec![true; stub_faces(plan, frame).len()],
+    };
+    let n = judged.len() as i64;
+    Some(match name {
+        "face_expressions" => Tensor::Fp32 {
+            shape: vec![n, 2],
+            data: judged
+                .iter()
+                .flat_map(|j| if *j { [0.25, 0.75] } else { [f32::NAN; 2] })
+                .collect(),
+        },
+        "face_expressed" => Tensor::Bool {
+            shape: vec![n],
+            data: judged,
+        },
+        _ => return None,
+    })
+}
+
 /// One quad per stub line, in frame pixels as the engine answers: the 10% to 90% rectangle of the
 /// frame, corners clockwise from the top left.
 fn ocr_quads(frame: (u32, u32)) -> Tensor {
@@ -370,6 +394,7 @@ fn tensor(
         .and_then(|det| detect_tensor(name, det, frame))
         .or_else(|| given.and_then(|rects| given_rect_tensor(name, rects, frame)))
         .or_else(|| face_tensor(name, plan, frame))
+        .or_else(|| expression_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
         .or_else(|| pose_tensor(name))
     {

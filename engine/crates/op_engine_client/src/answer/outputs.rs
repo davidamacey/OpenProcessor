@@ -136,6 +136,15 @@ pub struct FaceEmbeddings {
     pub embedded: Vec<bool>,
 }
 
+/// `expressions`: per face, in face order, its eyes-closed and smile scores and whether it was judged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceExpressions {
+    /// `[eyes_closed, smile]` per face; NaN for a face that was not judged.
+    pub scores: Vec<[f32; 2]>,
+    /// Per face, whether it was judged.
+    pub expressed: Vec<bool>,
+}
+
 /// `ocr`: one row per text line, in reading order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLines {
@@ -189,6 +198,7 @@ const FACES: [&str; 5] = [
     "face_overflow",
 ];
 const FACE_EMBED: [&str; 2] = ["face_embeddings", "face_embedded"];
+const EXPRESSIONS: [&str; 2] = ["face_expressions", "face_expressed"];
 const OCR: [&str; 6] = [
     "ocr_quads",
     "ocr_texts",
@@ -220,6 +230,7 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
             Branch::EmbedCrops => EMBED_CROPS.as_slice(),
             Branch::Faces => FACES.as_slice(),
             Branch::FaceEmbed => FACE_EMBED.as_slice(),
+            Branch::Expressions => EXPRESSIONS.as_slice(),
             Branch::Ocr => OCR.as_slice(),
             Branch::Region => REGION.as_slice(),
             Branch::Signals => SIGNALS.as_slice(),
@@ -480,6 +491,14 @@ pub(super) fn read_into(
             })
         })?;
     }
+    if plan.runs(Branch::Expressions) {
+        answer.face_expressions = group(t, &EXPRESSIONS, || {
+            let scores = t.rows::<f32, 2>("face_expressions")?;
+            let expressed = t.list::<bool>("face_expressed")?;
+            same_length("face_expressed", &[scores.len(), expressed.len()])?;
+            Ok(FaceExpressions { scores, expressed })
+        })?;
+    }
     if plan.runs(Branch::Ocr) {
         answer.text = group(t, &OCR, || read_text(t))?;
     }
@@ -530,6 +549,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             plan.runs(Branch::FaceEmbed),
             answer.face_embeddings.is_some(),
             FACE_EMBED[0],
+        ),
+        (
+            plan.runs(Branch::Expressions),
+            answer.face_expressions.is_some(),
+            EXPRESSIONS[0],
         ),
         (plan.runs(Branch::Ocr), answer.text.is_some(), OCR[0]),
         (

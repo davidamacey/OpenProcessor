@@ -28,8 +28,13 @@ use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, DEPENDENCY_FAILED};
 
 /// The `needs` of the branches: a branch and the branch whose round-1 answer it reads
-/// (`Branch.needs`; `embed_crops` reads the detector's rectangles).
-pub const NEEDS: [(&str, &str); 2] = [("embed_crops", "detect"), ("face_embed", "faces")];
+/// (`Branch.needs`; `embed_crops` reads the detector's rectangles). `expressions` reads the faces in
+/// ingest mode; a `given` plan runs no `faces`, so nothing it needs can fail.
+pub const NEEDS: [(&str, &str); 3] = [
+    ("embed_crops", "detect"),
+    ("face_embed", "faces"),
+    ("expressions", "faces"),
+];
 
 /// The branches that need `name`, directly or through another, in [`NEEDS`] order.
 pub fn dependents(name: &str) -> Vec<&'static str> {

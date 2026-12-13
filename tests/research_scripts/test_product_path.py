@@ -178,3 +178,12 @@ def test_a_wire_with_no_expressions_branch_is_refused(monkeypatch: pytest.Monkey
         pp.expression_plan()
     with pytest.raises(pp.RowError, match='no FACE_MESH output'):
         pp._wire_name('FACE_MESH')
+
+
+def test_the_expression_plan_parses_and_its_outputs_are_read_by_their_wire_names() -> None:
+    from src.domain import frame_engine_wire as wire
+
+    plan = pp.expression_plan()
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    assert pp._wire_name('FACE_EXPRESSIONS') == 'face_expressions'
+    assert pp._wire_name('FACE_EXPRESSED') == 'face_expressed'

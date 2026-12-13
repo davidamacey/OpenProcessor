@@ -58,7 +58,18 @@ from src.domain.frame_engine_detectors import (
     PoseSpec,
     RegionDetectorSpec,
 )
-from src.domain.frame_engine_faces import MAX_FACE_REGIONS, FaceSpec, Region, face_regions
+from src.domain.frame_engine_faces import (
+    DEFAULT_EXPRESSION_BATCH,
+    DEFAULT_MIN_SIDE_PX,
+    MAX_FACE_REGIONS,
+    MAX_GIVEN_FACES,
+    ExpressionSpec,
+    FaceSpec,
+    GivenFace,
+    Region,
+    face_regions,
+    given_faces,
+)
 from src.domain.frame_engine_suppression import parse_suppression
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
@@ -124,6 +135,7 @@ EngineBranch = Literal[
     'embed_crops',
     'faces',
     'face_embed',
+    'expressions',
     'ocr',
     'region',
     'signals',
@@ -131,8 +143,8 @@ EngineBranch = Literal[
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = BRANCHES
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'pose', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr',
-     'region', 'signals'}
+    {'detect', 'pose', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'expressions',
+     'derivatives', 'ocr', 'region', 'signals'}
 )  # fmt: skip
 DERIVATIVES = 'derivatives'
 
@@ -182,6 +194,7 @@ _TOP_FIELDS = frozenset(
         'embed_classes',
         'if_detected',
         'faces',
+        'expressions',
         'ocr',
         'crops',
         DERIVATIVES,
@@ -275,6 +288,7 @@ class EnginePlan:
     crops: CropsMode = 'none'
     if_detected: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
     faces: FaceSpec | None = None
+    expressions: ExpressionSpec | None = None
     ocr: OcrSpec | None = None
     derivatives: tuple[RenditionSpec, ...] = ()
     #: The detectors after the main one, in answer order (1 to ``MAX_DETECTORS - 1``, or none).
@@ -339,6 +353,8 @@ class EnginePlan:
             }
             if f.regions:
                 body['faces']['regions'] = [list(r) for r in f.regions]
+        if self.expressions is not None:
+            body['expressions'] = self.expressions.to_json()
         if self.ocr is not None:
             body['ocr'] = {k: v for k, v in asdict(self.ocr).items() if v is not None}
         if self.derivatives:
@@ -556,6 +572,31 @@ def _faces(raw: Any) -> FaceSpec:
     )
 
 
+_EXPRESSION_FIELDS = frozenset({'landmarker', 'blendshapes', 'batch', 'min_side_px', 'given'})
+
+
+def _given(raw: Any) -> tuple[GivenFace, ...]:
+    faces = given_faces(raw)
+    if faces is None:
+        raise EnginePlanError('bad_field', 'expressions.given')
+    return faces
+
+
+def _expressions(raw: Any) -> ExpressionSpec:
+    e = _obj(raw, 'expressions', _EXPRESSION_FIELDS)
+    return ExpressionSpec(
+        landmarker=_str(_need(e, 'landmarker', 'expressions.landmarker'), 'expressions.landmarker'),
+        blendshapes=_str(
+            _need(e, 'blendshapes', 'expressions.blendshapes'), 'expressions.blendshapes'
+        ),
+        batch=_int(e.get('batch', DEFAULT_EXPRESSION_BATCH), 'expressions.batch', 1, 1024),
+        min_side_px=_int(
+            e.get('min_side_px', DEFAULT_MIN_SIDE_PX), 'expressions.min_side_px', 0, 65_535
+        ),
+        given=_given(e['given']) if 'given' in e else None,
+    )
+
+
 _OCR_FIELDS = frozenset(
     {'detector', 'recogniser', 'batch', 'max_lines', 'det_side', 'det_limit', 'det_max_side',
      'det_antialias', 'thresh', 'box_thresh', 'unclip_ratio', 'taps', 'line_reader'}
@@ -665,6 +706,12 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     if runs('face_embed') and not runs('faces'):
         raise EnginePlanError('missing_dependency', 'faces')
     _check_settings(plan, 'faces', plan.faces)
+    _check_settings(plan, 'expressions', plan.expressions)
+    # ingest mode judges the faces branch's faces; backfill mode (``given``) judges stored ones instead
+    if plan.expressions is not None and plan.expressions.given is None and not runs('faces'):
+        raise EnginePlanError('missing_dependency', 'faces')
+    if plan.expressions is not None and plan.expressions.given is not None and runs('faces'):
+        raise EnginePlanError('bad_field', 'expressions.given')
     _check_settings(plan, 'ocr', plan.ocr)
     if runs('detect') and plan.detector is None:
         raise EnginePlanError('missing_field', 'detector')
@@ -748,6 +795,7 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
         crops=cast('CropsMode', crops),
         if_detected={str(k): _class_ids(v, f'if_detected.{k}') for k, v in raw_cond.items()},
         faces=_faces(body['faces']) if 'faces' in body else None,
+        expressions=_expressions(body['expressions']) if 'expressions' in body else None,
         ocr=_ocr(body['ocr']) if 'ocr' in body else None,
         derivatives=_renditions(derivatives),
         more_detectors=_more_detectors(body['more_detectors']) if 'more_detectors' in body else (),
@@ -788,6 +836,7 @@ __all__ = [
     'ENGINE_ERROR_PREFIX',
     'MAX_DETECTORS',
     'MAX_FACE_REGIONS',
+    'MAX_GIVEN_FACES',
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',
@@ -799,8 +848,10 @@ __all__ = [
     'EmbedSpec',
     'EnginePlan',
     'EnginePlanError',
+    'ExpressionSpec',
     'ExtraDetectorSpec',
     'FaceSpec',
+    'GivenFace',
     'OcrSpec',
     'PoseSpec',
     'RegionDetectorSpec',

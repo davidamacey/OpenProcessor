@@ -74,9 +74,15 @@ pub const REGION: &str = "region";
 /// The `pose` branch: the letterbox of the whole photo for the key-point model, its call and its
 /// settle.
 pub const POSE: &str = "pose";
+/// The `expressions` branch: the landmarker crops warped from the frame (and the wait for room).
+pub const EXPRESSION_CROP: &str = "expression_crop";
+/// The landmarker's calls.
+pub const EXPRESSION_LANDMARKS: &str = "expression_landmarks";
+/// The blendshape model's values written from the host, and its calls.
+pub const EXPRESSION_SCORES: &str = "expression_scores";
 
 /// Every stage this engine records, in the contract's order.
-pub const ALL: [&str; 28] = [
+pub const ALL: [&str; 31] = [
     QUEUE,
     BUDGET,
     DECODE,
@@ -94,6 +100,9 @@ pub const ALL: [&str; 28] = [
     FACE_ALIGN,
     FACE_EMBED,
     FACE_BLUR,
+    EXPRESSION_CROP,
+    EXPRESSION_LANDMARKS,
+    EXPRESSION_SCORES,
     OCR_PREP,
     OCR_DETECT,
     OCR_BOXES,
@@ -113,7 +122,7 @@ pub const ALL: [&str; 28] = [
 /// (a test pins the two). `crop_copy` and `crop_jpeg` are also the stages of a request's own
 /// crop cuts, counted under `detect` with the detection crops; `blur` is the detection boxes'
 /// sharpness.
-pub const STAGE_BRANCH: [(&str, &str); 28] = [
+pub const STAGE_BRANCH: [(&str, &str); 31] = [
     (QUEUE, "always"),
     (BUDGET, "always"),
     (DECODE, "always"),
@@ -131,6 +140,9 @@ pub const STAGE_BRANCH: [(&str, &str); 28] = [
     (FACE_ALIGN, "face_embed"),
     (FACE_EMBED, "face_embed"),
     (FACE_BLUR, "faces"),
+    (EXPRESSION_CROP, "expressions"),
+    (EXPRESSION_LANDMARKS, "expressions"),
+    (EXPRESSION_SCORES, "expressions"),
     (OCR_PREP, "ocr"),
     (OCR_DETECT, "ocr"),
     (OCR_BOXES, "ocr"),

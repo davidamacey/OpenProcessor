@@ -164,9 +164,9 @@ def expression_plan() -> Any:
 
 
 def _wire_name(name: str) -> str:
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out
 
-    value = getattr(wire, name, None)
+    value = getattr(engine_out, name, None)
     if not isinstance(value, str):
         raise RowError(f'the frame engine wire has no {name} output (plan 17 section 3.2)')
     return value

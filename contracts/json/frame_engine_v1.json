@@ -34,6 +34,10 @@
     "embed_frame": [
       "whole_embedding"
     ],
+    "expressions": [
+      "face_expressions",
+      "face_expressed"
+    ],
     "face_embed": [
       "face_embeddings",
       "face_embedded"
@@ -83,6 +87,7 @@
     "embed_crops",
     "faces",
     "face_embed",
+    "expressions",
     "ocr",
     "region",
     "signals"
@@ -92,6 +97,7 @@
     "detect",
     "embed_crops",
     "embed_frame",
+    "expressions",
     "face_embed",
     "faces",
     "ocr",
@@ -634,6 +640,21 @@
     },
     {
       "datatype": "FP32",
+      "name": "face_expressions",
+      "shape": [
+        -1,
+        2
+      ]
+    },
+    {
+      "datatype": "BOOL",
+      "name": "face_expressed",
+      "shape": [
+        -1
+      ]
+    },
+    {
+      "datatype": "FP32",
       "name": "ocr_quads",
       "shape": [
         -1,
@@ -815,6 +836,10 @@
       "inline",
       "none"
     ],
+    "expression_columns": [
+      "eyes_closed",
+      "smile"
+    ],
     "faults": [
       "bad_json",
       "bad_version",
@@ -842,6 +867,7 @@
       "version_other_than_the_integer": "bad_version"
     },
     "max_detectors": 8,
+    "max_given_faces": 512,
     "ocr_det_limits": [
       "min",
       "max"
@@ -995,6 +1021,9 @@
     "embed_frame": "embed_frame",
     "embed_pe_crops": "embed_crops",
     "embed_pe_frame": "embed_frame",
+    "expression_crop": "expressions",
+    "expression_landmarks": "expressions",
+    "expression_scores": "expressions",
     "face_align": "face_embed",
     "face_blur": "faces",
     "face_detect": "faces",
@@ -1030,6 +1059,9 @@
     "face_align",
     "face_embed",
     "face_blur",
+    "expression_crop",
+    "expression_landmarks",
+    "expression_scores",
     "ocr_prep",
     "ocr_detect",
     "ocr_boxes",
