@@ -1,0 +1,25 @@
+# Arm A8n (plan 14 section 7.4): BoT-SORT without ReID (the twin of A8): ByteTrack's two passes with the REGULAR filter, no camera motion compensation, the paper's thresholds.
+# Groups and class names as arm A2 (groups_tuned.toml); faces and every other class go to the default group, which keeps arm A0's values (a cascade).
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "botsort"
+tracker = "bytetrack_group.yml"
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "botsort"
+tracker = "bytetrack_group.yml"
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "botsort"
+tracker = "bytetrack_group.yml"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

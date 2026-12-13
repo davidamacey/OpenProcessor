@@ -776,3 +776,28 @@ fn reassociation_keys_that_could_never_act_are_refused() {
         "matchingScoreWeight4TrackletSimilarity"
     );
 }
+
+#[test]
+fn threshold_mahalanobis_is_off_by_default_and_set_above_zero() {
+    assert_eq!(
+        TrackerConfig::parse("")
+            .unwrap()
+            .association
+            .threshold_mahalanobis,
+        None
+    );
+    let parse = |value: &str| {
+        TrackerConfig::parse(&format!(
+            "DataAssociator:\n  thresholdMahalanobis: {value}\n"
+        ))
+        .map(|c| c.association.threshold_mahalanobis)
+    };
+    assert_eq!(parse("9.4877").unwrap(), Some(9.4877));
+    assert_eq!(parse("-1").unwrap(), None);
+    for bad in ["0", "-2", "nan"] {
+        assert_eq!(
+            refused(parse(bad).map(|_| TrackerConfig::default())).1,
+            "thresholdMahalanobis"
+        );
+    }
+}
