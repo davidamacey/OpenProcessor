@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, text
 
 from src.db.models.library_video import VideoStillBox
 from src.db.repos.analysers import VIDEO_READS_KIND, forget_ledger_kinds
@@ -43,6 +43,17 @@ class StillBoxWrite:
     score: float
     keypoints: Sequence[float] | None = None
     mask_polygon: Sequence[float] | None = None
+
+
+@dataclass(frozen=True)
+class BestStill:
+    """The still of a vehicle track that is read for plates: the moment, the track's box on it, its place among the
+    object boxes of that still's answer (the ordinal of its ``object`` still box) and its score."""
+
+    t_s: float
+    ordinal: int
+    box: tuple[float, float, float, float]
+    score: float
 
 
 @dataclass(frozen=True)
@@ -95,4 +106,68 @@ async def replace_still_boxes(
             if b.source in analysers.by_source
         ],
         key=('video_frame_key', 'source', 'ordinal'),
+    )
+
+
+_OBJECT_KEYS = text(
+    'SELECT still_box_key, video_frame_key, ordinal FROM video_still_boxes '
+    "WHERE video_frame_key = ANY(:frames) AND source = 'object'"
+).bindparams(bindparam('frames', type_=ARRAY(BigInteger())))
+_SET_BEST = text(
+    'UPDATE video_object_tracks t SET best_still_box_key = u.box_key '
+    'FROM unnest(:nos, :keys) AS u(track_no, box_key) '
+    'WHERE t.photo_key = :photo AND t.track_no = u.track_no '
+    'AND t.best_still_box_key IS DISTINCT FROM u.box_key'
+).bindparams(
+    bindparam('nos', type_=ARRAY(BigInteger())), bindparam('keys', type_=ARRAY(BigInteger()))
+)
+
+
+async def store_best_stills(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_key: int,
+    picked: Mapping[int, tuple[str, int, BestStill]],
+    analyser: int,
+) -> None:
+    """Make each picked track's box on its best still an ``object`` still box (the row exists already while the choice
+    keeps stills for labeling, and is then left as it is) and set the track's ``best_still_box_key`` to it.
+
+    ``picked`` maps a track number (offset) to its class as the registry spells it, the key of its best still's frame
+    and the still. One upsert by ``uq_video_still_boxes_frame_source``, one read back, one update by the tracks'
+    primary key."""
+    ordered = sorted(picked.items())
+    rows = [
+        {
+            'project_id': project,
+            'photo_key': photo_key,
+            'video_frame_key': frame_key,
+            'source': OBJECT_SOURCE,
+            'ordinal': best.ordinal,
+            'track_no': track_no,
+            'class_name': class_name,
+            'analyser_id': analyser,
+            'box': list(best.box),
+            'score': best.score,
+            'keypoints': None,
+            'mask_polygon': None,
+        }
+        for track_no, (class_name, frame_key, best) in ordered
+    ]
+    await upsert_distinct(
+        session, VideoStillBox, rows, key=('video_frame_key', 'source', 'ordinal')
+    )
+    keys = {
+        (r.video_frame_key, r.ordinal): r.still_box_key
+        for r in await session.execute(
+            _OBJECT_KEYS, {'frames': sorted({frame for _, (_, frame, _) in ordered})}
+        )
+    }
+    await session.execute(
+        _SET_BEST,
+        {
+            'photo': photo_key,
+            'nos': [no for no, _ in ordered],
+            'keys': [keys[frame, best.ordinal] for _, (_, frame, best) in ordered],
+        },
     )
