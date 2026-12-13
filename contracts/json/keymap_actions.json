@@ -1363,6 +1363,28 @@
       "id": "library.viewer_next",
       "label": "Next photo in the viewer",
       "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "e"
+      ],
+      "description": "Zoom the open photo to one image pixel per screen pixel on its sharpest face or its main subject; press again for the next one.",
+      "group": null,
+      "id": "library.viewer_focus",
+      "label": "Zoom to the sharpest face or the subject",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "0"
+      ],
+      "description": "Zoom the open photo out until the whole of it shows.",
+      "group": null,
+      "id": "library.viewer_fit",
+      "label": "Fit the photo to the screen",
+      "modifiable": true
     }
   ],
   "contexts": [

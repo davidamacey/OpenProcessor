@@ -461,6 +461,14 @@ const SEEDS: ActionSeed[] = [
   ['library.unflag', 'library', null, 'Clear pick or reject', ['u']],
   ['library.viewer_previous', 'library', null, 'Previous photo in the viewer', ['[']],
   ['library.viewer_next', 'library', null, 'Next photo in the viewer', [']']],
+  [
+    'library.viewer_focus',
+    'library',
+    null,
+    'Zoom to the sharpest face or the subject',
+    ['e'],
+  ],
+  ['library.viewer_fit', 'library', null, 'Fit the photo to the screen', ['0']],
 ];
 
 function seedToAction([
