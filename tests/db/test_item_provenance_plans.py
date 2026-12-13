@@ -20,6 +20,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, claims, detections_and_results, library, neighbour
 from _research_seed import make_partition, make_project, primary_field
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import item_provenance as reads
@@ -38,35 +39,54 @@ EARLIER = 4
 LARGE = ('claims', 'items', 'item_state', 'cluster_memberships', 'photos')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'prov-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    detections_and_results(conn, project)
+    claims(conn, project)
+    # a flag on one item in ten, an audit draw on one in twenty-five
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
+        "'api', CASE WHEN item_key %% 10 = 0 THEN 'needs_new_class' ELSE 'audit_sampled' END, "
+        "'item', photo_key, crop_id, '{0.1,0.1,0.5,0.5}'::real[], 1, "
+        '\'{"note": "n", "batch_id": "b", "label_name": "car", '
+        '"label_source": "vlm"}\' FROM items WHERE project_id = %s '
+        'AND (item_key %% 10 = 0 OR item_key %% 25 = 0)',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO analysers (kind, name, version, config_sha256) SELECT '
+        "'score', 'scorer' || n, 'v1', md5(n::text) FROM generate_series(1, %s) n",
+        (ANALYSERS,),
+    )
+    _serve(conn, project)
+    neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+    conn.execute('VACUUM (ANALYZE)')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'item_region_results',
+        'claims',
+        'analysers',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'prov-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        detections_and_results(conn, project)
-        claims(conn, project)
-        # a flag on one item in ten, an audit draw on one in twenty-five
-        conn.execute(
-            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
-            "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
-            "'api', CASE WHEN item_key %% 10 = 0 THEN 'needs_new_class' ELSE 'audit_sampled' END, "
-            "'item', photo_key, crop_id, '{0.1,0.1,0.5,0.5}'::real[], 1, "
-            '\'{"note": "n", "batch_id": "b", "label_name": "car", '
-            '"label_source": "vlm"}\' FROM items WHERE project_id = %s '
-            'AND (item_key %% 10 = 0 OR item_key %% 25 = 0)',
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO analysers (kind, name, version, config_sha256) SELECT '
-            "'score', 'scorer' || n, 'v1', md5(n::text) FROM generate_series(1, %s) n",
-            (ANALYSERS,),
-        )
-        _serve(conn, project)
-        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
-        conn.execute('VACUUM (ANALYZE)')
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _serve(conn: Any, project: uuid.UUID) -> None:

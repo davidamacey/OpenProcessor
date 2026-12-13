@@ -16,6 +16,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse, ledger, library, neighbour
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
@@ -34,27 +35,35 @@ class Planned:
         self.conn, self.project = conn, project
 
 
-@pytest.fixture(scope='module')
-def planned(pg):
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
     from _research_seed import make_project
     from _storage_seed import analyser
 
+    project = make_project(conn, f'sa-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = analyser(conn, 'face_detector')
+    for kind in ('face_detector', 'text_reader'):
+        ledger(conn, project, det, kind, open_every=1_000_000)
+        conn.execute(
+            "UPDATE analysis_ledger SET state = 'pending' "
+            'WHERE project_id = %s AND kind = %s AND photo_key %% %s = 1',
+            (project, kind, BACKLOG_EVERY),
+        )
+    neighbour(conn)
+    analyse(conn, 'photos', 'analysis_ledger')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'analysis_ledger'))
+
+
+@pytest.fixture(scope='module')
+def planned(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'sa-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        det = analyser(conn, 'face_detector')
-        for kind in ('face_detector', 'text_reader'):
-            ledger(conn, project, det, kind, open_every=1_000_000)
-            conn.execute(
-                "UPDATE analysis_ledger SET state = 'pending' "
-                'WHERE project_id = %s AND kind = %s AND photo_key %% %s = 1',
-                (project, kind, BACKLOG_EVERY),
-            )
-        neighbour(conn)
-        analyse(conn, 'photos', 'analysis_ledger')
-        yield Planned(conn, project)
+        yield Planned(conn, uuid.UUID(handle['project']))
 
 
 def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:

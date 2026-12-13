@@ -11,8 +11,10 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+import psycopg
 import pytest
 from _app_plan import app_explain
+from fixtures.seed_cache import Seed, seed_handle
 
 
 pytestmark = pytest.mark.db
@@ -54,65 +56,69 @@ S8_FLOOR = (
 )
 
 
+def _seed_phone(conn: psycopg.Connection) -> dict[str, Any]:
+    from _plan_seed import analyse
+    from _research_seed import make_project
+
+    project = make_project(conn, f'b16-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'b16-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    for owner, devices in ((project, DEVICES), (other, OTHER_DEVICES)):
+        conn.execute(
+            'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
+            'SELECT %(p)s, 1, g, 0, gen_random_uuid(), g %% 10 = 0, (1000 + g)::text::xid8 '
+            'FROM generate_series(1, %(n)s) g',
+            {'p': owner, 'n': MARK_ROWS},
+        )
+        conn.execute(
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+            'height, frame, decode_route, source) SELECT %(p)s, gen_random_uuid(), '
+            "decode(md5(g::text), 'hex'), 'p/' || g, 10, 4, 3, 1, 'gpu', 'upload' "
+            'FROM generate_series(1, %(n)s) g',
+            {'p': owner, 'n': PHOTO_ROWS},
+        )
+        conn.execute(
+            'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+            'SELECT photo_key, project_id, 1, now() FROM photos WHERE project_id = %(p)s',
+            {'p': owner},
+        )
+        conn.execute(
+            'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, '
+            'os_version, app_version, last_seen_at) SELECT %(p)s, gen_random_uuid(), '
+            "gen_random_uuid(), 'phone ' || g, 'ios', '26.1', '1.0', "
+            "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g",
+            {'p': owner, 'n': devices},
+        )
+        conn.execute(
+            'INSERT INTO phone_sync_checkpoints (device_key, project_id, kind, ack_xid, ack_key1, '
+            "ack_key2) SELECT d.device_key, d.project_id, k, '1000'::xid8, 0, 0 FROM phone_devices d "
+            'CROSS JOIN generate_series(1, 3) k WHERE d.project_id = %(p)s',
+            {'p': owner},
+        )
+    conn.execute('SET session_replication_role = DEFAULT')
+    analyse(
+        conn,
+        'phone_sync_marks',
+        'photos',
+        'photo_state',
+        'phone_devices',
+        'phone_sync_checkpoints',
+    )
+    found = conn.execute(
+        'SELECT min(device_key) FROM phone_devices WHERE project_id = %s', (project,)
+    ).fetchone()
+    assert found is not None
+    return {'project': str(project), 'device': found[0]}
+
+
 @pytest.fixture(scope='module')
 def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
     """A library of :data:`MARK_ROWS` marks (one in ten a tombstone), :data:`PHOTO_ROWS` photos and
     :data:`DEVICES` devices with their checkpoints, beside a neighbour that holds as many marks and photos
     and :data:`OTHER_DEVICES` devices; triggers off while seeding (``session_replication_role``)."""
-    import psycopg
-    from _plan_seed import analyse
-    from _research_seed import make_project
-
+    handle = seed_handle(pg, PG_SEED)['phone']
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'b16-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'b16-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        for owner, devices in ((project, DEVICES), (other, OTHER_DEVICES)):
-            conn.execute(
-                'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
-                'SELECT %(p)s, 1, g, 0, gen_random_uuid(), g %% 10 = 0, (1000 + g)::text::xid8 '
-                'FROM generate_series(1, %(n)s) g',
-                {'p': owner, 'n': MARK_ROWS},
-            )
-            conn.execute(
-                'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
-                'height, frame, decode_route, source) SELECT %(p)s, gen_random_uuid(), '
-                "decode(md5(g::text), 'hex'), 'p/' || g, 10, 4, 3, 1, 'gpu', 'upload' "
-                'FROM generate_series(1, %(n)s) g',
-                {'p': owner, 'n': PHOTO_ROWS},
-            )
-            conn.execute(
-                'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
-                'SELECT photo_key, project_id, 1, now() FROM photos WHERE project_id = %(p)s',
-                {'p': owner},
-            )
-            conn.execute(
-                'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, '
-                'os_version, app_version, last_seen_at) SELECT %(p)s, gen_random_uuid(), '
-                "gen_random_uuid(), 'phone ' || g, 'ios', '26.1', '1.0', "
-                "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g",
-                {'p': owner, 'n': devices},
-            )
-            conn.execute(
-                'INSERT INTO phone_sync_checkpoints (device_key, project_id, kind, ack_xid, ack_key1, '
-                "ack_key2) SELECT d.device_key, d.project_id, k, '1000'::xid8, 0, 0 FROM phone_devices d "
-                'CROSS JOIN generate_series(1, 3) k WHERE d.project_id = %(p)s',
-                {'p': owner},
-            )
-        conn.execute('SET session_replication_role = DEFAULT')
-        analyse(
-            conn,
-            'phone_sync_marks',
-            'photos',
-            'photo_state',
-            'phone_devices',
-            'phone_sync_checkpoints',
-        )
-        found = conn.execute(
-            'SELECT min(device_key) FROM phone_devices WHERE project_id = %s', (project,)
-        ).fetchone()
-        assert found is not None
-        yield conn, project, found[0]
+        yield conn, uuid.UUID(handle['project']), handle['device']
 
 
 def _phone_plan(conn: Any, project: uuid.UUID, statement: str, params: dict[str, Any]) -> str:
@@ -216,74 +222,86 @@ def _named(statement: str) -> str:
     return re.sub(r'(?<!:):([a-z_][a-z_0-9]*)', r'%(\1)s', statement)
 
 
+def _seed_feed(conn: psycopg.Connection) -> dict[str, Any]:
+    import _library_query_seed as library_seed
+    from _plan_seed import analyse
+    from _research_seed import make_profile
+
+    project = library_seed.seed_library_query(conn)
+    conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+    # H5: the seed already wrote a capture row for every photo; the feed reads its hdr_kind
+    conn.execute("UPDATE photo_capture SET hdr_kind = 'none' WHERE project_id = %s", (project,))
+    # the triggers of revision 0039 marked every photo and member the seed wrote; the planned marks
+    # (their transaction ids and tombstones) replace them
+    conn.execute('DELETE FROM phone_sync_marks WHERE project_id = %s', (project,))
+    conn.execute(
+        'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
+        'SELECT p.project_id, 1, p.photo_key, 0, p.image_id, mod(p.photo_key, 50) = 0, '
+        '(1000 + p.photo_key)::text::xid8 FROM photos p WHERE p.project_id = %s ORDER BY p.photo_key',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, wire2, deleted, sync_xid) '
+        'SELECT m.project_id, 3, m.entity_key, m.subject_key, e.entity_id, p.image_id, false, '
+        '(1000 + m.subject_key)::text::xid8 FROM membership_state m '
+        'JOIN entities e ON e.entity_key = m.entity_key JOIN photos p ON p.photo_key = m.subject_key '
+        "WHERE m.project_id = %s AND m.subject_kind = 'photo' "
+        'ORDER BY m.entity_key, m.subject_key LIMIT %s',
+        (project, FEED_MEMBER_MARKS),
+    )
+    profile = make_profile(conn, project, 'near_dup_profile')
+    runs = []
+    for status in ('superseded', 'current'):
+        run = conn.execute(
+            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+            'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
+            "'image', 'full', %s, '{}'::jsonb, 'frame', 'v1', %s, %s, now()) RETURNING id",
+            (project, status, *profile),
+        ).fetchone()
+        assert run is not None
+        runs.append(run[0])
+        conn.execute(
+            'WITH ks AS (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
+            'WHERE project_id = %(project)s ORDER BY photo_key LIMIT 20000), '
+            'g AS (INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+            'member_count, min_edge_cosine, min_cosine_to_rep) '
+            "SELECT %(run)s, 'dedup', gen_random_uuid(), a.photo_key, 2, 0.99, 0.99 FROM ks a "
+            'WHERE a.r %% 2 = 1 RETURNING id, representative_id) '
+            'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
+            "cosine_to_rep, project_id) SELECT %(run)s, 'dedup', g.representative_id, g.id, true, "
+            '1.0, %(project)s FROM g',
+            {'project': project, 'run': run[0]},
+        )
+    analyse(
+        conn,
+        'phone_sync_marks',
+        'near_dup_runs',
+        'near_dup_groups',
+        'near_dup_members',
+        'photo_capture',
+    )
+    return {'project': str(project), 'runs': runs}
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    """Both worlds in one database, the phone one first: the order the tests ask for them in."""
+    return {'phone': _seed_phone(conn), 'feed': _seed_feed(conn)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
     """The shared library seed (100,000 photos, their state, albums and memberships beside a neighbour
     of 200,000), with a mark for every photo and for up to :data:`FEED_MEMBER_MARKS` album members, a
     current image-level near-duplicate run of 10,000 groups and a superseded one."""
-    import _library_query_seed as library_seed
-    import psycopg
-    from _plan_seed import analyse
-    from _research_seed import make_profile
-
+    handle = seed_handle(pg, PG_SEED)['feed']
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = library_seed.seed_library_query(conn)
-        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
-        # H5: the seed already wrote a capture row for every photo; the feed reads its hdr_kind
-        conn.execute("UPDATE photo_capture SET hdr_kind = 'none' WHERE project_id = %s", (project,))
-        # the triggers of revision 0039 marked every photo and member the seed wrote; the planned marks
-        # (their transaction ids and tombstones) replace them
-        conn.execute('DELETE FROM phone_sync_marks WHERE project_id = %s', (project,))
-        conn.execute(
-            'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
-            'SELECT p.project_id, 1, p.photo_key, 0, p.image_id, mod(p.photo_key, 50) = 0, '
-            '(1000 + p.photo_key)::text::xid8 FROM photos p WHERE p.project_id = %s ORDER BY p.photo_key',
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, wire2, deleted, sync_xid) '
-            'SELECT m.project_id, 3, m.entity_key, m.subject_key, e.entity_id, p.image_id, false, '
-            '(1000 + m.subject_key)::text::xid8 FROM membership_state m '
-            'JOIN entities e ON e.entity_key = m.entity_key JOIN photos p ON p.photo_key = m.subject_key '
-            "WHERE m.project_id = %s AND m.subject_kind = 'photo' "
-            'ORDER BY m.entity_key, m.subject_key LIMIT %s',
-            (project, FEED_MEMBER_MARKS),
-        )
-        profile = make_profile(conn, project, 'near_dup_profile')
-        runs = []
-        for status in ('superseded', 'current'):
-            run = conn.execute(
-                'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-                'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
-                "'image', 'full', %s, '{}'::jsonb, 'frame', 'v1', %s, %s, now()) RETURNING id",
-                (project, status, *profile),
-            ).fetchone()
-            assert run is not None
-            runs.append(run[0])
-            conn.execute(
-                'WITH ks AS (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
-                'WHERE project_id = %(project)s ORDER BY photo_key LIMIT 20000), '
-                'g AS (INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-                'member_count, min_edge_cosine, min_cosine_to_rep) '
-                "SELECT %(run)s, 'dedup', gen_random_uuid(), a.photo_key, 2, 0.99, 0.99 FROM ks a "
-                'WHERE a.r %% 2 = 1 RETURNING id, representative_id) '
-                'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
-                "cosine_to_rep, project_id) SELECT %(run)s, 'dedup', g.representative_id, g.id, true, "
-                '1.0, %(project)s FROM g',
-                {'project': project, 'run': run[0]},
-            )
-        analyse(
-            conn,
-            'phone_sync_marks',
-            'near_dup_runs',
-            'near_dup_groups',
-            'near_dup_members',
-            'photo_capture',
-        )
-        conn.near_dup_runs = runs  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
-        yield conn, project
+        conn.near_dup_runs = handle['runs']  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _feed_plan(conn: Any, project: uuid.UUID, statement: str, params: dict[str, Any]) -> str:
