@@ -13,9 +13,9 @@ import pytest
 
 from src.db import vector_ddl, vector_names
 from src.db.migrations.schema_0054 import changes
+from src.db.queries import vector_index as statements
 from src.domain import vector_index
 from src.domain.embedding_spaces import VectorIndexSpec
-from src.services.vector_index import statements
 
 
 TABLES = [

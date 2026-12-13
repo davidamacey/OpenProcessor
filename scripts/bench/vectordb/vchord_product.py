@@ -58,9 +58,9 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench.vectordb.vdb_lib import exact_topk, latency_summary, recall_at_k
+from src.db.queries.vector_index import index_options
 from src.domain.embedding_spaces import VectorIndexSpec
 from src.services.vector_index import paths
-from src.services.vector_index.statements import index_options
 
 
 if TYPE_CHECKING:

@@ -39,7 +39,9 @@ from _vector_world import (
 )
 from fixtures.seed_cache import Seed, seed_handle
 
-from src.db.repos import reindex_reads, vector_search
+from src.db.engine import new_vector_async_engine
+from src.db.queries.vector_index import index_options, index_state_query
+from src.db.repos import reindex_reads, vector_index_build, vector_search
 from src.db.session import async_session_factory, project_tx
 from src.db.vector_names import index_name
 from src.domain import vector_index
@@ -48,7 +50,6 @@ from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 from src.services.periodic.embedding_backfill import index_work
 from src.services.vector_index import paths
 from src.services.vector_index.build import build_index
-from src.services.vector_index.statements import index_options
 
 
 if TYPE_CHECKING:
@@ -100,6 +101,48 @@ def test_a_build_swaps_the_index_in_under_the_live_name_and_a_rebuild_replaces_i
     second = _indexes(pg, table)
     assert list(second) == [index_name(table)]
     assert 'lists = [8]' in second[index_name(table)]
+
+
+async def _state(conn: Any, table: str, *, staging: bool = False) -> tuple[bool, bool]:
+    row = await vector_index_build.index_state(conn, table, staging=staging)
+    assert row is not None
+    return (row.indisvalid, row.indisready)
+
+
+def test_the_repository_steps_build_check_swap_and_clear_an_index(
+    pg: PgDatabase, search_world: World
+) -> None:
+    table = search_world.box_space.vector_table
+    scratch = (
+        '_'.join(table.split('_')[:2]) + '_cpt_scratch'
+    )  # a table of the same form, truncated alone
+
+    async def steps() -> list[tuple[bool, bool]]:
+        engine = new_vector_async_engine('op-vector-index-test')
+        seen: list[tuple[bool, bool]] = []
+        try:
+            async with engine.execution_options(isolation_level='AUTOCOMMIT').connect() as conn:
+                await vector_index_build.drop_index(conn, table, staging=True)
+                await vector_index_build.create_index(
+                    conn, table, VectorIndexSpec(lists=4, build_threads=2)
+                )
+                seen.append(await _state(conn, table, staging=True))
+                await vector_index_build.drop_index(conn, table)
+                await vector_index_build.rename_staging(conn, table)
+                seen.append(await _state(conn, table))
+                await vector_index_build.run_drop_table(conn, 'SELECT 1')
+                await vector_index_build.truncate_table(conn, scratch)
+        finally:
+            await engine.dispose()
+        return seen
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(f'CREATE TABLE {scratch} (LIKE {table})')
+        try:
+            assert asyncio.run(steps()) == [(True, True), (True, True)]
+        finally:
+            conn.execute(f'DROP TABLE {scratch}')
+    assert index_state_query(table).startswith('SELECT')
 
 
 def test_the_tick_finds_a_filled_space_with_no_index_and_its_relist_run_builds_one(

@@ -29,10 +29,10 @@ from _library9_frame import (
 from fixtures.seed_cache import Seed
 
 from src.db import vector_ddl
+from src.db.queries.vector_index import create_index_statement
 from src.db.repos import video_track_vectors
 from src.domain.embedding_spaces import VectorIndexSpec
 from src.services.erasure import catalogue
-from src.services.vector_index.statements import create_index_statement
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]

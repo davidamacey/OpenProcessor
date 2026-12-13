@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from src.db import vector_ddl, vector_names
+from src.db.queries import vector_index as statements
 from src.domain.embedding_spaces import Target, VectorIndexSpec
-from src.services.vector_index import statements
 
 
 TABLE = vector_ddl.qualified(7, 'item', 'pe_core_l14_336_v1')
