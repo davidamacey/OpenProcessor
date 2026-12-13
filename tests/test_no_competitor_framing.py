@@ -26,8 +26,13 @@ PRODUCT_PATHS: Final = (
 FRAMING: Final = re.compile(
     r"like[ _-]immich|immich[ _-]like|follows? immich|immich'?s? (?:scrubber|timeline)", re.I
 )
-# This file names the phrases it scans for.
-ALLOWED: Final = frozenset({'tests/test_no_competitor_framing.py'})
+# This file names the phrases it scans for; the migration must name the stored value it rewrites.
+ALLOWED: Final = frozenset(
+    {
+        'tests/test_no_competitor_framing.py',
+        'src/db/migrations/versions/0081_photo_library_preset.py',
+    }
+)
 
 
 def _tracked() -> list[str]:
