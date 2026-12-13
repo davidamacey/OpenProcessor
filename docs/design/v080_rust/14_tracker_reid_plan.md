@@ -423,16 +423,17 @@ the correlation filter's answers through the `Visual` seam today. The frame engi
 Written from the page's five steps and key meanings (2.1); where the page is silent, the choice follows the cited open
 tracker and is marked [P].
 
-- **Tracklet prediction.** When a validated target enters shadow tracking (lost), its last
+- **Tracklet prediction.** When a reported target is first missed (lost), its last
   `prepLength4TrajectoryProjection` states seed a constant-velocity projection over `trajectoryProjectionLength`
   frames, with the process and measurement noise of the group's filter scaled by
   `trajectoryProjectionProcessNoiseScale` and `trajectoryProjectionMeasurementNoiseScale`; a target with fewer than
   `minTrajectoryLength4Projection` frames of history is not projected. The tracklet is kept in a store (new module
   `gpu_track/src/reassoc.rs`) until `maxTrackletMatchingTimeSearchRange` frames after the target terminates.
 - **ReID feature extraction.** The target's gallery (4.2) is frozen into the tracklet when it is lost.
-- **Target id acquisition.** Each newly created target (and, at `reidType` 3, each target still in probation) is
-  checked against the stored tracklets of its class (`checkClassMatch`) whose projection reaches the new target's
-  frame.
+- **Target id acquisition.** A target is checked once, when it is validated (leaves probation), against the stored
+  tracklets of its class (`checkClassMatch`) whose projection reaches the frames the target has shown. The page says
+  a new target "gets an ID only after it is validated", and TK10 follows it (the plan's first text checked at creation
+  and, at `reidType` 3, during probation); the new target's own id is therefore never reported.
 - **Tracklet matching** [P]: candidates must pass the documented floors: the projected box against the new target's
   first boxes, angle of motion within `maxAngle4TrackletMatching`, speed similarity at least
   `minSpeedSimilarity4TrackletMatching`, box size similarity at least `minBboxSizeSimilarity4TrackletMatching`, inside
@@ -442,9 +443,9 @@ tracker and is marked [P].
   `matchingScoreWeight4TrackletSimilarity * tracklet + matchingScoreWeight4ReidSimilarity * reid`, at least
   `minMatchingScore4Overall`. Greedy, best total first (NVIDIA documents greedy matching for its stages).
 - **Tracklet fusion.** The new target takes the matched tracklet's id (`useUniqueID` keeps NVIDIA's meaning for the id
-  numbering), its gallery is merged (ring order by time), and the tracklet leaves the store. `FrameResult` reports the
-  fused id; the new target's provisional id was never reported (it is still in probation when matched, or TK10 holds
-  its report until acquisition is decided [P]).
+  numbering), its gallery is merged (ring order by time), its trail starts with the tracklet's, and the tracklet leaves
+  the store; the target the tracklet came from, if it is still tracked in shadow mode, is dropped. `FrameResult`
+  reports the fused id. The visual tracker knows a target by an internal key that fusion does not change.
 - **Reports and expiry.** A terminated target is reported as terminated only when its tracklet leaves the store, so
   the video service never writes a `TrackEnded` it later has to reopen. `TrackerConfig::check_expiry` grows to
   require the expiry net to exceed `maxShadowTrackingAge + maxTrackletMatchingTimeSearchRange` (TK10), and the video

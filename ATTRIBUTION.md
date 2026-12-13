@@ -1235,6 +1235,12 @@ documentation and papers; no DeepStream binary or source is read for it.
 - **Gst-nvtracker NvDeepSORT** (documentation above) and the DeepSORT paper: the Mahalanobis gate and the appearance
   term of `crates/gpu_track/src/modes/deepsort.rs`, written from the published equations; the DeepSORT reference code
   (GPL-3.0) is not read or copied.
+- **NVIDIA Gst-nvtracker documentation, target re-association** (the same page, DeepStream 9.2: "Target Re-Association"
+  with its five steps, the Trajectory Management key table and the NvDCF accuracy sample's values, read 12 Dec 2026) and
+  **OC-SORT** (Cao, Pang, Weng, Khirodkar and Kitani, "Observation-Centric SORT: Rethinking SORT for Robust
+  Multi-Object Tracking", CVPR 2023, https://arxiv.org/abs/2203.14360; the idea of a projected path compared with later
+  boxes only, no code read or copied): `crates/gpu_track/src/reassoc.rs`, written from the step and key meanings; the
+  profiles under `scripts/research/video/tracker_profiles/` start from the sample's values.
 - **pathfinding 4.17.0** (https://github.com/evenfurther/pathfinding, Apache-2.0 OR MIT, Copyright Samuel Tardieu):
   the Kuhn-Munkres solver behind `crates/gpu_track/src/lap.rs`, the linear assignment of the ByteTrack and BoT-SORT
   modes; a dependency, not vendored. Its own dependencies added to the build are `deprecate-until` (MIT OR Apache-2.0);
