@@ -32,7 +32,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import camera_clock as clock
 from src.domain.capture_metadata import serial_suffix
 from src.domain.library_operations import CAMERA_CLOCK, OPERATION_SENTENCES
-from src.domain.wire_ids import parse_wire
+from src.domain.wire_ids import parse_wire, to_wire
 from src.schemas.curation.library_cameras import (
     Camera,
     CameraClockEdit,
@@ -170,7 +170,7 @@ async def put_clock(
     async with project_tx(session, project):
         if not edit.dry_run:
             await repo.lock_clocks(session, project)
-        body = await repo.body_of(session, project, camera_id.hex)
+        body = await repo.body_of(session, project, to_wire(camera_id))
         if body is None:
             raise _not_found(camera_id)
         key = body.key
