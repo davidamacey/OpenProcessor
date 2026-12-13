@@ -39,6 +39,7 @@ def detect_outputs(boxes: list[list[float]], scores: list[float], classes: list[
         engine_out.DET_CLASSES: np.array(classes, np.int32),
         engine_out.LETTERBOX: np.array([SCALE, PAD_W, PAD_H]),
         engine_out.BLUR_SUMS: np.zeros((len(boxes) + 1, 3), np.int64),
+        engine_out.BOX_EXPOSURE: np.zeros((len(boxes) + 1, 3), np.int64),
     }
 
 

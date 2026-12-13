@@ -184,6 +184,7 @@ impl<D: Device> Work<'_, D> {
             warps,
             blur: Vec::new(),
             blur_stage: OCR_CROPS,
+            exposure: false,
             signals: None,
             request: Arc::clone(&self.request),
         };

@@ -44,6 +44,7 @@ async fn stored_boxes_stand_in_for_the_detector_in_the_requests_order() {
             "crop_embeddings",
             "crop_embedded",
             "blur_sums",
+            "box_exposure",
             "crop_jpegs"
         ]
     );
@@ -61,6 +62,11 @@ async fn stored_boxes_stand_in_for_the_detector_in_the_requests_order() {
         [[10_000, 0, 100], [1_600, 10, 50], [20, 99, 100]],
         "the frame, then each given box in the request's order"
     );
+    assert_eq!(
+        exposure_rows(&answer),
+        [[10_000, 100, 0], [1_600, 50, 10], [20, 100, 99]],
+        "the exposure counts of the same rectangles, in the same rows"
+    );
     assert!(
         b.fake
             .events()
@@ -73,8 +79,18 @@ async fn stored_boxes_stand_in_for_the_detector_in_the_requests_order() {
 /// `blur_sums` as rows of (pixels, sum, sum of squares); the fake device sums a rectangle as
 /// `(x1, x2)`.
 fn blur_rows(a: &PhotoAnswer) -> Vec<[i64; 3]> {
-    let Some(Tensor::Int64 { shape, data }) = output(a, "blur_sums") else {
-        panic!("blur_sums is INT64");
+    int_rows(a, "blur_sums")
+}
+
+/// `box_exposure` as rows of (pixels, dark, bright); the fake device counts a rectangle as
+/// `(x2, x1)`.
+fn exposure_rows(a: &PhotoAnswer) -> Vec<[i64; 3]> {
+    int_rows(a, "box_exposure")
+}
+
+fn int_rows(a: &PhotoAnswer, name: &str) -> Vec<[i64; 3]> {
+    let Some(Tensor::Int64 { shape, data }) = output(a, name) else {
+        panic!("{name} is INT64");
     };
     assert_eq!(shape[1], 3);
     data.chunks(3).map(|r| [r[0], r[1], r[2]]).collect()
@@ -100,6 +116,7 @@ async fn zero_stored_boxes_answer_empty_crop_outputs_without_a_call() {
         [[10_000, 0, 100]],
         "the frame's row alone"
     );
+    assert_eq!(exposure_rows(&answer), [[10_000, 100, 0]]);
     assert_eq!(b.fake.calls(), []);
     assert_released(&b).await;
 }
@@ -124,6 +141,10 @@ async fn stored_boxes_with_crops_alone_still_encode_every_crop() {
         blur_rows(&answer),
         [[10_000, 0, 100], [10_000, 0, 100], [2_500, 25, 75]],
         "crops alone answer the given boxes' blur sums too"
+    );
+    assert_eq!(
+        exposure_rows(&answer),
+        [[10_000, 100, 0], [10_000, 100, 0], [2_500, 75, 25]]
     );
     assert_eq!(b.fake.calls(), [("pe".to_owned(), [1, 3, 336, 336])]);
     assert_released(&b).await;

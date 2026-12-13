@@ -228,18 +228,43 @@ pub fn blur_sums(
     clamped: &[Option<[i64; 4]>],
     sums: &[[i64; 2]],
 ) -> Result<Tensor, String> {
+    pixel_rows(w, h, clamped, sums, "blur sums")
+}
+
+/// `box_exposure`, `int64 [1 + detections, 3]` in the rows of [`blur_sums`]: (pixels, dark, bright)
+/// of the frame, then of each detection, `(0, 0, 0)` for one whose rectangle is empty. `counts`
+/// holds the dark and bright counts of each summed rectangle, in [`blur_rects`] order.
+///
+/// # Errors
+///
+/// The number of counts is not one pair per rectangle that `blur_rects` returned.
+pub fn box_exposure(
+    w: u32,
+    h: u32,
+    clamped: &[Option<[i64; 4]>],
+    counts: &[[i64; 2]],
+) -> Result<Tensor, String> {
+    pixel_rows(w, h, clamped, counts, "exposure counts")
+}
+
+/// The rows of [`blur_sums`] and [`box_exposure`]: the pixel count of the frame and of each
+/// clamped rectangle, then the pair the device summed for it.
+fn pixel_rows(
+    w: u32,
+    h: u32,
+    clamped: &[Option<[i64; 4]>],
+    pairs: &[[i64; 2]],
+    what: &str,
+) -> Result<Tensor, String> {
     let expected = 1 + clamped.iter().flatten().count();
-    if sums.len() != expected {
-        return Err(format!(
-            "{} blur sums for {expected} rectangles",
-            sums.len()
-        ));
+    if pairs.len() != expected {
+        return Err(format!("{} {what} for {expected} rectangles", pairs.len()));
     }
-    let mut next = sums.iter();
+    let mut next = pairs.iter();
     let mut data = Vec::with_capacity(3 * (1 + clamped.len()));
     let mut row = |pixels: i64, pair: Option<&[i64; 2]>| {
-        let [s, q] = pair.copied().unwrap_or([0, 0]);
-        data.extend([pixels, s, q]);
+        let [a, b] = pair.copied().unwrap_or([0, 0]);
+        data.extend([pixels, a, b]);
     };
     row(i64::from(w) * i64::from(h), next.next());
     for r in clamped {

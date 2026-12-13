@@ -1,5 +1,6 @@
 //! The engine's kernels and how each is launched: `resample_h`, `resample_v` and `lap_sums` of
-//! `kernels/prep.cu` (the Python engine's `prep_kernels.py` reads the same file) and `orient` of
+//! `kernels/prep.cu` (the Python engine's `prep_kernels.py` reads the same file), `exposure_rects` of
+//! `kernels/signals.cu` (the dark and bright counts of the rectangles `lap_sums` sums) and `orient` of
 //! `kernels/orient.cu`, loaded by `gpu_frame`'s loader from the cubins `frame_engine_cubins` embeds
 //! (compiled offline by NVRTC with CuPy's options, `cargo xtask kernels frame-cubins`).
 //!
@@ -31,6 +32,9 @@ use gpu_frame::{
 use crate::branches::{colour_names, signals};
 use crate::fault::GpuFault;
 use crate::geometry::{self, GeometryError};
+
+mod rect_sums;
+pub use rect_sums::RectSums;
 
 /// CUDA source of the resample and Laplacian-sum kernels. The engine loads the cubins built from
 /// it (`frame_engine_cubins`); the source stays here for the tests that read it and for the
@@ -690,6 +694,7 @@ pub struct PrepKernels {
     orient: Kernel,
     icc_gather: Kernel,
     exposure_counts: Kernel,
+    exposure_rects: Kernel,
     colour_counts: Kernel,
 }
 
@@ -712,6 +717,7 @@ impl PrepKernels {
             orient: orient.function("orient")?,
             icc_gather: colour.function("icc_gather")?,
             exposure_counts: signals.function("exposure_counts")?,
+            exposure_rects: signals.function("exposure_rects")?,
             colour_counts: signals.function("colour_counts")?,
         })
     }
@@ -767,42 +773,6 @@ impl PrepKernels {
         sets: &[Arc<WeightSet<DeviceBuf>>; 2],
     ) -> Result<(), GpuFault> {
         self.linear.launch(pool, stream, frame, dst, r, sets)
-    }
-
-    /// The Laplacian sums of each rectangle (`x1, y1, x2, y2`, clamped and not empty), waited for.
-    ///
-    /// # Errors
-    ///
-    /// A rectangle does not fit 32 bits, or an allocation, copy or launch fails.
-    pub fn lap_sums(
-        &self,
-        pool: &FramePool,
-        stream: &Arc<Stream>,
-        staging: &mut Staging,
-        frame: &dyn FrameRef,
-        rects: &[[i64; 4]],
-    ) -> Result<Vec<[i64; 2]>, GpuFault> {
-        if rects.is_empty() {
-            return Ok(Vec::new());
-        }
-        let blob = rect_blob(rects)?;
-        let on_card = pool.alloc(blob.len(), stream)?;
-        stream.copy_from_host(&on_card, 0, &blob)?;
-        let out = pool.alloc(rects.len() * 16, stream)?;
-        stream.memset(&out, 0, out.len(), 0)?;
-        let args = [
-            KernelArg::U64(frame.device_addr()),
-            KernelArg::I32(int(i64::from(frame.height()), "frame height")?),
-            KernelArg::I32(int(i64::from(frame.width()), "frame width")?),
-            KernelArg::U64(on_card.device_addr()),
-            KernelArg::I32(int(rects.len() as i64, "rectangles")?),
-            KernelArg::U64(out.device_addr()),
-        ];
-        self.lap_sums
-            .launch(&lap_launch(rects.len())?, stream, &args)?;
-        let pinned = staging.at_least(out.len())?;
-        let bytes = stream.copy_to_pinned(&out, 0, pinned, out.len())?.wait()?;
-        Ok(lap_values(bytes))
     }
 
     /// The `quality_sums` of an interleaved RGB picture: the Laplacian sums of the whole picture

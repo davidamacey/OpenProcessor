@@ -347,6 +347,21 @@ fn rectangles_go_to_the_kernel_as_int32_and_the_sums_come_back_as_int64_pairs() 
 }
 
 #[test]
+fn the_exposure_kernel_reads_the_bounds_of_the_quality_sums() {
+    const SIGNALS_SOURCE: &str = include_str!("../kernels/signals.cu");
+    assert!(SIGNALS_SOURCE.contains("void exposure_rects("));
+    for (name, value) in [
+        ("EXPOSURE_LOW", signals::EXPOSURE_LOW),
+        ("EXPOSURE_HIGH", signals::EXPOSURE_HIGH),
+    ] {
+        assert!(
+            SIGNALS_SOURCE.contains(&format!("#define {name} {value}\n")),
+            "{name} is not {value} in signals.cu"
+        );
+    }
+}
+
+#[test]
 fn the_kernel_sources_are_the_files_both_engines_read() {
     assert!(PREP_SOURCE.contains("void resample_h(") && PREP_SOURCE.contains("void lap_sums("));
     assert!(ORIENT_SOURCE.contains("extern \"C\" __global__ void orient("));

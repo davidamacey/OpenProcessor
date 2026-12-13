@@ -74,38 +74,47 @@ pub(super) fn detect_tensor(name: &str, found: &Found, frame: (u32, u32)) -> Opt
     {
         return Some(t);
     }
-    if name != "blur_sums" {
-        return None;
-    }
-    blur_tensor(
+    rect_tensor(
+        name,
         detect::blur_rects_of(&found.parts(), frame.0, frame.1),
         frame,
     )
 }
 
-/// `blur_sums` over `(summed, clamped)` rectangles, each summed as the stub's flat photo does.
-fn blur_tensor(
+/// `blur_sums` or `box_exposure` over `(summed, clamped)` rectangles, each summed as the stub's
+/// photo does; `None` for any other name.
+fn rect_tensor(
+    name: &str,
     (summed, clamped): (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>),
     frame: (u32, u32),
 ) -> Option<Tensor> {
-    let sums: Vec<[i64; 2]> = summed
+    let (pair, rows): (fn(i64) -> [i64; 2], RectRows) = match name {
+        "blur_sums" => (super::sums_of, detect::blur_sums),
+        "box_exposure" => (super::exposure_of, detect::box_exposure),
+        _ => return None,
+    };
+    let pairs: Vec<[i64; 2]> = summed
         .iter()
-        .map(|[x1, y1, x2, y2]| super::sums_of((x2 - x1) * (y2 - y1)))
+        .map(|[x1, y1, x2, y2]| pair((x2 - x1) * (y2 - y1)))
         .collect();
-    detect::blur_sums(frame.0, frame.1, &clamped, &sums).ok()
+    rows(frame.0, frame.1, &clamped, &pairs).ok()
 }
 
-/// `blur_sums` of the request's given boxes: the frame's row, then one per box, from the
-/// rectangles `stored_box_rects` made.
-pub(super) fn given_blur_tensor(
+/// The builder of a tensor of rows from the pairs of each rectangle ([`detect::blur_sums`]).
+type RectRows = fn(u32, u32, &[Option<[i64; 4]>], &[[i64; 2]]) -> Result<Tensor, String>;
+
+/// `blur_sums` or `box_exposure` of the request's given boxes: the frame's row, then one per box,
+/// from the rectangles `stored_box_rects` made.
+pub(super) fn given_rect_tensor(
     name: &str,
     rects: &[[i64; 4]],
     frame: (u32, u32),
 ) -> Option<Tensor> {
-    if name != "blur_sums" {
-        return None;
-    }
-    blur_tensor(detect::blur_rects_given(rects, frame.0, frame.1), frame)
+    rect_tensor(
+        name,
+        detect::blur_rects_given(rects, frame.0, frame.1),
+        frame,
+    )
 }
 
 /// The answers of the branch `pose`: the stub finds no one, so every tensor has no row (the

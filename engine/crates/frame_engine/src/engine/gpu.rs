@@ -34,7 +34,9 @@ use crate::branches::faces::warp::FaceWarpKernel;
 use crate::branches::ocr::warp::TextWarpKernel;
 use crate::branches::signals::{self, Picture, Signals};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
-use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
+use crate::kernels::{
+    FrameRef, PrepKernels, RectSums, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet,
+};
 use crate::models::{Handoff, InProcess};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
@@ -477,6 +479,7 @@ fn launch_on_thread(
         warps,
         blur,
         blur_stage,
+        exposure,
         signals,
         request,
     } = job;
@@ -506,13 +509,18 @@ fn launch_on_thread(
         if handed.is_none() {
             t.stream.synchronize()?;
         }
-        Vec::new()
+        RectSums::default()
     } else {
         // the sums are read back after a wait for the stream, which covers the squares too
         clock.time(blur_stage, || {
-            shared
-                .kernels
-                .lap_sums(&shared.frames, &t.stream, &mut t.staging, &*frame, &blur)
+            shared.kernels.rect_sums(
+                &shared.frames,
+                &t.stream,
+                &mut t.staging,
+                &*frame,
+                &blur,
+                exposure,
+            )
         })?
     };
     let hand = |mut input: Input| {
@@ -522,7 +530,8 @@ fn launch_on_thread(
     Ok(Launched {
         inputs: writes.into_iter().map(|w| hand(w.input)).collect(),
         warped: warps.into_iter().map(|w| hand(w.input)).collect(),
-        blur: sums,
+        blur: sums.laplacian,
+        exposure: sums.exposure,
         signals: quality,
         stages: clock.stages,
     })

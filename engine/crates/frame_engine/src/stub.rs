@@ -79,7 +79,7 @@ use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
 mod detectors;
-use detectors::{Found, detect_tensor, given_blur_tensor, pose_tensor, region_tensor};
+use detectors::{Found, detect_tensor, given_rect_tensor, pose_tensor, region_tensor};
 
 const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
@@ -200,14 +200,20 @@ fn sums_of(pixels: i64) -> [i64; 2] {
     [8 * pixels, 100 * pixels]
 }
 
+/// Dark and bright counts of a rectangle of `pixels`: one grey value in 16 dark and one in 32 bright.
+fn exposure_of(pixels: i64) -> [i64; 2] {
+    [pixels / 16, pixels / 32]
+}
+
 /// The `quality_sums` of the stub's photo: the Laplacian sums of a plausible sharp photo
-/// ([`sums_of`]), one grey value in 16 dark and one in 32 bright.
+/// ([`sums_of`]) and its exposure counts ([`exposure_of`]).
 fn quality_tensor(frame: (u32, u32)) -> Tensor {
     let pixels = i64::from(frame.0) * i64::from(frame.1);
     let [sum, squares] = sums_of(pixels);
+    let [dark, bright] = exposure_of(pixels);
     Tensor::Int64 {
         shape: vec![1, 5],
-        data: vec![pixels, sum, squares, pixels / 16, pixels / 32],
+        data: vec![pixels, sum, squares, dark, bright],
     }
 }
 
@@ -362,7 +368,7 @@ fn tensor(
     let frame = pic.map_or(FRAME, |p| p.frame);
     if let Some(t) = det
         .and_then(|det| detect_tensor(name, det, frame))
-        .or_else(|| given.and_then(|rects| given_blur_tensor(name, rects, frame)))
+        .or_else(|| given.and_then(|rects| given_rect_tensor(name, rects, frame)))
         .or_else(|| face_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
         .or_else(|| pose_tensor(name))

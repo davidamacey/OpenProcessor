@@ -85,6 +85,7 @@ SHAPES: dict[str, list[int]] = {
     'crop_embeddings': [-1, -1],
     'crop_embedded': [-1],
     'blur_sums': [-1, 3],
+    'box_exposure': [-1, 3],
     'crop_jpegs': [-1],
     'face_boxes': [-1, 4],
     'face_scores': [-1],

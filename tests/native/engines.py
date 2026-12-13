@@ -107,11 +107,17 @@ def _sums_row(pixels: int) -> list[int]:
     return [pixels, 8 * pixels, 100 * pixels]
 
 
+def _exposure_row(pixels: int) -> list[int]:
+    """The stub's exposure counts of a rectangle (``exposure_of`` in ``stub.rs``): one grey value in
+    16 dark and one in 32 bright."""
+    return [pixels, pixels // 16, pixels // 32]
+
+
 def _quality_row() -> list[int]:
     """The stub's ``quality_sums`` row (``quality_tensor`` in ``stub.rs``): the blur sums of its
-    frame, then one grey value in 16 dark and one in 32 bright."""
+    frame, then its exposure counts."""
     pixels = STUB_SIZE[0] * STUB_SIZE[1]
-    return [pixels, *_sums_row(pixels)[1:], pixels // 16, pixels // 32]
+    return [pixels, *_sums_row(pixels)[1:], *_exposure_row(pixels)[1:]]
 
 
 def _colour_rows() -> list[list[int]]:
@@ -138,7 +144,8 @@ def _grid() -> np.ndarray:
 
 def _detect_tensors(input_size: int) -> dict[str, Any]:
     """``detections`` of the stub: the boxes in letterboxed canvas pixels, the letterbox, and the
-    blur rows of the frame and of each box's rectangle, as ``geometry.rs`` and ``detect.rs`` do."""
+    blur and exposure rows of the frame and of each box's rectangle, as ``geometry.rs`` and
+    ``detect.rs`` do."""
     w, h = STUB_SIZE
     lb = letterbox_geometry(w, h, input_size)
     scale, pad_w, pad_h = lb.scale, lb.pad_w, lb.pad_h
@@ -154,18 +161,21 @@ def _detect_tensors(input_size: int) -> dict[str, Any]:
         ],
         np.float32,
     )
-    rows = [_sums_row(w * h)]
+    areas = [w * h]
     for box in boxes:
         bx1, by1, bx2, by2 = (float(v) for v in box)
         x1, y1, x2, y2 = undo_letterbox((bx1, by1, bx2, by2), scale, (pad_w, pad_h))
         rx1, rx2 = (min(max(round(v), 0), w) for v in (x1, x2))
         ry1, ry2 = (min(max(round(v), 0), h) for v in (y1, y2))
-        rows.append(_sums_row((rx2 - rx1) * (ry2 - ry1)) if rx2 > rx1 and ry2 > ry1 else [0, 0, 0])
+        areas.append((rx2 - rx1) * (ry2 - ry1) if rx2 > rx1 and ry2 > ry1 else 0)
     return {
         engine_out.DET_BOXES: boxes,
         engine_out.LETTERBOX: np.array([scale, pad_w, pad_h], np.float64),
         engine_out.DET_LETTERBOX: np.array([[scale, pad_w, pad_h]], np.float64),
-        engine_out.BLUR_SUMS: np.array(rows, np.int64),
+        engine_out.BLUR_SUMS: np.array([_sums_row(a) if a else [0, 0, 0] for a in areas], np.int64),
+        engine_out.BOX_EXPOSURE: np.array(
+            [_exposure_row(a) if a else [0, 0, 0] for a in areas], np.int64
+        ),
     }
 
 

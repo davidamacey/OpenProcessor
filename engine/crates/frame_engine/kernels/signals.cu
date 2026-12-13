@@ -30,6 +30,45 @@ extern "C" __global__ void exposure_counts(
     }
 }
 
+// The same counts per rectangle of a frame `W` pixels wide (the rectangles of `lap_sums`: int32
+// x1, y1, x2, y2, end exclusive, inside the frame and not empty; blockIdx.y picks one). Writes
+// out[2 * rect] (dark) and out[2 * rect + 1] (bright), integers only, so the sum is exact whatever
+// the order of the adds; the caller zeroes `out`. The bounds are EXPOSURE_LOW and EXPOSURE_HIGH of
+// `branches/signals.rs` (a unit test keeps them equal).
+#define EXPOSURE_LOW 5
+#define EXPOSURE_HIGH 250
+
+extern "C" __global__ void exposure_rects(
+    const unsigned char* src, int H, int W,
+    const int* rects, int nrects, long long* out)
+{
+    int rid = blockIdx.y;
+    if (rid >= nrects) return;
+    int x1 = rects[rid * 4], y1 = rects[rid * 4 + 1], x2 = rects[rid * 4 + 2], y2 = rects[rid * 4 + 3];
+    int w = x2 - x1, h = y2 - y1;
+    long long n = (long long)w * h;
+    long long dark = 0, bright = 0;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < n;
+         i += (long long)gridDim.x * blockDim.x) {
+        int x = (int)(i % w), y = (int)(i / w);
+        int g = grey_of(src + ((long long)(y1 + y) * W + (x1 + x)) * 3);
+        dark += g <= EXPOSURE_LOW;
+        bright += g >= EXPOSURE_HIGH;
+    }
+    __shared__ long long sd[256];
+    __shared__ long long sb[256];
+    sd[threadIdx.x] = dark; sb[threadIdx.x] = bright;
+    __syncthreads();
+    for (int k = blockDim.x / 2; k > 0; k >>= 1) {
+        if (threadIdx.x < k) { sd[threadIdx.x] += sd[threadIdx.x + k]; sb[threadIdx.x] += sb[threadIdx.x + k]; }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        atomicAdd((unsigned long long*)&out[rid * 2], (unsigned long long)sd[0]);
+        atomicAdd((unsigned long long*)&out[rid * 2 + 1], (unsigned long long)sb[0]);
+    }
+}
+
 // The colour counts of the same picture: each pixel is one table read (`branches/colour_names.rs`
 // builds the table; cell = r6 << 12 | g6 << 6 | b6, the top six bits of each channel). The table's
 // class (0..10 a colour, 11 unnamed) is counted into out[0..12] for the whole picture and, when the

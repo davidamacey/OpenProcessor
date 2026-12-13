@@ -124,6 +124,7 @@ def engine_answer(
         if whole is None
         else whole,
         engine_out.BLUR_SUMS: np.array([FRAME_BLUR, *([BOX_BLUR] * n)], np.int64),
+        engine_out.BOX_EXPOSURE: np.zeros((n + 1, 3), np.int64),
         engine_out.CROP_JPEGS: crop_jpegs if crop_jpegs is not None else [jpeg] * n,
         engine_out.POSE_BOXES: np.array([p[0] for p in people], np.float32).reshape(-1, 4),
         engine_out.POSE_KEYPOINTS: np.array([p[3] for p in people], np.float32).reshape(

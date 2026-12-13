@@ -60,6 +60,7 @@ async fn given_boxes_get_the_frames_blur_row_then_one_per_box() {
             "crop_embeddings",
             "crop_embedded",
             "blur_sums",
+            "box_exposure",
             "crop_jpegs"
         ]
     );
@@ -92,6 +93,7 @@ async fn a_pose_only_plan_with_crops_answers_empty_crop_rows_and_the_frames_blur
     assert_eq!(shape_of("crop_embeddings"), [0, super::ENCODER_DIM as i64]);
     assert_eq!(shape_of("crop_jpegs"), [0]);
     assert_eq!(shape_of("blur_sums"), [1, 3]);
+    assert_eq!(shape_of("box_exposure"), [1, 3]);
 }
 
 /// What the API does with an answer (`src/services/curation/ingest_gpu_decode.py`): it
