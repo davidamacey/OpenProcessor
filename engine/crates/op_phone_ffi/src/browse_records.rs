@@ -8,7 +8,9 @@ use op_phone_core::client::download::MediaPart as CorePart;
 use op_phone_core::client::library::{MediaRequest as CoreRequest, OriginalFile as CoreFile};
 use op_phone_core::store::browse::{MonthCount as CoreMonth, Page};
 use op_phone_core::wire::{AlbumRow, HdrKind, Media, PhotoRow};
-use op_phone_core::wire_detail::{DetailMediaKind, PhotoDetail, PhotoHint as CoreHint};
+use op_phone_core::wire_detail::{
+    DetailMediaKind, PhotoDetail, PhotoHint as CoreHint, RedactBox, RedactKind, RedactStyle,
+};
 use op_phone_core::wire_hints::{HintKind as CoreHintKind, HintPayload as CorePayload};
 
 use crate::hints::{HintKind, HintPayload, LabelScore, TextLine};
@@ -411,6 +413,71 @@ pub struct PhotoHint {
     pub payload: HintPayload,
 }
 
+/// What a box of the in-app display covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoverKind {
+    /// A face.
+    Face,
+    /// A licence plate.
+    Plate,
+}
+
+/// How a covered box is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoverStyle {
+    /// A blur of the picture under the box.
+    Blur,
+    /// An opaque fill.
+    Cover,
+}
+
+/// One box of a picture to blur or cover, as the server named it (`RedactBox`): normalized corners
+/// inside the frame, already grown by the server.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct CoverBox {
+    /// What the box covers.
+    pub kind: CoverKind,
+    /// How to draw it.
+    pub style: CoverStyle,
+    /// Normalized left edge.
+    pub x1: f64,
+    /// Normalized top edge.
+    pub y1: f64,
+    /// Normalized right edge.
+    pub x2: f64,
+    /// Normalized bottom edge.
+    pub y2: f64,
+}
+
+impl From<RedactBox> for CoverBox {
+    /// A box that does not hold four numbers is covered whole and opaque: the picture is never
+    /// shown for a box the phone cannot place.
+    fn from(served: RedactBox) -> Self {
+        let kind = match served.kind {
+            RedactKind::Face => CoverKind::Face,
+            RedactKind::Plate => CoverKind::Plate,
+        };
+        let (style, [x1, y1, x2, y2]) = match <[f64; 4]>::try_from(served.r#box) {
+            Ok(corners) => (
+                match served.style {
+                    RedactStyle::Blur => CoverStyle::Blur,
+                    RedactStyle::Cover => CoverStyle::Cover,
+                },
+                corners,
+            ),
+            Err(_) => (CoverStyle::Cover, [0.0, 0.0, 1.0, 1.0]),
+        };
+        Self {
+            kind,
+            style,
+            x1,
+            y1,
+            x2,
+            y2,
+        }
+    }
+}
+
 /// What the info sheet shows of one photo (a subset of the server's `PhotoDetail`).
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PhotoInfo {
@@ -474,6 +541,14 @@ pub struct PhotoInfo {
     pub favourite: bool,
     /// What phones read in it.
     pub phone_hints: Vec<PhotoHint>,
+    /// The boxes the picture is drawn over with while the in-app display action of faces or plates
+    /// is `blur` or `hide`; empty under `show`.
+    pub redact: Vec<CoverBox>,
+    /// True while the analysis that finds the boxes has not settled: show a placeholder, never
+    /// the picture.
+    pub redact_pending: bool,
+    /// True while faces are covered: `people` is empty.
+    pub faces_hidden: bool,
 }
 
 fn hint_kind(kind: CoreHintKind) -> HintKind {
@@ -601,6 +676,88 @@ impl From<PhotoDetail> for PhotoInfo {
             text_ocr,
             favourite: detail.annotations.favourite,
             phone_hints: detail.phone_hints.into_iter().map(Into::into).collect(),
+            redact: detail.redact.into_iter().map(Into::into).collect(),
+            redact_pending: detail.redact_pending,
+            faces_hidden: detail.faces_hidden,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detail(redact: &serde_json::Value, pending: bool, faces_hidden: bool) -> PhotoDetail {
+        serde_json::from_value(serde_json::json!({
+            "image_id": "p1", "file_name": "a.jpg", "file_size_bytes": 1, "file_format": "JPEG",
+            "width": 4, "height": 3, "capture": {}, "place": null, "objects": [],
+            "text": {"ocr": "", "available": false, "failure": null, "retry_scope": null},
+            "title": null, "caption": null, "keywords": [], "albums": [],
+            "annotations": {"favourite": false}, "people": [], "files": [], "panorama": null,
+            "media_kind": "photo", "motion": null, "hdr_kind": null, "hdr_label": null,
+            "phone_hints": [], "redact": redact, "redact_pending": pending,
+            "faces_hidden": faces_hidden,
+        }))
+        .expect("a detail of the wire shape")
+    }
+
+    #[test]
+    fn the_served_boxes_pending_flag_and_hidden_faces_reach_the_info() {
+        let served = serde_json::json!([
+            {"kind": "face", "style": "blur", "box": [0.1, 0.2, 0.3, 0.4]},
+            {"kind": "plate", "style": "cover", "box": [0.5, 0.6, 0.7, 0.8]},
+        ]);
+
+        let info = PhotoInfo::from(detail(&served, true, true));
+
+        assert_eq!(
+            info.redact,
+            [
+                CoverBox {
+                    kind: CoverKind::Face,
+                    style: CoverStyle::Blur,
+                    x1: 0.1,
+                    y1: 0.2,
+                    x2: 0.3,
+                    y2: 0.4,
+                },
+                CoverBox {
+                    kind: CoverKind::Plate,
+                    style: CoverStyle::Cover,
+                    x1: 0.5,
+                    y1: 0.6,
+                    x2: 0.7,
+                    y2: 0.8,
+                },
+            ]
+        );
+        assert!(info.redact_pending && info.faces_hidden);
+    }
+
+    #[test]
+    fn a_detail_with_nothing_covered_has_no_boxes_and_is_not_pending() {
+        let info = PhotoInfo::from(detail(&serde_json::json!([]), false, false));
+
+        assert!(info.redact.is_empty());
+        assert!(!info.redact_pending && !info.faces_hidden);
+    }
+
+    #[test]
+    fn a_box_the_phone_cannot_place_covers_the_whole_picture_opaque() {
+        let served = serde_json::json!([{"kind": "face", "style": "blur", "box": [0.1, 0.2]}]);
+
+        let info = PhotoInfo::from(detail(&served, false, false));
+
+        assert_eq!(
+            info.redact,
+            [CoverBox {
+                kind: CoverKind::Face,
+                style: CoverStyle::Cover,
+                x1: 0.0,
+                y1: 0.0,
+                x2: 1.0,
+                y2: 1.0,
+            }]
+        );
     }
 }
