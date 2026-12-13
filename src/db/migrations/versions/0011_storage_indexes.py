@@ -16,7 +16,7 @@ read one index.
 
 Also here: the strict scope functions (``op_bound_project_strict``, and ``op_scope_project`` raising on
 an empty project id) and the text-search copies of schema ``txt`` with X7 and X25 and their seven definer
-functions, from the one file ``src/db/sql/txt_search.sql`` (``schema_0011/txt_search.py``); the role
+functions, from the one file ``schema_0011/txt_search_v070.sql`` (``schema_0011/txt_search.py``); the role
 ``op_text_owner``, the schema and ``btree_gin`` are the bootstrap's (``src/db/roles.py``). Not here: the
 cluster summaries (``0016``). The tables are empty when this runs, so the indexes are built inside the
 migration's transaction.

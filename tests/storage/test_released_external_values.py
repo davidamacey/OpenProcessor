@@ -38,7 +38,12 @@ INSIDE = 'src.db.migrations'
 
 def _imports_from_outside() -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
-    paths = {p for revision in released.read_released() for p in released.files_of(revision)}
+    paths = {
+        p
+        for revision in released.read_released()
+        for p in released.files_of(revision)
+        if p.suffix == '.py'
+    }
     for path in paths:
         for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
             if (

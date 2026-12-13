@@ -14,6 +14,7 @@ import io
 import re
 from pathlib import Path
 
+from _live_txt_sql import live_statements
 from _schema_head import HEAD
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -22,7 +23,6 @@ from alembic.script import ScriptDirectory
 from scripts.db import migrate
 from src.config.library_plates import PLATE_LOOKALIKES
 from src.db import roles
-from src.db.migrations.schema_0011 import txt_search
 from src.db.schema_check import code_head
 
 
@@ -61,7 +61,7 @@ def test_the_revision_chains_on_0080_and_the_head_is_its_descendant() -> None:
 def test_the_file_holds_the_function_and_its_map_is_the_python_map() -> None:
     body = next(
         s
-        for s in txt_search.statements('functions')
+        for s in live_statements('functions')
         if s.startswith('CREATE OR REPLACE FUNCTION txt.lookalike_key(')
     )
     assert 'IMMUTABLE' in body
@@ -75,11 +75,30 @@ def test_the_file_holds_the_function_and_its_map_is_the_python_map() -> None:
     assert dict(zip(source, target, strict=True)) == PLATE_LOOKALIKES
 
 
+def test_the_revision_runs_the_text_of_the_live_file() -> None:
+    """0081 carries the function as a literal (a revision reads no live file); the live file must say the same."""
+    from src.db.migrations.schema_0081 import changes
+
+    wanted = changes.FUNCTION_STATEMENTS
+    in_file = [
+        s
+        for s in live_statements('functions')
+        if s.startswith(('SET ROLE', 'RESET ROLE'))
+        or s.split('\n', 1)[0].startswith(
+            (
+                'CREATE OR REPLACE FUNCTION txt.lookalike_key(',
+                'REVOKE ALL ON FUNCTION txt.lookalike_key(',
+            )
+        )
+    ]
+    assert list(wanted) == in_file
+
+
 def test_the_function_is_in_the_role_list_and_revoked_from_public() -> None:
     assert 'lookalike_key(text)' in roles.TEXT_FUNCTIONS
     assert any(
         s.startswith('REVOKE ALL ON FUNCTION txt.lookalike_key(text) FROM PUBLIC')
-        for s in txt_search.statements('functions')
+        for s in live_statements('functions')
     )
 
 

@@ -1,6 +1,6 @@
 """The steps of revision 0059 (the revision file only calls them): the function ``txt.box_text_count``.
 
-The body is the one code copy in ``src/db/sql/txt_search.sql``; this revision runs that one statement and the file's
+The body is the one code copy in ``schema_0011/txt_search_v070.sql``; this revision runs that one statement and the file's
 revoke as the owner of the copies, the way 0058 ran its changed functions. The grant to the application role is
 ``roles.apply_grants``'s (``roles.TEXT_FUNCTIONS`` lists the function).
 """

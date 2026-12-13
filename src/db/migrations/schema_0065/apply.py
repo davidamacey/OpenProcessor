@@ -1,6 +1,6 @@
 """The steps of revision 0065 (the revision file only calls them): the new body of ``txt.near_folds``.
 
-The body is the one code copy in ``src/db/sql/txt_search.sql``; this revision runs that one statement as the owner
+The body is the one code copy in ``schema_0011/txt_search_v070.sql``; this revision runs that one statement as the owner
 of the copies, the way 0059 ran its function. The signature is unchanged, so the grant to the application role and
 the revoke from ``PUBLIC`` stay as they are. The downgrade puts the body of 0058 back.
 """
@@ -34,7 +34,7 @@ def _as_owner(statement: str) -> None:
 
 
 def install_current_body() -> None:
-    """Install the body in ``txt_search.sql`` as it is now (revision 0069 installs it again)."""
+    """Install the body in ``txt_search_v070.sql`` as it is (revision 0069 installs it again)."""
     _as_owner(_statement())
 
 

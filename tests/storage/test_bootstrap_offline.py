@@ -234,9 +234,9 @@ def test_no_text_grant_is_made_before_the_functions_exist(settings) -> None:
 
 
 def test_the_text_function_list_is_the_one_the_sql_file_creates() -> None:
-    from src.db.migrations.schema_0011 import txt_search
+    from _live_txt_sql import live_statements
 
-    sql = '\n'.join(txt_search.statements('functions'))
+    sql = '\n'.join(live_statements('functions'))
     created = re.findall(r'CREATE OR REPLACE FUNCTION txt\.(\w+)\(([^)]*)\)', sql)
     assert sorted(name for name, _ in created) == sorted(
         f.split('(')[0] for f in roles.TEXT_FUNCTIONS

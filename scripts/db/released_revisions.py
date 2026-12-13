@@ -3,13 +3,16 @@
 
 A revision's checksum is the SHA-256 over its file in ``src/db/migrations/versions/`` and every module of the
 ``src.db.migrations`` package it imports, directly or through another (its ``schema_00NN`` package, the shared
-``schema_0010`` helpers, ``concurrent.py``), each by its path and bytes. An edit to any of them changes what the
+``schema_0010`` helpers, ``concurrent.py``) and the ``.sql`` files in the directories of those modules (the text a
+module loads, ``schema_0011/txt_search_v070.sql``), each by its path and bytes. An edit to any of them changes what the
 revision would run on a fresh database while an install that already ran it keeps the old schema; that is
 the drift ``0040_installed_catchup`` had to repair. A change goes into a NEW revision instead.
 
-What the checksum cannot see: values a revision reads from outside the package at run time (closed lists in
-``src/domain``, constants of ``src/db/models``, ``src/db/phone_marks.py``). A revision that needs a list
-to stay as it was copies it into its own package (``schema_0034/changes.py``'s ``*_0034`` lists do this).
+What the checksum cannot see is anything a revision reads from outside the package at run time, which is why a
+released revision reads none: ``tests/storage/test_released_revisions_self_contained.py`` fails on an import of
+``src`` code outside ``src.db.migrations`` that is not on its short, reasoned allow-list, and on a file read from
+outside the package. A list, pattern, bound, statement generator or SQL file a revision needs is written out in its
+own package (``schema_0034/backup_policy.py``, ``frozen/size_counters.py``, ``schema_0011/txt_search_v070.sql``).
 
 ``tests/storage/test_released_revisions.py`` compares the list in ``RELEASED_FILE`` with the tree.
 
@@ -96,7 +99,7 @@ def _imported_modules(path: Path) -> set[str]:
 
 
 def files_of(revision: str) -> list[Path]:
-    """The revision file and the package modules it reaches, sorted by path."""
+    """The revision file, the package modules it reaches and the ``.sql`` files beside them, sorted by path."""
     seen: set[Path] = set()
     todo = [revision_file(revision)]
     while todo:
@@ -108,6 +111,8 @@ def files_of(revision: str) -> list[Path]:
             target = _module_file(module)
             if target is not None:
                 todo.append(target)
+    for directory in {path.parent for path in seen}:
+        seen.update(directory.glob('*.sql'))
     return sorted(seen)
 
 

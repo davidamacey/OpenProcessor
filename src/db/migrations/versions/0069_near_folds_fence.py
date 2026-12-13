@@ -8,7 +8,7 @@ The planner may pull a subquery without ``LIMIT`` or ``OFFSET`` up into the join
 with the table as the outer relation: a sequential scan that tests every row against every key as a join filter.
 At the product's ``random_page_cost`` of 1.1 the index is about three times cheaper, at the PostgreSQL default of 4
 the two cost within a few percent (CI chose the scan, 2.7 s, in the db tier) and at 8 the scan wins. The body in
-``src/db/sql/txt_search.sql`` now ends the subquery in ``OFFSET 0``, so each key probe is planned alone and is the
+``schema_0011/txt_search_v070.sql`` now ends the subquery in ``OFFSET 0``, so each key probe is planned alone and is the
 index. This revision installs that body on a database that is already at 0065 or later (a fresh database gets it
 from 0065). Signature, grants and result are unchanged, so there is nothing to undo: the downgrade is empty, and the
 body it leaves is the same function without the fence.

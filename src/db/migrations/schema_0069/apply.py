@@ -1,4 +1,4 @@
-"""The step of revision 0069 (the revision file only calls it): ``txt.near_folds`` as ``txt_search.sql`` has it.
+"""The step of revision 0069 (the revision file only calls it): ``txt.near_folds`` as ``txt_search_v070.sql`` has it.
 
 Revision 0065 installed the body of that file as it was then, and an install already at 0065 keeps that body;
 this revision installs the body the file has now, the way 0065 did (one statement, as the owner of the copies;

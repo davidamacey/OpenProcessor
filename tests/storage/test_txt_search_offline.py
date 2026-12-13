@@ -13,6 +13,7 @@ import re
 
 import pytest
 import sqlalchemy as sa
+from _live_txt_sql import live_statements
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
@@ -40,7 +41,7 @@ def _render(name: str) -> str:
 
 def _functions() -> dict[str, str]:
     found = {}
-    for statement in txt_search.statements('functions'):
+    for statement in live_statements('functions'):
         match = re.match(r'CREATE OR REPLACE FUNCTION txt\.(\w+)\(', statement)
         if match:
             found[match.group(1)] = statement
@@ -155,7 +156,7 @@ def _revoked(statements: list[str]) -> list[str]:
 
 
 def test_the_functions_are_revoked_from_public_and_never_granted_here() -> None:
-    statements = txt_search.statements('functions')
+    statements = live_statements('functions')
     # one statement a function, so a revision that adds a function runs its revoke and no other
     assert _revoked(statements) == list(roles.TEXT_FUNCTIONS)
     # the application role's name is configurable: roles.apply_grants gives its rights
