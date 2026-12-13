@@ -8,6 +8,11 @@ that holds the database and queue secrets, so every run goes through this module
   "Protocol Options"; ffmpeg-formats, "mov": ``enable_drefs`` is off by default and never set), so a
   text file saved as ``x.mp4`` is not read by the ``hls`` or ``concat`` demuxer, which would open the
   ``http://`` and ``file://`` URLs it names.
+* :func:`concat_input_args` is the only other one: the concat demuxer, over a list file a job wrote in its own
+  scratch folder that names only that folder's part files (``-safe 1``: relative names of the portable character
+  set; ffmpeg-formats, "concat"), so no library file is ever read through the concat demuxer.
+* :func:`probe_stream_args` and :func:`probe_packet_args` read a file with ``ffprobe`` (:data:`FFPROBE`, from the
+  same pinned build) through :func:`input_args`; :func:`probe` runs it like ffmpeg and keeps its JSON.
 * :func:`run` starts ffmpeg through ``src/clients/hardened_child.py`` (``setpriv --pdeathsig TERM``,
   its own session, a scrubbed environment of :func:`child_env`, no standard input, bounded pipes,
   the whole group ended on a timeout, a cancel or an error). Its stdout (``-progress pipe:1``) is
@@ -18,6 +23,7 @@ that holds the database and queue secrets, so every run goes through this module
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Final, Literal
@@ -37,7 +43,21 @@ if TYPE_CHECKING:
 
 
 FFMPEG: Final = '/opt/ffmpeg/ffmpeg'
+FFPROBE: Final = '/opt/ffmpeg/ffprobe'
 BASE_FLAGS: Final = ('-nostdin', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1')
+PROBE_FLAGS: Final = ('-hide_banner', '-loglevel', 'error', '-of', 'json=c=1')
+PROBE_STDOUT_BYTES: Final = 256 * 1024 * 1024
+"""The most JSON one ffprobe run may print (a two-hour 60 fps video with sound is about 150 MB of packets)."""
+_STREAM_ENTRIES: Final = (
+    'stream=index,codec_type,codec_name,codec_tag_string,profile,level,pix_fmt,field_order,width,height,'
+    'time_base,has_b_frames,extradata:stream_side_data=side_data_type,rotation:format=start_time'
+)
+_PACKET_ENTRIES: Final = (
+    'packet=stream_index,pts,dts,duration,flags,pos,size,data_hash:packet_side_data=side_data_type'
+)
+#: A part name the concat list may hold: ``-safe 1`` takes only relative names of the portable character set.
+PART_NAME: Final = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+_LIST_LINE: Final = re.compile(r"^file '([^'/]+)'$")
 #: ``mov`` is the demuxer of the family ``mov,mp4,m4a,3gp,3g2,mj2``: every stored container reads with it.
 INPUT_FORMAT: Final = 'mov'
 PROTOCOL_WHITELIST: Final = 'file'
@@ -115,19 +135,76 @@ def input_args(container: str | None, src: Path) -> list[str]:
     return ['-protocol_whitelist', PROTOCOL_WHITELIST, '-f', INPUT_FORMAT, '-i', str(src)]
 
 
+def concat_input_args(list_path: Path, scratch: Path) -> list[str]:
+    """``-f concat -safe 1 -protocol_whitelist file -i <list>``: the concat demuxer over a list of part files.
+
+    The list must lie in ``scratch`` (the job's own folder) and hold only ``file '<name>'`` lines whose names are
+    files of that folder; any other directive (``inpoint``, ``ffconcat``, an option) is refused.
+
+    Raises:
+        InputRefusedError: the list is outside ``scratch``, or names anything but a part file inside it.
+    """
+    folder = scratch.resolve()
+    if list_path.resolve().parent != folder:
+        raise InputRefusedError('the concat list must lie in the job scratch folder')
+    lines = [line for line in list_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+    if not lines:
+        raise InputRefusedError('the concat list names no part')
+    for line in lines:
+        found = _LIST_LINE.match(line)
+        if found is None or not PART_NAME.match(found.group(1)):
+            raise InputRefusedError('the concat list holds a line that is not a part file')
+        if not (folder / found.group(1)).is_file():
+            raise InputRefusedError('the concat list names a file the scratch folder does not hold')
+    return [
+        '-f',
+        'concat',
+        '-safe',
+        '1',
+        '-protocol_whitelist',
+        PROTOCOL_WHITELIST,
+        '-i',
+        str(list_path),
+    ]
+
+
+def probe_stream_args(container: str | None, src: Path) -> list[str]:
+    """ffprobe's streams (with the codec extradata as a hexdump: ``-show_data``) and the file's start time.
+
+    Raises:
+        InputRefusedError: as :func:`input_args`.
+    """
+    return ['-show_data', '-show_entries', _STREAM_ENTRIES, *input_args(container, src)]
+
+
+def probe_packet_args(container: str | None, src: Path) -> list[str]:
+    """ffprobe's packets of every stream, each with its payload's SHA-256 (``-show_data_hash sha256``).
+
+    Raises:
+        InputRefusedError: as :func:`input_args`.
+    """
+    return [
+        '-show_data_hash', 'sha256', '-show_entries', _PACKET_ENTRIES, *input_args(container, src),
+    ]  # fmt: skip
+
+
+def _command(program: str, flags: tuple[str, ...], argv: list[str]) -> list[str]:
+    try:
+        prefix = launch_prefix()
+    except ChildUnavailableError as exc:
+        raise FfmpegUnavailableError(str(exc)) from exc
+    if shutil.which(program) is None:
+        raise FfmpegUnavailableError(f'{program} is not installed in this image')
+    return [*prefix, program, *flags, *argv]
+
+
 def command_line(argv: list[str]) -> list[str]:
     """The whole command of a run: ``setpriv --pdeathsig TERM -- ffmpeg <base flags> <argv>``.
 
     Raises:
         FfmpegUnavailableError: ``setpriv`` is not installed or ffmpeg is not executable.
     """
-    try:
-        prefix = launch_prefix()
-    except ChildUnavailableError as exc:
-        raise FfmpegUnavailableError(str(exc)) from exc
-    if shutil.which(FFMPEG) is None:
-        raise FfmpegUnavailableError('ffmpeg is not installed in this image')
-    return [*prefix, FFMPEG, *BASE_FLAGS, *argv]
+    return _command(FFMPEG, BASE_FLAGS, argv)
 
 
 def child_env() -> dict[str, str]:
@@ -182,6 +259,29 @@ def run(
         )
     except ChildUnavailableError as exc:
         raise FfmpegUnavailableError(f'ffmpeg could not start: {exc}') from exc
+
+
+def probe(
+    argv: list[str], *, timeout_s: float, cancelled: Callable[[], bool] | None = None
+) -> RunResult:
+    """Run ffprobe with ``argv`` (from :func:`probe_stream_args` or :func:`probe_packet_args`) in the same hardened
+    child as ffmpeg; its JSON is in ``stdout`` (``stdout_truncated`` past :data:`PROBE_STDOUT_BYTES`).
+
+    Raises:
+        FfmpegUnavailableError: ffprobe or ``setpriv`` cannot be executed.
+    """
+    command = _command(FFPROBE, PROBE_FLAGS, argv)
+    try:
+        return run_command(
+            command,
+            env=child_env(),
+            timeout_s=timeout_s,
+            cancelled=cancelled,
+            collect_stdout_bytes=PROBE_STDOUT_BYTES,
+            stderr_keep_bytes=STDERR_KEEP_BYTES,
+        )
+    except ChildUnavailableError as exc:
+        raise FfmpegUnavailableError(f'ffprobe could not start: {exc}') from exc
 
 
 def classify(returncode: int, stderr_tail: str, timed_out: bool, cancelled: bool) -> FailureReason:

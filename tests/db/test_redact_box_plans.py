@@ -24,7 +24,7 @@ from _app_plan import app_explain, rows_read
 from _item_read_support import new_project, seed_items
 
 from src.config.library_plates import VEHICLE_CLASSES
-from src.db.repos import redact_box_reads as reads
+from src.db.repos import outbound_copies as copies, redact_box_reads as reads
 
 
 if TYPE_CHECKING:
@@ -186,6 +186,14 @@ def test_the_ledger_rows_of_a_page_are_read_by_the_primary_key(world: Any) -> No
     )
     _uses(plan, 'analysis_ledger_pkey|pk_analysis_ledger', 'analysis_ledger')
     assert rows_read(plan, 'analysis_ledger') <= SMALL
+
+
+def test_q18_a_videos_ledger_stamp_reads_its_rows_by_the_primary_key(world: Any) -> None:
+    """Q18 (plan 15 section 4.10): one video's ledger rows, the stamp a video copy is checked against."""
+    conn, w = world
+    plan = _plan(conn, copies.LEDGER_SQL, {'project': w.a, 'photo': w.photos[0]}, w.a)
+    _uses(plan, 'analysis_ledger_pkey|pk_analysis_ledger', 'analysis_ledger')
+    assert rows_read(plan, 'analysis_ledger') <= 10
 
 
 def test_the_videos_among_a_page_are_read_by_their_photo_key(world: Any) -> None:

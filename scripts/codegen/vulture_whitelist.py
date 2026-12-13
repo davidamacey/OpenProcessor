@@ -166,4 +166,6 @@ _.lookalike_key  # src/domain/region_text.py: the look-alike search key, called 
 _.text_served  # src/domain/privacy_display.py: the text gate of the shares and the viewer, called by lanes PV2 and PV7; tests/domain/test_privacy_display.py runs it
 _.share_file_action  # src/domain/privacy_display.py: the stricter action of a file sent through a share, called by lane PV8; tests/domain/test_privacy_display.py runs it
 _.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the privacy closure (lane PV1), the following sweep (lane PV6) and the erasure runner; tests/storage/test_following_alerts_repo_offline.py runs it
+_.video_copy_for  # src/services/privacy/outbound.py: the burned copy a send of a video uses, called by lanes PV12 (zips) and PV13 (share video); tests/services/test_outbound_video.py runs it
+_.video_copy_current  # src/services/privacy/outbound.py: the byte-range check of a video copy named in a share file URL, called by lane PV13; tests/services/test_outbound_video.py runs it
 _.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)

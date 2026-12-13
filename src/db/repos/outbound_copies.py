@@ -1,4 +1,5 @@
-"""The burned copies of everything that leaves the account (``outbound_copies``; plan 15 section 4.10, Q14 to Q16).
+"""The burned copies of everything that leaves the account (``outbound_copies``; plan 15 section 4.10, Q14 to Q16,
+Q18).
 
 Every function takes a session already inside ``project_tx`` and never commits. The statements are module constants
 so the plan test (``tests/db/test_outbound_plans.py``) reads the very text the code sends.
@@ -9,6 +10,9 @@ so the plan test (``tests/db/test_outbound_plans.py``) reads the very text the c
 * Q15, the copies of an older privacy revision, keyset ``(privacy_revision, copy_key)`` (written as a range on the leading column and the exact position, which row-level security lets serve as index conditions) through
   ``ix_outbound_copies_revision``; Q16, the copies not served for a while and the failed ones, keyset
   ``(used_at, copy_key)`` through ``ix_outbound_copies_used``. Both read the photo's wire id by its primary key.
+* A video copy named by its wire id (the share file route's byte-range check): ``uq_outbound_copies_copy_id``.
+* Q18, a video's ledger stamp: its ``analysis_ledger`` rows by the primary key ``(photo_key, kind)``, digested in
+  Python (:func:`src.domain.video_burn.ledger_stamp`).
 
 ``used_at`` is when a copy was last asked for or served (at most once an hour while ready) and, for a copy that is
 not ready, when its last attempt started: a failed copy is tried again, and swept, by that time.
@@ -39,7 +43,7 @@ TOUCH_EVERY: Final = dt.timedelta(hours=1)
 
 _COLUMNS = (
     'copy_key, copy_id, photo_key, part, privacy_revision, styles, box_digest, recipe, state, reason, '
-    'method, bytes, used_at'
+    'method, bytes, used_at, ledger_stamp, fallback'
 )
 
 INSERT_SQL = text(
@@ -64,13 +68,21 @@ RESTART_SQL = text(
     'RETURNING extract(epoch FROM used_at)::bigint AS attempt'
 )
 READY_SQL = text(
-    "UPDATE outbound_copies SET state = 'ready', method = :method, bytes = :bytes, made_at = now(), "
+    "UPDATE outbound_copies SET state = 'ready', method = :method, fallback = :fallback, bytes = :bytes, "
+    'made_at = now(), '
     'used_at = now() WHERE copy_key = :copy AND project_id = :project '
     "AND state = 'pending' RETURNING copy_key"
 )
 FAILED_SQL = text(
     "UPDATE outbound_copies SET state = 'failed', reason = :reason WHERE copy_key = :copy "
     "AND project_id = :project AND state = 'pending' RETURNING copy_key"
+)
+BY_COPY_ID_SQL = text(
+    f'SELECT {_COLUMNS} FROM outbound_copies WHERE project_id = :project AND copy_id = :copy_id'  # nosec B608
+)
+LEDGER_SQL = text(
+    'SELECT kind, analyser_id, state, updated_at FROM analysis_ledger WHERE project_id = :project '
+    'AND photo_key = :photo ORDER BY kind'
 )
 BY_COPY_KEYS_SQL = text(
     f'SELECT {_COLUMNS} FROM outbound_copies WHERE project_id = :project AND copy_key = ANY(:keys)'  # nosec B608
@@ -115,6 +127,9 @@ class CopyRow:
     method: str | None
     bytes: int | None
     used_at: dt.datetime
+    ledger_stamp: str | None = None
+    """A video copy's digest of the video's analysis ledger rows when it was asked for (Q18)."""
+    fallback: str | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +157,8 @@ def _row(row: Mapping[Any, Any]) -> CopyRow:
         row['method'],
         row['bytes'],
         row['used_at'],
+        row['ledger_stamp'],
+        row['fallback'],
     )
 
 
@@ -199,13 +216,44 @@ async def restart(
 
 
 async def mark_ready(
-    session: AsyncSession, project: uuid.UUID, copy_key: int, *, method: str, size: int
+    session: AsyncSession,
+    project: uuid.UUID,
+    copy_key: int,
+    *,
+    method: str,
+    size: int,
+    fallback: str | None = None,
 ) -> bool:
-    """End a pending copy ``ready``; ``False`` when its row is gone or no longer pending."""
+    """End a pending copy ``ready`` (a video copy made whole also says why: ``fallback``); ``False`` when its row is
+    gone or no longer pending."""
     row = await session.execute(
-        READY_SQL, {'copy': copy_key, 'project': project, 'method': method, 'bytes': size}
+        READY_SQL,
+        {
+            'copy': copy_key,
+            'project': project,
+            'method': method,
+            'fallback': fallback,
+            'bytes': size,
+        },
     )
     return row.one_or_none() is not None
+
+
+async def by_copy_id(
+    session: AsyncSession, project: uuid.UUID, copy_id: uuid.UUID
+) -> CopyRow | None:
+    """The copy of the wire id ``copy_id``, or ``None``."""
+    found = await session.execute(BY_COPY_ID_SQL, {'project': project, 'copy_id': copy_id})
+    row = found.mappings().one_or_none()
+    return None if row is None else _row(row)
+
+
+async def ledger_rows(
+    session: AsyncSession, project: uuid.UUID, photo_key: int
+) -> list[tuple[str, int, str, dt.datetime]]:
+    """Q18: the analysis ledger rows of one video, ``(kind, analyser id, state, updated at)`` by kind."""
+    found = await session.execute(LEDGER_SQL, {'project': project, 'photo': photo_key})
+    return [(r.kind, r.analyser_id, r.state, r.updated_at) for r in found]
 
 
 async def mark_failed(

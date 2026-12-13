@@ -161,7 +161,7 @@ def test_q14_the_insert_that_joins_an_existing_copy_arbitrates_on_the_unique_key
     [
         (copies.TOUCH_SQL, {'every_s': 3600.0}),
         (copies.RESTART_SQL, {'after_s': 3600.0}),
-        (copies.READY_SQL, {'method': 'picture', 'bytes': 10}),
+        (copies.READY_SQL, {'method': 'segments', 'fallback': None, 'bytes': 10}),
         (copies.FAILED_SQL, {'reason': 'render_failed'}),
     ],
 )
@@ -179,6 +179,17 @@ def test_a_state_change_goes_through_the_primary_key(
         ),
         PRIMARY,
     )
+
+
+def test_a_copy_named_by_its_wire_id_is_read_by_the_unique_copy_id(world: Any) -> None:
+    """The byte-range check of a video copy (plan 15 section 4.10) reads the row a share file URL names."""
+    conn, w = world
+    copy_id = conn.execute(
+        'SELECT copy_id FROM outbound_copies WHERE copy_key = %s', (w.copy_keys[5],)
+    ).fetchone()[0]
+    plan = _plan(conn, copies.BY_COPY_ID_SQL, {'project': w.project, 'copy_id': copy_id}, w.project)
+    _uses(plan, 'uq_outbound_copies_copy_id')
+    assert rows_read(plan, 'outbound_copies') <= 5
 
 
 @pytest.mark.parametrize('statement', [copies.BY_COPY_KEYS_SQL, copies.DELETE_SQL])
