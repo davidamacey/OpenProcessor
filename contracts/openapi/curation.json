@@ -11356,6 +11356,205 @@
         "title": "CalendarSourcesPatch",
         "type": "object"
       },
+      "Camera": {
+        "additionalProperties": false,
+        "description": "A camera body of the library and its clock.",
+        "examples": [
+          {
+            "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "name": "Canon EOS R5 (serial ending 4821)",
+            "revision": 7,
+            "segments": [
+              {
+                "offset_seconds": 192,
+                "words": "All photos, 3 min 12 s later"
+              }
+            ],
+            "serial_suffix": "4821"
+          }
+        ],
+        "properties": {
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The make and model, with the end of the serial when the file has one; served.",
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Name it in `expected_revision` to change the clock; 0 while it has none.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "description": "The clock, in order of the start; empty while the clock is right.",
+            "items": {
+              "$ref": "#/components/schemas/ShownSegment"
+            },
+            "maxItems": 20,
+            "title": "Segments",
+            "type": "array"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last four serial characters; null when the file has none.",
+            "title": "Serial Suffix"
+          }
+        },
+        "required": [
+          "camera_id",
+          "name",
+          "serial_suffix",
+          "segments",
+          "revision"
+        ],
+        "title": "Camera",
+        "type": "object"
+      },
+      "CameraClockEdit": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/cameras/{camera_id}/clock``: the whole clock of a body (none removes it). 409 `revision_conflict`\nwhen the clock changed since it was read; 422 for an offset out of bounds or ranges that overlap.",
+        "examples": [
+          {
+            "dry_run": true,
+            "expected_revision": 0,
+            "segments": [
+              {
+                "offset_seconds": 192
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Count what the clock would move and write nothing.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the camera as it was read.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "description": "The new clock; empty removes it.",
+            "items": {
+              "$ref": "#/components/schemas/ClockSegment"
+            },
+            "maxItems": 20,
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "segments",
+          "expected_revision"
+        ],
+        "title": "CameraClockEdit",
+        "type": "object"
+      },
+      "CameraClockResult": {
+        "additionalProperties": false,
+        "description": "The answer of a clock edit: the clock as asked, the photos it reaches, and the operation and job when written.",
+        "examples": [
+          {
+            "camera": {
+              "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "name": "Canon EOS R5 (serial ending 4821)",
+              "revision": 7,
+              "segments": [
+                {
+                  "offset_seconds": 192,
+                  "words": "All photos, 3 min 12 s later"
+                }
+              ],
+              "serial_suffix": "4821"
+            },
+            "dry_run": true,
+            "n_photos": 1240,
+            "own_time_photos": 3,
+            "reach": "1,240 photos of this camera; 3 keep a time you set yourself and do not move.",
+            "sentence": "Set the clock of Canon EOS R5 (serial ending 4821) 3 min 12 s later"
+          }
+        ],
+        "properties": {
+          "camera": {
+            "$ref": "#/components/schemas/Camera",
+            "description": "The body with the clock as asked (on a dry run, what it would be)."
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that moves the photos, the events and the stacks; null on a dry run.",
+            "title": "Job Id"
+          },
+          "n_photos": {
+            "description": "The photos of the body.",
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "own_time_photos": {
+            "description": "Of those, the photos whose time a person set one by one: the clock does not move them.",
+            "title": "Own Time Photos",
+            "type": "integer"
+          },
+          "reach": {
+            "description": "Served; how many photos the clock reaches and how many keep their own time.",
+            "title": "Reach",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "Served; what the operation does, as the History says it.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dry_run",
+          "camera",
+          "n_photos",
+          "own_time_photos",
+          "reach",
+          "sentence",
+          "op_id",
+          "job_id"
+        ],
+        "title": "CameraClockResult",
+        "type": "object"
+      },
       "CameraRow": {
         "additionalProperties": false,
         "description": "One camera found in the library; the serial is shown as its last 4 characters.",
@@ -11471,6 +11670,57 @@
           "last_taken"
         ],
         "title": "CameraRow",
+        "type": "object"
+      },
+      "Cameras": {
+        "additionalProperties": false,
+        "description": "``GET {L}/cameras``: the bodies of the library, a page at a time.",
+        "examples": [
+          {
+            "cameras": [
+              {
+                "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "name": "Canon EOS R5 (serial ending 4821)",
+                "revision": 7,
+                "segments": [
+                  {
+                    "offset_seconds": 192,
+                    "words": "All photos, 3 min 12 s later"
+                  }
+                ],
+                "serial_suffix": "4821"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "cameras": {
+            "description": "In the order of the page, by name.",
+            "items": {
+              "$ref": "#/components/schemas/Camera"
+            },
+            "maxItems": 200,
+            "title": "Cameras",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "cameras",
+          "next_cursor"
+        ],
+        "title": "Cameras",
         "type": "object"
       },
       "CampaignRunSpec": {
@@ -12248,6 +12498,7 @@
               "container",
               "sidecar",
               "user",
+              "camera_clock",
               "none"
             ],
             "title": "Time Source",
@@ -13524,6 +13775,124 @@
           "confirm_count"
         ],
         "title": "ClearFailedRequest",
+        "type": "object"
+      },
+      "ClockFromPair": {
+        "additionalProperties": false,
+        "description": "The offset that makes the second photo agree with the first, and nothing written.",
+        "examples": [
+          {
+            "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "offset_seconds": 192,
+            "sentence": "The clock of Canon EOS R5 is 3 min 12 s behind.",
+            "words": "3 min 12 s later"
+          }
+        ],
+        "properties": {
+          "camera_id": {
+            "description": "The body of the second photo.",
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "offset_seconds": {
+            "description": "Positive: the body to fix runs behind.",
+            "title": "Offset Seconds",
+            "type": "integer"
+          },
+          "sentence": {
+            "description": "Served; what the pair shows.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "words": {
+            "description": "The offset in words, served.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "camera_id",
+          "offset_seconds",
+          "words",
+          "sentence"
+        ],
+        "title": "ClockFromPair",
+        "type": "object"
+      },
+      "ClockPairRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/cameras/clock_from_pair``: two photos of one moment, one from the body whose clock is right.",
+        "examples": [
+          {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "reference_image_id": "3fa85f6457174562b3fc2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "description": "A photo of the same moment from the body to fix.",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "reference_image_id": {
+            "description": "A photo from the body with the right clock.",
+            "title": "Reference Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference_image_id",
+          "image_id"
+        ],
+        "title": "ClockPairRequest",
+        "type": "object"
+      },
+      "ClockSegment": {
+        "additionalProperties": false,
+        "description": "One segment of a body's clock as a person sets it: the photos taken in `[raw_from, raw_to)` by the camera's own\ntime (an open end is no bound) are `offset_seconds` off. Positive moves them later.",
+        "examples": [
+          {
+            "offset_seconds": 192
+          }
+        ],
+        "properties": {
+          "offset_seconds": {
+            "maximum": 31622400.0,
+            "minimum": -31622400.0,
+            "title": "Offset Seconds",
+            "type": "integer"
+          },
+          "raw_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The camera time the segment starts at, with no zone; null for no start.",
+            "title": "Raw From"
+          },
+          "raw_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The camera time the segment ends before, with no zone; null for no end.",
+            "title": "Raw To"
+          }
+        },
+        "required": [
+          "offset_seconds"
+        ],
+        "title": "ClockSegment",
         "type": "object"
       },
       "CloneSettingsRequest": {
@@ -78504,6 +78873,59 @@
         "title": "SharedWithMe",
         "type": "object"
       },
+      "ShownSegment": {
+        "additionalProperties": false,
+        "description": "A stored segment with its words.",
+        "examples": [
+          {
+            "offset_seconds": 192,
+            "words": "All photos, 3 min 12 s later"
+          }
+        ],
+        "properties": {
+          "offset_seconds": {
+            "title": "Offset Seconds",
+            "type": "integer"
+          },
+          "raw_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601, no zone; null for no start.",
+            "title": "Raw From"
+          },
+          "raw_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601, no zone; null for no end.",
+            "title": "Raw To"
+          },
+          "words": {
+            "description": "Which photos the segment moves and by how much, served.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_from",
+          "raw_to",
+          "offset_seconds",
+          "words"
+        ],
+        "title": "ShownSegment",
+        "type": "object"
+      },
       "SidebarPreferences": {
         "additionalProperties": false,
         "description": "What the library sidebar remembers.",
@@ -119557,6 +119979,218 @@
         "tags": [
           "Curation",
           "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/cameras": {
+      "get": {
+        "description": "The camera bodies the library's photos name (by serial, else by make and model), each with its clock, a page\nat a time. A body is named by `camera_id`; only the last four characters of a serial are served. 400\n`cursor_invalid` for a cursor of another list.",
+        "operationId": "list_library_cameras_curation_projects__project__library_cameras_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cameras"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Cameras",
+        "tags": [
+          "Curation",
+          "Library cameras"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/cameras/clock_from_pair": {
+      "post": {
+        "description": "The offset that makes the second photo's camera agree with the first photo, taken at the same moment by the\nbody whose clock is right. Nothing is written. 404 for a photo the library does not show; 422 for a photo with no\ncapture time or no known camera, two photos of one body, or an offset out of bounds.",
+        "operationId": "post_library_clock_from_pair_curation_projects__project__library_cameras_clock_from_pair_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClockPairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClockFromPair"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Library Clock From Pair",
+        "tags": [
+          "Curation",
+          "Library cameras"
+        ],
+        "x-op-read-only": true
+      }
+    },
+    "/curation/projects/{project}/library/cameras/{camera_id}/clock": {
+      "put": {
+        "description": "Set the whole clock of a camera body: the seconds its photos' times are off, for all of them or for a range of\ntheir camera times. The files are never written; photos of the body imported later get the clock too, and a time\na person set for one photo is never moved. A dry run counts the photos it reaches and writes nothing; otherwise\none operation `camera_clock` (undoable) and a job that moves the photos, the events and the stacks are written.\n404 for a body no photo names; 422 for an offset out of bounds or ranges that overlap; 409 `revision_conflict`\nwhen the clock changed since it was read.",
+        "operationId": "put_library_camera_clock_curation_projects__project__library_cameras__camera_id__clock_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraClockEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraClockResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Library Camera Clock",
+        "tags": [
+          "Curation",
+          "Library cameras"
         ]
       }
     },

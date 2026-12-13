@@ -170,6 +170,14 @@ _put(
 # --- both, the statements of chapters 11 and 16 (classified at the line join) -------------------------------------
 
 _put(
+    _repo('camera_clocks'),
+    'both',
+    "a camera body's clock is off for the videos it took as much as for its stills (plan 17 card CQ12)",
+    '_OWN_TIME',
+    '_PHOTO',
+    '_TIMES',
+)
+_put(
     _repo('backup_databases'),
     'both',
     "a backup copies and checks every stored original, a video's file as much as a photo's (chapter 11)",

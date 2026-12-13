@@ -117,6 +117,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_photo_plate_text',
     'src.schemas.curation.library_vehicles',
     'src.schemas.curation.library_curate',
+    'src.schemas.curation.library_cameras',
     'src.schemas.curation.library_encoder',
     'src.schemas.curation.library_today',
     'src.schemas.curation.library_tidy',

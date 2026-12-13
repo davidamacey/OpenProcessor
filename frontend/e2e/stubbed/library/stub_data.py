@@ -299,6 +299,23 @@ def serve_report(stub: Any, report: dict[str, Any] | None = None) -> dict[str, A
     served = report if report is not None else metadata_report()
     serve_library(stub)
     stub.on('GET', r'/library/metadata/report$', served)
+    # the camera clocks panel of the same page: one body whose clock is right
+    stub.on(
+        'GET',
+        r'/library/cameras$',
+        {
+            'cameras': [
+                {
+                    'camera_id': '0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa',
+                    'name': 'Canon EOS R5 (serial ending 4821)',
+                    'serial_suffix': '4821',
+                    'segments': [],
+                    'revision': 0,
+                }
+            ],
+            'next_cursor': None,
+        },
+    )
     # Exporting the sidecars queues one job that has finished by the time it is read.
     stub.on(
         'POST',

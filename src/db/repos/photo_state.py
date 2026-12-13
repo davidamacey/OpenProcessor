@@ -3,7 +3,7 @@
 Every function takes a session inside ``project_tx`` and never commits. :func:`store_photo_states`
 folds each photo's capture row, file facts and live claims (:func:`src.domain.fold_photo.fold_photo`; the
 file facts decide ``utility_by_metadata``, so a write of a photo's name, size, camera or software must be
-followed by this writer), writes
+followed by this writer; the library's camera clocks move the time the file said, read once per call), writes
 the rows that differ and emits the kind-11 deltas of each change of month or visibility, so
 ``sum_timeline_now`` always equals a ``GROUP BY`` of this table. :func:`delete_photo_states` is the
 erasure path: it removes the rows and emits the reversing deltas. Both are called from
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, Date, SmallInteger, bindparam, delete, select, text
@@ -26,20 +26,21 @@ from src.db.models.gallery import PhotoState
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.projects import Project
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
+from src.db.repos.camera_clocks import clocks_of_library
 from src.db.repos.claims import load_photo_claims
 from src.db.repos.gallery_state import recount_persons_of_photos
 from src.db.repos.library_advanced_state import store_photo_exclusions
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
-from src.domain import tallies
+from src.domain import camera_clock, tallies
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts
 from src.domain.fold_photo import fold_photo
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -119,9 +120,10 @@ async def _insert_timeline(
 
 async def _inputs(
     session: AsyncSession, keys: Sequence[int]
-) -> tuple[dict[int, PhotoCaptureView], dict[int, PhotoFileFacts]]:
-    """The capture view and the file facts of each photo, in one read of ``photos`` by its primary key with
-    ``photo_capture`` left-joined on its own (a photo with no capture row folds as an empty view)."""
+) -> tuple[dict[int, PhotoCaptureView], dict[int, PhotoFileFacts], dict[int, str | None]]:
+    """The capture view and the file facts of each photo, and the key of its camera body, in one read of ``photos`` by
+    its primary key with ``photo_capture`` left-joined on its own (a photo with no capture row folds as an empty
+    view)."""
     columns = [getattr(PhotoCapture, c) for c in _FOLDED]
     rows = await session.execute(
         select(
@@ -133,6 +135,7 @@ async def _inputs(
             PhotoCapture.camera_make,
             PhotoCapture.camera_model,
             PhotoCapture.software,
+            PhotoCapture.camera_serial,
             *columns,
         )
         .select_from(Photo)
@@ -141,7 +144,11 @@ async def _inputs(
     )
     captures: dict[int, PhotoCaptureView] = {}
     files: dict[int, PhotoFileFacts] = {}
+    bodies: dict[int, str | None] = {}
     for r in rows:
+        bodies[r.photo_key] = camera_clock.camera_key_of(
+            r.camera_serial, r.camera_make, r.camera_model
+        )
         captures[r.photo_key] = PhotoCaptureView(*(getattr(r, c) for c in _FOLDED))
         files[r.photo_key] = PhotoFileFacts(
             r.source_identifier,
@@ -152,7 +159,18 @@ async def _inputs(
             r.software,
             r.media_kind,
         )
-    return captures, files
+    return captures, files, bodies
+
+
+def _clock_of(
+    clocks: Mapping[str, Sequence[camera_clock.Segment]],
+    body: str | None,
+    capture: PhotoCaptureView | None,
+) -> timedelta | None:
+    """The offset of the photo's body for the time its file said, when a segment of the body holds it."""
+    if body is None or capture is None:
+        return None
+    return camera_clock.offset_for(clocks.get(body, ()), capture.taken_local)
 
 
 async def store_photo_states(
@@ -176,14 +194,22 @@ async def store_photo_states(
     if not keys:
         return 0
     await lock_photos(session, keys)
-    captures, files = await _inputs(session, keys)
+    captures, files, bodies = await _inputs(session, keys)
     claims = await load_photo_claims(session, keys)
+    clocks = await clocks_of_library(session, project)
     now = datetime.now(UTC)
     rows = [
         {
             'photo_key': k,
             'project_id': project,
-            **dataclasses.asdict(fold_photo(captures.get(k), claims[k], files.get(k))),
+            **dataclasses.asdict(
+                fold_photo(
+                    captures.get(k),
+                    claims[k],
+                    files.get(k),
+                    _clock_of(clocks, bodies.get(k), captures.get(k)),
+                )
+            ),
             'updated_at': now,
         }
         for k in keys

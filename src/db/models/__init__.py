@@ -28,6 +28,7 @@ from src.db.models.assist_loop import (
 )
 from src.db.models.backup import BackupRun, BackupTarget
 from src.db.models.boxes import BoxText, RegionBox, TextLine
+from src.db.models.camera_clocks import CameraClock
 from src.db.models.claims import Claim, ClaimKindRow, ErasureJob
 from src.db.models.classes import ClassRegistry, ProjectClass
 from src.db.models.clustering import (
@@ -264,6 +265,7 @@ __all__ = [
     'CalendarEvent',
     'CalendarMatch',
     'CalendarSource',
+    'CameraClock',
     'Claim',
     'ClaimKindRow',
     'ClassOpinion',

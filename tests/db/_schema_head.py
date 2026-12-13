@@ -5,4 +5,4 @@ from __future__ import annotations
 from typing import Final
 
 
-HEAD: Final = '0087_box_quality'
+HEAD: Final = '0088_camera_clocks'

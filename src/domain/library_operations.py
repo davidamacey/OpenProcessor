@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain import camera_clock as clock_words
 from src.domain.automation_words import operation_sentence as automation_sentence
 from src.domain.claim_builders_library_import import ACTOR_PREFIX as IMPORT_ACTOR_PREFIX
 from src.domain.cleanup_words import operation_sentence
@@ -54,6 +55,7 @@ LIBRARY_OPERATION_KINDS = (
     'library_import',
     'automation_run',
     'video_trim',
+    'camera_clock',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -101,6 +103,7 @@ KIND_LABELS: dict[str, str] = {
     'library_import': 'Imports',
     'automation_run': 'Automation runs',
     'video_trim': 'Video trims',
+    'camera_clock': 'Camera clock changes',
 }
 """The words that name each listed kind in the History filter, one entry per listed kind."""
 
@@ -157,6 +160,12 @@ VIDEO_TRIM = 'video_trim'
 """A person's trim of a video (``PUT {L}/videos/{image_id}/trim``): one ``video_trim`` claim carrying the
 operation's id, undone by the gallery's claim walk, which brings the earlier trim back. Taking the trim off is
 not an operation: it withdraws the live claims and says so in the claim log only."""
+
+CAMERA_CLOCK = 'camera_clock'
+"""A change of a camera body's clock (``PUT {L}/cameras/{camera_id}/clock``): undone by writing the segments from before
+back (:func:`src.services.library.camera_clocks.undo_clock`), never by a claim walk (a clock is not a claim). ``params``
+hold ``camera`` (the make and model), ``serial_suffix``, ``camera_key`` (read by the apply job and the undo, never served),
+``before`` and ``after`` (the segments), ``revision`` (the clock's revision it wrote) and ``n_photos``."""
 
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
@@ -300,6 +309,20 @@ def _cleanup_merge(params: Mapping[str, Any]) -> str:
     return operation_sentence(int(params.get('n_stacks', 0)), int(params.get('n_trashed', 0)))
 
 
+def _camera_clock(params: Mapping[str, Any]) -> str:
+    """What the change did to the body's clock: set it, or took it off; ``params`` never hold the serial."""
+    name = clock_words.body_name(
+        str(params.get('camera') or clock_words.UNKNOWN_CAMERA), params.get('serial_suffix')
+    )
+    after = params.get('after') or []
+    if not after:
+        return f'Took off the clock change of {name}'
+    segments = [clock_words.Segment.from_json(s) for s in after]
+    if len(segments) == 1 and segments[0].raw_from is None and segments[0].raw_to is None:
+        return f'Set the clock of {name} {clock_words.offset_words(segments[0].offset_seconds)}'
+    return f'Set the clock of {name} for {len(segments)} time ranges'
+
+
 OPERATION_SENTENCES: dict[str, Sentence] = {
     'capture_edit': _fixed('Corrected the date of {photos}'),
     'location_edit': _fixed('Changed the place of {photos}'),
@@ -335,6 +358,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'cleanup_merge': _cleanup_merge,
     AUTOMATION_RUN: automation_sentence,
     VIDEO_TRIM: _fixed('Trimmed a video'),
+    CAMERA_CLOCK: _camera_clock,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

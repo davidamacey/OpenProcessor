@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import _accounts_plan as accounts
 import _backup_plan as backup
+import _camera_clock_plan as camera_clock
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
@@ -426,6 +427,11 @@ ADDED_COLUMNS_0080 = track_vectors.ADDED_COLUMNS
 ADDED_COLUMNS_0082 = privacy_reads.ADDED_COLUMNS
 # revision 0085: the two face scores that replace eyes_open (the 0010 plan above keeps the column 0010 made)
 ADDED_COLUMNS_0085 = culling.ADDED_COLUMNS
+# revision 0087: a box's exposure shares (and a region box's sharpness)
+ADDED_COLUMNS_0087 = {
+    'detections': ('exposure_dark', 'exposure_bright'),
+    'region_boxes': ('sharpness', 'exposure_dark', 'exposure_bright'),
+}
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -449,6 +455,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0080.get(table, ()),  # 0080
         *ADDED_COLUMNS_0082.get(table, ()),  # 0082
         *ADDED_COLUMNS_0085.get(table, ()),  # 0085
+        *ADDED_COLUMNS_0087.get(table, ()),  # 0087
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
@@ -480,6 +487,7 @@ COLUMNS_NOW = {
     ),
     **privacy_reads.COLUMNS,
     **culling.COLUMNS,
+    **camera_clock.COLUMNS,
     **motion.COLUMNS,
     **{
         t: (
@@ -509,6 +517,7 @@ TABLES_NOW = (
     | still_boxes.TABLES
     | privacy_reads.TABLES
     | culling.TABLES
+    | camera_clock.TABLES
     | motion.TABLES
     | backup.TABLES
     | phone.TABLES

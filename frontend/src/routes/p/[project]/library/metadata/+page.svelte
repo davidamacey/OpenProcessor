@@ -5,6 +5,7 @@
    * served report; the page renders it with its loading, empty and failed states.
    */
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
+  import CameraClocksPanel from '$components/library/metadata/CameraClocksPanel.svelte';
   import CameraTable from '$components/library/report/CameraTable.svelte';
   import ReportStats from '$components/library/report/ReportStats.svelte';
   import { isEmptyReport } from '$components/library/report/reportRows';
@@ -140,6 +141,7 @@
         />
       {/if}
     </Section>
+    <CameraClocksPanel />
     <p class="flex items-center gap-1 text-meta text-fg-3" data-testid="report-parser">
       Read with the metadata reader
       <CopyId what="Metadata reader version" value={view.report.parser} />

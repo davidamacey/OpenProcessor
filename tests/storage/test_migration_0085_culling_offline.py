@@ -62,7 +62,7 @@ def _flat(sql: str) -> str:
     return ' '.join(sql.split())
 
 
-def test_the_revision_chains_on_0084_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0084_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0085_culling_faces_and_focus'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
@@ -73,7 +73,11 @@ def test_the_revision_chains_on_0084_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD == module.revision
+    # 0086 and later chain on it: the head of the code reaches 0085 through the later down_revisions
+    assert code_head() == HEAD != module.revision
+    revision = code_head()
+    while revision != module.revision:
+        revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
 
 
 def test_the_new_tables_are_created_once_with_the_columns_of_the_plan_in_order() -> None:

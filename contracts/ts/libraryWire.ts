@@ -739,6 +739,31 @@ export interface CalendarSourcesPatch {
   sources: CalendarSourceToggle[];
 }
 
+export interface Camera {
+  camera_id: string;
+  name: string;
+  serial_suffix: string | null;
+  segments: ShownSegment[];
+  revision: number;
+}
+
+export interface CameraClockEdit {
+  segments: ClockSegment[];
+  expected_revision: number;
+  dry_run: boolean;
+}
+
+export interface CameraClockResult {
+  dry_run: boolean;
+  camera: Camera;
+  n_photos: number;
+  own_time_photos: number;
+  reach: string;
+  sentence: string;
+  op_id: string | null;
+  job_id: string | null;
+}
+
 export interface CameraRow {
   make: string | null;
   model: string | null;
@@ -749,6 +774,11 @@ export interface CameraRow {
   offsets: Record<string, number>;
   first_taken: string | null;
   last_taken: string | null;
+}
+
+export interface Cameras {
+  cameras: Camera[];
+  next_cursor: string | null;
 }
 
 export interface CandidateEvidence {
@@ -892,6 +922,24 @@ export interface CleanupSkippedStack {
 
 export interface ClearFailedRequest {
   confirm_count: number;
+}
+
+export interface ClockFromPair {
+  camera_id: string;
+  offset_seconds: number;
+  words: string;
+  sentence: string;
+}
+
+export interface ClockPairRequest {
+  reference_image_id: string;
+  image_id: string;
+}
+
+export interface ClockSegment {
+  raw_from: string | null;
+  raw_to: string | null;
+  offset_seconds: number;
 }
 
 export interface CollageOptions {
@@ -4703,6 +4751,13 @@ export interface SharedRemove {
 export interface SharedWithMe {
   albums: SharedAlbum[];
   sentence: string | null;
+}
+
+export interface ShownSegment {
+  raw_from: string | null;
+  raw_to: string | null;
+  offset_seconds: number;
+  words: string;
 }
 
 export interface SidebarPreferences {

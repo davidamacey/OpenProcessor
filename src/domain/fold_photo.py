@@ -7,7 +7,8 @@ flags (favourite, pick, hidden, archived, trashed) default to their column defau
 ``locked_set`` claim locks it is ``locked`` (with the claim's time as ``locked_at``) and ``hidden`` too, whatever
 its ``hidden_set`` claims say; moving it out brings the ``hidden_set`` value back, because the two flags are
 separate claims. The newest live
-``stack_pick_set`` claim names the stack the photo is the chosen top of (``stack_pick_group``). ``revision`` is
+``stack_pick_set`` claim names the stack the photo is the chosen top of (``stack_pick_group``). A camera clock (:mod:`src.domain.camera_clock`) moves the time the file said, and a
+``capture_corrected`` claim holds an absolute time, so a person's own time for the photo wins over the clock. ``revision`` is
 the number of the photo's ``photo`` and ``media`` claims plus the withdraws naming them, so it only
 grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
 blocked it) folds from ``None``: no time, so the undated bucket. ``utility_by_metadata`` is the rule of the
@@ -23,6 +24,7 @@ import dataclasses
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from src.domain.camera_clock import CAMERA_CLOCK_TIME_SOURCE
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import deciding, split_claims
 from src.domain.claim_payloads import (
@@ -110,13 +112,18 @@ def fold_photo(
     capture: PhotoCaptureView | None,
     claims: Sequence[Claim],
     file: PhotoFileFacts | None = None,
+    clock: timedelta | None = None,
 ) -> PhotoStateRow:
     """The ``photo_state`` values of one photo from its capture row, its claims (withdraws
     included, as :func:`src.db.repos.claims.load_photo_claims` loads them) and the facts of its file
-    (``None``: no rule of the file applies)."""
+    (``None``: no rule of the file applies). ``clock`` is the offset of the photo's camera for the raw time the file said
+    (``None``: none applies); it moves the read time, and a person's own time for the photo then replaces it."""
     base = capture or PhotoCaptureView()
     live = split_claims(claims).live
     taken_local, taken_utc, time_source = base.taken_local, base.taken_utc, base.time_source
+    if clock is not None and taken_local is not None:
+        taken_local, time_source = taken_local + clock, CAMERA_CLOCK_TIME_SOURCE
+        taken_utc = None if taken_utc is None else taken_utc + clock
     time = _newest(
         live, ClaimKind.CAPTURE_CORRECTED, CaptureCorrected, lambda p: p.taken_local is not None
     )

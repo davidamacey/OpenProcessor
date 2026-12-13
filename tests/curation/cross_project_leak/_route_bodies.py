@@ -97,6 +97,7 @@ def route_params(slug: str) -> dict[str, str]:
                 'partner_id',
                 'link_id',
                 'share_id',
+                'camera_id',
             )
         },
     }

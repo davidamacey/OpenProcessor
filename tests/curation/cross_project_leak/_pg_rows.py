@@ -51,6 +51,7 @@ def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     _seed_video(conn, project)
     _seed_graph(conn, project)
     _seed_culling(conn, project)
+    _seed_camera_clocks(conn, project)
 
 
 def _seed_graph(conn: Any, project: uuid.UUID) -> None:
@@ -122,6 +123,15 @@ def _seed_culling(conn: Any, project: uuid.UUID) -> None:
         'INSERT INTO photo_focus_grids (photo_key, project_id, analyser_id, cols, rows, grid) '
         'VALUES (%s, %s, %s, 2, 2, %s)',
         (photo, project, analysers['focus_grid'], b'\x00\x40\x80\xff'),
+    )
+
+
+def _seed_camera_clocks(conn: Any, project: uuid.UUID) -> None:
+    """A clock of one camera body (revision 0087; the camera routes are proven apart, the sweep's world holds no body)."""
+    conn.execute(
+        'INSERT INTO camera_clocks (project_id, camera_key, offset_seconds, created_by) '
+        'VALUES (%s, %s, 192, %s)',
+        (project, 'serial:SWEEP0001', 'sweep'),
     )
 
 
