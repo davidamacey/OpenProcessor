@@ -94,7 +94,7 @@ tests ran.
 checkout's `.claude/cache/test-seed-pg/`, shared by every worktree) that keeps the cached seed databases
 of the plan tests between runs. `make test-db` passes its URL as `OP_TEST_SEED_SERVER_URL` when the service
 is healthy, or uses the value you set; `make test-seed-warm` builds every seed and runs no test, so a
-morning run starts warm. `python -m tests.fixtures.seed_server url|status|reset` prints the URL, the cache
+morning run starts warm. `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset` prints the URL, the cache
 size and both image ids, or drops every cached database (SQL only; deleting the folder is yours to do).
 Unset, a run builds its seeds in its own server, the path CI takes. Port `OP_TEST_SEED_SERVER_PORT`
 changes 4620. Plan: `docs/design/db_test_speed_plan.md`.

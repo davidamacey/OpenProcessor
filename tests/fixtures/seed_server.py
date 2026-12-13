@@ -5,7 +5,7 @@ test-seed-server``, always under ``docker compose -p op-test-seed``). It holds t
 the db tier copies (plan ``docs/design/db_test_speed_plan.md``, sections 5.3 and 5.4). Nothing here starts
 a container; ``reset`` deletes no file, it only drops databases and empties the registry through SQL.
 
-    python -m tests.fixtures.seed_server url | status | reset
+    PYTHONPATH=tests python -m fixtures.seed_server url | status | reset
 """
 
 from __future__ import annotations
@@ -17,10 +17,9 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import psycopg
+from fixtures.postgres import _PASSWORDS, POSTGRES_IMAGE
+from fixtures.seed_cache import SEED_CONTAINER, docker_image_ids
 from psycopg import sql
-
-from tests.fixtures.postgres import _PASSWORDS, POSTGRES_IMAGE
-from tests.fixtures.seed_cache import SEED_CONTAINER, docker_image_ids
 
 
 if TYPE_CHECKING:
@@ -60,10 +59,17 @@ def status(connect: Connect = _connect, docker_ids: DockerIds = docker_image_ids
 
     A mismatch of the two ids means the persistent cache is refused for a run (plan 5.3, "The base key").
     """
-    with connect(url(), REGISTRY_DB) as conn:
-        row = conn.execute(
-            'SELECT count(*), coalesce(sum(size_bytes), 0) FROM seed_cache_entries'
-        ).fetchone()
+    with connect(url(), 'postgres') as admin:
+        has_registry = (
+            admin.execute('SELECT 1 FROM pg_database WHERE datname = %s', (REGISTRY_DB,)).fetchone()
+            is not None
+        )
+    row = None
+    if has_registry:
+        with connect(url(), REGISTRY_DB) as conn:
+            row = conn.execute(
+                'SELECT count(*), coalesce(sum(size_bytes), 0) FROM seed_cache_entries'
+            ).fetchone()
     count, size = (row[0], int(row[1])) if row else (0, 0)
     running, current = docker_ids(SEED_CONTAINER, POSTGRES_IMAGE)
     verdict = (
@@ -74,6 +80,7 @@ def status(connect: Connect = _connect, docker_ids: DockerIds = docker_image_ids
     return '\n'.join(
         [
             f'entries: {count}',
+            *([] if has_registry else ['registry: none yet (no seed built on this server)']),
             f'cache size: {_gib(size)}',
             f'running container image: {running}',
             f'{POSTGRES_IMAGE} image: {current}',

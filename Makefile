@@ -323,7 +323,7 @@ SEED_SERVER_CONTAINER := op-test-seed-seed-pg-1
 test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU); uses the seed server when it is up
 	@seed_url="$${OP_TEST_SEED_SERVER_URL:-}"; \
 	if [ -z "$$seed_url" ] && [ "$$(docker inspect --format '{{.State.Health.Status}}' $(SEED_SERVER_CONTAINER) 2>/dev/null)" = healthy ]; then \
-	  seed_url="$$($(V)/python -m tests.fixtures.seed_server url)"; \
+	  seed_url="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)"; \
 	fi; \
 	if [ -n "$$seed_url" ]; then export OP_TEST_SEED_SERVER_URL="$$seed_url"; fi; \
 	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov
@@ -333,11 +333,11 @@ test-seed-server: postgres-image ## Start the persistent seed server (docker/tes
 	mkdir -p $(SEED_DATA_DIR)
 	OP_TEST_SEED_DATA_DIR=$(SEED_DATA_DIR) OP_TEST_SEED_UID=$$(id -u) OP_TEST_SEED_GID=$$(id -g) \
 	  $(SEED_COMPOSE) up -d --wait --wait-timeout 180 seed-pg
-	$(V)/python -m tests.fixtures.seed_server status
+	PYTHONPATH=tests $(V)/python -m fixtures.seed_server status
 
 .PHONY: test-seed-warm
 test-seed-warm: test-seed-server ## Build every seed of the db tier on the seed server and run no test
-	OP_TEST_SEED_SERVER_URL="$$($(V)/python -m tests.fixtures.seed_server url)" \
+	OP_TEST_SEED_SERVER_URL="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)" \
 	  $(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov --seed-warm
 
 .PHONY: contracts

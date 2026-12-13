@@ -306,7 +306,7 @@ make test-seed-server                                          # opt-in: the per
 make test-seed-warm                                            # build every seed on it, run no test
 ```
 
-The seed server (`docker/test/compose.seed.yml`, helper `tests/fixtures/seed_server.py url|status|reset`)
+The seed server (`docker/test/compose.seed.yml`, helper `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset`)
 keeps the cached seed databases of the db tier between runs; `make test-db` uses it when it is healthy.
 Never run it under the default compose project name. Plan: `docs/design/db_test_speed_plan.md`.
 

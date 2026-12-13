@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
-
-from tests.fixtures import postgres, seed_server
+from fixtures import postgres, seed_server
 
 
 if TYPE_CHECKING:
@@ -74,7 +73,10 @@ def test_url_is_built_from_the_port_and_the_test_superuser(monkeypatch: pytest.M
 
 
 def test_status_prints_size_count_and_both_image_ids() -> None:
-    answers = {'seed_cache_entries': [(3, 5_368_709_120)]}
+    answers: dict[str, list[tuple[Any, ...]]] = {
+        'datname = ': [(1,)],
+        'seed_cache_entries': [(3, 5_368_709_120)],
+    }
     text = seed_server.status(
         fake_connect([], answers), lambda _c, _i: ('sha256:aaa', 'sha256:bbb')
     )
@@ -87,10 +89,19 @@ def test_status_prints_size_count_and_both_image_ids() -> None:
 
 def test_status_says_match_when_the_image_ids_agree() -> None:
     text = seed_server.status(
-        fake_connect([], {'seed_cache_entries': [(0, 0)]}), lambda _c, _i: ('sha256:same',) * 2
+        fake_connect([], {'datname = ': [(1,)], 'seed_cache_entries': [(0, 0)]}),
+        lambda _c, _i: ('sha256:same',) * 2,
     )
     assert 'MISMATCH' not in text
     assert 'images match' in text
+
+
+def test_status_on_a_fresh_server_reports_an_empty_cache_without_reading_the_registry() -> None:
+    log: list[tuple[str, str]] = []
+    text = seed_server.status(fake_connect(log, {}), lambda _c, _i: ('sha256:same',) * 2)
+    assert 'entries: 0' in text
+    assert 'registry: none yet (no seed built on this server)' in text
+    assert all(db == 'postgres' for db, _ in log)
 
 
 def test_reset_emits_only_drop_database_and_registry_statements() -> None:
