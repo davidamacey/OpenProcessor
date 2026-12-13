@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -391,3 +392,50 @@ def test_the_seeded_rows_land_where_each_revision_puts_them(
         )
         assert job == ('library_plates', 'paused', 'user', True, {'include_plate_text': True})
     migrate.check(pg_empty.settings)
+
+
+PROMOTED_SEED = (
+    Path(__file__).resolve().parents[2]
+    / 'scripts'
+    / 'release'
+    / 'upgrade_seed'
+    / 'promoted_model.sql'
+)
+CHECKPOINT = '/var/lib/openprocessor/training_runs/acc-legacy/best.pt'
+LIVE_PROMOTION = (
+    'SELECT p.triton_model_name, p.triton_version, m.labels, r.manifest -> %s ->> %s '
+    'FROM promotions p JOIN models m ON m.id = p.model_id JOIN jobs j ON j.id = p.job_id '
+    "JOIN training_runs r ON r.job_id = (j.params ->> 'run_job_id')::uuid "
+    'WHERE p.superseded_at IS NULL AND p.triton_model_name = %s'
+)
+
+
+def test_the_promoted_model_seed_is_a_live_promotion_before_and_after_the_upgrade(
+    pg_empty: PgDatabase,
+) -> None:
+    """``scripts/release/upgrade_seed/promoted_model.sql`` run as the owner role, with the settings the acceptance
+    run sets, leaves what ``model_registry.promoted_source`` reads: the live promotion, the run behind it and the
+    checkpoint path its manifest records; the upgrade to head keeps all of it."""
+    _install_of_the_release(pg_empty)
+    make_project(pg_empty, 'acc-legacy')
+    settings = {
+        'op.scope': 'deployment',
+        'acc.slug': 'acc-legacy',
+        'acc.name': 'acc_legacy_pr',
+        'acc.ckpt': CHECKPOINT,
+        'acc.classes': json.dumps(['person', 'traffic light']),
+    }
+    with psycopg.connect(pg_empty.conninfo('owner')) as conn:
+        for key, value in settings.items():
+            conn.execute('SELECT set_config(%s, %s, true)', (key, value))
+        conn.execute(PROMOTED_SEED.read_text(encoding='utf-8'))
+
+    want = ('acc_legacy_pr', 1, ['person', 'traffic light'], CHECKPOINT)
+    for stage in ('release', 'head'):
+        if stage == 'head':
+            migrate.upgrade(pg_empty.settings, super_user=pg_empty.server.super_user)
+        with psycopg.connect(pg_empty.conninfo('super'), autocommit=True) as conn:
+            found = conn.execute(
+                LIVE_PROMOTION, ('results', 'checkpoint_path', 'acc_legacy_pr')
+            ).fetchall()
+        assert found == [want], stage
