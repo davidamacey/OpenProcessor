@@ -155,6 +155,14 @@ import Testing
     #expect(try rig.queued().map(\.localRef) == [key.localRef])
   }
 
+  @Test func theServerWaitIsTheGapBetweenTheLastByteAndTheFirstByteOfTheAnswer() {
+    let sent = Date(timeIntervalSince1970: 1000)
+    #expect(ServerWait.milliseconds(requestEnd: sent, responseStart: sent.addingTimeInterval(0.25)) == 250)
+    #expect(ServerWait.milliseconds(requestEnd: sent, responseStart: nil) == nil, "no answer yet")
+    #expect(ServerWait.milliseconds(requestEnd: nil, responseStart: sent) == nil)
+    #expect(ServerWait.milliseconds(requestEnd: sent, responseStart: sent.addingTimeInterval(-1)) == nil)
+  }
+
   @Test func aTaskDescriptionNamesItsResource() {
     let key = ResourceKey(localRef: LibraryScanner.localRef(of: "A/L0/001"), kind: .fullSizeVideo)
     #expect(UploadSession.key(of: UploadSession.description(of: key)) == key)

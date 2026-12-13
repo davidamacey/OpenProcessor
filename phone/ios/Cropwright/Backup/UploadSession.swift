@@ -1,6 +1,7 @@
 import Foundation
 import Network
 @preconcurrency import OPPhoneCore
+import OSLog
 import Synchronization
 
 /// What the network path is now.
@@ -272,6 +273,18 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
       error: error)
   }
 
+  /// How long the server took to answer after the last byte of the file left the phone. The server now answers once it
+  /// has kept the file; this number is the phone-perceived wait, logged without any file name.
+  /// https://developer.apple.com/documentation/foundation/urlsessiontaskdelegate/urlsession(_:task:didfinishcollecting:)
+  func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+    guard let last = metrics.transactionMetrics.last,
+      let wait = ServerWait.milliseconds(requestEnd: last.requestEndDate, responseStart: last.responseStartDate)
+    else { return }
+    Self.log.info("upload serverWaitMs=\(wait, privacy: .public)")
+  }
+
+  static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "cropwright", category: "upload")
+
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
     onEventsFinished()
   }
@@ -311,6 +324,14 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     }
     _ = try? ledger.failed(key, now: now, error: error?.localizedDescription ?? "no answer")
     onEnded(key, .failed)
+  }
+}
+
+/// The wait between the last byte sent and the first byte of the answer, from a transaction's two dates.
+enum ServerWait {
+  static func milliseconds(requestEnd: Date?, responseStart: Date?) -> Int? {
+    guard let requestEnd, let responseStart, responseStart >= requestEnd else { return nil }
+    return Int((responseStart.timeIntervalSince(requestEnd) * 1000).rounded())
   }
 }
 
