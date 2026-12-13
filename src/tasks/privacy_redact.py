@@ -9,4 +9,4 @@ from src.tasks.runtime.register import register_job
 
 register_job('privacy_redact', redact_job.run_redact_job)
 register_job('outbound_sweep', outbound_sweep.run_sweep_job)
-register_job('privacy_video_burn', video_burn_job.run_burn_job)
+register_job(video_burn_job.KIND, video_burn_job.run_burn_job)
