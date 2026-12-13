@@ -182,6 +182,21 @@ pub fn record_failure(
     Ok(due)
 }
 
+/// Put an upload back in the queue to wait, not to retry: due at `due`, with its attempts and its
+/// last failure as they were. It is what a clip does while the server does not know its still yet.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn defer(conn: &Connection, key: &AssetKey, due: i64) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE uploads SET state = 'queued', next_attempt_at = ?3
+         WHERE local_ref = ?1 AND resource_kind = ?2",
+        params![key.local_ref, key.kind.as_str(), due],
+    )?;
+    Ok(())
+}
+
 /// Put the in-flight uploads the shell's session no longer holds back in the queue (`?1` the
 /// uploads it still holds, each as `"<kind>:<local_ref>"`). It is not a failure: nothing is counted
 /// and nothing waits. The `uploads_due` index finds the in-flight rows; the list is read once.

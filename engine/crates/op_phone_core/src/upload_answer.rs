@@ -18,6 +18,9 @@ pub const MAX_BODY_BYTES: usize = 64 * 1024;
 /// The code of a refusal that carried none.
 pub const UNCODED_REFUSAL: &str = "refused";
 
+/// The code the server refuses a member with while it does not know the member's original.
+pub const ORIGINAL_UNKNOWN: &str = "upload_original_unknown";
+
 /// The raw answer of a finished upload.
 #[derive(Debug, Clone, Copy)]
 pub struct RawAnswer<'a> {

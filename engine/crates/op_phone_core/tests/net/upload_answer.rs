@@ -542,3 +542,141 @@ fn the_name_the_shell_listed_is_in_the_sessions_headers_for_that_resource() {
         request.headers
     );
 }
+
+/// A Live Photo `L1`: its still is uploaded (the server's 201 came) and its clip waits in the queue.
+fn live_pair() -> (Backup, Arc<Mutex<Store>>) {
+    let store = shared_store();
+    {
+        let mut held = store.lock().unwrap();
+        let listed: Vec<LocalAsset> = [ResourceKind::Photo, ResourceKind::PairedVideo]
+            .into_iter()
+            .map(|kind| LocalAsset {
+                key: key("L1", kind),
+                modified_ms: 1,
+                size: Some(10),
+                created_ms: 1,
+                original_name: None,
+            })
+            .collect();
+        list_assets(&mut held, &listed).unwrap();
+        for item in &listed {
+            let kind = item.key.kind.as_str();
+            let hashes = op_phone_core::content_key::FileHashes {
+                size: 10,
+                sha256: format!("sha-{kind}"),
+                imohash: format!("imo-{kind}"),
+                image_id: format!("id-{kind}"),
+            };
+            record_hashes(&mut held, &item.key, &hashes).unwrap();
+        }
+        let answers: Vec<CheckResult> = ["photo:L1", "paired_video:L1"]
+            .into_iter()
+            .map(|r| CheckResult {
+                item_ref: r.into(),
+                state: BackupPresence::Absent,
+            })
+            .collect();
+        apply_check(&mut held, &answers).unwrap();
+        op_phone_core::planner::record_uploaded(
+            &mut held,
+            &key("L1", ResourceKind::Photo),
+            "id-photo",
+        )
+        .unwrap();
+    }
+    (
+        Backup::new(Arc::clone(&store), client_for("http://127.0.0.1:9")),
+        store,
+    )
+}
+
+fn clip_answered(backup: &Backup, status: u16, body: &str, now: i64) -> UploadAnswer {
+    backup
+        .upload_answered(
+            &refusals(),
+            &key("L1", ResourceKind::PairedVideo),
+            &RawAnswer {
+                status,
+                headers: &[],
+                body: body.as_bytes(),
+            },
+            now,
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_clip_refused_because_the_server_does_not_know_its_still_waits_and_is_no_failure() {
+    let (backup, store) = live_pair();
+    let body = r#"{"detail":{"error":"upload_original_unknown","message":"The photo is not on the server yet."}}"#;
+    let clip = key("L1", ResourceKind::PairedVideo);
+
+    let got = clip_answered(&backup, 409, body, 1000);
+
+    let due = 1000 + uploads::BACKOFF_BASE_SECS;
+    assert_eq!(
+        got,
+        UploadAnswer::Refused {
+            code: "upload_original_unknown".into(),
+            sentence: Some("The photo is not on the server yet.".into()),
+            retry_at: due,
+        }
+    );
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &clip).unwrap().unwrap();
+    assert_eq!(
+        (upload.state, upload.attempts, upload.next_attempt_at),
+        (uploads::UploadState::Queued, 0, due),
+        "no attempt is spent: the clip waits for its still"
+    );
+    assert_eq!(
+        op_phone_core::store::counts::backup_counts(held.conn())
+            .unwrap()
+            .failed,
+        0,
+        "it is not shown as failing"
+    );
+    assert!(
+        op_phone_core::planner::plan_uploads(&held, due - 1, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        op_phone_core::planner::plan_uploads(&held, due, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn the_wait_for_the_still_does_not_grow_with_each_refusal_nor_reset_earlier_failures() {
+    let (backup, store) = live_pair();
+    let clip = key("L1", ResourceKind::PairedVideo);
+    // An earlier, real failure stays counted.
+    clip_answered(&backup, 503, "", 500);
+    let body = r#"{"detail":{"error":"upload_original_unknown"}}"#;
+    clip_answered(&backup, 409, body, 1000);
+    clip_answered(&backup, 409, body, 2000);
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &clip).unwrap().unwrap();
+    assert_eq!(upload.attempts, 1, "only the 503 was a failure");
+    assert_eq!(upload.next_attempt_at, 2000 + uploads::BACKOFF_BASE_SECS);
+}
+
+#[test]
+fn an_original_refused_with_that_code_is_a_failure_like_any_other() {
+    let (backup, store) = queued(&["a"]);
+    answered(
+        &backup,
+        "a",
+        409,
+        &[],
+        r#"{"detail":{"error":"upload_original_unknown"}}"#,
+    );
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!(upload.attempts, 1);
+}

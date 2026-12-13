@@ -216,6 +216,25 @@ pub fn record_failure(
     })
 }
 
+/// A member (a Live Photo's clip, an edit) was refused because the server does not know its original
+/// yet: it waits [`uploads::BACKOFF_BASE_SECS`] and is asked again, with no attempt counted (it did
+/// nothing wrong) and the same wait each time. The original is on the server by the plan (the member
+/// is listed only then); if the server lost it, the next verify finds it `missing` and queues it
+/// again, and the member waits behind it. Returns when it is due.
+///
+/// # Errors
+///
+/// A store error.
+pub fn record_waiting_for_original(
+    store: &mut Store,
+    key: &AssetKey,
+    now: i64,
+) -> Result<i64, StoreError> {
+    let due = now.saturating_add(uploads::BACKOFF_BASE_SECS);
+    store.write(|tx| uploads::defer(tx, key, due))?;
+    Ok(due)
+}
+
 /// The server found the file other than the core said (`digest_mismatch`): the file changed after
 /// it was hashed, so the resource goes back to `new` to be exported and hashed again, and its
 /// queued upload is dropped.

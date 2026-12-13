@@ -16,10 +16,10 @@ use crate::import_batches::batches;
 use crate::planner::{
     apply_check, apply_verify, check_batch, drop_outside_scope, list_assets, needs_hashing,
     plan_uploads, record_changed_under, record_failure, record_hashes, record_started,
-    record_uploaded, reset_stale_in_flight, verify_batch,
+    record_uploaded, record_waiting_for_original, reset_stale_in_flight, verify_batch,
 };
 use crate::store::assets::{
-    self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
+    self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary, UploadRole,
 };
 use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
@@ -27,7 +27,7 @@ use crate::store::failures::{Failure, failures};
 use crate::store::uploads::DueUpload;
 use crate::store::waiting::{WaitingItem, WaitingTotals, waiting, waiting_totals};
 use crate::store::{Store, StoreError};
-use crate::upload_answer::{RawAnswer, Verdict, parse, refusal_words};
+use crate::upload_answer::{ORIGINAL_UNKNOWN, RawAnswer, Verdict, parse, refusal_words};
 use crate::wire::{
     CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, PhoneConfig,
     PhoneDevice, VerifyResult,
@@ -444,8 +444,7 @@ impl Backup {
                 })
             }
             Verdict::Refused { code, sentence } => {
-                let retry_at =
-                    record_failure(&mut self.store(), key, now, &code, sentence.as_deref())?;
+                let retry_at = self.record_refusal(key, now, &code, sentence.as_deref())?;
                 Ok(UploadAnswer::Refused {
                     code,
                     sentence,
@@ -506,10 +505,27 @@ impl Backup {
             }
             Err(error) => {
                 let (code, sentence) = failure_words(&error, &config.refusals);
-                record_failure(&mut self.store(), key, now, &code, sentence.as_deref())?;
+                self.record_refusal(key, now, &code, sentence.as_deref())?;
                 Err(error.into())
             }
         }
+    }
+
+    /// A refusal of the server's hook: a failure with the back-off, except a member refused because
+    /// the server does not know its original yet, which waits without a failure. Returns when it
+    /// may start again.
+    fn record_refusal(
+        &self,
+        key: &AssetKey,
+        now: i64,
+        code: &str,
+        sentence: Option<&str>,
+    ) -> Result<i64, BackupError> {
+        let mut store = self.store();
+        if code == ORIGINAL_UNKNOWN && key.kind.role() != UploadRole::Original {
+            return Ok(record_waiting_for_original(&mut store, key, now)?);
+        }
+        Ok(record_failure(&mut store, key, now, code, sentence)?)
     }
 
     fn requeue_now(&self, key: &AssetKey) -> Result<(), BackupError> {
