@@ -48,7 +48,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibrarySelection
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
-from src.services.library import zip_export
+from src.services.library import zip_export, zip_redaction
 from src.services.library.zip_writer import (
     MANIFEST_NAME,
     UniqueNames,
@@ -61,7 +61,7 @@ from src.tasks.runtime.context import JobResult
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from src.clients.storage.roots import RootedStore
     from src.tasks.runtime.context import JobContext
@@ -89,19 +89,31 @@ class _Tally:
     packed_keys: list[int] = field(default_factory=list)
     left_out: list[dict[str, str]] = field(default_factory=list)
 
+    @property
+    def video_pending(self) -> int:
+        """Videos left out because their covered copy was not ready when the job began."""
+        return sum(1 for e in self.left_out if e['reason'] == zip_redaction.VIDEO_PENDING)
+
 
 @dataclass(frozen=True)
 class _Plan:
     photo_key: int
     file: repo.PhotoFile
     name: str
+    source: zip_redaction.Burned | zip_redaction.OwnVideo | None = None
+    """What replaces the usual photo path: a burned copy's file, a video's own file; ``None`` for a photo as it always was."""
+
+    @property
+    def ordinary(self) -> bool:
+        """A photo packed by the location choice (copy, sidecar), not a burned file or a video."""
+        return self.source is None
 
 
-def _numbered_name(number: int, raw: str) -> str:
-    """``photo-<number>`` and the extension of ``raw`` when it is a plain one: a share's entry never
-    carries the owner's file name."""
-    extension = posixpath.splitext(entry_name(raw))[1].lower()
-    return f'photo-{number}{extension if _EXTENSION.fullmatch(extension) else ""}'
+def _numbered_name(number: int, raw: str, kind: str = 'photo', extension: str | None = None) -> str:
+    """``<kind>-<number>`` and the extension of ``raw`` (or ``extension``) when it is a plain one: a share's
+    entry never carries the owner's file name."""
+    ext = extension or posixpath.splitext(entry_name(raw))[1].lower()
+    return f'{kind}-{number}{ext if _EXTENSION.fullmatch(ext) else ""}'
 
 
 def _plan_slice(
@@ -109,22 +121,39 @@ def _plan_slice(
     files: dict[int, repo.PhotoFile],
     names: UniqueNames,
     numbers: Iterator[int] | None = None,
+    sources: Mapping[int, zip_redaction.Source] | None = None,
+    tally: _Tally | None = None,
 ) -> list[_Plan]:
-    """The entry of each photo of the slice: the owner's file name made safe by ``entry_name`` (the one
-    base-name rule), or with ``numbers`` a share's ``photo-<n>.<ext>``."""
+    """The entry of each item of the slice: the owner's file name made safe by ``entry_name`` (the one
+    base-name rule), or with ``numbers`` a share's ``<kind>-<n>.<ext>``. A burned copy's entry carries the
+    extension of its file; an item the job could not take now is left out and counted in ``tally``."""
     plans: list[_Plan] = []
     for key in slice_keys:
         found = files.get(key)
         if found is None:
             continue
+        source = (sources or {}).get(key)
+        if source is None and found.media_kind != 'photo':
+            source = zip_redaction.LeftOut(
+                zip_redaction.VIDEO_PENDING
+            )  # a video is never packed unchecked
+        if isinstance(source, zip_redaction.LeftOut):
+            if tally is not None:
+                tally.left_out.append(
+                    {'image_id': to_wire(found.image_id), 'reason': source.reason}
+                )
+            continue
         raw = found.source_identifier or found.storage_key
-        plans.append(
-            _Plan(
-                key,
-                found,
-                names.take(raw if numbers is None else _numbered_name(next(numbers), raw)),
-            )
+        extension = (
+            None
+            if source is None or isinstance(source, zip_redaction.OwnVideo)
+            else source.extension
         )
+        if extension is not None:
+            raw = posixpath.splitext(entry_name(raw))[0] + extension
+        kind = 'video' if found.media_kind == 'video' else 'photo'
+        name = raw if numbers is None else _numbered_name(next(numbers), raw, kind, extension)
+        plans.append(_Plan(key, found, names.take(name), source))
     return plans
 
 
@@ -208,6 +237,16 @@ async def _sidecars(
     }
 
 
+def _source_key(plan: _Plan, copies: dict[int, str], choice: str) -> str | None:
+    """The store key of the bytes of an entry: a burned copy's file, the original where nothing is rewritten, else
+    the rewritten copy (``None`` when it was not made)."""
+    if isinstance(plan.source, zip_redaction.Burned):
+        return plan.source.key
+    if plan.source is not None or choice == words.KEEP:
+        return plan.file.storage_key
+    return copies.get(plan.photo_key)
+
+
 def _write_slice(
     writer: ZipWriter,
     store: RootedStore,
@@ -220,14 +259,12 @@ def _write_slice(
 ) -> None:
     """Stream each file of the slice into the zip (a worker thread: files and a bucket block)."""
     for plan in plans:
-        source_key = plan.file.storage_key if choice == words.KEEP else copies.get(plan.photo_key)
+        source_key = _source_key(plan, copies, choice)
         if source_key is None:
             continue
         try:
             with store.open_read(source_key) as source:
-                written = writer.add_stream(
-                    plan.name, source, _size_of(store, source_key, plan, choice)
-                )
+                written = writer.add_stream(plan.name, source, _size_of(store, source_key, plan))
         except _READ_ERRORS:
             tally.left_out.append(
                 {'image_id': to_wire(plan.file.image_id), 'reason': 'original_unreadable'}
@@ -239,6 +276,8 @@ def _write_slice(
             'size_bytes': written,
             'sidecar': None,
         }
+        if isinstance(plan.source, zip_redaction.Burned):
+            entry['redacted'] = True
         sidecar_key = sidecars.get(plan.photo_key)
         if sidecar_key is not None:
             entry['sidecar'] = _add_sidecar(writer, store, names, plan.name, sidecar_key)
@@ -246,8 +285,9 @@ def _write_slice(
         tally.packed_keys.append(plan.photo_key)
 
 
-def _size_of(store: RootedStore, key: str, plan: _Plan, choice: str) -> int:
-    return plan.file.size_bytes if choice == words.KEEP else store.stat(key).size
+def _size_of(store: RootedStore, key: str, plan: _Plan) -> int:
+    """The bytes an entry is expected to hold: the stored file's own size, except that an original is as the row says."""
+    return plan.file.size_bytes if key == plan.file.storage_key else store.stat(key).size
 
 
 def _add_sidecar(
@@ -284,6 +324,8 @@ def _manifest(params: Any, tally: _Tally, now: dt.datetime, *, share: bool) -> b
         body['n_left_out'] = len(tally.left_out)
     else:
         body.update(sidecars=bool(params['sidecars']), files=tally.packed, left_out=tally.left_out)
+    if tally.video_pending:
+        body[zip_redaction.VIDEO_PENDING] = tally.video_pending
     return manifest_bytes(body)
 
 
@@ -342,12 +384,32 @@ async def _write_zip(
             keys = [o.photo_key for o in order[start : start + words.ZIP_PROGRESS_EVERY]]
             async with ctx.session() as session:
                 files = await repo.photo_files(session, project, keys)
-            plans = _plan_slice(keys, files, names, numbers)
-            copies = await _copies(client, project_key, work_dir, plans, choice, tally, share=share)
-            kept = [p for p in plans if choice == words.KEEP or p.photo_key in copies]
+            sources = await zip_redaction.slice_sources(
+                ctx,
+                project,
+                project_key,
+                files,
+                'share_file' if share else 'export',
+                original_video=choice == words.KEEP,
+            )
+            plans = _plan_slice(keys, files, names, numbers, sources, tally)
+            ordinary = [p for p in plans if p.ordinary and p.file.media_kind == 'photo']
+            copies = await _copies(
+                client, project_key, work_dir, ordinary, choice, tally, share=share
+            )
+            kept = [
+                p for p in plans if not p.ordinary or choice == words.KEEP or p.photo_key in copies
+            ]
             side = (
                 await _sidecars(
-                    ctx, client, project, str(project), project_key, work_dir, kept, choice
+                    ctx,
+                    client,
+                    project,
+                    str(project),
+                    project_key,
+                    work_dir,
+                    [p for p in kept if p in ordinary],
+                    choice,
                 )
                 if sidecars
                 else {}
@@ -378,5 +440,6 @@ async def _write_zip(
         len(tally.packed),
         len(tally.left_out),
         photo_keys=tally.packed_keys if share else None,
+        video_pending=tally.video_pending,
     )
     return JobResult(result, with_errors=bool(tally.left_out))

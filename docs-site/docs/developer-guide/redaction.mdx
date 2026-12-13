@@ -95,7 +95,7 @@ Everything a person outside the account receives, and every file that leaves, is
 the cover in its pixels. The owner's own screens keep drawing over the stored bytes (above); a share never gets those
 bytes. This section is the picture half: the job that makes a copy, the key that says when it is out of date, and how a
 share picture route serves it. A video's copy uses the same table and the same serving rule (see
-[Video burn-in](#video-burn-in)); the zips are added by their own change.
+[Video burn-in](#video-burn-in)); the zips and the print export use it as described in [Zips](#zips).
 
 ### What a copy is
 
@@ -306,3 +306,25 @@ Whether Chromium, Firefox and WebKit play a joined `avc3` file through its junct
 run. The rule is set now: if an engine refuses `avc3`, the join is made with the `avc1` tag and the parameter sets
 still in band; if that fails too, share playback takes the full path and the segment path stays for downloads and
 zips, and this page will say so.
+
+## Zips
+
+The share zip (`share_zip`, the `share_file` styles) and the library zip (`library_zip`, the `export` styles) share one
+writer (`zip_job._write_zip`); `src/services/library/zip_redaction.py` decides what each entry is.
+
+- **Start.** `POST /curation/s/{link_id}/zip` and `POST /curation/projects/{project}/library/exports/zip` read the copy
+  state in slices of 500 photos (`outbound.page_state`, the same reads as a share page) and ask the videos' send
+  by set (`outbound.video_sends_for`: the boxes of up to 100 videos per statement, the copies and the ledger stamps
+  of the slice in one statement each, so the statements do not grow with the number of videos; a video longer than
+  one page of boxes is read page by page). A burn is still one job per video. A video whose copy is not ready starts its burn once (the job's idempotency key is the
+  copy's) and the route answers 409 `zip_redaction_pending` with `Retry-After`; a photo whose analysis has not
+  settled answers the same with its own sentence. A missing picture copy never refuses: the zip job makes it.
+- **Job.** Per slice of 100 photos, a picture with a box to cover gets its copy made inside the job
+  (`redact_job.make_copies`, the picture job's own function; rows are written, so a later send reuses them) and the entry is
+  the burned `full.jpg` with a `.jpg` name. A video is its burned copy, its own file (choice `keep` and every style
+  `show`) or the share copy. What cannot be packed is left out and listed: `video_redaction_pending`,
+  `video_redaction_failed`, `photo_redaction_pending`, `photo_redaction_failed`; the manifest and the job result count
+  `video_redaction_pending`. No job waits on another. A covered photo gets no location copy and no sidecar.
+- **Print export.** After the engine cuts a slot's crop, `export_job._burn_inputs` draws the export styles' boxes on that
+  crop (`redaction.in_crop`, `redaction_render.burn_crop`) as a new file, since the engine keeps the cut. A photo not yet
+  analyzed stops the export with `redaction_pending`.

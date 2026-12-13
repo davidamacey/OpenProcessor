@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from src.clients.photo_path import LocationCopied, SidecarWritten
 from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos import library_zip as zip_repo
-from src.services.library import zip_job
+from src.services.library import zip_job, zip_redaction
 
 
 if TYPE_CHECKING:
@@ -161,6 +161,10 @@ def build_world(
     async def no_sidecar_rows(_session: Any, keys: Any) -> list[Any]:
         return []
 
+    async def no_redaction(*_a: Any, **_k: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(zip_redaction, 'slice_sources', no_redaction)
     monkeypatch.setattr(zip_job.repo, 'photo_files', photo_files)
     monkeypatch.setattr(zip_job, 'bound_job_project', bound)
     monkeypatch.setattr(zip_job, 'read_location_policy', policy)

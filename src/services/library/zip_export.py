@@ -40,7 +40,7 @@ from src.schemas.curation.library_tidy import (
 )
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.service import start_job
-from src.services.library import query
+from src.services.library import query, zip_redaction
 from src.services.library.annotations import selection_scope
 from src.services.rejections import rejection
 
@@ -174,7 +174,8 @@ async def start_zip(
 ) -> JobRefWire:
     """``POST {L}/exports/zip``: refuse a choice the policy does not allow and a selection over the limits,
     else start the job and answer its reference (its id is the export id). A zip already being made in
-    this library answers 409 ``job_busy`` with the running job's id."""
+    this library answers 409 ``job_busy`` with the running job's id; one that holds a video whose covered copy is
+    not ready answers 409 ``zip_redaction_pending`` with ``Retry-After`` and starts the burns."""
     policy = await _policy()
     if body.location not in words.allowed_values(policy):
         raise rejection(
@@ -187,6 +188,9 @@ async def start_zip(
         raise rejection(422, 'zip_too_large', measured.refusal)
     if measured.n == 0:
         raise rejection(422, 'zip_empty', words.estimate_sentence(0, 0))
+    await zip_redaction.refuse_while_pending(
+        project, sorted(measured.keys), 'export', original_video=body.location == words.KEEP
+    )
     started = await start_job(
         session,
         JOB_KIND,
@@ -283,6 +287,7 @@ async def read_export(
             progress_photos=done,
             left_out=left_out,
             size_bytes=result.get('size_bytes'),
+            videos_pending=int(result.get('video_redaction_pending', 0)),
         ),
     )
 
@@ -329,10 +334,17 @@ def expire_files(project_key: int, now_s: float, *, store: RootedStore | None = 
 
 
 def result_of(
-    key: str, size: int, n_photos: int, left_out: int, *, photo_keys: Sequence[int] | None = None
+    key: str,
+    size: int,
+    n_photos: int,
+    left_out: int,
+    *,
+    photo_keys: Sequence[int] | None = None,
+    video_pending: int = 0,
 ) -> dict[str, Any]:
     """What a finished job keeps: the zip's key and size, the photos in it and those left out. A share's zip
-    also keeps the keys of the photos it holds (``photo_keys``), which its withdrawal rule reads."""
+    also keeps the keys of the photos it holds (``photo_keys``), which its withdrawal rule reads. Videos whose
+    covered copy was not ready when the job began are counted in ``video_redaction_pending`` (only when there are any)."""
     result: dict[str, Any] = {
         'key': key,
         'size_bytes': size,
@@ -341,4 +353,6 @@ def result_of(
     }
     if photo_keys is not None:
         result['photo_keys'] = list(photo_keys)
+    if video_pending:
+        result['video_redaction_pending'] = video_pending
     return result

@@ -177,6 +177,33 @@ class PixelRect:
         return max(BLUR_MIN_RADIUS, BLUR_RADIUS_SHARE * min(self.x2 - self.x1, self.y2 - self.y1))
 
 
+def in_crop(boxes: Iterable[Covered], crop: Box) -> list[Covered]:
+    """The boxes in the coordinates of a crop of the picture (``crop`` is the normalized rectangle the crop shows): each
+    box clipped to it and written as a share of the crop's own width and height; a box wholly outside it is left out."""
+    cx1, cy1, cx2, cy2 = crop
+    width, height = cx2 - cx1, cy2 - cy1
+    if width <= 0 or height <= 0:
+        return []
+    out: list[Covered] = []
+    for covered in boxes:
+        x1, y1, x2, y2 = covered.box
+        left, top, right, bottom = max(x1, cx1), max(y1, cy1), min(x2, cx2), min(y2, cy2)
+        if right > left and bottom > top:
+            out.append(
+                Covered(
+                    covered.kind,
+                    covered.style,
+                    (
+                        (left - cx1) / width,
+                        (top - cy1) / height,
+                        (right - cx1) / width,
+                        (bottom - cy1) / height,
+                    ),
+                )
+            )
+    return out
+
+
 def pixel_rects(boxes: Iterable[Covered], width: int, height: int) -> list[PixelRect]:
     """The pixel rectangle of each box on a ``width`` x ``height`` picture: rounded outward to whole pixels (a box
     never covers less than it names) and clipped to the frame; a box that holds no pixel is left out."""

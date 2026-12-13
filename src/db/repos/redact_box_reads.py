@@ -8,6 +8,10 @@ them (``uq_library_videos_photo``), a photo's faces (``ix_faces_photo_key``), th
 (``uq_video_frames_time``, ``fk_index('faces', 'video_frame_key')``), a photo's plate boxes (``ix_item_state_photo_rank``,
 then ``uq_box_state_item_box``), and the vehicle tracks that run over a poster's time (primary key of
 ``video_object_tracks``).
+Q13m, the set form of Q13 for the videos of a zip or a page of a list (``photo_key`` through ``unnest``, each key with
+its own row cap, so one long video cannot crowd out the others): the same indexes as Q13 (``uq_video_frames_time``,
+the primary key of ``video_object_tracks``). It answers only for a video whose frames, faces and tracks fit one page of
+Q13; a longer one is read page by page with Q13.
 Q13, one video: its frames from a time on (``uq_video_frames_time``), their faces, and the vehicle tracks that
 overlap the page (primary key of ``video_object_tracks``). Both read a vehicle track's best still and the plate boxes
 found in it by ``video_still_boxes``' primary key and ``ix_video_still_boxes_parent``.
@@ -105,6 +109,30 @@ VIDEO_TRACKS_SQL = text(
     'WHERE t.project_id = :project AND t.photo_key = :key AND lower(t.class_name) = ANY(:classes) '
     'AND t.end_s >= :from_s AND t.start_s <= :to_s ORDER BY t.track_no'
 ).bindparams(_CLASSES)
+
+
+VIDEO_SLICE: Final = 100
+"""Videos per statement of the set form (Q13m): at most this many times :data:`FACE_ROWS_CAP` rows come back."""
+
+FRAMES_MANY_SQL = text(
+    'SELECT k.key AS photo_key, f.t_s FROM unnest(:keys) AS k(key) '
+    'CROSS JOIN LATERAL (SELECT t_s FROM video_frames WHERE project_id = :project AND photo_key = k.key '
+    'ORDER BY t_s LIMIT :cap) f ORDER BY k.key, f.t_s'
+).bindparams(_KEYS)
+
+FRAME_FACES_MANY_SQL = text(
+    'SELECT k.key AS photo_key, f.t_s, f.face_key, f.track_no, f.bbox FROM unnest(:keys) AS k(key) '
+    'CROSS JOIN LATERAL (SELECT vf.t_s, fc.face_key, fc.track_no, fc.bbox FROM video_frames vf '
+    'JOIN faces fc ON fc.video_frame_key = vf.video_frame_key '
+    'WHERE vf.project_id = :project AND vf.photo_key = k.key AND fc.project_id = :project '
+    'ORDER BY vf.t_s, fc.face_key LIMIT :cap) f ORDER BY k.key, f.t_s, f.face_key'
+).bindparams(_KEYS)
+
+VIDEO_TRACKS_MANY_SQL = text(
+    'SELECT t.photo_key, t.track_no, t.sample_boxes, t.best_still_box_key, t.start_s, t.end_s '
+    'FROM video_object_tracks t WHERE t.project_id = :project AND t.photo_key = ANY(:keys) '
+    'AND lower(t.class_name) = ANY(:classes) ORDER BY t.photo_key, t.track_no'
+).bindparams(_KEYS, _CLASSES)
 
 
 @dataclass(frozen=True)
@@ -304,3 +332,57 @@ async def frame_faces(
         {'project': project, 'key': key, 'from_s': from_s, 'to_s': to_s, 'cap': cap},
     )
     return [FaceBox(float(r.t_s), _box(r.bbox), r.face_key, r.track_no) for r in found]
+
+
+@dataclass(frozen=True)
+class WholeVideo:
+    """What Q13 reads of one video that fits one page: its face boxes and the vehicle tracks that overlap its frames."""
+
+    faces: tuple[FaceBox, ...]
+    tracks: tuple[TrackRow, ...]
+
+
+async def whole_videos(
+    session: AsyncSession,
+    project: uuid.UUID,
+    keys: Sequence[int],
+    classes: Sequence[str],
+    *,
+    faces: bool,
+    plates: bool,
+) -> tuple[dict[int, WholeVideo], list[int]]:
+    """Q13m: what Q13 reads of each video of ``keys`` (at most :data:`VIDEO_SLICE`), in one statement per kind. The
+    second answer lists the videos that do not fit one page (more than :data:`FRAMES_PER_PAGE` frames or
+    :data:`FACE_ROWS_CAP` face boxes): the caller reads those page by page with Q13. A video with no frame has no
+    boxes. The faces are read only when ``faces`` and the tracks only when ``plates``."""
+    found = await session.execute(
+        FRAMES_MANY_SQL, {'project': project, 'keys': list(keys), 'cap': FRAMES_PER_PAGE + 1}
+    )
+    times: dict[int, list[float]] = {k: [] for k in keys}
+    for row in found:
+        times[row.photo_key].append(float(row.t_s))
+    longer = [k for k, t in times.items() if len(t) > FRAMES_PER_PAGE]
+    by_face: dict[int, list[FaceBox]] = {k: [] for k in keys}
+    if faces:
+        rows = await session.execute(
+            FRAME_FACES_MANY_SQL, {'project': project, 'keys': list(keys), 'cap': FACE_ROWS_CAP + 1}
+        )
+        for row in rows:
+            by_face[row.photo_key].append(
+                FaceBox(float(row.t_s), _box(row.bbox), row.face_key, row.track_no)
+            )
+        longer += [k for k, f in by_face.items() if len(f) > FACE_ROWS_CAP and k not in longer]
+    by_track: dict[int, list[TrackRow]] = {k: [] for k in keys}
+    if plates:
+        rows = await session.execute(
+            VIDEO_TRACKS_MANY_SQL,
+            {'project': project, 'keys': list(keys), 'classes': list(classes)},
+        )
+        for row in rows:
+            last = times[row.photo_key][-1] if times[row.photo_key] else None
+            if last is not None and row.end_s >= 0 and row.start_s <= last:
+                by_track[row.photo_key].append(_track(row))
+    return (
+        {k: WholeVideo(tuple(by_face[k]), tuple(by_track[k])) for k in keys if k not in longer},
+        longer,
+    )

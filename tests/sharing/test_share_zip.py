@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 NOW = dt.datetime.now(dt.UTC)
 PROJECT = uuid.UUID(int=1)
 LINK_ID = uuid.UUID(int=42)
-RULE = SimpleNamespace(where_shared=(), params={})
+RULE = SimpleNamespace(where_shared=(), where_media=(), params={})
 SESSION: Any = object()
 
 
@@ -315,7 +315,12 @@ def start(monkeypatch: pytest.MonkeyPatch) -> _Start:
 
     monkeypatch.setattr(share_zip.views, 'share_read', _tx)
     monkeypatch.setattr(share_zip.repo, 'zips_made', zips_made)
+
+    async def nothing_pending(*_a: Any, **_k: Any) -> None:
+        return None
+
     monkeypatch.setattr(share_zip, 'link_photos', chosen)
+    monkeypatch.setattr(share_zip.zip_redaction, 'refuse_while_pending', nothing_pending)
     monkeypatch.setattr(share_zip, 'start_job', start_job)
     monkeypatch.setattr(share_zip, 'async_session_factory', lambda: lambda: _tx())
     return s

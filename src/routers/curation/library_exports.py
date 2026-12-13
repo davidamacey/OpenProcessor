@@ -51,7 +51,8 @@ async def start_library_zip(
     body: ZipExportRequest, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> JobRefWire:
     """Make one zip of the selected photos (a job; one at a time per library). 422 `zip_too_large`,
-    `zip_empty` or `zip_location_not_allowed` with a served sentence."""
+    `zip_empty` or `zip_location_not_allowed` with a served sentence; 409 `zip_redaction_pending` with `Retry-After`
+    while a video's covered copy is being made."""
     return await zip_export.start_zip(session, current_project_id(), body)
 
 

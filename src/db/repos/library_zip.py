@@ -35,7 +35,7 @@ WHERE p.project_id = :project AND p.photo_key = ANY(:keys) AND ps.trashed_at IS 
 ORDER BY ps.taken_utc NULLS LAST, p.photo_key"""
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 _FILES = text(
-    """SELECT p.photo_key, p.image_id, p.storage_key, p.source_identifier, p.size_bytes
+    """SELECT p.photo_key, p.image_id, p.storage_key, p.source_identifier, p.size_bytes, p.media_kind
 FROM photos p
 WHERE p.project_id = :project AND p.photo_key = ANY(:keys)"""
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
@@ -64,6 +64,8 @@ class PhotoFile:
     storage_key: str
     source_identifier: str | None
     size_bytes: int
+    media_kind: str = 'photo'
+    """``video`` for a registered video: its file is the video's own, never a still."""
 
 
 async def totals(session: AsyncSession, project: uuid.UUID, photo_keys: Iterable[int]) -> Totals:

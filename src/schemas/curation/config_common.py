@@ -314,6 +314,7 @@ ErrorCode = Literal[
     # a picture that leaves the account with a face or plate covered (plan 15 section 4.10)
     'redaction_pending',
     'redaction_failed',
+    'zip_redaction_pending',
     'share_upload_limit',
     'share_comment_refused',
     'share_role_missing',

@@ -278,3 +278,44 @@ def test_q17_the_batch_that_makes_the_missing_copies_arbitrates_on_the_unique_ke
         _plan(conn, copies.INSERT_MANY_SQL, params, w.project, analyze=False),
         'uq_outbound_copies_key',
     )
+
+
+def test_q17v_the_batch_that_makes_the_missing_video_copies_arbitrates_on_the_unique_key(
+    world: Any,
+) -> None:
+    conn, w = world
+    params = {
+        **KEY,
+        'part': 'video',
+        'project': w.project,
+        'photos': w.keys[:200],
+        'digests': ['c' * 64] * 200,
+        'stamps': ['e' * 64] * 200,
+    }
+    _uses(
+        _plan(conn, copies.INSERT_MANY_VIDEO_SQL, params, w.project, analyze=False),
+        'uq_outbound_copies_key',
+    )
+
+
+@pytest.mark.parametrize(
+    ('statement', 'extra'),
+    [
+        (copies.TOUCH_MANY_SQL, {'every_s': 3600.0}),
+        (copies.RESTART_MANY_SQL, {'after_s': 3600.0}),
+    ],
+)
+def test_q17v_the_touch_and_the_restart_of_a_slice_go_through_the_primary_key(
+    world: Any, statement: Any, extra: dict[str, Any]
+) -> None:
+    conn, w = world
+    _uses(
+        _plan(
+            conn,
+            statement,
+            {'project': w.project, 'copies': w.copy_keys[:200], **extra},
+            w.project,
+            analyze=False,
+        ),
+        PRIMARY,
+    )

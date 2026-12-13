@@ -219,7 +219,8 @@ async def get_link_video_download(request: Request, image_id: str, scope: LinkSc
 async def post_link_zip(
     link_id: str, response: Response, scope: LinkScopeDep, _job_key: JobStartKey = None
 ) -> JobRefWire:
-    """Start the zip of the link's photos (one at a time per link, five a day)."""
+    """Start the zip of the link's photos and videos (one at a time per link, five a day). 409
+    `zip_redaction_pending` with `Retry-After` while a video's covered copy is being made."""
     _pictures.set_no_store(response)
     return await share_zip.start(scope, _link_uuid(link_id))
 

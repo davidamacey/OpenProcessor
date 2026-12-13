@@ -7,7 +7,9 @@ The document and its output row are read by key. The job then
 2. has the engine cut each slot's crop once at its ladder size, or for prints at the exact pixels of the
    size at 300 ppi (``cut_files``: one engine call per photo,
    twenty photos at a time so progress and cancel have a grain) and places the files in the program's input
-   folder under a name of the layout's own making (``render_document.slot_file``);
+   folder under a name of the layout's own making (``render_document.slot_file``). Where the library's export
+   styles cover a face or a plate of a slot's photo, the box is drawn on that slot's crop file before the program
+   reads it (``_burn_inputs``; a photo not yet analyzed stops the export: fail closed);
 3. writes the file: for books, calendars, collages and contact sheets the PDF (``print_engine.render_pdf``
    with the job's remaining time and its cancel), for prints the tagged JPEGs (``tag_jpegs``) packed by the zip
    writer with stored entries named ``<file stem>_<size>.jpg`` and a manifest;
@@ -18,7 +20,8 @@ The document and its output row are read by key. The job then
 Every end that is not ``done`` marks the output ``failed`` and removes the part file. Whatever the end, the
 crops this job cut (the files that were missing when it asked) are forgotten again: only a print
 export asks a ladder or print size and one runs at a time per library, so no other writer wants them
-(``INTERFACE.md`` fact 4). Python opens no photo: the engine cuts, the program embeds.
+(``INTERFACE.md`` fact 4). Python opens no photo but to draw a cover on a crop (``redaction_render``): the engine
+cuts, the program embeds.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from src.db.session import async_session_factory
 from src.domain.job_failure import JobFailedError
 from src.domain.print_geometry import load_catalogue
 from src.domain.print_words import EXPORT_FAILURE_WORDS
+from src.domain.redaction import Covered, in_crop
 from src.domain.storage_keys import store_kind_key
 from src.services.curation.derived_files import DerivedBusyError, DerivedRenderError
 from src.services.curation.image_facts import stored_file_name
@@ -60,6 +64,9 @@ from src.services.library.prints.export_report import report_of
 from src.services.library.render.crops import CropFetch, CutWant, NewCut, cut_files
 from src.services.library.render.render_job import derived_of_row
 from src.services.library.zip_writer import MANIFEST_NAME, UniqueNames, ZipWriter, manifest_bytes
+from src.services.privacy import outbound
+from src.services.privacy.redact_boxes import redact_for_photos
+from src.services.privacy.redaction_render import FrameUnreadableError, burn_crop
 
 
 if TYPE_CHECKING:
@@ -118,6 +125,8 @@ class _Run:
     keys: OutputKeys
     started: float = field(default_factory=time.monotonic)
     new_cuts: list[NewCut] = field(default_factory=list)
+    covered: dict[int, list[Covered]] = field(default_factory=dict)
+    """The boxes to blur or cover on each photo of the layout, by photo key: what the library's export styles say."""
 
     def remaining_s(self) -> float:
         return max(1.0, EXPORT_SOFT_LIMIT_S - LIMIT_MARGIN_S - (time.monotonic() - self.started))
@@ -167,6 +176,7 @@ async def _export(run: _Run) -> dict[str, Any]:
         logger.warning('print_layout_unreadable', job_id=str(ctx.job_id), error=str(exc))
         raise _failure('print_layout_unreadable') from None
     rows = await _photos(run, needs)
+    run.covered = await _covered_boxes(run, sorted(rows))
     sizes = {key: (row.width, row.height) for key, row in rows.items()}
     async with scratch_folder('print') as folder:
         inputs = folder / 'in'
@@ -239,8 +249,45 @@ async def _cut(
                 raise _failure('store_unavailable') from None
             run.new_cuts.extend(made.new)
             await asyncio.to_thread(place_all, made.files, [inputs / n.file for n in mine])
+            await _burn_inputs(run, mine, inputs)
             await run.ctx.progress(start + len(chunk), len(order), 'cutting', force=True)
     return True
+
+
+async def _covered_boxes(run: _Run, keys: Sequence[int]) -> dict[int, list[Covered]]:
+    """The boxes the library's export styles cover on the photos of the layout (plan 15 section 4.12: the print export
+    takes photos only, burned when a redaction applies). A photo whose analysis is not settled stops the export: it
+    would otherwise print a face or a plate it has not looked for yet."""
+    async with run.ctx.session() as session:
+        wanted, _revision = await outbound.send_styles(session, run.project, 'export')
+        if wanted.is_show:
+            return {}
+        found = await redact_for_photos(session, run.project, keys, wanted.by_kind())
+    if any(r.pending for r in found.values()):
+        raise _failure('redaction_pending')
+    return {key: outbound.covered(r.boxes) for key, r in found.items() if r.boxes}
+
+
+async def _burn_inputs(run: _Run, needs: Sequence[render_document.SlotNeed], inputs: Path) -> None:
+    """Draw the boxes of each slot's photo on its crop file in the program's input folder. The file is a link to the
+    cut the engine keeps: it is replaced by a new file, never written through."""
+    if not run.covered:
+        return
+    burned = [(n, run.covered[n.photo_key]) for n in needs if n.photo_key in run.covered]
+    try:
+        await asyncio.to_thread(_burn_files, burned, inputs)
+    except FrameUnreadableError:
+        raise _failure('redaction_unreadable') from None
+
+
+def _burn_files(
+    burned: Sequence[tuple[render_document.SlotNeed, list[Covered]]], inputs: Path
+) -> None:
+    for need, boxes in burned:
+        target = inputs / need.file
+        data = burn_crop(target.read_bytes(), in_crop(boxes, need.crop))
+        target.unlink()
+        target.write_bytes(data)
 
 
 @asynccontextmanager

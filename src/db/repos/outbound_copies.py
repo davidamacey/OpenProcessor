@@ -7,6 +7,10 @@ so the plan test (``tests/db/test_outbound_plans.py``) reads the very text the c
   :data:`INSERT_SQL` (``ON CONFLICT DO NOTHING``) then :data:`BY_KEY_SQL`, both through ``uq_outbound_copies_key``.
 * Q17, the copy state of a page of share or zip items: :data:`STATES_SQL` (``photo_key = ANY`` in slices of :data:`CHUNK`
   through ``uq_outbound_copies_key``) and the one-statement batch :data:`INSERT_MANY_SQL` that makes the missing ones.
+* Q17v, the video part of a zip's slice: the copies as Q17 (:data:`STATES_SQL` with ``part = 'video'``), the ledger rows of
+  every video of the slice by the primary key (:data:`LEDGER_MANY_SQL`, the set form of Q18), the batch
+  :data:`INSERT_MANY_VIDEO_SQL` that makes the missing ones with their ledger stamps, and the set forms of the touch and
+  of the restart (:data:`TOUCH_MANY_SQL`, :data:`RESTART_MANY_SQL`, by the primary key ``copy_key``).
 * The state changes and the ``used_at`` touch go through the primary key ``copy_key``.
 * Q15, the copies of an older privacy revision, keyset ``(privacy_revision, copy_key)`` (written as a range on the leading column and the exact position, which row-level security lets serve as index conditions) through
   ``ix_outbound_copies_revision``; Q16, the copies not served for a while and the failed ones, keyset
@@ -100,6 +104,32 @@ INSERT_MANY_SQL = text(
 ).bindparams(
     bindparam('photos', type_=ARRAY(BigInteger())), bindparam('digests', type_=ARRAY(Text()))
 )
+INSERT_MANY_VIDEO_SQL = text(
+    'INSERT INTO outbound_copies (project_id, photo_key, part, privacy_revision, styles, box_digest, recipe, '
+    'ledger_stamp) SELECT CAST(:project AS uuid), w.photo_key, CAST(:part AS text), CAST(:revision AS integer), '
+    'CAST(:styles AS text), w.box_digest, CAST(:recipe AS smallint), w.ledger_stamp '
+    'FROM unnest(:photos, :digests, :stamps) AS w(photo_key, box_digest, ledger_stamp) '
+    'ON CONFLICT ON CONSTRAINT uq_outbound_copies_key DO NOTHING '
+    f'RETURNING {_COLUMNS}'  # nosec B608  a fixed column list
+).bindparams(
+    bindparam('photos', type_=ARRAY(BigInteger())),
+    bindparam('digests', type_=ARRAY(Text())),
+    bindparam('stamps', type_=ARRAY(Text())),
+)
+LEDGER_MANY_SQL = text(
+    'SELECT photo_key, kind, analyser_id, state, updated_at FROM analysis_ledger WHERE project_id = :project '
+    'AND photo_key = ANY(:keys) ORDER BY photo_key, kind'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+TOUCH_MANY_SQL = text(
+    'UPDATE outbound_copies SET used_at = now() WHERE copy_key = ANY(:copies) AND project_id = :project '
+    "AND state = 'ready' AND used_at < now() - make_interval(secs => :every_s)"
+).bindparams(bindparam('copies', type_=ARRAY(BigInteger())))
+RESTART_MANY_SQL = text(
+    "UPDATE outbound_copies SET state = 'pending', reason = NULL, method = NULL, bytes = NULL, job_id = NULL, "
+    'used_at = now() WHERE copy_key = ANY(:copies) AND project_id = :project '
+    "AND state IN ('pending', 'failed') AND used_at < now() - make_interval(secs => :after_s) "
+    'RETURNING copy_key, extract(epoch FROM used_at)::bigint AS attempt'
+).bindparams(bindparam('copies', type_=ARRAY(BigInteger())))
 BY_COPY_KEYS_SQL = text(
     f'SELECT {_COLUMNS} FROM outbound_copies WHERE project_id = :project AND copy_key = ANY(:keys)'  # nosec B608
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
@@ -277,6 +307,68 @@ async def create_missing(
     return made
 
 
+async def create_missing_videos(
+    session: AsyncSession,
+    project: uuid.UUID,
+    wanted: Sequence[tuple[int, str, str]],
+    *,
+    privacy_revision: int,
+    styles: str,
+    recipe: int,
+) -> list[CopyRow]:
+    """The video copy rows this call made ``pending`` for the ``(photo key, box digest, ledger stamp)`` triples
+    ``wanted``, one statement per slice of :data:`CHUNK`. A key another caller made first is not in the answer (that
+    caller started its job)."""
+    made: list[CopyRow] = []
+    triples = sorted(set(wanted))
+    for start in range(0, len(triples), CHUNK):
+        chunk = triples[start : start + CHUNK]
+        rows = await session.execute(
+            INSERT_MANY_VIDEO_SQL,
+            {
+                'project': project,
+                'part': 'video',
+                'revision': privacy_revision,
+                'styles': styles,
+                'recipe': recipe,
+                'photos': [p for p, _d, _s in chunk],
+                'digests': [d for _p, d, _s in chunk],
+                'stamps': [s for _p, _d, s in chunk],
+            },
+        )
+        made.extend(_row(r) for r in rows.mappings())
+    return made
+
+
+async def touch_used_many(
+    session: AsyncSession, project: uuid.UUID, copy_keys: Sequence[int]
+) -> None:
+    """:func:`touch_used` for every copy of ``copy_keys`` in one statement."""
+    if copy_keys:
+        await session.execute(
+            TOUCH_MANY_SQL,
+            {
+                'copies': sorted(set(copy_keys)),
+                'project': project,
+                'every_s': TOUCH_EVERY.total_seconds(),
+            },
+        )
+
+
+async def restart_many(
+    session: AsyncSession, project: uuid.UUID, copy_keys: Sequence[int], *, after_s: float
+) -> dict[int, int]:
+    """:func:`restart` for every copy of ``copy_keys`` in one statement: the new attempt's stamp by copy key, for the
+    copies this call put back to ``pending``."""
+    if not copy_keys:
+        return {}
+    rows = await session.execute(
+        RESTART_MANY_SQL,
+        {'copies': sorted(set(copy_keys)), 'project': project, 'after_s': after_s},
+    )
+    return {int(r.copy_key): int(r.attempt) for r in rows}
+
+
 async def touch_used(session: AsyncSession, project: uuid.UUID, copy_key: int) -> None:
     """Move ``used_at`` of a ready copy to now, when it is more than an hour old (one statement, no write otherwise)."""
     await session.execute(
@@ -337,6 +429,20 @@ async def ledger_rows(
     """Q18: the analysis ledger rows of one video, ``(kind, analyser id, state, updated at)`` by kind."""
     found = await session.execute(LEDGER_SQL, {'project': project, 'photo': photo_key})
     return [(r.kind, r.analyser_id, r.state, r.updated_at) for r in found]
+
+
+async def ledger_rows_many(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, list[tuple[str, int, str, dt.datetime]]]:
+    """Q18 for many videos in one statement: each video's ledger rows ``(kind, analyser id, state, updated at)``; a
+    video with none has no entry."""
+    found = await session.execute(
+        LEDGER_MANY_SQL, {'project': project, 'keys': sorted(set(photo_keys))}
+    )
+    rows: dict[int, list[tuple[str, int, str, dt.datetime]]] = {}
+    for r in found:
+        rows.setdefault(r.photo_key, []).append((r.kind, r.analyser_id, r.state, r.updated_at))
+    return rows
 
 
 async def mark_failed(

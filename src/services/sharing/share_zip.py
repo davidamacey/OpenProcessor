@@ -4,7 +4,8 @@ A visitor of a link that allows downloads asks for one zip of the link's photos.
 writer (:func:`~src.services.library.zip_job._write_zip` with ``share=True``: allow-list copies, no sidecar, entries
 named ``photo-<n>.<ext>`` unless the choice is ``keep``, a manifest of counts only), never a second writer. What this
 module adds is what makes it a visitor's: the photos are the link's under the share rule at the job's start (a photo
-hidden, archived, trashed, kept out by a rule, not processed or a video is not packed), the details choice is the
+hidden, archived, trashed, kept out by a rule or not processed is not packed; a video is, as the download styles
+and the details choice say, plan 15 section 4.12), the details choice is the
 link's own, one zip runs at a time per link (the job kind's exclusive scope), five a day per link, at most
 :data:`~src.domain.export_words.ZIP_MAX_PHOTOS` photos and :data:`~src.domain.export_words.ZIP_MAX_BYTES` bytes, and
 the file lasts 24 hours.
@@ -22,7 +23,7 @@ import asyncio
 import dataclasses
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
@@ -55,7 +56,7 @@ from src.schemas.curation.sharing_reads import ShareZip
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.library import albums, query, zip_export, zip_job
+from src.services.library import albums, query, zip_export, zip_job, zip_redaction
 from src.services.library.memories.eligibility import SharedEligibility, shared_eligibility
 from src.services.rejections import rejection
 from src.services.sharing import views
@@ -109,7 +110,7 @@ async def _walk_link(
     after: tuple[int, int] | None = None
     while len(keys) <= words.ZIP_MAX_PHOTOS:
         page = await share_reads.link_page(
-            session, project, link_key, rule.where_shared, rule.params, after, PAGE
+            session, project, link_key, rule.where_media, rule.params, after, PAGE
         )
         keys.extend(k for k, _position in page)
         if len(page) < PAGE:
@@ -126,14 +127,14 @@ async def _walk_album(
     rows = (
         {}
         if album is None
-        else await library_albums.album_rows(session, [album], rule.where_shared, rule.params)
+        else await library_albums.album_rows(session, [album], rule.where_media, rule.params)
     )
     row = rows.get(album) if album is not None else None
     if row is None or not row.visible:
         return [], False
     lib = await query.library_scope(session, project)
     listed, _counted = (
-        dataclasses.replace(spec, also=query.Also(rule.where_shared, rule.params))
+        dataclasses.replace(spec, also=query.Also(rule.where_media, rule.params))
         for spec in albums.album_specs(row.entity_id, row, favourites=False)
     )
     keys: list[int] = []
@@ -179,7 +180,8 @@ async def start(scope: ShareScope, link_id: uuid.UUID) -> JobRefWire:
     Raises:
         RequestRejectedError: 404 when the link allows no downloads; 429 ``share_zip_limit`` after five zips in
             24 hours; 422 ``share_zip_too_big`` over the photo or byte limit; 409 ``job_busy`` while this link's
-            zip is being written.
+            zip is being written; 409 ``zip_redaction_pending`` (``Retry-After``) while a video's covered copy is
+            not ready.
     """
     if not scope.allow_download:
         raise not_found('download_off')
@@ -196,6 +198,9 @@ async def start(scope: ShareScope, link_id: uuid.UUID) -> JobRefWire:
         raise rejection(422, 'share_zip_too_big', LINK_ZIP_TOO_BIG_WORDS)
     if not chosen.keys:
         raise rejection(422, 'zip_empty', words.estimate_sentence(0, 0))
+    await zip_redaction.refuse_while_pending(
+        scope.project_id, chosen.keys, 'share_file', original_video=scope.details == words.KEEP
+    )
     async with async_session_factory()() as session:
         started = await start_job(
             session,
@@ -245,7 +250,7 @@ async def _refuse_if_stale(session: AsyncSession, scope: ShareScope, row: jobs_r
     if not packed:
         return
     still = await repo.still_shared(
-        session, scope.project_id, packed, scope.rule.where_shared, scope.rule.params
+        session, scope.project_id, packed, scope.rule.where_media, scope.rule.params
     )
     if still < len(set(packed)):
         raise rejection(410, 'share_zip_stale', LINK_ZIP_STALE_WORDS)
@@ -261,6 +266,17 @@ def _ready_key(row: jobs_repo.JobRow, now: dt.datetime) -> str | None:
     if now >= row.finished_at + dt.timedelta(hours=SHARE_ZIP_KEEP_HOURS):
         return None
     return key if _file_present(key) else None
+
+
+def _sentence(ready: bool, state: str, result: dict[str, Any]) -> str:
+    """What a visitor reads under the zip: the states' words, and while it is ready how long it is kept, after the
+    videos it had to leave out."""
+    if not ready:
+        return LINK_ZIP_STATES.get(state, state)
+    pending = int(result.get('video_redaction_pending', 0))
+    if pending:
+        return f'{words.videos_left_out_sentence(pending)} {LINK_ZIP_KEPT_WORDS}'
+    return LINK_ZIP_KEPT_WORDS
 
 
 async def read_zip(scope: ShareScope, link_id: uuid.UUID, export_id: str) -> ShareZip:
@@ -290,7 +306,7 @@ async def read_zip(scope: ShareScope, link_id: uuid.UUID, export_id: str) -> Sha
         else None,
         expires_at=None if expires is None else _iso(expires),
         file_url=None if ready is None else f'/curation/s/{link_id}/zip/{row.id}/file',
-        sentence=LINK_ZIP_KEPT_WORDS if ready is not None else LINK_ZIP_STATES.get(state, state),
+        sentence=_sentence(ready is not None, state, result),
     )
 
 

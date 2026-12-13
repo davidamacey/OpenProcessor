@@ -159,7 +159,10 @@ async def request_rejected_response(request: Request, exc: RequestRejectedError)
     """A service refused the request -> the status and ``{"detail": ...}`` body it
     carries, the same response an ``HTTPException`` with that status and detail gives."""
     return keep_share_refusal_out_of_caches(
-        request, JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+        request,
+        JSONResponse(
+            status_code=exc.status_code, content={'detail': exc.detail}, headers=exc.headers
+        ),
     )
 
 
