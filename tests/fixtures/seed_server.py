@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -21,6 +20,7 @@ import psycopg
 from psycopg import sql
 
 from tests.fixtures.postgres import _PASSWORDS, POSTGRES_IMAGE
+from tests.fixtures.seed_cache import SEED_CONTAINER, docker_image_ids
 
 
 if TYPE_CHECKING:
@@ -29,16 +29,14 @@ if TYPE_CHECKING:
 
 PORT_ENV = 'OP_TEST_SEED_SERVER_PORT'
 DEFAULT_PORT = '4620'
-CONTAINER = 'op-test-seed-pg'
 REGISTRY_DB = 'op_seed_registry'
 REGISTRY_TABLES = ('seed_cache_entries', 'seed_runs')
 _CONNECT_TIMEOUT_S = 5
-_DOCKER_TIMEOUT_S = 30
 
 Connect = Callable[[str, str], Any]
 """``connect(url, dbname)``: an autocommit connection to ``dbname`` on the server ``url`` names."""
-DockerId = Callable[[str], str]
-"""``docker_id('container' | 'image')``: the image id of the running seed container or of ``POSTGRES_IMAGE``."""
+DockerIds = Callable[[str, str], tuple[str, str]]
+"""``docker_ids(container, image)``: the image id of the running seed container and of the current ``image`` tag."""
 
 
 def url() -> str:
@@ -53,22 +51,11 @@ def _connect(server_url: str, dbname: str) -> psycopg.Connection[Any]:
     return psycopg.connect(conninfo, autocommit=True)
 
 
-def _docker_id(what: str) -> str:
-    argv = {
-        'container': ['docker', 'inspect', '--format', '{{.Image}}', CONTAINER],
-        'image': ['docker', 'image', 'inspect', '--format', '{{.Id}}', POSTGRES_IMAGE],
-    }[what]
-    done = subprocess.run(
-        argv, capture_output=True, text=True, timeout=_DOCKER_TIMEOUT_S, check=False
-    )  # fixed argv
-    return done.stdout.strip() or f'(unavailable: {done.stderr.strip() or "no output"})'
-
-
 def _gib(size: int) -> str:
     return f'{size / 2**30:.1f} GiB'
 
 
-def status(connect: Connect = _connect, docker_id: DockerId = _docker_id) -> str:
+def status(connect: Connect = _connect, docker_ids: DockerIds = docker_image_ids) -> str:
     """The cache size and entry count, and the image ids of the running container and the current tag.
 
     A mismatch of the two ids means the persistent cache is refused for a run (plan 5.3, "The base key").
@@ -78,7 +65,7 @@ def status(connect: Connect = _connect, docker_id: DockerId = _docker_id) -> str
             'SELECT count(*), coalesce(sum(size_bytes), 0) FROM seed_cache_entries'
         ).fetchone()
     count, size = (row[0], int(row[1])) if row else (0, 0)
-    running, current = docker_id('container'), docker_id('image')
+    running, current = docker_ids(SEED_CONTAINER, POSTGRES_IMAGE)
     verdict = (
         'images match'
         if running == current
