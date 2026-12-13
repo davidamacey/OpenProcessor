@@ -317,7 +317,7 @@ fn an_encoder_or_ocr_network_needs_an_fp16_and_an_fp32_engine_at_the_input_its_c
         assert_eq!(
             precisions,
             [Precision::Fp16, Precision::Fp32],
-            "{model}: the FP16 engine and its rerun engine"
+            "{model}: under auto, the engine of either resolution"
         );
         for n in &got {
             assert_eq!((n.family, &n.shapes), (family, &shapes), "{model}");
@@ -377,13 +377,14 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
     for n in engines_of(repo.path(), "pe_crop_encoder", &encoder_fp32) {
         assert_eq!(n.precision, Precision::Fp32);
     }
-    // a named fp16 builds both too: the rerun engine is the same safety as under auto
+    // a named fp16 asks for the one FP16 engine: one precision per loaded model, no FP32 engine
+    // kept beside it to rerun on
     let fp16 = NativeSettings {
         encoder_precision: PrecisionChoice::Fp16,
         ocr_precision: PrecisionChoice::Fp16,
         ..auto.clone()
     };
-    assert_eq!(counts(&fp16), ([2, 2], [2, 2, 2]));
+    assert_eq!(counts(&fp16), ([1, 1], [1, 1, 1]));
     // the detectors' and the face networks' settings move none of them
     let others = NativeSettings {
         yolo_precision: PrecisionChoice::Fp32,
@@ -411,7 +412,8 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
     let rec16 = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &named).expect("reads");
     assert_eq!(
         rec16.iter().map(|n| n.precision).collect::<Vec<_>>(),
-        [Precision::Fp16, Precision::Fp32]
+        [Precision::Fp16],
+        "a named fp16 builds no FP32 engine to rerun on"
     );
     let (det, rec) = (&det[..1], &rec[..1]);
     assert_eq!(det[0].family, Family::Ocr);

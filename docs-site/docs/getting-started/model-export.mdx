@@ -88,7 +88,8 @@ op-frame-engine engines check --all --model-dir /models    # status of each; exi
 `engines needed` lists the start list (`OP_FRAME_ENGINE_PRELOAD`), or with `--all` every model whose weights
 are installed: a model that has its `config.pbtxt` in the repository and no version folder is left out, and the
 log names it. The install uses `--all`, so the encoder the engine does not serve by default (the other of PE
-and MobileCLIP) has its engines too and switching to it is not refused. An FP16 detector needs its FP32 engine too, which reruns an image whose FP16 output overflowed. The
+and MobileCLIP) has its engines too and switching to it is not refused. Under `auto` a model gets its FP16 and its FP32 engine, so a card of either resolution has one; a named
+`fp16` builds the FP16 engine only (no engine is kept to rerun an image on). The
 build reads those lines (`python export/trt/build_engines.py --needed <file>` in the export image).
 
 ## YOLO26 alongside YOLO11
