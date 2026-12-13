@@ -246,7 +246,9 @@ def test_the_statements_that_settle_one_claimed_row_find_it_by_its_primary_key(
     uploads_seed,
 ) -> None:
     conn, project, _devices, _shas, _ids = uploads_seed
-    requeue = _plan(conn, project, repo.REQUEUE_FAILED_SQL, {'project': project, 'key': 1})
+    requeue = _plan(
+        conn, project, repo.REQUEUE_FAILED_SQL, {'project': project, 'key': 1, 'state': 'queued'}
+    )
     assert 'pk_phone_uploads' in requeue, requeue
     defer = _plan(
         conn,

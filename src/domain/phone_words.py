@@ -82,6 +82,10 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'processing_failed': phone_processing.PROCESSING_FAILED_WORDS,
 }
 REFUSAL_CODES: Final[tuple[str, ...]] = tuple(REFUSAL_WORDS)
+UPLOAD_RESULTS: Final = ('accepted', 'duplicate', 'member')
+"""The values of the ``OP-Result`` header that ends an upload: the original was kept and its processing is queued (its
+photo is not in the library yet), the library already holds those bytes, or a part of a photo was kept (the part is recorded
+on its original, now or when that original is stored)."""
 FORGET_BODY: Final = (
     'This library stops backing up this phone and its key is ended. The photos already backed up '
     'stay in the library. To back up again, connect the phone again.'

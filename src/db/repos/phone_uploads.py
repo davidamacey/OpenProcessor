@@ -53,6 +53,7 @@ _BYTES = ARRAY(LargeBinary())
 
 UQ_ORIGINAL_ID: Final = 'uq_phone_uploads_original_id'
 QUEUED: Final = 'queued'
+WAITING: Final = 'waiting'
 FAILED: Final = 'failed'
 
 _COLUMNS: Final = (
@@ -90,7 +91,7 @@ WHERE project_id = :project AND role = 'original' AND image_id = ANY(CAST(:ids A
 
 REQUEUE_FAILED_SQL = text(
     f"""UPDATE phone_uploads
-SET state = 'queued', due_at = now(), job_id = NULL, crashes = 0, last_error_code = NULL,
+SET state = :state, due_at = now(), job_id = NULL, crashes = 0, last_error_code = NULL,
     last_error_message = NULL, updated_at = now()
 WHERE upload_key = :key AND project_id = :project AND state = 'failed'
 RETURNING {_COLUMNS}"""  # nosec B608
@@ -110,7 +111,8 @@ RETURNING state, role, image_id"""
 
 CLAIM_SQL = text(
     f"""UPDATE phone_uploads
-SET state = 'processing', job_id = :job, updated_at = now()
+SET state = 'processing', job_id = :job, last_error_code = NULL, last_error_message = NULL,
+    updated_at = now()
 WHERE upload_key IN (
   SELECT upload_key FROM phone_uploads
   WHERE project_id = :project AND state = 'queued' AND due_at <= now()
@@ -361,10 +363,15 @@ async def live_original_ids(
     return {r.image_id for r in rows}
 
 
-async def requeue_failed(session: AsyncSession, project: uuid.UUID, upload_key: int) -> UploadRow:
-    """A ``failed`` row back to ``queued``, due now, with its error and crashes cleared (a phone sent the file again)."""
+async def requeue_failed(
+    session: AsyncSession, project: uuid.UUID, upload_key: int, state: str = QUEUED
+) -> UploadRow:
+    """A ``failed`` row back to ``state`` (``queued``, due now; ``waiting`` for a member whose original is not stored
+    yet) with its error and crashes cleared: a phone sent the file again."""
     found = (
-        await session.execute(REQUEUE_FAILED_SQL, {'project': project, 'key': upload_key})
+        await session.execute(
+            REQUEUE_FAILED_SQL, {'project': project, 'key': upload_key, 'state': state}
+        )
     ).first()
     if found is None:
         msg = f'upload {upload_key} is not a failed row'

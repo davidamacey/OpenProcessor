@@ -3,8 +3,9 @@
 * ``pre-create``: checks the credential, the library, the device, the part, the size and the quota
   before a byte is stored, and gives the upload its id ``<device_key>-<uuid4>``.
 * ``pre-finish``: after the last byte and before tusd answers the phone: checks the credential again,
-  hands the file to the front's ``adopt_upload`` and ingests it (an original) or links it to its
-  original (a member), then sets the final response's headers ``OP-Image-Id`` and ``OP-Result``.
+  keeps the file (the front's ``adopt_upload`` and ``keep``), records that the upload was accepted and queues the
+  job that analyses it (``upload_accept.py``), then sets the final response's headers ``OP-Image-Id`` and
+  ``OP-Result``. It never ingests: the answer comes within a fraction of a second whatever the engine is doing.
 * ``post-terminate``: logged; tusd removes its own files.
 
 tusd docs read: https://tus.github.io/tusd/advanced-topics/hooks/ (hook JSON, which response field
@@ -12,15 +13,15 @@ applies to which hook: ``ChangeFileInfo`` and ``RejectUpload`` to ``pre-create``
 ``pre-create`` and ``pre-finish``; a non-2xx answer of the hook is an internal failure) and the tus 1.0
 protocol https://tus.io/protocols/resumable-upload (creation, ``Upload-Length``, ``Upload-Metadata``).
 
-A database session is never held across the front's adopt call or the ingest's engine call: each
-read or write opens its own short transaction and closes it before the next call (the checks come
-first, the writes last).
+A database session is never held across the front's adopt or keep call: each read or write opens its own short
+transaction and closes it before the next call (the checks come first, the writes last).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from typing import TYPE_CHECKING, Final
 
@@ -35,13 +36,13 @@ from src.schemas.curation.phone_upload_hooks import (
     HookResponse,
 )
 from src.services.phone import upload_facts
+from src.services.phone.upload_accept import accept_upload
 from src.services.phone.upload_admission import (
     Binder,
     admit,
     member_admission,
     refuse_while_backlogged,
 )
-from src.services.phone.upload_finish import finish_upload
 from src.services.phone.upload_refusal import UploadRefusedError, invalid_request
 
 
@@ -58,6 +59,12 @@ tusd never gives up on a hook that is still working (a test reads both numbers).
 PRE_CREATE: Final = 'pre-create'
 PRE_FINISH: Final = 'pre-finish'
 POST_TERMINATE: Final = 'post-terminate'
+
+
+def _elapsed_ms(started: float) -> int:
+    """Milliseconds since ``started`` (``time.monotonic``): the server's half of the time a phone waits for its
+    last request."""
+    return round((time.monotonic() - started) * 1000)
 
 
 def _refused(error: UploadRefusedError, *, reject: bool) -> HookResponse:
@@ -110,7 +117,8 @@ async def pre_finish(
     access: UploadAccess,
     bind: Binder,
 ) -> HookResponse:
-    """Take the finished file into the library and answer the phone with the result in its headers."""
+    """Keep the finished file, record that it was accepted and answer the phone with the result in its headers."""
+    started = time.monotonic()
     upload = hook.event.upload
     try:
         facts = upload_facts.read_facts({}, upload.metadata)
@@ -119,13 +127,23 @@ async def pre_finish(
             raise invalid_request('Storage.Path')
         try:
             async with asyncio.timeout(FINISH_BUDGET_S):
-                outcome = await finish_upload(admitted, upload.storage.path)
+                outcome = await accept_upload(admitted, upload.storage.path)
         except TimeoutError:
             raise UploadRefusedError('storage_unavailable') from None
     except UploadRefusedError as error:
-        logger.info('phone_upload_refused', hook=PRE_FINISH, code=error.code)
+        logger.info(
+            'phone_upload_refused',
+            hook=PRE_FINISH,
+            code=error.code,
+            elapsed_ms=_elapsed_ms(started),
+        )
         return _refused(error, reject=False)
-    logger.info('phone_upload_finished', role=facts.role, result=outcome.result)
+    logger.info(
+        'phone_upload_finished',
+        role=facts.role,
+        result=outcome.result,
+        elapsed_ms=_elapsed_ms(started),
+    )
     return HookResponse(
         http_response=HookHTTPResponse(
             header={'OP-Image-Id': outcome.image_id, 'OP-Result': outcome.result}

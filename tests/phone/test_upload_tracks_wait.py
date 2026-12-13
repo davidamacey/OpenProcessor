@@ -1,10 +1,10 @@
 """A Live clip's stream facts are read through the front's small ExifTool pool: a burst waits for a slot.
 
 The front's ``tracks`` pool admits ``pool size + 4 x pool size`` calls and answers any more with ``failed``/``busy``
-at once, so 13 clips finishing together saw the sixth and later refused with 503 after their whole transfer
-(install of 12 Dec). ``pre-finish`` now waits for a slot a bounded time (tenacity ``stop_after_delay``, the
-pattern the photo-path client already uses for its own retries) and only past the bound answers 503 with
-``Retry-After``. The fakes are ``tests/phone/_upload_world.py``; the pool here is the front's rule in miniature.
+at once, so 13 clips read together saw the sixth and later refused after their whole transfer (install of 12 Dec). The
+read waits for a slot a bounded time (tenacity ``stop_after_delay``, the pattern the photo-path client already uses
+for its own retries) and only past the bound answers ``busy``, which the processing job holds the row up for. The pool
+here is the front's rule in miniature; what the job does with each answer is ``tests/phone/test_upload_process_offline.py``.
 """
 
 from __future__ import annotations
@@ -15,21 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from phone._upload_world import (
-    CLIP_TRACKS,
-    DEVICE_ID,
-    LOCAL_REF,
-    ORIGINAL,
-    SHA,
-    World,
-    create,
-    hook,
-    install_world,
-    refusal_of,
-)
+from phone._upload_world import CLIP_TRACKS
 from src.clients.photo_path_errors import PhotoPathError
 from src.services.phone import upload_tracks
-from src.services.phone.upload_refusal import RETRY_AFTER_S
 
 
 if TYPE_CHECKING:
@@ -41,32 +29,12 @@ ADMITTED = (
 )  # the front's admission semaphore: the 6th concurrent call is refused
 READ_S = 0.02
 BUSY = PhotoPathError(key='k', kind='failed', detail='busy')
-STORED = {
-    'OP-Library': 'photos',
-    'OP-Device': DEVICE_ID,
-    'OP-Role': 'motion',
-    'OP-Of': ORIGINAL,
-    'OP-Sha256': SHA,
-    'OP-Local-Ref': LOCAL_REF,
-}
 
 
-def finish() -> Any:
-    return hook(
-        'pre-finish',
-        header={},
-        metadata=STORED,
-        upload_id='12-0f3a9c1e',
-        path='/data/store/phone-uploads/12-0f3a9c1e',
-    )
-
-
-@pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch) -> World:
-    w = install_world(monkeypatch)
+@pytest.fixture(autouse=True)
+def _quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(upload_tracks, 'TRACKS_RETRY_BASE_S', 0.01)
     monkeypatch.setattr(upload_tracks, 'TRACKS_RETRY_MAX_S', 0.05)
-    return w
 
 
 def _pool(monkeypatch: pytest.MonkeyPatch, answer: Callable[[], Any]) -> list[int]:
@@ -74,15 +42,8 @@ def _pool(monkeypatch: pytest.MonkeyPatch, answer: Callable[[], Any]) -> list[in
     inside = [0]
     peak = [0]
     reader = asyncio.Semaphore(POOL_SIZE)
-    real = upload_tracks.photo_path.get_photo_path_client()
 
     class Client:
-        async def keep(self, project_key: int, keys: list[str]) -> list[Any]:
-            return await real.keep(project_key, keys)
-
-        async def adopt_upload(self, *args: Any) -> Any:
-            return await real.adopt_upload(*args)
-
         async def tracks(self, key: str, size: int) -> Any:
             if inside[0] >= ADMITTED:
                 return BUSY
@@ -101,37 +62,37 @@ def _pool(monkeypatch: pytest.MonkeyPatch, answer: Callable[[], Any]) -> list[in
 
 @pytest.mark.asyncio
 async def test_a_burst_larger_than_the_pools_admission_all_finish_within_the_bound(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     peak = _pool(monkeypatch, lambda: CLIP_TRACKS)
     monkeypatch.setattr(upload_tracks, 'TRACKS_WAIT_S', 5.0)
     started = time.monotonic()
 
-    answers = await asyncio.gather(*(create(finish()) for _ in range(ADMITTED + 8)))
+    reads = await asyncio.gather(
+        *(upload_tracks.tracks_when_a_slot_is_free('k', 10) for _ in range(ADMITTED + 8))
+    )
 
     assert time.monotonic() - started < 5.0
     assert peak[0] == ADMITTED, 'the burst did reach the pool admission, so the retry was needed'
-    assert [a['HTTPResponse']['Header']['OP-Result'] for a in answers] == ['member'] * len(answers)
-    assert len(world.clips) == len(answers)
+    assert reads == [CLIP_TRACKS] * len(reads)
 
 
 @pytest.mark.asyncio
-async def test_a_pool_that_stays_busy_past_the_bound_is_a_503_with_retry_after(
-    world: World, monkeypatch: pytest.MonkeyPatch
+async def test_a_pool_that_stays_busy_past_the_bound_answers_its_last_busy(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _pool(monkeypatch, lambda: BUSY)
     monkeypatch.setattr(upload_tracks, 'TRACKS_WAIT_S', 0.2)
 
-    answer = await create(finish())
+    read = await upload_tracks.tracks_when_a_slot_is_free('k', 10)
 
-    assert refusal_of(answer)[:2] == (503, 'storage_unavailable')
-    assert answer['HTTPResponse']['Header']['Retry-After'] == str(RETRY_AFTER_S)
-    assert world.clips == []
+    assert isinstance(read, PhotoPathError)
+    assert read.busy
 
 
 @pytest.mark.asyncio
 async def test_a_read_that_fails_for_another_reason_is_not_waited_for(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = []
 
@@ -142,7 +103,8 @@ async def test_a_read_that_fails_for_another_reason_is_not_waited_for(
     _pool(monkeypatch, unreadable)
     monkeypatch.setattr(upload_tracks, 'TRACKS_WAIT_S', 5.0)
 
-    answer = await create(finish())
+    read = await upload_tracks.tracks_when_a_slot_is_free('k', 10)
 
-    assert refusal_of(answer)[:2] == (503, 'storage_unavailable')
+    assert isinstance(read, PhotoPathError)
+    assert not read.busy
     assert calls == [1]

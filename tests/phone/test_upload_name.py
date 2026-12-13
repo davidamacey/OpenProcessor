@@ -1,8 +1,9 @@
 """The asset's own file name travels with an upload as ``OP-Name`` and is stored with the photo.
 
 The phone sends ``PHAssetResource.originalFilename`` as tus metadata; ``pre-create`` validates it with the other
-facts (UTF-8, at most 255 bytes, no path separator) and ``pre-finish`` hands it to the ingest as the photo's client
-metadata, which the viewer serves as its file name. A name is optional: a phone that sends none still uploads.
+facts (UTF-8, at most 255 bytes, no path separator) and ``pre-finish`` records it with the accepted upload and the
+job that analyses the upload hands it to the ingest as the photo's client metadata, which the viewer serves as its
+file name. A name is optional: a phone that sends none still uploads.
 The fakes are ``tests/phone/_upload_world.py``.
 """
 
@@ -80,16 +81,18 @@ def test_a_name_that_is_not_a_plain_file_name_is_refused_with_invalid_request(ba
 
 
 @pytest.mark.asyncio
-async def test_an_original_is_ingested_with_its_name_as_client_metadata(world: World) -> None:
+async def test_an_original_is_recorded_with_its_name_for_the_job_to_hand_the_ingest(
+    world: World,
+) -> None:
     answer = await create(_finish(**{'OP-Name': 'IMG_1234.HEIC'}))
-    assert answer['HTTPResponse']['Header']['OP-Result'] == 'ingested'
-    assert world.client_metadata == [[{'file_name': 'IMG_1234.HEIC'}]]
+    assert answer['HTTPResponse']['Header']['OP-Result'] == 'accepted'
+    assert [a.client_name for a in world.uploads.accepts] == ['IMG_1234.HEIC']
 
 
 @pytest.mark.asyncio
-async def test_an_original_with_no_name_is_ingested_with_no_client_metadata(world: World) -> None:
+async def test_an_original_with_no_name_is_recorded_with_none(world: World) -> None:
     await create(_finish())
-    assert world.client_metadata == [[None]]
+    assert [a.client_name for a in world.uploads.accepts] == [None]
 
 
 @pytest.mark.asyncio

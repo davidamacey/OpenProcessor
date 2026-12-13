@@ -37,13 +37,13 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The only modules that call the writers of a photo's member files (``library_files`` defines them), and why.
 MEMBER_WRITERS = {
     'src/services/library/metadata/bundles.py',  # the one writer of members, motion members included
-    'src/services/phone/upload_finish.py',  # the phone upload: an edit or a recipe (a clip goes by bundles)
+    'src/services/phone/upload_process.py',  # the phone upload job: an edit or a recipe (a clip goes by bundles)
 }
 #: Who calls the motion member writer: the scan and the adoption (inside ``bundles``), the Android job, the upload.
 MOTION_WRITERS = {
     'src/services/library/metadata/bundles.py',
     'src/services/library/metadata/motion_photos.py',
-    'src/services/phone/upload_finish.py',
+    'src/services/phone/upload_process.py',
 }
 CALLS = ('NewPhotoFile', 'upsert_photo_files', 'record_photo_files')
 

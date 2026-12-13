@@ -337,3 +337,29 @@ async def test_a_page_of_devices_is_two_reads_whatever_its_size() -> None:
 async def test_a_failed_row_requeued_that_is_not_failed_is_refused() -> None:
     with pytest.raises(LookupError):
         await repo.requeue_failed(_Session(_Rows([])), PROJECT, 7)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('state', ['queued', 'waiting'])
+async def test_a_failed_row_is_requeued_into_the_state_the_caller_names(state: str) -> None:
+    session = _Session(_Rows([_record(state=state)]))
+    row = await repo.requeue_failed(session, PROJECT, 7, state)  # type: ignore[arg-type]
+    assert row.state == state
+    ((statement, params),) = session.calls
+    assert 'SET state = :state' in statement
+    assert params == {'project': PROJECT, 'key': 7, 'state': state}
+
+
+@pytest.mark.asyncio
+async def test_a_row_is_requeued_queued_unless_told_otherwise() -> None:
+    session = _Session(_Rows([_record()]))
+    await repo.requeue_failed(session, PROJECT, 7)  # type: ignore[arg-type]
+    assert session.calls[0][1]['state'] == 'queued'
+
+
+def test_a_claim_clears_the_note_of_the_hold_up_it_ends() -> None:
+    """A row being processed is moving: a sentence that says it is held up must not outlive the hold."""
+    claim = _sql(repo.CLAIM_SQL)
+    assert "state = 'processing'" in claim
+    assert 'last_error_code = NULL' in claim
+    assert 'last_error_message = NULL' in claim

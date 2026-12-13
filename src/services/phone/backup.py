@@ -92,7 +92,7 @@ async def check(
     )
 
 
-def _file_of(row: repo.VerifyRow, sha: bytes) -> str | None:
+def file_of(row: repo.VerifyRow, sha: bytes) -> str | None:
     """The key of the file of ``row`` whose bytes are ``sha``: the original, else one of its Live clips (a clip
     is verified under its still's image id, with the clip's own SHA-256); ``None`` when none has those bytes."""
     if row.content_sha256 == sha:
@@ -123,7 +123,7 @@ async def verify(
             results[n] = 'not_stored'
             continue
         sha = bytes.fromhex(item.sha256)
-        stored = _file_of(row, sha)
+        stored = file_of(row, sha)
         if stored is None:
             results[n] = 'different'
         else:

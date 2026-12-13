@@ -348,6 +348,11 @@ def test_every_refusal_code_has_a_sentence_and_is_an_error_code() -> None:
         assert code in codes, code
 
 
+def test_the_results_of_an_upload_are_the_three_the_phone_reads() -> None:
+    assert phone_words.UPLOAD_RESULTS == ('accepted', 'duplicate', 'member')
+    assert 'ingested' not in phone_words.UPLOAD_RESULTS
+
+
 def test_every_device_state_has_words() -> None:
     assert set(phone_words.DEVICE_STATE_WORDS) == set(phone_words.DEVICE_STATES)
     assert set(phone_words.DEVICE_STATES) == set(
