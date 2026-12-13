@@ -431,3 +431,30 @@ def test_a_project_named_on_the_command_line_that_is_too_long_is_refused_before_
     assert op_cmp.project_slug('my-own-project', 's1', 't') == 'my-own-project'
     with pytest.raises(SystemExit, match='32'):
         op_cmp.project_slug('x' * 33, 's1', 't')
+
+
+def test_a_stalled_run_names_the_stage_and_the_count_that_stay_open() -> None:
+    counts = {
+        'photos': 500,
+        'ledger_face_grouping_pending': 500,
+        'ledger_face_detector_pending': 0,
+        'ledger_text_reader_done': 500,
+        'jobs_open_near_dup_score': 1,
+        'near_dup_pending': 12,
+    }
+    assert op_cmp.open_work(counts) == {
+        'ledger:face_grouping': 500,
+        'job:near_dup_score': 1,
+        'near_dup_marks': 12,
+    }
+    assert op_cmp.stalled_sentence(op_cmp.open_work(counts)) == (
+        'the run ended but 1 near_dup_score job(s) are open; 500 photos still wait on face_grouping; '
+        '12 near-duplicate marks are pending'
+    )
+
+
+def test_an_idle_project_has_no_open_work() -> None:
+    assert (
+        op_cmp.open_work({'photos': 3, 'ledger_face_grouping_skipped': 3, 'near_dup_pending': 0})
+        == {}
+    )
