@@ -71,18 +71,16 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
-from sqlalchemy import create_engine, pool
-from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.clients.restic import ResticError
 from src.config.advisory_locks import LIBRARY_HEALTH_NIGHTLY, RESTORE_SWAP
-from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE, DatabaseSettings
+from src.config.database import MAINTENANCE_DATABASE, DatabaseSettings
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.db.engine import DRIVER, HIDE_PARAMETERS, run_with_engine
+from src.db.engine import run_with_engine, server_engine
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_policy as policy
@@ -494,23 +492,7 @@ def _check_swapped(deps: SwapDeps, journal: RestoreJournal) -> None:
 
 def super_engine(settings: DatabaseSettings, database: str, *, autocommit: bool) -> Engine:
     """An unpooled engine as the superuser on ``database`` of the direct host (never through a pooler)."""
-    url = URL.create(
-        DRIVER,
-        username=settings.user('super'),
-        password=settings.password('super'),
-        host=settings.direct_host,
-        port=settings.port,
-        database=database,
-        query={'sslmode': settings.sslmode, 'application_name': APPLICATION},
-    )
-    options = {'isolation_level': 'AUTOCOMMIT'} if autocommit else {}
-    return create_engine(
-        url,
-        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
-        hide_parameters=HIDE_PARAMETERS,
-        poolclass=pool.NullPool,
-        **options,
-    )
+    return server_engine(settings, database, APPLICATION, autocommit=autocommit)
 
 
 async def _ask_to_stop(session: AsyncSession, job: RunningJob) -> None:

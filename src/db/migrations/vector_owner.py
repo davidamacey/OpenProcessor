@@ -14,10 +14,9 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from alembic import op
-from sqlalchemy import create_engine, pool, text
+from sqlalchemy import text
 
-from src.config.database import CONNECT_TIMEOUT_S
-from src.db.engine import database_url
+from src.db.engine import one_off_connection
 
 
 if TYPE_CHECKING:
@@ -38,17 +37,11 @@ def vector_owner_connection(revision: str, lock_timeout: str) -> Iterator[Connec
             'which passes its settings in config.attributes["settings"]'
         )
         raise RuntimeError(msg)
-    url = database_url(settings, 'vector', direct=True, application_name=f'op-migrate-{revision}')
-    engine = create_engine(
-        url,
-        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
-        hide_parameters=True,
-        poolclass=pool.NullPool,
-    )
-    try:
-        with engine.connect() as raw:
-            conn = raw.execution_options(isolation_level='AUTOCOMMIT')
-            conn.execute(text(f"SET lock_timeout = '{lock_timeout}'"))
-            yield conn
-    finally:
-        engine.dispose()
+    with one_off_connection(
+        'vector',
+        f'op-migrate-{revision}',
+        settings=settings,
+        isolation_level='AUTOCOMMIT',
+    ) as conn:
+        conn.execute(text(f"SET lock_timeout = '{lock_timeout}'"))
+        yield conn
