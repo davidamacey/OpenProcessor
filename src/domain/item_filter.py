@@ -76,6 +76,10 @@ class ItemFilter(BaseModel):
     # listed): a drawn crop a person labelled and whose label still stands.
     audit_outcome: list[AuditOutcome] = Field(default_factory=list)
     min_blur_ratio: float | None = Field(default=None, ge=0.0)
+    # Box quality: keep out boxes whose absolute sharpness (Laplacian variance) is below ``min_box_sharpness``, or
+    # whose larger dark or bright share is above ``max_box_exposure``. A box never measured is not hidden.
+    min_box_sharpness: float | None = Field(default=None, ge=0.0)
+    max_box_exposure: float | None = Field(default=None, ge=0.0, le=1.0)
     classifier_conf_lt: float | None = Field(default=None, ge=0.0, le=1.0)
     item_text: str | None = Field(default=None, max_length=200)
     # Plate-text search on a box: the item has a box whose folded

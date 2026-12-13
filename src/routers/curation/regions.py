@@ -55,6 +55,15 @@ async def list_regions(
     ),
     min_score: float | None = Query(None, ge=0.0, le=1.0, description='Box filter.'),
     max_score: float | None = Query(None, ge=0.0, le=1.0, description='Box filter.'),
+    min_sharpness: float | None = Query(
+        None, ge=0.0, description='Box filter: hide boxes blurrier than this (Laplacian variance).'
+    ),
+    max_exposure: float | None = Query(
+        None,
+        ge=0.0,
+        le=1.0,
+        description='Box filter: hide boxes whose dark or bright share (the larger) is above this.',
+    ),
     verified: bool | None = Query(None),
     detector: str | None = Query(None, description='Box filter: the detector that found it.'),
     text: str | None = Query(None, description='Box filter: search on the box text.'),
@@ -109,7 +118,17 @@ async def list_regions(
             current_project_id(),
             # `cluster_uids` of the item filter is the item's cluster; the box's is `cluster_uid`.
             item_filter.model_copy(update={'cluster_uids': []}),
-            BoxQuery(box_state, detector, min_score, max_score, text, text_match, cluster_uid),
+            BoxQuery(
+                box_state,
+                detector,
+                min_score,
+                max_score,
+                text,
+                text_match,
+                cluster_uid,
+                min_sharpness,
+                max_exposure,
+            ),
             profile,
             status=status,
             verified=verified,

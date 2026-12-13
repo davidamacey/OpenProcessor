@@ -1892,6 +1892,8 @@ export interface ItemFilter {
   review_dismissed: boolean | null;
   audit_outcome: string[];
   min_blur_ratio: number | null;
+  min_box_sharpness: number | null;
+  max_box_exposure: number | null;
   classifier_conf_lt: number | null;
   item_text: string | null;
   region_text: string | null;

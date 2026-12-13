@@ -77,6 +77,8 @@ COMMON_FILTERS: tuple[str, ...] = (
     'include_test',
     'max_rank',
     'min_blur_ratio',
+    'min_box_sharpness',
+    'max_box_exposure',
     'min_mistakenness',
     'hide_near_duplicates',
     'source',

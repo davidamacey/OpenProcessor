@@ -34193,6 +34193,19 @@
             ],
             "title": "Max Area"
           },
+          "max_box_exposure": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Box Exposure"
+          },
           "max_rank": {
             "anyOf": [
               {
@@ -34229,6 +34242,18 @@
               }
             ],
             "title": "Min Blur Ratio"
+          },
+          "min_box_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Box Sharpness"
           },
           "near_dup_group": {
             "anyOf": [
@@ -67972,6 +67997,19 @@
             ],
             "title": "Max Area"
           },
+          "max_box_exposure": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Box Exposure"
+          },
           "max_rank": {
             "anyOf": [
               {
@@ -68008,6 +68046,18 @@
               }
             ],
             "title": "Min Blur Ratio"
+          },
+          "min_box_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Box Sharpness"
           },
           "missing_provenance": {
             "default": false,
@@ -103014,6 +103064,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -104235,6 +104324,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -105697,6 +105825,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -109569,6 +109736,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -111479,6 +111685,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -112235,6 +112480,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -145450,6 +145734,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -149293,6 +149616,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -150141,6 +150503,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -153624,6 +154025,45 @@
             }
           },
           {
+            "description": "Box filter: hide boxes blurrier than this (Laplacian variance).",
+            "in": "query",
+            "name": "min_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Box filter: hide boxes blurrier than this (Laplacian variance).",
+              "title": "Min Sharpness"
+            }
+          },
+          {
+            "description": "Box filter: hide boxes whose dark or bright share (the larger) is above this.",
+            "in": "query",
+            "name": "max_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Box filter: hide boxes whose dark or bright share (the larger) is above this.",
+              "title": "Max Exposure"
+            }
+          },
+          {
             "in": "query",
             "name": "verified",
             "required": false,
@@ -153944,6 +154384,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -155787,6 +156266,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -156705,6 +157223,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -157554,6 +158111,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -158449,6 +159045,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -159360,6 +159995,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -160207,6 +160881,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -161510,6 +162223,45 @@
             }
           },
           {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -162141,6 +162893,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -162839,6 +163630,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {
@@ -165221,6 +166051,45 @@
               ],
               "description": "Detector confidence, EXCLUSIVE upper bound (so adjacent histogram bins never overlap).",
               "title": "Detector Conf Max"
+            }
+          },
+          {
+            "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+            "in": "query",
+            "name": "min_box_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.",
+              "title": "Min Box Sharpness"
+            }
+          },
+          {
+            "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+            "in": "query",
+            "name": "max_box_exposure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
+              "title": "Max Box Exposure"
             }
           },
           {

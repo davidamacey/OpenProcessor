@@ -105,6 +105,21 @@ def item_filter_query(
             ),
         ),
     ] = None,
+    min_box_sharpness: Annotated[
+        float | None,
+        Query(
+            ge=0.0,
+            description='Hide boxes blurrier than this (Laplacian variance of the box); boxes never measured stay.',
+        ),
+    ] = None,
+    max_box_exposure: Annotated[
+        float | None,
+        Query(
+            ge=0.0,
+            le=1.0,
+            description='Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.',
+        ),
+    ] = None,
     review_tab: Annotated[
         str | None,
         Query(
@@ -229,6 +244,8 @@ def item_filter_query(
         detector_class_names=detector_class_name or [],
         detector_conf_min=detector_conf_min,
         detector_conf_max=detector_conf_max,
+        min_box_sharpness=min_box_sharpness,
+        max_box_exposure=max_box_exposure,
         review_tab=review_tab,
         origin=origin or [],
         embedding_state=embedding_state or [],

@@ -115,6 +115,8 @@ class BoxQuery:
     text_match: TextMatch | None = None
     cluster_uid: str | None = None
     """A cluster of the serving region-box partition (a uuid; any other text is a ``ValueError``)."""
+    min_sharpness: float | None = None
+    max_exposure: float | None = None
 
 
 async def region_row_page(
@@ -148,6 +150,8 @@ async def region_row_page(
             min_score=box.min_score,
             max_score=box.max_score,
             cluster_uid=None if box.cluster_uid is None else uuid.UUID(box.cluster_uid),
+            min_sharpness=box.min_sharpness,
+            max_exposure=box.max_exposure,
         )
         if box.text:
             resolved = await resolve_box_text(
