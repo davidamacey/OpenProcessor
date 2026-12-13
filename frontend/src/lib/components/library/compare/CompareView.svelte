@@ -9,14 +9,13 @@
    * each is undoable), Escape closes. The photos, their facts and their targets are served; the
    * view holds no number of its own. Below 768 px the panes stack and swipe.
    */
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import BackButton from '$components/ui/BackButton.svelte';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import ComparePane from '$components/library/compare/ComparePane.svelte';
-  import type { StageOverlay } from '$components/library/viewer/DeepZoomStage.svelte';
   import type { CompareMember } from '$contracts/ts/libraryWire';
   import { getCompare } from '$lib/api_libraryCompare';
   import { apiErrorText } from '$lib/api_errors';
@@ -40,10 +39,8 @@
     onclose: () => void;
     /** A mark was written or undone: the opener re-reads what it shows. */
     onchanged?: () => void;
-    /** Mounted in every pane's stage overlay (the privacy layer of the viewer). */
-    overlay?: Snippet<[StageOverlay, CompareMember]>;
   }
-  let { imageIds, notes = {}, onclose, onchanged, overlay }: Props = $props();
+  let { imageIds, notes = {}, onclose, onchanged }: Props = $props();
 
   let members = $state.raw<CompareMember[] | null>(null);
   let failure = $state<string | null>(null);
@@ -273,7 +270,6 @@
           onfocus={() => (focused = i)}
           onviewport={(vp) => onviewport(i, vp)}
           ongesture={() => (chip = false)}
-          {overlay}
         />
       {/each}
     </div>

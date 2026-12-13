@@ -315,3 +315,51 @@ describe('PhotoTile picture', () => {
     expect(img.getAttribute('loading')).toBe('lazy');
   });
 });
+
+describe('PhotoTile redaction', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('draws one blur or cover per served box over the picture', () => {
+    const el = mountTile(
+      photoTile('p1', {
+        redact: [
+          { kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] },
+          { kind: 'plate', style: 'cover', box: [0.5, 0.6, 0.8, 0.7] },
+        ],
+      }),
+    );
+    expect(
+      [...el.querySelectorAll<HTMLElement>('[data-testid=redact-box]')].map(
+        (e) => e.dataset.style,
+      ),
+    ).toEqual(['blur', 'cover']);
+  });
+
+  it('covers the whole tile while the server says the boxes are pending', () => {
+    const el = mountTile(photoTile('p1', { redact_pending: true }));
+    expect(el.querySelector('[data-testid=redact-pending]')).not.toBeNull();
+  });
+
+  it('draws no layer for a photo with nothing to cover', () => {
+    const el = mountTile(photoTile('p1'));
+    expect(el.querySelector('[data-testid=redact-box]')).toBeNull();
+    expect(el.querySelector('[data-testid=redact-pending]')).toBeNull();
+  });
+
+  it('plays no preview of a video that carries a served cover', () => {
+    const el = mountTile(
+      video({ redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }] }),
+    );
+    button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    flushSync();
+    expect(el.querySelector('[data-testid="tile-clip"]')).toBeNull();
+  });
+});

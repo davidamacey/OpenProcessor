@@ -518,4 +518,30 @@ describe('the deep-zoom viewer', () => {
     flushSync();
     expect(overlay.style.width).toBe('2000px');
   });
+  it('draws the served blur and cover in the stage overlay, so they follow the zoom', async () => {
+    await opened({
+      redact: [
+        { kind: 'face', style: 'blur', box: [0.1, 0.1, 0.2, 0.3] },
+        { kind: 'plate', style: 'cover', box: [0.5, 0.5, 0.7, 0.6] },
+      ],
+      redact_pending: false,
+    });
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    const overlay = document.querySelector<HTMLElement>('[data-testid=stage-overlay]')!;
+    expect(
+      [...overlay.querySelectorAll<HTMLElement>('[data-testid=redact-box]')].map(
+        (e) => e.dataset.style,
+      ),
+    ).toEqual(['blur', 'cover']);
+    expect(overlay.querySelector('[data-testid=redact-pending]')).toBeNull();
+  });
+
+  it('covers the whole photo while the server says its boxes are pending', async () => {
+    await opened({ redact: [], redact_pending: true });
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    const overlay = document.querySelector<HTMLElement>('[data-testid=stage-overlay]')!;
+    expect(overlay.querySelector('[data-testid=redact-pending]')).not.toBeNull();
+  });
 });
