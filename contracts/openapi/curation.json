@@ -16847,6 +16847,8 @@
               "share_zip_too_big",
               "share_zip_limit",
               "share_picture_busy",
+              "redaction_pending",
+              "redaction_failed",
               "share_upload_limit",
               "share_comment_refused",
               "share_role_missing",

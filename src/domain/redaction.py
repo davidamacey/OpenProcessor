@@ -61,6 +61,17 @@ PENDING_ANALYSIS: Final = 'waiting_for_analysis'
 PENDING_RENDER: Final = 'rendering'
 """Why a copy is pending: the analysis that finds the boxes has not settled, or the copy is being made."""
 
+PENDING_WORDS: Final = {
+    PENDING_ANALYSIS: 'This picture is still being checked for faces and plates. Try again in a moment.',
+    PENDING_RENDER: 'This picture is being prepared with faces and plates covered. Try again in a moment.',
+}
+FAILED_WORDS: Final = {
+    FAILURE_SOURCE_MISSING: 'This picture could not be prepared because its file is gone.',
+    FAILURE_SOURCE_CHANGED: 'This picture could not be prepared because its file changed. Scan the library again.',
+    FAILURE_RENDER: 'This picture could not be prepared with faces and plates covered. It will be tried again later.',
+}
+"""The sentences a share answers with while a copy is pending or after it failed, by reason (US English)."""
+
 
 @dataclass(frozen=True)
 class Styles:
