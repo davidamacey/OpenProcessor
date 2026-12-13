@@ -8,9 +8,11 @@
    * shows beside the bar, then fades out. As a slider it takes the keyboard: arrows move a month,
    * Page Up and Page Down a year, Home and End the ends.
    *
-   * The marks follow Immich's scrubber (web/src/lib/components/timeline/Scrubber.svelte): a label
-   * only with a minimum distance from the previous one, a dot for a segment otherwise, and a
-   * label that follows the scroll while it moves.
+   * Mark rules: a label only with a minimum distance from the previous one, a tick for a month
+   * otherwise, and a position label that follows the scroll while it moves, so a bar of any
+   * length stays readable. Written here; the design was read from the scrubber of the Immich web
+   * app (AGPL-3.0, web/src/lib/components/timeline/Scrubber.svelte at a51a43856) and no code is
+   * copied (see ATTRIBUTION.md).
    */
   import type { TimelineBucket } from '$contracts/ts/libraryWire';
   import { indexAt } from '$lib/library/timelineLayout';

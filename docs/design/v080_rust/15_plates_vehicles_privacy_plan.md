@@ -230,7 +230,7 @@ Rules, the same for both switches:
   `plates_disabled` (new);
 - a preset means its stages less the switched stages not in `allowed`;
 - **naming a preset ignores switched stages** (`preset_named` compares both sets with every switched stage removed), so
-  a library whose plate switch is on still reads `detect_and_label`, `full`, `like_immich`, `label_objects` or
+  a library whose plate switch is on still reads `detect_and_label`, `full`, `photo_library`, `label_objects` or
   `find_in_videos`, not `custom`. A guard test proves no two presets of a family are equal once switched stages are
   removed (true today: photo presets and video presets differ by more than `faces`). Existing tests whose expected
   `custom` came only from `faces` being added on read change to the preset name, each listed in the commit body with

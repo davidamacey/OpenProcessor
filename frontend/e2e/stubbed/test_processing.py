@@ -154,7 +154,7 @@ def test_save_waits_for_the_confirm_and_sends_the_revision(stub, page, app_url, 
     stub.on('PUT', r'/processing$', put)
     page.set_viewport_size(WIDE)
     _open(stub, page, app_url)
-    page.get_by_test_id('preset-pick-like_immich').click()
+    page.get_by_test_id('preset-pick-photo_library').click()
     expect(
         page.get_by_test_id('save-bar').get_by_role('button', name='Save')
     ).not_to_have_attribute('aria-disabled', 'true', timeout=ACTION_TIMEOUT_MS)
@@ -163,7 +163,7 @@ def test_save_waits_for_the_confirm_and_sends_the_revision(stub, page, app_url, 
     _shot(page, screenshots_dir, 'processing-desktop-confirm')
     page.get_by_role('dialog').get_by_role('button', name='Save').click()
     page.get_by_text('Processing saved').wait_for(timeout=ACTION_TIMEOUT_MS)
-    assert saved == [{'preset': 'like_immich', 'stages': None, 'expected_revision': 3}]
+    assert saved == [{'preset': 'photo_library', 'stages': None, 'expected_revision': 3}]
 
 
 def test_bulk_dialog_sends_the_stages_to_skip(stub, page, app_url, screenshots_dir):
@@ -188,7 +188,7 @@ def test_bulk_dialog_sends_the_stages_to_skip(stub, page, app_url, screenshots_d
     assert started and started[0]['stages'] == {'faces': False}
 
 
-def test_a_workspace_offers_its_presets_and_says_why_like_immich_is_not_one(
+def test_a_workspace_offers_its_presets_and_says_why_photo_library_is_not_one(
     stub, page, app_url, screenshots_dir
 ):
     _base(stub)
@@ -199,7 +199,7 @@ def test_a_workspace_offers_its_presets_and_says_why_like_immich_is_not_one(
     expect(page.get_by_test_id('preset-card-detect_cluster_label')).to_contain_text(
         'Detect, cluster and label'
     )
-    expect(page.get_by_test_id('preset-unavailable-like_immich')).to_contain_text(
+    expect(page.get_by_test_id('preset-unavailable-photo_library')).to_contain_text(
         'This kind of project cannot use this preset.'
     )
     _shot(page, screenshots_dir, 'processing-desktop-workspace')

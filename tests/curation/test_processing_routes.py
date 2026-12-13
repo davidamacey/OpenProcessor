@@ -127,7 +127,7 @@ class TestGet:
             'detect_and_label',
             'detect_cluster_label',
             'full',
-            'like_immich',
+            'photo_library',
             'custom',
         }
         assert [a['key'] for a in body['always']] == ['decode', 'thumbnails', 'metadata']
@@ -149,8 +149,8 @@ class TestGet:
             assert rows[stage]['unavailable_reason']
         assert [x['key'] for x in body['linked']] == ['plate_text', 'vlm']
         presets = {p['name']: p for p in body['presets']}
-        assert presets['like_immich']['available'] is False
-        assert presets['like_immich']['unavailable_reason']
+        assert presets['photo_library']['available'] is False
+        assert presets['photo_library']['unavailable_reason']
         assert {e['feature'] for e in body['effects']}.isdisjoint({'people', 'text_search'})
 
     def test_a_library_with_faces_off_reads_the_library_setting(
@@ -174,7 +174,7 @@ class TestGet:
         assert rows['faces']['available'] is False
         assert rows['faces']['unavailable_reason'] == 'Face recognition is off for this server.'
         presets = {p['name']: p for p in body['presets']}
-        for name in ('full', 'like_immich', 'detect_and_label'):
+        for name in ('full', 'photo_library', 'detect_and_label'):
             assert presets[name]['available'], name
             assert presets[name]['stages']['faces'] is False, name
 
@@ -293,7 +293,7 @@ class TestPut:
         self, library: TestClient, fake: FakeSettings
     ) -> None:
         fake.seed(library={'faces_enabled': True}, revision=1)
-        library.put(URL, json={'preset': 'like_immich', 'expected_revision': 1})
+        library.put(URL, json={'preset': 'photo_library', 'expected_revision': 1})
         body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
         steps = {s['stage']: s for s in body['backfill']}
         assert steps['signals']['suggested_reprocess']['scopes'] == ['signals']
@@ -444,9 +444,9 @@ class TestRefusals:
                 'Text in photos is not available for this kind of project.',
             ),
             (
-                {'preset': 'like_immich'},
+                {'preset': 'photo_library'},
                 'preset_not_supported',
-                'like_immich',
+                'photo_library',
                 'This kind of project cannot use this preset.',
             ),
             (
@@ -491,10 +491,10 @@ class TestRefusals:
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-        response = library.put(URL, json={'preset': 'like_immich', 'expected_revision': 0})
+        response = library.put(URL, json={'preset': 'photo_library', 'expected_revision': 0})
         assert response.status_code == 200, response.text
         body = response.json()
-        assert (body['preset'], body['stages']['faces']) == ('like_immich', False)
+        assert (body['preset'], body['stages']['faces']) == ('photo_library', False)
 
     def test_a_library_refuses_a_missing_need_too(
         self, library: TestClient, fake: FakeSettings

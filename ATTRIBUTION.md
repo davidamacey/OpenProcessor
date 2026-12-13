@@ -1395,3 +1395,21 @@ For questions about attribution or licensing:
 ---
 
 **Last Updated:** December 2026
+
+---
+
+## Immich (design references, no code copied)
+
+**Immich** (https://github.com/immich-app/immich, AGPL-3.0) is read as a design reference in three places; none of its
+code is copied or vendored:
+
+- `frontend/src/lib/components/library/TimelineScrubber.svelte`: the spacing rules of the timeline scrubber marks
+  (`web/src/lib/components/timeline/Scrubber.svelte`, read at commit a51a43856); the component is written here.
+- `src/domain/vector_index.py`, `src/domain/embedding_spaces.py`, `src/services/periodic/embedding_backfill.py`: the list
+  count, slack factor and probe share of the VectorChord index (`server/src/repositories/database.repository.ts`),
+  adopted as the sizing rule (with the VectorChord documentation as the other reference).
+- `src/services/phone/feed.py`, `src/services/phone/shared.py`, `src/services/models/idle_unload.py`: the sync-stream and
+  model-idle-time ideas, implemented on this product's own event log and model residency.
+
+The `immich` import kind (`scripts/library/import_immich.py`) reads an Immich library through its public API; it names
+Immich because it states the data source.

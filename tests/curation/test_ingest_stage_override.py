@@ -95,7 +95,7 @@ async def test_skipping_a_stage_skips_the_stages_that_need_it(
 async def test_a_true_for_a_stage_the_project_has_off_is_a_422_with_the_reason(
     library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _store(monkeypatch, preset='like_immich')
+    _store(monkeypatch, preset='photo_library')
     with pytest.raises(RequestRejectedError) as refused:
         await settings_mod.project_recipe(StageOverride(detect=True))
     assert refused.value.status_code == 422

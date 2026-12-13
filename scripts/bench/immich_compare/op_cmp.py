@@ -5,7 +5,7 @@
     $PY -m scripts.bench.immich_compare.op_cmp run --base-url http://127.0.0.1:<port> --key-file <file> \
         --compose-project <name> --gpu GPU-<uuid> --cpus <cpu list> --engine-metrics http://127.0.0.1:<port>/metrics \
         --engine-container <name> --set s1 --folder <the set's path as the API sees it> --label default \
-        --run-tag r1 [--preset like_immich] [--encoder mobileclip] [--concurrency 1 --batch-size 8]
+        --run-tag r1 [--preset photo_library] [--encoder mobileclip] [--concurrency 1 --batch-size 8]
     $PY -m scripts.bench.immich_compare.op_cmp idle --compose-project <name> --gpu GPU-<uuid> --cpus <list> \
         --seconds 300 --run-tag idle1
     $PY -m scripts.bench.immich_compare.op_cmp delete --base-url ... --key-file ... --project cmp-s1-r1
@@ -475,7 +475,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--version', default='unrecorded', help='the product version and image tag, for the row'
     )
     r.add_argument(
-        '--preset', help='processing preset to set before the ingest (e.g. like_immich, full)'
+        '--preset', help='processing preset to set before the ingest (e.g. photo_library, full)'
     )
     r.add_argument('--stages-on', type=lambda v: [x for x in v.split(',') if x], metavar='A,B,C',
                    help='processing stages left on (all others off); instead of --preset')  # fmt: skip

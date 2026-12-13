@@ -490,7 +490,7 @@ export interface PolicyPreviewClass {
 }
 
 export interface PresetOption {
-  name: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom';
+  name: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'photo_library' | 'custom';
   label: string;
   description: string;
   stages: ProcessingStages | null;
@@ -499,7 +499,7 @@ export interface PresetOption {
 }
 
 export interface ProcessingProposal {
-  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom' | null;
+  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'photo_library' | 'custom' | null;
   stages: ProcessingStages | null;
 }
 
@@ -519,14 +519,14 @@ export interface ProcessingStages {
 }
 
 export interface ProcessingUpdate {
-  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom' | null;
+  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'photo_library' | 'custom' | null;
   stages: ProcessingStages | null;
   expected_revision: number;
 }
 
 export interface ProcessingView {
   kind: 'workspace' | 'library';
-  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom';
+  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'photo_library' | 'custom';
   stages: ProcessingStages;
   revision: number;
   stage_rows: StageRow[];

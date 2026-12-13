@@ -54,16 +54,15 @@ PRESET_LABELS: Final[Mapping[PresetName, str]] = {
     'detect_and_label': 'Detect and label',
     'detect_cluster_label': 'Detect, cluster and label',
     'full': 'Everything',
-    'like_immich': 'Like Immich',
+    'photo_library': 'Photo library',
     'custom': 'Custom',
 }
 PRESET_DESCRIPTIONS: Final[Mapping[PresetName, str]] = {
     'detect_and_label': 'Find the objects and label them in your own classes. Nothing else is made.',
     'detect_cluster_label': 'Find the objects, group them in clusters and label them cluster by cluster.',
     'full': 'Every stage this project can run, except poses, prompts and large previews.',
-    'like_immich': (
-        'The work Immich does when a photo is added: whole-photo vectors, faces, text, '
-        'duplicates and large previews. No object detection.'
+    'photo_library': (
+        'Whole-photo vectors, faces, text, duplicates and large previews. No object detection.'
     ),
     'custom': 'Pick the stages one by one.',
 }

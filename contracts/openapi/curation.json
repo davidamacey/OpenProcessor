@@ -55679,7 +55679,7 @@
               "detect_and_label",
               "detect_cluster_label",
               "full",
-              "like_immich",
+              "photo_library",
               "custom"
             ],
             "title": "Name",
@@ -58879,7 +58879,7 @@
                   "detect_and_label",
                   "detect_cluster_label",
                   "full",
-                  "like_immich",
+                  "photo_library",
                   "custom"
                 ],
                 "type": "string"
@@ -58993,7 +58993,7 @@
                   "detect_and_label",
                   "detect_cluster_label",
                   "full",
-                  "like_immich",
+                  "photo_library",
                   "custom"
                 ],
                 "type": "string"
@@ -59068,7 +59068,7 @@
               "detect_and_label",
               "detect_cluster_label",
               "full",
-              "like_immich",
+              "photo_library",
               "custom"
             ],
             "title": "Preset",

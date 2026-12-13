@@ -342,7 +342,7 @@ results are in.
   that API and adds one rule to it, a **stage that needs a switch**: `StageFamily.switch_needs: Mapping[S, Switch]`,
   photo family `{'expressions': 'faces'}`.
   - `expressions` is stored like an ordinary stage, so presets can differ on it: it is in `full` and **not** in
-    `like_immich`, so plan 10's stage-matched Immich cell stays matched (Immich has no blink or smile; plan 10 §4).
+    `photo_library`, so plan 10's stage-matched Immich cell stays matched (Immich has no blink or smile; plan 10 §4).
   - On read it is kept only while its switch is in `on`; with faces off it is dropped from the run set (never a
     refusal of a stored document), and the stored value comes back when faces is turned on again.
   - A write naming it is refused `faces_disabled` when `faces` is not in `allowed` (the deployment ceiling), as a
@@ -1289,7 +1289,7 @@ GPU rows run in the wave on **GPU 0 or GPU 1 (never GPU 2)**, under the shared h
 | Speed: export tags | wave 2 sweep (no GPU) | zip of 1,000 COCO photos, `embed_tags` on and off | photos/s with tags at least half of without [P]; reported |
 | Speed: camera clock apply | wave 3 sweep | 100,000-photo synthetic library on the test stack, one body | the apply job finishes in at most 5 minutes [P]; reported per 1,000 photos |
 | Plan tests | every wave's DB tier | every new query, as `op_app` (`tests/db/_app_plan.py`): the compare read (CQ5), the focus read (CQ13), `member_facts` with `photo_face_traits` (CQ8), the memory facts with the smile share (CQ9), the expressions filter on each partial index (CQ9), the absent-row selector (CQ7), the raw-pair candidates (CQ10), the cameras list, the dry-run count and the clock re-fold read (CQ12), the operations list with `kinds` and `mine` and the operation detail (CQ6), both box filters (CQ14) | named index used, no sequential scan of a large table, no JIT |
-| Immich | the comparison run of plan 10 §5.4 | `default` cell re-measured (now with `expressions` and the grid); the `stage-matched` cell (`like_immich`, which holds no `expressions`, section 3.5) unchanged by this plan | `stage-matched` not slower than before; `default` reported with the stage cost from `scripts/bench/stage_cost.py` (new cell "full minus expressions") |
+| Immich | the comparison run of plan 10 §5.4 | `default` cell re-measured (now with `expressions` and the grid); the `stage-matched` cell (`photo_library`, which holds no `expressions`, section 3.5) unchanged by this plan | `stage-matched` not slower than before; `default` reported with the stage cost from `scripts/bench/stage_cost.py` (new cell "full minus expressions") |
 | UI | every wave with frontend | viewer, compare, overlay, history, camera clocks, filters: full-page screenshots desktop and 430 px, viewed | buttons work, served words, Lucide icons, no emoji |
 
 `docs/market/11-photo-library-apps-comparison.md` rows I4 ("closed eyes and smiles not built"), B9, O2 and O3 are
