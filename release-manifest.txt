@@ -32,6 +32,7 @@ scripts/lib/image_keys.sh
 scripts/lib/footprint.sh
 scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
+scripts/lib/legacy_models.sh
 scripts/lib/model_renames.sh
 scripts/lib/segmenter_weights.sh
 scripts/lib/cropwright_access.sh

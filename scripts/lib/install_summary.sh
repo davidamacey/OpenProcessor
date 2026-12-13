@@ -106,6 +106,7 @@ print_summary() {
         echo "    details: ./openprocessor models status"
         for g in $stale; do echo "    rebuild: ./openprocessor models repair --only ${g}"; done
     fi
+    legacy_models_summary "$OP_DIR"
     echo ""
     echo "  Manage: cd ${OP_REAL_DIR} && ./openprocessor status|logs|health|stop|start"
     echo "          ./setup-openprocessor.sh --repair   (also --rollback, --uninstall)"
