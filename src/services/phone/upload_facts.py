@@ -49,10 +49,6 @@ class UploadFacts:
     of: str | None
     name: str | None = None
 
-    @property
-    def is_member(self) -> bool:
-        return self.role != 'original'
-
     def as_metadata(self) -> dict[str, str]:
         """The facts under their canonical names, as the upload's stored metadata."""
         facts = {

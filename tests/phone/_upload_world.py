@@ -6,12 +6,15 @@ reads, the front's ``adopt_upload`` and the ingest are replaced at the seams the
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from src.db.repos import phone_uploads as uploads
 from src.domain.gps_track import AudioStreamFacts, FileTracks, StreamFacts, VideoStreamFacts
 from src.schemas.curation.phone import AdoptAnswer
 from src.schemas.curation.phone_upload_hooks import HookRequest
@@ -94,6 +97,99 @@ class FakeAccess:
         return self.left
 
 
+NOW = dt.datetime(2026, 12, 13, tzinfo=dt.UTC)
+KEPT_KEY = 'store/projects/7/originals/b9/' + SHA
+
+
+class FakeUploads:
+    """The ``phone_uploads`` table in memory, with the rules of ``src/db/repos/phone_uploads.py`` the hook relies on:
+    one row per ``(sha256, role)``, one live original per image id, a share lock that is only a read here."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[bytes, str], uploads.UploadRow] = {}
+        self.accepts: list[uploads.NewUpload] = []
+        self.requeued: list[tuple[int, str]] = []
+        self.locked: list[uuid.UUID] = []
+        self.error: Exception | None = None
+
+    def add(self, **values: Any) -> uploads.UploadRow:
+        base: dict[str, Any] = {
+            'upload_key': len(self.rows) + 1,
+            'device_key': 12,
+            'role': 'original',
+            'content_sha256': bytes.fromhex(SHA),
+            'imohash': ADOPTED.imohash,
+            'size_bytes': ADOPTED.size,
+            'kept_key': KEPT_KEY,
+            'extension': '',
+            'image_id': None,
+            'of_image_id': None,
+            'local_ref': LOCAL_REF,
+            'client_name': None,
+            'state': 'queued',
+            'due_at': NOW,
+            'job_id': None,
+            'crashes': 0,
+            'last_error_code': None,
+            'last_error_message': None,
+            'created_at': NOW,
+            'updated_at': NOW,
+            **values,
+        }
+        row = uploads.UploadRow(**base)
+        self.rows[(row.content_sha256, row.role)] = row
+        return row
+
+    async def accept(self, _s: Any, _project: Any, new: uploads.NewUpload) -> uploads.Accepted:
+        if self.error is not None:
+            raise self.error
+        self.accepts.append(new)
+        held = self.rows.get((new.content_sha256, new.role))
+        if held is not None:
+            return uploads.Accepted(held, created=False)
+        if new.role == 'original' and any(
+            r.image_id == new.image_id for r in self.rows.values() if r.role == 'original'
+        ):
+            raise uploads.ImageIdTakenError
+        return uploads.Accepted(
+            self.add(
+                role=new.role,
+                content_sha256=new.content_sha256,
+                imohash=new.imohash,
+                size_bytes=new.size_bytes,
+                kept_key=new.kept_key,
+                extension=new.extension,
+                image_id=new.image_id,
+                of_image_id=new.of_image_id,
+                local_ref=new.local_ref,
+                client_name=new.client_name,
+                state=new.state,
+            ),
+            created=True,
+        )
+
+    async def lock_original(
+        self, _s: Any, _project: Any, image_id: uuid.UUID
+    ) -> uploads.UploadRow | None:
+        self.locked.append(image_id)
+        return next(
+            (r for r in self.rows.values() if r.role == 'original' and r.image_id == image_id),
+            None,
+        )
+
+    async def requeue_failed(
+        self, _s: Any, _project: Any, upload_key: int, state: str = 'queued'
+    ) -> uploads.UploadRow:
+        self.requeued.append((upload_key, state))
+        key, row = next((k, r) for k, r in self.rows.items() if r.upload_key == upload_key)
+        self.rows[key] = replace(row, state=state, last_error_code=None, last_error_message=None)
+        return self.rows[key]
+
+    async def live_count(self, _s: Any, _project: Any, cap: int) -> int:
+        live = [r for r in self.rows.values() if r.state != 'failed']
+        return min(len(live), cap)
+
+
 class World:
     """The fakes behind the seams, and the record of what was called."""
 
@@ -114,6 +210,7 @@ class World:
         self.clips: list[Any] = []
         self.tracked: list[tuple[str, int]] = []
         self.tracks_answer: Any = CLIP_TRACKS
+        self.uploads = FakeUploads()
 
 
 def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
@@ -181,6 +278,8 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
         monkeypatch.setattr(module, 'project_tx', project_tx)
     monkeypatch.setattr(upload_admission, 'device_by_id', device_by_id)
     monkeypatch.setattr(upload_admission, 'photo_keys_by_image_id', photo_keys)
+    for name in ('lock_original', 'live_count'):
+        monkeypatch.setattr(uploads, name, getattr(w.uploads, name))
     monkeypatch.setattr(upload_finish.photo_path, 'get_photo_path_client', lambda: Client())
     monkeypatch.setattr(upload_finish, 'ingest_uploaded', ingest_uploaded)
     monkeypatch.setattr(upload_finish, 'record_photo_files', record_photo_files)

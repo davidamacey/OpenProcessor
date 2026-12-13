@@ -24,7 +24,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Final
 
-from src.config.phone import upload_max_bytes
+from src.config.phone import processing_max_pending, upload_max_bytes
 from src.core.logging import get_logger
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.schemas.curation.config_common import error_body
@@ -35,7 +35,12 @@ from src.schemas.curation.phone_upload_hooks import (
     HookResponse,
 )
 from src.services.phone import upload_facts
-from src.services.phone.upload_admission import Binder, admit, original_key
+from src.services.phone.upload_admission import (
+    Binder,
+    admit,
+    member_admission,
+    refuse_while_backlogged,
+)
 from src.services.phone.upload_finish import finish_upload
 from src.services.phone.upload_refusal import UploadRefusedError, invalid_request
 
@@ -81,8 +86,9 @@ async def pre_create(
         admitted = await admit(authorization, facts, access=access, bind=bind)
         if size > upload_max_bytes():
             raise UploadRefusedError('upload_too_large')
-        if facts.is_member and await original_key(admitted) is None:
-            raise UploadRefusedError('upload_original_unknown')
+        if facts.of is not None:
+            await member_admission(admitted, facts.of)
+        await refuse_while_backlogged(admitted, processing_max_pending())
         left = await access.bytes_left(admitted.principal, admitted.project_id)
         if left is not None and size > left:
             raise UploadRefusedError('quota_exceeded')
