@@ -1,8 +1,10 @@
 <script lang="ts">
   /**
    * One album or smart album in a grid: its cover, name and a line of facts, as a link to its
-   * page. A collection with no cover shows its icon on a quiet tile.
+   * page. A collection with no cover shows its icon on a quiet tile. `extra` is a row of marks
+   * under the facts (how sure a reading is, whether it has places).
    */
+  import type { Snippet } from 'svelte';
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
@@ -18,6 +20,7 @@
     redact?: readonly RedactBox[];
     redactPending?: boolean;
     icon: IconName;
+    extra?: Snippet;
     testid?: string;
   }
   let {
@@ -28,6 +31,7 @@
     redact = [],
     redactPending = false,
     icon,
+    extra,
     testid = 'collection-card',
   }: Props = $props();
 </script>
@@ -56,5 +60,6 @@
       {title}
     </p>
     <p class="text-meta text-fg-2 tabular-nums">{detail}</p>
+    {@render extra?.()}
   </div>
 </a>
