@@ -9,6 +9,8 @@ from pydantic import BaseModel
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
+from src.services.curation.list_cursor import CursorError
 from src.services.training import job_campaigns, jobs as train_jobs, promote_job
 from src.services.training.job_models import TrainJobStatus
 
@@ -47,16 +49,23 @@ async def status_by_id(
 class RunsListResponse(BaseModel):
     items: list[TrainJobStatus]
     total: int
+    next_cursor: str | None
 
 
 @router.get('/runs', response_model=RunsListResponse)
 async def list_runs_endpoint(
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    cursor: CursorQ = None,
 ) -> RunsListResponse:
-    """Paginated past-runs list (newest first)."""
-    items = await train_jobs.list_runs(limit=limit, offset=offset)
-    return RunsListResponse(items=items, total=await train_jobs.count_runs())
+    """Paginated past-runs list (newest first). ``next_cursor`` is the cursor of the next page
+    (``null`` on the last); a cursor this route did not serve is 400 ``cursor_invalid``."""
+    try:
+        items, next_cursor = await train_jobs.list_runs(limit=limit, cursor=cursor)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    return RunsListResponse(
+        items=items, total=await train_jobs.count_runs(), next_cursor=next_cursor
+    )
 
 
 class LogTailResponse(BaseModel):

@@ -9,12 +9,13 @@ an async caller wraps one in ``AsyncSession.run_sync``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import delete, exists, func, select, text, update
 
 from src.db.models.jobs import Job
 from src.db.models.training import Model, TrainingRun
+from src.db.queries.keyset import SortKey, keyset_clause, order_terms, sort_spec
 from src.db.repos import job_events, jobs as jobs_repo
 from src.db.rowcount import rows_affected
 from src.domain import job_states as js
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
 TRAIN_KIND = 'train'
@@ -183,10 +185,28 @@ def get(session: Session, job_id: uuid.UUID) -> RunRow | None:
     return None if found is None else _to_row(found)
 
 
-def list_page(session: Session, *, limit: int, offset: int) -> list[RunRow]:
-    """Newest first, by the job's creation time."""
-    query = _select().order_by(Job.created_at.desc(), Job.id.desc()).limit(limit).offset(offset)
-    return [_to_row(m) for m in session.execute(query).mappings()]
+RUN_SORT: Final = sort_spec(
+    'train_runs',
+    [SortKey('jobs.created_at', 'timestamptz', 'desc')],
+    tiebreak='jobs.id',
+    tiebreak_kind='uuid',
+)
+"""The runs list, newest first by the job's creation time, then the job: the page order and its keyset."""
+
+
+def list_page_statement(after: Sequence[Any] | None, limit: int) -> Select[Any]:
+    """The runs list: ``limit`` runs after the keyset values ``after`` (the first page when ``None``),
+    newest first. A function of its own so the plan test reads the statement the application runs."""
+    query: Select[Any] = _select()
+    keyset = keyset_clause(RUN_SORT, after)
+    if keyset.sql:
+        query = query.where(text(keyset.sql).bindparams(**keyset.params))
+    return query.order_by(text(order_terms(RUN_SORT))).limit(limit)
+
+
+def list_page(session: Session, *, after: Sequence[Any] | None, limit: int) -> list[RunRow]:
+    """``limit`` runs after the keyset values ``after`` (the first page when ``None``), newest first."""
+    return [_to_row(m) for m in session.execute(list_page_statement(after, limit)).mappings()]
 
 
 def count(session: Session) -> int:

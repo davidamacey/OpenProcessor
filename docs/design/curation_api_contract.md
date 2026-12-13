@@ -2434,7 +2434,7 @@ trained it.
 | POST | `/train/start_campaign` | `TrainCampaignSpec`, query `force` | `201 {campaign_id, job_ids[]}` |
 | GET | `/train/status` | | the newest run's `TrainJobStatus`, or `null` |
 | GET | `/train/status/{job_id}` | | `TrainJobStatus` |
-| GET | `/train/runs` | `limit`, `offset` | `{items[], total}` |
+| GET | `/train/runs` | `limit`, `cursor` | `{items[], total, next_cursor}`; 400 `cursor_invalid` |
 | GET | `/train/log/tail/{job_id}` | `lines` (1 to 5000, default 200) | `{job_id, lines[]}` |
 | POST | `/train/cancel/{job_id}` | | `{cancelled, job_id}` |
 | POST | `/train/cancel_campaign/{campaign_id}` | | `{cancelled, campaign_id}` |

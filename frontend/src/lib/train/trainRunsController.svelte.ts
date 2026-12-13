@@ -82,18 +82,20 @@ export function createTrainRunsController() {
   // ---- Past runs (paginated) -------------------------------------------
   let runs = $state<TrainJobStatus[]>([]);
   let runsTotal = $state<number>(0);
+  let runsNextCursor = $state<string | null>(null);
   let runsLoading = $state<boolean>(false);
   let runsLoadingMore = $state<boolean>(false);
   let runsError = $state<string | null>(null);
-  const runsHasMore = $derived(runs.length < runsTotal);
+  const runsHasMore = $derived(runsNextCursor !== null);
 
   async function refreshRuns(): Promise<void> {
     runsLoading = true;
     runsError = null;
     try {
-      const res = await getTrainRuns(RUNS_PAGE, 0);
+      const res = await getTrainRuns(RUNS_PAGE, null);
       runs = res.items ?? [];
       runsTotal = res.total ?? runs.length;
+      runsNextCursor = res.next_cursor ?? null;
     } catch (e) {
       runsError = apiErrorText(e);
     } finally {
@@ -105,12 +107,13 @@ export function createTrainRunsController() {
     if (runsLoadingMore || !runsHasMore) return;
     runsLoadingMore = true;
     try {
-      const res = await getTrainRuns(RUNS_PAGE, runs.length);
+      const res = await getTrainRuns(RUNS_PAGE, runsNextCursor);
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set consumed synchronously within this call, never stored in reactive state
       const seen = new Set(runs.map((r) => r.job_id));
       const fresh = (res.items ?? []).filter((r) => !seen.has(r.job_id));
       runs = [...runs, ...fresh];
       runsTotal = res.total ?? runsTotal;
+      runsNextCursor = res.next_cursor ?? null;
     } catch (e) {
       runsError = apiErrorText(e);
     } finally {

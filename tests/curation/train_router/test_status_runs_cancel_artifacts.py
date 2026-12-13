@@ -65,9 +65,14 @@ def test_runs_list_pages_and_totals(app_client: TestClient, train_fake: SimpleNa
     ids = [str(uuid.uuid4()) for _ in range(3)]
     for job_id in ids:
         train_fake.statuses[job_id] = TrainJobStatus(job_id=job_id, state='queued')
-    body = app_client.get('/curation/projects/default/train/runs?limit=2&offset=1').json()
-    assert [i['job_id'] for i in body['items']] == ids[1:3]
-    assert body['total'] == 3
+    first = app_client.get('/curation/projects/default/train/runs?limit=2').json()
+    assert [i['job_id'] for i in first['items']] == ids[:2]
+    assert first['total'] == 3
+    rest = app_client.get(
+        '/curation/projects/default/train/runs', params={'limit': 2, 'cursor': first['next_cursor']}
+    ).json()
+    assert [i['job_id'] for i in rest['items']] == ids[2:]
+    assert rest['next_cursor'] is None
 
 
 # =============================================================================

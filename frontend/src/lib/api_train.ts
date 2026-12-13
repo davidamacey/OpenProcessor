@@ -149,11 +149,11 @@ export async function getTrainStatus(
 
 export function getTrainRuns(
   limit: number = 50,
-  offset: number = 0,
+  cursor: string | null = null,
   signal?: AbortSignal,
 ): Promise<RunsListResponse> {
   return apiFetch<RunsListResponse>(
-    `${scoped()}/train/runs${qs({ limit, offset })}`,
+    `${scoped()}/train/runs${qs({ limit, cursor })}`,
     {},
     signal,
   );

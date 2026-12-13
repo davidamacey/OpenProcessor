@@ -73,8 +73,12 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def read_status(job_id: str) -> Any:
         return fake.statuses.get(job_id)
 
-    async def list_runs(limit: int = 50, offset: int = 0) -> list[Any]:
-        return list(fake.statuses.values())[offset : offset + limit]
+    async def list_runs(limit: int = 50, cursor: str | None = None) -> tuple[list[Any], str | None]:
+        """The cursor of the fake is the index of the first run of the next page."""
+        start = 0 if cursor is None else int(cursor)
+        runs = list(fake.statuses.values())
+        more = start + limit < len(runs)
+        return runs[start : start + limit], str(start + limit) if more else None
 
     async def count_runs() -> int:
         return len(fake.statuses)

@@ -73636,6 +73636,17 @@
             "title": "Items",
             "type": "array"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -73643,7 +73654,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "next_cursor"
         ],
         "title": "RunsListResponse",
         "type": "object"
@@ -167928,7 +167940,7 @@
     },
     "/curation/projects/{project}/train/runs": {
       "get": {
-        "description": "Paginated past-runs list (newest first).",
+        "description": "Paginated past-runs list (newest first). ``next_cursor`` is the cursor of the next page\n(``null`` on the last); a cursor this route did not serve is 400 ``cursor_invalid``.",
         "operationId": "list_runs_endpoint_curation_projects__project__train_runs_get",
         "parameters": [
           {
@@ -167953,14 +167965,21 @@
             }
           },
           {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           }
         ],
