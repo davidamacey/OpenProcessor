@@ -117,6 +117,8 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # The text-on-object evaluation calls the workspace route `POST region_text/reread` (chapter 5 wire,
     # lane W-T): a route segment, not the retired item-level scalar.
     'scripts/bench/library_eval_plate_text.py': {'region_text': 1},
+    # The SQL audit's project operator reads `GET region_text/runs`: a route segment, not the retired scalar.
+    'scripts/bench/sqlaudit/load/project_operator.py': {'region_text': 1},
     # The text-on-object jobs and routes (chapter 5, lanes PT2 and W-T): the task names
     # `op.region_text.*` (each in its job kind and its queue route) and the route segments
     # `region_text/reread`, `/vote` and `/runs`, not the retired item-level scalar.

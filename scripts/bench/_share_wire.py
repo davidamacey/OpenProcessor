@@ -154,6 +154,7 @@ _AL = R + '/albums/{share_id}'
 _PR = R + '/partners/{partner_id}'
 _LV = V + '/{link_id}'
 _PICS = ('', '/thumbnail', '/preview', '/full', '/download')
+_VIDEOS = ('/playback', '/file', '/download')
 
 ROUTES: Final[tuple[Route, ...]] = (
     _r('GET', L + '/shares/choices', 'member', 'owner', 'none'),
@@ -196,6 +197,7 @@ ROUTES: Final[tuple[Route, ...]] = (
     _r('GET', _AL, 'shared', 'viewer', 'album'),
     _r('GET', _AL + '/photos', 'shared', 'viewer', 'album'),
     *(_r('GET', _AL + '/photos/{image_id}' + p, 'shared', 'viewer', 'album', 'download' if p == '/download' else '') for p in _PICS),
+    *(_r('GET', _AL + '/videos/{image_id}' + p, 'shared', 'viewer', 'album', 'download' if p == '/download' else '') for p in _VIDEOS),
     _r('PATCH', _AL, 'shared', 'editor', 'album'),
     _r('PUT', _AL + '/order', 'shared', 'editor', 'album'),
     _r('DELETE', _AL + '/photos', 'shared', 'contributor', 'album'),
@@ -208,12 +210,14 @@ ROUTES: Final[tuple[Route, ...]] = (
     _r('GET', _PR, 'shared', 'partner', 'partner'),
     _r('GET', _PR + '/photos', 'shared', 'partner', 'partner'),
     *(_r('GET', _PR + '/photos/{image_id}' + p, 'shared', 'partner', 'partner', 'download' if p == '/download' else '') for p in _PICS),
+    *(_r('GET', _PR + '/videos/{image_id}' + p, 'shared', 'partner', 'partner', 'download' if p == '/download' else '') for p in _VIDEOS),
     _r('POST', V + '/open', 'public', 'any', 'none'),
     _r('POST', _LV + '/password', 'public', 'any', 'link'),
     _r('PUT', _LV + '/me', 'link', 'visitor', 'link'),
     _r('GET', _LV, 'link', 'visitor', 'link'),
     _r('GET', _LV + '/photos', 'link', 'visitor', 'link'),
     *(_r('GET', _LV + '/photos/{image_id}' + p, 'link', 'visitor', 'link', 'download' if p == '/download' else '') for p in _PICS),
+    *(_r('GET', _LV + '/videos/{image_id}' + p, 'link', 'visitor', 'link', 'download' if p == '/download' else '') for p in _VIDEOS),
     _r('POST', _LV + '/zip', 'link', 'visitor', 'link', 'download'),
     _r('GET', _LV + '/zip/{export_id}', 'link', 'visitor', 'link', 'download'),
     _r('GET', _LV + '/zip/{export_id}/file', 'link', 'visitor', 'link', 'download'),

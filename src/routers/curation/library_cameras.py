@@ -18,6 +18,7 @@ from fastapi import Depends, Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
+from src.domain.wire_ids import parse_dashed
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
@@ -57,10 +58,10 @@ async def list_library_cameras(
 
 
 def _camera_id(text: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(text)
-    except ValueError as exc:
-        raise api_error(404, 'not_found', f'no camera {text!r} in this library') from exc
+    found = parse_dashed(text)
+    if found is None:
+        raise api_error(404, 'not_found', f'no camera {text!r} in this library')
+    return found
 
 
 @router.put(

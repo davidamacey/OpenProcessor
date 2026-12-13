@@ -31,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.domain.accepted_formats import rows_of_kind
 from src.domain.capture_metadata import (
     EXPORT_COPY_DESCRIPTION_TAG as COPY_DESCRIPTION_TAG,
     EXPORT_COPY_KEYWORDS_TAG as COPY_KEYWORDS_TAG,
@@ -79,10 +80,21 @@ RATING_FAVOURITE: Final = 5
 RATING_REJECT: Final = -1
 PICK_REJECT: Final = 'reject'
 
-#: The files ExifTool writes tags into a copy of (https://exiftool.org/#supported, the "Write" column); a RAW other
-#: than DNG gets an XMP sidecar instead, and any other format is packed without tags.
+#: The media types of the files ExifTool writes tags into a copy of (https://exiftool.org/#supported, the "Write"
+#: column); the suffixes are the accepted-formats table's rows of these types, less the ones below, plus DNG. A RAW
+#: other than DNG gets an XMP sidecar instead, and any other format is packed without tags.
+_EMBED_MEDIA_TYPES: Final = frozenset(
+    {'image/jpeg', 'image/heic', 'image/heif', 'image/tiff', 'image/png', 'image/webp'}
+)
+#: Rows of those types that are packed as stored, with no tags (a picture with a trailer, a sensor TIFF).
+_PACKED_AS_STORED: Final = frozenset({'.mpo', '.insp', '.sti'})
 EMBED_SUFFIXES: Final = frozenset(
-    {'.jpg', '.jpeg', '.jfif', '.jpe', '.heic', '.heif', '.tif', '.tiff', '.png', '.webp', '.dng'}
+    {
+        row.extension
+        for row in rows_of_kind('photo')
+        if row.media_type in _EMBED_MEDIA_TYPES and row.extension not in _PACKED_AS_STORED
+    }
+    | {'.dng'}
 )
 
 TAGS_INSIDE: Final = 'inside'

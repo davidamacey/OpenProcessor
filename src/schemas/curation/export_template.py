@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 MAX_TEMPLATE_CHARS: Final = 300
-"""The longest text of the template: a line of a credit or a rights statement, not a licence."""
+"""The longest text of the template: a line of a credit or a rights statement, not a license."""
 
 
 def _text(help_text: str) -> Any:

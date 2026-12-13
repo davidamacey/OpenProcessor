@@ -1,6 +1,6 @@
 """Wire models of the focus overlay: ``GET {L}/photos/{image_id}/focus`` (plan 17 section 6).
 
-The grid is data, not a picture: the viewer draws the cells itself, in the colours of its design tokens. A region is
+The grid is data, not a picture: the viewer draws the cells itself, in the colors of its design tokens. A region is
 a box the blur-cause rule judged, with its served label; the cause and the two ends of the scale are served words.
 ``WIRE_MODELS`` is every model of the file; the exporter writes them into ``contracts/openapi/library_models.json``.
 """

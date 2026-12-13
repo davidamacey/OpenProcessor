@@ -15,7 +15,7 @@ from src.config.storage import scratch_root
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from src.clients.storage.roots import RootedStore
@@ -114,3 +114,15 @@ def place_all(sources: Sequence[Path], targets: Sequence[Path]) -> None:
             if exc.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK):
                 raise
             shutil.copyfile(source, target)
+
+
+def rewrite_each(files: Sequence[tuple[Path, Callable[[bytes], bytes]]]) -> None:
+    """Replace each scratch file by what its function makes of its bytes.
+
+    The new file is a new one: the old name is removed first, so a hard link made by :func:`place_all` keeps the
+    bytes of the file it points at. A function that raises leaves its file as it was.
+    """
+    for path, make in files:
+        data = make(path.read_bytes())
+        path.unlink()
+        path.write_bytes(data)

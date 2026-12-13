@@ -167,7 +167,7 @@ this is what the service adds.
   the same batcher as the detector calls, so crops of several videos batch together. The features go to the tracker with
   the detections. The slot of a detector frame is kept until the crops are written and then released by event, as the
   correlation filter's reads are.
-- **Track vectors.** The analyse request names the library's crop encoder (`AnalyseRequest.crop_encoder`, the served
+- **Track vectors.** The analyze request names the library's crop encoder (`AnalyseRequest.crop_encoder`, the served
   model of a PE or MobileCLIP tower with a square input), because the encoder follows the library (`PUT
   /library/encoder`), not the tracker profile, which cannot name it. The worker fills it from the library's encoder
   when the library has a video-track space and the run has a detector. A track of a group that reports its features

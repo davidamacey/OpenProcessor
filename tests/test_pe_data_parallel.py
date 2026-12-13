@@ -24,6 +24,15 @@ if str(ROOT / 'export') not in sys.path:
 
 MODELS = ROOT / 'models'
 PE_MODELS = ('pe_image_encoder', 'pe_crop_encoder')
+#: The opt-in crop encoders of the PE-Core variants (plan 14 TK6a): sibling image towers, placed like pe_crop_encoder.
+#: Their text tower (pe_b16_text_encoder) is pinned to the primary card like pe_text_encoder.
+PE_VARIANT_CROP_MODELS = (
+    'pe_crop_encoder_168',
+    'pe_crop_encoder_112',
+    'pe_b16_crop_encoder',
+    'pe_s16_crop_encoder',
+    'pe_t16_crop_encoder',
+)
 MEM_KEY = 'GPU_MIB_PER_INSTANCE'
 
 
@@ -64,7 +73,7 @@ def _recorded_mib(model: str) -> int:
     return int(match.group(1))
 
 
-@pytest.mark.parametrize('model', PE_MODELS)
+@pytest.mark.parametrize('model', [*PE_MODELS, *PE_VARIANT_CROP_MODELS])
 def test_pe_encoder_is_not_pinned_to_a_gpu(model: str) -> None:
     text = _config(model)
     block = re.search(r'^instance_group\s*\[(.*?)^\]', text, re.S | re.M)
@@ -77,7 +86,7 @@ def test_pe_encoder_is_not_pinned_to_a_gpu(model: str) -> None:
 
 
 def test_every_other_gpu_model_stays_on_the_primary_card() -> None:
-    others = [m for m in _gpu_models() if m not in PE_MODELS]
+    others = [m for m in _gpu_models() if m not in PE_MODELS and m not in PE_VARIANT_CROP_MODELS]
     assert others
     for model in others:
         pins = re.findall(r'^\s*gpus:\s*\[\s*([\d,\s]*)\]', _config(model), re.M)

@@ -92,7 +92,11 @@ async def test_a_share_with_its_switch_on_serves_nothing_once_the_ceiling_is_off
     async def texts(*_a: Any) -> list[str]:
         return ['AB 12 CD']
 
+    async def no_actions_row(*_a: Any) -> None:
+        return None  # no row: every display action reads as show
+
     monkeypatch.setattr(plate_text_mode, 'read_policy', row)
+    monkeypatch.setattr(views.privacy_policies, 'read_policy', no_actions_row)
     monkeypatch.setattr(views.share_reads, 'plate_texts', texts)
     scope = SimpleNamespace(include_plate_text=True, project_id=PROJECT)
 

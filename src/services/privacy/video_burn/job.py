@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import errno
-import hashlib
 import logging
 import shutil
 import time
@@ -72,6 +71,7 @@ from src.services.privacy.outbound import VIDEO, video_key
 from src.services.privacy.video_burn.probe import BurnRunError
 from src.services.privacy.video_burn.run import FfmpegEngine, audio_copied
 from src.tasks.runtime.context import JobResult
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -92,7 +92,6 @@ KIND: Final = 'privacy_video_burn'
 SOFT_LIMIT_S: Final = 2 * 60 * 60
 LIMIT_MARGIN_S: Final = 120
 SCRATCH_KIND: Final = 'video-burn'
-_CHUNK: Final = 1024 * 1024
 
 
 class Store(job_common.Store, Protocol):
@@ -151,14 +150,6 @@ class _Copy:
         return part_key(self.project_key, self.image_id, self.row.copy_id, name)
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        while chunk := handle.read(_CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _stage(store: Store, path: Path, key: str) -> None:
     """Write the local file ``path`` to ``key`` whole: a reader sees the whole file or none (blocking)."""
     part = f'{key}.part'
@@ -212,7 +203,7 @@ async def _reused(
     dest = folder / f'staged_{name}'
     if not await asyncio.to_thread(_fetch, store, copy.part(name), dest):
         return None
-    if await asyncio.to_thread(_sha256, dest) != want:
+    if await asyncio.to_thread(sha256_file, dest) != want:
         logger.warning('video_burn_part_changed job_id=%s', ctx.job_id)
         return None
     return dest
@@ -256,7 +247,7 @@ async def _segments(
             times=local_times, folder=folder, name=name,
         )  # fmt: skip
         burned: Path = await clock.step('burn', burn)
-        staged[f'{name}.mp4'] = await asyncio.to_thread(_sha256, burned)
+        staged[f'{name}.mp4'] = await asyncio.to_thread(sha256_file, burned)
         await asyncio.to_thread(_stage, store, burned, copy.part(f'{name}.mp4'))
         await ctx.checkpoint({'parts': staged})
         files[index] = burned

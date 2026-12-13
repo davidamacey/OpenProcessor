@@ -49,3 +49,8 @@ tests/db/test_query_audit_plans.py
 tests/db/test_relist_outcomes_plans.py
 tests/db/test_key_list_read_plans.py
 tests/db/test_model_suppression_plans.py
+tests/db/test_cluster_partition_repo_plans.py
+tests/db/test_dataset_import_entries_plans.py
+tests/db/test_ingest_failures_plans.py
+tests/db/test_retention_window_plans.py
+tests/db/test_training_runs_plans.py
