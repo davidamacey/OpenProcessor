@@ -26,7 +26,7 @@ from sqlalchemy.orm import aliased
 
 from src.db.models.jobs import Job
 from src.db.models.projects import Project
-from src.db.models.training import Model, ModelShare, Promotion
+from src.db.models.training import Model, ModelEngine, ModelShare, Promotion
 from src.domain.storage_keys import make_key
 
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True)
@@ -378,3 +379,29 @@ async def supersede_live(session: AsyncSession, triton_model_name: str) -> bool:
         .returning(Promotion.id)
     )
     return done.first() is not None
+
+
+def find_deployment_model(session: Session, name: str, version: int) -> Model | None:
+    """The deployment-wide (no project) model row of ``name`` and ``version``."""
+    return session.execute(
+        select(Model).where(
+            Model.project_id.is_(None), Model.name == name, Model.version == version
+        )
+    ).scalar_one_or_none()
+
+
+def has_engine_row(
+    session: Session, triton_model_name: str, *, trt_version: str, gpu_arch: str, build_profile: str
+) -> bool:
+    """Whether an engine row of this name and these build keys exists."""
+    return (
+        session.execute(
+            select(ModelEngine.id).where(
+                ModelEngine.triton_model_name == triton_model_name,
+                ModelEngine.trt_version == trt_version,
+                ModelEngine.gpu_arch == gpu_arch,
+                ModelEngine.build_profile == build_profile,
+            )
+        ).first()
+        is not None
+    )

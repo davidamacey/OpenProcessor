@@ -25,10 +25,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
 
 from src.config.settings import TritonModelConfig
 from src.db.models.training import Model, ModelEngine
+from src.db.repos import models as models_repo
 from src.domain.image_geometry import CROP_FILL
 from src.domain.storage_keys import make_key
 from src.schemas.models import EngineInputContract, EngineOutputContract, NormalizeSpec, SizeRange
@@ -380,11 +380,7 @@ def seed_builtin_engines(session: Session, models_dir: Path = MODELS_DIR) -> lis
             logger.warning('builtin engine %s: no config.pbtxt in %s yet', shipped.name, models_dir)
             continue
         facts = read_pbtxt(models_dir, shipped.name)
-        model = session.execute(
-            select(Model).where(
-                Model.project_id.is_(None), Model.name == shipped.name, Model.version == 1
-            )
-        ).scalar_one_or_none()
+        model = models_repo.find_deployment_model(session, shipped.name, 1)
         if model is None:
             model = Model(
                 project_id=None,
@@ -399,15 +395,13 @@ def seed_builtin_engines(session: Session, models_dir: Path = MODELS_DIR) -> lis
             )
             session.add(model)
             session.flush()
-        engine = session.execute(
-            select(ModelEngine.id).where(
-                ModelEngine.triton_model_name == shipped.name,
-                ModelEngine.trt_version == UNRECORDED,
-                ModelEngine.gpu_arch == UNRECORDED,
-                ModelEngine.build_profile == 'default',
-            )
-        ).first()
-        if engine is not None:
+        if models_repo.has_engine_row(
+            session,
+            shipped.name,
+            trt_version=UNRECORDED,
+            gpu_arch=UNRECORDED,
+            build_profile='default',
+        ):
             continue
         session.add(
             ModelEngine(
