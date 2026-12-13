@@ -5,6 +5,7 @@ from documents here; what they read is tested by tests/storage and tests/db."""
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -72,6 +73,16 @@ class PictureWorld:
         return next((b.bbox_norm for b in boxes if b.box_id == box_id), None)
 
 
+@contextlib.asynccontextmanager
+async def _no_transaction(*_args: Any) -> Any:
+    yield
+
+
+async def _plates_shown(*_args: Any) -> bool:
+    """The plate switch is read from the privacy row (tests/library/test_plate_crops_covered.py)."""
+    return False
+
+
 def picture_client(world: PictureWorld, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import images as images_mod
 
@@ -79,6 +90,8 @@ def picture_client(world: PictureWorld, monkeypatch: pytest.MonkeyPatch) -> Test
     mount_curation_routers(app, images_mod.router, images_mod.crops_router)
     app.state.world = world
     app.dependency_overrides[get_db] = lambda: object()
+    monkeypatch.setattr(images_mod, 'project_tx', _no_transaction)
+    monkeypatch.setattr(images_mod, 'plate_crops_covered', _plates_shown)
     monkeypatch.setattr(images_mod, 'find_photo', world.find_photo)
     monkeypatch.setattr(images_mod, 'find_crop', world.find_crop)
     monkeypatch.setattr(images_mod, 'find_region_box', world.find_region_box)
