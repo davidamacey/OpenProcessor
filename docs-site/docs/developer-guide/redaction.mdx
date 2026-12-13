@@ -95,7 +95,10 @@ own screens draw over the stored bytes; everything that leaves the app is made w
 `styles()` answers `show` for every send, so no share, share video, zip or print export asks for, makes or serves a
 burned copy and each sends the plain picture; covering applies inside the app only. `GET .../privacy` serves the switch
 as `outbound_covers`, and the Privacy table offers the Shares and Exports columns only while it is `true`. The
-pipeline below stays in the tree and is tested with the switch turned on (the `outbound_covers_on` fixture).
+pipeline below stays in the tree and is tested with the switch turned on (the `outbound_covers_on` fixture). A reader of a
+stored `shares` or `exports` action outside `styles()` (the plate text and linked names a share serves, the names an export
+writes) calls `outbound_action()` in the same module, which is `show` while the switch is off, so a stored column the app
+does not show cannot change what is served.
 
 Everything a person outside the account receives, and every file that leaves, is a server-made copy with the blur or
 the cover in its pixels. The owner's own screens keep drawing over the stored bytes (above); a share never gets those

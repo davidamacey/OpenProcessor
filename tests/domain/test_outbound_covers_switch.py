@@ -41,3 +41,23 @@ def test_the_styles_of_the_row_apply_again_with_the_switch_on(
         face_shares='blur', plate_shares='hide', face_exports='blur', plate_exports='hide'
     )
     assert not r.styles(values, sends).is_show
+
+
+@pytest.mark.parametrize('subject', ['face', 'plate'])
+@pytest.mark.parametrize('surface', ['shares', 'exports'])
+@pytest.mark.parametrize('stored', ACTIONS)
+def test_the_outbound_action_is_show_while_the_switch_is_off_whatever_the_row_says(
+    subject: str, surface: str, stored: Action
+) -> None:
+    values = PrivacyValues(**{f'{subject}_{surface}': stored})
+    assert r.outbound_action(values, subject, surface) == 'show'  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize('subject', ['face', 'plate'])
+@pytest.mark.parametrize('surface', ['shares', 'exports'])
+@pytest.mark.parametrize('stored', ACTIONS)
+def test_the_outbound_action_is_the_stored_one_with_the_switch_on(
+    subject: str, surface: str, stored: Action, outbound_covers_on: None
+) -> None:
+    values = PrivacyValues(**{f'{subject}_{surface}': stored})
+    assert r.outbound_action(values, subject, surface) == stored  # type: ignore[arg-type]

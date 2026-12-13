@@ -37,7 +37,8 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import UNDATED_BUCKET, LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
-from src.domain.privacy_display import PrivacyValues, effective_action, text_served
+from src.domain.privacy_display import PrivacyValues, text_served
+from src.domain.redaction import outbound_action
 from src.domain.share_details import (
     PlaceLevel,
     place_level,
@@ -416,7 +417,7 @@ async def _linked_people(session: AsyncSession, scope: ShareScope, key: int) -> 
     if scope.principal_kind != 'user' or scope.recipient_project_id is None:
         return []
     actions = await _share_actions(session, scope)
-    if not text_served(effective_action(actions, 'face', 'shares'), None):
+    if not text_served(outbound_action(actions, 'face', 'shares'), None):
         return []
     faces = await reads.photo_faces(session, scope.project_id, key)
     owned = [
@@ -450,7 +451,7 @@ async def shared_plate_text(session: AsyncSession, scope: ShareScope, key: int) 
     if not text_admitted(await project_mode(session, scope.project_id), marked=True):
         return []
     actions = await _share_actions(session, scope)
-    if not text_served(effective_action(actions, 'plate', 'shares'), scope.include_plate_text):
+    if not text_served(outbound_action(actions, 'plate', 'shares'), scope.include_plate_text):
         return []
     return await share_reads.plate_texts(session, key)
 

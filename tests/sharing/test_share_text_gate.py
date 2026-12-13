@@ -67,10 +67,27 @@ async def test_a_share_with_the_switch_on_and_the_default_row_still_serves_the_t
 @pytest.mark.asyncio
 @pytest.mark.parametrize('action', ['blur', 'hide'])
 async def test_a_share_whose_plate_action_covers_serves_no_text_whatever_its_switch(
-    monkeypatch: pytest.MonkeyPatch, action: str
+    monkeypatch: pytest.MonkeyPatch, outbound_covers_on: None, action: str
 ) -> None:
     _stub(monkeypatch, _row(plate_shares=action))
     assert await views.shared_plate_text(None, _scope(switch=True), 7) == []  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('action', ['blur', 'hide'])
+async def test_a_stored_plate_action_that_covers_holds_back_no_text_while_the_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    _stub(monkeypatch, _row(plate_shares=action))
+    assert await views.shared_plate_text(None, _scope(switch=True), 7) == [READING]  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_the_shares_own_plate_text_switch_still_holds_the_text_back_while_the_outbound_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub(monkeypatch, _row(plate_shares='hide'))
+    assert await views.shared_plate_text(None, _scope(switch=False), 7) == []  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
@@ -93,8 +110,20 @@ async def test_a_privacy_row_that_does_not_parse_refuses_the_read_instead_of_ser
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('action', 'named'), [('show', ['Ann']), ('blur', []), ('hide', [])])
 async def test_a_linked_person_is_named_only_while_faces_are_shown_on_shares(
-    monkeypatch: pytest.MonkeyPatch, action: str, named: list[str]
+    monkeypatch: pytest.MonkeyPatch, outbound_covers_on: None, action: str, named: list[str]
 ) -> None:
+    await _linked(monkeypatch, action, named)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('action', ['show', 'blur', 'hide'])
+async def test_a_stored_face_action_that_covers_does_not_stop_the_names_while_the_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    await _linked(monkeypatch, action, ['Ann'])
+
+
+async def _linked(monkeypatch: pytest.MonkeyPatch, action: str, named: list[str]) -> None:
     _stub(monkeypatch, _row(face_shares=action))
     faces_read: list[int] = []
 

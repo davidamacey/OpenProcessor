@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import face_regions as faces_repo, privacy_policies
 from src.domain.face_regions import export_regions
-from src.domain.privacy_display import PrivacyValues, effective_action
+from src.domain.privacy_display import PrivacyValues
+from src.domain.redaction import outbound_action
 from src.domain.sidecar_tags import ExportTemplate, people_may_be_written
 from src.services.library import export_template, settings
 from src.services.library.people.face_switch import faces_on
@@ -67,7 +68,7 @@ async def read_context(session: AsyncSession, project: uuid.UUID) -> ExportConte
     template = await export_template.load(session, project)
     return ExportContext(
         faces_on=faces_on(library),
-        faces_action=effective_action(actions, 'face', 'exports'),
+        faces_action=outbound_action(actions, 'face', 'exports'),
         face_regions_export=library.face_regions_export,
         template=template.texts,
     )

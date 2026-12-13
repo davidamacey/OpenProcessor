@@ -23,6 +23,7 @@ from src.domain.privacy_display import (
     Action,
     PrivacyRowError,
     PrivacyValues,
+    Subject,
     effective_action,
     share_file_action,
 )
@@ -110,6 +111,17 @@ class Styles:
         """The styles with the subject of a switched-off feature set back to ``show``: nothing is found or shown
         for it (plan 15 section 4.2)."""
         return Styles(self.face if faces_on else 'show', self.plate if plates_on else 'show')
+
+
+def outbound_action(
+    values: PrivacyValues, subject: Subject, surface: Literal['shares', 'exports']
+) -> Action:
+    """The action that governs what leaves the account on ``surface``: the stored one, or ``show`` while
+    :data:`OUTBOUND_COVERS_ENABLED` is off. Every reader of a stored ``shares`` or ``exports`` action (the text a share
+    serves, the names an export writes) calls this, so a column the app does not show cannot change what is served."""
+    if not OUTBOUND_COVERS_ENABLED:
+        return 'show'
+    return effective_action(values, subject, surface)
 
 
 def styles(values: PrivacyValues, sends: Send) -> Styles:

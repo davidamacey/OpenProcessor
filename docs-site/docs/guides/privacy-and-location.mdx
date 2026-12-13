@@ -74,7 +74,9 @@ defaults: plates are read, and every face and plate is shown.
   stored files are not changed. In 0.8.0 shares and zips are not blurred or covered: covering applies inside the app
   only, the Shares and Exports choices are stored but not offered or applied (`outbound_covers` is `false` in
   `GET .../privacy`), and a share, a share video or a zip sends the plain picture, with the share's own location and
-  metadata rules.
+  metadata rules. While they are not offered the stored Shares and Exports choices change nothing: a share serves plate
+  text and linked names, and an export writes the names of people, as under Show (a share's own plate text switch and the
+  deployment's plate text ceiling still apply).
   A face or plate that appears for less than one sampling interval of a video may have no box and is not covered.
   Dataset exports of a workspace are training data and are never changed. `PUT` replaces the whole row, so it
   names all six actions.
