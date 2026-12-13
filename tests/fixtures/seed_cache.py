@@ -155,6 +155,23 @@ def fingerprint_parts(conn: psycopg.Connection[Any]) -> dict[str, str]:
     return parts
 
 
+RECIPE_OPTIONS = '-c jit=off'
+"""The session a recipe writes in has JIT off, as the product's writers do: the application role
+(``APP_ROLE_SETTINGS`` in ``src/db/roles.py``) and the migrations that write a row through a function per row
+(``schema_0058``, ``schema_0081``). A recipe is the superuser, with the server's ``jit = on``, and a statement
+whose estimate crosses ``jit_above_cost`` compiles again on every call of a function it calls once per row
+(https://www.postgresql.org/docs/18/jit-decision.html): ``txt.deletion_keys`` of a generated or loaded column
+took 16 ms a call with JIT and 0.2 ms without it (seed server, 13 Dec), and the plate text and privacy seeds
+ran past every time limit. JIT changes no row and no plan, only the time to run one."""
+
+
+def recipe_connection(conninfo: str) -> psycopg.Connection[Any]:
+    """The connection a recipe gets: autocommit, ``ClientCursor``, JIT off (``RECIPE_OPTIONS``)."""
+    return psycopg.connect(
+        conninfo, autocommit=True, cursor_factory=psycopg.ClientCursor, options=RECIPE_OPTIONS
+    )
+
+
 def _foreign_key_count(conn: psycopg.Connection[Any], tables: Sequence[str]) -> int:
     row = conn.execute(_raw(_FOREIGN_KEY_COUNT), {'t': list(tables)}).fetchone()
     return int(row[0]) if row else 0
@@ -568,9 +585,7 @@ class SeedCache:
         try:
             with self._locks.hold(f'base:{key[:16]}', shared=True):
                 self._create(build, base)
-            with psycopg.connect(
-                self._s.conninfo(build), autocommit=True, cursor_factory=psycopg.ClientCursor
-            ) as conn:
+            with recipe_connection(self._s.conninfo(build)) as conn:
                 handle, records = run_recipe(conn, seed)
             self._end_sessions(build)
             final = policy.seed_name(seed.recipe_id, key, files_hash(records))
@@ -730,9 +745,7 @@ def seed_handle(database: _SeededDatabase, seed: Seed) -> Mapping[str, Any]:
     on its own database), the recipe run on that database as it always was."""
     if database.seed:
         return database.seed
-    with psycopg.connect(
-        database.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with recipe_connection(database.conninfo('super')) as conn:
         return policy.normalise_handle(seed.recipe(conn))
 
 

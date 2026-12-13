@@ -156,6 +156,11 @@ def _rows_and_a_session_left_open(conn: psycopg.Connection[Any]) -> dict[str, An
     return _thousand_rows_named(conn, 'left-open')
 
 
+def _jit_of_the_session(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    row = conn.execute('SHOW jit').fetchone()
+    return {'jit': row[0] if row else None}
+
+
 def _count(scratch: Scratch, database: str) -> int:
     with scratch.connect(database) as conn:
         row = conn.execute('SELECT count(*) FROM seed_rows').fetchone()
@@ -260,6 +265,16 @@ def test_a_session_the_recipe_left_on_its_build_does_not_stop_the_seed(scratch: 
         assert handle == {'rows': ROWS}
         assert _count(scratch, name) == ROWS
         assert scratch.entries(seed.recipe_id)
+    finally:
+        scratch.drop(name)
+
+
+def test_a_recipe_writes_with_jit_off(scratch: Scratch) -> None:
+    """As the product's writers do (``src/db/roles.py``): with JIT on, a function called once per row compiled
+    again on every row and the plate text seeds ran past every time limit."""
+    name, handle = scratch.copy(scratch.cache(), Seed(_jit_of_the_session))
+    try:
+        assert handle == {'jit': 'off'}
     finally:
         scratch.drop(name)
 
