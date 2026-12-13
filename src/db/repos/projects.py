@@ -267,6 +267,19 @@ async def id_for_slug(session: AsyncSession, slug: str) -> uuid.UUID | None:
     ).scalar_one_or_none()
 
 
+async def live_config_epochs(session: AsyncSession) -> list[Any]:
+    """``(slug, config_epoch)`` of every active or archived project."""
+    return list(
+        (
+            await session.execute(
+                select(Project.slug, Project.config_epoch).where(
+                    Project.status.in_(('active', 'archived'))
+                )
+            )
+        ).all()
+    )
+
+
 async def get_by_slug(session: AsyncSession, slug: str) -> ProjectRow | None:
     return await session.run_sync(get_by_slug_sync, slug)
 

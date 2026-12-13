@@ -29,21 +29,13 @@ async def poll_config_epochs(known: dict[str, int | None]) -> dict[str, int | No
     embedding-space resolver on each read (``note_config_epoch``), so a flip is seen within one poll.
     One indexed read of ``projects`` and one of the counter; nothing else is read.
     """
-    from sqlalchemy import select
-
-    from src.db.models.projects import Project
     from src.db.repos.config import get_epoch
+    from src.db.repos.projects import live_config_epochs
     from src.db.session import async_session_factory, deployment_tx
     from src.services.embedding_spaces.resolve import note_config_epoch
 
     async with async_session_factory()() as session, deployment_tx(session, 'poll config epochs'):
-        rows = (
-            await session.execute(
-                select(Project.slug, Project.config_epoch).where(
-                    Project.status.in_(('active', 'archived'))
-                )
-            )
-        ).all()
+        rows = await live_config_epochs(session)
         global_epoch = await get_epoch(session, None)
     current: dict[str, int | None] = {slug: int(epoch) for slug, epoch in rows}
     current[GLOBAL_EPOCH_KEY] = global_epoch

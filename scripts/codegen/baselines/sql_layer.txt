@@ -21,8 +21,6 @@ src/services/clustering/run.py (execute)	1	executes a statement outside src/db: 
 src/services/clustering/run.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/clustering/serving_cluster.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/clustering/serving_cluster.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/services/config_store/store_poll.py (core builder)	1	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
-src/services/config_store/store_poll.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/core_library.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/core_library.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/curation/dataset_import/rows.py (core builder)	18	builds a statement outside src/db: moves into a repository in SQC2 (plan 18 section 3.4)
