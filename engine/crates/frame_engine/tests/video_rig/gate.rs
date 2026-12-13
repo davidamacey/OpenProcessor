@@ -21,7 +21,7 @@ use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory, ReadsDone};
 
 use super::detections::Cuda;
-use super::{apply_arm, clips, load_models, models_dir, rig, settings_with};
+use super::{apply_arm, clips, load_models, models_dir, rig, settings_with, shipped_profiles};
 
 /// The card with the visual tracker's kernels, and the analyser's settings from the repository.
 pub struct Setup {
@@ -46,7 +46,7 @@ pub fn setup(slots_setting: Option<u32>) -> Setup {
         .build()
         .expect("runtime");
     load_models(&rt, &rig, &video);
-    let mut config = analyser_config(&video, &models).expect("detector facts");
+    let mut config = analyser_config(&video, &models, &shipped_profiles()).expect("detector facts");
     apply_arm(&mut config);
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
     let visual = Arc::new(DcfKernels::load(runtime).expect("the track kernels"));

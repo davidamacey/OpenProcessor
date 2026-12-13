@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
+use gpu_track::profile::Profile;
 
 use super::analyser::TrackCard;
 use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
@@ -299,4 +300,68 @@ pub fn yolo(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
         values[i * 6..(i + 1) * 6].copy_from_slice(r);
     }
     vec![tensor("output0", &[1, 300, 6], &values)]
+}
+
+/// The folder of the profiles the engine image ships.
+pub const SHIPPED_PROFILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/configs/tracker");
+
+/// A profile of one cascade group, `default`, over the tracker file `yaml`.
+///
+/// # Panics
+///
+/// When the file or the profile does not parse.
+#[must_use]
+pub fn profile(yaml: &str) -> Arc<Profile> {
+    profile_of(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"t.yml\"\nrules = \"previous\"\n",
+        &[("t.yml", yaml)],
+    )
+}
+
+/// The profile `toml` over the tracker files `files` (name, text), parsed from a folder made for it.
+///
+/// # Panics
+///
+/// When a file cannot be written or the profile does not parse.
+#[must_use]
+pub fn profile_of(toml: &str, files: &[(&str, &str)]) -> Arc<Profile> {
+    let dir = tempfile::tempdir().expect("a folder");
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).expect("a tracker file");
+    }
+    Arc::new(Profile::parse(toml, dir.path()).expect("a profile"))
+}
+
+/// The shipped group file with each `key: value` line of `edits` given its value.
+///
+/// # Panics
+///
+/// When a key is not in the file.
+#[must_use]
+pub fn shipped_group_with(edits: &[(&str, &str)]) -> String {
+    let mut text = std::fs::read_to_string(format!("{SHIPPED_PROFILES}/default_group.yml"))
+        .expect("the shipped group file");
+    for (key, value) in edits {
+        let prefix = format!("  {key}:");
+        let line = text
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{key} is not in the shipped group file"))
+            .to_owned();
+        let comment = line
+            .find('#')
+            .map_or(String::new(), |at| format!("    {}", &line[at..]));
+        text = text.replace(&line, &format!("{prefix} {value}{comment}"));
+    }
+    text
+}
+
+/// The shipped default profile, the correlation filter's tracker included, with `edits` made in its
+/// group file.
+#[must_use]
+pub fn shipped_profile_with(edits: &[(&str, &str)]) -> Arc<Profile> {
+    profile_of(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"t.yml\"\nrules = \"adopted\"\n",
+        &[("t.yml", &shipped_group_with(edits))],
+    )
 }

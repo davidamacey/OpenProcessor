@@ -10,6 +10,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use gpu_track::classes::ClassTrackers;
+
 use super::analyser::{AnalyserConfig, FrontCard, ObjectModel, StageSetup, TrackCard, stages};
 use super::models::{DetectorFacts, ModelFactsError};
 use super::proto::AnalyseRequest;
@@ -154,7 +156,7 @@ impl DetectorBook {
 
     fn check(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal> {
         if !request.run_objects {
-            return Ok(());
+            return self.check_profile(&[]);
         }
         let name = &request.object_model;
         if !self.detectors.is_ready(name) {
@@ -162,7 +164,16 @@ impl DetectorBook {
                 "model_not_loaded: {name}"
             )));
         }
-        self.known(name).map(drop)
+        self.check_profile(&self.known(name)?.labels)
+    }
+
+    /// The tracker profile against the class names of the detector a video runs: a profile the
+    /// labels cannot be resolved against refuses the video, naming why.
+    fn check_profile(&self, labels: &[String]) -> Result<(), TaskRefusal> {
+        let face_class = i32::try_from(labels.len()).unwrap_or(i32::MAX);
+        ClassTrackers::new(&self.shared.profile, labels, face_class)
+            .map(drop)
+            .map_err(|e| TaskRefusal::Precondition(format!("tracker_profile_refused: {e}")))
     }
 
     /// The configuration of the video `request` asks for.
@@ -253,22 +264,37 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
     }
 }
 
-/// The tracker's `maxShadowTrackingAge` in the frames the window builder counts (frames any
-/// detector ran on). A target ages only on its own detector's frames, so when one detector runs
-/// every `slow + 1`-th frame and the other every `fast + 1`-th, a target of the slower one is held
-/// for up to `(max_shadow + 1) * ceil((slow + 1) / (fast + 1))` counted frames. A video that runs
-/// one detector counts that detector's frames, which is the tracker's own age.
+/// The frames the window builder counts that a target of the profile may go unseen before the
+/// track expiry must end it: the largest over the groups of the group's `maxShadowTrackingAge`
+/// plus the frames it is held for re-association (`maxTrackletMatchingTimeSearchRange`), each in
+/// counted frames (frames any detector ran on). A target ages only on its own detector's frames,
+/// so when one detector runs every `slow + 1`-th frame and the other every `fast + 1`-th, a
+/// target of the slower one is held for up to `(held + 1) * ceil((slow + 1) / (fast + 1))` counted
+/// frames. A video that runs one detector counts that detector's frames, which is the tracker's
+/// own age.
 fn counted_shadow_age(config: &AnalyserConfig, objects: bool, faces: bool) -> u32 {
-    let shadow = config.tracker.targets.max_shadow_tracking_age;
+    let held = config
+        .profile
+        .groups()
+        .iter()
+        .map(|group| {
+            let tracker = &group.tracker;
+            tracker
+                .targets
+                .max_shadow_tracking_age
+                .saturating_add(tracker.trajectory.hold_frames())
+        })
+        .max()
+        .unwrap_or(0);
     if !(objects && faces) {
-        return shadow;
+        return held;
     }
     let (a, b) = (config.interval + 1, config.faces_interval + 1);
     let (slow, fast) = (a.max(b), a.min(b));
     if slow == fast {
-        return shadow;
+        return held;
     }
-    shadow.saturating_add(1).saturating_mul(slow.div_ceil(fast))
+    held.saturating_add(1).saturating_mul(slow.div_ceil(fast))
 }
 
 #[cfg(test)]
@@ -277,8 +303,6 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use gpu_track::config::TrackerConfig;
-
     use super::{DetectorBook, Detectors, MAX_VIDEO_DETECTORS, TaskRefusal, counted_shadow_age};
     use crate::video::analyser::{AnalyserConfig, FaceModel, ObjectModel};
     use crate::video::models::{DetectorFacts, ModelFactsError};
@@ -286,8 +310,6 @@ mod tests {
     use crate::wire::plan::FaceSpec;
 
     fn config(interval: u32, faces_interval: u32) -> AnalyserConfig {
-        let mut tracker = TrackerConfig::default();
-        tracker.targets.max_shadow_tracking_age = 51;
         AnalyserConfig {
             objects: Some(ObjectModel {
                 name: "objects".into(),
@@ -313,8 +335,9 @@ mod tests {
             labels: vec!["person".into()],
             interval,
             faces_interval,
-            tracker,
-            dcf: None,
+            profile: crate::video::test_support::profile(
+                "TargetManagement:\n  maxShadowTrackingAge: 51\n",
+            ),
             inputs: crate::video::settings::DetectorInputs::default(),
         }
     }
@@ -427,6 +450,37 @@ mod tests {
         let default = book.config_for(&request("objects")).expect("the default");
         assert_eq!(default.labels, ["person"]);
         assert_eq!(default.objects.as_ref().map(|m| m.input_size), Some(640));
+    }
+
+    #[test]
+    fn the_largest_age_of_any_group_is_the_one_the_expiry_must_exceed() {
+        let mut cfg = config(0, 0);
+        cfg.profile = crate::video::test_support::profile_of(
+            "[[group]]\nname = \"person\"\nclasses = [\"person\"]\nmode = \"cascade\"\ntracker = \"p.yml\"\n\
+             [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n",
+            &[
+                ("p.yml", "TargetManagement:\n  maxShadowTrackingAge: 120\n"),
+                ("d.yml", "TargetManagement:\n  maxShadowTrackingAge: 30\n"),
+            ],
+        );
+        assert_eq!(counted_shadow_age(&cfg, true, false), 120);
+    }
+
+    #[test]
+    fn a_profile_the_detectors_labels_cannot_be_resolved_against_refuses_the_video() {
+        let repository = Arc::new(Repository {
+            manifests: HashMap::from([("odd".to_owned(), Ok(detector(&["face", "car"])))]),
+            serving: Mutex::new(vec!["odd".into()]),
+            ..Repository::default()
+        });
+        let refused = book(repository)
+            .check(&request("odd"))
+            .expect_err("a detector with a class named face");
+        assert!(
+            matches!(&refused, TaskRefusal::Precondition(why)
+                if why.starts_with("tracker_profile_refused") && why.contains("face")),
+            "{refused:?}"
+        );
     }
 
     #[test]

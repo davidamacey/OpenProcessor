@@ -11,16 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_nn::kernels::{Options, open_runtime};
-use gpu_track::config::{TrackerConfig, VisualTrackerType};
-use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::DcfKernels;
+use gpu_track::profile::Profile;
 use gpu_video::VideoError;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-use super::analyser::{AnalyserConfig, FaceModel, ObjectModel};
+use super::analyser::{AnalyserConfig, FaceModel, ObjectModel, visual_params};
 use super::analysers::{Detectors, EngineAnalysers, OBJECT_FILL};
 use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
@@ -29,8 +28,8 @@ use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Decoders, Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
-    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, FaceInput, IDLE, OBJECT_THRESHOLD, TrackerKind,
-    TrackingRules, VideoSettings,
+    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, FaceInput, IDLE, OBJECT_THRESHOLD, TrackerProfile,
+    VideoSettings,
 };
 use super::stage::VideoCalls;
 use crate::engine::GpuPipeline;
@@ -39,9 +38,10 @@ use crate::repository::ModelRepository;
 use crate::settings::Settings;
 use crate::wire::plan::FaceSpec;
 
-/// The tracker's settings: the file the C++ engine ran with, read in place (one copy).
-const TRACKER_CONFIG: &str =
-    include_str!("../../../../video_engine/configs/tracker_nvdcf_perf.yml");
+/// The folder of the tracker profiles the engine image ships (`docker/frame-engine/Dockerfile`
+/// copies `engine/crates/frame_engine/configs/tracker/` there): `OP_VIDEO_TRACKER_PROFILE=<name>`
+/// reads `<name>.toml` from it.
+pub const SHIPPED_PROFILES: &str = "/usr/share/openprocessor/tracker-profiles";
 /// The faces the engine keeps per frame: `topk` of `faces_primary.txt`, the C++ engine's cap.
 const MAX_FACES: u32 = 300;
 /// `IoU` above which two face boxes are one (`faces.nms` of the photo plan).
@@ -79,10 +79,16 @@ impl VideoTask {
 /// The analyser's settings for the default request, from the models on disk: the object detector
 /// the deployment names (`OP_VIDEO_OBJECT_MODEL`) is the one it runs.
 ///
+/// `shipped` is the folder of the profiles the image ships ([`SHIPPED_PROFILES`]).
+///
 /// # Errors
 ///
-/// A detector has no readable manifest, or the tracker's settings do not parse.
-pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig, ModelFactsError> {
+/// A detector has no readable manifest, or the tracker profile is refused.
+pub fn analyser_config(
+    s: &VideoSettings,
+    root: &Path,
+    shipped: &Path,
+) -> Result<AnalyserConfig, ModelFactsError> {
     let objects = models::object_detector(root, &s.object_model)?;
     let faces = models::face_detector(root, &s.face_model)?;
     if s.inputs.faces == FaceInput::Rect && faces.input_size != RECT_FACE_SIDE {
@@ -91,8 +97,7 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
             s.face_model, faces.input_size
         )));
     }
-    let (tracker, dcf) = tracker_config(s)
-        .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
+    let profile = tracker_profile(&s.tracker_profile, shipped).map_err(ModelFactsError::Invalid)?;
     Ok(AnalyserConfig {
         objects: Some(ObjectModel {
             name: s.object_model.clone(),
@@ -118,47 +123,25 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
         labels: objects.labels,
         interval: s.object_interval,
         faces_interval: s.object_interval,
-        tracker,
-        dcf,
+        profile: Arc::new(profile),
         inputs: s.inputs,
     })
 }
 
-/// The tracker the settings choose: the tracker file's keys, with no visual tracker for
-/// `OP_VIDEO_TRACKER=sort` and `OP_VIDEO_TRACKER_FEATURE_LEVEL` over the file's
-/// `featureImgSizeLevel`; with the correlation filter's tables when the visual tracker is on.
-///
-/// Over the file's keys, the rules the video gate adopted (plan 05 section 3.5, lane
-/// v8-video-interval): a frame the detector skipped counts toward a target's age (FR5), and the
-/// recovery stage runs by overlap and where last seen, within its age bound (`gpu_track::sort`).
-/// On the 91 judged clips they bring coverage, purity and tracks per appearance to at least the
-/// other arm's, at no detector cost. `OP_VIDEO_FACE_TRACKING=previous` keeps the file's keys alone
-/// (arm B0).
+/// The tracker profile `OP_VIDEO_TRACKER_PROFILE` names: a shipped profile's file in `shipped`, or
+/// the file at the path given. The adopted tracking rules (plan 05 section 3.5, lane
+/// v8-video-interval: a frame the detector skipped counts toward a target's age, and the recovery
+/// stage runs by overlap and where last seen) are each group's own `rules`, set in the file.
 ///
 /// # Errors
 ///
-/// The tracker file or the tables do not build.
-pub fn tracker_config(s: &VideoSettings) -> Result<(TrackerConfig, Option<DcfParams>), String> {
-    let mut tracker = TrackerConfig::parse(TRACKER_CONFIG).map_err(|e| e.to_string())?;
-    let targets = &mut tracker.targets;
-    if s.tracking_rules == TrackingRules::Adopted {
-        targets.age_skipped_frames = true;
-        targets.recovery.by_overlap = true;
-        targets.recovery.where_last_seen = true;
-    }
-    match s.tracker {
-        TrackerKind::Sort => tracker.visual.tracker = VisualTrackerType::None,
-        TrackerKind::Nvdcf => {
-            if let Some(level) = s.feature_level {
-                tracker.visual.feature_img_size_level = level;
-            }
-        }
-    }
-    let dcf = (tracker.visual.tracker == VisualTrackerType::Dcf)
-        .then(|| DcfParams::from_config(&tracker))
-        .transpose()
-        .map_err(|e| e.to_string())?;
-    Ok((tracker, dcf))
+/// The text naming the setting, and the group or file the profile is refused for.
+pub fn tracker_profile(source: &TrackerProfile, shipped: &Path) -> Result<Profile, String> {
+    let path = match source {
+        TrackerProfile::Shipped(name) => shipped.join(format!("{name}.toml")),
+        TrackerProfile::File(path) => path.clone(),
+    };
+    Profile::from_file(&path).map_err(|e| format!("OP_VIDEO_TRACKER_PROFILE: {e}"))
 }
 
 /// The correlation filter's kernels on card 0, on a kernel runtime of their own (the models' runtime
@@ -318,8 +301,13 @@ pub fn start<C: VideoCalls>(
     listener: TcpListener,
     res: Resources<C>,
 ) -> Result<VideoTask, String> {
-    let config = analyser_config(&video, &res.model_dir).map_err(|e| e.to_string())?;
-    let visual = config.dcf.is_some().then(visual_kernels).transpose()?;
+    let config = analyser_config(&video, &res.model_dir, Path::new(SHIPPED_PROFILES))
+        .map_err(|e| e.to_string())?;
+    let visual = visual_params(&config.profile)?
+        .iter()
+        .any(Option::is_some)
+        .then(visual_kernels)
+        .transpose()?;
     let card = Card::new(res.parts, tokio::runtime::Handle::current(), visual)
         .map_err(|e| format!("the video kernels: {e}"))?;
     let identity = gpu_frame::device_identity(CARD).map_err(|e| format!("no CUDA device: {e}"))?;
@@ -445,22 +433,23 @@ pub async fn spawn(
 
 #[cfg(test)]
 mod tests {
-    use gpu_track::config::{RECOVERY_MAX_AGE, VisualTrackerType};
+    use gpu_track::config::VisualTrackerType;
+    use gpu_track::profile::Profile;
 
     use std::collections::BTreeSet;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
     use gpu_video::VideoError;
     use gpu_video::demux::StreamInfo;
     use gpu_video::session::Decoder;
 
-    use super::{MAX_FACES, RepositoryDetectors, facts, open_decoders, tracker_config};
+    use super::{MAX_FACES, RepositoryDetectors, facts, open_decoders, tracker_profile};
     use crate::proto::{ModelConfig, ModelStatistics};
     use crate::repository::{IndexEntry, ModelRepository, RepositoryError};
     use crate::video::analysers::Detectors;
     use crate::video::service::Decoders;
-    use crate::video::settings::VideoSettings;
+    use crate::video::settings::{TrackerProfile, VideoSettings};
     use crate::wire::contract::TensorModel;
 
     /// A repository that loads what it is asked to and serves it.
@@ -632,65 +621,82 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_default_tracker_is_the_files_visual_tracker() {
-        let (tracker, dcf) = tracker_config(&settings(&[])).expect("tracker");
-        assert_eq!(tracker.visual.tracker, VisualTrackerType::Dcf);
-        assert_eq!(tracker.visual.feature_img_size_level, 2);
-        assert!(dcf.is_some());
+    fn shipped() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/configs/tracker"))
+    }
+
+    fn profile(name: &str) -> Profile {
+        tracker_profile(&TrackerProfile::Shipped(name.to_owned()), shipped()).expect(name)
+    }
+
+    /// The tracker file the C++ engine ran with, as the service ran it before profiles: the
+    /// file's keys with the rules the gate adopted.
+    fn the_cpp_engines_tracker() -> gpu_track::config::TrackerConfig {
+        let mut tracker = gpu_track::config::TrackerConfig::parse(include_str!(
+            "../../../../video_engine/configs/tracker_nvdcf_perf.yml"
+        ))
+        .expect("the file");
+        tracker.targets.age_skipped_frames = true;
+        tracker.targets.recovery.by_overlap = true;
+        tracker.targets.recovery.where_last_seen = true;
+        tracker
     }
 
     #[test]
-    fn the_service_adds_the_rules_the_gate_adopted_to_the_files_keys() {
-        // Plan 05 section 3.5: skipped frames count toward the age (FR5) and the recovery stage
-        // runs by overlap and where last seen, within its age bound; both trackers.
-        for vars in [&[][..], &[("OP_VIDEO_TRACKER", "sort")][..]] {
-            let (tracker, _) = tracker_config(&settings(vars)).expect("tracker");
-            let t = &tracker.targets;
-            assert!(t.age_skipped_frames);
-            assert!(t.recovery.by_overlap && t.recovery.where_last_seen);
-            assert_eq!(t.recovery.max_age, RECOVERY_MAX_AGE);
-        }
+    fn the_default_profile_is_todays_tracker_in_one_group_for_every_class() {
+        let profile = profile("default");
+        let [group] = profile.groups() else {
+            panic!("one group");
+        };
+        assert_eq!(group.name, "default");
+        assert!(group.classes.is_empty() && group.reid.is_none());
+        assert_eq!(group.tracker, the_cpp_engines_tracker());
+        assert_eq!(group.tracker.visual.tracker, VisualTrackerType::Dcf);
+        assert_eq!(group.tracker.visual.feature_img_size_level, 2);
     }
 
     #[test]
-    fn the_previous_rules_leave_the_files_keys_alone_and_differ_only_in_the_adopted_ones() {
-        // Plan 05 section 3.5, arm B0 against Y3: the three keys the gate turned on.
-        let (adopted, _) = tracker_config(&settings(&[])).expect("adopted");
-        let (previous, _) =
-            tracker_config(&settings(&[("OP_VIDEO_FACE_TRACKING", "previous")])).expect("previous");
-        assert!(!previous.targets.age_skipped_frames);
+    fn the_sort_profile_is_the_same_keys_with_no_visual_tracker() {
+        let mut want = the_cpp_engines_tracker();
+        want.visual.tracker = VisualTrackerType::None;
+        assert_eq!(profile("sort").default_group().tracker, want);
+    }
+
+    #[test]
+    fn the_previous_profile_leaves_the_files_keys_alone() {
+        let mut want = the_cpp_engines_tracker();
+        want.targets.age_skipped_frames = false;
+        want.targets.recovery.by_overlap = false;
+        want.targets.recovery.where_last_seen = false;
+        assert_eq!(profile("previous").default_group().tracker, want);
+    }
+
+    #[test]
+    fn a_profile_that_is_not_there_or_not_valid_is_refused_naming_the_setting() {
+        let missing = tracker_profile(&TrackerProfile::Shipped("nope".into()), shipped())
+            .expect_err("no such profile");
         assert!(
-            !previous.targets.recovery.by_overlap && !previous.targets.recovery.where_last_seen
+            missing.starts_with("OP_VIDEO_TRACKER_PROFILE: "),
+            "{missing}"
         );
-        let mut restored = adopted.clone();
-        restored.targets.age_skipped_frames = false;
-        restored.targets.recovery.by_overlap = false;
-        restored.targets.recovery.where_last_seen = false;
-        assert_eq!(restored, previous);
-        assert_ne!(adopted, previous);
-    }
-
-    #[test]
-    fn sort_turns_the_visual_tracker_off_and_keeps_the_other_keys() {
-        let (tracker, dcf) =
-            tracker_config(&settings(&[("OP_VIDEO_TRACKER", "sort")])).expect("sort");
-        let (file, _) = tracker_config(&settings(&[])).expect("file");
-        assert_eq!(tracker.visual.tracker, VisualTrackerType::None);
-        assert!(dcf.is_none());
-        assert_eq!(tracker.targets, file.targets);
-        assert_eq!(tracker.association, file.association);
-    }
-
-    #[test]
-    fn the_feature_level_replaces_the_files_and_sizes_the_filter() {
-        let (small, small_dcf) =
-            tracker_config(&settings(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", "1")])).expect("1");
-        let (large, large_dcf) =
-            tracker_config(&settings(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", "5")])).expect("5");
-        assert_eq!(small.visual.feature_img_size_level, 1);
-        assert_eq!(large.visual.feature_img_size_level, 5);
-        assert!(small_dcf.expect("dcf").n < large_dcf.expect("dcf").n);
+        let dir = tempfile::tempdir().expect("a folder");
+        let file = dir.path().join("p.toml");
+        std::fs::write(
+            dir.path().join("t.yml"),
+            "%YAML:1.0\nBaseConfig:\n  checkClassMatch: 1\n",
+        )
+        .expect("a tracker file");
+        std::fs::write(
+            &file,
+            "[[group]]\nname = \"person\"\nmode = \"cascade\"\ntracker = \"t.yml\"\n",
+        )
+        .expect("a profile");
+        let refused =
+            tracker_profile(&TrackerProfile::File(file), shipped()).expect_err("no default group");
+        assert!(
+            refused.contains("OP_VIDEO_TRACKER_PROFILE") && refused.contains("default"),
+            "{refused}"
+        );
     }
 
     /// The face cap is the C++ engine's `topk` (`faces_primary.txt`), read from the file the engine ran with.

@@ -97,8 +97,10 @@ fn model_names_follow_the_repository_rule() {
 fn the_interval_and_the_tracker_default_to_the_cpp_engines() {
     let s = read(&[]).expect("defaults");
     assert_eq!(s.object_interval, 1);
-    assert_eq!(s.tracker, TrackerKind::Nvdcf);
-    assert_eq!(s.feature_level, None);
+    assert_eq!(
+        s.tracker_profile,
+        TrackerProfile::Shipped("default".to_owned())
+    );
 }
 
 #[test]
@@ -121,76 +123,36 @@ fn the_interval_reads_zero_to_four_and_refuses_the_rest_by_name() {
 }
 
 #[test]
-fn the_tracker_is_nvdcf_or_sort_and_anything_else_is_refused_by_name() {
+fn the_tracker_profile_is_a_shipped_name_or_an_absolute_file() {
     assert_eq!(
-        read(&[("OP_VIDEO_TRACKER", "sort")]).expect("sort").tracker,
-        TrackerKind::Sort
+        read(&[("OP_VIDEO_TRACKER_PROFILE", "sort")])
+            .expect("a name")
+            .tracker_profile,
+        TrackerProfile::Shipped("sort".to_owned())
     );
     assert_eq!(
-        read(&[("OP_VIDEO_TRACKER", "NvDCF")])
-            .expect("nvdcf")
-            .tracker,
-        TrackerKind::Nvdcf
-    );
-    for bad in ["deepsort", "iou", "1"] {
-        let err = read(&[("OP_VIDEO_TRACKER", bad)]).expect_err(bad);
-        assert!(err.to_string().contains("OP_VIDEO_TRACKER"), "{err}");
-    }
-}
-
-#[test]
-fn the_feature_level_reads_the_documented_range_and_needs_the_visual_tracker() {
-    for level in 1..=5u32 {
-        let text = level.to_string();
-        assert_eq!(
-            read(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", text.as_str())])
-                .expect("level")
-                .feature_level,
-            Some(level)
-        );
-    }
-    for bad in ["0", "6", "two"] {
-        let err = read(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", bad)]).expect_err(bad);
-        assert!(
-            err.to_string().contains("OP_VIDEO_TRACKER_FEATURE_LEVEL"),
-            "{err}"
-        );
-    }
-    let err = read(&[
-        ("OP_VIDEO_TRACKER", "sort"),
-        ("OP_VIDEO_TRACKER_FEATURE_LEVEL", "1"),
-    ])
-    .expect_err("a feature level without a visual tracker");
-    assert!(
-        err.to_string().contains("OP_VIDEO_TRACKER_FEATURE_LEVEL"),
-        "{err}"
+        read(&[("OP_VIDEO_TRACKER_PROFILE", "/etc/op/tracker/mine.toml")])
+            .expect("a path")
+            .tracker_profile,
+        TrackerProfile::File("/etc/op/tracker/mine.toml".into())
     );
 }
 
 #[test]
-fn the_tracking_rules_default_to_the_adopted_ones_and_previous_is_a_choice() {
-    assert_eq!(
-        read(&[]).expect("default").tracking_rules,
-        TrackingRules::Adopted
-    );
-    for (text, want) in [
-        ("adopted", TrackingRules::Adopted),
-        ("PREVIOUS", TrackingRules::Previous),
+fn a_tracker_profile_that_is_neither_is_refused_by_name() {
+    for bad in [
+        "../default",
+        "mine.toml/..",
+        "relative/profile.toml",
+        "a b",
+        "/",
     ] {
-        let s = read(&[("OP_VIDEO_FACE_TRACKING", text)]).expect(text);
-        assert_eq!(s.tracking_rules, want);
+        let err = read(&[("OP_VIDEO_TRACKER_PROFILE", bad)]).expect_err(bad);
+        assert!(
+            err.to_string().contains("OP_VIDEO_TRACKER_PROFILE"),
+            "{bad}: {err}"
+        );
     }
-}
-
-#[test]
-fn an_unknown_tracking_rule_is_refused_and_names_the_allowed_values() {
-    let err = read(&[("OP_VIDEO_FACE_TRACKING", "y3")]).expect_err("y3");
-    let text = err.to_string();
-    assert!(text.contains("OP_VIDEO_FACE_TRACKING"), "{text}");
-    assert!(
-        text.contains("adopted") && text.contains("previous"),
-        "{text}"
-    );
 }
 
 #[test]
