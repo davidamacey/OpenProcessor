@@ -22,6 +22,7 @@ vi.mock('$lib/api_libraryPhones', () => ({
   getPhonePairing: (...a: unknown[]) => getPhonePairing(...a),
   decidePhonePairing: (...a: unknown[]) => decidePhonePairing(...a),
 }));
+vi.mock('$lib/sse', () => ({ subscribeCurationEvents: () => ({ close: vi.fn() }) }));
 vi.mock('$lib/library/qrMatrix', () => ({
   qrDrawing: (text: string) => ({ size: 21, path: `M0 0h1v1h-1z-${text.length}` }),
 }));
