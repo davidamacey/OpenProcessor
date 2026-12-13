@@ -16,6 +16,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 
@@ -36,28 +37,36 @@ BOXED = 400
 """Items ``1..BOXED`` (by key) hold an accepted box; the next 100 are ``no_region_visible``."""
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = new_project(conn)
+    seed_items(conn, project, PHOTOS)
+    conn.execute(
+        'WITH ranked AS (SELECT item_key, row_number() OVER (ORDER BY item_key) n '
+        'FROM item_state WHERE project_id = %s) '
+        "UPDATE item_state s SET region_status = CASE WHEN r.n <= %s THEN 'detected' "
+        "ELSE 'no_region_visible' END FROM ranked r WHERE s.item_key = r.item_key AND r.n <= %s",
+        (project, BOXED, BOXED + 100),
+    )
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
+        "SELECT project_id, item_key, 'b1', '{0.1,0.1,0.5,0.5}', 'accepted', 0 "
+        "FROM item_state WHERE project_id = %s AND region_status = 'detected'",
+        (project,),
+    )
+    conn.execute('ANALYZE item_state')
+    conn.execute('ANALYZE box_state')
+    conn.execute('ANALYZE photos')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items', 'box_state')
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any) -> tuple[Any, uuid.UUID]:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = new_project(conn)
-        seed_items(conn, project, PHOTOS)
-        conn.execute(
-            'WITH ranked AS (SELECT item_key, row_number() OVER (ORDER BY item_key) n '
-            'FROM item_state WHERE project_id = %s) '
-            "UPDATE item_state s SET region_status = CASE WHEN r.n <= %s THEN 'detected' "
-            "ELSE 'no_region_visible' END FROM ranked r WHERE s.item_key = r.item_key AND r.n <= %s",
-            (project, BOXED, BOXED + 100),
-        )
-        conn.execute(
-            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
-            "SELECT project_id, item_key, 'b1', '{0.1,0.1,0.5,0.5}', 'accepted', 0 "
-            "FROM item_state WHERE project_id = %s AND region_status = 'detected'",
-            (project,),
-        )
-        conn.execute('ANALYZE item_state')
-        conn.execute('ANALYZE box_state')
-        conn.execute('ANALYZE photos')
-    return pg, project
+    return pg, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _photos(pg: Any, project: uuid.UUID, limit: int) -> list[tuple[uuid.UUID, str]]:

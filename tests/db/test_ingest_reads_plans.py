@@ -22,6 +22,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.items import pending_region_counts_statement
@@ -39,6 +40,38 @@ SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 PENDING = ['pending_detection', 'pending_verification']
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    detections_and_results(conn, project)
+    neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS, spread=True)
+    conn.execute(
+        'INSERT INTO sum_photos (project_id, source, located, n) '
+        'SELECT project_id, source, false, count(*) FROM photos GROUP BY 1, 2'
+    )
+    # an append-only table lies in the order the rows arrived, which is what a BRIN needs to narrow
+    # a time range; the seed wrote one project after another, so put the heap in time order
+    conn.execute('CREATE INDEX tmp_photos_created ON photos (created_at)')
+    conn.execute('CLUSTER photos USING tmp_photos_created')
+    conn.execute('DROP INDEX tmp_photos_created')
+    conn.execute('VACUUM ANALYZE photos')  # summarises the BRIN ranges of the rewritten rows
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'item_region_results',
+        'detections',
+        'sum_photos',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -51,22 +84,8 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        detections_and_results(conn, project)
-        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS, spread=True)
-        conn.execute(
-            'INSERT INTO sum_photos (project_id, source, located, n) '
-            'SELECT project_id, source, false, count(*) FROM photos GROUP BY 1, 2'
-        )
-        # an append-only table lies in the order the rows arrived, which is what a BRIN needs to narrow
-        # a time range; the seed wrote one project after another, so put the heap in time order
-        conn.execute('CREATE INDEX tmp_photos_created ON photos (created_at)')
-        conn.execute('CLUSTER photos USING tmp_photos_created')
-        conn.execute('DROP INDEX tmp_photos_created')
-        conn.execute('VACUUM ANALYZE photos')  # summarises the BRIN ranges of the rewritten rows
-        conn.execute('ANALYZE')
-        yield conn, project
+        handle = seed_handle(pg, PG_SEED)
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _explain(conn: Any, statement: Any) -> str:

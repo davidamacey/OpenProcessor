@@ -19,6 +19,7 @@ from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_item_rows, seed_photos
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fixtures.seed_cache import Seed, seed_handle
 from test_audit_reads import _machine_label
 from test_label_writes import CARS, TRUCKS, Seeded, _label
 
@@ -409,44 +410,60 @@ def _plan(conn: Any, sql: str) -> str:
     return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
 
 
-@pytest.fixture(scope='module')
-def big_project(pg: Any) -> uuid.UUID:
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
     """A project of 100,000 objects beside two others' of 100,000 each, their keys mixed as a deployment that
     ingests into several projects at once leaves them (module-wide: one seed). Seeded one project after the
     other the project's keys are one contiguous run and the primary key walk is as cheap as its own index."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        neighbours = [new_project(conn), new_project(conn)]
-        project = new_project(conn)
-        seed_photos(conn, [*neighbours, project], 100_000)
-        for one in (*neighbours, project):
-            seed_item_rows(conn, one)
-        conn.execute(
-            "UPDATE item_state SET class_source = 'human' WHERE project_id = %s AND class_validated",
-            (project,),
-        )
-        # a deployment of 5,000 projects, each with a past freeze, for the two lock lookups
-        conn.execute(
-            "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 5000) g"
-        )
-        conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
-            "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
-            "'bulk-' || g, 'active', 'projects/bulk-' || g, "
-            "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 5000) g"
-        )
-        conn.execute(
-            'INSERT INTO holdout_freezes (project_id, is_current, source, item_count, frozen_by) '
-            "SELECT id, false, 'draw', 1, 'test' FROM projects WHERE slug LIKE 'bulk-%'"
-        )
-        # the item summary of the project, beside four rows for each of the 5,000 others
-        fill_item_summary(conn, project)
-        conn.execute(
-            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
-            "class_validated, excluded, holdout, n) SELECT p.id, 'camera', c, '', '', false, "
-            "false, false, 10 FROM projects p, generate_series(0, 3) c WHERE p.slug LIKE 'bulk-%'"
-        )
-        conn.execute('VACUUM ANALYZE')
-    return project
+    neighbours = [new_project(conn), new_project(conn)]
+    project = new_project(conn)
+    seed_photos(conn, [*neighbours, project], 100_000)
+    for one in (*neighbours, project):
+        seed_item_rows(conn, one)
+    conn.execute(
+        "UPDATE item_state SET class_source = 'human' WHERE project_id = %s AND class_validated",
+        (project,),
+    )
+    # a deployment of 5,000 projects, each with a past freeze, for the two lock lookups
+    conn.execute(
+        "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 5000) g"
+    )
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
+        "'bulk-' || g, 'active', 'projects/bulk-' || g, "
+        "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 5000) g"
+    )
+    conn.execute(
+        'INSERT INTO holdout_freezes (project_id, is_current, source, item_count, frozen_by) '
+        "SELECT id, false, 'draw', 1, 'test' FROM projects WHERE slug LIKE 'bulk-%'"
+    )
+    # the item summary of the project, beside four rows for each of the 5,000 others
+    fill_item_summary(conn, project)
+    conn.execute(
+        'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+        "class_validated, excluded, holdout, n) SELECT p.id, 'camera', c, '', '', false, "
+        "false, false, 10 FROM projects p, generate_series(0, 3) c WHERE p.slug LIKE 'bulk-%'"
+    )
+    conn.execute('VACUUM ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'sum_items',
+        'projects',
+        'holdout_freezes',
+    ),
+)
+
+
+@pytest.fixture(scope='module')
+def big_project(pg: Any) -> uuid.UUID:
+    return uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def test_the_cohort_page_walks_the_projects_item_state_keys_in_order(

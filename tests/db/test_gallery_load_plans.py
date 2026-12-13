@@ -18,6 +18,7 @@ import _library_gf_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
 
 from src.db.repos import claims as claim_repo, entities, gallery_state, photo_state
@@ -98,27 +99,41 @@ def _project_album_members(conn: Any, gallery: seed.Gallery) -> None:
     conn.execute('VACUUM ANALYZE membership_state')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    gallery = seed.seed_gallery(conn)
+    _project_album_members(conn, gallery)
+    return {
+        'project': str(gallery.project),
+        'album': gallery.album,
+        'photos': gallery.photo_keys,
+        'op': str(gallery.op),
+    }
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
+    project = uuid.UUID(handle['project'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        gallery = seed.seed_gallery(conn)
-        _project_album_members(conn, gallery)
         entity_keys = [
             r[0]
             for r in conn.execute(
                 'SELECT entity_key FROM entities WHERE project_id = %s ORDER BY entity_key LIMIT 50',
-                (gallery.project,),
+                (project,),
             )
         ]
         yield (
             conn,
             {
-                'p': gallery.project,
-                'photos': gallery.photo_keys,
-                'entities': [gallery.album],
-                'entity': gallery.album,
+                'p': project,
+                'photos': handle['photos'],
+                'entities': [handle['album']],
+                'entity': handle['album'],
                 'faces': [uuid.uuid4() for _ in range(50)],
                 'face_keys': list(range(1, 51)),
                 'keys': entity_keys,
@@ -127,10 +142,10 @@ def planner(pg):
                     for r in conn.execute(
                         'SELECT entity_id FROM entities WHERE project_id = %s ORDER BY entity_key '
                         'LIMIT 50',
-                        (gallery.project,),
+                        (project,),
                     )
                 ],
-                'op': gallery.op,
+                'op': uuid.UUID(handle['op']),
                 'after': 0,
                 'n': 1000,
             },

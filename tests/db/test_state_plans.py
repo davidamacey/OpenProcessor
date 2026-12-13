@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from typing import Any
 
 import _storage_seed as seed
@@ -19,6 +20,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import PLAN_ROWS, new_project, seed_items
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -31,6 +33,58 @@ from src.db.repos.upserts import any_of
 pytestmark = pytest.mark.db
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    projects = [new_project(conn), new_project(conn)]
+    for owned in projects:
+        seed_items(conn, owned, PLAN_ROWS)
+    project = projects[1]
+    # a box per object, and the deltas the compactor has not yet folded (it folds at 10,000)
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
+        "SELECT project_id, item_key, 'b1', '{0,0,1,1}', 'detected', 0 FROM item_state "
+        'WHERE project_id = ANY(%s)',
+        (projects,),
+    )
+    # a deployment of 200 more projects, each with its own unfolded deltas
+    conn.execute(
+        "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 200) g"
+    )
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
+        "'bulk-' || g, 'active', 'projects/bulk-' || g, "
+        "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 200) g"
+    )
+    conn.execute(
+        'INSERT INTO sum_deltas (project_id, kind, n) SELECT p.id, 1, 1 FROM projects p, '
+        "generate_series(1, 250) WHERE p.id = ANY(%s) OR p.slug LIKE 'bulk-%%'",
+        (projects,),
+    )
+    detector = seed.analyser(conn)
+    # the partial detector index holds the 1 % of objects a detector gave a box to
+    conn.execute(
+        'UPDATE item_state SET detector_analyser_id = %s WHERE project_id = %s '
+        'AND item_key %% 100 = 0',
+        (detector, project),
+    )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'sum_items',
+        'box_state',
+        'sum_deltas',
+        'projects',
+    ),
+)
 
 
 @pytest.fixture(scope='module')
@@ -46,41 +100,7 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        projects = [new_project(conn), new_project(conn)]
-        for owned in projects:
-            seed_items(conn, owned, PLAN_ROWS)
-        project = projects[1]
-        # a box per object, and the deltas the compactor has not yet folded (it folds at 10,000)
-        conn.execute(
-            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
-            "SELECT project_id, item_key, 'b1', '{0,0,1,1}', 'detected', 0 FROM item_state "
-            'WHERE project_id = ANY(%s)',
-            (projects,),
-        )
-        # a deployment of 200 more projects, each with its own unfolded deltas
-        conn.execute(
-            "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 200) g"
-        )
-        conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
-            "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
-            "'bulk-' || g, 'active', 'projects/bulk-' || g, "
-            "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 200) g"
-        )
-        conn.execute(
-            'INSERT INTO sum_deltas (project_id, kind, n) SELECT p.id, 1, 1 FROM projects p, '
-            "generate_series(1, 250) WHERE p.id = ANY(%s) OR p.slug LIKE 'bulk-%%'",
-            (projects,),
-        )
-        detector = seed.analyser(conn)
-        # the partial detector index holds the 1 % of objects a detector gave a box to
-        conn.execute(
-            'UPDATE item_state SET detector_analyser_id = %s WHERE project_id = %s '
-            'AND item_key %% 100 = 0',
-            (detector, project),
-        )
-        conn.execute('ANALYZE')
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def explain(conn: Any, statement: Any, params: dict[str, Any] | None = None) -> str:

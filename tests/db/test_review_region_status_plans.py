@@ -8,10 +8,12 @@ beside another of the same size; a hundredth of them are verifier-rejected."""
 from __future__ import annotations
 
 import asyncio
+import uuid
 
 import psycopg
 import pytest
 from _item_read_support import PlanSession, seed_plan_world, seeded_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
 from src.db.queries.item_filter.review import REGION_STATUS_FILTERS, region_status_sql
@@ -26,6 +28,21 @@ EXTRA = visibility_clauses(include_test=False, include_excluded=False)
 STATUSES = [s for s in REGION_STATUS_FILTERS if s != 'all']
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed_plan_world(conn)
+    conn.execute(
+        'UPDATE item_state SET region_count = 1, region_status = CASE WHEN item_key %% 100 = 0 '
+        "THEN 'verify_rejected' ELSE 'detected' END, "
+        'region_rejected_count = (item_key %% 100 = 0)::int WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute('VACUUM ANALYZE item_state')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items'))
+
+
 @pytest.fixture(scope='module')
 def region_world(pg):
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -33,15 +50,7 @@ def region_world(pg):
         if seeded is not None:
             yield conn, seeded
             return
-        project = seed_plan_world(conn)
-        conn.execute(
-            'UPDATE item_state SET region_count = 1, region_status = CASE WHEN item_key %% 100 = 0 '
-            "THEN 'verify_rejected' ELSE 'detected' END, "
-            'region_rejected_count = (item_key %% 100 = 0)::int WHERE project_id = %s',
-            (project,),
-        )
-        conn.execute('VACUUM ANALYZE item_state')
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _check(plans: list[str], status: str) -> None:

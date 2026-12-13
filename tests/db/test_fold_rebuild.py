@@ -25,6 +25,7 @@ from _app_plan import app_explain
 from _item_read_support import new_project, seed_plan_world
 from _library_gf_seed import builder_for, library_photos, library_project
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event, text
 
 from src.db.repos.photo_state import store_photo_states
@@ -195,6 +196,88 @@ async def test_a_rebuild_during_labelling_loses_no_claim(world: World) -> None:
     assert await rebuild(world.project) == 0  # the state the race left is the fold of the record
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed_plan_world(conn)
+    # a chunk of 1,000 keys joins its photos by hash against a table of 200,000 rows (cost is
+    # level there); a library's photo table is far larger, which this filler stands for
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+        "height, frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', "
+        "16), 'hex'), 'f' || g, 1, 1, 1, 1, 'x', 'camera' FROM generate_series(1, 1000000) g",
+        (new_project(conn),),
+    )
+    conn.execute('VACUUM ANALYZE photos')
+    # a detector box for every object, as the families the rebuild folds back are read
+    conn.execute(
+        'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
+        "confidence) SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}'::real[], 'car', "
+        '0.9 FROM item_state ON CONFLICT DO NOTHING',
+        (seed.analyser(conn),),
+    )
+    det = seed.analyser(conn)
+    for sql in (
+        (
+            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, '
+            "class_name, outcome) SELECT item_key, project_id, 'vlm', %s, 'car', 'matched' "
+            'FROM item_state'
+        ),
+        (
+            'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+            "SELECT item_key, project_id, %s, 'detected' FROM item_state"
+        ),
+        (
+            'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, '
+            "region_seq, bbox, state) SELECT project_id, item_key, 'b1', %s, 1, "
+            "'{0,0,1,1}'::real[], 'proposed' FROM item_state"
+        ),
+    ):
+        conn.execute(sql + ' ON CONFLICT DO NOTHING', (det,))
+    conn.execute(
+        'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
+        "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes ON CONFLICT DO NOTHING",
+        (det,),
+    )
+    # the library's other boxes and their texts (foreign keys off for this filler only): a chunk
+    # reads its texts through region_boxes, and at 200,000 texts a hash join is level in cost
+    conn.execute('SET session_replication_role = replica')
+    filler = new_project(conn)
+    conn.execute(
+        'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
+        "state) SELECT %s, 50000000 + g, 'b1', %s, 1, '{0,0,1,1}'::real[], 'proposed' "
+        'FROM generate_series(1, 1000000) g',
+        (filler, det),
+    )
+    conn.execute(
+        'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
+        "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes WHERE project_id = %s",
+        (det, filler),
+    )
+    conn.execute('SET session_replication_role = DEFAULT')
+    # a registry of 1,000 classes for each of the two projects
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) '
+        'SELECT DISTINCT project_id, 1000 FROM item_state ON CONFLICT DO NOTHING'
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "SELECT p, g, 'c' || g, 'c' || g FROM (SELECT DISTINCT project_id AS p FROM item_state) q, "
+        'generate_series(0, 999) g ON CONFLICT DO NOTHING'
+    )
+    # and 400 other deployments' registries of 50 classes (foreign keys off for the filler)
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "SELECT p, g, 'c' || g, 'c' || g FROM (SELECT gen_random_uuid() AS p FROM "
+        'generate_series(1, 400)) q, generate_series(0, 49) g'
+    )
+    conn.execute('SET session_replication_role = DEFAULT')
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg: PgDatabase) -> Any:
     """``(connection, project id)``: the harness project of the gate, or one of 100,000 objects
@@ -209,82 +292,8 @@ def planner(pg: PgDatabase) -> Any:
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = seed_plan_world(conn)
-        # a chunk of 1,000 keys joins its photos by hash against a table of 200,000 rows (cost is
-        # level there); a library's photo table is far larger, which this filler stands for
-        conn.execute(
-            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
-            "height, frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', "
-            "16), 'hex'), 'f' || g, 1, 1, 1, 1, 'x', 'camera' FROM generate_series(1, 1000000) g",
-            (new_project(conn),),
-        )
-        conn.execute('VACUUM ANALYZE photos')
-        # a detector box for every object, as the families the rebuild folds back are read
-        conn.execute(
-            'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
-            "confidence) SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}'::real[], 'car', "
-            '0.9 FROM item_state ON CONFLICT DO NOTHING',
-            (seed.analyser(conn),),
-        )
-        det = seed.analyser(conn)
-        for sql in (
-            (
-                'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, '
-                "class_name, outcome) SELECT item_key, project_id, 'vlm', %s, 'car', 'matched' "
-                'FROM item_state'
-            ),
-            (
-                'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
-                "SELECT item_key, project_id, %s, 'detected' FROM item_state"
-            ),
-            (
-                'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, '
-                "region_seq, bbox, state) SELECT project_id, item_key, 'b1', %s, 1, "
-                "'{0,0,1,1}'::real[], 'proposed' FROM item_state"
-            ),
-        ):
-            conn.execute(sql + ' ON CONFLICT DO NOTHING', (det,))
-        conn.execute(
-            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
-            "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes ON CONFLICT DO NOTHING",
-            (det,),
-        )
-        # the library's other boxes and their texts (foreign keys off for this filler only): a chunk
-        # reads its texts through region_boxes, and at 200,000 texts a hash join is level in cost
-        conn.execute('SET session_replication_role = replica')
-        filler = new_project(conn)
-        conn.execute(
-            'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
-            "state) SELECT %s, 50000000 + g, 'b1', %s, 1, '{0,0,1,1}'::real[], 'proposed' "
-            'FROM generate_series(1, 1000000) g',
-            (filler, det),
-        )
-        conn.execute(
-            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
-            "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes WHERE project_id = %s",
-            (det, filler),
-        )
-        conn.execute('SET session_replication_role = DEFAULT')
-        # a registry of 1,000 classes for each of the two projects
-        conn.execute(
-            'INSERT INTO class_registries (project_id, next_class_id) '
-            'SELECT DISTINCT project_id, 1000 FROM item_state ON CONFLICT DO NOTHING'
-        )
-        conn.execute(
-            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
-            "SELECT p, g, 'c' || g, 'c' || g FROM (SELECT DISTINCT project_id AS p FROM item_state) q, "
-            'generate_series(0, 999) g ON CONFLICT DO NOTHING'
-        )
-        # and 400 other deployments' registries of 50 classes (foreign keys off for the filler)
-        conn.execute('SET session_replication_role = replica')
-        conn.execute(
-            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
-            "SELECT p, g, 'c' || g, 'c' || g FROM (SELECT gen_random_uuid() AS p FROM "
-            'generate_series(1, 400)) q, generate_series(0, 49) g'
-        )
-        conn.execute('SET session_replication_role = DEFAULT')
-        conn.execute('ANALYZE')
-        yield conn, project
+        handle = seed_handle(pg, PG_SEED)
+        yield conn, uuid.UUID(handle['project'])
 
 
 async def _captured_chunk(project: uuid.UUID) -> list[tuple[str, Any]]:

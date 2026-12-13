@@ -24,6 +24,7 @@ from _app_plan import app_explain, app_plan_with_bodies, as_app
 from _library_seed import library_state
 from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import plate_text
@@ -54,55 +55,65 @@ def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'platesrch-{uuid.uuid4().hex[:8]}')
+    library(conn, project, ROWS)
+    library_state(conn, project, ROWS)
+    neighbour(conn, ROWS)
+    folds = [PLATE, ONE_OFF, TWO_OFF, SWAPPED, THREE_OFF]
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, text, '
+        "text_fold, ordinal) SELECT i.project_id, i.item_key, 'b1', '{0.1,0.1,0.2,0.2}'::real[], "
+        "CASE WHEN n.rn = %s THEN 'rejected' ELSE 'accepted' END, 'det', n.fold, n.fold, 0 "
+        'FROM (SELECT item_key, project_id, row_number() OVER (ORDER BY item_key) AS rn, '
+        '(%s::text[])[1 + (row_number() OVER (ORDER BY item_key) / %s) %% 6] AS fold '
+        'FROM items WHERE project_id = %s) n JOIN items i ON i.item_key = n.item_key '
+        'WHERE n.rn %% %s = 0 AND n.fold IS NOT NULL',
+        (6 * EVERY, folds, EVERY, project, EVERY),
+    )
+    conn.execute(
+        'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
+        'SELECT item_key, project_id, text_fold, txt.deletion_keys(text_fold, 2) '
+        'FROM box_state WHERE project_id = %s',
+        (project,),
+    )
+    # the rest of the library: a box without text and a copy row of another text for every other item, so the
+    # tables are the size a library's are and the plates are the few the probes must find among them
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, ordinal) '
+        "SELECT i.project_id, i.item_key, 'b1', '{0.1,0.1,0.2,0.2}'::real[], 'accepted', 'det', 0 "
+        'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
+        '(SELECT 1 FROM box_state b WHERE b.item_key = i.item_key)',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
+        'SELECT item_key, project_id, upper(substr(md5(item_key::text), 1, 8)), '
+        'txt.deletion_keys(upper(substr(md5(item_key::text), 1, 8)), 2) '
+        'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
+        '(SELECT 1 FROM txt.item_box_text t WHERE t.item_key = i.item_key)',
+        (project,),
+    )
+    analyse(conn, 'photos', 'items', 'box_state', 'photo_state')
+    conn.execute('ANALYZE txt.item_box_text')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photos', 'items', 'item_state', 'photo_state', 'box_state')
+)
+
+
 @pytest.fixture(scope='module')
 def seeded(pg: Any) -> Any:
-    """``(connection, project, {fold: photo key})``: every EVERY-th item holds a box, of the folds below
-    in turn, and the copy of its folds with its deletion keys; one more item holds PLATE in a rejected box."""
+    """``(connection, project)``: every EVERY-th item holds a box, of the folds below in turn, and the copy of
+    its folds with its deletion keys; one more item holds PLATE in a rejected box."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         conn.execute('SET jit = off')
-        project = make_project(conn, f'platesrch-{uuid.uuid4().hex[:8]}')
-        library(conn, project, ROWS)
-        library_state(conn, project, ROWS)
-        neighbour(conn, ROWS)
-        folds = [PLATE, ONE_OFF, TWO_OFF, SWAPPED, THREE_OFF]
-        conn.execute(
-            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, text, '
-            "text_fold, ordinal) SELECT i.project_id, i.item_key, 'b1', '{0.1,0.1,0.2,0.2}'::real[], "
-            "CASE WHEN n.rn = %s THEN 'rejected' ELSE 'accepted' END, 'det', n.fold, n.fold, 0 "
-            'FROM (SELECT item_key, project_id, row_number() OVER (ORDER BY item_key) AS rn, '
-            '(%s::text[])[1 + (row_number() OVER (ORDER BY item_key) / %s) %% 6] AS fold '
-            'FROM items WHERE project_id = %s) n JOIN items i ON i.item_key = n.item_key '
-            'WHERE n.rn %% %s = 0 AND n.fold IS NOT NULL',
-            (6 * EVERY, folds, EVERY, project, EVERY),
-        )
-        conn.execute(
-            'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
-            'SELECT item_key, project_id, text_fold, txt.deletion_keys(text_fold, 2) '
-            'FROM box_state WHERE project_id = %s',
-            (project,),
-        )
-        # the rest of the library: a box without text and a copy row of another text for every other item, so the
-        # tables are the size a library's are and the plates are the few the probes must find among them
-        conn.execute(
-            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, ordinal) '
-            "SELECT i.project_id, i.item_key, 'b1', '{0.1,0.1,0.2,0.2}'::real[], 'accepted', 'det', 0 "
-            'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
-            '(SELECT 1 FROM box_state b WHERE b.item_key = i.item_key)',
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
-            'SELECT item_key, project_id, upper(substr(md5(item_key::text), 1, 8)), '
-            'txt.deletion_keys(upper(substr(md5(item_key::text), 1, 8)), 2) '
-            'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
-            '(SELECT 1 FROM txt.item_box_text t WHERE t.item_key = i.item_key)',
-            (project,),
-        )
-        analyse(conn, 'photos', 'items', 'box_state', 'photo_state')
-        conn.execute('ANALYZE txt.item_box_text')
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _any_photo(seeded: Any) -> int:

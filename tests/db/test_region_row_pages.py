@@ -20,6 +20,7 @@ import pytest
 from _app_plan import TEXT_OWNER, app_explain
 from _box_text_world import PROFILE, copy_texts, seed_box_world
 from _item_read_support import new_project, seed_items, seeded_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.boxes import BoxPageFilter, box_items_statement, box_rows_statement
 from src.db.queries.item_filter.scope import Binder
@@ -252,6 +253,35 @@ detector and the planner has a real choice (a smaller project makes the by-state
 the by-key one for the second statement)."""
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = new_project(conn)
+    seed_items(conn, project, rows=PLAN_ITEMS)
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, score, '
+        "detector, ordinal) SELECT s.project_id, s.item_key, 'b' || o, "
+        "'{0.1,0.1,0.2,0.3}'::real[], (ARRAY['accepted','accepted','accepted','accepted',"
+        "'accepted','accepted','rejected','rejected','rejected','false_positive'])"
+        '[(s.item_key + o) %% 10 + 1], random(), '
+        "'det_' || (ARRAY['a','b','c'])[(s.item_key + o) %% 3 + 1], o "
+        'FROM item_state s CROSS JOIN generate_series(0, 1) o WHERE s.project_id = %s',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO txt.item_box_text (item_key, project_id, folds) SELECT item_key, '
+        'project_id, upper(substr(md5(item_key::text), 1, 8)) FROM item_state '
+        'WHERE project_id = %s',
+        (project,),
+    )
+    for table in ('box_state', 'item_state', 'txt.item_box_text'):
+        conn.execute(f'ANALYZE {table}')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items', 'box_state')
+)
+
+
 @pytest.fixture(scope='module')
 def plan_project(pg: Any) -> Any:
     """``(project, item keys newest first)`` of a project built once for the module, ``ANALYZE``
@@ -259,26 +289,7 @@ def plan_project(pg: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = seeded_project(conn)
         if project is None:
-            project = new_project(conn)
-            seed_items(conn, project, rows=PLAN_ITEMS)
-            conn.execute(
-                'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, score, '
-                "detector, ordinal) SELECT s.project_id, s.item_key, 'b' || o, "
-                "'{0.1,0.1,0.2,0.3}'::real[], (ARRAY['accepted','accepted','accepted','accepted',"
-                "'accepted','accepted','rejected','rejected','rejected','false_positive'])"
-                '[(s.item_key + o) %% 10 + 1], random(), '
-                "'det_' || (ARRAY['a','b','c'])[(s.item_key + o) %% 3 + 1], o "
-                'FROM item_state s CROSS JOIN generate_series(0, 1) o WHERE s.project_id = %s',
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO txt.item_box_text (item_key, project_id, folds) SELECT item_key, '
-                'project_id, upper(substr(md5(item_key::text), 1, 8)) FROM item_state '
-                'WHERE project_id = %s',
-                (project,),
-            )
-            for table in ('box_state', 'item_state', 'txt.item_box_text'):
-                conn.execute(f'ANALYZE {table}')
+            project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         keys = [
             r[0]
             for r in conn.execute(

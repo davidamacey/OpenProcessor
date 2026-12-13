@@ -25,6 +25,7 @@ from _app_plan import app_explain
 from _item_read_support import PlanSession
 from _plan_seed import ROWS, analyse, boxes, captures, library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
@@ -70,62 +71,85 @@ def assert_names_the_project(plan: str, project: uuid.UUID, *tables: str) -> Non
             assert str(project) in node, f'{table} is read without the project:\n{plan}'
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'pp-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    other = neighbour(conn, ROWS)
+    det = seed.analyser(conn)
+    for owned in (project, other):
+        boxes(conn, owned, det)
+        captures(conn, owned, det)
+        conn.execute(
+            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, class_name, '
+            'outcome, confidence_cat, raw_label, proposed_class) SELECT item_key, project_id, '
+            "'vlm', %s, 'car', CASE item_key %% 3 WHEN 0 THEN 'unmatched' WHEN 1 "
+            "THEN 'new_class_pending' ELSE 'matched' END, 'high', 'lab' || item_key %% 50, "
+            "CASE WHEN item_key %% 3 = 1 THEN 'name' || item_key %% 40 END FROM items "
+            'WHERE project_id = %s',
+            (det, owned),
+        )
+        conn.execute(
+            'INSERT INTO photo_state (photo_key, project_id, taken_local, lat, lon, revision, '
+            "updated_at) SELECT photo_key, project_id, timestamp '2026-01-01' + "
+            "photo_key * interval '1 minute', 48.1, 11.5, 0, now() FROM photos WHERE project_id = %s",
+            (owned,),
+        )
+        conn.execute(
+            'INSERT INTO photo_places (photo_key, project_id, analyser_id, country_code, admin1) '
+            "SELECT photo_key, project_id, %s, 'DE', 'BY' FROM photos WHERE project_id = %s",
+            (det, owned),
+        )
+        row = conn.execute(
+            'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+            "VALUES (%s, 'src', 'yolo', '[]', '{}') RETURNING id",
+            (owned,),
+        ).fetchone()
+        assert row
+        imported = row[0]
+        conn.execute(
+            'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id, label_state) '
+            "SELECT photo_key, project_id, 'import', %s, 'negative' FROM photos "
+            'WHERE project_id = %s ORDER BY photo_key',
+            (imported, owned),
+        )
+    analyse(
+        conn,
+        'region_boxes',
+        'box_state',
+        'photo_capture',
+        'class_opinions',
+        'photo_state',
+        'photo_places',
+        'photo_provenance',
+    )
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'region_boxes',
+        'box_state',
+        'photo_capture',
+        'class_opinions',
+        'photo_state',
+        'photo_places',
+        'photo_provenance',
+        'dataset_imports',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'pp-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        other = neighbour(conn, ROWS)
-        det = seed.analyser(conn)
-        for owned in (project, other):
-            boxes(conn, owned, det)
-            captures(conn, owned, det)
-            conn.execute(
-                'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, class_name, '
-                'outcome, confidence_cat, raw_label, proposed_class) SELECT item_key, project_id, '
-                "'vlm', %s, 'car', CASE item_key %% 3 WHEN 0 THEN 'unmatched' WHEN 1 "
-                "THEN 'new_class_pending' ELSE 'matched' END, 'high', 'lab' || item_key %% 50, "
-                "CASE WHEN item_key %% 3 = 1 THEN 'name' || item_key %% 40 END FROM items "
-                'WHERE project_id = %s',
-                (det, owned),
-            )
-            conn.execute(
-                'INSERT INTO photo_state (photo_key, project_id, taken_local, lat, lon, revision, '
-                "updated_at) SELECT photo_key, project_id, timestamp '2026-01-01' + "
-                "photo_key * interval '1 minute', 48.1, 11.5, 0, now() FROM photos WHERE project_id = %s",
-                (owned,),
-            )
-            conn.execute(
-                'INSERT INTO photo_places (photo_key, project_id, analyser_id, country_code, admin1) '
-                "SELECT photo_key, project_id, %s, 'DE', 'BY' FROM photos WHERE project_id = %s",
-                (det, owned),
-            )
-            row = conn.execute(
-                'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
-                "VALUES (%s, 'src', 'yolo', '[]', '{}') RETURNING id",
-                (owned,),
-            ).fetchone()
-            assert row
-            imported = row[0]
-            conn.execute(
-                'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id, label_state) '
-                "SELECT photo_key, project_id, 'import', %s, 'negative' FROM photos "
-                'WHERE project_id = %s ORDER BY photo_key',
-                (imported, owned),
-            )
-        analyse(
-            conn,
-            'region_boxes',
-            'box_state',
-            'photo_capture',
-            'class_opinions',
-            'photo_state',
-            'photo_places',
-            'photo_provenance',
-        )
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 def explain(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:

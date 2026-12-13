@@ -10,12 +10,14 @@ each statement is also run, so the seeded face and box come back.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Any
 
 import _library_photos_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import memory_subject_reads as reads
 from src.services.library import memory_subjects as ms
@@ -36,21 +38,36 @@ def _psycopg(statement: Any) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = seed.seed_library_photos(conn)
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 4 = 0 '
+            'ORDER BY photo_key DESC LIMIT %s',
+            (project, LIST),
+        )
+    ]
+    return {'project': str(project), 'keys': keys}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_photos(conn)
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 4 = 0 '
-                'ORDER BY photo_key DESC LIMIT %s',
-                (project, LIST),
-            )
-        ]
-        yield conn, {'project': project, 'keys': keys, 'per_photo': reads.BOXES_PER_PHOTO}
+        yield (
+            conn,
+            {
+                'project': uuid.UUID(handle['project']),
+                'keys': handle['keys'],
+                'per_photo': reads.BOXES_PER_PHOTO,
+            },
+        )
 
 
 @pytest.mark.parametrize(('name', 'index', 'table'), CASES, ids=[c[0] for c in CASES])

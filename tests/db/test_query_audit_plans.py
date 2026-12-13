@@ -22,6 +22,7 @@ import _query_audit_world as audit
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies, rows_read, scanned
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import facet_sql
@@ -44,10 +45,43 @@ from src.services.periodic import job_stats
 pytestmark = pytest.mark.db
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    built = audit.build(conn)
+    return {
+        'project': str(built.project),
+        'before': str(built.before),
+        'after': str(built.after),
+        'analyser': built.analyser,
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'photo_capture',
+        'photo_state',
+        'faces',
+        'photo_places',
+        'jobs',
+        'events',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg) -> Iterator[tuple[psycopg.Connection[Any], audit.AuditWorld]]:
+    handle = seed_handle(pg, PG_SEED)
+    built = audit.AuditWorld(
+        uuid.UUID(handle['project']),
+        uuid.UUID(handle['before']),
+        uuid.UUID(handle['after']),
+        handle['analyser'],
+    )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        yield conn, audit.build(conn)
+        yield conn, built
 
 
 def _psycopg(statement: Any) -> str:
