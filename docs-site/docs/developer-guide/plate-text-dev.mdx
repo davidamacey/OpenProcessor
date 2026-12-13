@@ -13,7 +13,7 @@ behavior in
 
 | Purpose | Route |
 |---|---|
-| Mode, ceiling, effective mode, revision | `GET {P}/plate_text/policy`; `PUT {P}/plate_text/policy` |
+| Plate mode, ceiling, effective mode, display actions, revision | `GET {P}/privacy`; `PUT {P}/privacy` |
 | One group per folded text | `GET {P}/plate_text/groups` (paged; none while the effective mode is `off`) |
 | Labels and help lines | `GET {P}/plate_text/words` |
 | Read the boxes again | `POST {P}/region_text/reread` (202, a job; reads accepted stored boxes, validated ones too, and writes only readings; run counts `boxes_read`, `typed_skipped`, `claim_only`, `changed_skipped`, `unreadable`) |
@@ -85,7 +85,7 @@ behavior in
   function of 0067 and the line-on-a-box exclusion of 0068 and remade the affected documents.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
-- Off means purged. `PUT .../plate_text/policy` queues `plate_text_purge` for a library whose effective
+- Off means purged. `PUT .../privacy` queues `plate_text_purge` for a library whose effective
   mode turns to `off` and answers `purge_job_id` (the route takes an `Idempotency-Key`; the job is not run
   inline, and the field is null on `job_busy`). The beat tick `op.periodic.plate_text_purge`
   (`src/services/periodic/plate_text_purge.py`, every ten minutes, at most four starts per tick) covers a

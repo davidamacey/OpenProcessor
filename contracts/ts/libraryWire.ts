@@ -3501,11 +3501,6 @@ export interface PlateTextDraw {
   text: string;
 }
 
-export interface PlateTextErrorDetail {
-  error: string;
-  message: string;
-}
-
 export interface PlateTextEstimate {
   photos: number;
   sentence: string;
@@ -3526,22 +3521,6 @@ export interface PlateTextGroups {
   total_unknown: boolean;
   effective_mode: string;
   groups: PlateTextGroup[];
-}
-
-export interface PlateTextPolicy {
-  mode: string;
-  ceiling: string;
-  effective_mode: string;
-  modes_offered: string[];
-  raw_retention_days: number | null;
-  revision: number;
-  purge_job_id: string | null;
-}
-
-export interface PlateTextPolicyUpdate {
-  mode: string;
-  raw_retention_days: number | null;
-  expected_revision: number;
 }
 
 export interface PlateTextPurge {
@@ -3875,6 +3854,32 @@ export interface PrintsOptions {
   kind: string;
   size_ids: string[];
   border_mm: number;
+}
+
+export interface PrivacyErrorDetail {
+  error: string;
+  message: string;
+}
+
+export interface PrivacySettings {
+  plate_mode: string;
+  ceiling: string;
+  effective_mode: string;
+  modes_offered: string[];
+  raw_retention_days: number | null;
+  faces: SurfaceActions;
+  plates: SurfaceActions;
+  faces_enabled: boolean | null;
+  revision: number;
+  purge_job_id: string | null;
+}
+
+export interface PrivacyUpdate {
+  plate_mode: string;
+  raw_retention_days: number | null;
+  faces: SurfaceActions;
+  plates: SurfaceActions;
+  expected_revision: number;
 }
 
 export interface ProbeAudio {
@@ -4932,6 +4937,12 @@ export interface SuggestItem {
 
 export interface SuggestQuery {
   q: string;
+}
+
+export interface SurfaceActions {
+  in_app: string;
+  shares: string;
+  exports: string;
 }
 
 export interface SweepStateWord {

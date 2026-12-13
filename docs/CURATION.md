@@ -611,22 +611,25 @@ text read from the whole photo (a line on a plate box included), stays stored an
 every mode, and the image-meaning half of search (`q=`, the photo encoder) can still
 match characters that are visible in a photo, the same way it matches any visible text.
 
-`GET /curation/projects/{project}/plate_text/policy` answers the mode, the ceiling, the effective
-mode, the modes this build offers and the revision (0 and mode `raw` while the project has no
-setting). `PUT` on the same path sets the mode: the first call sends `expected_revision` 0 and
-creates the setting, later ones send the revision they read and a stale one answers 409
+`GET /curation/projects/{project}/privacy` answers the plate mode (`plate_mode`), the ceiling, the effective
+mode, the modes this build offers, the retention, the display action of faces and of plates on each surface
+(`in_app`, `shares`, `exports`: `show`, `blur` or `hide`), a library's own face switch (`faces_enabled`, read only
+here; the library settings change it) and the revision (0, plate mode `raw` and every action `show` while the project
+has no setting). `PUT` on the same path replaces the whole row and names all six actions: the first call sends
+`expected_revision` 0 and creates the setting, later ones send the revision they read and a stale one answers 409
 `revision_conflict`; a mode above the ceiling answers 422 `plate_text_mode_above_ceiling`, and
-any other mode value is a 422 of the request model. When a library's effective mode turns to `off` the
+any other mode or action value is a 422 of the request model. When a library's effective mode turns to `off` the
 same request queues the purge job (`plate_text_purge`) and answers its id in `purge_job_id` (the `PUT`
 takes an `Idempotency-Key`; the field is null while a re-read or a vote runs, and a ten-minute check starts
-the purge then). A deployment ceiling that is flipped to `off` is found by the same check. A workspace keeps
+the purge then); when it turns back to `raw` the plate pass is started, so photos that arrived while plates were off
+are read. A deployment ceiling that is flipped to `off` is found by the same check. A workspace keeps
 what is stored until the purge command. While the effective mode is `off`, a reading a worker finds is not stored (not in the
 readings, the box state or the search copy), a typed reading is refused with `400 plate_text_off`,
 and a box a person draws is kept without its text. Copy text, the photo's own text lines, is never
 removed or hidden by the mode, in a library or in a workspace.
 
 A reading is kept as long as its photo unless the setting `raw_retention_days` ("keep for N days", 1 or more; none by default)
-is set in the policy. Once a day (02:50, server time) a check starts the `plate_text_purge` job with that bound for each
+is set in the privacy settings. Once a day (02:50, server time) a check starts the `plate_text_purge` job with that bound for each
 project that has the setting and a reading run older than it. The job removes the readings of an item whose readings were
 all made more than that many days ago (the age is the start of the reading's run), in any mode, without pausing the region
 stage; an item with one newer reading stays whole. A workspace whose active region profile marks no plate text is skipped.

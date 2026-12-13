@@ -9,14 +9,10 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
-from src.schemas.curation import library_plate_text as wire
 from src.schemas.curation.library_organise import CountedPage, LibraryResponse, sample
 from src.schemas.curation.library_plate_text import (
-    MAX_RETENTION_DAYS,
     WIRE_MODELS,
     PlateTextGroups,
-    PlateTextPolicy,
-    PlateTextPolicyUpdate,
     RegionTextRereadRequest,
     RegionTextRuns,
     RegionTextVoteRequest,
@@ -54,64 +50,6 @@ def test_every_list_answer_carries_a_cursor_and_the_totals() -> None:
     assert {m.__name__ for m in pages} == {'PlateTextGroups', 'RegionTextRuns'}
     for model in pages:
         assert {'next_cursor', 'total', 'total_capped', 'total_unknown'} <= set(model.model_fields)
-
-
-# --- the policy -------------------------------------------------------------
-
-
-def test_the_policy_examples_show_raw_and_off() -> None:
-    extra: Any = PlateTextPolicy.model_config['json_schema_extra']
-    shown = [PlateTextPolicy.model_validate(e) for e in extra['examples']]
-    assert {p.effective_mode for p in shown} == {'raw', 'off'}
-
-
-def test_the_policy_offers_off_and_raw_only() -> None:
-    assert wire.MODES_OFFERED == ('off', 'raw')
-    assert set(wire.PlateTextMode.__args__) == set(wire.MODES_OFFERED)  # type: ignore[attr-defined]
-    keyed = {**_example(PlateTextPolicy), 'mode': 'keyed'}
-    with pytest.raises(ValidationError):
-        PlateTextPolicy.model_validate(keyed)
-    assert not {'key_version', 'salt'} & set(PlateTextPolicy.model_fields)
-
-
-@pytest.mark.parametrize(
-    ('mode', 'ceiling', 'effective', 'ok'),
-    [
-        ('raw', 'raw', 'raw', True),
-        ('raw', 'off', 'off', True),
-        ('off', 'raw', 'off', True),
-        ('raw', 'off', 'raw', False),
-        ('off', 'raw', 'raw', False),
-        ('raw', 'raw', 'off', False),
-    ],
-)
-def test_the_effective_mode_is_the_lower_of_the_two(
-    mode: str, ceiling: str, effective: str, ok: bool
-) -> None:
-    body = {
-        **_example(PlateTextPolicy),
-        'mode': mode,
-        'ceiling': ceiling,
-        'effective_mode': effective,
-    }
-    if ok:
-        PlateTextPolicy.model_validate(body)
-    else:
-        with pytest.raises(ValidationError, match='lower of mode and ceiling'):
-            PlateTextPolicy.model_validate(body)
-
-
-def test_a_policy_write_needs_expected_revision_and_bounds_the_retention() -> None:
-    PlateTextPolicyUpdate.model_validate({'mode': 'off', 'expected_revision': 0})
-    for bad in (
-        {'mode': 'raw'},
-        {'mode': 'raw', 'expected_revision': -1},
-        {'mode': 'raw', 'expected_revision': 1, 'raw_retention_days': 0},
-        {'mode': 'raw', 'expected_revision': 1, 'raw_retention_days': MAX_RETENTION_DAYS + 1},
-        {'mode': 'keyed', 'expected_revision': 1},
-    ):
-        with pytest.raises(ValidationError):
-            PlateTextPolicyUpdate.model_validate(bad)
 
 
 # --- groups and runs --------------------------------------------------------
@@ -177,6 +115,4 @@ def test_the_job_routes_answer_the_shared_job_reference_so_no_model_is_added() -
 def test_the_library_document_holds_every_model_of_this_file() -> None:
     schemas = json.loads(export.render_library_models_json())['components']['schemas']
     assert {m.__name__ for m in WIRE_MODELS} <= set(schemas)
-    assert 'expected_revision' in schemas['PlateTextPolicyUpdate']['required']
-    assert 'effective_mode' in schemas['PlateTextPolicy']['required']
     assert 'src.schemas.curation.library_plate_text' in export.LIBRARY_MODEL_MODULES

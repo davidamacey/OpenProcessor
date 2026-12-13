@@ -1,7 +1,7 @@
-"""The policy of plate text: modes, the ceiling, no row, a stale revision (offline).
+"""The privacy settings: modes, the ceiling, no row, display actions, a stale revision (offline).
 
-The database is replaced by two stand-ins (the row read and the row write); the row-level writes are
-proved against PostgreSQL by ``tests/db/test_plate_text_policy.py``.
+The database is replaced by stand-ins (the row read and the row write); the row-level writes are
+proved against PostgreSQL by ``tests/db/test_privacy_policy_db.py``.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.privacy_policies import PolicyRevisionConflictError, PolicyRow
-from src.schemas.curation.library_plate_text import PlateTextPolicyUpdate
-from src.services.curation import plate_text_policy as service
+from src.domain.privacy_display import PrivacyValues
+from src.schemas.curation.privacy import PrivacyUpdate, SurfaceActions
+from src.services.curation import privacy_policy as service
 from src.services.system_capabilities import PlateTextStatus
 
 
@@ -39,6 +40,8 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'library': True,
         'starts': [],
         'available': True,
+        'passes': [],
+        'faces_enabled': True,
     }
 
     async def read(_session: object, project: uuid.UUID) -> PolicyRow | None:
@@ -49,7 +52,10 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         if state.get('conflict') is not None:
             raise PolicyRevisionConflictError(state['conflict'])
         return PolicyRow(
-            kwargs['plate_mode'], kwargs['raw_retention_days'], kwargs['expected_revision'] + 1
+            kwargs['plate_mode'],
+            kwargs['raw_retention_days'],
+            kwargs['expected_revision'] + 1,
+            kwargs['actions'],
         )
 
     async def is_library(_session: object, _project: uuid.UUID) -> bool:
@@ -60,6 +66,15 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         if state.get('busy'):
             raise RequestRejectedError(409, {'error': 'job_busy', 'message': 'a text job runs'})
         return SimpleNamespace(job=SimpleNamespace(id=JOB))
+
+    async def passes(project: uuid.UUID, revision: int) -> bool:
+        state['passes'].append((project, revision))
+        if state.get('pass_error') is not None:
+            raise state['pass_error']
+        return True
+
+    async def values(_session: object, _project: uuid.UUID) -> Any:
+        return SimpleNamespace(faces_enabled=state['faces_enabled'])
 
     async def status() -> PlateTextStatus:
         state['status_reads'] = state.get('status_reads', 0) + 1
@@ -76,18 +91,29 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(service, 'start_job', start)
     monkeypatch.setattr(service, 'read_policy', read)
     monkeypatch.setattr(service, 'put_policy', put)
+    monkeypatch.setattr(service, 'read_values', values)
+    monkeypatch.setattr(service.plate_job, 'start_for_mode_on', passes)
     return state
 
 
-def update(mode: str, revision: int = 0) -> PlateTextPolicyUpdate:
-    return PlateTextPolicyUpdate(mode=mode, expected_revision=revision)
+SHOW = SurfaceActions(in_app='show', shares='show', exports='show')
+
+
+def update(
+    mode: str,
+    revision: int = 0,
+    *,
+    faces: SurfaceActions = SHOW,
+    plates: SurfaceActions = SHOW,
+) -> PrivacyUpdate:
+    return PrivacyUpdate(plate_mode=mode, faces=faces, plates=plates, expected_revision=revision)
 
 
 @pytest.mark.asyncio
 async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
-    assert (policy.mode, policy.effective_mode, policy.revision) == ('raw', 'raw', 0)
+    assert (policy.plate_mode, policy.effective_mode, policy.revision) == ('raw', 'raw', 0)
     assert policy.modes_offered == ['off', 'raw']
 
 
@@ -97,7 +123,7 @@ async def test_a_project_with_no_row_under_an_off_ceiling_is_effectively_off(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
-    assert (policy.mode, policy.effective_mode, policy.revision) == ('raw', 'off', 0)
+    assert (policy.plate_mode, policy.effective_mode, policy.revision) == ('raw', 'off', 0)
 
 
 @pytest.mark.asyncio
@@ -115,7 +141,7 @@ async def test_the_effective_mode_is_the_lower_of_mode_and_ceiling(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     stand_ins['row'] = PolicyRow(mode, None, 4)
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
-    assert (policy.mode, policy.ceiling, policy.effective_mode) == (mode, ceiling, effective)
+    assert (policy.plate_mode, policy.ceiling, policy.effective_mode) == (mode, ceiling, effective)
 
 
 @pytest.mark.asyncio
@@ -125,7 +151,7 @@ async def test_a_stored_raw_under_an_off_ceiling_is_effectively_off(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     stand_ins['row'] = PolicyRow('raw', None, 2)
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
-    assert policy.mode == 'raw'
+    assert policy.plate_mode == 'raw'
     assert policy.effective_mode == 'off'
 
 
@@ -146,7 +172,7 @@ async def test_raw_to_off_is_one_write_that_carries_the_revision(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     policy = await service.change_policy(None, PROJECT, update('off', revision=3))  # type: ignore[arg-type]
-    assert policy.mode == 'off'
+    assert policy.plate_mode == 'off'
     assert policy.revision == 4
     assert [p['expected_revision'] for p in stand_ins['puts']] == [3]
 
@@ -190,7 +216,7 @@ async def test_a_library_turned_off_queues_its_purge_and_names_the_job(
         ('raw', PolicyRow('off', None, 1), 'off', True),  # was already off
         ('off', PolicyRow('raw', None, 1), 'off', True),  # the ceiling made it off already
         ('raw', PolicyRow('raw', None, 1), 'off', False),  # a workspace is purged by the command
-        ('raw', PolicyRow('off', None, 1), 'raw', True),  # loosening starts nothing
+        ('raw', PolicyRow('off', None, 1), 'raw', True),  # loosening queues no purge
     ],
 )
 async def test_nothing_is_queued_unless_a_library_turns_to_off(
@@ -215,7 +241,7 @@ async def test_a_busy_text_job_leaves_the_write_in_place_and_no_job_named(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['busy'] = True
     policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
-    assert policy.mode == 'off'
+    assert policy.plate_mode == 'off'
     assert policy.purge_job_id is None
     assert len(stand_ins['puts']) == 1
     assert len(stand_ins['starts']) == 1
@@ -290,7 +316,7 @@ async def test_turning_plate_reading_off_never_needs_the_detector(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['available'] = False
     policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
-    assert policy.mode == 'off'
+    assert policy.plate_mode == 'off'
     assert stand_ins.get('status_reads', 0) == 0
 
 
@@ -301,7 +327,7 @@ async def test_a_workspace_brings_its_own_detector_so_it_is_not_refused(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins.update(available=False, library=False)
     policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
-    assert policy.mode == 'raw'
+    assert policy.plate_mode == 'raw'
     assert stand_ins.get('status_reads', 0) == 0
 
 
@@ -311,5 +337,134 @@ async def test_a_library_may_turn_it_on_when_the_detector_is_installed(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
-    assert policy.mode == 'raw'
+    assert policy.plate_mode == 'raw'
     assert stand_ins['status_reads'] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_project_with_no_row_shows_every_action_and_its_face_switch(
+    stand_ins: dict[str, Any],
+) -> None:
+    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    assert policy.faces == SHOW
+    assert policy.plates == SHOW
+    assert policy.faces_enabled is True
+    stand_ins['faces_enabled'] = False
+    assert (await service.get_policy(None, PROJECT)).faces_enabled is False  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_has_no_face_switch_to_report(stand_ins: dict[str, Any]) -> None:
+    stand_ins['library'] = False
+    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    assert policy.faces_enabled is None
+
+
+@pytest.mark.asyncio
+async def test_a_stored_row_serves_its_actions_by_subject_and_surface(
+    stand_ins: dict[str, Any],
+) -> None:
+    stand_ins['row'] = PolicyRow(
+        'raw', None, 2, PrivacyValues(face_in_app='blur', plate_shares='hide', plate_exports='blur')
+    )
+    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    assert policy.faces == SurfaceActions(in_app='blur', shares='show', exports='show')
+    assert policy.plates == SurfaceActions(in_app='show', shares='hide', exports='blur')
+
+
+@pytest.mark.asyncio
+async def test_the_write_carries_all_six_actions_by_column(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    body = update(
+        'raw',
+        faces=SurfaceActions(in_app='blur', shares='hide', exports='show'),
+        plates=SurfaceActions(in_app='show', shares='blur', exports='hide'),
+    )
+    policy = await service.change_policy(None, PROJECT, body)  # type: ignore[arg-type]
+    (put,) = stand_ins['puts']
+    assert put['actions'] == PrivacyValues(
+        face_in_app='blur',
+        face_shares='hide',
+        face_exports='show',
+        plate_in_app='show',
+        plate_shares='blur',
+        plate_exports='hide',
+    )
+    assert policy.faces.shares == 'hide'
+    assert policy.plates.exports == 'hide'
+
+
+@pytest.mark.asyncio
+async def test_turning_plates_back_on_starts_the_plate_pass_with_the_new_revision(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('off', None, 4)
+    await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    assert stand_ins['passes'] == [(PROJECT, 5)]
+    assert stand_ins['starts'] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('ceiling', 'before', 'mode', 'library'),
+    [
+        ('raw', PolicyRow('raw', None, 1), 'raw', True),  # was on already
+        ('raw', None, 'raw', True),  # no row reads as on
+        ('raw', PolicyRow('raw', None, 1), 'off', True),  # turning off
+        ('raw', PolicyRow('off', None, 1), 'off', True),  # off stays off
+        ('raw', PolicyRow('off', None, 1), 'raw', False),  # a workspace has no library plate pass
+        ('off', PolicyRow('raw', None, 1), 'off', True),  # the ceiling keeps it off
+    ],
+)
+async def test_the_plate_pass_starts_only_when_a_library_goes_from_off_to_on(
+    monkeypatch: pytest.MonkeyPatch,
+    stand_ins: dict[str, Any],
+    ceiling: str,
+    before: PolicyRow | None,
+    mode: str,
+    library: bool,
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
+    stand_ins['row'], stand_ins['library'] = before, library
+    await service.change_policy(None, PROJECT, update(mode, revision=1))  # type: ignore[arg-type]
+    assert stand_ins['passes'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_cannot_start_leaves_the_write_in_place(
+    monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
+) -> None:
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
+    stand_ins['row'] = PolicyRow('off', None, 1)
+    stand_ins['pass_error'] = RequestRejectedError(503, {'error': 'queue_unavailable'})
+    policy = await service.change_policy(None, PROJECT, update('raw', revision=1))  # type: ignore[arg-type]
+    assert policy.plate_mode == 'raw'
+    assert len(stand_ins['puts']) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_clone_copies_the_display_actions_with_the_mode(stand_ins: dict[str, Any]) -> None:
+    actions = PrivacyValues(face_shares='blur', plate_exports='hide')
+    stand_ins['rows'][SOURCE] = PolicyRow('raw', 30, 5, actions)
+    await service.clone_policy(None, SOURCE, TARGET)  # type: ignore[arg-type]
+    assert stand_ins['puts'][0]['actions'] == actions
+
+
+@pytest.mark.parametrize(
+    'bad', [{'in_app': 'cover'}, {'shares': 'Hide'}, {'exports': None}, {'in_app': ''}]
+)
+def test_an_action_outside_the_three_is_a_422_of_the_wire_model(bad: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        SurfaceActions.model_validate(
+            {'in_app': 'show', 'shares': 'show', 'exports': 'show', **bad}
+        )
+
+
+def test_a_write_that_leaves_an_action_out_is_a_422_not_a_reset_to_show() -> None:
+    with pytest.raises(ValidationError):
+        SurfaceActions.model_validate({'in_app': 'blur', 'shares': 'blur'})
+    with pytest.raises(ValidationError):
+        PrivacyUpdate.model_validate({'plate_mode': 'raw', 'expected_revision': 0})

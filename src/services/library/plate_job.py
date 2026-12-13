@@ -13,8 +13,9 @@ did not look for. A photo stored while ``detect`` was off (its ``detector`` ledg
 its work list for the same reason. An engine that is down raises and the job retries. It shares the exclusive group of the other
 writers of readings (``region_text_write``), so it never runs beside a re-read, a vote or a purge.
 
-It is started when a photo run of the library ends and when a reprocess ends (:func:`start_after_run`), and by the
-queues page's stage run; the idempotency key is the finished job's id, so a redelivery starts one.
+It is started when a photo run of the library ends and when a reprocess ends (:func:`start_after_run`), when the
+library turns plates back on (:func:`start_for_mode_on`), and by the queues page's stage run; the idempotency key is
+the finished job's id (or the settings revision), so a redelivery starts one.
 """
 
 from __future__ import annotations
@@ -173,6 +174,17 @@ async def wants_run(project: uuid.UUID) -> bool:
         except OcrUnavailableError:
             return False
         return await passes.waiting(session, project, plan)
+
+
+async def start_for_mode_on(project_id: uuid.UUID, revision: int) -> bool:
+    """Start the job after a library's plate mode went from ``off`` back to ``raw`` (privacy settings ``revision``);
+    ``True`` when one was started. The photos that arrived while plates were off are on the ledger's work list, so the
+    pass reads only those. ``job_busy`` is not an error: the job in the group walks the same ledger."""
+    if not await wants_run(project_id):
+        return False
+    return await start_job_or_busy(
+        project_id, JOB_KIND, f'{JOB_KIND}:mode_on:{revision}', requested_by=REQUESTER
+    )
 
 
 async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:

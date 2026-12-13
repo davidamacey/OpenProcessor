@@ -3274,15 +3274,15 @@ that are unknown or ineligible. The matched cuts and the blurred fill are encode
 
 ## Plate text: wire models and routes
 
-The models are in `src/schemas/curation/library_plate_text.py`; the routes are workspace routes under
+The models are in `src/schemas/curation/library_plate_text.py` (the privacy models are in `src/schemas/curation/privacy.py`); the routes are workspace routes under
 `/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET plate_text/groups` and `GET plate_text/words` are built, the others are not yet. The
 modes are `off` and `raw`. Nothing is read, stored, shown, searched or exported while the effective mode (the lower of the project's
-mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
+mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE`) is `off`; a project with no privacy row reads as `raw`.
 
 | Route | Request | Answer |
 |---|---|---|
-| `GET plate_text/policy` | none | `PlateTextPolicy`: `mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `revision` (0 while the project has no policy row) |
-| `PUT plate_text/policy` | `PlateTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `PlateTextPolicy`; `409 revision_conflict` and `422 plate_text_mode_above_ceiling` carry `PlateTextErrorDetail`; the first call of a project creates its row |
+| `GET privacy` | none | `PrivacySettings`: `plate_mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `faces` and `plates` (each `in_app`, `shares`, `exports`: `show`, `blur` or `hide`), `faces_enabled` (a library's own face switch, read only; null for a workspace), `revision` (0, plate mode `raw` and every action `show` while the project has no row) |
+| `PUT privacy` | `PrivacyUpdate`: `plate_mode`, `raw_retention_days`, `faces`, `plates` (all six actions named), `expected_revision` (required) | `PrivacySettings`; `409 revision_conflict` and `422 plate_text_mode_above_ceiling` carry `PrivacyErrorDetail`; the first call of a project creates its row |
 | `GET plate_text/groups` | `PageQuery` | `PlateTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
 | `GET plate_text/words` | none | `PlateTextWords`: `modes`, `matches` and `tiers`, each a map from an id (`off`, `raw`; `exact`, `fuzzy`, `fragment`; `confident`, `partial`, `none`) to `{label, help}`, and the two sentences of an empty screen, `off_sentence` and `no_photos_sentence`; a screen holds no word of its own |
 | `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |

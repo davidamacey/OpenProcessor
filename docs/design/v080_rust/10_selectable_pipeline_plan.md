@@ -79,7 +79,7 @@ with `core_recipe(CoreFlags(...))`.
 | Whole-photo vector (`embed_frame`, search by meaning) | always on | always on | always on | `enable_clip` | core only. Policy `none` stops it being **stored** but the engine still **computes** it (finding F3) | policy `none` ("No vectors now") |
 | Faces (detect) and face vectors | `faces_on` = `OP_FACES_ENABLED` and library `faces_enabled` | not allowed (no face store) | follows the library switch | `enable_faces` | `PATCH .../library/settings` `faces_enabled` | yes: Library settings, "Find faces and group them into people" |
 | Whole-photo text (OCR) | always on, unless staged | not run (workspace engine plan has no `ocr`) | follows library | `enable_ocr` | core only. **No per-library switch** (finding F1) | no |
-| Plate reading (`library_plates` job, engine `region` branch) | runs after a run when the plate detector is installed and mode is not `off` | workspace: only for a profile that marks plate text | follows library | n/a | `PUT .../plate_text/policy` `mode` | yes: "Plate text" in Privacy |
+| Plate reading (`library_plates` job, engine `region` branch) | runs after a run when the plate detector is installed and mode is not `off` | workspace: only for a profile that marks plate text | follows library | n/a | `PUT .../privacy` `plate_mode` | yes: "Plate text" in Privacy |
 | Near-duplicates (pending marks, periodic run over frame vectors) | always queued (`enqueue_pending`) | always queued | always queued | `detect_near_duplicates` | core only | no ingest switch; runs on demand from "Duplicates" |
 | Signals (sharpness, exposure, colours) | always on | not run | follows library | not run | no | no |
 | Clustering (placement at ingest, scheduled refresh) | placement always; refresh unless `clustering.automatic=false` | same | same | n/a | policy `clustering.automatic` stops the refresh only (finding F4) | "Cluster automatically" checkbox |
@@ -179,7 +179,7 @@ importable next to it.
 - **Always run, never switchable:** decode with orientation, the `grid_360` thumbnail with thumbhash, and
   metadata (ExifTool). A photo cannot be stored or shown without them. Immich also always runs its equivalents.
 - **Linked switches, shown but stored elsewhere:**
-  - `plate_text` is the plate-text policy (`PUT .../plate_text/policy`). It is a privacy setting with
+  - `plate_text` is the plate mode of the privacy settings (`PUT .../privacy`). It is a privacy setting with
     retention and purge, so it keeps its own route.
   - `vlm` is `vlm_policy.scope`.
   - The processing view shows both with their state and the settings section that changes them. The processing
