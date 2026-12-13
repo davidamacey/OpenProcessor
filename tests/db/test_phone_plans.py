@@ -193,7 +193,7 @@ def test_s9b_verify_reads_the_clips_of_the_asked_ids_through_the_image_id_key(ph
     conn.execute(
         'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes, content_sha256) '
         "SELECT photo_key, project_id, 'motion', 'm/' || photo_key, 10, decode(md5(photo_key::text), 'hex') "
-        'FROM photos WHERE project_id = %(p)s AND photo_key % 2 = 0',
+        'FROM photos WHERE project_id = %(p)s AND photo_key %% 2 = 0',
         {'p': project},
     )
     conn.execute('SET session_replication_role = DEFAULT')
