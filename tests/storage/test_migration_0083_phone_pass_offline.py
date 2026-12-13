@@ -1,4 +1,4 @@
-"""Revision 0081_phone_pass_progress with no database: the chain, the four columns and their two checks, the
+"""Revision 0083_phone_pass_progress with no database: the chain, the four columns and their two checks, the
 downgrade, and the models they must match.
 
 The expectations are written out here from the lane's plan (the live backup pass of a phone device row), never read from the
@@ -23,7 +23,7 @@ from src.db.base import Base
 from src.db.schema_check import code_head
 
 
-MODULE = 'src.db.migrations.versions.0081_phone_pass_progress'
+MODULE = 'src.db.migrations.versions.0083_phone_pass_progress'
 VERSIONS = Path('src/db/migrations/versions')
 
 
@@ -47,11 +47,11 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0080_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0082_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0081_phone_pass_progress'
+    assert module.revision == '0083_phone_pass_progress'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert module.down_revision == '0080_privacy_and_video_reads'
+    assert module.down_revision == '0082_privacy_and_video_reads'
     named = {
         m.group(1)
         for f in VERSIONS.glob('*.py')

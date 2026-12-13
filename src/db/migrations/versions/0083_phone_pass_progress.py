@@ -1,7 +1,7 @@
 """The live backup pass of a phone: uploads in flight, the pass total, its state and when it began.
 
-Revision ID: 0081_phone_pass_progress
-Revises: 0080_privacy_and_video_reads
+Revision ID: 0083_phone_pass_progress
+Revises: 0082_privacy_and_video_reads
 
 Lane v8-e2e-backend (the phone's status report carries the running pass, so the web and the phone show "uploading N of
 M" and never a state that contradicts the server): ``phone_devices.in_flight``, ``pass_total``, ``pass_state`` and
@@ -17,11 +17,11 @@ Alembic "Operation Reference" (``op.execute``; https://alembic.sqlalchemy.org/en
 
 from __future__ import annotations
 
-from src.db.migrations.schema_0081 import apply
+from src.db.migrations.schema_0083 import apply
 
 
-revision = '0081_phone_pass_progress'
-down_revision = '0080_privacy_and_video_reads'
+revision = '0083_phone_pass_progress'
+down_revision = '0082_privacy_and_video_reads'
 branch_labels = None
 depends_on = None
 

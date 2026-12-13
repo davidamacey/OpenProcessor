@@ -1,4 +1,4 @@
-"""The frozen literals and statements of revision 0081 (the revision file only calls :mod:`apply`).
+"""The frozen literals and statements of revision 0083 (the revision file only calls :mod:`apply`).
 
 The pass a phone reports while it uploads, on its ``phone_devices`` row: ``in_flight`` uploads not finished yet of
 ``pass_total`` the pass was asked to send, ``pass_state`` (``idle``, ``running`` or ``deferred``) and when the pass

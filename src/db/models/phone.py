@@ -122,7 +122,7 @@ class PhoneDevice(Base):
     settings: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     """The switches the app reports."""
     in_flight: Mapped[int] = mapped_column(Integer, server_default=text('0'))
-    """Uploads of the running pass not finished yet, as the app last reported them (revision 0081)."""
+    """Uploads of the running pass not finished yet, as the app last reported them (revision 0083)."""
     pass_total: Mapped[int] = mapped_column(Integer, server_default=text('0'))
     """The resources the running pass was asked to send."""
     pass_state: Mapped[str] = mapped_column(server_default=text("'idle'"))

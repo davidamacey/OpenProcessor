@@ -1,7 +1,7 @@
-"""The objects of revision 0081_phone_pass_progress (lane v8-e2e-backend), written by hand.
+"""The objects of revision 0083_phone_pass_progress (lane v8-e2e-backend), written by hand.
 
 Written out, not read from the models or the migration, so a model and a migration that drift together still fail.
-``tests/storage/test_migration_0081_phone_pass_offline.py`` compares the revision and the model with these facts;
+``tests/storage/test_migration_0083_phone_pass_offline.py`` compares the revision and the model with these facts;
 ``_storage_plan.py`` and ``test_schema_matches_plan.py`` merge them into the whole-schema comparisons.
 """
 

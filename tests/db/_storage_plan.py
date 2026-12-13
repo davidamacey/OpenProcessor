@@ -480,7 +480,7 @@ COLUMNS_NOW = {
             *c,
             *phone_chain_floor.ADDED_COLUMNS.get(t, ()),  # 0063
             *phone_pairing.ADDED_COLUMNS.get(t, ()),  # 0064
-            *phone_pass.ADDED_COLUMNS.get(t, ()),  # 0081
+            *phone_pass.ADDED_COLUMNS.get(t, ()),  # 0083
         )
         for t, c in phone.COLUMNS.items()
     },  # 0039

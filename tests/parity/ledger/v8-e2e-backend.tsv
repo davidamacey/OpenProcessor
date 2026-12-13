@@ -1,2 +1,3 @@
 # Lane v8-e2e-backend: 0081 chains on 0080, so 0080 is no longer the head
 tests/storage/test_migration_0080_privacy_offline.py::test_the_revision_chains_on_0079_and_is_the_one_head	python: tests/storage/test_migration_0080_privacy_offline.py::test_the_revision_chains_on_0079_and_a_later_one_may_follow
+tests/storage/test_migration_0081_phone_pass_offline.py::test_the_revision_chains_on_0080_and_is_the_one_head	gone: the revision is 0083 now, in tests/storage/test_migration_0083_phone_pass_offline.py as test_the_revision_chains_on_0082_and_is_the_one_head (renumbered after the released 0070; lane v8-e2e-backend)

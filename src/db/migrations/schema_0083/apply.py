@@ -1,11 +1,11 @@
-"""The steps of revision 0081 (the revision file only calls them): four columns, then their two checks. Every step is
+"""The steps of revision 0083 (the revision file only calls them): four columns, then their two checks. Every step is
 idempotent, so the installed-database catch-up may replay it. ``lock_timeout`` bounds the wait for the table lock."""
 
 from __future__ import annotations
 
 from alembic import op
 
-from src.db.migrations.schema_0081 import changes
+from src.db.migrations.schema_0083 import changes
 
 
 def upgrade_all() -> None:
