@@ -1,12 +1,16 @@
 /**
  * The Phones page's list: the first page, the pages after it, and the live refresh. A phone's counts,
  * last seen and last error change while the page is open, so the first page is read again on a
- * `library.changed` frame (a backup landed photos) and on a slow poll while the tab is visible. A
- * refresh that fails leaves the rows on screen and says so; it never empties them.
+ * `library.changed` frame (a backup landed photos), on a job frame of a phone upload being processed on
+ * the server, when the tab becomes visible and on a slow poll while it is. A refresh that fails leaves the rows on screen and says so; it never empties them.
  */
 import type { PhoneDevice, PhoneDevices } from '$contracts/ts/libraryWire';
 import { getPhoneDevices } from '$lib/api_libraryPhones';
 import { onLibraryChanged } from '$lib/library/libraryChanges';
+import { subscribeCurationEvents } from '$lib/sse';
+
+/** The job kind the server runs for each accepted phone upload. */
+const UPLOAD_JOB_KIND = 'phone_upload_process';
 
 const POLL_MS = 15_000;
 /** A burst of frames is answered by one read this long after the last. */
@@ -15,6 +19,7 @@ const FRAME_DELAY_MS = 1_000;
 interface Deps {
   read?: typeof getPhoneDevices;
   pollMs?: number;
+  subscribe?: typeof subscribeCurationEvents;
 }
 
 export class PhoneDevicesController {
@@ -30,6 +35,7 @@ export class PhoneDevicesController {
 
   readonly #read: typeof getPhoneDevices;
   readonly #pollMs: number;
+  readonly #subscribe: typeof subscribeCurationEvents;
   readonly #ctrl = new AbortController();
   /** How many rows the first page held, so a refresh keeps only the pages read after it. */
   #firstPage = 0;
@@ -39,6 +45,7 @@ export class PhoneDevicesController {
   constructor(deps: Deps = {}) {
     this.#read = deps.read ?? getPhoneDevices;
     this.#pollMs = deps.pollMs ?? POLL_MS;
+    this.#subscribe = deps.subscribe ?? subscribeCurationEvents;
   }
 
   async load(): Promise<void> {
@@ -101,20 +108,37 @@ export class PhoneDevicesController {
     this.#firstPage = Math.max(0, this.#firstPage - 1);
   }
 
+  /** A burst of frames is answered by one read, `FRAME_DELAY_MS` after the last. */
+  #refreshSoon(): void {
+    if (this.#frameTimer) clearTimeout(this.#frameTimer);
+    this.#frameTimer = setTimeout(() => {
+      this.#frameTimer = null;
+      void this.refresh();
+    }, FRAME_DELAY_MS);
+  }
+
   /** Follows the server while the page is open; the returned function stops it. */
   start(): () => void {
-    const off = onLibraryChanged(() => {
-      if (this.#frameTimer) clearTimeout(this.#frameTimer);
-      this.#frameTimer = setTimeout(() => {
-        this.#frameTimer = null;
-        void this.refresh();
-      }, FRAME_DELAY_MS);
+    const off = onLibraryChanged(() => this.#refreshSoon());
+    // A job frame carries no topic; the kind says whether it is an upload being processed.
+    const jobs = this.#subscribe({
+      types: ['job.state', 'job.progress'],
+      onEvent: (event) => {
+        if ((event as { kind?: unknown }).kind === UPLOAD_JOB_KIND) this.#refreshSoon();
+      },
+      onResync: () => this.#refreshSoon(),
     });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') this.#refreshSoon();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     const poll = setInterval(() => {
       if (document.visibilityState === 'visible') void this.refresh();
     }, this.#pollMs);
     return () => {
       off();
+      jobs.close();
+      document.removeEventListener('visibilitychange', onVisible);
       clearInterval(poll);
       if (this.#frameTimer) clearTimeout(this.#frameTimer);
       this.#frameTimer = null;

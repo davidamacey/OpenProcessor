@@ -22,6 +22,7 @@ vi.mock('$lib/api_libraryPhones', () => ({
   getPhonePairing: (...a: unknown[]) => getPhonePairing(...a),
   decidePhonePairing: (...a: unknown[]) => decidePhonePairing(...a),
 }));
+vi.mock('$lib/sse', () => ({ subscribeCurationEvents: () => ({ close: vi.fn() }) }));
 vi.mock('$lib/library/qrMatrix', () => ({
   qrDrawing: (text: string) => ({ size: 21, path: `M0 0h1v1h-1z-${text.length}` }),
 }));
@@ -52,6 +53,10 @@ const device = (over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   backed_up: 18240,
   waiting: 12,
   failed: 3,
+  processing: 0,
+  processing_note: null,
+  not_stored: 0,
+  not_stored_note: null,
   last_error: 'The photo was too large',
   settings: {},
   state: 'failing',
@@ -129,6 +134,47 @@ describe('PhoneRow', () => {
     ).toBe('Waiting for the phone');
     const idle = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
     expect(idle.querySelector('[data-testid="phone-pass"]')).toBeNull();
+  });
+
+  it('says how many photos the server is still processing, with its served note', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({
+        processing: 3,
+        processing_note: 'The photo engine is not running. Your photos are safe.',
+        state: 'processing',
+        state_label: 'Processing on the server',
+      }),
+      onforget: vi.fn(),
+    });
+    expect(root.textContent).toContain('Processing on the server');
+    expect(root.querySelector('[data-testid="phone-processing"]')?.textContent).toContain(
+      '3',
+    );
+    expect(
+      root.querySelector('[data-testid="phone-processing-note"]')?.textContent,
+    ).toContain('Your photos are safe.');
+    expect(root.querySelector('.chip-info')?.textContent).toContain(
+      'Processing on the server',
+    );
+  });
+
+  it('says how many photos the server did not store, with its served note', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({ not_stored: 2, not_stored_note: 'The photo could not be read.' }),
+      onforget: vi.fn(),
+    });
+    expect(root.querySelector('[data-testid="phone-not-stored"]')?.textContent).toContain(
+      '2',
+    );
+    expect(
+      root.querySelector('[data-testid="phone-not-stored-note"]')?.textContent,
+    ).toContain('could not be read');
+  });
+
+  it('shows no processing or not-stored note when the server has none', () => {
+    const root = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(root.querySelector('[data-testid="phone-processing-note"]')).toBeNull();
+    expect(root.querySelector('[data-testid="phone-not-stored-note"]')).toBeNull();
   });
 
   it('shows when the phone was last seen beside its last backup', () => {

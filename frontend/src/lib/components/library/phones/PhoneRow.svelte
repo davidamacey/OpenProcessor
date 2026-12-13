@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * One phone: its name, the served state word, when it was last seen and last backed up, how many
-   * items are backed up, waiting or failed and the last error, all as the server counted them
-   * (nothing is added up here).
+   * items are backed up, waiting, failed, processing on the server or not stored, the served notes
+   * and the last error, all as the server counted them (nothing is added up here).
    */
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -22,6 +22,7 @@
   const TONE: Record<string, Tone> = {
     backed_up: 'success',
     waiting: 'info',
+    processing: 'info',
     failing: 'danger',
     not_seen: 'warn',
   };
@@ -58,7 +59,7 @@
       Forget
     </Button>
   </div>
-  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-body sm:grid-cols-5">
+  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-body sm:grid-cols-4 lg:grid-cols-7">
     <div>
       <dt class="text-meta text-fg-3">Last seen</dt>
       <dd class="text-fg-1" data-testid="phone-last-seen">
@@ -83,9 +84,31 @@
       <dt class="text-meta text-fg-3">Failed</dt>
       <dd class="tabular-nums text-fg-1">{formatCount(device.failed)}</dd>
     </div>
+    <div>
+      <dt class="text-meta text-fg-3">Processing on the server</dt>
+      <dd class="tabular-nums text-fg-1" data-testid="phone-processing">
+        {formatCount(device.processing)}
+      </dd>
+    </div>
+    <div>
+      <dt class="text-meta text-fg-3">Not stored</dt>
+      <dd class="tabular-nums text-fg-1" data-testid="phone-not-stored">
+        {formatCount(device.not_stored)}
+      </dd>
+    </div>
   </dl>
   {#if pass}
     <p class="text-body text-info-text" role="status" data-testid="phone-pass">{pass}</p>
+  {/if}
+  {#if device.processing_note}
+    <p class="text-body text-fg-2" data-testid="phone-processing-note">
+      {device.processing_note}
+    </p>
+  {/if}
+  {#if device.not_stored_note}
+    <p class="text-body text-danger-text" data-testid="phone-not-stored-note">
+      {device.not_stored_note}
+    </p>
   {/if}
   {#if device.last_error}
     <p class="text-body text-danger-text" data-testid="phone-last-error">

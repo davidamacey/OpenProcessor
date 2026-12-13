@@ -6,7 +6,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PhoneDevice, PhoneDevices } from '$contracts/ts/libraryWire';
 import { announceLibraryChanged } from '$lib/library/libraryChanges';
+import type { CurationEvent, CurationEventSubscribeOptions } from '$lib/sse';
 import { PhoneDevicesController } from './phoneDevices.svelte';
+
+/** A fake stream: `send` plays a frame to the controller as the server would. */
+function fakeStream() {
+  let opts: CurationEventSubscribeOptions | null = null;
+  const close = vi.fn();
+  const subscribe = (o: CurationEventSubscribeOptions) => {
+    opts = o;
+    return { close };
+  };
+  const send = (type: string, payload: Record<string, unknown>) =>
+    opts!.onEvent({ type, ...payload } as unknown as CurationEvent);
+  return { subscribe, send, close, options: () => opts };
+}
 
 const device = (id: string, over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   device_id: id,
@@ -20,6 +34,10 @@ const device = (id: string, over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   backed_up: 0,
   waiting: 0,
   failed: 0,
+  processing: 0,
+  processing_note: null,
+  not_stored: 0,
+  not_stored_note: null,
   last_error: null,
   settings: {},
   state: 'waiting',
@@ -60,7 +78,7 @@ describe('PhoneDevicesController', () => {
       .mockResolvedValueOnce(
         answer([device('a', { waiting: 13, failed: 2, last_error: 'Server said no' })]),
       );
-    const ctrl = new PhoneDevicesController({ read });
+    const ctrl = new PhoneDevicesController({ read, subscribe: fakeStream().subscribe });
     await ctrl.load();
     const stop = ctrl.start();
     expect(ctrl.devices[0]!.waiting).toBe(28);
@@ -78,7 +96,11 @@ describe('PhoneDevicesController', () => {
 
   it('reads again on its own while the page is open and visible, not while hidden', async () => {
     const read = vi.fn().mockResolvedValue(answer([device('a')]));
-    const ctrl = new PhoneDevicesController({ read, pollMs: 10_000 });
+    const ctrl = new PhoneDevicesController({
+      read,
+      pollMs: 10_000,
+      subscribe: fakeStream().subscribe,
+    });
     await ctrl.load();
     const stop = ctrl.start();
     read.mockClear();
@@ -100,7 +122,7 @@ describe('PhoneDevicesController', () => {
       .fn()
       .mockResolvedValueOnce(answer([device('a')]))
       .mockRejectedValueOnce(new Error('down'));
-    const ctrl = new PhoneDevicesController({ read });
+    const ctrl = new PhoneDevicesController({ read, subscribe: fakeStream().subscribe });
     await ctrl.load();
     await ctrl.refresh();
     expect(ctrl.status).toBe('ready');
@@ -117,7 +139,7 @@ describe('PhoneDevicesController', () => {
       .mockResolvedValueOnce(answer([device('a'), device('b')], 'c2'))
       .mockResolvedValueOnce(answer([device('c')], null))
       .mockResolvedValueOnce(answer([device('b', { waiting: 1 }), device('a')], 'c2'));
-    const ctrl = new PhoneDevicesController({ read });
+    const ctrl = new PhoneDevicesController({ read, subscribe: fakeStream().subscribe });
     await ctrl.load();
     await ctrl.more();
     expect(ctrl.devices.map((d) => d.device_id)).toEqual(['a', 'b', 'c']);
@@ -126,5 +148,49 @@ describe('PhoneDevicesController', () => {
 
     expect(ctrl.devices.map((d) => d.device_id)).toEqual(['b', 'a', 'c']);
     expect(ctrl.devices[0]!.waiting).toBe(1);
+  });
+
+  it('reads again on a phone upload job frame, not on another kind', async () => {
+    const read = vi.fn().mockResolvedValue(answer([device('a')]));
+    const stream = fakeStream();
+    const ctrl = new PhoneDevicesController({ read, subscribe: stream.subscribe });
+    await ctrl.load();
+    const stop = ctrl.start();
+    expect(stream.options()?.types).toEqual(['job.state', 'job.progress']);
+    read.mockClear();
+
+    stream.send('job.state', { kind: 'dataset_import', job_id: 'j1' });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(read).not.toHaveBeenCalled();
+
+    stream.send('job.progress', { kind: 'phone_upload_process', job_id: 'j2' });
+    stream.send('job.state', { kind: 'phone_upload_process', job_id: 'j2' });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    stop();
+    expect(stream.close).toHaveBeenCalled();
+  });
+
+  it('reads again when the tab becomes visible, not when it hides', async () => {
+    const read = vi.fn().mockResolvedValue(answer([device('a')]));
+    const ctrl = new PhoneDevicesController({ read, subscribe: fakeStream().subscribe });
+    await ctrl.load();
+    const stop = ctrl.start();
+    read.mockClear();
+
+    visibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(read).not.toHaveBeenCalled();
+
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    stop();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });
