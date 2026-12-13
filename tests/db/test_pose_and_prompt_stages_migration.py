@@ -123,14 +123,25 @@ def test_the_stored_documents_gain_both_keys_and_a_set_that_ran_on_ingest_turns_
     processing, revision = _settings(pg_own, stored)
     assert processing == {
         'preset': 'custom',
-        'stages': {**chosen, 'pose': False, 'open_vocab': False},
+        # 0089, also at the head, adds the stage to every stored document, off unless its preset is ``full``
+        'stages': {**chosen, 'pose': False, 'open_vocab': False, 'expressions': False},
     }
-    assert revision == before[stored] + 1
+    assert revision == before[stored] + 2  # 0078 and 0089 each raise the settings revision once
     processing, _ = _settings(pg_own, ran)
     assert processing['preset'] == 'custom'
-    assert processing['stages'] == {**OLD_LIBRARY, 'pose': False, 'open_vocab': True}
+    assert processing['stages'] == {
+        **OLD_LIBRARY,
+        'pose': False,
+        'open_vocab': True,
+        'expressions': False,
+    }
     processing, _ = _settings(pg_own, ran_default)
-    assert processing['stages'] == {**OLD_WORKSPACE, 'pose': False, 'open_vocab': True}
+    assert processing['stages'] == {
+        **OLD_WORKSPACE,
+        'pose': False,
+        'open_vocab': True,
+        'expressions': False,
+    }
     # no stored choice and no set that ran on ingest: the project stays on the default
     assert _settings(pg_own, quiet) == (None, before[quiet])
     assert _settings(pg_own, inactive) == (None, before[inactive])
