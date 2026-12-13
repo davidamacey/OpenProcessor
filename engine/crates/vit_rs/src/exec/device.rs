@@ -93,7 +93,8 @@ struct Resident {
     bound: Vec<Bound>,
 }
 
-/// A program to load: its key (a bucket's side), the program and its weights by name and values.
+/// A program to load: its key (a PE bucket's position in its spec, 0 for a tower of one program), the
+/// program and its weights by name and values.
 pub(crate) struct Item {
     /// What `run` selects it by.
     pub key: usize,
@@ -252,12 +253,14 @@ fn products(precision: Precision, named: Math) -> Math {
 /// The model on a card.
 pub struct DeviceSession {
     set: CapturedSet,
+    /// The `(height, width)` of every bucket; a bucket's position here is its key in `set`.
+    shapes: Vec<(usize, usize)>,
 }
 
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceSession")
-            .field("buckets", &self.set.keys())
+            .field("buckets", &self.shapes)
             .field("precision", &self.set.precision())
             .field("arena_bytes", &self.set.arena_bytes())
             .finish_non_exhaustive()
@@ -285,10 +288,11 @@ impl<S> Clone for ModelFiles<'_, S> {
 impl<S> Copy for ModelFiles<'_, S> {}
 
 /// A label for a program weight in errors and metrics; a bucket's tables carry the bucket.
-fn weight_name(source: &WeightSource, size: usize) -> String {
+fn weight_name(source: &WeightSource, (height, width): (usize, usize)) -> String {
     match source {
         WeightSource::Plain(name) => name.clone(),
-        other => format!("{other:?}@{size}"),
+        other if height == width => format!("{other:?}@{height}"),
+        other => format!("{other:?}@{height}x{width}"),
     }
 }
 
@@ -336,17 +340,17 @@ impl DeviceSession {
         check_batch(max_batch)?;
         let ckpt = weights::read(model.folder, model.manifest, &expected_tensors(model.spec))?;
         let mut items = Vec::new();
-        for &size in &model.spec.buckets {
-            let one = lower(model.spec, size, Stop::Embedding)?;
+        for (key, &hw) in model.spec.buckets.iter().enumerate() {
+            let one = lower(model.spec, hw, Stop::Embedding)?;
             let host = weights::build(&one.weights, &ckpt, model.spec, one.bucket)?;
             items.push(Item {
-                key: size,
+                key,
                 program: one.program,
                 weights: one
                     .weights
                     .iter()
                     .zip(host)
-                    .map(|(plan, values)| (weight_name(&plan.source, size), values))
+                    .map(|(plan, values)| (weight_name(&plan.source, hw), values))
                     .collect(),
             });
         }
@@ -361,7 +365,21 @@ impl DeviceSession {
                 precision == Precision::Fp16,
             ),
         )?;
-        Ok(Self { set })
+        Ok(Self {
+            set,
+            shapes: model.spec.buckets.clone(),
+        })
+    }
+
+    /// The key of the bucket `hw` in the set.
+    pub(super) fn key_of(&self, hw: (usize, usize)) -> Result<usize, DeviceError> {
+        self.shapes.iter().position(|&s| s == hw).ok_or_else(|| {
+            SpecError::UnsupportedBucket {
+                hw,
+                buckets: self.shapes.clone(),
+            }
+            .into()
+        })
     }
 
     /// The precision [`Self::run`] serves.
@@ -370,16 +388,16 @@ impl DeviceSession {
         self.set.precision()
     }
 
-    /// The input sides this session serves.
+    /// The `(height, width)` of every input this session serves.
     #[must_use]
-    pub fn buckets(&self) -> Vec<usize> {
-        self.set.keys()
+    pub fn buckets(&self) -> Vec<(usize, usize)> {
+        self.shapes.clone()
     }
 
-    /// The program of the bucket of side `size`.
+    /// The program of the bucket `hw`, `(height, width)`.
     #[must_use]
-    pub fn program(&self, size: usize) -> Option<&Program> {
-        self.set.program(size)
+    pub fn program(&self, hw: (usize, usize)) -> Option<&Program> {
+        self.key_of(hw).ok().and_then(|key| self.set.program(key))
     }
 
     /// The bytes of the session's one arena allocation.
@@ -395,19 +413,19 @@ impl DeviceSession {
         self.set.load_counts()
     }
 
-    /// Runs `batch` images of planar `uint8` input (`[batch][3][size][size]`) at the bucket of
-    /// side `size` and returns the embeddings, `[batch][output_dim]`, L2-normalised.
+    /// Runs `batch` images of planar `uint8` input (`[batch][3][height][width]`) at the bucket `hw`,
+    /// `(height, width)`, and returns the embeddings, `[batch][output_dim]`, L2-normalised.
     ///
     /// # Errors
     ///
     /// As [`Self::run_at`].
     pub fn run(
         &mut self,
-        size: usize,
+        hw: (usize, usize),
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        Ok(self.run_at(size, batch, input)?.rows)
+        Ok(self.run_at(hw, batch, input)?.rows)
     }
 
     /// [`Self::run`] with what the precision came to: at FP16 an image that overflowed was rerun
@@ -421,18 +439,12 @@ impl DeviceSession {
     /// [`DeviceError::Session`] when a launch or the copy fails.
     pub fn run_at(
         &mut self,
-        size: usize,
+        hw: (usize, usize),
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, DeviceError> {
-        if self.set.program(size).is_none() {
-            return Err(SpecError::UnsupportedBucket {
-                size,
-                buckets: self.set.keys(),
-            }
-            .into());
-        }
-        self.set.run(size, (batch, 3 * size * size), input)
+        let key = self.key_of(hw)?;
+        self.set.run(key, (batch, 3 * hw.0 * hw.1), input)
     }
 }
 

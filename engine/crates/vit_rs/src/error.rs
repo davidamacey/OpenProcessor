@@ -18,12 +18,14 @@ pub enum SpecError {
     #[error("not implemented: {0}")]
     NotBuilt(String),
     /// The input size is not one of the model's shape buckets.
-    #[error("input size {size} is not a bucket of this model (buckets: {buckets:?})")]
+    #[error(
+        "input size {hw:?} (height, width) is not a bucket of this model (buckets: {buckets:?})"
+    )]
     UnsupportedBucket {
-        /// The size asked for.
-        size: usize,
-        /// The sizes the manifest lists.
-        buckets: Vec<usize>,
+        /// The `(height, width)` asked for.
+        hw: (usize, usize),
+        /// The `(height, width)` of every bucket the manifest lists.
+        buckets: Vec<(usize, usize)>,
     },
     /// The manifest's tensors are not exactly the tensors the architecture needs.
     #[error("tensors do not match the architecture: {0}")]

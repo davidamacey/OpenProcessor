@@ -153,7 +153,9 @@ fn pe_sessions(
 /// Every image of `bytes` at every bucket: FP16 against FP32, and an image alone against its batch.
 fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> Option<(Vec<u8>, usize)>) {
     let (mut full, mut half, spec) = pe_sessions(card, dir, 8);
-    for &side in &spec.buckets {
+    // The photo files are square; a rectangular bucket has its own inputs (`rect_buckets.rs`).
+    for &hw in spec.buckets.iter().filter(|(h, w)| h == w) {
+        let side = hw.0;
         let Some((bytes, n)) = input(side) else {
             eprintln!("no inputs at {side}: skipped");
             continue;
@@ -163,8 +165,8 @@ fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> Option<
         let mut reran = 0;
         for chunk in bytes.chunks(8 * pixels) {
             let k = chunk.len() / pixels;
-            a.extend(full.run(side, k, chunk).expect("FP32 batch"));
-            let out = half.run_at(side, k, chunk).expect("FP16 batch");
+            a.extend(full.run(hw, k, chunk).expect("FP32 batch"));
+            let out = half.run_at(hw, k, chunk).expect("FP16 batch");
             reran += out.reran;
             b.extend(out.rows);
         }
@@ -172,7 +174,7 @@ fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> Option<
         report(&format!("pe {side}"), &cosines(&a, &b, n));
         let mut alone = Vec::new();
         for image in bytes.chunks(pixels) {
-            alone.extend(half.run(side, 1, image).expect("one image"));
+            alone.extend(half.run(hw, 1, image).expect("one image"));
         }
         assert!(
             alone == b,
@@ -454,9 +456,9 @@ fn timing_table() {
             for side in [336usize, 224] {
                 for batch in [1usize, 8, 32] {
                     let input = vec![100u8; batch * 3 * side * side];
-                    s.run(side, batch, &input).expect("warm up");
+                    s.run((side, side), batch, &input).expect("warm up");
                     let ms = time_ms(&card, batch, iters, || {
-                        s.run(side, batch, &input).expect("a run");
+                        s.run((side, side), batch, &input).expect("a run");
                     });
                     eprintln!("TIMING pe side {side} {name} batch {batch}: {ms:.3} ms/image");
                 }

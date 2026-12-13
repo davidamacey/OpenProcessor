@@ -511,13 +511,14 @@ impl<D: DeviceBackend> Job<'_, D> {
 
     fn pe(self) -> Result<(), FamilyError> {
         let manifest = self.vit()?;
-        let size = self
-            .config
-            .proto()
-            .input
-            .first()
-            .and_then(|i| i.dims.get(1).copied())
-            .and_then(|d| usize::try_from(d).ok())
+        let input = self.config.proto().input.first();
+        let side = |at: usize| {
+            input
+                .and_then(|i| i.dims.get(at).copied())
+                .and_then(|d| usize::try_from(d).ok())
+        };
+        let hw = side(1)
+            .zip(side(2))
             .ok_or_else(|| refused(self.name, "config.pbtxt names no input size"))?;
         let placement = self.rows_placement(Family::Pe, &[])?;
         let spec =
@@ -544,7 +545,7 @@ impl<D: DeviceBackend> Job<'_, D> {
                 wiring,
             )));
         }
-        let builder = PeBuilder::new(&manifest, size, wiring);
+        let builder = PeBuilder::new(&manifest, hw, wiring);
         self.finish(builder)
     }
 

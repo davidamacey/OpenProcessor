@@ -5,22 +5,21 @@
 use gpu_nn::net::cuda::DeviceSource;
 
 use super::{DeviceError, DeviceSession, Outcome};
-use crate::SpecError;
 
 impl DeviceSession {
     /// [`Self::run`] with the `batch` images read from `parts` (planar `uint8`,
-    /// `[batch][3][size][size]`, already on the card) instead of from host memory.
+    /// `[batch][3][height][width]`, already on the card) instead of from host memory.
     ///
     /// # Errors
     ///
     /// As [`Self::run`]; parts of another total size are [`DeviceError::Cuda`].
     pub fn run_from_device(
         &mut self,
-        size: usize,
+        hw: (usize, usize),
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
-        Ok(self.run_from_device_at(size, batch, parts)?.rows)
+        Ok(self.run_from_device_at(hw, batch, parts)?.rows)
     }
 
     /// [`Self::run_at`] with the images read from `parts` on the card.
@@ -31,18 +30,12 @@ impl DeviceSession {
     /// [`DeviceError::Session`].
     pub fn run_from_device_at(
         &mut self,
-        size: usize,
+        hw: (usize, usize),
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Outcome, DeviceError> {
-        if self.set.program(size).is_none() {
-            return Err(SpecError::UnsupportedBucket {
-                size,
-                buckets: self.set.keys(),
-            }
-            .into());
-        }
+        let key = self.key_of(hw)?;
         self.set
-            .run_from_device(size, (batch, 3 * size * size), parts)
+            .run_from_device(key, (batch, 3 * hw.0 * hw.1), parts)
     }
 }

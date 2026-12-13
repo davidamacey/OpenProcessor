@@ -55,7 +55,12 @@ impl Golden {
 
     /// Reads `golden.safetensors` of the fixture folder `dir`.
     pub fn open(dir: &Path) -> Self {
-        Self(std::fs::read(dir.join("golden.safetensors")).expect("golden.safetensors"))
+        Self::open_file(&dir.join("golden.safetensors"))
+    }
+
+    /// Reads the safetensors file `path`.
+    pub fn open_file(path: &Path) -> Self {
+        Self(std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
     }
 
     /// The `i32` values of `name`.

@@ -64,7 +64,7 @@ pub enum RunError {
 }
 
 impl HostSession {
-    /// A session for `spec` at the bucket of side `size`, ending at `stop`.
+    /// A session for `spec` at the bucket `hw`, `(height, width)`, ending at `stop`.
     ///
     /// # Errors
     ///
@@ -73,10 +73,10 @@ impl HostSession {
     pub fn new(
         spec: &PeSpec,
         ckpt: &Checkpoint,
-        size: usize,
+        hw: (usize, usize),
         stop: Stop,
     ) -> Result<Self, RunError> {
-        let lowered = lower(spec, size, stop)?;
+        let lowered = lower(spec, hw, stop)?;
         let weights = weights::build(&lowered.weights, ckpt, spec, lowered.bucket)?;
         Ok(Self {
             program: lowered.program,

@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use frame_engine::models::pe::{PeError, PePlan};
 use vit_rs::SpecError;
 use vit_rs::arch::{PeSpec, Stop, lower};
 use vit_rs::manifest::Manifest;
@@ -92,9 +93,10 @@ fn every_variant_is_a_pe_model_the_engine_builds_at_each_of_its_buckets() {
             "{variant}"
         );
         assert_eq!(spec.head_dim(), 64, "{variant}: heads of 64 channels");
-        assert_eq!(spec.buckets, tower.buckets, "{variant}");
+        let squares: Vec<_> = tower.buckets.iter().map(|&s| (s, s)).collect();
+        assert_eq!(spec.buckets, squares, "{variant}");
         for &size in tower.buckets {
-            let lowered = lower(&spec, size, Stop::Embedding)
+            let lowered = lower(&spec, (size, size), Stop::Embedding)
                 .unwrap_or_else(|e| panic!("{variant} at {size}: {e}"));
             let grid = size / spec.patch_size;
             assert_eq!(
@@ -115,7 +117,47 @@ fn l14_has_no_160_bucket_because_160_is_not_a_whole_number_of_14_patches() {
     assert!(matches!(refused, SpecError::Spec(_)), "{refused}");
     let plain = spec_of("PE-Core-L14-336");
     assert!(matches!(
-        lower(&plain, 160, Stop::Embedding),
-        Err(SpecError::UnsupportedBucket { size: 160, .. })
+        lower(&plain, (160, 160), Stop::Embedding),
+        Err(SpecError::UnsupportedBucket { hw: (160, 160), .. })
     ));
+}
+
+/// The B16 recipe's spec with the rectangles of the crop geometries listed beside its square 224
+/// (the form a converter that was given them writes: a square as its side, a rectangle as
+/// `[height, width]`).
+fn b16_with_rectangles() -> PeSpec {
+    let all = variants();
+    let mut spec = all["PE-Core-B16-224"].clone();
+    spec["buckets"] = serde_json::json!([224, [192, 256], [128, 384], [256, 128]]);
+    PeSpec::from_manifest(&manifest_with(&spec)).expect("a spec")
+}
+
+#[test]
+fn a_rectangular_bucket_is_planned_and_served_beside_the_square_one() {
+    let spec = b16_with_rectangles();
+    for (hw, tokens) in [
+        ((224, 224), 14 * 14 + 1),
+        ((192, 256), 12 * 16 + 1),
+        ((128, 384), 8 * 24 + 1),
+        ((256, 128), 16 * 8 + 1),
+    ] {
+        let lowered = lower(&spec, hw, Stop::Embedding).unwrap_or_else(|e| panic!("{hw:?}: {e}"));
+        assert_eq!(lowered.bucket.tokens, tokens, "{hw:?}");
+        let plan = PePlan::of(&spec, hw).unwrap_or_else(|e| panic!("{hw:?}: {e}"));
+        assert_eq!(plan.hw(), hw);
+    }
+}
+
+#[test]
+fn a_bucket_the_manifest_does_not_list_is_refused_by_the_plan() {
+    let spec = b16_with_rectangles();
+    for hw in [(256, 192), (192, 192), (224, 256)] {
+        assert!(
+            matches!(
+                PePlan::of(&spec, hw),
+                Err(PeError::Spec(SpecError::UnsupportedBucket { .. }))
+            ),
+            "{hw:?}"
+        );
+    }
 }

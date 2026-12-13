@@ -82,8 +82,9 @@ fn the_tables_of_each_bucket_match_pytorch() {
     let g = Golden::read();
     let w = spec.width;
     for size in BUCKETS {
-        let bucket = spec.bucket(size).expect("a bucket");
-        let (cos, sin) = rope_tables_interleaved(spec.head_dim(), bucket.grid, spec.rope_theta);
+        let bucket = spec.bucket((size, size)).expect("a bucket");
+        let grid = (bucket.grid_h, bucket.grid_w);
+        let (cos, sin) = rope_tables_interleaved(spec.head_dim(), grid, spec.rope_theta);
         assert_close(
             &format!("{size} px rope cos"),
             &cos,
@@ -97,7 +98,7 @@ fn the_tables_of_each_bucket_match_pytorch() {
             1e-5,
         );
         let pos = ckpt.get("positional_embedding").expect("positions");
-        let patches = interpolate_grid(&pos[w..], 8, bucket.grid, w);
+        let patches = interpolate_grid(&pos[w..], 8, grid, w);
         let table: Vec<f32> = pos[..w].iter().chain(&patches).copied().collect();
         assert_close(
             &format!("{size} px position embedding"),
@@ -128,7 +129,7 @@ fn the_half_split_rotation_with_permuted_channels_is_pytorchs_rotation() {
             .flat_map(|head| order.iter().map(|c| head[*c]))
             .collect()
     };
-    let (cos, sin) = rope_tables_half_split(hd, 6, 10_000.0);
+    let (cos, sin) = rope_tables_half_split(hd, (6, 6), 10_000.0);
     let shape = RopeShape {
         batch: 1,
         tokens,
@@ -147,7 +148,7 @@ fn the_half_split_rotation_with_permuted_channels_is_pytorchs_rotation() {
         1e-5,
     );
     // And the reference's own interleaved rotation is PyTorch's.
-    let (icos, isin) = rope_tables_interleaved(hd, 6, 10_000.0);
+    let (icos, isin) = rope_tables_interleaved(hd, (6, 6), 10_000.0);
     assert_close(
         "interleaved rotation",
         &rope_interleaved(&input, heads, hd, (&icos, &isin)),
@@ -163,8 +164,13 @@ fn the_reference_model_matches_pytorch_at_every_stage_of_both_buckets() {
     for size in BUCKETS {
         for k in 0..2 {
             let prefix = format!("s{size}/{k}");
-            let stages =
-                forward(&spec, &ckpt, size, &g.u8s(&format!("{prefix}/image"))).expect("a pass");
+            let stages = forward(
+                &spec,
+                &ckpt,
+                (size, size),
+                &g.u8s(&format!("{prefix}/image")),
+            )
+            .expect("a pass");
             assert_close(
                 &format!("{prefix} embedded"),
                 &stages.embedded,

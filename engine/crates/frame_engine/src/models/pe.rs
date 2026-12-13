@@ -3,8 +3,9 @@
 //!
 //! [`PeBuilder`] reads a converted model's manifest and lowers every shape bucket of its spec for
 //! the memory plan of the session's arena. The wired session is [`vit_rs::exec::DeviceSession`]
-//! (both buckets, one weight copy through the store); `pe_image_encoder` runs it at 336 and
-//! `pe_crop_encoder` at 224, as two models over the same weights. The answer is
+//! (every bucket, one weight copy through the store); `pe_image_encoder` runs it at 336 and
+//! `pe_crop_encoder` at 224, as two models over the same weights, and a model whose input is
+//! `[3, height, width]` of a rectangular bucket the manifest lists runs at that bucket. The answer is
 //! `image_embeddings`, `[rows, 1024]`, from [`super::rows::EmbedForward`].
 
 use gpu_nn::net::Program;
@@ -29,14 +30,36 @@ pub enum PeError {
 /// The memory plan of the PE session: every bucket's program, the bucket this model serves.
 pub struct PePlan {
     programs: Vec<Program>,
-    size: usize,
+    hw: (usize, usize),
 }
 
 impl PePlan {
-    /// The input side of the bucket this model serves.
+    /// The plan of `spec` served at the bucket `hw`, `(height, width)`: every bucket of the spec
+    /// lowered, so the arena is sized for the largest.
+    ///
+    /// # Errors
+    ///
+    /// [`PeError::Spec`] when `hw` is not one of the spec's buckets or a bucket does not lower.
+    pub fn of(spec: &PeSpec, hw: (usize, usize)) -> Result<Self, PeError> {
+        if !spec.buckets.contains(&hw) {
+            return Err(vit_rs::SpecError::UnsupportedBucket {
+                hw,
+                buckets: spec.buckets.clone(),
+            }
+            .into());
+        }
+        let programs = spec
+            .buckets
+            .iter()
+            .map(|&b| Ok(lower(spec, b, Stop::Embedding)?.program))
+            .collect::<Result<Vec<_>, vit_rs::SpecError>>()?;
+        Ok(Self { programs, hw })
+    }
+
+    /// The `(height, width)` of the bucket this model serves.
     #[must_use]
-    pub fn size(&self) -> usize {
-        self.size
+    pub fn hw(&self) -> (usize, usize) {
+        self.hw
     }
 }
 
@@ -52,26 +75,19 @@ impl SessionPlan for PePlan {
 pub type PeBuilder<D> = WiredBuilder<D, PePlan>;
 
 impl<D: DeviceBackend> PeBuilder<D> {
-    /// A builder of the model `manifest` describes, served at the bucket of side `size` (336 for the
-    /// frame encoder, 224 for the crop encoder).
+    /// A builder of the model `manifest` describes, served at the bucket `hw`, `(height, width)`:
+    /// the square 336 for the frame encoder, the square 224 for the crop encoder, or a rectangle
+    /// the manifest lists.
     ///
     /// # Errors
     ///
-    /// [`PeError::Spec`] when the manifest is not a PE model or `size` is not one of its buckets.
-    pub fn new(manifest: &Manifest, size: usize, wiring: Wiring<D>) -> Result<Self, PeError> {
+    /// [`PeError::Spec`] when the manifest is not a PE model or `hw` is not one of its buckets.
+    pub fn new(
+        manifest: &Manifest,
+        hw: (usize, usize),
+        wiring: Wiring<D>,
+    ) -> Result<Self, PeError> {
         let spec = PeSpec::from_manifest(manifest)?;
-        if !spec.buckets.contains(&size) {
-            return Err(vit_rs::SpecError::UnsupportedBucket {
-                size,
-                buckets: spec.buckets,
-            }
-            .into());
-        }
-        let programs = spec
-            .buckets
-            .iter()
-            .map(|&b| Ok(lower(&spec, b, Stop::Embedding)?.program))
-            .collect::<Result<Vec<_>, vit_rs::SpecError>>()?;
-        Ok(Self::with_plan(PePlan { programs, size }, wiring))
+        Ok(Self::with_plan(PePlan::of(&spec, hw)?, wiring))
     }
 }
