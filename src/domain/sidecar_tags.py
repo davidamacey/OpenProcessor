@@ -12,6 +12,14 @@ separate offset tag, its dates carry one. Latitude and longitude are signed deci
 (ExifTool writes XMP's ``deg,min.mmN`` text and a sign becomes N/S or E/W); an altitude below sea
 level is its size with ``GPSAltitudeRef`` 1.
 
+The same builder makes the tags written **into an exported copy** (:func:`copy_tags`, plan 17 section 9). A copy
+differs from a sidecar in four things only: the keyword list and the caption go through ExifTool's Metadata Working
+Group tags (``MWG:Keywords`` and ``MWG:Description``, which also fill the EXIF and IPTC fields a file already holds,
+https://exiftool.org/TagNames/MWG.html), the capture time is the EXIF pair (``DateTimeOriginal`` and
+``OffsetTimeOriginal``) beside ``photoshop:DateCreated``, the position is not a tag but its own field of the front
+call (it follows the location choice there), and ``strip`` writes nothing at all. What every file that leaves the app
+may say about people is decided here too (:func:`people_may_be_written`).
+
 The named faces of a photo are one structure tag, the Metadata Working Group's ``RegionInfo``
 (https://exiftool.org/TagNames/MWG.html#Regions), written in ExifTool's structure syntax
 (https://exiftool.org/struct.html#Write): ``{Field=value,List=[{...},{...}]}``. A value is escaped
@@ -20,13 +28,24 @@ with a pipe before each of ``| , [ ] { }``, so a name with any of them is one va
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.domain.capture_metadata import (
+    EXPORT_COPY_DESCRIPTION_TAG as COPY_DESCRIPTION_TAG,
+    EXPORT_COPY_KEYWORDS_TAG as COPY_KEYWORDS_TAG,
     EXPORT_CREATOR,
+    EXPORT_CREDIT_TAG as CREDIT_TAG,
+    EXPORT_EXIF_DATE_TAG as EXIF_DATE_TAG,
+    EXPORT_EXIF_OFFSET_TAG as EXIF_OFFSET_TAG,
     EXPORT_ORIGIN_PREFIX,
+    EXPORT_PERSON_TAG as PERSON_TAG,
+    EXPORT_RATING_TAG as RATING_TAG,
+    EXPORT_RIGHTS_TAG as RIGHTS_TAG,
+    EXPORT_USAGE_TERMS_TAG as USAGE_TERMS_TAG,
     XMP_ALTITUDE_REF_TAG as ALTITUDE_REF_TAG,
     XMP_ALTITUDE_TAG as ALTITUDE_TAG,
+    XMP_CREATOR_NAME_TAG as CREATOR_TAG,
     XMP_CREATOR_TOOL_TAG as CREATOR_TOOL_TAG,
     XMP_DATE_CREATED_TAG as DATE_CREATED_TAG,
     XMP_DATE_TAG as DATE_TAG,
@@ -41,6 +60,7 @@ from src.domain.capture_metadata import (
     CaptureLocation,
 )
 from src.domain.location_policy import coarse_location
+from src.domain.raw_formats import RAW_SUFFIXES
 
 
 if TYPE_CHECKING:
@@ -54,9 +74,61 @@ HIERARCHY_SEPARATOR: Final = '|'
 
 _STRUCT_SPECIALS: Final = frozenset('|,[]{}')
 
+#: The XMP ``Rating`` of a favourite and of a reject (the XMP specification: -1 means rejected).
+RATING_FAVOURITE: Final = 5
+RATING_REJECT: Final = -1
+PICK_REJECT: Final = 'reject'
+
+#: The files ExifTool writes tags into a copy of (https://exiftool.org/#supported, the "Write" column); a RAW other
+#: than DNG gets an XMP sidecar instead, and any other format is packed without tags.
+EMBED_SUFFIXES: Final = frozenset(
+    {'.jpg', '.jpeg', '.jfif', '.jpe', '.heic', '.heif', '.tif', '.tiff', '.png', '.webp', '.dng'}
+)
+
+TAGS_INSIDE: Final = 'inside'
+TAGS_SIDECAR: Final = 'sidecar'
+TAGS_NONE: Final = 'none'
+
 SIDECARS_DIR: Final = 'sidecars'
 SOURCE_PREFIX: Final = 'source/'
 XMP_SUFFIX: Final = '.xmp'
+
+
+@dataclass(frozen=True)
+class ExportTemplate:
+    """The creator, rights, credit and usage terms a person wants on every exported file (empty fields are not
+    written)."""
+
+    creator: str | None = None
+    rights: str | None = None
+    credit: str | None = None
+    usage_terms: str | None = None
+
+
+@dataclass(frozen=True)
+class CopyPosition:
+    """The position a copy is given (signed decimal degrees, metres): the front writes it as the GPS tags."""
+
+    latitude: float
+    longitude: float
+    altitude_m: float | None = None
+
+
+@dataclass(frozen=True)
+class CopyTags:
+    """What an exported copy is given: tags, and a position that follows the location choice."""
+
+    tags: dict[str, list[str]]
+    position: CopyPosition | None
+
+
+def tag_target(suffix: str) -> str:
+    """Where the tags of an exported original go by the file's suffix (lower case, with the dot): ``inside`` the copy
+    for a format ExifTool writes, an XMP ``sidecar`` for any other camera RAW (the RAW itself is never written),
+    ``none`` for a format with no place for them."""
+    if suffix in EMBED_SUFFIXES:
+        return TAGS_INSIDE
+    return TAGS_SIDECAR if suffix in RAW_SUFFIXES else TAGS_NONE
 
 
 class NotASourceKeyError(ValueError):
@@ -157,6 +229,56 @@ def marker_tags(origin: str) -> dict[str, list[str]]:
     }
 
 
+def people_may_be_written(*, faces_on: bool, faces_action: str, choice: str) -> bool:
+    """Whether a file that leaves the app may name the people in it (plan 15 section 4.10): face recognition is on,
+    the ``exports`` faces action is ``show`` and the location choice is not ``strip``. ``choice`` is the zip's
+    (``keep``, ``coarse``, ``drop`` or ``strip``); a sidecar of the library export passes ``keep``."""
+    return faces_on and faces_action == 'show' and choice != 'strip'
+
+
+def rating_of(*, favourite: bool, pick: str) -> int | None:
+    """The XMP rating of a photo's marks: -1 for a reject (it wins over a favourite), 5 for a favourite, else none."""
+    if pick == PICK_REJECT:
+        return RATING_REJECT
+    return RATING_FAVOURITE if favourite else None
+
+
+def _template_tags(template: ExportTemplate | None) -> dict[str, list[str]]:
+    if template is None:
+        return {}
+    pairs = (
+        (CREATOR_TAG, template.creator),
+        (RIGHTS_TAG, template.rights),
+        (CREDIT_TAG, template.credit),
+        (USAGE_TERMS_TAG, template.usage_terms),
+    )
+    return {tag: [text] for tag, value in pairs if (text := _clean(value)) is not None}
+
+
+def _marks_and_people(
+    rating: int | None, people: Sequence[str], region_info: Mapping[str, Any] | None
+) -> dict[str, list[str]]:
+    tags: dict[str, list[str]] = {}
+    if rating is not None:
+        tags[RATING_TAG] = [str(rating)]
+    names = sorted({n.strip() for n in people if n.strip()})
+    if names:
+        tags[PERSON_TAG] = names
+    if region_info:
+        tags[REGION_TAG] = [structure_value(dict(region_info))]
+    return tags
+
+
+def _offset_text(offset_minutes: int) -> str:
+    sign = '+' if offset_minutes >= 0 else '-'
+    hours, minutes = divmod(abs(offset_minutes), 60)
+    return f'{sign}{hours:02d}:{minutes:02d}'
+
+
+def _offset_of(taken_local: dt.datetime, taken_utc: dt.datetime | None) -> int | None:
+    return None if taken_utc is None else round((taken_local - taken_utc).total_seconds() / 60)
+
+
 def sidecar_tags(
     *,
     taken_local: dt.datetime | None,
@@ -170,6 +292,9 @@ def sidecar_tags(
     location_policy: str,
     origin: str,
     region_info: Mapping[str, Any] | None = None,
+    rating: int | None = None,
+    people: Sequence[str] = (),
+    template: ExportTemplate | None = None,
 ) -> dict[str, list[str]]:
     """The tag values of one photo's sidecar, empty when the photo has nothing to write.
 
@@ -178,14 +303,12 @@ def sidecar_tags(
     position's own. ``origin`` is the exporting library's public id: a sidecar that has any value
     also names its maker and that library (:func:`marker_tags`). ``region_info`` is the MWG region
     structure of the photo's named faces (:func:`~src.domain.face_regions.export_regions`), given
-    only when the library exports face regions.
+    only when the library exports face regions. ``rating`` (:func:`rating_of`), ``people`` (the names,
+    given only where :func:`people_may_be_written`) and ``template`` are written as they are given.
     """
     tags: dict[str, list[str]] = {}
     if taken_local is not None:
-        offset = (
-            None if taken_utc is None else round((taken_local - taken_utc).total_seconds() / 60)
-        )
-        stamp = _stamp(taken_local, offset)
+        stamp = _stamp(taken_local, _offset_of(taken_local, taken_utc))
         tags[DATE_TAG] = [stamp]
         tags[DATE_CREATED_TAG] = [stamp]
     tags.update(_position(lat, lon, altitude_m, location_policy))
@@ -193,9 +316,67 @@ def sidecar_tags(
         if value is not None:
             tags[tag] = [value]
     tags.update(_keywords(keyword_paths))
-    if region_info:
-        tags[REGION_TAG] = [structure_value(dict(region_info))]
+    tags.update(_marks_and_people(rating, people, region_info))
+    tags.update(_template_tags(template))
     return {**tags, **marker_tags(origin)} if tags else tags
+
+
+def _copy_position(
+    choice: str, lat: float | None, lon: float | None, altitude_m: float | None
+) -> CopyPosition | None:
+    """The position a copy is given under ``choice``: the stored one under ``keep``, rounded to the coarse grid
+    (no altitude) under ``coarse``, none under ``drop`` and ``strip``."""
+    if lat is None or lon is None or choice not in {'keep', 'coarse'}:
+        return None
+    place = CaptureLocation(latitude=lat, longitude=lon, altitude_m=altitude_m)
+    if choice == 'coarse':
+        coarse = coarse_location(place)
+        if coarse is None:
+            return None
+        place = coarse
+    return CopyPosition(place.latitude, place.longitude, place.altitude_m)
+
+
+def copy_tags(
+    *,
+    choice: str,
+    taken_local: dt.datetime | None,
+    taken_utc: dt.datetime | None,
+    lat: float | None,
+    lon: float | None,
+    altitude_m: float | None,
+    title: str | None,
+    caption: str | None,
+    keyword_paths: Sequence[str],
+    rating: int | None = None,
+    people: Sequence[str] = (),
+    region_info: Mapping[str, Any] | None = None,
+    template: ExportTemplate | None = None,
+) -> CopyTags:
+    """What an exported copy of one photo is given under the location ``choice`` (the rules of
+    :func:`sidecar_tags`, in the copy's tag names); nothing at all under ``strip``, whatever else is given.
+
+    ``people`` and ``region_info`` are the caller's, passed only where :func:`people_may_be_written`; the
+    position is what ``choice`` allows of the stored one. A plate is never a field of this function."""
+    if choice == 'strip':
+        return CopyTags({}, None)
+    tags: dict[str, list[str]] = {}
+    if taken_local is not None:
+        offset = _offset_of(taken_local, taken_utc)
+        tags[EXIF_DATE_TAG] = [taken_local.strftime('%Y:%m:%d %H:%M:%S')]
+        if offset is not None:
+            tags[EXIF_OFFSET_TAG] = [_offset_text(offset)]
+        tags[DATE_CREATED_TAG] = [_stamp(taken_local, offset)]
+    title_text, caption_text = _clean(title), _clean(caption)
+    if title_text is not None:
+        tags[TITLE_TAG] = [title_text]
+    if caption_text is not None:
+        tags[COPY_DESCRIPTION_TAG] = [caption_text]
+    for tag, values in _keywords(keyword_paths).items():
+        tags[COPY_KEYWORDS_TAG if tag == SUBJECT_TAG else tag] = values
+    tags.update(_marks_and_people(rating, people, region_info))
+    tags.update(_template_tags(template))
+    return CopyTags(tags, _copy_position(choice, lat, lon, altitude_m))
 
 
 def tags_wire(tags: Mapping[str, Sequence[str]]) -> dict[str, str | list[str]]:

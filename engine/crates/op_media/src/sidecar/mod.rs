@@ -13,6 +13,7 @@
 //! into the read values: it holds the person's edits, which another library imports as claims.
 
 pub mod allow_list;
+pub mod export;
 pub mod location;
 
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// `GPSLongitude` take signed decimal degrees and are written as the `deg,min.mmN` text XMP
 /// defines; the offset of a capture time is part of the date value, because XMP has no separate
 /// offset tag.
-pub const ALLOWED_TAGS: [&str; 13] = [
+pub const ALLOWED_TAGS: [&str; 19] = [
     "XMP-exif:DateTimeOriginal",
     "XMP-photoshop:DateCreated",
     "XMP-exif:GPSLatitude",
@@ -39,6 +40,34 @@ pub const ALLOWED_TAGS: [&str; 13] = [
     "XMP-xmp:CreatorTool",
     "XMP-xmp:Identifier",
     "XMP-mwg-rs:RegionInfo",
+    "XMP-iptcExt:PersonInImage",
+    "XMP-xmp:Rating",
+    "XMP-dc:Creator",
+    "XMP-dc:Rights",
+    "XMP-photoshop:Credit",
+    "XMP-xmpRights:UsageTerms",
+];
+
+/// The tags a copy of a photo may be given (`export_copy`), with the properties they are. A keyword
+/// list and the caption go through ExifTool's Metadata Working Group tags, which also fill the EXIF
+/// and IPTC fields a file already holds (<https://exiftool.org/TagNames/MWG.html>); the capture time
+/// is the EXIF pair, so the copy shows it to readers of either standard. The place is never a tag
+/// here: the position of a copy is its own field and follows the location choice.
+pub const COPY_TAGS: [&str; 14] = [
+    "MWG:Keywords",
+    "XMP-lr:HierarchicalSubject",
+    "XMP-dc:Title",
+    "MWG:Description",
+    "XMP-iptcExt:PersonInImage",
+    "XMP-mwg-rs:RegionInfo",
+    "XMP-xmp:Rating",
+    "ExifIFD:DateTimeOriginal",
+    "ExifIFD:OffsetTimeOriginal",
+    "XMP-photoshop:DateCreated",
+    "XMP-dc:Creator",
+    "XMP-dc:Rights",
+    "XMP-photoshop:Credit",
+    "XMP-xmpRights:UsageTerms",
 ];
 
 /// The longest value of one tag, in bytes.
@@ -99,8 +128,22 @@ pub fn check_tags(tags: &TagValues) -> Result<(), SidecarError> {
     if tags.is_empty() {
         return Err(SidecarError::NoTags);
     }
+    check_values(tags, &ALLOWED_TAGS)
+}
+
+/// Check `tags` against [`COPY_TAGS`] and the bounds; an empty set passes (a copy may take no tag).
+///
+/// # Errors
+///
+/// [`SidecarError::TagNotAllowed`], [`SidecarError::BadValue`] or [`SidecarError::TooLarge`], naming
+/// the first tag that breaks a rule.
+pub fn check_copy_tags(tags: &TagValues) -> Result<(), SidecarError> {
+    check_values(tags, &COPY_TAGS)
+}
+
+fn check_values(tags: &TagValues, allowed: &[&str]) -> Result<(), SidecarError> {
     for (tag, values) in tags {
-        if !ALLOWED_TAGS.contains(&tag.as_str()) {
+        if !allowed.contains(&tag.as_str()) {
             return Err(SidecarError::TagNotAllowed(tag.clone()));
         }
         if values.is_empty() || values.iter().any(|v| v.is_empty() || v.contains('\0')) {
@@ -126,6 +169,24 @@ pub async fn make_xmp(
     tags: &TagValues,
 ) -> Result<Vec<u8>, SidecarError> {
     check_tags(tags)?;
+    let assignments = tag_assignments(scratch, tags).await?;
+    let out = scratch.join(OUTPUT_NAME);
+    pool.write_new_xmp(&out, &assignments).await?;
+    tokio::fs::read(&out)
+        .await
+        .map_err(|e| SidecarError::Io(e.to_string()))
+}
+
+/// The ExifTool assignments of `tags`, one per value: a value with a line break goes through a small
+/// file in `scratch` and `<=`, because an argument file holds one argument per line.
+///
+/// # Errors
+///
+/// [`SidecarError::Io`] when a value file cannot be written.
+pub(crate) async fn tag_assignments(
+    scratch: &Path,
+    tags: &TagValues,
+) -> Result<Vec<String>, SidecarError> {
     let mut assignments = Vec::new();
     for (tag, values) in tags {
         for value in values {
@@ -140,11 +201,7 @@ pub async fn make_xmp(
             }
         }
     }
-    let out = scratch.join(OUTPUT_NAME);
-    pool.write_new_xmp(&out, &assignments).await?;
-    tokio::fs::read(&out)
-        .await
-        .map_err(|e| SidecarError::Io(e.to_string()))
+    Ok(assignments)
 }
 
 #[cfg(test)]
@@ -161,7 +218,7 @@ mod tests {
         assert_eq!(check_tags(&TagValues::new()), Err(SidecarError::NoTags));
         for tag in [
             "EXIF:Orientation",
-            "XMP-dc:Creator",
+            "XMP-dc:Publisher",
             "-o",
             "XMP-dc:Title\nx",
         ] {

@@ -40,6 +40,7 @@ CONFIG_KINDS = (
     'meaning_set',
     'memories_ranking',
     'library_automation',
+    'export_template',
 )
 # Documents of these kinds are deployment-wide; every other kind belongs to a project.
 DEPLOYMENT_CONFIG_KINDS = ('vlm_endpoint', 'serving_profile')

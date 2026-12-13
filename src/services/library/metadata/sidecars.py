@@ -36,16 +36,21 @@ from src.db.repos import (
 )
 from src.db.repos.projects import get_by_id
 from src.db.session import project_tx
-from src.domain.face_regions import export_regions
-from src.domain.sidecar_tags import NotASourceKeyError, sidecar_key, sidecar_tags, tags_wire
+from src.domain.sidecar_tags import (
+    ExportTemplate,
+    NotASourceKeyError,
+    rating_of,
+    sidecar_key,
+    sidecar_tags,
+    tags_wire,
+)
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_metadata import MediaSelection, SidecarExportRequest
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.library import query
+from src.services.library import export_tags, query
 from src.services.library.metadata import selection
-from src.services.library.settings import read_values
 from src.services.rejections import rejection
 from src.tasks.runtime.context import JobResult, Paused
 
@@ -69,12 +74,15 @@ def build_items(
     keyword_paths: Mapping[int, Sequence[str]],
     policy: str,
     origin: str,
-    regions: Mapping[int, Mapping[str, Any]] | None = None,
+    people: export_tags.People | None = None,
+    template: ExportTemplate | None = None,
 ) -> tuple[list[SidecarItem], int]:
     """The items of the photos that have a sidecar to write, and how many of ``rows`` do not (the
     photo is not in a source folder, or has no value to write). ``origin`` is the library's public
-    id, written into every sidecar so the library that imports it elsewhere knows whose it is. ``regions``
-    holds the MWG region structure of the photos that have named faces (only with the export on)."""
+    id, written into every sidecar so the library that imports it elsewhere knows whose it is. ``people``
+    holds the names and the MWG region structure of the photos that have named faces, read only where the
+    privacy rules allow them; ``template`` is the library's export template."""
+    named = people or export_tags.People()
     items: list[SidecarItem] = []
     for row in rows:
         try:
@@ -92,7 +100,10 @@ def build_items(
             keyword_paths=keyword_paths.get(row.photo_key, ()),
             location_policy=policy,
             origin=origin,
-            region_info=None if regions is None else regions.get(row.photo_key),
+            region_info=named.regions.get(row.photo_key),
+            rating=rating_of(favourite=row.favourite, pick=row.pick),
+            people=named.names.get(row.photo_key, ()),
+            template=template,
         )
         if tags:
             items.append(SidecarItem(row.storage_key, destination, tags_wire(tags)))
@@ -175,21 +186,6 @@ async def _chunk(
     return [k for k in found if max_key is None or k <= max_key]
 
 
-async def _regions(
-    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
-) -> dict[int, Mapping[str, Any]]:
-    """The MWG region structure of each photo of ``keys`` that has a named, confirmed face."""
-    faces = await faces_repo.named_faces(session, project, keys)
-    sizes = await faces_repo.photo_sizes(session, project, list(faces))
-    out: dict[int, Mapping[str, Any]] = {}
-    for key, named in faces.items():
-        width, height, frame = sizes[key]
-        info = export_regions(named, width=width, height=height, frame=frame)
-        if info is not None:
-            out[key] = info
-    return out
-
-
 async def _named_keys(
     ctx: JobContext, project: uuid.UUID, params: Mapping[str, Any]
 ) -> list[int] | None:
@@ -212,7 +208,8 @@ async def run_job(ctx: JobContext) -> JobResult | Paused:
         named = await _named_keys(ctx, project, ctx.params)
         async with ctx.session() as session:
             record = await get_by_id(session, project)
-            with_faces = (await read_values(session, project)).face_regions_export
+            context = await export_tags.read_context(session, project)
+            with_faces = context.face_regions_export and context.people_allowed('keep')
         if record is None:
             msg = f'project {project} is gone'
             raise LookupError(msg)
@@ -234,9 +231,9 @@ async def run_job(ctx: JobContext) -> JobResult | Paused:
                     break
                 rows = await repo.sidecar_rows(session, keys)
                 paths = await metadata_repo.keyword_paths(session, project, keys)
-                regions = await _regions(session, project, keys) if with_faces else None
+                people = await export_tags.read_people(session, project, keys, context, 'keep')
             items, skipped = build_items(
-                record.lock_key, rows, paths, policy, str(project), regions
+                record.lock_key, rows, paths, policy, str(project), people, context.template
             )
             results = await client.sidecar(record.lock_key, items) if items else []
             failed = sum(isinstance(r, PhotoPathError) for r in results)

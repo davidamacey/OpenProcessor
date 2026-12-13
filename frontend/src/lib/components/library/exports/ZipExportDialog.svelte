@@ -3,8 +3,11 @@
    * Download the selected photos as one zip of their originals. The server serves the location
    * choices (never more than the library's location policy allows, the others shown but off with
    * the reason), the size of the zip before it starts and any refusal; the person chooses what the
-   * copies say about where the photos were taken and whether each photo gets a sidecar file. The
-   * library itself is not changed.
+   * copies say about where the photos were taken, whether each photo gets a sidecar file, whether the
+   * photo's own title, keywords, rating and the like are written into each copy and whether a camera
+   * RAW file gets a sidecar for them (the RAW itself is never changed). "Only the picture" writes no
+   * tag and no sidecar, so the two tag options say so and are off while it is chosen. The library
+   * itself is not changed.
    */
   import { untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
@@ -28,6 +31,8 @@
   let loadError = $state<unknown>(null);
   let location = $state('');
   let sidecars = $state(false);
+  let embedTags = $state(true);
+  let rawSidecars = $state(true);
   let starting = $state(false);
   let error = $state<string | null>(null);
   let exportId = $state<string | null>(null);
@@ -53,6 +58,7 @@
   });
 
   const chosen = $derived(estimate?.choices.find((c) => c.value === location));
+  const stripped = $derived(location === 'strip');
   const canStart = $derived(
     estimate !== null && estimate.refusal === null && location !== '',
   );
@@ -66,6 +72,8 @@
         parts,
         location: location as 'keep' | 'coarse' | 'drop' | 'strip',
         sidecars,
+        embed_tags: embedTags,
+        raw_sidecars: rawSidecars,
       });
       exportId = job.id;
     } catch (e) {
@@ -135,6 +143,38 @@
           <span class="block text-meta text-fg-2">
             A small file that holds the photo's title, keywords and place for other
             programs.
+          </span>
+        </span>
+      </label>
+      <label class="flex items-start gap-3 text-body text-fg-1 touch:min-h-11">
+        <input
+          type="checkbox"
+          class="mt-1"
+          bind:checked={embedTags}
+          disabled={stripped}
+          data-testid="zip-embed-tags"
+        />
+        <span>
+          Write the title, keywords, rating and time into each copy
+          <span class="block text-meta text-fg-2" data-testid="zip-embed-help">
+            {stripped
+              ? 'Only the picture writes no tag.'
+              : 'Your export template and, if your privacy settings allow, the names of the people are written too. Your original files are not changed.'}
+          </span>
+        </span>
+      </label>
+      <label class="flex items-start gap-3 text-body text-fg-1 touch:min-h-11">
+        <input
+          type="checkbox"
+          class="mt-1"
+          bind:checked={rawSidecars}
+          disabled={stripped}
+          data-testid="zip-raw-sidecars"
+        />
+        <span>
+          Add a sidecar file beside each camera RAW file
+          <span class="block text-meta text-fg-2">
+            A RAW file is never changed, so its tags go in a small file next to it.
           </span>
         </span>
       </label>

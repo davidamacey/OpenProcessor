@@ -101,6 +101,30 @@ covers are read.
 Text read from the whole photo (copy text) is not plate text: no setting here removes it, hides it or takes it out of
 the word search. A share or an export still includes plate readings only when its own `include_plate_text` is on.
 
+## Tags in exported files
+
+A library zip (and the sidecar files you export) can carry what the library knows about each photo, written by ExifTool
+into a new copy; your original file is never opened for writing. `POST .../library/exports/zip` takes
+`embed_tags` (default on) and `raw_sidecars` (default on) besides `location` and `sidecars`.
+
+| What | Written as | When |
+|---|---|---|
+| Keywords | `dc:Subject` and `lr:HierarchicalSubject`; IPTC `Keywords` only where the file already holds IPTC | not with "only the picture" |
+| Title and caption | `dc:Title`, `dc:Description` (also the EXIF and IPTC caption where the file holds them) | not with "only the picture" |
+| People | `PersonInImage` (names); with the library setting for face regions also the face regions | only with faces on, the Exports faces choice on Show, and not "only the picture" |
+| Favourite and reject | `xmp:Rating`: 5 for a favourite, -1 for a reject | not with "only the picture" |
+| Place | the GPS tags | only as your location choice says: keep the stored position, blur it to about 1 km, or none |
+| Time taken | `DateTimeOriginal` with its offset, `DateCreated` | the time the library shows, after a camera clock or an edit |
+| Export template | creator, rights, credit, usage terms | not with "only the picture"; set under Settings, Export template (`GET` and `PUT .../library/exports/template`) |
+
+Plate text is never written. When a face or plate is covered in the export, the copy is made from the covered picture
+(which holds no tags of its own), so the tags above are added to that file and the place comes only from the stored
+position under your location choice. Photos in formats ExifTool writes (JPEG, HEIC, TIFF, PNG, WebP, DNG) get the tags
+inside; a camera RAW other than DNG gets a sidecar beside it; other formats are packed as they are. A share's zip never
+carries these tags. If ExifTool cannot write the tags into a copy that only adds them, that entry is the original's own
+bytes and the manifest counts it as `n_tags_not_embedded`; a copy that rewrites the place is never sent unchanged.
+Names already written inside a photo's own file by another program stay in a copy that keeps the original's tags.
+
 ## Purge commands
 
 Stored faces and recognized text are label data that any signed-in person with access to the project

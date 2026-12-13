@@ -134,8 +134,9 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
     return tuple(re.findall(r"'([^']*)'", found[0]))
 
 
-# values revision 0031 added to a closed list of 0026 (the revision's own render keeps the old list)
-LATER_CONFIG_VALUES = {'config_documents': ('library_automation',)}
+# values later revisions added to a closed list of 0026 (the revision's own render keeps the old list): 0031 the
+# automation document, 0090 the export template
+LATER_CONFIG_VALUES = {'config_documents': ('library_automation', 'export_template')}
 # the kinds revision 0051 adds to the list this revision reads from the model
 LATER_RENDERED = {'memory_details': ('group', 'last_seen')}
 

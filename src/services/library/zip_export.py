@@ -199,6 +199,8 @@ async def start_zip(
             'parts': [p.model_dump(mode='json') for p in body.parts],
             'location': body.location,
             'sidecars': body.sidecars,
+            'embed_tags': body.embed_tags,
+            'raw_sidecars': body.raw_sidecars,
             'max_key': watermark,
             'n_photos': measured.n,
         },

@@ -15,7 +15,7 @@ Pydantic v2 models, one example each (``json_schema_extra``), exported to
 from __future__ import annotations
 
 import datetime as dt
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -320,7 +320,13 @@ class ZipExportRequest(LibraryWire):
     ``LibrarySelection``; a selection of many single photos is sent as several); answers a job reference
     whose id is the export id. ``location`` is never more than the library's location policy allows."""
 
-    model_config = example(parts=[{'image_ids': [IMAGE_ID]}], location='coarse', sidecars=True)
+    model_config = example(
+        parts=[{'image_ids': [IMAGE_ID]}],
+        location='coarse',
+        sidecars=True,
+        embed_tags=True,
+        raw_sidecars=True,
+    )
 
     parts: list[LibrarySelection] = Field(min_length=1, max_length=MAX_ZIP_PARTS)
     location: ZipLocation = Field(
@@ -328,6 +334,17 @@ class ZipExportRequest(LibraryWire):
         description='`keep` the position, `coarse` it, `drop` it, or `strip` every detail, in the copy.',
     )
     sidecars: bool = Field(default=False, description='Put a sidecar beside each original.')
+    embed_tags: bool = Field(
+        default=True,
+        description='Write keywords, title, caption, rating, capture time, the export template and, where the '
+        'privacy settings allow, people into each copy (JPEG, HEIC, TIFF, PNG, WebP, DNG). `strip` writes none. A '
+        "share's zip never does.",
+    )
+    raw_sidecars: bool = Field(
+        default=True,
+        description='A camera RAW (other than DNG) gets an XMP sidecar beside it holding the same tags; the RAW '
+        'file itself is never written. `strip` writes none.',
+    )
 
 
 class ZipExport(LibraryResponse):
@@ -669,6 +686,51 @@ class AutomationRuns(CountedPage):
     model_config = page_example(runs=[sample(AutomationRun)])
 
     runs: list[AutomationRun]
+
+
+# --- the export template ---------------------------------------------------------------
+
+
+class ExportTemplate(LibraryResponse):
+    """``GET`` and ``PUT {L}/exports/template``: who an exported file says it is by and from."""
+
+    model_config = example(
+        creator='Bob Smith',
+        rights='(c) 2026 Bob Smith',
+        credit='Bob Smith Photography',
+        usage_terms='Not for sale',
+        revision=2,
+        json_schema={'type': 'object'},
+    )
+
+    creator: str | None
+    rights: str | None
+    credit: str | None
+    usage_terms: str | None
+    revision: int = Field(
+        description='0 until the template is saved; every save is a new revision.'
+    )
+    json_schema: dict[str, Any] = Field(
+        description='The JSON Schema of the template document, from the model the server validates with.'
+    )
+
+
+class ExportTemplatePut(LibraryWire):
+    model_config = example(
+        creator='Bob Smith',
+        rights='(c) 2026 Bob Smith',
+        credit=None,
+        usage_terms=None,
+        expected_revision=2,
+    )
+
+    creator: str | None = Field(max_length=300)
+    rights: str | None = Field(max_length=300)
+    credit: str | None = Field(max_length=300)
+    usage_terms: str | None = Field(max_length=300)
+    expected_revision: int = Field(
+        ge=0, description='The `revision` edited against (0 creates it); 409 on a mismatch.'
+    )
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

@@ -1,15 +1,16 @@
-//! A copy of one original with the place it was taken rewritten (chapter 9, the zip export).
+//! What a copy of one original says about the place it was taken (chapter 9, the zip export; plan 17
+//! section 9). The copy itself is made by [`crate::sidecar::export::export_copy`]; this module holds
+//! the choices and the ExifTool assignments each one needs. Nothing here edits an original: the copy is
+//! made by ExifTool's `-o`, which writes the changed file under a new name and leaves the source as it
+//! is (<https://exiftool.org/exiftool_pod.html#o-OUTFILE>). Four choices:
 //!
-//! The copy is made by ExifTool's `-o`, which writes the changed file under a new name and leaves
-//! the source as it is (<https://exiftool.org/exiftool_pod.html#o-OUTFILE>); nothing here edits an
-//! original. Two choices:
-//!
+//! * [`LocationChoice::Keep`] leaves the place as it is (a position given by the caller replaces it).
 //! * [`LocationChoice::Drop`] deletes every tag ExifTool files under its family-2 group `Location`
 //!   (`-Location:all=`; the EXIF `GPS` group, the place tags of `XMP-exif`, `XMP-iptcCore`,
 //!   `XMP-iptcExt`, `XMP-photoshop` and `IPTC`, and the others it knows of;
 //!   <https://exiftool.org/exiftool_pod.html>, "Family 2 groups" and "-TAG=": a group is deleted by
 //!   assigning it nothing). ExifTool cannot write every format or every maker note, so the copy is
-//!   then read back and [`rewrite_copy`] refuses it ([`LocationError::LocationRemains`]) while
+//!   then read back and [`export_copy`](crate::sidecar::export::export_copy) refuses it ([`LocationError::LocationRemains`]) while
 //!   any `Location` tag, a derived `Composite:GPS*` one included, is still in it.
 //! * [`LocationChoice::Coarse`] removes the same GPS tags and the sublocation and location names
 //!   (`XMP-iptcCore:Location`, the `Sublocation`, `LocationName` and `LocationId` of the shown and
@@ -19,12 +20,12 @@
 //!
 //! * [`LocationChoice::Strip`] removes every tag and keeps only the colour profile and the
 //!   orientation (an allow-list copy, [`allow_list`]); it is refused ([`LocationError::DetailsRemain`])
-//!   while the copy holds anything else.
+//!   while the copy holds anything else, and it writes no tag.
 //!
-//! [`share_copy`] makes the allow-list form of `coarse` and `drop` for a share: every tag removed,
-//! then only what the choice serves (date and time, camera, lens, exposure and, for `coarse`, the
-//! town and above and a position to two decimals) copied back, read back and refused otherwise.
-//! The owner's own `coarse` and `drop` copies ([`rewrite_copy`]) rewrite only the place.
+//! A share's `coarse` and `drop` copies are the allow-list form ([`share_assignments`]): every tag
+//! removed, then only what the choice serves (date and time, camera, lens, exposure and, for `coarse`,
+//! the town and above and a position to two decimals) copied back, read back and refused otherwise.
+//! The owner's own `coarse` and `drop` copies ([`assignments`]) rewrite only the place.
 //!
 //! The position is read as the signed decimal degrees of `Composite:GPSLatitude` and
 //! `Composite:GPSLongitude`, which ExifTool builds from whichever group holds the fix.
@@ -32,6 +33,7 @@
 use std::path::Path;
 
 use crate::exiftool::{ExifToolError, ExifToolPool};
+use crate::sidecar::SidecarError;
 use crate::sidecar::allow_list::{self, Served};
 
 /// Decimals kept by [`LocationChoice::Coarse`]; `COARSE_DECIMALS` of `src/domain/location_policy.py`.
@@ -43,6 +45,8 @@ const POSITION_TAGS: [&str; 2] = ["Composite:GPSLatitude", "Composite:GPSLongitu
 /// What the copy says about where the photo was taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocationChoice {
+    /// The place stays as the file holds it.
+    Keep,
     /// The position rounded to two decimals; sublocation and location names removed.
     Coarse,
     /// No position and no place name.
@@ -52,10 +56,11 @@ pub enum LocationChoice {
 }
 
 impl LocationChoice {
-    /// The choice named `name` (`coarse`, `drop` or `strip`); `keep` is not a rewrite and is refused.
+    /// The choice named `name` (`keep`, `coarse`, `drop` or `strip`).
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
+            "keep" => Some(Self::Keep),
             "coarse" => Some(Self::Coarse),
             "drop" => Some(Self::Drop),
             "strip" => Some(Self::Strip),
@@ -76,6 +81,13 @@ pub enum LocationError {
     DetailsRemain(Vec<String>),
     /// ExifTool did not make the file.
     ExifTool(ExifToolError),
+    /// The request breaks a rule of the choice: a tag or a position where the choice writes none, or
+    /// nothing to write under `keep`.
+    Refused(&'static str),
+    /// A tag outside the list a copy may hold, or a value out of bounds.
+    Tags(SidecarError),
+    /// A scratch file for a multi-line value could not be written.
+    Io(String),
 }
 
 impl std::fmt::Display for LocationError {
@@ -89,6 +101,9 @@ impl std::fmt::Display for LocationError {
                 write!(f, "the copy still holds details: {}", tags.join(", "))
             }
             Self::ExifTool(e) => write!(f, "{e}"),
+            Self::Refused(why) => write!(f, "{why}"),
+            Self::Tags(e) => write!(f, "{e}"),
+            Self::Io(e) => write!(f, "scratch file: {e}"),
         }
     }
 }
@@ -120,7 +135,7 @@ const REMOVED_BY_BOTH: [&str; 9] = [
 const REMOVED_BY_DROP: &str = "-Location:all=";
 
 /// What the read-back of a `drop` copy asks for: the same group, derived `Composite` tags included.
-const LOCATION_GROUP: [&str; 1] = ["Location:all"];
+pub(crate) const LOCATION_GROUP: [&str; 1] = ["Location:all"];
 
 /// `-IPTC:Sub-location=`, removed by both choices.
 const IPTC_SUBLOCATION: &str = "-IPTC:Sub-location=";
@@ -169,12 +184,13 @@ fn rounded_position(position: Option<(f64, f64)>) -> Result<Option<(f64, f64)>, 
     }
 }
 
-/// What an allow-list copy of `choice` serves.
-fn served_by(choice: LocationChoice) -> Served {
+/// What an allow-list copy of `choice` serves; `keep` has no allow-list form.
+pub(crate) fn served_by(choice: LocationChoice) -> Option<Served> {
     match choice {
-        LocationChoice::Strip => Served::Nothing,
-        LocationChoice::Drop => Served::Taken,
-        LocationChoice::Coarse => Served::TakenWithTown,
+        LocationChoice::Strip => Some(Served::Nothing),
+        LocationChoice::Drop => Some(Served::Taken),
+        LocationChoice::Coarse => Some(Served::TakenWithTown),
+        LocationChoice::Keep => None,
     }
 }
 
@@ -189,8 +205,10 @@ pub fn assignments(
     choice: LocationChoice,
     position: Option<(f64, f64)>,
 ) -> Result<Vec<String>, LocationError> {
-    if choice == LocationChoice::Strip {
-        return share_assignments(choice, position);
+    match choice {
+        LocationChoice::Keep => return Ok(Vec::new()),
+        LocationChoice::Strip => return share_assignments(choice, position),
+        LocationChoice::Coarse | LocationChoice::Drop => {}
     }
     let mut out: Vec<String> = REMOVED_BY_BOTH.iter().map(|t| (*t).to_owned()).collect();
     out.push(IPTC_SUBLOCATION.to_owned());
@@ -201,7 +219,7 @@ pub fn assignments(
                 out.extend(position_assignments(lat, lon));
             }
         }
-        LocationChoice::Strip => {}
+        LocationChoice::Keep | LocationChoice::Strip => {}
     }
     Ok(out)
 }
@@ -211,12 +229,15 @@ pub fn assignments(
 ///
 /// # Errors
 ///
-/// [`LocationError::BadPosition`] for a position out of range.
+/// [`LocationError::BadPosition`] for a position out of range; [`LocationError::Refused`] for `keep`,
+/// which has no allow-list form.
 pub fn share_assignments(
     choice: LocationChoice,
     position: Option<(f64, f64)>,
 ) -> Result<Vec<String>, LocationError> {
-    let mut out = allow_list::arguments(served_by(choice));
+    let served =
+        served_by(choice).ok_or(LocationError::Refused("a keep copy has no allow-list form"))?;
+    let mut out = allow_list::arguments(served);
     if choice == LocationChoice::Coarse
         && let Some((lat, lon)) = rounded_position(position)?
     {
@@ -226,7 +247,7 @@ pub fn share_assignments(
 }
 
 /// The signed position the file at `source` holds, `None` when it holds none.
-async fn read_position(
+pub(crate) async fn read_position(
     pool: &ExifToolPool,
     source: &Path,
 ) -> Result<Option<(f64, f64)>, LocationError> {
@@ -243,91 +264,8 @@ async fn read_position(
     }
 }
 
-/// How much of the original's other tags a copy keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Details {
-    /// Only the place is rewritten; every other tag stays (the owner's `coarse` and `drop`).
-    PlaceOnly,
-    /// Every tag is removed and only what the choice serves is copied back (a share, and `strip`).
-    AllowList,
-}
-
-/// Write a copy of the file at `source` to `out` (which must not exist) with its place rewritten
-/// as `choice` says; a `strip` removes every tag. The source is read, never written.
-///
-/// # Errors
-///
-/// [`LocationError::BadPosition`] for a position the file holds that is not a number;
-/// [`LocationError::ExifTool`] when ExifTool could not read the position or did not make the
-/// copy (a format it cannot write); [`LocationError::LocationRemains`] when a `drop` copy still
-/// holds a place and [`LocationError::DetailsRemain`] when a `strip` copy still holds a detail
-/// (the file at `out` is left for the caller to remove).
-pub async fn rewrite_copy(
-    pool: &ExifToolPool,
-    source: &Path,
-    out: &Path,
-    choice: LocationChoice,
-) -> Result<(), LocationError> {
-    let details = if choice == LocationChoice::Strip {
-        Details::AllowList
-    } else {
-        Details::PlaceOnly
-    };
-    make_copy(pool, source, out, choice, details).await
-}
-
-/// Write the allow-list copy of the file at `source` to `out` for a share: every tag removed, then
-/// only what `choice` serves, the colour profile and the orientation put back, and the copy read
-/// back and refused while it holds anything else. The source is read, never written.
-///
-/// # Errors
-///
-/// As [`rewrite_copy`], with [`LocationError::DetailsRemain`] for every choice.
-pub async fn share_copy(
-    pool: &ExifToolPool,
-    source: &Path,
-    out: &Path,
-    choice: LocationChoice,
-) -> Result<(), LocationError> {
-    make_copy(pool, source, out, choice, Details::AllowList).await
-}
-
-async fn make_copy(
-    pool: &ExifToolPool,
-    source: &Path,
-    out: &Path,
-    choice: LocationChoice,
-    details: Details,
-) -> Result<(), LocationError> {
-    let position = match choice {
-        LocationChoice::Coarse => read_position(pool, source).await?,
-        LocationChoice::Drop | LocationChoice::Strip => None,
-    };
-    let assignments = match details {
-        Details::PlaceOnly => assignments(choice, position)?,
-        Details::AllowList => share_assignments(choice, position)?,
-    };
-    pool.write_copy(source, out, &assignments).await?;
-    match details {
-        Details::AllowList => {
-            let left = allow_list::leftovers(&pool.read_everything(out).await?, served_by(choice));
-            if !left.is_empty() {
-                return Err(LocationError::DetailsRemain(left));
-            }
-        }
-        Details::PlaceOnly if choice == LocationChoice::Drop => {
-            let left = remaining(&pool.read(out, &LOCATION_GROUP).await?);
-            if !left.is_empty() {
-                return Err(LocationError::LocationRemains(left));
-            }
-        }
-        Details::PlaceOnly => {}
-    }
-    Ok(())
-}
-
 /// The tag names a read-back of [`LOCATION_GROUP`] answered, sorted (`SourceFile` is not a tag).
-fn remaining(tags: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+pub(crate) fn remaining(tags: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
     let mut names: Vec<String> = tags
         .keys()
         .filter(|k| k.as_str() != "SourceFile")
@@ -342,21 +280,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_coarse_and_drop_are_rewrites() {
+    fn the_four_choices_are_parsed_and_nothing_else() {
+        assert_eq!(LocationChoice::parse("keep"), Some(LocationChoice::Keep));
         assert_eq!(
             LocationChoice::parse("coarse"),
             Some(LocationChoice::Coarse)
         );
         assert_eq!(LocationChoice::parse("drop"), Some(LocationChoice::Drop));
-        for other in ["keep", "", "Drop", "coarse "] {
+        for other in ["", "Drop", "coarse ", "Keep"] {
             assert_eq!(LocationChoice::parse(other), None, "{other:?}");
         }
     }
 
     #[test]
-    fn a_strip_is_a_rewrite_with_its_own_name() {
-        assert_eq!(LocationChoice::parse("strip"), Some(LocationChoice::Strip));
-        assert_eq!(LocationChoice::parse("Strip"), None);
+    fn a_keep_removes_nothing_and_has_no_allow_list_form() {
+        assert_eq!(
+            assignments(LocationChoice::Keep, Some((1.0, 2.0))),
+            Ok(Vec::new())
+        );
+        assert!(matches!(
+            share_assignments(LocationChoice::Keep, None),
+            Err(LocationError::Refused(_))
+        ));
+        assert_eq!(served_by(LocationChoice::Keep), None);
     }
 
     #[test]

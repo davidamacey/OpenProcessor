@@ -1528,6 +1528,23 @@ export interface ExpiryChoice {
   default: boolean;
 }
 
+export interface ExportTemplate {
+  creator: string | null;
+  rights: string | null;
+  credit: string | null;
+  usage_terms: string | null;
+  revision: number;
+  json_schema: Record<string, unknown>;
+}
+
+export interface ExportTemplatePut {
+  creator: string | null;
+  rights: string | null;
+  credit: string | null;
+  usage_terms: string | null;
+  expected_revision: number;
+}
+
 export interface FaceActRequest {
   face_ids: string[] | null;
   select: FaceSelect | null;
@@ -6119,4 +6136,6 @@ export interface ZipExportRequest {
   parts: LibrarySelection[];
   location: string;
   sidecars: boolean;
+  embed_tags: boolean;
+  raw_sidecars: boolean;
 }

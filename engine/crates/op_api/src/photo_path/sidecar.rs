@@ -9,14 +9,18 @@
 //! even opened. A destination that is not under the project's sidecar folder, is not an `.xmp` file
 //! or names an original is that item's error, so the call can never write beside a source file.
 //!
-//! The second call of this file, `POST /internal/photo-path/v1/location_copy`, makes a copy of one
-//! original with its place rewritten ([`op_media::sidecar::location`]) for a zip export: `{key,
-//! destination, location, allow_list}`, the destination under `projects/<project key>/derived/exports/`.
-//! `location` is `coarse`, `drop` or `strip`. `coarse` and `drop` rewrite only the place unless
-//! `allow_list` is set (a share's copy): then every tag is removed and only what the choice serves
-//! is copied back. `strip` is always the allow-list copy of nothing but the colour profile and the
-//! orientation. A copy that still holds a detail is the item's error, never sent as it was. The
-//! original is read, never written; the copy is kept in the store for the caller to read and remove.
+//! The second call of this file, `POST /internal/photo-path/v1/export_copy`, makes a copy of one photo
+//! for a zip export ([`op_media::sidecar::export`]): `{key, destination, location, allow_list,
+//! position, tags}`, the destination under `projects/<project key>/derived/exports/`. The source is a
+//! photo of a source folder, a kept original, or the burned `full.jpg` of the project's own outbound
+//! copy (which holds no EXIF, so its position comes in `position`). `location` is `keep`, `coarse`,
+//! `drop` or `strip`. `coarse` and `drop` rewrite only the place unless `allow_list` is set (a share's
+//! copy): then every tag is removed and only what the choice serves is copied back. `strip` is always
+//! the allow-list copy of nothing but the colour profile and the orientation. `tags` are written into
+//! the copy (names of [`op_media::sidecar::COPY_TAGS`]) and `position` follows the choice; `strip`, an
+//! allow-list copy and `drop` take none of either. A copy that still holds a detail it may not is the
+//! item's error, never sent as it was. The original is read, never written; the copy is kept in the
+//! store for the caller to read and remove.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -26,13 +30,14 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_local_file::Root;
-use op_media::sidecar::location::{LocationChoice, LocationError, rewrite_copy, share_copy};
+use op_media::sidecar::export::{ExportRequest, Position, export_copy};
+use op_media::sidecar::location::{LocationChoice, LocationError};
 use op_media::sidecar::{SidecarError, TagValues, check_tags, make_xmp};
 use op_storage::keys::{ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ApiError;
-use crate::photo_path::fingerprint::file_of;
+use crate::photo_path::fingerprint::{LocalFile, file_of};
 use crate::photo_path::items::{
     Call, MAX_ITEMS, PoolReads, on_blocking, pool_failure, remove_scratch, run_items, scratch_dir,
 };
@@ -43,10 +48,7 @@ use crate::state::AppState;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/internal/photo-path/v1/sidecar", post(handler))
-        .route(
-            "/internal/photo-path/v1/location_copy",
-            post(location_handler),
-        )
+        .route("/internal/photo-path/v1/export_copy", post(export_handler))
 }
 
 #[derive(Debug, Deserialize)]
@@ -260,28 +262,43 @@ async fn write_one(
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LocationRequest {
+struct ExportRequestBody {
     project_key: i64,
-    items: Vec<LocationItem>,
+    items: Vec<ExportItem>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LocationItem {
+struct ExportItem {
     key: String,
     destination: String,
     location: String,
     /// A share's copy: the allow-list form of `coarse` and `drop` (`strip` is always one).
     #[serde(default)]
     allow_list: bool,
+    /// The photo's stored position (`keep` writes it, `coarse` rounds it).
+    #[serde(default)]
+    position: Option<WirePosition>,
+    /// The tags to write, the names of [`op_media::sidecar::COPY_TAGS`].
+    #[serde(default)]
+    tags: BTreeMap<String, TagValue>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WirePosition {
+    latitude: f64,
+    longitude: f64,
+    #[serde(default)]
+    altitude_m: Option<f64>,
 }
 
 /// The largest copy this call keeps: the copy goes through memory into the store.
 const MAX_COPY_BYTES: u64 = 256 * 1024 * 1024;
 
-async fn location_handler(
+async fn export_handler(
     State(state): State<AppState>,
-    Json(request): Json<LocationRequest>,
+    Json(request): Json<ExportRequestBody>,
 ) -> Result<Json<ItemResults>, ApiError> {
     let destinations: Vec<&str> = request
         .items
@@ -290,13 +307,24 @@ async fn location_handler(
         .collect();
     one_of_each("keys", request.items.iter().map(|i| i.key.as_str()))?;
     one_of_each("destinations", destinations.iter().copied())?;
+    if request.items.len() > MAX_ITEMS {
+        return Err(body_field_refusal(
+            "items",
+            None,
+            format!(
+                "at most {MAX_ITEMS} items per call, got {}",
+                request.items.len()
+            ),
+            "too_long",
+        ));
+    }
     let project = ProjectId(request.project_key);
     let keys: Vec<String> = request.items.iter().map(|i| i.key.clone()).collect();
-    let by_key: BTreeMap<&str, &LocationItem> =
+    let by_key: BTreeMap<&str, &ExportItem> =
         request.items.iter().map(|i| (i.key.as_str(), i)).collect();
     let (state, reads) = (&state, PoolReads::for_call(&state));
     let (reads, by_key) = (&reads, &by_key);
-    run_items(state, Call::new("location_copy"), &keys, |key| async move {
+    run_items(state, Call::new("export_copy"), &keys, |key| async move {
         let item = by_key
             .get(key.as_str())
             .ok_or_else(|| ItemError::new(ErrorKind::BadKey, "the key is not an item's key"))?;
@@ -342,7 +370,99 @@ fn location_failure(error: &LocationError) -> ItemError {
             ErrorKind::Failed,
             "the copy still holds details that could not be removed",
         ),
-        LocationError::ExifTool(e) => pool_failure(e, "location copy"),
+        LocationError::Refused(why) => ItemError::new(ErrorKind::NotAllowed, *why),
+        LocationError::Tags(e) => sidecar_failure(e),
+        LocationError::Io(e) => {
+            tracing::warn!(error = %e, "export copy scratch file failed");
+            ItemError::new(ErrorKind::Failed, "unavailable")
+        }
+        LocationError::ExifTool(e) => pool_failure(e, "export copy"),
+    }
+}
+
+/// Whether `key` is the burned `full.jpg` of one of `project`'s outbound copies
+/// (`projects/<project key>/derived/exports/outbound/<image id>/<copy id>/full.jpg`), a file of the
+/// writable `exports` kind that no key rule of the front resolves.
+fn is_burned_picture(project: ProjectId, key: &StorageKey) -> bool {
+    let segments: Vec<&str> = key.segments().collect();
+    key.root() == Root::Projects
+        && segments.len() == 7
+        && segments[0] == project.0.to_string()
+        && segments[1..4] == ["derived", "exports", "outbound"]
+        && segments[6] == "full.jpg"
+}
+
+/// The file to copy. A burned picture is read from the derived store into `scratch`; any other source
+/// is resolved by the key rule, and the answer keeps the resolved file alive (a stored original of a
+/// bucket is a temporary copy that goes with it).
+enum Source {
+    Found(LocalFile),
+    Scratch(std::path::PathBuf),
+}
+
+impl Source {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Found(file) => file,
+            Self::Scratch(path) => path,
+        }
+    }
+}
+
+async fn source_file(
+    state: &AppState,
+    project: ProjectId,
+    key: &StorageKey,
+    scratch: &Path,
+) -> Result<Source, ItemError> {
+    if !is_burned_picture(project, key) {
+        let found = file_of(state, key.clone()).await?;
+        let measured = found.to_path_buf();
+        let length = on_blocking(move || std::fs::metadata(measured))
+            .await?
+            .map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))?
+            .len();
+        if length > MAX_COPY_BYTES {
+            return Err(ItemError::new(
+                ErrorKind::TooLarge,
+                "the file is too large to rewrite its place",
+            ));
+        }
+        return Ok(Source::Found(found));
+    }
+    let length = state
+        .derived
+        .head(key)
+        .await
+        .map_err(|e| ItemError::new(ErrorKind::NotFound, format!("the burned picture: {e}")))?;
+    if length > MAX_COPY_BYTES {
+        return Err(ItemError::new(
+            ErrorKind::TooLarge,
+            "the file is too large to rewrite its place",
+        ));
+    }
+    let bytes =
+        state.derived.get(key).await.map_err(|e| {
+            ItemError::new(ErrorKind::NotReadable, format!("the burned picture: {e}"))
+        })?;
+    let path = scratch.join("source.jpg");
+    let written = path.clone();
+    on_blocking(move || std::fs::write(written, bytes))
+        .await?
+        .map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))?;
+    Ok(Source::Scratch(path))
+}
+
+fn export_request(item: &ExportItem, choice: LocationChoice) -> ExportRequest {
+    ExportRequest {
+        choice,
+        allow_list: item.allow_list,
+        position: item.position.as_ref().map(|p| Position {
+            latitude: p.latitude,
+            longitude: p.longitude,
+            altitude_m: p.altitude_m,
+        }),
+        tags: tag_values(&item.tags),
     }
 }
 
@@ -351,18 +471,18 @@ async fn copy_one(
     reads: &PoolReads,
     project: ProjectId,
     key: &StorageKey,
-    item: &LocationItem,
+    item: &ExportItem,
 ) -> Result<Written, ItemError> {
     if !matches!(key.root(), Root::Source | Root::Projects) {
         return Err(ItemError::new(
             ErrorKind::BadKey,
-            "a copy is made of a photo of a source folder or a kept original",
+            "a copy is made of a photo of a source folder, a kept original or a burned picture",
         ));
     }
     let choice = LocationChoice::parse(&item.location).ok_or_else(|| {
         ItemError::new(
             ErrorKind::NotAllowed,
-            "location must be coarse, drop or strip",
+            "location must be keep, coarse, drop or strip",
         )
     })?;
     let destination = key_under(
@@ -371,44 +491,11 @@ async fn copy_one(
         "exports",
         "the project's exports folder",
     )?;
-    let source = file_of(state, key.clone()).await?;
-    let measured = source.to_path_buf();
-    let length = on_blocking(move || std::fs::metadata(measured))
-        .await?
-        .map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))?
-        .len();
-    if length > MAX_COPY_BYTES {
-        return Err(ItemError::new(
-            ErrorKind::TooLarge,
-            "the file is too large to rewrite its place",
-        ));
-    }
+    let request = export_request(item, choice);
     let scratch = scratch_dir().await?;
-    let out = scratch.join(format!("copy{}", copy_extension(&source)));
-    let made = reads
-        .read(async {
-            Ok(if item.allow_list {
-                share_copy(&state.exiftool, &source, &out, choice).await
-            } else {
-                rewrite_copy(&state.exiftool, &source, &out, choice).await
-            })
-        })
-        .await
-        .map_err(|e| pool_failure(&e, "location copy"))
-        .and_then(|made| made.map_err(|e| location_failure(&e)));
-    let bytes = match made {
-        Ok(()) => {
-            let made = out.clone();
-            on_blocking(move || std::fs::read(made))
-                .await
-                .and_then(|read| {
-                    read.map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))
-                })
-        }
-        Err(e) => Err(e),
-    };
+    let made = copy_in(state, reads, project, key, &scratch, &request).await;
     remove_scratch(scratch).await;
-    let bytes = bytes?;
+    let bytes = made?;
     let size = bytes.len();
     state
         .derived
@@ -425,6 +512,27 @@ async fn copy_one(
         destination: destination.to_string(),
         size,
     })
+}
+
+/// The bytes of the copy of `key` made in `scratch`.
+async fn copy_in(
+    state: &AppState,
+    reads: &PoolReads,
+    project: ProjectId,
+    key: &StorageKey,
+    scratch: &Path,
+    request: &ExportRequest,
+) -> Result<Vec<u8>, ItemError> {
+    let source = source_file(state, project, key, scratch).await?;
+    let out = scratch.join(format!("copy{}", copy_extension(source.path())));
+    reads
+        .read(async { Ok(export_copy(&state.exiftool, source.path(), &out, request).await) })
+        .await
+        .map_err(|e| pool_failure(&e, "export copy"))
+        .and_then(|made| made.map_err(|e| location_failure(&e)))?;
+    on_blocking(move || std::fs::read(out))
+        .await?
+        .map_err(|e| ItemError::new(ErrorKind::NotReadable, e.to_string()))
 }
 
 #[cfg(test)]
@@ -514,16 +622,37 @@ mod tests {
 
     #[test]
     fn a_copy_item_may_say_it_is_an_allow_list_copy_and_says_not_by_default() {
-        let item = |json: &str| serde_json::from_str::<LocationItem>(json).unwrap();
+        let item = |json: &str| serde_json::from_str::<ExportItem>(json).unwrap();
         let plain = item(r#"{"key":"k","destination":"d","location":"coarse"}"#);
-        assert!(!plain.allow_list);
+        assert!(!plain.allow_list && plain.position.is_none() && plain.tags.is_empty());
         let share = item(r#"{"key":"k","destination":"d","location":"drop","allow_list":true}"#);
         assert!(share.allow_list);
         assert!(
-            serde_json::from_str::<LocationItem>(
+            serde_json::from_str::<ExportItem>(
                 r#"{"key":"k","destination":"d","location":"drop","other":1}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn a_copy_item_carries_a_position_and_tags_and_the_request_follows_it() {
+        let item: ExportItem = serde_json::from_str(
+            r#"{"key":"k","destination":"d","location":"keep",
+                "position":{"latitude":48.1,"longitude":-122.9,"altitude_m":3.5},
+                "tags":{"MWG:Keywords":["a","b"],"XMP-xmp:Rating":"-1"}}"#,
+        )
+        .unwrap();
+        let request = export_request(&item, LocationChoice::Keep);
+        assert_eq!(request.tags["MWG:Keywords"], ["a", "b"]);
+        assert_eq!(request.tags["XMP-xmp:Rating"], ["-1"]);
+        assert_eq!(request.position.map(|p| p.altitude_m), Some(Some(3.5)));
+        assert!(
+            serde_json::from_str::<ExportItem>(
+                r#"{"key":"k","destination":"d","location":"keep","position":{"lat":1,"lon":2}}"#
+            )
+            .is_err(),
+            "a position is named by its full field names"
         );
     }
 
@@ -538,10 +667,38 @@ mod tests {
     }
 
     #[test]
-    fn the_three_rewrites_are_parsed_and_keep_is_not_one() {
-        for ok in ["coarse", "drop", "strip"] {
+    fn a_request_that_breaks_a_rule_is_not_allowed_and_a_foreign_tag_is_not_allowed_either() {
+        let drop_with_place =
+            location_failure(&LocationError::Refused("a drop copy writes no position"));
+        assert_eq!(drop_with_place.kind, ErrorKind::NotAllowed);
+        let foreign = location_failure(&LocationError::Tags(SidecarError::TagNotAllowed(
+            "GPS:GPSLatitude".to_owned(),
+        )));
+        assert_eq!(foreign.kind, ErrorKind::NotAllowed);
+    }
+
+    #[test]
+    fn the_four_choices_are_parsed() {
+        for ok in ["keep", "coarse", "drop", "strip"] {
             assert!(LocationChoice::parse(ok).is_some(), "{ok}");
         }
-        assert!(LocationChoice::parse("keep").is_none());
+        assert!(LocationChoice::parse("none").is_none());
+    }
+
+    #[test]
+    fn only_this_projects_burned_full_picture_is_a_burned_source() {
+        let key = |text: &str| StorageKey::parse(text).unwrap();
+        let burned = "projects/12/derived/exports/outbound/abc/def/full.jpg";
+        assert!(is_burned_picture(PROJECT, &key(burned)));
+        for other in [
+            "projects/13/derived/exports/outbound/abc/def/full.jpg",
+            "projects/12/derived/exports/outbound/abc/def/thumb.jpg",
+            "projects/12/derived/exports/outbound/abc/full.jpg",
+            "projects/12/derived/exports/work/abc/def/full.jpg",
+            "projects/12/derived/thumbs/outbound/abc/def/full.jpg",
+            "source/photos/a.jpg",
+        ] {
+            assert!(!is_burned_picture(PROJECT, &key(other)), "{other}");
+        }
     }
 }

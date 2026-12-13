@@ -18,17 +18,43 @@ from src.core.store_response import store_response
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_tidy import (
+    ExportTemplate,
+    ExportTemplatePut,
     ZipEstimate,
     ZipEstimateRequest,
     ZipExport,
     ZipExportRequest,
 )
-from src.services.library import zip_export
+from src.services.library import export_template, zip_export
 from src.services.library.scope import require_library
 
 
 TAG = 'Library exports'
 LIBRARY = [Depends(require_library)]
+
+
+@router.get(
+    '/library/exports/template',
+    response_model=ExportTemplate,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_export_template(session: DbSessionDep) -> ExportTemplate:
+    """The library's export template (empty at revision 0 until it is saved): the creator, rights, credit and
+    usage terms written into every exported copy and sidecar, and the JSON Schema that says what each key means."""
+    return await export_template.get_template(session, current_project_id())
+
+
+@router.put(
+    '/library/exports/template',
+    response_model=ExportTemplate,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def put_export_template(session: DbSessionDep, body: ExportTemplatePut) -> ExportTemplate:
+    """Save the template as a new revision (`expected_revision` 0 creates it; 409 `revision_conflict` on a stale
+    one, 422 `validation_failed` for a text the schema refuses)."""
+    return await export_template.put_template(session, current_project_id(), body)
 
 
 @router.post(

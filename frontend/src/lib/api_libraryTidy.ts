@@ -15,6 +15,8 @@ import type {
   CleanupMergeRequest,
   CleanupMergeResult,
   DuplicateFiles,
+  ExportTemplate,
+  ExportTemplatePut,
   Imports,
   JobRefWire,
   LibraryOpResponse,
@@ -91,6 +93,19 @@ export function getZipEstimate(
 export function postZipExport(body: ZipExportRequest): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/exports/zip`, {
     method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** `GET {L}/exports/template`: the creator, rights, credit and usage terms every export carries. */
+export function getExportTemplate(signal?: AbortSignal): Promise<ExportTemplate> {
+  return apiFetch<ExportTemplate>(`${scoped()}/library/exports/template`, {}, signal);
+}
+
+/** `PUT {L}/exports/template`: save the template as a new revision (409 on a stale one). */
+export function putExportTemplate(body: ExportTemplatePut): Promise<ExportTemplate> {
+  return apiFetch<ExportTemplate>(`${scoped()}/library/exports/template`, {
+    method: 'PUT',
     body: JSON.stringify(body),
   });
 }

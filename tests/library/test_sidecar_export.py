@@ -30,6 +30,7 @@ from src.domain.sidecar_tags import (
 )
 from src.schemas.curation.library_metadata import SidecarExportRequest
 from src.services.erasure import files
+from src.services.library import export_tags
 from src.services.library.metadata import sidecars
 from src.tasks.runtime.context import JobResult, Paused
 
@@ -281,13 +282,19 @@ def job_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def no_keywords(*_a: Any) -> dict[int, list[str]]:
         return {}
 
-    async def values(*_a: Any) -> Any:
-        return SimpleNamespace(face_regions_export=world.export)
+    async def no_faces(*_a: Any) -> dict[int, Any]:
+        return {}
+
+    async def context(*_a: Any) -> export_tags.ExportContext:
+        return export_tags.ExportContext(
+            faces_on=True, faces_action='show', face_regions_export=world.export
+        )
 
     monkeypatch.setattr(sidecars, 'bound_job_project', bound)
     monkeypatch.setattr(sidecars, 'read_location_policy', policy)
     monkeypatch.setattr(sidecars, 'get_by_id', project)
-    monkeypatch.setattr(sidecars, 'read_values', values)
+    monkeypatch.setattr(sidecars.export_tags, 'read_context', context)
+    monkeypatch.setattr(sidecars.faces_repo, 'named_faces', no_faces)
     monkeypatch.setattr(sidecars, 'get_photo_path_client', lambda: world.front)
     monkeypatch.setattr(sidecars.repo, 'edited_photo_keys', edited_keys)
     monkeypatch.setattr(sidecars.repo, 'sidecar_rows', rows)
