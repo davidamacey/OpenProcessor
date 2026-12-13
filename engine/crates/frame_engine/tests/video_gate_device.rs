@@ -54,7 +54,7 @@ use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analys
 use frame_engine::video::ring::rgb_bytes;
 use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
 use frame_engine::video::service::{Decoders, Sources};
-use frame_engine::video::stage::{Halt, decoder_estimate, ring_target, surface_bytes};
+use frame_engine::video::stage::{Halt, Hold, decoder_estimate, ring_target, surface_bytes};
 use frame_engine::video::wiring::{Resources, start};
 use gpu_track::BBox;
 use gpu_track::dcf::{Dcf, DcfParams};
@@ -645,7 +645,7 @@ fn vram_base_parts() {
     for (name, width, height) in [("1080p", 1920, 1080), ("4K", 3840, 2160)] {
         let size = FrameSize { width, height };
         for w in [1, 2, 4] {
-            let slots = ring_target(w, s.config.interval, true);
+            let slots = ring_target(w, s.config.interval, Hold::EveryFrame);
             println!(
                 "{name} W {w}: {slots} ring slots, {:.1} MiB",
                 mib(slots * rgb_bytes(size))

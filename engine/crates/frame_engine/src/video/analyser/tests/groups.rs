@@ -44,7 +44,7 @@ fn each_class_group_tracks_with_its_own_settings_and_the_ids_are_one_space() {
 mod encoders {
     use super::*;
     use crate::video::encoders::{Cut, EncoderKind, GroupEncoder, TrackEncoders};
-    use crate::video::test_support::{EmbedLog, FenceLog};
+    use crate::video::test_support::{EmbedLog, EmbedOutput, FenceLog};
 
     /// A person group with no encoder and a vehicle group (class `car`) whose tracker file turns
     /// the appearance feature on, with a stub encoder of two values.
@@ -84,6 +84,16 @@ mod encoders {
     fn run(frames: usize, interval: u32) -> (Vec<Seen>, EmbedLog, FenceLog) {
         let log = EmbedLog::default();
         let fences = FenceLog::default();
+        let track = HostTrack::embedding(&log, &fences, 2);
+        let seen = run_on(frames, interval, track)
+            .into_iter()
+            .map(|seen| seen.expect("observes"))
+            .collect();
+        (seen, log, fences)
+    }
+
+    /// Each frame's outcome over `track`.
+    fn run_on(frames: usize, interval: u32, track: HostTrack) -> Vec<Result<Seen, AnalyseError>> {
         let stub = Stub {
             log: Arc::new(Mutex::new(Log::default())),
             objects: vec![PERSON, CAR],
@@ -94,15 +104,12 @@ mod encoders {
         };
         let mut a = Driver::with_track(
             stub,
-            HostTrack::embedding(&log, &fences, 2),
+            track,
             Arc::new(config_with_encoder(interval)),
             &faces(false),
         )
         .expect("an analyser");
-        let seen = (0..frames)
-            .map(|_| a.observe(&frame()).expect("observes"))
-            .collect();
-        (seen, log, fences)
+        (0..frames).map(|_| a.observe(&frame())).collect()
     }
 
     #[test]
@@ -143,5 +150,29 @@ mod encoders {
             with_features.iter().all(|n| *n == 1),
             "one target has an encoder"
         );
+    }
+
+    #[test]
+    fn an_encoder_that_answers_not_a_number_is_a_fault_naming_it() {
+        let track = HostTrack::default().answering(EmbedOutput::NotANumber);
+        let results = run_on(2, 0, track);
+        let why = results
+            .into_iter()
+            .find_map(Result::err)
+            .expect("a fault, not a silently dropped feature");
+        assert!(
+            why.0.contains("stub_encoder") && why.0.contains("finite"),
+            "{}",
+            why.0
+        );
+    }
+
+    #[test]
+    fn an_encoder_that_answers_zeros_gives_no_feature_and_no_fault() {
+        let track = HostTrack::default().answering(EmbedOutput::Zeros);
+        for seen in run_on(4, 0, track) {
+            let seen = seen.expect("a zero vector is no fault");
+            assert!(seen.obs.features.is_empty());
+        }
     }
 }

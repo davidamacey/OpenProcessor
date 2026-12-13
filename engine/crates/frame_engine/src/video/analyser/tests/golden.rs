@@ -612,15 +612,34 @@ fn observations(clip: &Clip) -> Vec<String> {
 
 /// [`observations`] over `card`, as one of `active` videos on the card.
 pub fn observations_on(clip: &Clip, card: GoldenCard, active: u32) -> Vec<String> {
-    let StagePair { decode, track } = stages(
+    observations_with(
+        clip,
+        config(clip),
         card,
         HostTrack::default(),
+        Bounds::for_idle(Duration::from_secs(5)),
+        active,
+    )
+}
+
+/// [`observations_on`] with the settings and the track side given.
+pub fn observations_with(
+    clip: &Clip,
+    config: AnalyserConfig,
+    card: GoldenCard,
+    track: HostTrack,
+    bounds: Bounds,
+    active: u32,
+) -> Vec<String> {
+    let StagePair { decode, track } = stages(
+        card,
+        track,
         StageSetup {
-            config: Arc::new(config(clip)),
+            config: Arc::new(config),
             request: request(clip),
             container: clip.container,
             halt: Halt::new(Box::new(|| None)),
-            bounds: Bounds::for_idle(Duration::from_secs(5)),
+            bounds,
             active_videos: Arc::new(move || active),
         },
     )

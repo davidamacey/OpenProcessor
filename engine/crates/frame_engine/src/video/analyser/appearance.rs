@@ -41,8 +41,14 @@ impl<T: TrackCard> TrackHalf<T> {
 
     /// The appearance feature of each detection whose group has an encoder: one call per group's
     /// crops (a call holds at most the encoder's batch), written from the held slot and submitted
-    /// together through the shared queues, waited for once within the answer bound. A feature the
-    /// encoder gives as a zero or non-finite vector is none for that detection.
+    /// together through the shared queues, waited for once within the answer bound. A zero vector is
+    /// no feature for that detection (one warning a video); a non-finite value is the encoder's
+    /// fault.
+    ///
+    /// # Errors
+    ///
+    /// [`StageError::Fault`] for an answer that is malformed or has a non-finite value, naming the
+    /// encoder; the card's own errors.
     pub(super) fn features(
         &mut self,
         from: Option<&mut Lease<T::Memory>>,
@@ -110,8 +116,23 @@ impl<T: TrackCard> TrackHalf<T> {
                         encoder.model, encoder.feature_size
                     )));
                 }
+                if values.iter().any(|v| !v.is_finite()) {
+                    return Err(StageError::Fault(format!(
+                        "encoder {} answered a value that is not finite",
+                        encoder.model
+                    )));
+                }
                 for (i, values) in values.chunks(dim).enumerate() {
+                    // the encoder L2-normalises in its tail, so a zero vector is a crop it saw
+                    // nothing in: that detection has no feature
                     features[crops.rows[row + i]] = Feature::new(values.to_vec(), dim).ok();
+                    if features[crops.rows[row + i]].is_none() && !self.warned_zero {
+                        self.warned_zero = true;
+                        tracing::warn!(
+                            model = %encoder.model,
+                            "an encoder answered a zero vector for a crop; the detection has no feature"
+                        );
+                    }
                 }
                 row += rows;
             }

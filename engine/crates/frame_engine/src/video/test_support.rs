@@ -264,6 +264,21 @@ pub struct HostTrack {
     fences: FenceLog,
     embeds: EmbedLog,
     width: usize,
+    delay: std::time::Duration,
+    first_delay: std::time::Duration,
+    output: EmbedOutput,
+}
+
+/// What the host encoder stub gives for a crop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EmbedOutput {
+    /// A unit vector (row `r` is axis `r % width`).
+    #[default]
+    UnitVectors,
+    /// Zeros: a model that gave nothing.
+    Zeros,
+    /// Not a number.
+    NotANumber,
 }
 
 impl Default for HostTrack {
@@ -272,6 +287,9 @@ impl Default for HostTrack {
             fences: FenceLog::default(),
             embeds: EmbedLog::default(),
             width: 2,
+            delay: std::time::Duration::ZERO,
+            first_delay: std::time::Duration::ZERO,
+            output: EmbedOutput::default(),
         }
     }
 }
@@ -294,7 +312,29 @@ impl HostTrack {
             fences: fences.clone(),
             embeds: Arc::clone(log),
             width,
+            ..Self::default()
         }
+    }
+
+    /// The same track side whose every encoder call takes `delay` to be written.
+    #[must_use]
+    pub fn slow_embeds(mut self, delay: std::time::Duration) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    /// The same track side whose first encoder call alone takes `delay` to be written.
+    #[must_use]
+    pub fn slow_first_embed(mut self, delay: std::time::Duration) -> Self {
+        self.first_delay = delay;
+        self
+    }
+
+    /// The same track side whose encoder answers `output` for every crop.
+    #[must_use]
+    pub fn answering(mut self, output: EmbedOutput) -> Self {
+        self.output = output;
+        self
     }
 }
 
@@ -313,6 +353,11 @@ impl TrackCard for HostTrack {
         _halt: &Halt,
     ) -> Result<Vec<Answer>, StageError> {
         let mut seen = self.embeds.lock().expect("log");
+        std::thread::sleep(if seen.is_empty() {
+            self.first_delay + self.delay
+        } else {
+            self.delay
+        });
         let answers = calls
             .iter()
             .map(|call| {
@@ -328,8 +373,14 @@ impl TrackCard for HostTrack {
                     shape: call.call.input.shape,
                 });
                 let mut values = vec![0.0; rows * self.width];
-                for row in 0..rows {
-                    values[row * self.width + row % self.width] = 1.0;
+                match self.output {
+                    EmbedOutput::UnitVectors => {
+                        for row in 0..rows {
+                            values[row * self.width + row % self.width] = 1.0;
+                        }
+                    }
+                    EmbedOutput::Zeros => {}
+                    EmbedOutput::NotANumber => values.fill(f32::NAN),
                 }
                 let shape = [rows as i64, self.width as i64];
                 Answer::given(Ok(vec![tensor(call.outputs[0], &shape, &values)]))
