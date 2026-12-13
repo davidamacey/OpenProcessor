@@ -200,7 +200,7 @@ def test_faces_draw_on_request_named_by_person(stub, page, app_url):
     expect(boxes).to_have_count(2)
     expect(boxes.first).to_contain_text('Ana')
     expect(boxes.nth(1)).to_contain_text('Unnamed person')
-    img = page.get_by_test_id('viewer-image').bounding_box()
+    img = page.get_by_test_id('stage-overlay').bounding_box()
     box = boxes.first.bounding_box()
     assert abs(box['x'] - (img['x'] + img['width'] * 0.1)) < 3
     assert abs(box['width'] - img['width'] * 0.2) < 3
@@ -286,15 +286,16 @@ def test_a_photo_without_faces_says_so(stub, page, app_url):
     expect(faces).to_have_attribute('title', 'No faces were found in this photo')
 
 
-def test_zoom_scales_the_picture_and_resets(stub, page, app_url):
+def test_zoom_in_changes_the_zoom_and_fit_returns_to_the_whole_photo(stub, page, app_url):
     _open(stub, page, app_url)
-    img = page.get_by_test_id('viewer-image')
-    before = img.bounding_box()['width']
+    zoom = page.get_by_test_id('viewer-zoom')
+    page.get_by_test_id('viewer-fit').wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(zoom).to_have_text(re.compile(r'^\d+%$'), timeout=ACTION_TIMEOUT_MS)
+    fitted = zoom.inner_text()
     page.get_by_role('button', name='Zoom in').click()
-    expect(page.get_by_test_id('viewer-zoom')).to_have_text('150%')
-    assert img.bounding_box()['width'] > before * 1.4
+    expect(zoom).not_to_have_text(fitted, timeout=ACTION_TIMEOUT_MS)
     page.keyboard.press('0')
-    expect(page.get_by_test_id('viewer-zoom')).to_have_text('100%')
+    expect(zoom).to_have_text(fitted, timeout=ACTION_TIMEOUT_MS)
 
 
 def test_a_photo_that_cannot_be_read_shows_the_failure_with_retry(stub, page, app_url):
@@ -473,23 +474,16 @@ def test_at_430_the_failed_photo_box_clears_the_previous_and_next_buttons(stub, 
 def test_at_430_the_zoom_acts_are_in_the_more_menu_and_zoom(stub, page, app_url):
     _open(stub, page, app_url, viewport=NARROW)
     expect(page.get_by_role('group', name='Zoom')).to_be_hidden()
-    image = page.get_by_test_id('viewer-image')
-    before = image.bounding_box()['width']
     page.get_by_test_id('viewer-more').click()
-    for name in ('Zoom in', 'Zoom out', 'Fit to screen (100%)'):
+    for name in ('Zoom in', 'Zoom out', 'Fit', '100%'):
         expect(page.get_by_role('menuitem', name=name)).to_be_visible()
     expect(page.get_by_role('menuitem', name='Zoom out')).to_be_disabled()
     page.get_by_role('menuitem', name='Zoom in').click()
-    page.wait_for_function(
-        '(w) => document.querySelector("[data-testid=viewer-image]").getBoundingClientRect().width > w',
-        arg=before,
-    )
     page.get_by_test_id('viewer-more').click()
-    page.get_by_role('menuitem', name='Fit to screen (100%)').click()
-    page.wait_for_function(
-        '(w) => Math.abs(document.querySelector("[data-testid=viewer-image]").getBoundingClientRect().width - w) < 2',
-        arg=before,
-    )
+    expect(page.get_by_role('menuitem', name='Zoom out')).to_be_enabled(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_role('menuitem', name='Fit').click()
+    page.get_by_test_id('viewer-more').click()
+    expect(page.get_by_role('menuitem', name='Zoom out')).to_be_disabled(timeout=ACTION_TIMEOUT_MS)
 
 
 def _preview_answers(stub, state):
@@ -521,7 +515,7 @@ def test_a_preview_the_engine_cannot_make_shows_its_message_and_retry_shows_the_
     state['status'] = 200
     failed.get_by_role('button', name='Retry').click()
     expect(failed).to_have_count(0)
-    expect(page.get_by_test_id('viewer-image')).to_have_css('opacity', '1')
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute('data-loaded', 'true')
 
 
 @pytest.mark.parametrize(

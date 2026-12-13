@@ -3,10 +3,12 @@
    * Culling: what the library suggests you pick and reject, with the measured value and the limit
    * behind each suggestion. Nothing is written until you mark them, which first counts the
    * photos it would mark; the write is one operation that Undo takes back. A photo you flagged
-   * yourself is never overwritten. The limits and weights open in a drawer.
+   * yourself is never overwritten. The limits and weights open in a drawer. Two to four ticked
+   * photos open side by side in the compare view.
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import CompareView from '$components/library/compare/CompareView.svelte';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -33,6 +35,18 @@
 
   const store = new CullingStore();
   let editing = $state(false);
+  // The photos ticked for the compare, and the compare while it is open.
+  const MOST_COMPARED = 4;
+  let ticked = $state<string[]>([]);
+  let comparing = $state<string[] | null>(null);
+  const reasonsOf = $derived(
+    Object.fromEntries(
+      store.suggestions.map((s) => [s.image_id, s.reasons.map((r) => r.text)]),
+    ),
+  );
+  function tick(id: string, on: boolean): void {
+    ticked = on ? [...ticked, id] : ticked.filter((t) => t !== id);
+  }
 
   onMount(() => {
     void store.load();
@@ -53,6 +67,16 @@
   >
     {#snippet actions()}
       {#if store.status === 'ready'}
+        <Button
+          icon="compare"
+          disabled={ticked.length < 2}
+          disabledReason="Tick two to four photos to compare them side by side."
+          title="Compare the ticked photos side by side"
+          data-testid="culling-compare"
+          onclick={() => (comparing = ticked)}
+        >
+          Compare
+        </Button>
         <Button
           icon="settings"
           title="Change the limits and weights culling uses"
@@ -187,6 +211,17 @@
                   class="aspect-[4/3] w-full object-cover"
                 />
               </a>
+              <label class="flex items-center gap-2 text-meta text-fg-2 touch:min-h-11">
+                <input
+                  type="checkbox"
+                  checked={ticked.includes(s.image_id)}
+                  disabled={!ticked.includes(s.image_id) &&
+                    ticked.length >= MOST_COMPARED}
+                  data-testid="compare-tick"
+                  onchange={(e) => tick(s.image_id, e.currentTarget.checked)}
+                />
+                Compare this photo
+              </label>
               <div>
                 <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}>
                   {SUGGEST_LABEL[s.suggest] ?? s.suggest}
@@ -220,6 +255,15 @@
     {/if}
   {/if}
 </PageShell>
+
+{#if comparing}
+  <CompareView
+    imageIds={comparing}
+    notes={reasonsOf}
+    onclose={() => (comparing = null)}
+    onchanged={() => void store.load(true)}
+  />
+{/if}
 
 {#if editing && store.profile}
   <CullingProfileDrawer

@@ -932,6 +932,45 @@ keep locations on its network, sets `OP_MAP_TILE_URL` to its own tile server or 
 
 ---
 
+## OpenSeadragon (the deep-zoom viewer of Cropwright)
+
+The photo viewer and the compare view (`frontend/`) draw a photo as a picture pyramid with `openseadragon` 6.1.1
+(BSD-3-Clause, <https://github.com/openseadragon/openseadragon>), bundled into the `cropwright` image unmodified.
+The licence requires its notice in the shipped build; it is:
+
+```text
+Copyright (C) 2009 CodePlex Foundation
+Copyright (C) 2010-2025 OpenSeadragon contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+- Neither the name of CodePlex Foundation nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+---
+
 ## License Compliance
 
 ### This Project
@@ -981,6 +1020,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes, with the licence text in the image (this file + `docker/segmenter/NOTICE`); the image holds no weights |
 | Lucide icons (`@lucide/svelte` 1.83.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
 | MapLibre GL JS (`maplibre-gl` 6.20.0, the map of Cropwright's Map page) | BSD-3-Clause | ✓ Yes (this file) |
+| OpenSeadragon (`openseadragon` 6.1.1, the deep-zoom viewer and compare view of Cropwright) | BSD-3-Clause | ✓ Yes, with its notice (this file) |
 | Photo layout and UI helpers (`justified-layout` 4.1.0, `qrcode` 1.5.4, `svelte-dnd-action` 0.9.x, `thumbhash` 0.1.1, `virtua` 0.56.0; Cropwright frontend) | MIT | ✓ Yes (this file) |
 | OpenStreetMap tiles (the default basemap of the Map page) | Data ODbL 1.0 (© OpenStreetMap contributors); the tile server's usage policy applies | ✓ Yes (this file) |
 | Photo Sphere Viewer (`@photo-sphere-viewer/core` 5.15.1) and three.js, Cropwright frontend | MIT | ✓ Yes (this file) |

@@ -233,27 +233,33 @@ def test_the_edited_version_shows_first_and_the_toggle_swaps_to_the_original(stu
     _open(stub, page, app_url, EDITED)
     image = page.get_by_test_id('viewer-image')
     toggle = page.get_by_test_id('version-toggle')
-    expect(image).to_have_attribute('src', re.compile(r'/library/files/.+/edited$'))
+    expect(image).to_have_attribute('data-src', re.compile(r'/library/files/.+/edited$'))
     expect(toggle).to_have_text(re.compile('Show original'))
     toggle.click()
-    expect(image).to_have_attribute('src', re.compile(r'/library/photos/.+/preview$'))
+    expect(image).to_have_attribute('data-src', re.compile(r'/library/photos/.+/preview$'))
     expect(toggle).to_have_text(re.compile('Show edited'))
     expect(toggle).to_have_attribute('aria-pressed', 'true')
     toggle.click()
-    expect(image).to_have_attribute('src', re.compile(r'/edited$'))
+    expect(image).to_have_attribute('data-src', re.compile(r'/edited$'))
 
 
 def test_the_choice_is_for_this_photo_only(stub, page, app_url):
     _open(stub, page, app_url, EDITED)
     page.get_by_test_id('version-toggle').click()
     page.reload()
-    expect(page.get_by_test_id('viewer-image')).to_have_attribute('src', re.compile(r'/edited$'))
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute(
+        'data-src', re.compile(r'/edited$')
+    )
     page.get_by_test_id('version-toggle').click()
     page.keyboard.press('ArrowRight')
-    expect(page.get_by_test_id('viewer-image')).to_have_attribute('src', re.compile(r'/preview$'))
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute(
+        'data-src', re.compile(r'/preview$')
+    )
     expect(page.get_by_test_id('version-toggle')).to_have_count(0)
     page.keyboard.press('ArrowLeft')
-    expect(page.get_by_test_id('viewer-image')).to_have_attribute('src', re.compile(r'/edited$'))
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute(
+        'data-src', re.compile(r'/edited$')
+    )
 
 
 def test_a_photo_without_an_edited_version_has_no_toggle(stub, page, app_url):

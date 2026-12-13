@@ -25,6 +25,7 @@ from src.core.db_session import DbSessionDep
 from src.core.store_response import content_disposition, store_response
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.db.session import async_session_factory, project_tx
+from src.domain.picture_levels import PREVIEW_SIDE
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
 from src.routers.curation._common_models import CacheKeyQ
@@ -48,7 +49,6 @@ from src.services.library.summary import library_summary
 
 
 _LIBRARY = [Depends(require_library)]
-PREVIEW_SIDE = 1600
 # A derived file is written only when its key is missing (derived_files.rendition_store_key) and the
 # key names the photo's image id (derived_keys), which is derived from the content at first ingest and stays the
 # photo's id when a folder file is edited in place; the refresh of such a photo deletes its derived files, so they

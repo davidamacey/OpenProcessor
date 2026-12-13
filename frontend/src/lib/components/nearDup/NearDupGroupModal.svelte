@@ -4,13 +4,15 @@
   the next run; every served pin can be undone. A host that can resolve the group (the library's
   Duplicates screen) passes `keep`: the tiles then carry a radio, the served best photo is marked,
   and one button keeps the chosen photo and moves the others to the trash after a confirm with the
-  served count. The tile size follows `--tile-size` of any ancestor.
+  served count. The tile size follows `--tile-size` of any ancestor. In a library (`compare`), "Compare" opens the first four of them side by side in the compare view; the keep
+  flow is untouched.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import CompareView from '$components/library/compare/CompareView.svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import NearDupMemberTile from '$lib/components/nearDup/NearDupMemberTile.svelte';
@@ -30,6 +32,7 @@
     onclose,
     ondecided,
     keep,
+    compare = false,
   }: {
     level: NearDupLevel;
     /** The facts the title needs; a summary from the group list or an image's `near_dup`. */
@@ -40,6 +43,8 @@
     /** Present where the group can be resolved (the library's Duplicates screen): the photos
      *  chosen to keep go to the trash. `onkept` runs after the write and after its Undo. */
     keep?: { onkept: () => void };
+    /** Offer "Compare": only a library holds the compare route. */
+    compare?: boolean;
   } = $props();
 
   // The modal is mounted per group (`{#key}` in the page), so level and group are fixed here.
@@ -62,6 +67,7 @@
   });
 
   let keepBar = $state<HTMLElement>();
+  let comparing = $state<string[] | null>(null);
 
   /** The question is a dialog over this one; the keep button was disabled while it was read, so
    *  it never held focus for the dialog to hand back. */
@@ -75,6 +81,10 @@
   const members = $derived(ctl.detail?.members ?? []);
   /** The title counts the cards below it once they are loaded, so it never promises more than it shows. */
   const memberCount = $derived(members.length > 0 ? members.length : group.size);
+  const MOST_COMPARED = 4;
+  const comparable = $derived(
+    members.flatMap((m) => (m.image_id ? [m.image_id] : [])).slice(0, MOST_COMPARED),
+  );
   const kind = $derived(group.purpose === 'dedup' ? 'Duplicate group' : 'Leak group');
 
   async function decide(memberId: string, kind: 'same' | 'different'): Promise<void> {
@@ -117,6 +127,17 @@
     >
       Open in workspace
     </a>
+    {#if compare && comparable.length >= 2}
+      <Button
+        size="sm"
+        icon="compare"
+        title="Compare the first four photos side by side"
+        data-testid="near-dup-compare"
+        onclick={() => (comparing = comparable)}
+      >
+        Compare
+      </Button>
+    {/if}
     <button type="button" class="btn-sm" onclick={onclose}>Close</button>
   </header>
 
@@ -230,4 +251,14 @@
       No file in your source folder is touched.
     </p>
   </ConfirmDialog>
+{/if}
+
+{#if comparing}
+  <CompareView
+    imageIds={comparing}
+    notes={resolver
+      ? Object.fromEntries(comparing.map((id) => [id, resolver.reasonsOf(id)]))
+      : undefined}
+    onclose={() => (comparing = null)}
+  />
 {/if}

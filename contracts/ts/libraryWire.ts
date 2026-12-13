@@ -1020,6 +1020,28 @@ export interface CommentCreate {
   image_id: string | null;
 }
 
+export interface CompareFact {
+  label: string;
+  value: string;
+  text: string;
+}
+
+export interface CompareMember {
+  image_id: string;
+  width: number;
+  height: number;
+  levels: ImageLevel[];
+  focus: FocusTarget[];
+  taken: string | null;
+  facts: CompareFact[];
+  redact: RedactBox[];
+  redact_pending: boolean;
+}
+
+export interface CompareResponse {
+  members: CompareMember[];
+}
+
 export interface CompleteData {
   horizon: string;
   acks: string[];
@@ -1626,6 +1648,12 @@ export interface FeaturedPhoto {
   years_ago: number;
 }
 
+export interface FocusTarget {
+  kind: string;
+  box: number[];
+  label: string;
+}
+
 export interface FolderNode {
   name: string;
   path: string;
@@ -1863,6 +1891,12 @@ export interface HolidaysQuery {
 
 export interface IcsUrlRequest {
   url: string;
+}
+
+export interface ImageLevel {
+  url: string;
+  width: number;
+  height: number;
 }
 
 export interface ImportBatchRequest {
@@ -3291,6 +3325,8 @@ export interface PhotoDetail {
   redact: RedactBox[];
   redact_pending: boolean;
   faces_hidden: boolean;
+  focus: FocusTarget[];
+  levels: ImageLevel[];
 }
 
 export interface PhotoFaceDrawRequest {
