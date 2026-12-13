@@ -104,23 +104,6 @@ async def near_folds(session: AsyncSession, key: str, max_edits: int) -> tuple[l
     return folds, len(folds) >= FUZZY_CANDIDATES_MAX
 
 
-_FOLDS_BY_KEY = text(
-    'SELECT f.fold FROM public.op_plate_folds_by_key(:keys, :cap) AS f(fold)'
-).bindparams(bindparam('keys', type_=ARRAY(Text())))
-
-
-async def folds_by_key(session: AsyncSession, keys: Sequence[str]) -> tuple[list[str], bool]:
-    """The stored folds of the live plate boxes whose look-alike key is one of ``keys`` (``op_plate_folds_by_key``,
-    which reads ``ix_box_state_text_key`` past the row policy for the bound project), and whether they reached
-    :data:`FUZZY_CANDIDATES_MAX`, so a total over them would undercount. Two folds with one key are both returned:
-    a key finds entries, it never merges them."""
-    if not keys:
-        return [], False
-    rows = await session.execute(_FOLDS_BY_KEY, {'keys': list(keys), 'cap': FUZZY_CANDIDATES_MAX})
-    folds = sorted(str(r.fold) for r in rows)
-    return folds, len(folds) >= FUZZY_CANDIDATES_MAX
-
-
 _VIDEO_NEAR_KEYS = text(
     'SELECT n.k FROM public.op_video_plate_near_keys(:key, :edits, :cap) AS n(k)'
 )

@@ -1147,8 +1147,22 @@ _put(_repo('library_track_reads'), 'both', _LIBRARY_LIST, 'photos_along')
 _put(
     _repo('library_vehicle_reads'),
     'both',
-    'the vehicles of the library group the boxes of photo items: a video has no item, so it is no row',
-    'vehicles_sql',
+    'the vehicles of the library group the plate boxes of photo items and the plates read on the vehicle tracks of '
+    "videos (a video's own photo_state row carries the library's visibility); a video's plates are its own rows",
+    '_PHOTO_JOIN',
+    '_VIDEO_JOIN',
+    'fold_page_sql',
+    'stats_sql',
+    'nearby_photos_sql',
+    'nearby_videos_sql',
+)
+_put(
+    _repo('sighting_reads'),
+    'both',
+    'the sightings of a vehicle are the plate boxes of photos and the plates read in videos, each under the '
+    "library's visibility of its own photo_state row",
+    '_PHOTO_FROM',
+    '_VIDEO_FROM',
 )
 _put(_repo('library_vocabulary_reads'), 'both', _LIBRARY_LIST, '_CAMERAS_IN_VIEW')
 _put(

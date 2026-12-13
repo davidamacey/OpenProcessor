@@ -26,7 +26,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import plate_text
 from src.db.repos.library_search_reads import ranked_plates
-from src.db.repos.text_search import folds_by_key, video_fragment_keys, video_near_keys
+from src.db.repos.text_search import video_fragment_keys, video_near_keys
 from src.domain.region_text import (
     FRAGMENT_MIN_CHARS,
     BoxTextQuery,
@@ -155,7 +155,6 @@ async def typed_text_keys(
     if not typed:
         return []
     keys = tuple(sorted({lookalike_key(f) for f in typed}))
-    folds, _capped = await folds_by_key(session, keys)
     binder = Binder(prefix='plate')
-    holds = plate_text.holding(BoxTextQuery(folds=tuple(folds)), None, project, binder, keys)
+    holds = plate_text.holding(BoxTextQuery(keys=keys), None, project, binder, keys)
     return await ranked_plates(session, [*where, holds], {**params, **binder.params}, limit=limit)

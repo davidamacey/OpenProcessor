@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.text_search import (
     box_text_fold,
-    folds_by_key,
     fragment_item_keys,
     fuzzy_candidate_folds,
     near_folds,
@@ -140,22 +139,18 @@ async def read_candidates(
     session: AsyncSession, project_id: uuid.UUID, q: BoxTextQuery
 ) -> ResolvedBoxText:
     """``q`` ready for ``box_text_predicate``: a fragment names its items from the copy (which holds look-alike keys),
-    the keys form and the near form turn their keys into the stored folds that hold them, the trigram form keeps its
-    candidates within distance 1 by key. The mode was checked by the caller. Runs inside the caller's ``project_tx``."""
+    the keys form stays a test of the stored key, the near form names the key tokens the deletion keys found, the trigram form
+    keeps its candidates within distance 1 by key. The mode was checked by the caller. Runs inside the caller's ``project_tx``."""
     if q.fragment is not None:
         keys = await fragment_item_keys(session, q.fragment)
         return ResolvedBoxText(q, item_keys=keys)
     if q.keys is not None:
-        folds, capped = await folds_by_key(session, q.keys)
-        return ResolvedBoxText(
-            BoxTextQuery(folds=tuple(folds)), total_unknown=capped, keys=tuple(q.keys)
-        )
+        return ResolvedBoxText(q, keys=tuple(q.keys))
     if q.near is not None:
         key, edits = q.near
         tokens, capped = await near_folds(session, key, edits)
-        folds, more = await folds_by_key(session, tokens)
         return ResolvedBoxText(
-            BoxTextQuery(folds=tuple(folds)), total_unknown=capped or more, keys=tuple(tokens)
+            BoxTextQuery(keys=tuple(sorted(tokens))), total_unknown=capped, keys=tuple(tokens)
         )
     if q.trigram is None:
         return ResolvedBoxText(q)

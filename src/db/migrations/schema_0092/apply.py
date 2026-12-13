@@ -1,6 +1,6 @@
 """The steps of revision 0092 in the order they run, up and down (the revision file only calls them).
 
-The four functions are made or replaced and their default ``EXECUTE`` right for ``PUBLIC`` revoked; nothing is rebuilt
+The three functions are made or replaced and their default ``EXECUTE`` right for ``PUBLIC`` revoked; nothing is rebuilt
 (the indexes they read exist since revisions 0011, 0081 and 0082). The grants to the application role are
 ``roles.apply_grants``'s, which ``db-migrate`` runs after the upgrade.
 """

@@ -511,7 +511,7 @@ def job_world(monkeypatch: pytest.MonkeyPatch) -> _JobWorld:
     monkeypatch.setattr(job.reads, 'videos_needing_reads', needing_reads)
     monkeypatch.setattr(job.video_plates, 'make_plan', make_plan)
     monkeypatch.setattr(job.video_plates, 'read_video', read_video)
-    monkeypatch.setattr(job, '_still_reader', lambda: None)
+    monkeypatch.setattr(job, 'still_reader', lambda: None)
     monkeypatch.setattr(job, 'RegionDetector', lambda _profile: object())
     monkeypatch.setattr(job, 'PaddleOcrTextRecognizer', lambda _profile: object())
     monkeypatch.setattr(job, 'triton_pool_for_job', pool_for_job)

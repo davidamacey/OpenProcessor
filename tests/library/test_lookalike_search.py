@@ -54,11 +54,7 @@ def test_the_trigram_keep_step_compares_keys() -> None:
 
 @pytest.fixture
 def library(monkeypatch: pytest.MonkeyPatch) -> Any:
-    asked: dict[str, Any] = {'folds_by_key': [], 'video': []}
-
-    async def folds_by_key(_s: Any, keys: Any) -> tuple[list[str], bool]:
-        asked['folds_by_key'].append(tuple(keys))
-        return sorted(f for f in STORED if lookalike_key(f) in keys), False
+    asked: dict[str, Any] = {'video': []}
 
     async def video_near(_s: Any, key: str, edits: int) -> tuple[list[str], bool]:
         asked['video'].append(('near', key, edits))
@@ -77,7 +73,6 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def profile(_s: Any, _p: Any) -> None:
         return None
 
-    monkeypatch.setattr(search, 'folds_by_key', folds_by_key)
     monkeypatch.setattr(search, 'fragment_item_keys', fragment_items)
     monkeypatch.setattr(search, 'near_folds', near_tokens)
     monkeypatch.setattr(served, 'video_near_keys', video_near)
@@ -89,13 +84,14 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_an_exact_search_for_the_digit_finds_both_letter_readings_and_the_video_key(
+async def test_an_exact_search_is_the_stored_key_of_photos_and_of_videos(
     library: Any,
 ) -> None:
     found = await served.resolve(None, PROJECT, 'AB0123', 'exact')  # type: ignore[arg-type]
-    assert found.query.folds == tuple(sorted(STORED)), 'three entries, never merged'
+    assert found.query == BoxTextQuery(keys=(KEY,)), (
+        'one key finds the three stored folds, never merges them'
+    )
     assert found.keys == (KEY,), 'a video reading is matched by the same key'
-    assert library['asked']['folds_by_key'] == [(KEY,)]
 
 
 @pytest.mark.asyncio
@@ -126,15 +122,17 @@ async def test_a_capped_video_probe_says_to_narrow_the_search(
     assert caught.value.detail['error'] == 'plate_text_too_many'
 
 
-def test_the_filter_holds_a_photo_by_its_folds_and_a_video_by_its_keys() -> None:
+def test_the_filter_holds_a_photo_and_a_video_by_the_stored_key() -> None:
     scope = FilterScope(
         project_id=PROJECT,
-        box_text=BoxTextQuery(folds=('ABD123',)),
+        box_text=BoxTextQuery(keys=(KEY,)),
         box_text_video_keys=(KEY,),
     )
     b = Binder(prefix='t')
     sql = plate_text.holding(scope.box_text, None, PROJECT, b, scope.box_text_video_keys)  # type: ignore[arg-type]
-    assert 'bx.text_fold = ANY(' in sql
+    assert 'bx.text_key = ANY(' in sql, (
+        'a stored column: an index condition under row-level security'
+    )
     assert 'FROM video_still_boxes r' in sql
     assert 'r.text_key = ANY(' in sql
     assert [KEY] in b.params.values()

@@ -21,7 +21,6 @@ is logged or put in a job row.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -71,6 +70,7 @@ if TYPE_CHECKING:
     from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
     from src.services.detection.cascade_detect.region_detector import RegionDetector
     from src.services.detection.region_text_rules import RegionTextRules
+    from src.services.library.video.stills import ReadStill
 
 ANALYSER_NAME: Final = 'video_object_reads'
 ANALYSER_VERSION: Final = '1'
@@ -93,8 +93,6 @@ OWN_COUNTS: Final = (
     NOT_ANALYSED,
     'unreadable',
 )
-ReadStill = Callable[[str], Awaitable[bytes]]
-"""Reads a kept still's bytes from the store by its key; raises ``FileNotFoundError`` for a file that is gone."""
 
 
 @dataclass(frozen=True)

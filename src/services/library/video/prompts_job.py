@@ -32,8 +32,6 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from src.clients.storage.roots import build_rooted_store
-from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
 from src.db.repos import video_prompt_reads as reads
 from src.db.repos.analysers import get_or_create_analyser
@@ -49,6 +47,7 @@ from src.services.curation.open_vocab_run import (
 from src.services.curation.reprocess_open_vocab import current_active_set
 from src.services.detection.segmenter_http import SegmenterCallError, segment_image_prompts_http
 from src.services.jobs.bound import bound_job_project
+from src.services.library.video.stills import still_reader
 from src.tasks.runtime.context import JobResult
 
 
@@ -58,6 +57,7 @@ if TYPE_CHECKING:
     from src.services.curation.open_vocab_run import ImagePlan, SegmentImage
     from src.services.detection.open_vocab_select import Hit
     from src.services.detection.open_vocab_set import OpenVocabSet, OpenVocabTarget
+    from src.services.library.video.stills import ReadStill
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -86,7 +86,6 @@ class PromptsDb(Protocol):
     async def write(self, boxed: Mapping[int, Sequence[StillBoxWrite]]) -> None: ...
 
 
-ReadStill = Callable[[str], Awaitable[bytes]]
 Sleep = Callable[[float], Awaitable[None]]
 
 
@@ -276,22 +275,13 @@ async def run_job(ctx: JobContext) -> JobResult:
                 version=origin.revision,
                 params=origin.params,
             )
-        store = build_rooted_store(storage_root_paths())
-
-        async def read_still(key: str) -> bytes:
-            def read() -> bytes:
-                with store.open_read(key) as handle:
-                    data: bytes = handle.read()
-                return data
-
-            return await asyncio.to_thread(read)
 
         async def page_done(result: PromptsResult) -> None:
             await ctx.progress(result.stills, None, STAGE, result.counts())
 
         result = await run_prompts(
             _Db(ctx, project, facts.photo_key, analyser),
-            read_still,
+            still_reader(),
             ov,
             segment=segment_image_prompts_http,
             cancelled=ctx.cancelled,

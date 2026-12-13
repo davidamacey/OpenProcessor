@@ -5,8 +5,9 @@ title: Plate text and vehicles
 
 # Plate text and vehicles
 
-The library can read the **text on a vehicle**, such as a registration plate, and let you search and
-group by it. It is on by default (it is data in your own photos) and you can turn it off.
+The library can read the **text on a vehicle**, such as a registration plate, in your photos and in your videos,
+and let you search, group and follow it. It is on by default (it is data in your own pictures) and you can turn it
+off.
 
 <Screenshot name="app/library-vehicles-1440.webp" alt="The Vehicles screen with one card per plate" caption="Vehicles: one card per plate with its cover photo, photo count and when it was last seen" width={1440} height={900} />
 
@@ -18,10 +19,26 @@ group by it. It is on by default (it is data in your own photos) and you can tur
    **Edit** to type it; a typed reading is final. **Not a plate** removes a wrong box for good. **Add a
    plate** is for one the detector missed: draw a box on the photo and type what it says.
 3. **Search.** Type a plate in the search box, or use the **Plate text** filter on **Search**: the whole plate,
-   part of it, or a close match (up to two wrong characters). `ABC-123` and `ABC123` are the same plate.
-4. **Browse vehicles.** **Vehicles** (sidebar, Collections) lists one card per plate. Find a plate with the
-   box, sort by photo count or last seen, and open a vehicle to see its photos, newest first.
-   **To check** lists photos whose two readers read a plate differently.
+   part of it, or a close match (up to two wrong characters). `ABC-123` and `ABC123` are the same plate. Photos
+   and videos are searched together.
+4. **Browse vehicles.** **Vehicles** (sidebar, Collections) lists one card per plate, with the pictures it was
+   seen in (photos and videos) and when. The list is in plate order. Search a plate (`q`) and you can also sort by
+   how often it was seen, last seen, first seen or how clear the reading is, and for a close match by how near the
+   plate is to what you typed. **To check** lists photos whose two readers read a plate differently.
+5. **Look closer at one vehicle.** Open a vehicle for its **sightings** (every photo or video it was read in,
+   newest or oldest first, each with the plate drawn on it), its **map** (where it was seen, as drives: a gap of
+   more than half an hour starts a new one), the plates **seen together** with it (in the same photo, or in the
+   same video within a minute or so) and the plates **seen nearby** (within 100 metres of where you saw it, up to
+   2,000). A video sighting opens the video at the second the vehicle came into view; the video's own panel lists
+   the plates read in it. Everything is read from your own library; nothing is looked up elsewhere.
+
+## Look-alike characters
+
+A camera misreads some characters for others, so a search treats letters that look like a digit as that digit:
+`O`, `Q` and `D` as `0`, `I` as `1`, `Z` as `2`, `S` as `5`, `G` as `6` and `B` as `8`. A search for `AB0123` finds
+`AB0123`, `ABD123` and `AB0I23`, with the plate you typed first. These stay **three different vehicles**: a
+look-alike helps you find a plate, it never joins two plates into one. Search by a fragment or a close match
+works the same way.
 
 ## Turn it off
 
@@ -56,6 +73,9 @@ share's **Include plate text** switch says.
 
 ## Limits
 
+- A video is read on one still per vehicle (the sharpest frame of the track), so a plate in a video that is too
+  small or blurred in every frame is not read. A vehicle with more than 20,000 sightings asks you to narrow them
+  by time; a search that matches more than 200 vehicles asks you to type more of the plate.
 - The image-meaning half of search can still match characters that are visible in a photo, the way it matches
   any visible text. Copy text is whole-photo text: it is stored, shown and searchable in every mode and is
   never hidden or removed by a plate setting or by **Remove all plate text**.
