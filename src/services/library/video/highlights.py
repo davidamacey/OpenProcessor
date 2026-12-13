@@ -125,7 +125,7 @@ def build_frames(
                 quality=row.quality,
                 motion=row.motion,
                 face_area=None if found is None else found.face_area,
-                eyes_open=None if found is None else found.eyes_open,
+                open_share=None if found is None else found.open_share,
                 object_seen=any(start <= row.t_s <= end for start, end in spans),
             )
         )

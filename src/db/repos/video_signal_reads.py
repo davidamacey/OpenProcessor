@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import text
 
+from src.domain.face_expressions import EYES_CLOSED_CUT
+
 
 if TYPE_CHECKING:
     import uuid
@@ -45,10 +47,11 @@ class FrameRow:
 
 @dataclass(frozen=True)
 class FaceStats:
-    """The faces of one frame: the largest one's share of the frame and the share of open eyes."""
+    """The faces of one frame: the largest one's share of the frame and the share of open eyes (a face is closed at or
+    above ``EYES_CLOSED_CUT``; a face with no score is not judged)."""
 
     face_area: float
-    eyes_open: float | None
+    open_share: float | None
 
 
 FRAMES_SQL = text(
@@ -57,7 +60,7 @@ FRAMES_SQL = text(
 )
 FACES_SQL = text(
     'SELECT video_frame_key, max((bbox[3] - bbox[1]) * (bbox[4] - bbox[2])) AS area, '
-    'count(*) FILTER (WHERE eyes_open) AS open_n, count(eyes_open) AS known_n '
+    'count(*) FILTER (WHERE eyes_closed < :cut) AS open_n, count(eyes_closed) AS known_n '
     'FROM faces WHERE photo_key = :photo AND project_id = :project AND video_frame_key IS NOT NULL '
     'GROUP BY video_frame_key'
 )
@@ -80,8 +83,10 @@ async def faces_by_frame(
     session: AsyncSession, project: uuid.UUID, photo_key: int
 ) -> dict[int, FaceStats]:
     """For each frame of the video that has a face: the largest face's area and the share of faces with open eyes
-    among those the detector judged (``None`` when none was judged)."""
-    rows = await session.execute(FACES_SQL, {'photo': photo_key, 'project': project})
+    among those with a stored ``eyes_closed`` score (``None`` when none has one)."""
+    rows = await session.execute(
+        FACES_SQL, {'photo': photo_key, 'project': project, 'cut': EYES_CLOSED_CUT}
+    )
     return {
         r.video_frame_key: FaceStats(
             float(r.area), None if r.known_n == 0 else r.open_n / r.known_n

@@ -181,7 +181,7 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
 
 MODEL_LISTS = {
     ('analysers', 'ck_analysers_kind'): ANALYSER_KINDS[
-        :-2
+        :-4
     ],  # 0082 appends the two kinds of the video follow-up passes
     ('privacy_purges', 'ck_privacy_purges_kind'): PURGE_KINDS,
     ('erasure_jobs', 'ck_erasure_jobs_subject_kind'): ERASURE_SUBJECT_KINDS,

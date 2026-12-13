@@ -521,7 +521,6 @@ async def test_a_library_group_stores_faces_vectors_states_text_and_search_rows(
     assert len(first['landmarks']) == 10
     assert first['det_score'] == pytest.approx(0.9)
     assert first['side_px'] == 400
-    assert first['eyes_open'] is None
     assert first['person_item_key'] is None
     assert first['yaw_deg'] == pytest.approx(0.0, abs=1.0)  # the nose sits between the eyes
     assert (

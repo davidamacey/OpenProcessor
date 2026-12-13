@@ -91,6 +91,8 @@ CATALOGUE: tuple[Entry, ...] = (
         'photo_files',
         'photo_derivatives',
         'photo_signals',
+        'photo_face_traits',
+        'photo_focus_grids',
         'photo_colours',
         'photo_places',
         'photo_search',

@@ -41,6 +41,8 @@ from src.db.repos.photo_refresh import (
     CLEAR_CANDIDATES_SQL,
     CLEAR_DETECTIONS_SQL,
     CLEAR_EDGES_SQL,
+    CLEAR_FACE_TRAITS_SQL,
+    CLEAR_FOCUS_GRIDS_SQL,
     CLEAR_KEEP_OUT_SQL,
     CLEAR_LEDGER_SQL,
     CLEAR_MOTION_CLIPS_SQL,
@@ -317,9 +319,20 @@ def test_the_contents_of_a_group_are_written_by_the_photo_primary_key(planner) -
         (CLEAR_PLACES_SQL, ('pk_photo_places',)),
         (CLEAR_KEEP_OUT_SQL, ('pk_meaning_keep_out',)),
         (CLEAR_CANDIDATES_SQL, ('ix_exclusion_candidates_photo',)),
+        (CLEAR_FACE_TRAITS_SQL, ('pk_photo_face_traits',)),
+        (CLEAR_FOCUS_GRIDS_SQL, ('pk_photo_focus_grids',)),
         (CLEAR_LEDGER_SQL, ('pk_analysis_ledger',)),
     ],
-    ids=['detections', 'text_lines', 'photo_places', 'meaning_keep_out', 'candidates', 'ledger'],
+    ids=[
+        'detections',
+        'text_lines',
+        'photo_places',
+        'meaning_keep_out',
+        'candidates',
+        'face_traits',
+        'focus_grids',
+        'ledger',
+    ],
 )
 def test_each_delete_of_a_refresh_reaches_its_rows_through_an_index_on_the_photo(
     planner, statement, indexes

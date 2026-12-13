@@ -215,12 +215,20 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         # a later revision appends its own queue (0049 ``library_scan``): the list of 0037 is the start of it
         'queue_controls': TaskQueues.ALL[: len(plan.CLOSED_LISTS[table, name])],
     }
-    # 0037 reads the model's list of analyser kinds, so the kinds of 0051, 0058 and 0082 are in its render and in the
+    # 0037 reads the model's list of analyser kinds, so the kinds of 0051, 0058, 0082 and 0085 are in its render and in the
     # models
     expected = (
         *plan.CLOSED_LISTS[table, name],
         *(
-            ('graph', 'plate_boxes', 'plate_read', 'video_track_places', 'video_object_reads')
+            (
+                'graph',
+                'plate_boxes',
+                'plate_read',
+                'video_track_places',
+                'video_object_reads',
+                'face_expressions',
+                'focus_grid',
+            )
             if table == 'analysers'
             else ()
         ),

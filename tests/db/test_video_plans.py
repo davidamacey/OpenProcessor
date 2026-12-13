@@ -498,11 +498,12 @@ def test_the_highlight_job_reads_a_videos_faces_by_the_photo_key_index(world) ->
     """The statement the highlight job runs (``video_signal_reads.faces_by_frame``): the faces of one photo,
     grouped by frame."""
     from src.db.repos import video_signal_reads
+    from src.domain.face_expressions import EYES_CLOSED_CUT
 
     conn, params = world
     assert_plan(
         conn,
-        {**params, 'project': params['p'], 'photo': params['video']},
+        {**params, 'project': params['p'], 'photo': params['video'], 'cut': EYES_CLOSED_CUT},
         _own(video_signal_reads.FACES_SQL),
         'faces',
         'ix_faces_photo_key',

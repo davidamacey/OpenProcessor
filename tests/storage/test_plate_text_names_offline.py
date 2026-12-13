@@ -52,11 +52,14 @@ TABLES = {
 
 
 def test_the_new_side_of_each_list_is_the_live_list() -> None:
-    # revision 0082 appended the two kinds of the video follow-up passes; nothing else moved
+    # revision 0082 appended the two kinds of the video follow-up passes and 0085 the two of the culling stages;
+    # nothing else moved
     assert (
         *changes.ANALYSER_KINDS_NEW,
         'video_track_places',
         'video_object_reads',
+        'face_expressions',
+        'focus_grid',
     ) == ANALYSER_KINDS
     assert changes.PURGE_KINDS_NEW == PURGE_KINDS
     assert changes.ERASURE_SUBJECT_KINDS_NEW == ERASURE_SUBJECT_KINDS

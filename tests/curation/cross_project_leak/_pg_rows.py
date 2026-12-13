@@ -50,6 +50,7 @@ def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     _seed_phone(conn, project)
     _seed_video(conn, project)
     _seed_graph(conn, project)
+    _seed_culling(conn, project)
 
 
 def _seed_graph(conn: Any, project: uuid.UUID) -> None:
@@ -90,6 +91,37 @@ def _seed_graph(conn: Any, project: uuid.UUID) -> None:
         'INSERT INTO holiday_details (entity_key, project_id, analyser_id, holiday_key, country_code) '
         "VALUES (%s, %s, %s, 'holiday:US:sweep', 'US')",
         (keys['holiday'], project, analyser),
+    )
+
+
+def _seed_culling(conn: Any, project: uuid.UUID) -> None:
+    """The face counts and the focus grid of the project's first photo (revision 0085; the expressions and signals
+    stages of the engine fill them, no route of the sweep does)."""
+    photo = _one(
+        conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 1',
+            (project,),
+        )
+    )
+    analysers = {}
+    for kind in ('face_expressions', 'focus_grid'):
+        conn.execute(  # an analyser row is immutable and shared by the projects: the first insert stays
+            'INSERT INTO analysers (kind, name, version, config_sha256) VALUES (%s, %s, %s, %s) '
+            'ON CONFLICT DO NOTHING',
+            (kind, f'{kind}.sweep', '1', 'c' * 64),
+        )
+        analysers[kind] = _one(
+            conn.execute('SELECT analyser_id FROM analysers WHERE name = %s', (f'{kind}.sweep',))
+        )
+    conn.execute(
+        'INSERT INTO photo_face_traits (photo_key, project_id, analyser_id, judged_faces, closed_faces, '
+        'smiling_faces) VALUES (%s, %s, %s, 2, 1, 1)',
+        (photo, project, analysers['face_expressions']),
+    )
+    conn.execute(
+        'INSERT INTO photo_focus_grids (photo_key, project_id, analyser_id, cols, rows, grid) '
+        'VALUES (%s, %s, %s, 2, 2, %s)',
+        (photo, project, analysers['focus_grid'], b'\x00\x40\x80\xff'),
     )
 
 

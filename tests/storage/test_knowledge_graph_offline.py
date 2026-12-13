@@ -209,8 +209,8 @@ def test_the_models_hold_the_widened_lists() -> None:
     for (table, name), added in plan.WIDENED.items():
         in_models = {
             'entities': ENTITY_KINDS,
-            # 0058 appends the two analysers of the library's plate reading
-            'analysers': ANALYSER_KINDS[:-4],
+            # 0058 appends the two analysers of the library's plate reading, 0082 two and 0085 two more
+            'analysers': ANALYSER_KINDS[:-6],
             'memory_details': MEMORY_KINDS,
         }[table]
         assert _list(upgrade_sql(), table, name) == in_models
