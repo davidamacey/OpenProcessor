@@ -14784,15 +14784,22 @@
             "title": "Max Clusters",
             "type": "integer"
           },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
           }
         },
         "required": [
           "clusters",
           "count",
-          "offset",
+          "next_cursor",
           "max_clusters"
         ],
         "title": "ClusterRepresentativesPage",
@@ -105627,7 +105634,7 @@
     },
     "/curation/projects/{project}/clusters/representatives": {
       "get": {
-        "description": "Return up to ``per_cluster`` representative crop_ids per cluster, one page.\n\nThe clusters of the serving partition are listed by live size, largest first, and the page\nis ``[offset, offset+max_clusters)`` of that list; their representatives are read in one\nstatement. Only clusters in that page appear as keys in the response; call again with a\nlarger ``offset`` for the next page. When ``class_id`` is set only the clusters holding a\nlive member of that class are listed. Excluded items and the frozen holdout never surface\nas representatives.",
+        "description": "Return up to ``per_cluster`` representative crop_ids per cluster, one page.\n\nThe clusters of the serving partition are listed by live size, largest first, and the page\nis the next ``max_clusters`` of that list after ``cursor``; their representatives are read in one\nstatement. Only clusters in that page appear as keys in the response; call again with its\n``next_cursor`` for the next page (``null`` on the last); a cursor that is not one this route\nserved is 400 ``cursor_invalid``. When ``class_id`` is set only the clusters holding a\nlive member of that class are listed. Excluded items and the frozen holdout never surface\nas representatives.",
         "operationId": "cluster_representatives_curation_projects__project__clusters_representatives_get",
         "parameters": [
           {
@@ -105684,17 +105691,21 @@
             }
           },
           {
-            "description": "Offset into the size-descending cluster list",
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "description": "Offset into the size-descending cluster list",
-              "maximum": 64535,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
             }
           }
         ],

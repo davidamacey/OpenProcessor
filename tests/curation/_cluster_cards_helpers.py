@@ -79,10 +79,16 @@ class Record:
         self.calls['filtered'].append((a, k))
         return self.rows
 
-    async def cluster_page(self, _session: Any, part: Any, **k: Any) -> list[uuid.UUID]:
+    async def cluster_page(self, _session: Any, part: Any, **k: Any) -> list[dict[str, Any]]:
+        """Rows ``k0`` (live size), ``k1`` (cluster) after the keyset ``after``, up to ``limit``."""
         self.calls['page'] = [k]
         ordered = sorted(self.rows, key=lambda r: (-r.n, str(r.cluster_uid)))
-        return [r.cluster_uid for r in ordered[k['offset'] : k['offset'] + k['limit']]]
+        after = k.get('after')
+        if after is not None:
+            ordered = [
+                r for r in ordered if (-r.n, str(r.cluster_uid)) > (-after[0], str(after[1]))
+            ]
+        return [{'k0': r.n, 'k1': r.cluster_uid} for r in ordered[: k['limit']]]
 
     async def representatives(
         self, session: Any, project: Any, part: Any, uids: Any, *, per_cluster: int

@@ -216,5 +216,5 @@ class ClusterRepresentativesPage(TypedDict):
 
     clusters: dict[str, list[ClusterRepresentative]]
     count: int
-    offset: int
+    next_cursor: str | None
     max_clusters: int

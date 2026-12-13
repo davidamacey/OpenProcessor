@@ -320,11 +320,10 @@ def _real(rel: str) -> list[inv.Site]:
 
 
 def test_section_11_offset_site_is_found() -> None:
-    page = [
-        s for s in _real('src/db/repos/cluster_card_reads.py') if s.site.endswith(':_CLUSTER_PAGE')
-    ]
+    page = [s for s in _real('src/db/repos/ingest_sources.py') if s.site.endswith(':failures')]
     assert page
     assert 'offset' in page[0].flags
+    assert not any('offset' in s.flags for s in _real('src/db/repos/cluster_card_reads.py'))
 
 
 def test_section_11_connection_sites_are_found() -> None:

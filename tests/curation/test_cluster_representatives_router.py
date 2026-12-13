@@ -26,16 +26,26 @@ def test_the_page_is_keyed_by_cluster_largest_first(monkeypatch: pytest.MonkeyPa
     assert body['clusters'][str(uid(1))][0]['class_name'] == 'van'
 
 
-def test_the_offset_and_page_size_bound_the_clusters_read(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pages_by_cursor_see_every_cluster_once(monkeypatch: pytest.MonkeyPatch) -> None:
     record = _record()
-    body = (
-        curation_client(monkeypatch, record)
-        .get(URL, params={'offset': 1, 'max_clusters': 1})
-        .json()
-    )
-    assert list(body['clusters']) == [str(uid(2))]
-    assert record.calls['page'][0]['offset'] == 1
-    assert record.calls['reps'] == [([uid(2)], 4)]
+    client = curation_client(monkeypatch, record)
+    seen: list[str] = []
+    params: dict[str, object] = {'max_clusters': 1}
+    for _ in range(5):
+        body = client.get(URL, params=params).json()
+        seen += list(body['clusters'])
+        assert 'offset' not in body
+        if body['next_cursor'] is None:
+            break
+        params = {'max_clusters': 1, 'cursor': body['next_cursor']}
+    assert seen == [str(uid(1)), str(uid(2)), str(uid(3))]
+    assert record.calls['reps'][-1] == ([uid(3)], 4)
+
+
+def test_a_foreign_cursor_is_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    resp = curation_client(monkeypatch, _record()).get(URL, params={'cursor': 'garbage'})
+    assert resp.status_code == 400
+    assert resp.json()['detail']['error'] == 'cursor_invalid'
 
 
 def test_the_class_filter_is_passed_to_the_read(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,9 +58,3 @@ def test_a_filling_partition_lists_no_cluster(monkeypatch: pytest.MonkeyPatch) -
     body = curation_client(monkeypatch, _record(filling=True)).get(URL).json()
     assert body['clusters'] == {}
     assert body['count'] == 0
-
-
-def test_an_offset_past_the_limit_is_422_and_zero_is_200(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = curation_client(monkeypatch, _record())
-    assert client.get(URL, params={'offset': 70_000}).status_code == 422
-    assert client.get(URL, params={'offset': 0}).status_code == 200

@@ -192,7 +192,7 @@ def test_core_first_reads_a_clusters_members_without_a_sequential_scan(seeded) -
 
 def _psycopg_style(statement: Any) -> str:
     """A SQLAlchemy ``text`` statement with ``:name`` placeholders as ``%(name)s``."""
-    return re.sub(r'(?<![:\w]):([a-z_]+)', r'%(\1)s', str(statement))
+    return re.sub(r'(?<![:\w]):([a-z_][a-z_0-9]*)', r'%(\1)s', str(statement))
 
 
 def _card_params(partition: uuid.UUID, project: uuid.UUID, uid: uuid.UUID | None) -> dict[str, Any]:
@@ -222,4 +222,24 @@ def test_the_representatives_read_each_clusters_members_on_the_member_index(seed
         {'p': project, 'part': partition, 'uids': [str(uid)], 'per': 4},
     )
     assert 'ix_cluster_memberships_cluster' in plan, plan
+    assert 'Seq Scan on cluster_memberships' not in plan, plan
+
+
+@pytest.mark.parametrize('after', [None, [7, uuid.UUID(int=1)]])
+def test_the_representatives_cluster_page_reads_card_rows_only_by_keyset(seeded, after) -> None:
+    """SQF3a: the page of the representatives route is a keyset over the partition's card rows
+    (live size desc, cluster asc), never ``OFFSET`` and never the member rows. No index is added
+    here: the card table is one row per cluster (the index question waits for M1)."""
+    conn, partition, _uid, _project = seeded
+    recorder = _Recorder()
+    asyncio.run(
+        reads.cluster_page(
+            cast('AsyncSession', recorder), partition, class_id=5, after=after, limit=201
+        )
+    )
+    [(statement, params)] = recorder.statements
+    sql = str(statement)
+    assert 'OFFSET' not in sql.upper()
+    plan = explain(conn, _psycopg_style(statement), params)
+    assert 'sum_cluster_card' in plan, plan
     assert 'Seq Scan on cluster_memberships' not in plan, plan
