@@ -48,6 +48,7 @@ async def enqueue_pending(
         for member in ids
     ]
     for chunk in chunked_rows(rows):
+        # upsert kept as written: enqueued_at moves and the claim is released on every write
         insert = pg_insert(NearDupPending).values(chunk)
         await session.execute(
             insert.on_conflict_do_update(

@@ -235,6 +235,7 @@ async def put_grant(
     """Give a person or a group a role. A second grant to the same grantee changes the role and keeps the
     grant (one grant per share and grantee), so two owners' tabs at once end with one row."""
     constraint = _USER_GRANT_KEY if user_key is not None else _GROUP_GRANT_KEY
+    # upsert kept as written: it answers whether the grant was created (xmax = 0), which upsert_distinct does not return
     stmt: Any = (
         pg_insert(ShareGrant)
         .values(

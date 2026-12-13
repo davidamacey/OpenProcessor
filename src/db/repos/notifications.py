@@ -241,6 +241,7 @@ async def remember_token(
 ) -> None:
     """Make sure the person's row for ``kind`` holds the hash of the token an email now carries: a new row is
     on, an existing row keeps its choice and takes the hash (the same one, unless the signing key changed)."""
+    # upsert kept as written: already guarded by a WHERE on the hash; one row per call
     stmt = pg_insert(NotificationPref).values(
         user_key=user_key, kind=kind, unsubscribe_hash=token_hash
     )
@@ -257,6 +258,7 @@ async def set_preference(
     session: AsyncSession, user_key: int, kind: str, email: bool, token_hash: bytes
 ) -> None:
     """A person's own choice: the row is made (with the hash of the token later emails carry) or changed."""
+    # upsert kept as written: one row per call, written with the person's own choice
     stmt = pg_insert(NotificationPref).values(
         user_key=user_key, kind=kind, email=email, unsubscribe_hash=token_hash
     )

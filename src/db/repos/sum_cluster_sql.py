@@ -125,6 +125,7 @@ def card_rollup(touched: str) -> str:
     """Statement 2b: write the card of every ``(partition_id, cluster_uid)`` row ``touched`` selects
     as the roll-up of the base rows. ``needs_review`` is the live members no person has validated."""
     sets = ', '.join(f'{c} = EXCLUDED.{c}' for c in _CARD_COLUMNS)
+    # upsert kept as written: a roll-up whose SET list is built per column by the compactor
     return f"""INSERT INTO sum_cluster_card AS c (partition_id, project_id, cluster_uid, {', '.join(_CARD_COLUMNS)})
 SELECT t.partition_id, p.project_id, t.cluster_uid, b.n_all, b.n_live, b.labelled_live, b.validated_live,
   b.max_updated, b.conf_sum, b.conf_n, greatest(b.n_live - b.validated_live, 0),

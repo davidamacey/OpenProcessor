@@ -28,6 +28,7 @@ LOCAL_MAX = dt.datetime.max.replace(tzinfo=dt.UTC).replace(tzinfo=None)
 _KEYS = ARRAY(BigInteger())
 
 # The next photos of a time range in timeline order (``ix_photo_state_taken``, read forwards).
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 _SHOTS = text(
     """SELECT photo_key, taken_utc, taken_local, lat, lon FROM photo_state
 WHERE project_id = :p AND taken_local IS NOT NULL AND trashed_at IS NULL

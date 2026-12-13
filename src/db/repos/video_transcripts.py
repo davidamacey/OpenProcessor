@@ -115,6 +115,7 @@ async def ledger_row(session: AsyncSession, photo_key: int) -> LedgerRow | None:
     return None if row is None else LedgerRow(**row._mapping)
 
 
+# upsert kept as written: updated_at moves on every write, which the unchanged-row guard would skip
 _SET_LEDGER = text(
     """INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state, reason, updated_at)
 VALUES (:photo, :project, :kind, :analyser, :state, :reason, now())

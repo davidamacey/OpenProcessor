@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 INTERVAL_S = 15.0
 FRESH_S = 60.0
 
+# upsert kept as written: seen_at moves on every write, which the unchanged-row guard would skip
 _TOUCH = text(
     'INSERT INTO worker_capabilities (worker_id, queue, host, capabilities, seen_at) '
     'VALUES (:worker_id, :queue, :host, CAST(:capabilities AS jsonb), now()) '

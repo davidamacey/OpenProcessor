@@ -24,6 +24,7 @@ from src.db.models.config import (
 )
 from src.db.repos.config import RevisionConflictError, actor_label, bump_epoch
 from src.db.repos.deployment_counters import bump_settings_revision
+from src.db.repos.upserts import upsert_distinct
 from src.domain.location_policy import LOCATION_POLICIES
 
 
@@ -136,6 +137,7 @@ async def merge_library_keys(
     """Merge machine-written keys into the ``library`` column without moving the revision: a job's
     note (the suggested home place) never makes a person's open settings screen stale. The row is
     created when the project has none."""
+    # upsert kept as written: merges keys into a JSON document with ||
     await session.execute(
         pg_insert(ProjectSettings)
         .values(project_id=project_id, library=dict(keys), updated_by=by)
@@ -363,5 +365,6 @@ async def put_projection_state(
         'reducer_storage_key': reducer_storage_key,
         'job_id': job_id,
     }
-    stmt = pg_insert(ProjectionState).values(project_id=project_id, **values)
-    await session.execute(stmt.on_conflict_do_update(index_elements=['project_id'], set_=values))
+    await upsert_distinct(
+        session, ProjectionState, [{'project_id': project_id, **values}], key=('project_id',)
+    )

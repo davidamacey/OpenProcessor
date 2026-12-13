@@ -151,6 +151,8 @@ S5_READ: Final = (
     'FROM phone_sync_checkpoints '
     'WHERE device_key = :device ORDER BY kind'
 )
+# upsert kept as written: forward-only and fenced by the chain floor: a custom WHERE and updated_at = now()
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 S5_UPSERT: Final = (
     'INSERT INTO phone_sync_checkpoints AS c '
     '(device_key, project_id, kind, ack_xid, ack_key1, ack_key2, chain_floor) '
@@ -227,6 +229,7 @@ async def is_library(session: AsyncSession, project: uuid.UUID) -> bool:
 
 # --- S1: a feed page ---------------------------------------------------------------------------------
 
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 S1_PAGE: Final = (
     'SELECT kind, key1, key2, wire1, wire2, deleted, sync_xid::text AS sync_xid FROM phone_sync_marks '
     'WHERE project_id = :project AND kind = :kind '
@@ -429,6 +432,7 @@ S8_PRUNE: Final = (
     'AND deleted AND sync_xid < CAST(:cutoff AS xid8) ORDER BY sync_xid LIMIT :batch)'
 )
 """``ix_phone_sync_marks_pruned`` (project, sync_xid) WHERE deleted."""
+# upsert kept as written: the floor only rises: GREATEST of the stored and the new value
 S8_FLOOR: Final = (
     'INSERT INTO phone_sync_floors AS f (project_id, pruned_below) VALUES (:project, CAST(:cutoff AS xid8)) '
     'ON CONFLICT (project_id) DO UPDATE SET pruned_below = GREATEST(f.pruned_below, EXCLUDED.pruned_below)'
@@ -571,6 +575,7 @@ SETTLE_MARKS: Final = (
 )
 SETTLE_CHECKPOINTS: Final = "UPDATE phone_sync_checkpoints SET ack_xid = '0'::xid8, ack_key1 = 0, ack_key2 = 0, chain_floor = '0'::xid8"
 """Every checkpoint goes below every floor, its chain too: the restored library is not the one any phone acked."""
+# upsert kept as written: a restore-time bulk reset of every library's floor
 SETTLE_FLOORS: Final = (
     'INSERT INTO phone_sync_floors AS f (project_id, pruned_below) '  # nosec B608  constant fragments; values are bound
     f"SELECT id, CAST(:settled AS xid8) FROM projects WHERE kind = '{LIBRARY}' "

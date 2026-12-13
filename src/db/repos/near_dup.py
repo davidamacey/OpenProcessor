@@ -332,6 +332,7 @@ async def replace_edges(
     """Drop every stored edge touching ``member_ids`` and store ``edges`` (``a < b``) instead."""
     for start in range(0, len(member_ids), EDGE_CHUNK):
         ids = member_ids[start : start + EDGE_CHUNK]
+        # upsert kept as written: computed_at moves on every write, which the unchanged-row guard would skip
         await session.execute(
             delete(NearDupEdge).where(
                 NearDupEdge.project_id == project_id,
@@ -342,6 +343,7 @@ async def replace_edges(
         )
     pairs = sorted(set(edges))
     for start in range(0, len(pairs), EDGE_CHUNK):
+        # upsert kept as written: computed_at moves on every write, which the unchanged-row guard would skip
         insert = pg_insert(NearDupEdge).values(
             [
                 {

@@ -940,6 +940,7 @@ TARGET_RECORD: Final = (
 )
 TARGET_FIELDS: Final = tuple(part.split()[0] for part in TARGET_RECORD.split(', '))
 TARGET_IDENTITY: Final = ('target_id', 'kind', 'repository')
+# upsert kept as written: a restore-time copy of rows given as JSON with no model to key on; every identity field is written
 COPY_TARGETS_SQL: Final = text(
     f'INSERT INTO backup_targets ({", ".join(TARGET_FIELDS)}) '  # nosec B608  constants only
     f'SELECT {", ".join(TARGET_FIELDS)} FROM jsonb_to_recordset(:rows) AS t({TARGET_RECORD}) '

@@ -104,6 +104,7 @@ async def stored_page(
     ``LIMIT 1`` lateral read cannot be folded into the join
     (https://www.postgresql.org/docs/18/ddl-rowsecurity.html,
     https://www.postgresql.org/docs/18/planner-stats.html)."""
+    # row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
     rows = await session.execute(
         text(
             "SELECT d.entity_key, d.kind, d.reasons->>'subject' AS subject, d.period_start, "

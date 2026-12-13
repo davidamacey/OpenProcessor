@@ -175,6 +175,7 @@ async def upsert_photo_files(
     """Record the members; one already there is brought up to date (its size, its recipe, present)."""
     if not rows:
         return
+    # upsert kept as written: source_state goes back to present on every write although it is not a column of the rows
     insert = pg_insert(PhotoFile).values([{'project_id': project_id, **r.__dict__} for r in rows])
     await session.execute(
         insert.on_conflict_do_update(

@@ -24,6 +24,7 @@ from src.db.rowcount import rows_affected
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+# upsert kept as written: a fenced lease claim: the fencing token and a custom WHERE
 _CLAIM = text(
     'INSERT INTO stream_worker_claims (worker_kind, project_id, worker_id, lease_expires_at) '
     'VALUES (:kind, :project, :me, now() + make_interval(secs => CAST(:ttl AS double precision))) '
@@ -39,6 +40,7 @@ _RENEW = text(
     'lease_expires_at = now() + make_interval(secs => CAST(:ttl AS double precision)) '
     'WHERE worker_kind = :kind AND worker_id = :me RETURNING project_id, fencing_token'
 )
+# upsert kept as written: seen_at moves on every write, which the unchanged-row guard would skip
 _TOUCH_WORKER = text(
     'INSERT INTO worker_capabilities (worker_id, queue, host, capabilities, seen_at) '
     'VALUES (:me, :kind, :host, CAST(:capabilities AS jsonb), now()) '

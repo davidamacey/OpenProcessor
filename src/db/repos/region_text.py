@@ -77,6 +77,7 @@ RUNS_FIRST = text(
     'started_at, finished_at, created_by, counts FROM region_text_runs WHERE project_id = :project '
     'ORDER BY started_at DESC, id DESC LIMIT :limit'
 )
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 RUNS_NEXT = text(
     'SELECT id, trigger, reader, reader_version, profile_config_id, profile_revision, job_id, '
     'started_at, finished_at, created_by, counts FROM region_text_runs WHERE project_id = :project '

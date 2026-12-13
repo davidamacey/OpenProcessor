@@ -55,6 +55,7 @@ INDEX_BYTES_SQL = text(
     'SELECT t.name, coalesce(pg_indexes_size(to_regclass(t.name)), 0)::bigint AS bytes '
     'FROM unnest(CAST(:names AS text[])) AS t(name)'
 )
+# upsert kept as written: adds to the stored totals
 CORRECT_SQL = text(
     'INSERT INTO project_data_sizes AS d (project_id, kind, slot, bytes, rows) '
     'VALUES (:project, :kind, 0, :bytes, :rows) '

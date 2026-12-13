@@ -42,6 +42,7 @@ HINTS_OF_PHOTOS: Final = (
 DEVICE_NAMES: Final = (
     'SELECT device_key, name FROM phone_devices WHERE device_key = ANY(CAST(:keys AS bigint[]))'
 )
+# upsert kept as written: INSERT ... SELECT over arrays, not a row mapping
 UPSERT_HINTS: Final = (
     'INSERT INTO phone_hints (photo_key, kind, project_id, device_key, model, payload, at) '
     'SELECT r.photo_key, r.kind, :project, :device, r.model, r.payload, now() '
@@ -71,6 +72,7 @@ DRAFT_OF_MEMORY: Final = (
     'SELECT memory_entity_key, draft, facts_revision, state, device_key, at FROM memory_title_drafts '
     'WHERE memory_entity_key = :memory'
 )
+# upsert kept as written: a draft is kept only for a memory whose revision is still the one the phone read: a custom WHERE
 STORE_DRAFTS: Final = (
     'WITH kept AS (INSERT INTO memory_title_drafts (memory_entity_key, project_id, device_key, draft, facts_revision, state, at) '
     "SELECT e.entity_key, :project, :device, r.draft, r.revision, 'offered', now() "

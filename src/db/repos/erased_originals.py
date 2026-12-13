@@ -213,6 +213,7 @@ _QUARANTINE_FIRST = text(
 WHERE project_id = :p AND quarantine_key IS NOT NULL
 ORDER BY quarantined_at DESC, content_sha256 DESC LIMIT :n"""
 )
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 _QUARANTINE_AFTER = text(
     """SELECT content_sha256, size_bytes, source_key, quarantine_key, quarantined_at FROM erased_originals
 WHERE project_id = :p AND quarantine_key IS NOT NULL AND quarantined_at <= :at

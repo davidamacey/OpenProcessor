@@ -445,6 +445,7 @@ async def record_probe(
     session: AsyncSession, *, config_id: uuid.UUID, revision: int, ok: bool, result: dict[str, Any]
 ) -> None:
     """The latest probe of one endpoint revision (a re-probe replaces it)."""
+    # upsert kept as written: probed_at moves on every write, which the unchanged-row guard would skip
     stmt = pg_insert(VlmEndpointProbe).values(
         config_id=config_id, revision=revision, ok=ok, result=result
     )
@@ -467,6 +468,7 @@ async def list_probes(session: AsyncSession) -> list[Probe]:
 async def upsert_runtime_report(
     session: AsyncSession, *, project_id: uuid.UUID, process: str, host: str, config_epoch: int
 ) -> None:
+    # upsert kept as written: applied_at moves on every write, which the unchanged-row guard would skip
     stmt = pg_insert(ConfigRuntimeReport).values(
         project_id=project_id, process=process, host=host, config_epoch=config_epoch
     )

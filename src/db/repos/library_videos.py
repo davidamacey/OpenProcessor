@@ -115,6 +115,7 @@ async def upsert_videos(
         {'project_id': project_id, 'photo_key': photo_key, **v.__dict__} for photo_key, v in wanted
     ]
     for chunk in chunked_rows(rows):
+        # upsert kept as written: scanned_at moves to now and source_state back to present on every write
         insert = pg_insert(LibraryVideo).values(chunk)
         statement = insert.on_conflict_do_update(
             constraint='uq_library_videos_content_key',
