@@ -221,6 +221,21 @@ async def test_a_row_swept_while_its_files_were_written_has_its_folder_removed_a
 
 
 @pytest.mark.asyncio
+async def test_a_copy_another_job_made_ready_first_keeps_its_files(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The zip job and the picture job may meet on one copy: the one that loses the row must not remove the files."""
+
+    async def lost(_s: Any, _p: Any, copy_key: int, **_kw: Any) -> bool:
+        world.rows = [_row(copy_key, state='ready')]
+        return False
+
+    monkeypatch.setattr(redact_job.copies, 'mark_ready', lost)
+    await world.run(1)
+    assert world.store.deleted == []
+
+
+@pytest.mark.asyncio
 async def test_a_copy_that_is_already_ready_or_gone_is_left_alone(world: World) -> None:
     world.rows = [_row(1, state='ready')]
     assert await world.run(1, 2) == {'ready': 0, 'failed': 0, 'superseded': 0}

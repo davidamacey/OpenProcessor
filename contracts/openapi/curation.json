@@ -16929,6 +16929,7 @@
               "share_picture_busy",
               "redaction_pending",
               "redaction_failed",
+              "zip_redaction_pending",
               "share_upload_limit",
               "share_comment_refused",
               "share_role_missing",
@@ -125051,7 +125052,7 @@
     },
     "/curation/projects/{project}/library/exports/zip": {
       "post": {
-        "description": "Make one zip of the selected photos (a job; one at a time per library). 422 `zip_too_large`,\n`zip_empty` or `zip_location_not_allowed` with a served sentence.",
+        "description": "Make one zip of the selected photos (a job; one at a time per library). 422 `zip_too_large`,\n`zip_empty` or `zip_location_not_allowed` with a served sentence; 409 `zip_redaction_pending` with `Retry-After`\nwhile a video's covered copy is being made.",
         "operationId": "start_library_zip_curation_projects__project__library_exports_zip_post",
         "parameters": [
           {
@@ -170655,7 +170656,7 @@
     },
     "/curation/s/{link_id}/zip": {
       "post": {
-        "description": "Start the zip of the link's photos (one at a time per link, five a day).",
+        "description": "Start the zip of the link's photos and videos (one at a time per link, five a day). 409\n`zip_redaction_pending` with `Retry-After` while a video's covered copy is being made.",
         "operationId": "post_link_zip_curation_s__link_id__zip_post",
         "parameters": [
           {

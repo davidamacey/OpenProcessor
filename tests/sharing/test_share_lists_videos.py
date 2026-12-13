@@ -263,3 +263,34 @@ async def test_a_page_of_more_than_the_jobs_cap_is_asked_for_in_jobs_of_that_cap
     await page.ask([1, 2])
     assert [s['params']['copy_keys'] for s in page.started] == [[100], [101]]
     assert page.started[0]['idempotency_key'] != page.started[1]['idempotency_key']
+
+
+# --- the copy state read for a zip (page_state): the same reads, no job started --------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_zip_reads_the_state_and_makes_the_rows_but_starts_no_job(page: Page) -> None:
+    state = await outbound.page_state(None, PROJECT, [1, 2, 3, 4], 'share_file', create=True)  # type: ignore[arg-type]
+    assert page.started == []  # the zip job makes the pictures itself
+    assert state.pending == {1: 100, 2: 101}
+    assert set(state.made) == {100, 101}
+    assert state.copies[4] == outbound.Pending(redaction.PENDING_ANALYSIS)
+
+
+@pytest.mark.asyncio
+async def test_the_start_of_a_zip_creates_nothing(page: Page) -> None:
+    state = await outbound.page_state(None, PROJECT, [1, 2], 'share', create=False)  # type: ignore[arg-type]
+    assert page.made == []
+    assert state.pending == {}
+    assert state.copies == {
+        1: outbound.Pending(redaction.PENDING_RENDER),
+        2: outbound.Pending(redaction.PENDING_RENDER),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_copy_left_pending_by_an_earlier_ask_is_one_the_zip_job_makes(page: Page) -> None:
+    page.rows[(1, page.digest_of(1))] = _row(1, page.digest_of(1), 'pending', 5)
+    state = await outbound.page_state(None, PROJECT, [1], 'share', create=True)  # type: ignore[arg-type]
+    assert state.pending == {1: 5}
+    assert state.made == ()

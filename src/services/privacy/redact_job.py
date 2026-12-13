@@ -111,6 +111,23 @@ async def _end(
         return await copies.mark_failed(session, project, copy_key, **fields)
 
 
+async def _drop_unless_ready(
+    ctx: JobContext,
+    project: uuid.UUID,
+    store: RootedStore,
+    row: copies.CopyRow,
+    source: PhotoSource,
+) -> None:
+    """The row did not end ``ready`` for this job: it was swept (its folder goes again) or another job made the same
+    copy first (its files are the same bytes and stay: the zip job and the picture job may meet on one copy)."""
+    async with ctx.session() as session:
+        now = await copies.read_copies(session, project, [row.copy_key])
+    if not any(r.state == 'ready' for r in now):
+        await asyncio.to_thread(
+            store.delete_prefix, copy_folder(current_project_key(), source.image_id, row.copy_id)
+        )
+
+
 async def _make_one(
     ctx: JobContext,
     project: uuid.UUID,
@@ -131,12 +148,51 @@ async def _make_one(
         reason = FAILURE_RENDER
     else:
         if not await _end(ctx, project, row.copy_key, 'ready', method=METHOD, size=size):
-            await asyncio.to_thread(
-                store.delete_prefix, copy_folder(project_key, source.image_id, row.copy_id)
-            )
+            await _drop_unless_ready(ctx, project, store, row, source)
         return 'ready'
     await _end(ctx, project, row.copy_key, 'failed', reason=reason)
     return 'failed'
+
+
+async def make_copies(ctx: JobContext, project: uuid.UUID, keys: Sequence[int]) -> dict[int, str]:
+    """Make the pending copies among ``keys`` (at most :data:`MAX_COPIES`) inside the running job ``ctx``: the outcome of
+    each, by copy key (``ready``, ``failed`` or ``superseded``). A copy that is not pending is not in the answer. The
+    picture job runs it for its own keys; a zip job runs it for the copies of its slice (it never waits for another
+    job to make them).
+
+    Raises:
+        DerivedBusyError: the image engine could not take the render now.
+        OSError: the store could not be written.
+    """
+    outcomes: dict[int, str] = {}
+    store = build_rooted_store(storage_root_paths())
+    async with ctx.session() as session:
+        rows = [
+            r
+            for r in await copies.read_copies(session, project, list(keys)[:MAX_COPIES])
+            if r.state == 'pending'
+        ]
+    sources, found = await _boxes_of(ctx, project, rows)
+    gone: list[int] = []
+    for row in rows:
+        if ctx.cancelled():
+            break
+        source = sources.get(row.photo_key)
+        settled, boxes = found.get(row.photo_key, (False, []))
+        if (
+            source is None
+            or not settled
+            or row.box_digest
+            != box_digest(content_id(source), row.styles, REDACTION_VERSION, boxes)
+        ):
+            gone.append(row.copy_key)
+            outcomes[row.copy_key] = 'superseded'
+            continue
+        outcomes[row.copy_key] = await _make_one(ctx, project, store, row, source, boxes)
+    if gone:
+        async with ctx.session() as session:
+            await copies.delete_copies(session, project, gone)
+    return outcomes
 
 
 async def run_redact_job(ctx: JobContext) -> JobResult:
@@ -147,32 +203,11 @@ async def run_redact_job(ctx: JobContext) -> JobResult:
         OSError: the store could not be written (the job is tried again).
     """
     keys = [int(k) for k in ctx.params['copy_keys']][:MAX_COPIES]
-    tally = {'ready': 0, 'failed': 0, 'superseded': 0}
     async with bound_job_project(ctx) as project:
-        store = build_rooted_store(storage_root_paths())
-        async with ctx.session() as session:
-            rows = [
-                r for r in await copies.read_copies(session, project, keys) if r.state == 'pending'
-            ]
-        sources, found = await _boxes_of(ctx, project, rows)
-        gone: list[int] = []
-        for row in rows:
-            if ctx.cancelled():
-                break
-            source = sources.get(row.photo_key)
-            settled, boxes = found.get(row.photo_key, (False, []))
-            if (
-                source is None
-                or not settled
-                or row.box_digest
-                != box_digest(content_id(source), row.styles, REDACTION_VERSION, boxes)
-            ):
-                gone.append(row.copy_key)
-                tally['superseded'] += 1
-                continue
-            tally[await _make_one(ctx, project, store, row, source, boxes)] += 1
-        if gone:
-            async with ctx.session() as session:
-                await copies.delete_copies(session, project, gone)
+        outcomes = await make_copies(ctx, project, keys)
+    tally = {
+        outcome: sum(1 for v in outcomes.values() if v == outcome)
+        for outcome in ('ready', 'failed', 'superseded')
+    }
     logger.info('privacy_redact job_id=%s %s', ctx.job_id, tally)
     return JobResult(tally)

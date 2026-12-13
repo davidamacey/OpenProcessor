@@ -219,22 +219,32 @@ async def copy_for(
     return await _serve(session, project, photo, made, outbox)
 
 
-async def page_copies(
+@dataclass(frozen=True)
+class PageState:
+    """The picture copies a page of photos needs now: the copy each photo that needs one has, and the copies still to
+    be made (``pending``: photo key to copy key, a row this call made or one an earlier call left pending)."""
+
+    copies: dict[int, Copy]
+    pending: dict[int, int]
+    made: tuple[int, ...]
+    """The copy keys of the rows this call inserted (nobody has started a job for them)."""
+
+
+async def page_state(
     session: AsyncSession,
     project: uuid.UUID,
     photo_keys: Sequence[int],
     sends: Send,
-    outbox: Outbox,
-) -> dict[int, Copy]:
-    """The picture copy ``sends`` needs of each photo of a page (a share's list, a zip's start), by photo key (inside
-    the caller's ``project_tx``; the caller sends ``outbox`` after the commit). A photo that needs no copy is not in
-    the answer. One read of the boxes (Q11), one of the copies (Q17) and one statement that makes the missing ones;
-    those are asked for in jobs of at most :data:`MAX_COPIES` keys, the idempotency key the digest of the keys, so a
-    second request for the same page joins the first. A failed copy is tried again when its own picture is asked for
-    (:func:`copy_for`), not by a page."""
+    *,
+    create: bool,
+) -> PageState:
+    """The copy state of a page of photos for ``sends``, by photo key (inside the caller's ``project_tx``): one read of
+    the boxes (Q11), one of the copies (Q17) and, with ``create``, one statement that makes the missing rows. A photo
+    that needs no copy is not in ``copies``. A caller that makes the pictures itself (a zip job) takes ``pending`` and
+    starts no job; :func:`page_copies` starts them."""
     wanted, revision = await send_styles(session, project, sends)
     if wanted.is_show or not photo_keys:
-        return {}
+        return PageState({}, {}, ())
     sources = await photo_reads.photo_sources_by_key(session, project, list(photo_keys))
     found = await redact_for_photos(session, project, list(sources), wanted.by_kind())
     out: dict[int, Copy] = {}
@@ -247,7 +257,7 @@ async def page_copies(
                 content_id(sources[key]), wanted.text, REDACTION_VERSION, covered(redaction.boxes)
             )
     if not digests:
-        return out
+        return PageState(out, {}, ())
     states = await copies.copy_states(
         session,
         project,
@@ -258,12 +268,16 @@ async def page_copies(
         recipe=REDACTION_VERSION,
     )
     missing: list[tuple[int, str]] = []
+    pending: dict[int, int] = {}
     for key, digest in digests.items():
         row = states.get((key, digest))
         if row is None:
             missing.append((key, digest))
+        elif row.state == 'pending':
+            pending[key] = row.copy_key
         out[key] = _of_row(row)
-    if missing:
+    made: list[copies.CopyRow] = []
+    if missing and create:
         made = await copies.create_missing(
             session,
             project,
@@ -273,8 +287,26 @@ async def page_copies(
             styles=wanted.text,
             recipe=REDACTION_VERSION,
         )
-        await _start_page(session, project, [r.copy_key for r in made], outbox)
-    return out
+        pending.update({row.photo_key: row.copy_key for row in made})
+    return PageState(out, pending, tuple(row.copy_key for row in made))
+
+
+async def page_copies(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    sends: Send,
+    outbox: Outbox,
+) -> dict[int, Copy]:
+    """The picture copy ``sends`` needs of each photo of a page (a share's list), by photo key (inside the caller's
+    ``project_tx``; the caller sends ``outbox`` after the commit). A photo that needs no copy is not in the answer.
+    The missing copies are asked for in jobs of at most :data:`MAX_COPIES` keys, the idempotency key the digest of the
+    keys, so a second request for the same page joins the first. A failed copy is tried again when its own picture is
+    asked for (:func:`copy_for`), not by a page."""
+    state = await page_state(session, project, photo_keys, sends, create=True)
+    if state.made:
+        await _start_page(session, project, state.made, outbox)
+    return state.copies
 
 
 def _of_row(row: copies.CopyRow | None) -> Copy:
