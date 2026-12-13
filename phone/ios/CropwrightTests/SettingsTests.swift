@@ -51,11 +51,11 @@ import Testing
     #expect(settings.cacheGB == 2)
   }
 
-  @Test func forgetTurnsTheTitlesSwitchBackOff() {
+  @Test func forgetPutsTheTitlesSwitchBackToItsDefault() {
     let (defaults, suite) = makeDefaults()
     defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(true, forKey: TitleSettings.key)
+    defaults.set(!TitleSettings.defaultOn, forKey: TitleSettings.key)
     DeviceSettings(defaults: defaults).forget()
-    #expect(!TitleSettings.isOn(defaults), "the Titles switch is off again after sign-out or a reset")
+    #expect(TitleSettings.isOn(defaults) == TitleSettings.defaultOn, "the Titles switch is back to its default")
   }
 }
