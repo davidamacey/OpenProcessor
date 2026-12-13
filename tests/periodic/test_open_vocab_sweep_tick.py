@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from fixtures.job_rows import make_project, sql
 
+from src.domain.processing_choice import FAMILIES, STAGES
 from src.services.periodic import open_vocab_sweep
 from src.services.periodic.runner import run_periodic
 
@@ -36,16 +37,15 @@ class SimpleSet:
     """The sweep reads only whether a set is active."""
 
 
-ALL_STAGES = ('detect', 'pose', 'open_vocab', 'region', 'embed_crops', 'embed_frame', 'faces', 'ocr',
-              'near_duplicates', 'signals', 'clustering', 'previews')  # fmt: skip
-
-
 def choose(pg, pid: uuid.UUID, *, open_vocab: bool) -> None:
     """The project's stored processing choice, with ``open_vocab`` as asked and every stage a workspace holds
     otherwise off."""
     import json
 
-    stages = {s: s == 'open_vocab' and open_vocab for s in ALL_STAGES if s != 'faces'}
+    stored = [
+        s for s in STAGES if s not in FAMILIES['library'].switched
+    ]  # a switched stage is not stored
+    stages = {s: s == 'open_vocab' and open_vocab for s in stored}
     sql(
         pg,
         'INSERT INTO project_settings (project_id, updated_by, processing) VALUES (%s, %s, %s)',

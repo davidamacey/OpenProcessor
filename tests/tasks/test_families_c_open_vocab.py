@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from fixtures.job_rows import sql
 from projects.conftest import seed_default_project
 
 from src.config.project_context import bind_project
+from src.domain.processing_choice import ProcessingChoice
 from src.services.curation import open_vocab_ingest
 from src.services.curation.open_vocab_ingest import start_drain
 from src.services.projects.registry import ProjectRegistry, set_project_registry
@@ -50,6 +52,12 @@ def test_the_registered_task_drains_every_pending_image_once(
     record = asyncio.run(seed_default_project())
     with bind_project(record):
         service, ids = asyncio.run(ingested_world(tmp_path, monkeypatch, n=3))
+    # the stage ``open_vocab`` is in no preset: the drain runs only for a service whose recipe has it on
+    choice = service.recipe.choice
+    service.recipe = replace(
+        service.recipe,
+        choice=ProcessingChoice(choice.kind, 'custom', choice.stages | {'open_vocab'}),
+    )
     with bind_project(record):
         asyncio.run(mark_open_vocab_pending(ids, make_set(), 2))
     seg = FakeSegmenter()
