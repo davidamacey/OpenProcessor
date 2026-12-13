@@ -166,7 +166,7 @@ def test_a_draft_upload_cut_and_resumed_stores_the_file_byte_for_byte(
     assert out.url == 'http://t/phone/v1/uploads/abc'
     assert bytes(server.data) == path.read_bytes()
     assert out.cuts >= 3
-    assert (out.image_id, out.result) == ('id1', 'ingested')
+    assert (out.image_id, out.result) == ('id1', 'accepted')
     sent = [h for m, h in server.requests if m in ('POST', 'PATCH')]
     assert all(h['upload-draft-interop-version'] == str(version) for h in sent)
     assert all(h['op-role'] == 'original' for h in sent)
@@ -183,7 +183,7 @@ def test_a_draft_upload_with_no_cut_is_one_complete_creation(tmp_path: Path) -> 
         out = up.ietf_upload(client, 'http://t/phone/v1/uploads/', path, 6, {}, [])
     assert [m for m, _ in server.requests] == ['POST']
     assert out.ok
-    assert out.result == 'ingested'
+    assert out.result == 'accepted'
 
 
 def test_a_refused_creation_is_returned_with_its_status_and_body(tmp_path: Path) -> None:
@@ -229,7 +229,7 @@ def test_a_tus_upload_stops_at_each_cut_and_resumes_on_the_same_url(tmp_path: Pa
     ]
     assert out.ok
     assert out.cuts == 2
-    assert (out.image_id, out.result) == ('id1', 'ingested')
+    assert (out.image_id, out.result) == ('id1', 'accepted')
     assert client.headers['Authorization'] == 'Bearer secret'  # a header on every request
     assert all('Authorization' not in m for m in client.metadata)  # never in the stored upload info
 
@@ -290,7 +290,7 @@ def make_upload_world(
     ) -> up.Outcome:
         facts = rows.file_facts(path)
         server.stored[facts['image_id']] = facts['sha256']
-        return up.Outcome(status=204, result='ingested', protocol=protocol, cuts=3)
+        return up.Outcome(status=204, result='accepted', protocol=protocol, cuts=3)
 
     monkeypatch.setattr(rows, 'run_one', fake_run)
     monkeypatch.setattr(
@@ -356,7 +356,7 @@ def test_a_plan_whose_file_the_server_never_stored_would_send_it_again(
     def forgetful(k: kit_mod.Kit, path: Path, *a: Any) -> up.Outcome:
         count.append(1)
         outcome = real(k, path, *a)
-        if len(count) == 1:  # the answer said ingested, nothing was kept
+        if len(count) == 1:  # the answer said accepted, nothing was kept
             server.stored.pop(rows.file_facts(path)['image_id'])
         return outcome
 
@@ -657,3 +657,8 @@ def test_a_too_large_refusal_of_a_file_below_one_that_was_kept_still_fails(
     )
     out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
     assert next(v for v in out if v['bar'] == 'upload_files_failed')['verdict'] == 'fail'
+
+
+def test_only_the_three_answers_of_the_async_server_are_tolerated() -> None:
+    assert rows.TOLERATED_RESULTS == ('accepted', 'duplicate', 'member')
+    assert 'ingested' not in rows.TOLERATED_RESULTS

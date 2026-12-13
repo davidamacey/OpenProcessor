@@ -56,7 +56,7 @@ class FakeTusd(httpx.BaseTransport):
     def final(self, complete: bool) -> dict[str, str]:
         done = complete and len(self.data) == self.length
         self.finished |= done
-        return {'OP-Image-Id': 'id1', 'OP-Result': 'ingested'} if done else {}
+        return {'OP-Image-Id': 'id1', 'OP-Result': 'accepted'} if done else {}
 
 
 class FakeTusUploader:
@@ -74,7 +74,7 @@ class FakeTusUploader:
             (),
             {
                 'status_code': 204,
-                'response_headers': {'OP-Image-Id': 'id1', 'OP-Result': 'ingested'},
+                'response_headers': {'OP-Image-Id': 'id1', 'OP-Result': 'accepted'},
             },
         )()
 
