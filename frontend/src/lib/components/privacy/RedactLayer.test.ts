@@ -75,4 +75,31 @@ describe('RedactLayer', () => {
   it('shows no span before the player has said the time', () => {
     expect(els(mountUi(RedactLayer, { spans: [span('blur', 0, 9)] }))).toHaveLength(0);
   });
+
+  it('places the boxes in the picture, not the frame, when it is given the picture shape', () => {
+    const el = mountUi(RedactLayer, {
+      boxes: [box('face', 'blur', [0.1, 0.2, 0.3, 0.6])],
+      aspect: 1.5,
+    });
+    const frame = el.querySelector<HTMLElement>('[data-testid=redact-picture]')!;
+    expect(frame.style.aspectRatio).toContain('1.5');
+    expect(frame.style.width).toContain('max(');
+    expect(frame.contains(els(el)[0]!)).toBe(true);
+  });
+
+  it('fits a contained picture by the smaller side', () => {
+    const el = mountUi(RedactLayer, {
+      boxes: [box('face', 'blur', [0, 0, 0.1, 0.1])],
+      aspect: 1.5,
+      fit: 'contain',
+    });
+    expect(
+      el.querySelector<HTMLElement>('[data-testid=redact-picture]')!.style.width,
+    ).toContain('min(');
+  });
+
+  it('still covers the whole frame while pending, whatever the picture shape', () => {
+    const el = mountUi(RedactLayer, { boxes: [], pending: true, aspect: 1.5 });
+    expect(el.querySelector('[data-testid=redact-pending]')).not.toBeNull();
+  });
 });

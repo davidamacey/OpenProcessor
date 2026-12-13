@@ -6,6 +6,7 @@
    * reasons for the order. The stacks come from the duplicate run, so "Find near copies again"
    * is where they are made again.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
@@ -126,12 +127,17 @@
           class="group flex flex-col gap-2 rounded-card focus-visible:outline-offset-2"
           data-testid="stack-card"
         >
-          <span class="block overflow-hidden rounded-card bg-surface-2">
+          <span class="relative block overflow-hidden rounded-card bg-surface-2">
             <img
               src={resolveApiUrl(s.top.thumbnail_url)}
               alt={s.top.alt}
               loading="lazy"
               class="aspect-square w-full object-cover transition duration-200 group-hover:opacity-90"
+            />
+            <RedactLayer
+              boxes={s.top.redact}
+              pending={s.top.redact_pending}
+              aspect={s.top.aspect}
             />
           </span>
           <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">

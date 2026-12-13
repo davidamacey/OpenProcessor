@@ -4,6 +4,7 @@
    * The cover is marked; which photo is the cover is the server's. Each can be taken out of the
    * memory when `onremove` is given; `lockedReason` says why that is not possible right now.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import type { MemoryPhoto, TimelineDocument } from '$contracts/ts/libraryWire';
@@ -33,11 +34,18 @@
         {i + 1}
       </span>
       {#if photo}
-        <img
-          src={resolveApiUrl(photo.thumbnail_url)}
-          alt={photo.alt}
-          class="size-10 shrink-0 rounded-control bg-surface-2 object-cover"
-        />
+        <span class="relative size-10 shrink-0">
+          <img
+            src={resolveApiUrl(photo.thumbnail_url)}
+            alt={photo.alt}
+            class="size-full rounded-control bg-surface-2 object-cover"
+          />
+          <RedactLayer
+            boxes={photo.redact}
+            pending={photo.redact_pending}
+            aspect={photo.aspect}
+          />
+        </span>
       {/if}
       <span class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
         <span

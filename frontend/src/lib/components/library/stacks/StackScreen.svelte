@@ -6,6 +6,7 @@
    * duplicate screen's own dialog (its decisions apply from the next run of near copies). Two to
    * four photos, the ones ticked or else the four best, open side by side in the compare view.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -204,7 +205,7 @@
             href={resolve(
               libraryHref(`/library/photo/${encodeURIComponent(m.image_id)}`) as '/',
             )}
-            class="block overflow-hidden rounded-card bg-surface-2"
+            class="relative block overflow-hidden rounded-card bg-surface-2"
             aria-label="Open {m.alt}"
             data-testid="stack-member-photo"
             data-image-id={m.image_id}
@@ -216,6 +217,7 @@
               loading="lazy"
               class="aspect-[4/3] w-full object-cover"
             />
+            <RedactLayer boxes={m.redact} pending={m.redact_pending} aspect={m.aspect} />
           </a>
           <div class="flex flex-wrap items-center gap-2">
             {#if top}<Chip tone="accent">Top</Chip>{/if}

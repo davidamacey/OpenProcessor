@@ -5,6 +5,7 @@
    * (keep it under the rule, or let it go) with the review keys (Enter yes, D no, N skip, the
    * arrows to move). A decision applies at once with an Undo. The order and counts are served.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
@@ -124,12 +125,20 @@
         <h2 id="review-this-photo" class="mb-2 text-title font-semibold text-fg-1">
           This photo
         </h2>
-        <img
-          src={resolveApiUrl(current.thumbnail_url)}
-          alt={current.alt}
-          class="max-h-96 w-full max-w-md rounded-card bg-surface-2 object-contain"
-          data-testid="review-photo"
-        />
+        <div class="relative w-full max-w-md">
+          <img
+            src={resolveApiUrl(current.thumbnail_url)}
+            alt={current.alt}
+            class="max-h-96 w-full rounded-card bg-surface-2 object-contain"
+            data-testid="review-photo"
+          />
+          <RedactLayer
+            boxes={current.redact}
+            pending={current.redact_pending}
+            aspect={current.aspect}
+            fit="contain"
+          />
+        </div>
         <a
           class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline touch:min-h-11"
           href={resolve(

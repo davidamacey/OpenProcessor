@@ -12,7 +12,9 @@
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import type { RedactBox } from '$contracts/ts/libraryWire';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
@@ -23,6 +25,10 @@
     image_id: string;
     alt: string;
     thumbnail_url: string;
+    /** Width over height of the photo; the served blur and cover are placed in its rectangle. */
+    aspect: number;
+    redact: RedactBox[];
+    redact_pending: boolean;
     /** The served words shown on the photo; null shows nothing. */
     mark: string | null;
     /** The tone of the mark; a warning when left out. */
@@ -149,12 +155,19 @@
       {#each candidates as c (c.image_id)}
         <li class="relative min-w-0">
           <label class="block cursor-pointer overflow-hidden rounded-card">
-            <img
-              src={resolveApiUrl(c.thumbnail_url)}
-              alt={c.alt}
-              loading="lazy"
-              class="aspect-square w-full bg-surface-2 object-cover"
-            />
+            <span class="relative block aspect-square w-full">
+              <img
+                src={resolveApiUrl(c.thumbnail_url)}
+                alt={c.alt}
+                loading="lazy"
+                class="size-full bg-surface-2 object-cover"
+              />
+              <RedactLayer
+                boxes={c.redact}
+                pending={c.redact_pending}
+                aspect={c.aspect}
+              />
+            </span>
             <input
               type={single ? 'radio' : 'checkbox'}
               name={single ? radioName : undefined}

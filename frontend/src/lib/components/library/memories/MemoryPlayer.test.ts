@@ -13,6 +13,9 @@ vi.mock('./clipSources', () => ({
   clipSources: vi.fn().mockResolvedValue({ v1: { hls: null, file: '/v1/file.mp4' } }),
 }));
 
+/** The served cover of the clip's video: nothing to blur, nothing pending. */
+const CLEAR_V1 = new Map([['v1', { redact: [], redact_pending: false }]]);
+
 const timeline: TimelineDocument = {
   version: 1,
   preset: 'landscape_1080p',
@@ -43,6 +46,7 @@ describe('MemoryPlayer', () => {
     previewUrls: {},
     aspects: new Map(),
     alts: new Map(),
+    covers: new Map(),
     musicLabel: null,
   };
 
@@ -94,6 +98,7 @@ describe('MemoryPlayer with a clip shot', () => {
     previewUrls: {},
     aspects: new Map(),
     alts: new Map(),
+    covers: CLEAR_V1,
     musicLabel: 'Dawn',
   };
 
@@ -121,6 +126,22 @@ describe('MemoryPlayer with a clip shot', () => {
     expect(clip.muted).toBe(false);
     await seekTo(el, 8);
     expect(el.querySelector('[data-testid="stage-clip"]')).toBeNull();
+  });
+
+  it('plays no clip of a video that carries a served cover, or waits for one', async () => {
+    for (const cover of [
+      {
+        redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
+        redact_pending: false,
+      },
+      { redact: [], redact_pending: true },
+    ]) {
+      const el = mountUi(MemoryPlayer, { ...props, covers: new Map([['v1', cover]]) });
+      await tick();
+      await Promise.resolve();
+      await seekTo(el, 5);
+      expect(el.querySelector('[data-testid="stage-clip"]')).toBeNull();
+    }
   });
 
   it('plays and pauses the clip with the slideshow', async () => {
@@ -191,6 +212,7 @@ describe('MemoryPlayer with a served motion plan', () => {
       aspects ?? tl.items.map((i) => [i.image_id, WIDE] as [string, number]),
     ),
     alts: new Map(),
+    covers: new Map(),
     musicLabel: null,
   });
   const seekTo = async (el: HTMLElement, seconds: number) => {
@@ -330,6 +352,7 @@ describe('MemoryPlayer fetches the pictures ahead', () => {
         previewUrls: { p1: '/img/p1', p2: '/img/p2' },
         aspects: new Map(),
         alts: new Map(),
+        covers: CLEAR_V1,
         musicLabel: null,
       },
     });
@@ -370,6 +393,7 @@ describe('MemoryPlayer plays a clip from the prepared stream, and falls back', (
     previewUrls: {},
     aspects: new Map(),
     alts: new Map(),
+    covers: CLEAR_V1,
     musicLabel: null,
   };
   const clipEl = (el: HTMLElement) =>
@@ -440,6 +464,7 @@ describe('MemoryPlayer leaves nothing playing', () => {
     previewUrls: {},
     aspects: new Map(),
     alts: new Map(),
+    covers: CLEAR_V1,
     musicLabel: 'Dawn',
   };
 
@@ -564,5 +589,75 @@ describe('MemoryPlayer leaves nothing playing', () => {
     expect(clip.hasAttribute('src')).toBe(false);
     expect(loads).toContain(music);
     expect(loads).toContain(clip);
+  });
+});
+
+describe('MemoryPlayer redaction', () => {
+  const BLUR = { kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] };
+  const shot = (id: string, motion: Record<string, unknown>) =>
+    ({
+      ...timeline.items[0]!,
+      image_id: id,
+      motion,
+    }) as unknown as TimelineDocument['items'][number];
+  const propsFor = (
+    items: TimelineDocument['items'],
+    covers: Map<string, { redact: unknown[]; redact_pending: boolean }>,
+    aspect = 16 / 9,
+  ) => ({
+    timeline: { ...timeline, title_card: null, items },
+    previewUrls: Object.fromEntries(items.map((i) => [i.image_id, `/${i.image_id}.jpg`])),
+    aspects: new Map(items.map((i) => [i.image_id, aspect] as [string, number])),
+    alts: new Map(),
+    covers,
+    musicLabel: null,
+  });
+  const boxes = (el: HTMLElement) => el.querySelectorAll('[data-testid="redact-box"]');
+  const pending = (el: HTMLElement) => el.querySelector('[data-testid="redact-pending"]');
+
+  it('draws the served blur over a photo shown whole, in the photo rectangle', () => {
+    const items = [shot('p1', { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' })];
+    const el = mountUi(
+      MemoryPlayer,
+      propsFor(items, new Map([['p1', { redact: [BLUR], redact_pending: false }]]), 1),
+    );
+    expect(boxes(el)).toHaveLength(1);
+    expect(el.querySelector('[data-testid="redact-picture"]')).not.toBeNull();
+    expect(pending(el)).toBeNull();
+  });
+
+  it('draws the served blur over a panned photo through the picture transform', () => {
+    const items = [
+      shot('p1', { from: [0, 0, 0.5, 0.5], to: [0.5, 0.5, 1, 1], kind: 'pan' }),
+    ];
+    const el = mountUi(
+      MemoryPlayer,
+      propsFor(items, new Map([['p1', { redact: [BLUR], redact_pending: false }]])),
+    );
+    expect(boxes(el)).toHaveLength(1);
+    const img = el.querySelector<HTMLElement>('img[data-fit="crop"]')!;
+    const holder = boxes(el)[0]!.parentElement!;
+    expect(holder.style.transform).toBe(img.style.transform);
+  });
+
+  it('covers a photo whose boxes are pending and a photo nobody described', () => {
+    const items = [shot('p1', { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' })];
+    const waiting = mountUi(
+      MemoryPlayer,
+      propsFor(items, new Map([['p1', { redact: [], redact_pending: true }]])),
+    );
+    expect(pending(waiting)).not.toBeNull();
+    const unknown = mountUi(MemoryPlayer, propsFor(items, new Map()));
+    expect(pending(unknown)).not.toBeNull();
+  });
+
+  it('draws nothing for a photo with nothing to cover', () => {
+    const items = [shot('p1', { from: [0, 0, 1, 1], to: [0, 0, 1, 1], kind: 'still' })];
+    const el = mountUi(
+      MemoryPlayer,
+      propsFor(items, new Map([['p1', { redact: [], redact_pending: false }]])),
+    );
+    expect(boxes(el)).toHaveLength(0);
+    expect(pending(el)).toBeNull();
   });
 });

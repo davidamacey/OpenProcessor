@@ -3,6 +3,7 @@
    * Today's featured photos from earlier years, in a row that scrolls sideways on a narrow screen. Each
    * photo opens in the viewer. The strip is left out when the server has none for today.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { resolve } from '$app/paths';
   import Section from '$components/ui/Section.svelte';
   import type { FeaturedPhoto } from '$contracts/ts/libraryWire';
@@ -33,13 +34,15 @@
           data-testid="featured-photo"
           data-image-id={p.image_id}
         >
-          <img
-            src={resolveApiUrl(p.thumbnail_url)}
-            alt=""
-            loading="lazy"
-            class="h-32 rounded-card bg-surface-2 object-cover"
-            style:aspect-ratio={p.aspect}
-          />
+          <span class="relative block h-32" style:aspect-ratio={p.aspect}>
+            <img
+              src={resolveApiUrl(p.thumbnail_url)}
+              alt=""
+              loading="lazy"
+              class="size-full rounded-card bg-surface-2 object-cover"
+            />
+            <RedactLayer boxes={p.redact} pending={p.redact_pending} aspect={p.aspect} />
+          </span>
           <span class="text-meta text-fg-2 tabular-nums">{yearsAgo(p.years_ago)}</span>
         </a>
       </li>
