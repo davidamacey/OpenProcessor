@@ -101,8 +101,8 @@ class TestPresets:
         choice = resolve_choice(kind, preset=name, faces_enabled=True)
         assert (choice.preset, choice.stages) == (name, wanted)
 
-    def test_like_immich_is_the_backend_work_of_immich(self) -> None:
-        assert _set('like_immich', 'library') == {
+    def test_photo_library_is_vectors_faces_text_duplicates_and_previews(self) -> None:
+        assert _set('photo_library', 'library') == {
             'embed_frame',
             'faces',
             'ocr',
@@ -110,9 +110,9 @@ class TestPresets:
             'previews',
         }
 
-    def test_like_immich_on_a_workspace_is_refused(self) -> None:
-        err = _refused('workspace', preset='like_immich')
-        assert (err.reason, err.stage) == ('preset_not_supported', 'like_immich')
+    def test_photo_library_on_a_workspace_is_refused(self) -> None:
+        err = _refused('workspace', preset='photo_library')
+        assert (err.reason, err.stage) == ('preset_not_supported', 'photo_library')
 
     def test_custom_is_not_a_set_to_pick(self) -> None:
         assert _refused('library', preset='custom').reason == 'preset_not_supported'
@@ -318,7 +318,7 @@ class TestRefusals:
     def test_faces_with_the_deployment_switch_off(self) -> None:
         assert _reason('library', {'faces'}, faces_enabled=False) == ('faces_disabled', 'faces')
 
-    @pytest.mark.parametrize('name', ['full', 'like_immich'])
+    @pytest.mark.parametrize('name', ['full', 'photo_library'])
     def test_a_preset_means_its_stages_this_server_can_run(self, name: PresetName) -> None:
         # faces off for the server: the preset leaves faces out and keeps its name
         choice = resolve_choice('library', preset=name, faces_enabled=False)
@@ -563,8 +563,8 @@ class TestEffects:
         on = {f for f, ok in self._states(choice).items() if ok}
         assert on == {'objects', 'plates'}
 
-    def test_like_immich_has_no_objects_and_no_clusters(self) -> None:
-        states = self._states(resolve_choice('library', preset='like_immich', faces_enabled=True))
+    def test_photo_library_has_no_objects_and_no_clusters(self) -> None:
+        states = self._states(resolve_choice('library', preset='photo_library', faces_enabled=True))
         assert all(states[f] for f in ('search_by_meaning', 'people', 'text_search'))
         assert states['near_duplicate_stacks']
         assert not any(states[f] for f in ('objects', 'clusters', 'assist_loop', 'plates'))
@@ -642,15 +642,15 @@ class TestNarrow:
         assert narrow(self.FULL, {'faces': True}, faces_enabled=True).choice == self.FULL
 
     def test_a_true_for_a_stage_the_choice_has_off_is_refused(self) -> None:
-        like_immich = resolve_choice('library', preset='like_immich', faces_enabled=True)
+        photo_library = resolve_choice('library', preset='photo_library', faces_enabled=True)
         with pytest.raises(ChoiceError) as err:
-            narrow(like_immich, {'detect': True}, faces_enabled=True)
+            narrow(photo_library, {'detect': True}, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_in_choice', 'detect')
 
     def test_a_false_for_a_stage_already_off_drops_nothing(self) -> None:
-        like_immich = resolve_choice('library', preset='like_immich', faces_enabled=True)
-        narrowed = narrow(like_immich, {'detect': False}, faces_enabled=True)
-        assert narrowed.choice == like_immich
+        photo_library = resolve_choice('library', preset='photo_library', faces_enabled=True)
+        narrowed = narrow(photo_library, {'detect': False}, faces_enabled=True)
+        assert narrowed.choice == photo_library
         assert narrowed.dropped == ()
 
     def test_an_unknown_stage_is_refused(self) -> None:

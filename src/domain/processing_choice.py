@@ -7,7 +7,7 @@ place that says what a choice may be. Pure rules: no I/O, no pydantic, and the o
 
 The rules, in the order they are checked:
 
-1. **The preset exists for the kind.** ``like_immich`` needs a face and a text store, which a
+1. **The preset exists for the kind.** ``photo_library`` needs a face and a text store, which a
    workspace has not (``preset_not_supported``). ``custom`` is not a set to pick: send the stages.
 2. **The kind allows every stage** (:data:`KIND_ALLOWED`; ``stage_not_supported``).
 3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). A stage set
@@ -65,7 +65,7 @@ ProcessingStage = Literal[
     'clustering',
     'previews',
 ]
-PresetName = Literal['detect_and_label', 'detect_cluster_label', 'full', 'like_immich', 'custom']
+PresetName = Literal['detect_and_label', 'detect_cluster_label', 'full', 'photo_library', 'custom']
 # Declared here and pinned equal to ``src.config.projects.ProjectKind`` by a test: the frame-engine
 # image has no ``src.config``.
 ChoiceKind = Literal['workspace', 'library']
@@ -127,8 +127,8 @@ PRESET_STAGES: Final[
         'workspace': _DETECT_CLUSTER_LABEL,
     },
     'full': {'library': _FULL_LIBRARY, 'workspace': _FULL_WORKSPACE},
-    # Immich's backend work: whole-photo vectors, faces, text and duplicates, with previews at ingest.
-    'like_immich': {
+    # The photo library's work: whole-photo vectors, faces, text and duplicates, with previews at ingest.
+    'photo_library': {
         'library': frozenset({'embed_frame', 'faces', 'ocr', 'near_duplicates', 'previews'}),
         'workspace': None,  # no face or text store
     },

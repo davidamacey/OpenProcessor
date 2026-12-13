@@ -1495,7 +1495,7 @@ Results go to `02_sources.md` section E and the private run folder; public table
 
 1. **Video choice separate from the photo choice, or following it?** Recommend separate (`video_processing`), default
    = today's video analysis, with the page saying which photo stages videos do not follow. Following the photo choice
-   would silently change every library's video analysis (for example, `like_immich` would turn off video objects).
+   would silently change every library's video analysis (for example, `photo_library` would turn off video objects).
 2. **May a per-file or per-video choice at ingest widen the project's choice?** Recommend no: ingest narrows; an explicit
    "Analyze again with" (videos) or a reprocess (photos) may name any set the project can run, except past the faces
    and plate-text privacy switches. This keeps the project choice the honest ceiling of what automatic paths spend.

@@ -83,7 +83,7 @@ deployment comparisons quickly. No shortcuts: every check still runs, once, on t
 | B | Rust front, Python API, Triton/TensorRT (published v0.7.0) | the "Rust to NVIDIA stack" |
 | C1 | v0.8, native kernels (cuda-oxide), FP32 / TF32 / FP16 | `OP_FRAME_ENGINE_EXECUTOR=rust` |
 | C2 | v0.8, in-process TensorRT executor, FP32 / FP16 | `OP_FRAME_ENGINE_EXECUTOR=tensorrt` |
-| I | Immich v3.4.2 (headline) and v4.0.0-rc.1 (informational) against C1 / C2 | default, stage-matched (`like_immich`), model-matched cells; RUNBOOK |
+| I | Immich v3.4.2 (headline) and v4.0.0-rc.1 (informational) against C1 / C2 | default, stage-matched (`photo_library`), model-matched cells; RUNBOOK |
 
 Also worth a row, each a column of the same tables, not a new bed:
 - precision per stack (FP32 / FP16), already in C1 and C2;

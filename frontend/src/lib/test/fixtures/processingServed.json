@@ -228,8 +228,8 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
+        "name": "photo_library",
+        "label": "Photo library",
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
@@ -609,8 +609,8 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
+        "name": "photo_library",
+        "label": "Photo library",
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
@@ -990,8 +990,8 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
+        "name": "photo_library",
+        "label": "Photo library",
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": null,
         "available": false,
@@ -1331,8 +1331,8 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
+        "name": "photo_library",
+        "label": "Photo library",
         "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,

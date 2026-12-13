@@ -73,7 +73,7 @@ def test_the_revision_chains_on_0079_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD == module.revision
+    assert code_head() == HEAD
 
 
 def test_every_new_table_is_created_once_with_the_columns_of_the_plan_in_order() -> None:

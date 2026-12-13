@@ -74,7 +74,7 @@ def test_full_runs_every_library_branch() -> None:
     [
         ('detect_and_label', ('detect',)),
         ('detect_cluster_label', ('detect', 'embed_crops')),
-        ('like_immich', ('embed_frame', 'faces', 'face_embed', 'ocr')),
+        ('photo_library', ('embed_frame', 'faces', 'face_embed', 'ocr')),
     ],
 )
 def test_each_preset_gives_its_exact_engine_plan(preset: Any, expected: tuple[str, ...]) -> None:
