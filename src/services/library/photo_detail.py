@@ -33,10 +33,14 @@ from src.domain.points_of_interest import near_label
 from src.domain.text_read_words import failed_sentence
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
-    AlbumRef,
     CaptureLocationWire,
     CaptureWire,
     ObjectCount,
+    PlaceRef,
+    PlaceWire,
+)
+from src.schemas.curation.library_photo_detail import (
+    AlbumRef,
     PhotoAnnotations,
     PhotoDetail,
     PhotoFaceWire,
@@ -45,8 +49,6 @@ from src.schemas.curation.library_organise import (
     PhotoPersonWire,
     PhotoSignalWire,
     PhotoText,
-    PlaceRef,
-    PlaceWire,
 )
 from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, preview_url, stored_file_name

@@ -15,13 +15,8 @@ from src.domain import video_words
 from src.domain.library_filter import FILTER_FIELDS, set_fields
 from src.schemas.curation import library_moment as moment, library_video_analysis as analysis
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch
-from src.schemas.curation.library_organise import (
-    LibraryFilter,
-    PhotoDetail,
-    PhotoNeighbours,
-    PhotoTile,
-    sample,
-)
+from src.schemas.curation.library_organise import LibraryFilter, PhotoNeighbours, PhotoTile, sample
+from src.schemas.curation.library_photo_detail import PhotoDetail
 from src.schemas.curation.library_running import Queues, VideoBacklog
 from src.schemas.curation.library_video import VideoDetail
 from src.services.library import query, settings

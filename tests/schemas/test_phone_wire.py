@@ -572,7 +572,7 @@ def test_the_hint_answer_counts_what_it_dropped_with_a_served_sentence() -> None
 
 
 def test_the_photo_detail_serves_the_hdr_kind_with_its_word_and_the_phone_hints() -> None:
-    from src.schemas.curation.library_organise import PhotoDetail
+    from src.schemas.curation.library_photo_detail import PhotoDetail
 
     body = sample(PhotoDetail)
     assert {'hdr_kind', 'hdr_label', 'phone_hints'} <= set(body)

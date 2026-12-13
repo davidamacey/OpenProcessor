@@ -28,12 +28,12 @@ from src.schemas.curation.library_organise import (
     LibraryWire,
     ObjectCount,
     PageQuery,
-    PhotoFaceWire,
     collect_wire_models,
     example,
     page_example,
     sample,
 )
+from src.schemas.curation.library_photo_detail import PhotoFaceWire
 from src.schemas.curation.library_today import BirthDate
 from src.schemas.curation.library_trash import KeptForModels
 

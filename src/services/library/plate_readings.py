@@ -22,7 +22,7 @@ from src.db.session import project_tx
 from src.domain.text_consensus import TEXT_CHOICE_AGREE
 from src.domain.typed_plate_text import checked_text
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_organise import PhotoPlateText
+from src.schemas.curation.library_photo_detail import PhotoPlateText
 from src.schemas.curation.library_photo_plate_text import PhotoPlateTextReadings, PlateTextReading
 from src.services.curation.plate_text_mode import PlateTextOffError, project_mode
 from src.services.curation.region_box_edits import add_box_builder, patch_builder

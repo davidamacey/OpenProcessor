@@ -98,6 +98,7 @@ CURATION_WIRE_PREFIXES = (
 # One module per gallery phase; each lists its models in ``WIRE_MODELS``.
 LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_organise',
+    'src.schemas.curation.library_photo_detail',
     'src.schemas.curation.library_browse',
     'src.schemas.curation.library_trash',
     'src.schemas.curation.library_search',
