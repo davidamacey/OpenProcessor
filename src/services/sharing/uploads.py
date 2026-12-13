@@ -244,7 +244,7 @@ async def _record(
             session,
             scope.project_id,
             [keys[i] for i in repeats if i in keys],
-            scope.rule.where_shared,
+            scope.rule.where_media,
             scope.rule.params,
         )
         added = [i for i in new if i in keys] + [i for i in repeats if keys.get(i) in shown]
@@ -298,7 +298,7 @@ async def add_existing(scope: ShareScope, who: Uploader, image_ids: list[str]) -
                 session,
                 scope.project_id,
                 list(keys.values()),
-                scope.rule.where_shared,
+                scope.rule.where_media,
                 scope.rule.params,
             )
             added = [i for i in image_ids if keys.get(i) in shown]
