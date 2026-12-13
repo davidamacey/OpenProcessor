@@ -86,6 +86,7 @@ import UserCog from '@lucide/svelte/icons/user-cog';
 import Flag from '@lucide/svelte/icons/flag';
 import ScanFace from '@lucide/svelte/icons/scan-face';
 import ScanSearch from '@lucide/svelte/icons/scan-search';
+import ScanEye from '@lucide/svelte/icons/scan-eye';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
@@ -236,7 +237,7 @@ export const ICONS = {
   compare: Columns2,
   'focus-face': Focus,
   // The sharpness grid drawn over a photo (the viewer's focus overlay).
-  'focus-overlay': Grid3x3,
+  'focus-overlay': ScanEye,
   // Editing a photo's metadata, and sending a selection to a training project.
   'capture-time': CalendarClock,
   track: Route,

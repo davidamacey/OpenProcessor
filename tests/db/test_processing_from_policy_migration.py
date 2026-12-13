@@ -136,7 +136,7 @@ def test_lazy_none_and_automatic_false_become_stages_and_the_policy_loses_them(
     never = _project(pg_own, kind='workspace', policy=None)
     before = {p: _settings(pg_own, p)[2] for p in (lazy, none, manual, selected, untouched, never)}
 
-    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
+    _upgrade_to(pg_own, REVISION)  # read before the later revisions add their stages
 
     policy, processing, revision = _settings(pg_own, lazy)
     assert policy == {'embedding': {'mode': 'all'}}
@@ -166,6 +166,7 @@ def test_lazy_none_and_automatic_false_become_stages_and_the_policy_loses_them(
     assert revision == before[selected] + 1
     assert _settings(pg_own, untouched)[2] == before[untouched]  # no retired key: not written
     assert _settings(pg_own, never) == (None, None, before[never])
+    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
     migrate.check(pg_own.settings)
 
 
@@ -180,12 +181,13 @@ def test_a_row_that_already_carries_a_choice_keeps_it_and_adds_the_switch(
             'UPDATE project_settings SET processing = %s WHERE project_id = %s',
             (json.dumps({'preset': 'custom', 'stages': chosen}), project),
         )
-    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
+    _upgrade_to(pg_own, REVISION)  # read before the later revisions add their stages
     assert _settings(pg_own, project)[1]['stages'] == {
         **chosen,
         'embed_crops': False,
         'clustering': False,
     }
+    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
 
 
 def test_the_ledger_reasons_move_for_photos_and_a_videos_faces_row_keeps_its_own(

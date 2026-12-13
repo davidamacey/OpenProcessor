@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
+from _storage_seed import analyser
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.domain.item_filter import ItemFilter
@@ -30,12 +31,13 @@ def plan_project(pg: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         seed_items(conn, project, rows=ROWS)
+        detector = analyser(conn, 'detector', 'plans.boxes', '1')
         conn.execute(
             'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, blur_lap_var, '
-            'exposure_dark, exposure_bright) SELECT i.project_id, i.photo_key, i.item_key, '
-            "(SELECT min(analyser_id) FROM analysers), '{0.1,0.1,0.2,0.3}'::real[], random() * 200, "
-            'random() * 0.4, random() * 0.4 FROM items i WHERE i.project_id = %s',
-            (project,),
+            'exposure_dark, exposure_bright) SELECT i.project_id, i.photo_key, i.item_key, %s, '
+            "'{0.1,0.1,0.2,0.3}'::real[], random() * 200, random() * 0.4, random() * 0.4 "
+            'FROM items i WHERE i.project_id = %s',
+            (detector, project),
         )
         conn.execute('ANALYZE detections')
     return project

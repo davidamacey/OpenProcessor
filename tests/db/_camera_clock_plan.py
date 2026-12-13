@@ -19,8 +19,11 @@ COLUMNS = {
     ),
 }  # fmt: skip
 
+# the stored digest of a body's key, appended to ``photo_capture``
+ADDED_COLUMNS = {'photo_capture': ('camera_digest',)}
+
 # the unique index leads with the project and the body (``NULLS NOT DISTINCT``, so one whole-time segment per body);
-# the digest index of photo_capture is a partial expression index built concurrently on the filled table
+# the digest index of photo_capture is a partial index of the generated digest column, built concurrently on the filled table
 PLAIN_INDEXES = {'uq_camera_clocks_segment'}
 PARTIAL_INDEXES = {'ix_photo_capture_camera_digest'}
 NULLS_NOT_DISTINCT = {'uq_camera_clocks_segment'}

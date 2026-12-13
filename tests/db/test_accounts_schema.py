@@ -792,8 +792,11 @@ def test_the_upgrade_makes_the_owner_and_a_membership_of_every_project_and_the_d
     assert super_conn.execute(_USER_ID_COLUMNS).fetchone() == (len(SEAM_TABLES),)
     files = super_conn.execute(_FILENODES, (list(SEAM_TABLES),)).fetchall()
     _upgrade(pg)
-    # a stable default is stored in the catalogue: no seam table is rewritten (PostgreSQL 18 ALTER TABLE, notes)
-    assert super_conn.execute(_FILENODES, (list(SEAM_TABLES),)).fetchall() == files
+    # a stable default is stored in the catalogue: no seam table is rewritten (PostgreSQL 18 ALTER TABLE, notes);
+    # the privacy row of the seam list was another table before the later revisions renamed it, so only the tables
+    # the downgrade left are compared
+    kept = [name for name, _ in files]
+    assert super_conn.execute(_FILENODES, (kept,)).fetchall() == files
     assert super_conn.execute(_USER_ID_COLUMNS).fetchone() == (0,)
     assert super_conn.execute(
         "SELECT convalidated FROM pg_constraint WHERE conname = 'fk_claims_actor_user_key_users'"

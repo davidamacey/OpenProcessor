@@ -18,6 +18,7 @@ from sqlalchemy import text
 
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
+from src.domain.region_text import lookalike_key
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -57,11 +58,13 @@ async def holders(project: uuid.UUID) -> dict[str, int]:
         'box_texts': "SELECT count(*) FROM box_texts WHERE text LIKE '%' || :m || '%'",
         'box_state': "SELECT count(*) FROM box_state WHERE text LIKE '%' || :m || '%' "
         "OR text_fold LIKE '%' || :m || '%'",
-        'search_copy': 'SELECT count(*) FROM txt.fragment_items(:m, 10)',
+        'search_copy': 'SELECT count(*) FROM txt.fragment_items(:k, 10)',  # the copy holds look-alike keys
     }
     async with async_session_factory()() as session, project_tx(session, project):
         return {
-            name: int((await session.execute(text(q), {'m': MARK})).scalar_one())
+            name: int(
+                (await session.execute(text(q), {'m': MARK, 'k': lookalike_key(MARK)})).scalar_one()
+            )
             for name, q in sql.items()
         }
 

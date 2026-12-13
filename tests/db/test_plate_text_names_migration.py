@@ -168,7 +168,7 @@ def test_the_upgrade_renames_the_table_the_kinds_and_the_keys_and_keeps_every_an
         names = {
             r[0]
             for r in conn.execute(
-                "SELECT conname FROM pg_constraint WHERE conrelid = 'privacy_policies'::regclass"
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'privacy_policies'::regclass AND contype <> 'n'"
             )
         }
         assert names == {

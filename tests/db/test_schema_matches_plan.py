@@ -343,6 +343,12 @@ NAMED_CHECKS |= camera_clock.NAMED_CHECKS
 POLICIES |= camera_clock.POLICIES
 UNPROTECTED |= camera_clock.UNPROTECTED
 FOREIGN_KEYS |= camera_clock.FOREIGN_KEYS
+# 0072: the suppression a person set for a detector, deployment-wide (no project, no row security)
+TABLES |= {'model_suppression_settings'}
+UNIQUE_CONSTRAINTS |= {'uq_model_suppression_settings_model_name'}
+UNPROTECTED |= {'model_suppression_settings'}
+# the partial index of the ledger rows a re-analysis opens again
+PARTIAL_INDEXES |= {'ix_analysis_ledger_reopen'}
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

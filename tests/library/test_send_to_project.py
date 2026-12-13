@@ -335,6 +335,10 @@ async def test_the_job_copies_what_the_dry_run_counted_with_provenance_and_names
         'n_items_copied': counts.n_items,
         'n_classes_copied': len(counts.classes),
         'n_left_out_by_rules': 0,
+        # the library holds no video and no still item, so none of the stills of a send is copied or fails
+        'n_still_items_copied': 0,
+        'n_video_stills_copied': 0,
+        'n_video_stills_failed': 0,
     }
     assert (result['n_photos_copied'], result['n_items_copied']) == (2, 3)
     assert _held(world, 'cars') == {'photos': 3, 'items': 3}

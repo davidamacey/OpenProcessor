@@ -40,6 +40,8 @@ class World:
         self.new_box = 0
         self.mixed_box = 0
         self.alerts: dict[str, int] = {}
+        self.photo = 0
+        self.analyser = 0
 
 
 def _reading(
@@ -66,6 +68,7 @@ def _world(conn: Any, project: uuid.UUID) -> World:
     w = World(project)
     photo = seed.photo(conn, project, 'clip')
     analyser = seed.analyser(conn, 'video_objects', 'pv1.objects', '1')
+    w.photo, w.analyser = photo, analyser
     frame = seed.scalar(
         conn,
         'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no) VALUES (%s, %s, 1, 0) '
@@ -113,6 +116,44 @@ def _world(conn: Any, project: uuid.UUID) -> World:
 def worlds(pg_env: Any) -> tuple[World, World]:
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         return _world(conn, new_project(conn)), _world(conn, new_project(conn))
+
+
+PAD_FRAMES, PAD_PER_FRAME = 1_000, 10
+
+
+def _pad(conn: Any, w: World) -> None:
+    """Many object boxes (no parent) with a reading each: against a table of a dozen rows the planner may prefer
+    any index, against these only the index the statement is written for is the cheap way in."""
+    conn.execute(
+        'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no) '
+        'SELECT %s, %s, g, 0 FROM generate_series(2, %s) g',
+        (w.project, w.photo, PAD_FRAMES + 1),
+    )
+    conn.execute(
+        'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, track_no, '
+        "class_name, analyser_id, box, score) SELECT %s, %s, f.video_frame_key, 'object', o, 1, 'car', %s, "
+        "'{0.1,0.1,0.5,0.6}', 0.9 FROM video_frames f, generate_series(0, %s) o "
+        'WHERE f.project_id = %s AND f.t_s > 1',
+        (w.project, w.photo, w.analyser, PAD_PER_FRAME - 1, w.project),
+    )
+    conn.execute(
+        'INSERT INTO still_box_texts (still_box_key, reader, project_id, analyser_id, text, tier, read_at) '
+        "SELECT b.still_box_key, 'ocr', b.project_id, %s, 'AB1234', 'confident', now() "
+        'FROM video_still_boxes b JOIN video_frames f USING (video_frame_key) WHERE b.project_id = %s AND f.t_s > 1',
+        (w.analyser, w.project),
+    )
+    for table in ('video_frames', 'video_still_boxes', 'still_box_texts'):
+        conn.execute(f'ANALYZE {table}')  # nosec B608  fixed names
+
+
+@pytest.fixture
+def planned_worlds(pg_env: Any) -> tuple[World, World]:
+    """The two worlds with the padding, for the tests that read a plan."""
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        pair = _world(conn, new_project(conn)), _world(conn, new_project(conn))
+        for w in pair:
+            _pad(conn, w)
+        return pair
 
 
 def _chunk(project: uuid.UUID, retention_days: int | None = None) -> dict[str, int]:
@@ -243,17 +284,21 @@ def _plan(pg_env: Any, statement: Any, params: dict[str, Any], project: uuid.UUI
     ids=lambda v: v if isinstance(v, str) else '',
 )
 def test_each_statement_is_served_by_an_index_that_starts_with_the_project(
-    pg_env: Any, worlds: tuple[World, World], statement: Any, index: str, params: dict[str, Any]
+    pg_env: Any,
+    planned_worlds: tuple[World, World],
+    statement: Any,
+    index: str,
+    params: dict[str, Any],
 ) -> None:
-    mine, _other = worlds
+    mine, _other = planned_worlds
     plan = _plan(pg_env, statement, {'project': mine.project, **params}, mine.project)
     assert index in plan, plan
 
 
 def test_the_statements_that_take_keys_use_the_primary_keys(
-    pg_env: Any, worlds: tuple[World, World]
+    pg_env: Any, planned_worlds: tuple[World, World]
 ) -> None:
-    mine, _other = worlds
+    mine, _other = planned_worlds
     for statement, index in (
         (rows.DELETE_READINGS_OF, 'pk_still_box_texts'),
         (rows.CLEAR_BOX_TEXT, 'pk_video_still_boxes'),
@@ -265,9 +310,9 @@ def test_the_statements_that_take_keys_use_the_primary_keys(
 
 
 def test_the_erasure_of_region_boxes_reads_the_partial_index_of_boxes_with_a_parent(
-    pg_env: Any, worlds: tuple[World, World]
+    pg_env: Any, planned_worlds: tuple[World, World]
 ) -> None:
-    mine, _other = worlds
+    mine, _other = planned_worlds
     plan = _plan(
         pg_env,
         erasure_text.DELETE_REGION_BOXES,

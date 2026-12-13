@@ -116,10 +116,16 @@ def test_the_digest_index_is_built_concurrently_after_the_table_and_outside_its_
     up = _flat(upgrade_sql())
     assert (
         'CREATE INDEX CONCURRENTLY ix_photo_capture_camera_digest ON photo_capture '
-        "(project_id, md5(CASE WHEN camera_serial IS NOT NULL THEN 'serial:' || camera_serial "
-        "WHEN camera_model IS NOT NULL THEN 'model:' || coalesce(camera_make, '') || '|' || camera_model END), "
-        'photo_key) WHERE camera_serial IS NOT NULL OR camera_model IS NOT NULL'
+        '(project_id, camera_digest, photo_key) WHERE camera_digest IS NOT NULL'
     ) in up
+    assert (
+        'ALTER TABLE photo_capture ADD COLUMN IF NOT EXISTS camera_digest text '
+        "GENERATED ALWAYS AS (md5(CASE WHEN camera_serial IS NOT NULL THEN 'serial:' || camera_serial "
+        "WHEN camera_model IS NOT NULL THEN 'model:' || coalesce(camera_make, '') || '|' || camera_model END)) STORED"
+    ) in up
+    assert up.index('ADD COLUMN IF NOT EXISTS camera_digest') < up.index(
+        'CREATE INDEX CONCURRENTLY'
+    )
     assert 'DROP INDEX CONCURRENTLY IF EXISTS ix_photo_capture_camera_digest' in up
     assert up.index('CREATE TABLE camera_clocks') < up.index('CREATE INDEX CONCURRENTLY')
     assert "SET LOCAL lock_timeout = '60s'" in up
@@ -129,8 +135,13 @@ def test_the_digest_index_is_built_concurrently_after_the_table_and_outside_its_
 def test_the_downgrade_drops_the_index_then_the_table() -> None:
     down = _flat(downgrade_sql())
     assert 'DROP INDEX CONCURRENTLY IF EXISTS ix_photo_capture_camera_digest' in down
+    assert 'ALTER TABLE photo_capture DROP COLUMN IF EXISTS camera_digest' in down
     assert 'DROP TABLE IF EXISTS camera_clocks' in down
-    assert down.index('DROP INDEX CONCURRENTLY') < down.index('DROP TABLE IF EXISTS camera_clocks')
+    assert (
+        down.index('DROP INDEX CONCURRENTLY')
+        < down.index('DROP COLUMN IF EXISTS camera_digest')
+        < down.index('DROP TABLE IF EXISTS camera_clocks')
+    )
 
 
 def test_the_revision_names_no_live_constant_it_could_follow() -> None:
@@ -144,6 +155,14 @@ def test_the_key_the_index_holds_is_the_key_the_code_makes() -> None:
 
     assert changes.KEY_SQL == camera_clock.KEY_SQL
     assert f'md5({changes.KEY_SQL})' == camera_clock.DIGEST_SQL
+    assert changes.DIGEST_COLUMN == camera_clock.DIGEST_COLUMN
+
+
+def test_the_model_column_is_the_stored_generated_digest() -> None:
+    column = Base.metadata.tables['photo_capture'].columns['camera_digest']
+    assert column.computed is not None
+    assert column.computed.persisted
+    assert str(column.computed.sqltext) == camera_clock.DIGEST_SQL
 
 
 # --- the model ----------------------------------------------------------------------------------

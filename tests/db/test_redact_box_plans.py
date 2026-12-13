@@ -38,8 +38,14 @@ VIDEOS = 200
 FRAMES = 900
 FACES_PER_FRAME = 3
 TRACKS = 300
+OTHER_FRAMES = 30
+OTHER_TRACKS = 3
 SMALL = 40 * PAGE
 """Rows a page read may touch: a few per photo."""
+TRACK_INDEXES = 'video_object_tracks_pkey|pk_video_object_tracks|ix_video_object_tracks_class'
+"""The primary key, or the class index read as a skip scan over its class column (PostgreSQL 18 B-tree skip scan:
+the project and the photo keys are its index condition); the ``rows_read`` bound of each test is what separates
+either from a read of the project's tracks."""
 
 
 class World:
@@ -116,6 +122,25 @@ def _seed(conn: psycopg.Connection[Any], project: uuid.UUID) -> dict[str, Any]:
         "2, '{0.1,0.1,0.5,0.6}', 0.9, 3, '{0,0.1,0.1,0.5,0.6,2,0.1,0.1,0.5,0.6}'::real[], %s "
         'FROM photos p, generate_series(1, %s) n WHERE p.photo_key = %s',
         (project, parent, TRACKS, clip),
+    )
+    # The other videos hold a few frames, an object box on each and a few tracks of many classes: without them a
+    # table of a few rows is read whole by any plan, and no plan test of it names an index.
+    conn.execute(
+        'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no) '
+        'SELECT %s, k, g * 2.0, 0 FROM unnest(%s::bigint[]) k, generate_series(0, %s) g',
+        (project, videos[1:], OTHER_FRAMES - 1),
+    )
+    conn.execute(
+        'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, track_no, '
+        "class_name, analyser_id, box, score) SELECT %s, photo_key, video_frame_key, 'object', 0, 1, 'car', %s, "
+        "'{0.1,0.1,0.5,0.6}', 0.9 FROM video_frames WHERE project_id = %s AND photo_key <> %s",
+        (project, object_analyser, project, clip),
+    )
+    conn.execute(
+        'INSERT INTO video_object_tracks (project_id, photo_key, track_no, class_name, start_s, end_s, best_t_s, '
+        "best_box, score, n_frames) SELECT %s, k, n, 'class' || (k + n) %% 25, 0, 60, 2, '{0.1,0.1,0.5,0.6}', 0.9, 3 "
+        'FROM unnest(%s::bigint[]) k, generate_series(1, %s) n',
+        (project, videos[1:], OTHER_TRACKS),
     )
     conn.execute(
         'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
@@ -243,7 +268,7 @@ def test_the_tracks_over_a_posters_time_are_read_by_the_primary_key(world: Any) 
         {'project': w.a, 'keys': w.videos[:PAGE], 'classes': list(VEHICLE_CLASSES), 'tol': 0.001},
         w.a,
     )
-    _uses(plan, 'video_object_tracks_pkey|pk_video_object_tracks', 'video_object_tracks')
+    _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= 2 * TRACKS + SMALL
 
 
@@ -304,7 +329,7 @@ def test_the_tracks_that_overlap_a_page_are_the_videos_own_rows(world: Any) -> N
         },
         w.a,
     )
-    _uses(plan, 'video_object_tracks_pkey|pk_video_object_tracks', 'video_object_tracks')
+    _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= TRACKS + 10
 
 
@@ -353,7 +378,7 @@ def test_q13m_the_tracks_of_a_slice_of_videos_are_their_own_rows_by_the_primary_
         },
         w.a,
     )
-    _uses(plan, 'video_object_tracks_pkey|pk_video_object_tracks', 'video_object_tracks')
+    _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= TRACKS + SMALL
 
 

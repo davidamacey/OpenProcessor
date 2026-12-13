@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import _camera_clock_plan as camera_clock
 import _phone2_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
 from _schema_head import HEAD
@@ -89,7 +90,11 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
         assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
     capture = [c.name for c in Base.metadata.tables['photo_capture'].columns]
-    assert capture[-1] == 'hdr_kind'
+    # revision 0048 appended it; only revision 0088's digest column comes after
+    assert capture[capture.index('hdr_kind') :] == [
+        'hdr_kind',
+        *camera_clock.ADDED_COLUMNS['photo_capture'],
+    ]
 
 
 def test_hints_and_drafts_go_with_their_photo_and_memory_and_keep_their_row_when_the_phone_goes() -> (

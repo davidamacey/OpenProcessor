@@ -91,8 +91,8 @@ def test_the_page_of_photos_with_no_row_reads_the_photos_in_key_order_and_the_le
         absent_analysis.PAGES[kind],
         {'project': planned.project, 'kind': kind, 'after': 0, 'n': 5_000},
     )
-    assert 'ix_photos_project_photo' in plan or 'photos_pkey' in plan, plan
-    assert 'analysis_ledger_pkey' in plan, plan
+    assert 'ix_photos_project_photo' in plan or 'pk_photos' in plan, plan
+    assert 'pk_analysis_ledger' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
     assert 'Seq Scan on photo_signals' not in plan, plan
     assert 'JIT' not in plan, plan
@@ -110,6 +110,6 @@ def test_the_lookup_of_a_chunk_reads_the_ledger_by_key(planned: Planned, kind: s
             'stage_off': STAGE_OFF_REASON,
         },
     )
-    assert 'analysis_ledger_pkey' in plan, plan
+    assert 'pk_analysis_ledger' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
     assert 'Seq Scan on photo_signals' not in plan, plan

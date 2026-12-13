@@ -32,7 +32,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute('ALTER TABLE project_settings ADD COLUMN processing jsonb NULL')
+    op.execute('ALTER TABLE project_settings ADD COLUMN IF NOT EXISTS processing jsonb NULL')
 
 
 def downgrade() -> None:

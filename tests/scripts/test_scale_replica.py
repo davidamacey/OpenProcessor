@@ -295,7 +295,7 @@ def test_a_build_copies_the_still_faces_and_a_share_of_the_people(pg) -> None:
         )
         read.execute(
             'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) SELECT f.face_key, f.project_id, '
-            "(SELECT min(entity_key) + f.face_key % 40 FROM entities WHERE project_id = f.project_id), 'assigned' "
+            "(SELECT min(entity_key) + f.face_key %% 40 FROM entities WHERE project_id = f.project_id), 'assigned' "
             'FROM faces f WHERE f.project_id = %s',
             (src,),
         )

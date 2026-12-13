@@ -1,7 +1,8 @@
 """The camera clocks and the photos of a camera body (plan 17 section 8).
 
 Every function takes a session inside ``project_tx`` and never commits. A body is found by the digest of its key
-(:mod:`src.domain.camera_clock`), which ``ix_photo_capture_camera_digest`` holds with the photo key: the list of
+(:mod:`src.domain.camera_clock`), the generated column ``camera_digest``, which ``ix_photo_capture_camera_digest`` holds
+with the photo key; a statement compares the plain column because the key expression is not leakproof: the list of
 bodies is a loose scan of that index (one probe per body, no read of the photos), a body's photos are counted from
 the index alone and walked in key order with no sort, and no statement here reads a serial except to build the
 name of a body. The clocks of a project are the rows of ``camera_clocks`` (``uq_camera_clocks_segment``, led by the
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-BODY = f'project_id = :project AND ({clock.PRESENT_SQL}) AND {clock.DIGEST_SQL} = :digest'
+BODY = f'project_id = :project AND ({clock.PRESENT_SQL}) AND {clock.DIGEST_COLUMN} = :digest'
 """The photos of one body: the project, a body at all (the partial index's predicate) and the digest of its key."""
 _PRESENT = f'project_id = :project AND ({clock.PRESENT_SQL})'
 
@@ -39,15 +40,15 @@ _LOCK = text(
 )
 _BODIES = text(
     'WITH RECURSIVE bodies AS ('
-    f'(SELECT {clock.DIGEST_SQL} AS digest FROM photo_capture WHERE {_PRESENT} '
-    f'AND {clock.DIGEST_SQL} > :after ORDER BY {clock.DIGEST_SQL} LIMIT 1) '
+    f'(SELECT {clock.DIGEST_COLUMN} AS digest FROM photo_capture WHERE {_PRESENT} '
+    f'AND {clock.DIGEST_COLUMN} > :after ORDER BY {clock.DIGEST_COLUMN} LIMIT 1) '
     'UNION ALL '
-    f'SELECT (SELECT {clock.DIGEST_SQL} FROM photo_capture WHERE {_PRESENT} '
-    f'AND {clock.DIGEST_SQL} > bodies.digest ORDER BY {clock.DIGEST_SQL} LIMIT 1) '
+    f'SELECT (SELECT {clock.DIGEST_COLUMN} FROM photo_capture WHERE {_PRESENT} '
+    f'AND {clock.DIGEST_COLUMN} > bodies.digest ORDER BY {clock.DIGEST_COLUMN} LIMIT 1) '
     'FROM bodies WHERE bodies.digest IS NOT NULL) '
     'SELECT b.digest, p.camera_serial, p.camera_make, p.camera_model FROM bodies b '
     'CROSS JOIN LATERAL (SELECT camera_serial, camera_make, camera_model FROM photo_capture '  # nosec B608  constant fragments; values are bound
-    f'WHERE {_PRESENT} AND {clock.DIGEST_SQL} = b.digest LIMIT 1) p '
+    f'WHERE {_PRESENT} AND {clock.DIGEST_COLUMN} = b.digest LIMIT 1) p '
     'WHERE b.digest IS NOT NULL LIMIT :limit'
 )
 _ONE_PHOTO = text(
@@ -56,8 +57,8 @@ _ONE_PHOTO = text(
 _COUNT = text(f'SELECT count(*) FROM photo_capture WHERE {BODY}')  # nosec B608  constant fragments; values are bound
 _OWN_TIME = text(
     'SELECT count(*) FROM photo_capture c JOIN photo_state s ON s.photo_key = c.photo_key '
-    'WHERE c.project_id = :project AND (camera_serial IS NOT NULL OR camera_model IS NOT NULL) '
-    f"AND {clock.DIGEST_SQL} = :digest AND s.time_source = 'user'"  # nosec B608  constant fragments; values are bound
+    f'WHERE c.project_id = :project AND ({clock.PRESENT_SQL}) '
+    f"AND {clock.DIGEST_COLUMN} = :digest AND s.time_source = 'user'"  # nosec B608  constant fragments; values are bound
 )
 _CHUNK = text(
     f'SELECT photo_key FROM photo_capture WHERE {BODY} AND photo_key > :after ORDER BY photo_key LIMIT :n'  # nosec B608  constant fragments; values are bound

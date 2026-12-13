@@ -20,6 +20,7 @@ from _app_plan import app_explain, app_plan_with_bodies
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_photo_reads as reads
+from src.domain.client_names import CLIENT_NAME_KEY
 from src.domain.tallies import UNDATED_BUCKET
 
 
@@ -107,6 +108,7 @@ def planner(pg):
                 't': '2020-06-01T00:30:00',
                 'max_depth': reads.MERGE_CHAIN_MAX,
                 'cap': 200,
+                'name_key': CLIENT_NAME_KEY,
             },
         )
 

@@ -120,8 +120,10 @@ describe('ReprocessControl', () => {
       'Vision model',
       'Compute vectors',
       'Faces',
+      'Blinks and smiles',
       'Text',
       'Colors and sharpness',
+      'Focus map',
     ]);
     expect(document.querySelector('[data-testid="reprocess-lock-rule"]')).toBeNull();
     expect(document.querySelector('select')).toBeNull();
@@ -152,8 +154,10 @@ describe('ReprocessControl', () => {
       'vlm',
       'embed',
       'faces',
+      'expressions',
       'ocr',
       'signals',
+      'focus',
     ]);
   });
 

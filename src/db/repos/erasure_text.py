@@ -48,5 +48,9 @@ async def delete_text_chunk(
         .order_by(t.c[key_column])
         .limit(limit)
     )
-    result = await session.execute(delete(t).where(t.c[key_column].in_(first.scalar_subquery())))
+    # the project again on the delete: a key such as a plate's text is the project's own, so another project's row
+    # may carry the same one
+    result = await session.execute(
+        delete(t).where(t.c.project_id == project_id, t.c[key_column].in_(first.scalar_subquery()))
+    )
     return rows_affected(result)

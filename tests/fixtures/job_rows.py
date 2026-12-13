@@ -34,10 +34,19 @@ def make_project(pg: PgDatabase, slug: str | None = None, status: str = 'active'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
         conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+            'INSERT INTO projects (id, slug, display_name, status, pre_delete_status, storage_prefix, '
             'model_prefix, mlflow_experiment, created_by) '
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, 'test')",
-            (project, slug, slug, status, f'projects/{slug}', f'{slug}__', slug),
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'test')",
+            (
+                project,
+                slug,
+                slug,
+                status,
+                'active' if status == 'deleting' else None,
+                f'projects/{slug}',
+                f'{slug}__',
+                slug,
+            ),
         )
         conn.execute('INSERT INTO class_registries (project_id) VALUES (%s)', (project,))
     return project

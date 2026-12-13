@@ -20,6 +20,7 @@ from fixtures.job_rows import make_project
 
 from scripts.db import migrate
 from src.db.migrations.schema_0075 import changes
+from src.db.migrations.schema_0076.changes import READ_ANALYSER_NAME
 from src.db.repos.config_base import body_sha256
 
 
@@ -93,7 +94,7 @@ def _seed(pg: PgDatabase) -> dict[str, Any]:
             (OLD_DETECTOR,),
         )
         conn.execute(
-            "INSERT INTO serving_reports (server, model, version, state) VALUES ('frame', %s, 1, 'READY')",
+            "INSERT INTO serving_reports (server, model, version, state) VALUES ('frame', %s, 1, 'ready')",
             (OLD_READER,),
         )
         doc = conn.execute(
@@ -156,7 +157,9 @@ def test_the_upgrade_moves_every_stored_name_and_keeps_the_analyser_ids(pg_own: 
     assert got['names'] == {
         seeded['detector']: NEW_DETECTOR,
         seeded['reader']: NEW_READER,
-        seeded['read']: changes.READ_KIND,
+        seeded['read']: READ_ANALYSER_NAME[
+            1
+        ],  # 0075 keeps the name; 0076, also at the head, renames it
     }
     assert got['read_sha'] == changes.NEW_READ_SHA
     assert got['region_box'] == [(NEW_DETECTOR,)]

@@ -48,7 +48,7 @@ from src.db.repos.erasure import set_guard
 from src.db.repos.export_reads import _line
 from src.db.repos.region_text import open_run
 from src.db.session import async_session_factory, project_tx
-from src.domain.region_text import VoteReading
+from src.domain.region_text import VoteReading, lookalike_key
 from src.services.curation import plate_text_purge as purge
 from src.services.curation.crop_listing import crop_records_by_ids
 from src.services.curation.plate_text_mode import (
@@ -91,7 +91,8 @@ def tables_holding(conn: Any, stem: str, *, copy_text: bool = False) -> set[str]
     (the world's own marker prefix, see ``marks``; the copy-text line's marker, the fourth, is left out), or
     with ``copy_text`` only that marker, by a scan of each such column (the superuser sees every row, those
     of every other test's project too, which is why each world has a stem of its own)."""
-    pattern = f'{stem}4' if copy_text else f'{stem}[^4]'
+    # the fragment copy holds the look-alike key of a reading, which is plate text too
+    pattern = f'{stem}4' if copy_text else f'({stem}|{lookalike_key(stem)})[^4]'
     columns: dict[str, list[str]] = {}
     listing = (
         'SELECT c.table_schema, c.table_name, c.column_name FROM information_schema.columns c '

@@ -131,12 +131,12 @@ def _seed_release_rows(pg: PgDatabase) -> None:
             'INSERT INTO deployment_settings (key, value, updated_by) VALUES (%s, %s::jsonb, %s)',
             (LINK_KEY, '{"state": "connected"}', 'system'),
         )
+        conn.execute("INSERT INTO project_slugs (slug) VALUES ('upgrade-from-070')")
         conn.execute(
-            'INSERT INTO projects (id, lock_key, slug, display_name, status, storage_prefix, model_prefix, '
-            'mlflow_experiment, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)',
+            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
+            'mlflow_experiment, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)',
             (
                 PROJECT_ID,
-                70070,
                 'upgrade-from-070',
                 'Upgrade from 0.7.0',
                 'active',

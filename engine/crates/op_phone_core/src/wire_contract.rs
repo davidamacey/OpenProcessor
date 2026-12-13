@@ -100,6 +100,11 @@ const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
     ),
     (
         "PhotoDetail",
+        "quality_facts",
+        "the web viewer's info panel lists the measured sharpness and exposure facts; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
         "signals",
         "the web viewer shows it; the info sheet does not",
     ),

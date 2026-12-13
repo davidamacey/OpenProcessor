@@ -25,6 +25,7 @@ from psycopg import errors
 
 from scripts.db import migrate
 from src.db.migrations.schema_0058 import changes
+from src.domain.region_text import lookalike_key as key_of
 
 
 if TYPE_CHECKING:
@@ -97,8 +98,10 @@ def _app(pg: PgDatabase, project: uuid.UUID | None) -> psycopg.Connection:
 
 
 def _put(pg: PgDatabase, project: uuid.UUID, items: list[int], folds: list[str]) -> None:
+    """The writer of the library: the copy holds the look-alike keys of the folds (``_PUT_BOX_TEXT``)."""
+    keys = [None if f is None else key_of(f) for f in folds]
     with _app(pg, project) as conn:
-        conn.execute('SELECT txt.put_box_text(%s, %s)', (items, folds))
+        conn.execute('SELECT txt.put_box_text(%s, %s)', (items, keys))
         conn.commit()
 
 
@@ -107,7 +110,7 @@ def _near(
 ) -> list[str]:
     with _app(pg, project) as conn:
         rows = conn.execute(
-            'SELECT * FROM txt.near_folds(%s, %s, %s)', (key, edits, cap)
+            'SELECT * FROM txt.near_folds(%s, %s, %s)', (key_of(key), edits, cap)
         ).fetchall()
     return sorted(r[0] for r in rows)
 
@@ -168,10 +171,10 @@ def test_the_downgrade_takes_the_keys_the_switch_and_the_new_values_away_and_the
             conn.execute('SELECT item_key, del_keys FROM txt.item_box_text').fetchall()
         )
         assert len(keys[world['items']['plain']]) == 1 + 6 + 15
-        assert 'ABC123' in keys[world['items']['plain']]
-        assert 'AB12' in keys[world['items']['plain']]
+        assert key_of('ABC123') in keys[world['items']['plain']]
+        assert key_of('AB12') in keys[world['items']['plain']]
         assert keys[world['items']['long']] == [], 'a token over twelve characters is not keyed'
-        assert {'XYZ789', 'QRS456'} <= set(keys[world['items']['two_boxes']])
+        assert {key_of('XYZ789'), key_of('QRS456')} <= set(keys[world['items']['two_boxes']])
         for table in SHARE_TABLES:
             row = conn.execute(
                 'SELECT is_nullable, column_default FROM information_schema.columns WHERE table_name = %s '
@@ -180,8 +183,8 @@ def test_the_downgrade_takes_the_keys_the_switch_and_the_new_values_away_and_the
             ).fetchone()
             assert row == ('NO', 'false'), table
         for name, value in (
-            ('ck_analysers_kind', 'identity_text_boxes'),
-            ('ck_analysers_kind', 'identity_text_read'),
+            ('ck_analysers_kind', 'plate_boxes'),  # revision 0076 renamed the two kinds
+            ('ck_analysers_kind', 'plate_read'),
             ('ck_box_texts_reader', 'line_reader'),
             ('ck_region_text_runs_trigger', 'library_pass'),
         ):
@@ -277,21 +280,21 @@ def test_the_keys_of_a_token_are_the_strings_left_by_removing_up_to_two_characte
 def test_a_two_error_variant_is_found_and_a_three_error_one_is_not(
     pg: PgDatabase, world: dict[str, Any]
 ) -> None:
-    assert _near(pg, world['a'], 'ABC123') == ['ABC123']
-    assert _near(pg, world['a'], 'ABD123') == ['ABC123'], 'one substitution'
-    assert _near(pg, world['a'], 'ABD124') == ['ABC123'], 'two substitutions'
-    assert _near(pg, world['a'], 'AC123') == ['ABC123'], 'one missing character'
-    assert _near(pg, world['a'], 'ABXC1234') == ['ABC123'], 'two extra characters'
+    assert _near(pg, world['a'], 'ABC123') == [key_of('ABC123')]
+    assert _near(pg, world['a'], 'ABD123') == [key_of('ABC123')], 'one substitution'
+    assert _near(pg, world['a'], 'ABD124') == [key_of('ABC123')], 'two substitutions'
+    assert _near(pg, world['a'], 'AC123') == [key_of('ABC123')], 'one missing character'
+    assert _near(pg, world['a'], 'ABXC1234') == [key_of('ABC123')], 'two extra characters'
     assert _near(pg, world['a'], 'ABD124Q') == [], 'three errors'
-    assert _near(pg, world['a'], 'ABD123', edits=1) == ['ABC123']
+    assert _near(pg, world['a'], 'ABD123', edits=1) == [key_of('ABC123')]
     assert _near(pg, world['a'], 'ABD124', edits=1) == []
-    assert _near(pg, world['a'], 'QRS456') == ['QRS456'], 'a token of a row of two boxes'
+    assert _near(pg, world['a'], 'QRS456') == [key_of('QRS456')], 'a token of a row of two boxes'
 
 
 def test_the_search_answers_the_bound_project_only(pg: PgDatabase, world: dict[str, Any]) -> None:
     _put(pg, world['b'], [world['other']], ['ABC124'])
-    assert _near(pg, world['a'], 'ABC124') == ['ABC123']
-    assert _near(pg, world['b'], 'ABC123') == ['ABC124']
+    assert _near(pg, world['a'], 'ABC124') == [key_of('ABC123')]
+    assert _near(pg, world['b'], 'ABC123') == [key_of('ABC124')]
     _put(pg, world['b'], [world['other']], [None])  # type: ignore[list-item]
     assert _near(pg, world['b'], 'ABC123') == []
 
@@ -349,11 +352,12 @@ def test_the_search_agrees_with_a_levenshtein_over_a_seeded_set(
             for i in range(len(stored))
         ]
     _put(pg, project, items, stored)
+    stored_keys = sorted({key_of(t) for t in stored})  # the copy holds look-alike keys
     for token in rng.sample(stored, 12):
         for edits in range(5):
             query = list(token)
             for _ in range(edits):
                 query[rng.randrange(len(query))] = rng.choice(letters)
             key = ''.join(query)
-            expected = sorted(t for t in stored if _levenshtein(t, key) <= 2)
+            expected = [t for t in stored_keys if _levenshtein(t, key_of(key)) <= 2]
             assert _near(pg, project, key) == expected, (token, key)
