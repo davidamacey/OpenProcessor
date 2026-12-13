@@ -1,1 +1,2 @@
+tests/db/test_outbound_plans.py
 tests/db/test_sharing_plans.py
