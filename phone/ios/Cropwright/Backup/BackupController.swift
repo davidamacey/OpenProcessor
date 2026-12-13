@@ -61,6 +61,13 @@ final class BackupController {
   var pulse: Task<Void, Never>?
   var reporting = false
   var reportAgain = false
+  /// The files the server holds and has not finished with, from the last verify.
+  var serverProcessing = ServerProcessing()
+  /// The one task that looks again while files process, and the token that ends the call it has in flight.
+  var recheck: Task<Void, Never>?
+  var recheckToken: CancelToken?
+  /// The settling of the round that ended last: the background session's events are completed after it.
+  var settlement: Task<Void, Never>?
   /// When the round under way started: the report says so.
   var roundStarted: Date?
 
@@ -116,6 +123,7 @@ final class BackupController {
     parts.settings.setBackupPaused(true)
     isPaused = true
     running?.cancel()
+    stopRecheck()
     await parts.uploader.cancelInFlight()
     _ = try? parts.backup.resetStaleUploads(live: [])
     refreshStatus()
@@ -150,8 +158,7 @@ final class BackupController {
       try stopIfCancelled(cancel)
       advance(to: 75)
       stage = .processing
-      try await describe(cancel)
-      _ = try await parts.backup.verify(cancel: cancel)
+      try await settle(cancel)
       try stopIfCancelled(cancel)
       advance(to: 90)
       phase = .finished
@@ -177,6 +184,7 @@ final class BackupController {
   /// an earlier launch belong to the round).
   private func begin(_ trigger: BackupTrigger, cancel: CancelToken, progress: ((Int64) -> Void)?) async {
     phase = .running
+    stopRecheck()
     stage = .preparing
     running = cancel
     automaticPass = trigger.isAutomatic

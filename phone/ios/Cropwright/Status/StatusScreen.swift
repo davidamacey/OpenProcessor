@@ -16,6 +16,19 @@ struct StatusCard: View {
         Label(reason.words, systemImage: reason.symbol)
           .accessibilityIdentifier(reason == .paused ? "backup.paused" : "status.reason")
       }
+      if let status = controller.status, status.onServer > 0 {
+        Label(BackupWords.onServer(count: status.onServer), systemImage: "gearshape.2")
+          .accessibilityIdentifier("status.processing")
+      }
+      if let held = controller.serverProcessing.reason {
+        Label {
+          Text(verbatim: held)
+        } icon: {
+          Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+        }
+        .font(.footnote)
+        .accessibilityIdentifier("status.processingReason")
+      }
       LabeledContent("Last backup") {
         LastBackupTime(date: controller.tracker.lastBackup)
       }

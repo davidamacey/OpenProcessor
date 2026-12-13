@@ -110,10 +110,15 @@ import Testing
   }
 
   @Test func theEstimateCountsWhatIsWaitingAndWhatIsNotListedYet() {
-    let status = BackupStatus(backedUp: 90, waiting: 40, failed: 10)
+    let status = BackupStatus(backedUp: 90, onServer: 0, waiting: 40, failed: 10)
     #expect(BackupController.pending(assets: 300, status: status) == 40 + 160)
     #expect(BackupController.pending(assets: 100, status: status) == 40, "never negative")
     #expect(BackupController.pending(assets: 100, status: nil) == 100, "nothing is known yet")
+  }
+
+  @Test func filesTheServerHoldsAndIsStillProcessingAreKnownNotPending() {
+    let status = BackupStatus(backedUp: 60, onServer: 30, waiting: 40, failed: 10)
+    #expect(BackupController.pending(assets: 300, status: status) == 40 + 160)
   }
 
   @Test func anEstimateOfAScopeCountsOnlyItsAssets() async throws {

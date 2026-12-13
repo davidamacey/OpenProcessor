@@ -20,7 +20,7 @@ extension BackupController {
 
   static func pending(assets: Int, status: BackupStatus?) -> Int {
     guard let status else { return assets }
-    let known = Int(clamping: status.backedUp + status.waiting + status.failed)
+    let known = Int(clamping: status.backedUp + status.onServer + status.waiting + status.failed)
     return Int(clamping: status.waiting) + max(0, assets - known)
   }
 

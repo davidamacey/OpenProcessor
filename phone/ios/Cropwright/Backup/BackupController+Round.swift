@@ -20,7 +20,13 @@ extension BackupController {
     if end == .accepted { libraryTick += 1 }
     refreshStatus()
     if end == .accepted, sendMore() { return }
-    if transfers.pending == 0 { Task { await finishRound() } }
+    if transfers.pending == 0 { settlement = Task { await finishRound() } }
+  }
+
+  /// The background session delivered every event it held: the round they ended is settled before the system is told,
+  /// because the app may be suspended as soon as it is.
+  func eventsDelivered() async {
+    await settlement?.value
   }
 
   /// Hands over what became due while the round ran: a member is due once the server accepted its original.
@@ -34,8 +40,8 @@ extension BackupController {
     return true
   }
 
-  /// The last transfer of a round ended after the pass that started it: what the server accepted is described and
-  /// verified, "Last backup" moves to now, and the server hears of it.
+  /// The last transfer of a round ended after the pass that started it: what the server accepted is verified and
+  /// described, "Last backup" moves to now, and the server hears of it.
   private func finishRound() async {
     guard phase != .running, !isPaused, !settling, transfers.pending == 0 else { return }
     settling = true
@@ -47,8 +53,7 @@ extension BackupController {
     }
     let cancel = CancelToken()
     do {
-      try await describe(cancel)
-      _ = try await parts.backup.verify(cancel: cancel)
+      try await settle(cancel)
       markFinished()
     } catch {
       tracker.failed(AppModel.sentence(for: error))
@@ -67,9 +72,17 @@ extension BackupController {
   /// The most assets PhotoKit is asked about at once for their descriptions.
   static let describeBatch = 200
 
+  /// Proves what the server holds (a file it kept and has not finished with is processing: not sent again, not offered
+  /// for deletion), then sends the descriptions of the files that are proved.
+  func settle(_ cancel: CancelToken) async throws {
+    try await verify(cancel)
+    try await describe(cancel)
+  }
+
   /// Sends what PhotoKit knows of the assets whose files the server accepted since the last pass and of
-  /// the assets that changed in this one (the core skips those whose original is not on the server yet,
-  /// and the server keeps every field the person changed there).
+  /// the assets that changed in this one. The core describes only an asset whose original it proved; the
+  /// others (the server has not finished with them) stay queued for the next pass, and the server keeps
+  /// every field the person changed there.
   func describe(_ cancel: CancelToken) async throws {
     let refs = Array(parts.describeQueue.pending().union(changedThisPass))
     for start in stride(from: 0, to: refs.count, by: Self.describeBatch) where !cancel.isCancelled() {
@@ -79,8 +92,12 @@ extension BackupController {
         if let identifier = await identifier(of: ref) { assets[identifier] = ref }
       }
       let descriptions = await parts.scanner.describe(assets)
-      if !descriptions.isEmpty { _ = try await parts.backup.describe(descriptions: descriptions, cancel: cancel) }
-      parts.describeQueue.remove(batch)
+      var waiting: [String] = []
+      if !descriptions.isEmpty {
+        waiting = try await parts.backup.describe(descriptions: descriptions, cancel: cancel).skipped
+      }
+      parts.describeQueue.remove(batch.filter { !waiting.contains($0) })
+      parts.describeQueue.add(contentsOf: waiting)
     }
   }
 
@@ -136,5 +153,76 @@ extension BackupController {
       }
       self?.pulse = nil
     }
+  }
+}
+
+// MARK: Files the server is still processing
+
+extension BackupController {
+  /// Asks the server to prove the files it holds, and keeps what it says of the ones it has not finished with.
+  func verify(_ cancel: CancelToken) async throws {
+    let summary = try await parts.backup.verify(cancel: cancel)
+    watch(summary)
+  }
+
+  /// What a verify found. While files process and the app is open the phone looks again after the time the server
+  /// named, and the system is asked to wake the app for the same look when it is in the background.
+  /// https://developer.apple.com/documentation/backgroundtasks/bgtaskrequest/earliestbegindate
+  func watch(_ summary: VerifySummary) {
+    serverProcessing = ServerProcessing(summary)
+    guard let wait = serverProcessing.recheckAfter else { return endRecheck() }
+    parts.scheduleRefresh(TimeInterval(wait.components.seconds))
+    startRecheck()
+  }
+
+  /// One task looks again while files process, for at most `ServerProcessing.recheckLimit`: it waits, proves, describes
+  /// what was proved and reports. A pass, Pause and the app going to the background end it.
+  private func startRecheck() {
+    guard recheck == nil else { return }
+    let began = parts.clock()
+    let token = CancelToken()
+    recheckToken = token
+    recheck = Task { [weak self] in
+      while let self, !Task.isCancelled, let wait = serverProcessing.recheckAfter,
+        Duration.seconds(parts.clock().timeIntervalSince(began)) < ServerProcessing.recheckLimit
+      {
+        try? await parts.recheckSleep(wait)
+        guard !Task.isCancelled else { break }
+        // A pass or a settling under way verifies by itself and starts the next look.
+        guard phase != .running, !settling, !isPaused else { continue }
+        await recheckOnce(token)
+      }
+      self?.recheckEnded(token)
+    }
+  }
+
+  private func recheckOnce(_ cancel: CancelToken) async {
+    do {
+      try await settle(cancel)
+    } catch {
+      return
+    }
+    refreshStatus()
+    libraryTick += 1
+    await report(cancel)
+  }
+
+  private func recheckEnded(_ token: CancelToken) {
+    guard recheckToken === token else { return }
+    recheck = nil
+    recheckToken = nil
+  }
+
+  /// Nothing processes any more: the look-again task ends after the step it is in.
+  private func endRecheck() {
+    recheck?.cancel()
+    recheck = nil
+    recheckToken = nil
+  }
+
+  /// Ends the look-again task and the call it may have in flight (a pass, Pause, the app going to the background).
+  func stopRecheck() {
+    recheckToken?.cancel()
+    endRecheck()
   }
 }

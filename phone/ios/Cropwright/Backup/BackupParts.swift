@@ -41,4 +41,9 @@ struct BackupParts {
   var start: @MainActor @Sendable (BackupController) -> Void = { _ in }
   /// How often the server hears of a pass under way.
   var pulseInterval: Duration = .seconds(10)
+  /// Waits before the next look at files the server is still processing; a test replaces it.
+  var recheckSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Asks the system for an app-refresh run after this many seconds, so the files the server is still processing
+  /// are looked at again while the app is in the background.
+  var scheduleRefresh: @MainActor @Sendable (TimeInterval) -> Void = { _ in }
 }

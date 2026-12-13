@@ -39,9 +39,11 @@ enum BackgroundScheduler {
   }
 
   /// Asks for the next refresh and the next full scan (a request for a task already waiting replaces it).
-  static func schedule() {
+  /// `refreshIn` is the wait the server named for files it is still processing, else the usual quarter hour.
+  /// https://developer.apple.com/documentation/backgroundtasks/bgtaskrequest/earliestbegindate
+  static func schedule(refreshIn delay: TimeInterval = refreshAfter) {
     let next = BGAppRefreshTaskRequest(identifier: refresh)
-    next.earliestBeginDate = Date(timeIntervalSinceNow: refreshAfter)
+    next.earliestBeginDate = Date(timeIntervalSinceNow: delay)
     try? BGTaskScheduler.shared.submit(next)
     let scan = BGProcessingTaskRequest(identifier: fullScan)
     scan.requiresNetworkConnectivity = true
@@ -217,7 +219,10 @@ final class BackupCenter {
         scopeStore: scopeStore,
         device: DeviceFacts(
           name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion),
-        start: { BackUpNow.start($0) }))
+        start: { BackUpNow.start($0) },
+        scheduleRefresh: { [scheduled = environment.stub == nil] delay in
+          if scheduled { BackgroundScheduler.schedule(refreshIn: delay) }
+        }))
     controller = backupController
     attachSpace(core: core, library: library, environment: environment, settings: settings, reader: reader)
     startHeartbeat(backupController)
@@ -315,9 +320,16 @@ final class BackupCenter {
     session.connect()
   }
 
+  /// The session delivered every event: the round they ended is settled (proved, described, reported) first, then the
+  /// system hears that the events are handled.
+  /// https://developer.apple.com/documentation/foundation/urlsessiondelegate/urlsessiondidfinishevents(forbackgroundurlsession:)
   private func finishEvents() {
-    eventsFinished?()
+    let completion = eventsFinished
     eventsFinished = nil
+    Task {
+      await controller?.eventsDelivered()
+      completion?()
+    }
   }
 
   /// A pass each time the app comes to the foreground.
@@ -334,7 +346,10 @@ final class BackupCenter {
     }
     let resign = UIApplication.willResignActiveNotification
     NotificationCenter.default.addObserver(forName: resign, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated { BackupCenter.shared.heartbeat?.stop() }
+      MainActor.assumeIsolated {
+        BackupCenter.shared.heartbeat?.stop()
+        BackupCenter.shared.controller?.stopRecheck()
+      }
     }
   }
 }

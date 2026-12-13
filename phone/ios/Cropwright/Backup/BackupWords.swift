@@ -15,6 +15,11 @@ enum BackupWords {
     return String(localized: "\(number) photos and videos, \(size) left to back up")
   }
 
+  /// "12 on the server, processing": files the server holds safely and has not finished with.
+  static func onServer(count: UInt64) -> String {
+    String(localized: "\(count.formatted(.number)) on the server, processing")
+  }
+
   static func size(_ bytes: UInt64?) -> String {
     guard let bytes else { return String(localized: "Size not known yet") }
     return ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)

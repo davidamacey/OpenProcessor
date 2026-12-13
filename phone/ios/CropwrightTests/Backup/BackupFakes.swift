@@ -211,6 +211,15 @@ final class Tally: Sendable {
 }
 
 /// A switch a test flips and a part reads from any thread.
+/// The delays a part asks for from any thread, in order.
+final class Delays: Sendable {
+  private let value = Mutex<[TimeInterval]>([])
+
+  var all: [TimeInterval] { value.withLock { $0 } }
+
+  func add(_ delay: TimeInterval) { value.withLock { $0.append(delay) } }
+}
+
 final class Flag: Sendable {
   private let value = Mutex(false)
 
@@ -251,11 +260,17 @@ final class BackupRig {
   let lowPower = Flag()
   /// How many times the controller asked for a pass because the person chose what to back up.
   let starts = Tally()
+  /// The waits the controller asked the system to wake the app after, for files the server is still processing.
+  let refreshes = Delays()
   let describeQueue: DescribeQueue
   let controller: BackupController
   private let suite: String
 
-  init(_ assets: [LibraryAsset] = [], access: LibraryAccess = .full, scenario: StubScenario = .full) throws {
+  /// `recheckSleep` is what the controller waits with between looks at files the server is still processing.
+  init(
+    _ assets: [LibraryAsset] = [], access: LibraryAccess = .full, scenario: StubScenario = .full,
+    recheckSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  ) throws {
     library = FakeLibrary(assets, access: access)
     stub = try StubCoreFolder(scenario)
     (defaults, suite) = makeDefaults()
@@ -270,7 +285,8 @@ final class BackupRig {
         describeQueue: describeQueue, scopeStore: ScopeStore(folder: stub.folder.appendingPathComponent("data")),
         device: DeviceFacts(name: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0"),
         lowPower: { [lowPower] in lowPower.isOn }, start: { [starts] _ in starts.add() },
-        pulseInterval: .milliseconds(40)))
+        pulseInterval: .milliseconds(40), recheckSleep: recheckSleep,
+        scheduleRefresh: { [refreshes] delay in refreshes.add(delay) }))
   }
 
   deinit {
@@ -309,6 +325,14 @@ final class BackupRig {
   /// The server accepted this upload (a 201), as the session's answer would be recorded.
   func accept(_ key: ResourceKey) throws {
     _ = try CoreLedger(backup: backup).answered(
-      key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: 1)
+      key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: 1)
+  }
+
+  /// The server accepted this upload and named the photo (the answer's `OP-Image-Id`), as it does for every kept file.
+  func acceptNamed(_ key: ResourceKey, imageId: String) throws {
+    _ = try CoreLedger(backup: backup).answered(
+      key, status: 201,
+      headers: [HttpHeader(name: "OP-Result", value: "accepted"), HttpHeader(name: "OP-Image-Id", value: imageId)],
+      body: Data(), now: 1)
   }
 }
