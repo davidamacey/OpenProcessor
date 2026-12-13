@@ -32,7 +32,6 @@ import Download from '@lucide/svelte/icons/download';
 import Ellipsis from '@lucide/svelte/icons/ellipsis';
 import ExternalLink from '@lucide/svelte/icons/external-link';
 import Eye from '@lucide/svelte/icons/eye';
-import EyeClosed from '@lucide/svelte/icons/eye-closed';
 import EyeOff from '@lucide/svelte/icons/eye-off';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
 import Funnel from '@lucide/svelte/icons/funnel';
@@ -170,7 +169,6 @@ export const ICONS = {
   ellipsis: Ellipsis,
   'external-link': ExternalLink,
   eye: Eye,
-  'eye-closed': EyeClosed,
   'eye-off': EyeOff,
   'folder-open': FolderOpen,
   smile: Smile,

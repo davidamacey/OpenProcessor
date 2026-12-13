@@ -133,18 +133,9 @@ function plateLabel(filter: LibraryFilter): string {
     : (filter.plate_text ?? '');
 }
 
-/** The chips of the eyes and smile terms. */
+/** The chips of the smile term. */
 function expressionTerms(filter: LibraryFilter): FilterTerm[] {
   const out: FilterTerm[] = [];
-  if (filter.eyes) {
-    out.push({
-      id: 'eyes',
-      kind: 'other',
-      kindLabel: 'Eyes',
-      label: filter.eyes === 'open' ? 'Open' : 'Closed',
-      without: { ...filter, eyes: null },
-    });
-  }
   if (filter.smiling !== null) {
     out.push({
       id: 'smiling',

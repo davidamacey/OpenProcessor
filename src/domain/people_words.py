@@ -42,4 +42,4 @@ def no_vector(name: str | None) -> str:
     return f'Saved. This face has no match data, so it is not used to find more of {who}.'
 
 
-EXPRESSIONS_COVERED = 'Faces are covered in the app, so eyes and smiles are not offered.'
+EXPRESSIONS_COVERED = 'Faces are covered in the app, so smiles are not offered.'

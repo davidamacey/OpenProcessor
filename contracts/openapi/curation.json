@@ -37828,22 +37828,6 @@
             "description": "Any of these `event_id`s.",
             "title": "Event"
           },
-          "eyes": {
-            "anyOf": [
-              {
-                "enum": [
-                  "open",
-                  "closed"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "title": "Eyes"
-          },
           "favourite": {
             "anyOf": [
               {
@@ -121909,28 +121893,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -122868,28 +122830,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -123781,28 +123721,6 @@
               ],
               "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
-            }
-          },
-          {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
             }
           },
           {
@@ -125782,28 +125700,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -127631,28 +127527,6 @@
               ],
               "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
-            }
-          },
-          {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
             }
           },
           {
@@ -132525,28 +132399,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -135602,28 +135454,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -136927,28 +136757,6 @@
               ],
               "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
-            }
-          },
-          {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
             }
           },
           {
@@ -139321,28 +139129,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -141552,28 +141338,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -142434,28 +142198,6 @@
               ],
               "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
-            }
-          },
-          {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
             }
           },
           {
@@ -143798,28 +143540,6 @@
             }
           },
           {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
-            }
-          },
-          {
             "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
             "in": "query",
             "name": "smiling",
@@ -144516,28 +144236,6 @@
               ],
               "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
-            }
-          },
-          {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
             }
           },
           {
@@ -145299,28 +144997,6 @@
               ],
               "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
-            }
-          },
-          {
-            "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-            "in": "query",
-            "name": "eyes",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "open",
-                    "closed"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`open`: photos whose main faces all have open eyes; `closed`: a main face has closed eyes. Refused with 409 `faces_off` while faces are off or covered in the app.",
-              "title": "Eyes"
             }
           },
           {
