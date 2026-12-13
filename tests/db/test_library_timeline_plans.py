@@ -36,9 +36,9 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
 from src.db.repos import library_statistics
+from src.db.repos.library_tiles import TILES_SQL
 from src.domain.library_filter import LibraryFilterSpec, parse_bucket
 from src.services.library import query, timeline
-from src.services.library.tiles import TILES_SQL
 
 
 pytestmark = pytest.mark.db

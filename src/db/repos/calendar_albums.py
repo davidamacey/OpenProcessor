@@ -210,6 +210,17 @@ async def suggested_count(session: AsyncSession, project: uuid.UUID) -> int:
     )
 
 
+def _statement(sql: str) -> Any:
+    return text(sql)
+
+
+async def suggested_page(
+    session: AsyncSession, sql: str, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The rows of a page of suggested albums (``suggested_albums_page_sql``)."""
+    return [dict(r) for r in (await session.execute(_statement(sql), params)).mappings()]
+
+
 INSERT_MANY = text(
     'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, state, mode, '
     'calendar_event_key) '

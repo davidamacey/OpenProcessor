@@ -23,8 +23,6 @@ import dataclasses
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import text
-
 from src.db.queries.totals import rows_in_budget
 from src.db.repos import (
     library_albums,
@@ -100,7 +98,6 @@ if TYPE_CHECKING:
     from src.db.repos.share_reads import TileRow
 
 LINK_SORT_ID: Final = 'share_link'
-READ_ONLY: Final = text('SET TRANSACTION READ ONLY')
 _OWNING: Final = ('assigned', 'confirmed')
 _COUNT_CAP: Final = TOTAL_CAP
 
@@ -110,7 +107,7 @@ async def share_read(scope: ShareScope) -> AsyncIterator[AsyncSession]:
     """A transaction of the share's library that can read and nothing else (``SET TRANSACTION READ ONLY``: the
     database refuses a write, whatever a statement says)."""
     async with async_session_factory()() as session, project_tx(session, scope.project_id):
-        await session.execute(READ_ONLY)
+        await share_reads.set_read_only(session)
         yield session
 
 
@@ -611,7 +608,7 @@ async def not_shared(project: uuid.UUID, album: int) -> NotShared:
         shown.visible, shown.kept, shown.processed, shown.shared
     )
     async with async_session_factory()() as session, project_tx(session, project):
-        await session.execute(READ_ONLY)
+        await share_reads.set_read_only(session)
         rows = await rows_in_budget(
             session,
             statement,

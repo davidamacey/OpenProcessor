@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
 from src.db.queries.library_filter import facet_sql, refuse_pending_facets
+from src.db.repos.library_facets import facet_rows
 from src.db.session import project_tx
 from src.domain.country_names import country_name
 from src.domain.display_names import class_display_name
@@ -57,7 +56,7 @@ async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -
         params = {**built.params, 'facet_lim': q.limit}
         for field in asked:
             sql = facet_sql(field, built.where, limit_param='facet_lim')
-            rows = (await session.execute(text(sql), params)).all()
+            rows = await facet_rows(session, sql, params)
             out[field] = [
                 FacetValue(value=str(v), label=_NAMED.get(field, str)(str(lb)), count=int(n))
                 for v, lb, n, _total in rows

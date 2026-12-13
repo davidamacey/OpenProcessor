@@ -72,6 +72,14 @@ def link_count_stmt(where_shared: Sequence[str]) -> Any:
     return text(_LINK_COUNT.format(rule=_rule(where_shared)))  # nosec B608  constant text; every value is bound
 
 
+_READ_ONLY = text('SET TRANSACTION READ ONLY')
+
+
+async def set_read_only(session: AsyncSession) -> None:
+    """Make the rest of the transaction read-only: the database refuses a write, whatever a statement says."""
+    await session.execute(_READ_ONLY)
+
+
 async def link_page(
     session: AsyncSession,
     project: uuid.UUID,

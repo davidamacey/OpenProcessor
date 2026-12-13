@@ -18,8 +18,6 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.db.queries.library_filter.collections import suggested_albums_page_sql
 from src.db.queries.library_filter.objects import CalendarAlbumScope
 from src.db.repos import calendar_albums as repo
@@ -339,10 +337,9 @@ async def list_calendar_albums(
     after = _after(q.cursor)
     params: dict[str, Any] = {'project': project, 'lim': q.limit + 1, 'after': after}
     async with project_tx(session, project):
-        found = await session.execute(
-            text(suggested_albums_page_sql(after=after is not None)), params
+        rows = await repo.suggested_page(
+            session, suggested_albums_page_sql(after=after is not None), params
         )
-        rows = [dict(r) for r in found.mappings()]
         total = await repo.suggested_count(session, project)
         kept = rows[: q.limit]
         albums = await smart_albums.counted(session, project, kept)

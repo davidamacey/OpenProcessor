@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
 from src.config.projects import CORE_SLUG
 from src.core.logging import get_logger
 from src.db import vector_ddl
@@ -285,10 +283,7 @@ async def _vector_table_missing(session: AsyncSession, row: repo.ProjectRow) -> 
     """The qualified name of the first live space of ``row`` that has no vector table."""
     for space in await spaces_repo.list_spaces(session, row.id, live_only=True):
         table = vector_ddl.qualified_of(row.lock_key, space)
-        found = await session.execute(
-            text('SELECT to_regclass(:name) IS NOT NULL'), {'name': table}
-        )
-        if not found.scalar_one():
+        if not await core_repo.table_exists(session, table):
             return table
     return None
 

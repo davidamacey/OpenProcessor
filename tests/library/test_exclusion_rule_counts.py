@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import rule_counts_sql
 from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos import library_exclusions
 from src.domain.library_visibility import ActiveRule
 from src.schemas.curation.library_curate import ExclusionCoverage, ExclusionRule
 from src.schemas.curation.library_organise import sample
@@ -52,7 +53,7 @@ def test_over_the_budget_the_counts_are_unknown(monkeypatch: pytest.MonkeyPatch)
     async def over(_s: object, _st: object, _p: object, budget_ms: int) -> None:
         seen.append(budget_ms)
 
-    monkeypatch.setattr(exclusions, 'rows_in_budget', over)
+    monkeypatch.setattr(library_exclusions, 'rows_in_budget', over)
     covered, waiting = asyncio.run(exclusions._counts(None, SCOPE, [PERSON, DATES]))  # type: ignore[arg-type]
     assert (covered, waiting) == ([None, None], None)
     assert seen == [exclusions.RULE_COUNT_BUDGET_MS]
@@ -62,7 +63,7 @@ def test_inside_the_budget_the_counts_are_read(monkeypatch: pytest.MonkeyPatch) 
     async def inside(*_a: Any) -> list[tuple[int, ...]]:
         return [(4, 7, 2)]
 
-    monkeypatch.setattr(exclusions, 'rows_in_budget', inside)
+    monkeypatch.setattr(library_exclusions, 'rows_in_budget', inside)
     assert asyncio.run(exclusions._counts(None, SCOPE, [PERSON, DATES])) == ([4, 7], 2)  # type: ignore[arg-type]
 
 

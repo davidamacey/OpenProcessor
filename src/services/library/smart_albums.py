@@ -18,8 +18,6 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import (
@@ -32,16 +30,16 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.calendar import ALBUM_EVENT_FIELD
 from src.db.queries.library_filter.collections import (
-    SMART_ALBUM_COUNT_SQL,
-    SMART_ALBUM_DELETE_SQL,
-    SMART_ALBUM_INSERT_SQL,
     SMART_ALBUM_SQL,
     SMART_ALBUM_UPDATE_SQL,
     smart_albums_page_sql,
 )
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
-from src.db.queries.totals import rows_in_budget
-from src.db.repos import calendar_albums as calendar_albums_repo, library_calendar as calendar_repo
+from src.db.repos import (
+    calendar_albums as calendar_albums_repo,
+    library_calendar as calendar_repo,
+    library_smart_albums as smart_albums_repo,
+)
 from src.db.repos.photo_reads import pin_pictures
 from src.db.session import project_tx
 from src.domain import rule_presets as presets_domain
@@ -183,7 +181,9 @@ async def counted(
     )
     sql, params = page_statement(scope, rows)
     found = (
-        await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS) if sql else []
+        await smart_albums_repo.page_counts(session, sql, params, SMART_ALBUM_PAGE_BUDGET_MS)
+        if sql
+        else []
     )
     by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
     covers = await pin_pictures(session, [c for _n, c in by_row.values() if c is not None])
@@ -350,11 +350,10 @@ async def list_smart_albums(
     after = _after(q.cursor)
     params: dict[str, Any] = {'project': project_id, 'lim': q.limit + 1, 'after': after}
     async with project_tx(session, project_id):
-        found = await session.execute(text(smart_albums_page_sql(after=after is not None)), params)
-        rows = [dict(r) for r in found.mappings()]
-        total = (
-            await session.execute(text(SMART_ALBUM_COUNT_SQL), {'project': project_id})
-        ).scalar_one()
+        rows = await smart_albums_repo.album_page(
+            session, smart_albums_page_sql(after=after is not None), params
+        )
+        total = await smart_albums_repo.album_total(session, project_id)
         kept = rows[: q.limit]
         albums = await counted(session, project_id, kept)
     more = len(rows) > q.limit
@@ -368,7 +367,7 @@ async def list_smart_albums(
 async def _one(
     session: AsyncSession, project_id: uuid.UUID, sql: str, params: Mapping[str, Any]
 ) -> SmartAlbum:
-    found = (await session.execute(text(sql), {'project': project_id, **params})).mappings().first()
+    found = await smart_albums_repo.album_row(session, sql, project_id, params)
     if found is None:
         raise SmartAlbumNotFoundError(params['smart_album_id'])
     return (await counted(session, project_id, [dict(found)]))[0]
@@ -425,11 +424,7 @@ async def create_smart_album(
     """
     params = _write_params(body, await checked_rule(session, project_id, body.rule, body.kind))
     async with project_tx(session, project_id):
-        found = (
-            (await session.execute(text(SMART_ALBUM_INSERT_SQL), {'project': project_id, **params}))
-            .mappings()
-            .one()
-        )
+        found = await smart_albums_repo.insert_album(session, project_id, params)
         return (await counted(session, project_id, [dict(found)]))[0]
 
 
@@ -454,7 +449,7 @@ async def delete_smart_album(
     """Delete a smart album (no undo). Raises :class:`SmartAlbumNotFoundError`."""
     params = {'project': project_id, 'smart_album_id': _id(smart_album_id)}
     async with project_tx(session, project_id):
-        gone = (await session.execute(text(SMART_ALBUM_DELETE_SQL), params)).first()
+        gone = await smart_albums_repo.delete_album(session, params)
     if gone is None:
         raise SmartAlbumNotFoundError(smart_album_id)
 

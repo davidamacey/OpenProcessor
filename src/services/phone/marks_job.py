@@ -26,12 +26,10 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import text
-
 from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter.exclusions import RULES_SQL, ExclusionSql, active_rule
-from src.db.repos import phone_sync
+from src.db.queries.library_filter.exclusions import ExclusionSql, active_rule
+from src.db.repos import library_exclusions, phone_sync
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_visibility import PERSON_RULE, VIEW_LEVELS, ActiveRule, view_clauses
 from src.services.jobs.bound import bound_job_project
@@ -154,8 +152,7 @@ async def _with_current(
     session: AsyncSession, project: uuid.UUID, changes: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """The changes with the version each rule has now (``new``), read in one statement."""
-    found = await session.execute(text(RULES_SQL), {'project': project})
-    now = {str(r['rule_id']): dict(r) for r in found.mappings()}
+    now = {str(r['rule_id']): r for r in await library_exclusions.all_rules(session, project)}
     return [{**c, 'new': rule_version(now.get(str(c['rule_id'])))} for c in changes]
 
 

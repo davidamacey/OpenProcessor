@@ -16,9 +16,8 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.config.project_context import project_api_base
+from src.db.repos.library_tiles import tile_rows
 from src.domain.derived_keys import cache_key
 from src.domain.photo_alt import photo_alt
 from src.domain.video_analysis import analysis_state
@@ -37,34 +36,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.queries.item_filter.scope import FilterScope
-
-TILES_SQL = (
-    'SELECT s.photo_key, p.image_id, p.content_sha256, p.imohash, s.taken_local, s.favourite, s.pick, s.hidden, s.archived, '
-    's.trashed_at IS NOT NULL AS trashed, s.lat IS NOT NULL AS located, '
-    'COALESCE(d.aspect, p.width::real / p.height) AS aspect, d.thumbhash, pl.locality, '
-    'COALESCE(f.edited, false) AS edited, COALESCE(f.live, false) AS live, '
-    'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size, pc.projection, '
-    's.media_kind, lv.duration_s, lv.analysed_at IS NOT NULL AS analysed, '
-    'COALESCE(lv.analysed_to_s, 0) > 0 AS analysis_started, al.state AS analysis_state, '
-    'vp.playable_key IS NOT NULL AS preview_ready '
-    'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
-    'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
-    'LEFT JOIN photo_capture pc ON pc.photo_key = s.photo_key '
-    'LEFT JOIN library_videos lv ON lv.photo_key = s.photo_key '
-    'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.photo_key = s.photo_key '
-    "AND vp.mode = 'preview' AND vp.state = 'ready' "
-    "LEFT JOIN analysis_ledger al ON al.photo_key = s.photo_key AND al.kind = 'video_analysis' "
-    'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
-    'LEFT JOIN LATERAL (SELECT g.member_count FROM near_dup_runs r '
-    'JOIN near_dup_members nm ON nm.run_id = r.id '
-    'JOIN near_dup_groups g ON g.id = nm.group_id WHERE r.project_id = s.project_id '
-    "AND r.level = 'image' AND r.status = 'current' AND nm.purpose = 'dedup' "
-    'AND nm.member_id = s.photo_key) st ON true '
-    "LEFT JOIN LATERAL (SELECT bool_or(pf.role = 'edited' OR pf.recipe IS NOT NULL) AS edited, "
-    "bool_or(pf.role = 'motion') AS live, bool_or(pf.role = 'raw') AS raw "
-    'FROM photo_files pf WHERE pf.photo_key = s.photo_key) f ON true '
-    'WHERE s.photo_key = ANY(:keys) AND s.project_id = :project'
-)
 
 
 def _badges(row: RowMapping, *, serves_positions: bool) -> list[Any]:
@@ -144,10 +115,7 @@ async def keyed_tiles_for(
     project = scope.project_id
     if not photo_keys or project is None:
         return []
-    rows = await session.execute(
-        text(TILES_SQL), {'keys': sorted(set(photo_keys)), 'project': project}
-    )
-    by_key = {r['photo_key']: r for r in rows.mappings()}
+    by_key = await tile_rows(session, project, photo_keys)
     prefix = project_api_base()
     serves = scope.location_policy != 'drop'
     # one read of the engines' state per call, and none for a page of photos
@@ -181,4 +149,4 @@ async def tiles_for(
     return [tile for _key, tile in await keyed_tiles_for(session, scope, photo_keys)]
 
 
-__all__ = ['TILES_SQL', 'keyed_tiles_for', 'tiles_for']
+__all__ = ['keyed_tiles_for', 'tiles_for']
