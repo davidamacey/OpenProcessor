@@ -123,6 +123,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The memberless-alert delete probes each alert's members by key.** The `NOT EXISTS` became an anti join over a scan of every project's sightings; it is one probe of `pk_following_alert_sightings` per alert.
 - **The re-analysis read of videos that lack a stage probes each video's ledger row by its primary key.** The `NOT EXISTS` became an anti join that sorted or hashed the refusal rows; it is a per-video probe again.
 - **A burned copy names a fallback only with its method.** Revision `0092_outbound_fallback_check` makes `ck_outbound_copies_fallback` refuse a fallback with no method: the expression of revision `0082` was NULL there, and a CHECK passes a NULL.
 - **A photo's plate can be found by its look-alike key.** `box_state.text_key` (revision `0091_box_state_text_key`) is the look-alike key of a plate's stored fold as a stored generated column, and `ix_box_state_text_key` is on it: the expression index of revision `0081` could not be an index condition for the application role (`txt.lookalike_key` is not leakproof), so a read by key filtered every plate row of the project. Adding the column rewrites `box_state` once.

@@ -27,9 +27,11 @@ def test_the_delete_is_one_statement_scoped_to_the_project_that_probes_the_membe
     assert sql.startswith(
         'DELETE FROM following_alerts WHERE following_alerts.project_id = %(project_id_1)s'
     )
+    # one probe of the members per alert (a scalar subquery with a limit, which the planner never turns into an
+    # anti join over a scan of every project's sightings)
     assert (
-        'NOT (EXISTS (SELECT * FROM following_alert_sightings WHERE following_alert_sightings.alert_key = following_alerts.alert_key))'
-        in sql
+        'coalesce((SELECT true AS anon_1 FROM following_alert_sightings WHERE following_alert_sightings.alert_key = '
+        'following_alerts.alert_key LIMIT %(param_1)s::INTEGER), false) IS false' in sql
     )
     assert 'OFFSET' not in sql
     assert 'RETURNING' not in sql
