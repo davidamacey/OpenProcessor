@@ -629,6 +629,17 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'json': {'timeline': _timeline_document(p['member_image_id']), 'expected_revision': 0}
     },
     ('POST', '/library/events/rebuild'): lambda _p: {'json': {'scope': 'incremental'}},
+    # camera clocks: the world names no camera body, so a clock for a well-formed id nobody owns is a 404
+    # (LIBRARY_REFUSED), and so is a pair whose second photo no library holds
+    ('PUT', '/library/cameras/{camera_id}/clock'): lambda _p: {
+        'json': {
+            'segments': [{'raw_from': None, 'raw_to': None, 'offset_seconds': 60}],
+            'expected_revision': 0,
+        }
+    },
+    ('POST', '/library/cameras/clock_from_pair'): lambda p: {
+        'json': {'reference_image_id': p['image_id'], 'image_id': '0' * 31 + '1'}
+    },
     ('POST', '/library/memories/from_prompt'): lambda _p: {
         'json': {'prompt': 'the beach in summer', 'length': 'standard'}
     },
@@ -886,6 +897,22 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
             'the sweep names settings revision 0 on a library that has a settings row, so nothing is written and '
             'the revisions the other bodies name stay valid; the write is in '
             'tests/curation/test_video_processing_routes.py and the row in the database tier'
+        ),
+    ),
+    ('PUT', '/library/cameras/{camera_id}/clock'): (
+        404,
+        'not_found',
+        (
+            "the world's photos name no camera body, so the id the sweep gives names none in any library; the "
+            'clock of a real body is in tests/library/test_camera_clock_service.py and the database tier'
+        ),
+    ),
+    ('POST', '/library/cameras/clock_from_pair'): (
+        404,
+        'not_found',
+        (
+            'the second photo of the pair is one no library holds, so the answer is the 404 of a photo the '
+            'library does not show; the pair of two real photos is in tests/library/test_camera_clock_service.py'
         ),
     ),
     ('GET', '/library/phone/title_requests'): (

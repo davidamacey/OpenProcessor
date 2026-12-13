@@ -182,9 +182,10 @@ FILE_ERROR_KEY: Final = 'ExifTool:Error'
 
 ExifStatus = Literal['ok', 'absent', 'malformed', 'unknown']
 TimeSource = Literal[
-    'exif_original', 'exif_digitized', 'gps_utc', 'container', 'sidecar', 'user', 'none'
+    'exif_original', 'exif_digitized', 'gps_utc', 'container', 'sidecar', 'user', 'camera_clock', 'none'
 ]  # fmt: skip
-"""``user`` is written only by the fold of a ``capture_corrected`` claim, never by the reader."""
+"""``user`` is written only by the fold of a ``capture_corrected`` claim and ``camera_clock`` only by the fold of a
+camera's clock (``src.domain.camera_clock``), never by the reader."""
 OffsetSource = Literal[
     'exif_offset', 'gps_utc_delta', 'container_offset', 'make_table', 'track_utc_delta', 'user', 'none'
 ]  # fmt: skip
@@ -199,6 +200,7 @@ TIME_SOURCE_LABELS: Final[dict[str, str]] = {
     'container': 'Video file date',
     'sidecar': 'XMP sidecar file',
     'user': 'Set by you',
+    'camera_clock': 'Camera clock, corrected',
     'none': 'No time found',
 }
 #: The plain words for each offset source, one per value.

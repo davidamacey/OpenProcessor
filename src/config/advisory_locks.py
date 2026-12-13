@@ -144,3 +144,7 @@ STAGED_ANALYSIS_SWEEP = 111
 # project's "keep for N days" setting (plate text policy, raw_retention_days); the job itself is one at a time per
 # project by its exclusive group.
 PLATE_TEXT_RETENTION = 112
+# pg_advisory_xact_lock(113, hashtext(<project id>)): every write of a library's camera clocks (an edit and an undo), taken
+# first in the transaction, so two writers of one body's clock run one after the other and the second reads the first's
+# revision.
+LIBRARY_CAMERA_CLOCKS = 113

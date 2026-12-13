@@ -106,7 +106,7 @@ def _offset_source(row: Mapping[str, Any], *, corrected: bool, offset: int | Non
 def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -> CaptureWire:
     """The wire capture: the file's reading overlaid by the photo's folded time and position."""
     local, utc = row['taken_local'], row['taken_utc']
-    corrected = local is not None and row['time_source'] != row['read_time_source']
+    corrected = local is not None and row['time_source'] == CORRECTED_TIME_SOURCE
     offset = None if local is None or utc is None else int((local - utc).total_seconds() // 60)
     serial = row['camera_serial']
     return CaptureWire(

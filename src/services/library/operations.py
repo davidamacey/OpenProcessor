@@ -25,6 +25,7 @@ from src.domain.automation_words import undo_sentence as automation_undo_sentenc
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_operations import (
     AUTOMATION_RUN,
+    CAMERA_CLOCK,
     EXCLUSION_RULE_DELETE,
     FACE_DRAW,
     KIND_LABELS,
@@ -51,6 +52,7 @@ from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import (
     annotations as photo_acts,
+    camera_clocks,
     cleanup_merge,
     exclusions,
     imports,
@@ -245,6 +247,9 @@ async def _undo_by_kind(project: uuid.UUID, key: Any, kind: str, params: Any) ->
     if kind in MEDIA_OPERATION_KINDS:
         async with async_session_factory()() as session:
             return await media_trash.undo_media_operation(session, project, key, kind, params)
+    if kind == CAMERA_CLOCK:
+        async with async_session_factory()() as session:
+            return await camera_clocks.undo_clock(session, project, key, params)
     if kind == EXCLUSION_RULE_DELETE:
         async with async_session_factory()() as session:
             return await exclusions.undo_rule_delete(session, project, key, params)

@@ -42,6 +42,20 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='library_keyword_import',
         auto_resume=True,
     ),
+    # The photos of one camera body refolded under its clock, a chunk of 500 at a time by key; the events ledger of the
+    # photos whose time moved is opened and the stack passes run on them. The idempotent refold makes the edit and its
+    # undo the same job; one at a time per library, a kill resumes after the last chunk.
+    JobKind(
+        name='library_camera_clock_apply',
+        task_name='op.library_metadata.camera_clock_apply',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=60 * 60,
+        hard_limit_s=65 * 60,
+        max_queue_wait_s=24 * 3600,
+        exclusive_group='library_camera_clock_apply',
+        auto_resume=True,
+    ),
     # The report's result is the job's own result; the route starts it when the stored one is old.
     JobKind(
         name='library_metadata_report',

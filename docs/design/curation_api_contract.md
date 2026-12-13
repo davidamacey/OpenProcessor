@@ -3449,6 +3449,23 @@ import's own or none. `GET {L}/imports` (`cursor`, `limit`) answers `Imports`: `
 `src/db/repos/library_imports.py`; plans: `tests/db/test_library9_plans.py` (I1, I2). Undo: `forget_batch` then the claim
 walk (`src/services/library/operations.py`).
 
+## Camera clocks (plan 17, lane CQ12)
+
+`GET {L}/cameras` (`cursor`, `limit` up to 200) answers `Cameras`: the camera bodies the library's photos name, each a
+`Camera` with its `camera_id` (a UUID: the digest of the body's key, so no serial is on the wire), a served `name`, the last
+four characters of the serial (`serial_suffix`), its `segments` with served `words`, and its `revision`. The list is a loose
+scan of `ix_photo_capture_camera_digest` with no photo count. `PUT {L}/cameras/{camera_id}/clock` takes `CameraClockEdit`
+(the whole clock as `segments`, `expected_revision`, `dry_run`) and answers `CameraClockResult`: a dry run counts the body's
+photos and those whose time a person set one by one (`own_time_photos`, which the clock never moves) and writes nothing;
+otherwise it writes the operation `camera_clock` and the job `library_camera_clock_apply` in one transaction. 404 for a body
+no photo names, 422 for an offset of zero or beyond a year and a day or ranges that overlap, 409 `revision_conflict` with
+`current_revision`. `POST {L}/cameras/clock_from_pair` (`ClockPairRequest`) answers `ClockFromPair`: the offset that makes the
+second photo agree with the first, written nowhere. The undo (`POST {L}/operations/{op_id}/undo`) writes the earlier segments
+back and starts the same job; it is refused with 409 `revision_conflict` once the clock changed again. The job refolds the
+body's photos in chunks of 500 by key, opens the events ledger of the photos whose time moved, runs the edited-copy and
+RAW-pair passes (`stack_chain.after_time_change`; a stack the move left false is not taken apart, the next full run regroups
+it) and starts the events job. The files are never written.
+
 ## Clean-up page, chapter 9 (lane L-CU)
 
 `GET {L}/cleanup` answers `Cleanup`: one `CleanupCategory` per kind (`duplicate_files`, `near_copies`, `utility`, `blurry`,
