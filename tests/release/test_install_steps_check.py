@@ -268,7 +268,9 @@ def test_engines_needed_gets_the_preload_of_the_selected_groups_and_the_executor
     assert done.returncode == 0, done.stderr
     call = needed_call(env)
     assert '-e OP_FRAME_ENGINE_MODEL_DIR=/models' in call
-    assert '-e OP_FRAME_ENGINE_PRELOAD=scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8 ' in call
+    # the faces group installs the uint8 pair and the two models of the face landmarker (scripts/lib/model_groups.sh)
+    preload = 'scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2'
+    assert f'-e OP_FRAME_ENGINE_PRELOAD={preload} ' in call
     assert '-e OP_FRAME_ENGINE_EXECUTOR=tensorrt' in call
 
 
