@@ -59,9 +59,17 @@ class World:
 
 def sync_spaces_catalog(pg: PgDatabase) -> None:
     """A project create writes its default spaces against the shipped encoder catalog: a test that makes
-    a project without ``search_world`` or ``pg_registry`` before it calls this first."""
-    with Session(pg.engine('app')) as session:
-        sync_catalog(session)
+    a project without ``search_world`` or ``pg_registry`` before it calls this first.
+
+    The engine is disposed here: its pool would keep the connection open until the garbage collector
+    found the engine, and a seed recipe's build database cannot be renamed or copied while a session is on
+    it (https://docs.sqlalchemy.org/en/20/core/connections.html#engine-disposal)."""
+    engine = pg.engine('app')
+    try:
+        with Session(engine) as session:
+            sync_catalog(session)
+    finally:
+        engine.dispose()
 
 
 @contextmanager

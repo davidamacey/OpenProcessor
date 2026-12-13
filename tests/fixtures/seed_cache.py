@@ -54,6 +54,7 @@ STRATEGIES = frozenset({'FILE_COPY', 'WAL_LOG'})
 SEED_CONTAINER = 'op-test-seed-seed-pg-1'
 """Compose's own name for the one replica of ``seed-pg`` under the project ``op-test-seed`` (no container_name, D-54)."""
 _DOCKER_TIMEOUT_S = 30
+_END_SESSION_WAIT_MS = 5_000
 _PROBE_TIMEOUT_S = 3
 
 _REGISTRY_DDL = (
@@ -563,6 +564,7 @@ class SeedCache:
                 self._s.conninfo(build), autocommit=True, cursor_factory=psycopg.ClientCursor
             ) as conn:
                 handle, records = run_recipe(conn, seed)
+            self._end_sessions(build)
             final = policy.seed_name(seed.recipe_id, key, files_hash(records))
             with self._locks.hold('global', shared=True):
                 policy.retry_in_use(lambda: self._rename(build, final))
@@ -571,6 +573,22 @@ class SeedCache:
             self._drop(build)
             raise
         return _Entry(final, handle)
+
+    def _end_sessions(self, database: str) -> None:
+        """End every other session on a build database before it is renamed and copied.
+
+        ``ALTER DATABASE ... RENAME`` and ``CREATE DATABASE ... TEMPLATE`` refuse a database another session
+        is on (SQLSTATE 55006; https://www.postgresql.org/docs/18/sql-createdatabase.html, "no other sessions
+        can be connected to the template database"). A session left on the build can only be the recipe's
+        own, a pooled connection its process has not closed yet (the round of 13 Dec failed 10 setups so): no
+        one else knows the name, and this process holds the recipe's key exclusive. ``pg_terminate_backend``
+        with a timeout waits for each to exit (https://www.postgresql.org/docs/18/functions-admin.html)."""
+        with self._admin() as conn:
+            conn.execute(
+                'SELECT pg_terminate_backend(pid, %s) FROM pg_stat_activity '
+                'WHERE datname = %s AND pid <> pg_backend_pid()',
+                (_END_SESSION_WAIT_MS, database),
+            )
 
     def _rename(self, build: str, final: str) -> None:
         with self._admin() as conn:
