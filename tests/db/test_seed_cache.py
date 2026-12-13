@@ -137,6 +137,30 @@ def _thousand_rows(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     return _thousand_rows_named(conn, 'thousand')
 
 
+LEFT_OPEN: list[psycopg.Connection[Any]] = []
+"""The sessions ``_rows_and_a_session_left_open`` leaves on its build database, closed by its test."""
+
+
+def _rows_and_a_session_left_open(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    """A recipe whose process keeps a second connection on the build, as an undisposed pooled engine does."""
+    info = conn.info
+    LEFT_OPEN.append(
+        psycopg.connect(
+            host=info.host,
+            port=info.port,
+            user=info.user,
+            password=info.password,
+            dbname=info.dbname,
+        )
+    )
+    return _thousand_rows_named(conn, 'left-open')
+
+
+def _jit_of_the_session(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    row = conn.execute('SHOW jit').fetchone()
+    return {'jit': row[0] if row else None}
+
+
 def _count(scratch: Scratch, database: str) -> int:
     with scratch.connect(database) as conn:
         row = conn.execute('SELECT count(*) FROM seed_rows').fetchone()
@@ -222,6 +246,35 @@ def test_the_cached_seed_refuses_connections(scratch: Scratch) -> None:
                 'SELECT datallowconn, datistemplate FROM pg_database WHERE datname = %s', (cached,)
             ).fetchone()
         assert flags == (False, True)
+    finally:
+        scratch.drop(name)
+
+
+def test_a_session_the_recipe_left_on_its_build_does_not_stop_the_seed(scratch: Scratch) -> None:
+    """Renaming the build and copying it refuse a database with another session on it (SQLSTATE 55006); the
+    session a recipe left is its own, so the build ends it and the seed is cached and copied."""
+    host = scratch.cache()
+    seed = Seed(_rows_and_a_session_left_open)
+    try:
+        name, handle = scratch.copy(host, seed)
+    finally:
+        for left in LEFT_OPEN:
+            left.close()
+        LEFT_OPEN.clear()
+    try:
+        assert handle == {'rows': ROWS}
+        assert _count(scratch, name) == ROWS
+        assert scratch.entries(seed.recipe_id)
+    finally:
+        scratch.drop(name)
+
+
+def test_a_recipe_writes_with_jit_off(scratch: Scratch) -> None:
+    """As the product's writers do (``src/db/roles.py``): with JIT on, a function called once per row compiled
+    again on every row and the plate text seeds ran past every time limit."""
+    name, handle = scratch.copy(scratch.cache(), Seed(_jit_of_the_session))
+    try:
+        assert handle == {'jit': 'off'}
     finally:
         scratch.drop(name)
 

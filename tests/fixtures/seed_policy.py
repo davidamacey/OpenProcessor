@@ -25,8 +25,13 @@ SEED_MAX_AGE = timedelta(hours=6)
 """A seed writes ``now()``-relative times (``tests/db/_plan_seed.py``), so an entry older than this is not used."""
 RUN_STALE = timedelta(hours=2)
 BUILD_STALE = timedelta(minutes=30)
-LOCK_DEADLINE_S = 300.0
-"""Below the 400 s test timeout, so a wait on a peer's build ends with a named error and not a timeout."""
+SEED_SETUP_TIMEOUT_S = 1500.0
+"""pytest-timeout's limit, in place of the test's own, while a module's seed is looked up, built and copied
+(``fixtures.postgres``): a cold build of a product-size seed is a one-off setup, and under twelve workers on
+the seed server it ran past the 400 s test timeout (the round of 13 Dec). Below ``BUILD_STALE``, so the sweep
+never takes a build that is still within its limit for an abandoned one."""
+LOCK_DEADLINE_S = 1200.0
+"""Below ``SEED_SETUP_TIMEOUT_S``, so a wait on a peer's build ends with a named error and not a timeout."""
 LOCK_POLL_S = 0.2
 IN_USE_TRIES = 10
 IN_USE_PAUSE_S = 0.5

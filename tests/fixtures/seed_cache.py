@@ -47,13 +47,22 @@ DEFAULT_CACHE_GB = 200.0
 """Provisional: the wave 1 size log sets the real cap, never below 1.25 times the working set (plan 5.3,
 "Eviction"). Until then the cap is above any working set, so the cache evicts by age only."""
 COPY_STRATEGY = 'FILE_COPY'
-"""``FILE_COPY`` forces two checkpoints per copy, ``WAL_LOG`` writes the whole seed to the WAL
-(https://www.postgresql.org/docs/18/sql-createdatabase.html). ``FILE_COPY`` measured faster on an idle
-server; the wave 1 smoke chooses under 12-way contention."""
+"""The copy on a run's own server. ``FILE_COPY`` forces two checkpoints per copy, ``WAL_LOG`` writes the whole
+seed to the WAL (https://www.postgresql.org/docs/18/sql-createdatabase.html: ``FILE_COPY`` "forces the system to
+perform a checkpoint both before and after the creation of the new database. In some situations, this may have
+a noticeable negative impact on overall system performance"). On a per-worker server (data and WAL in RAM, no
+fsync, one worker) a checkpoint costs little and ``FILE_COPY`` measured faster."""
+PERSISTENT_COPY_STRATEGY = 'WAL_LOG'
+"""The copy on the seed server, which is durable, on disk and shared by every worker: there each ``FILE_COPY``
+checkpoint flushed and synced the dirty pages of every builder, and the next change of each page then logged a
+full page again. The round of 13 Dec (twelve workers) logged 406 checkpoints in 58 minutes, 300 of them forced at
+once (``immediate force wait``, 144 with the ``flush-all`` that only a ``FILE_COPY`` asks for), and 153 seed
+setups ran past the test timeout. A ``DROP DATABASE`` still forces one (``dropdb``)."""
 STRATEGIES = frozenset({'FILE_COPY', 'WAL_LOG'})
 SEED_CONTAINER = 'op-test-seed-seed-pg-1'
 """Compose's own name for the one replica of ``seed-pg`` under the project ``op-test-seed`` (no container_name, D-54)."""
 _DOCKER_TIMEOUT_S = 30
+_END_SESSION_WAIT_MS = 5_000
 _PROBE_TIMEOUT_S = 3
 
 _REGISTRY_DDL = (
@@ -144,6 +153,23 @@ def fingerprint_parts(conn: psycopg.Connection[Any]) -> dict[str, str]:
         row = conn.execute(_raw(policy.row_hash_sql(table, cols))).fetchone()
         parts[f'rows:{table}'] = str(row[0] if row else '')
     return parts
+
+
+RECIPE_OPTIONS = '-c jit=off'
+"""The session a recipe writes in has JIT off, as the product's writers do: the application role
+(``APP_ROLE_SETTINGS`` in ``src/db/roles.py``) and the migrations that write a row through a function per row
+(``schema_0058``, ``schema_0081``). A recipe is the superuser, with the server's ``jit = on``, and a statement
+whose estimate crosses ``jit_above_cost`` compiles again on every call of a function it calls once per row
+(https://www.postgresql.org/docs/18/jit-decision.html): ``txt.deletion_keys`` of a generated or loaded column
+took 16 ms a call with JIT and 0.2 ms without it (seed server, 13 Dec), and the plate text and privacy seeds
+ran past every time limit. JIT changes no row and no plan, only the time to run one."""
+
+
+def recipe_connection(conninfo: str) -> psycopg.Connection[Any]:
+    """The connection a recipe gets: autocommit, ``ClientCursor``, JIT off (``RECIPE_OPTIONS``)."""
+    return psycopg.connect(
+        conninfo, autocommit=True, cursor_factory=psycopg.ClientCursor, options=RECIPE_OPTIONS
+    )
 
 
 def _foreign_key_count(conn: psycopg.Connection[Any], tables: Sequence[str]) -> int:
@@ -559,10 +585,9 @@ class SeedCache:
         try:
             with self._locks.hold(f'base:{key[:16]}', shared=True):
                 self._create(build, base)
-            with psycopg.connect(
-                self._s.conninfo(build), autocommit=True, cursor_factory=psycopg.ClientCursor
-            ) as conn:
+            with recipe_connection(self._s.conninfo(build)) as conn:
                 handle, records = run_recipe(conn, seed)
+            self._end_sessions(build)
             final = policy.seed_name(seed.recipe_id, key, files_hash(records))
             with self._locks.hold('global', shared=True):
                 policy.retry_in_use(lambda: self._rename(build, final))
@@ -571,6 +596,22 @@ class SeedCache:
             self._drop(build)
             raise
         return _Entry(final, handle)
+
+    def _end_sessions(self, database: str) -> None:
+        """End every other session on a build database before it is renamed and copied.
+
+        ``ALTER DATABASE ... RENAME`` and ``CREATE DATABASE ... TEMPLATE`` refuse a database another session
+        is on (SQLSTATE 55006; https://www.postgresql.org/docs/18/sql-createdatabase.html, "no other sessions
+        can be connected to the template database"). A session left on the build can only be the recipe's
+        own, a pooled connection its process has not closed yet (the round of 13 Dec failed 10 setups so): no
+        one else knows the name, and this process holds the recipe's key exclusive. ``pg_terminate_backend``
+        with a timeout waits for each to exit (https://www.postgresql.org/docs/18/functions-admin.html)."""
+        with self._admin() as conn:
+            conn.execute(
+                'SELECT pg_terminate_backend(pid, %s) FROM pg_stat_activity '
+                'WHERE datname = %s AND pid <> pg_backend_pid()',
+                (_END_SESSION_WAIT_MS, database),
+            )
 
     def _rename(self, build: str, final: str) -> None:
         with self._admin() as conn:
@@ -704,9 +745,7 @@ def seed_handle(database: _SeededDatabase, seed: Seed) -> Mapping[str, Any]:
     on its own database), the recipe run on that database as it always was."""
     if database.seed:
         return database.seed
-    with psycopg.connect(
-        database.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with recipe_connection(database.conninfo('super')) as conn:
         return policy.normalise_handle(seed.recipe(conn))
 
 

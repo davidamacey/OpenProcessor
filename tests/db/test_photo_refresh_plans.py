@@ -203,7 +203,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     )
     _seed_derived(conn, project)
     analyse(conn, 'photos', 'ingest_source_files', 'ingest_sources', *LARGE[2:])
-    return {'project': str(project), 'source': source[0]}
+    return {'project': str(project), 'source': str(source[0])}
 
 
 PG_SEED = Seed(
@@ -238,7 +238,7 @@ def planner(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        yield conn, uuid.UUID(handle['project']), handle['source']
+        yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['source'])
 
 
 def _plan(

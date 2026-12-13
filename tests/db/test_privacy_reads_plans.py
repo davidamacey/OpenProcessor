@@ -132,10 +132,14 @@ def _seed_project(conn: psycopg.Connection[Any], project: uuid.UUID) -> dict[str
 @pytest.fixture(scope='module')
 def world(pg) -> Iterator[tuple[psycopg.Connection[Any], World]]:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # the seed writes as a recipe does, JIT off (``seed_cache.RECIPE_OPTIONS``): the text keys of each
+        # still box are a function call per row, which JIT compiled again for every row
+        conn.execute('SET jit = off')
         a, b = new_project(conn), new_project(conn)
         seed_photos(conn, [a, b], ROWS)
         clip_a = _seed_project(conn, a)
         _seed_project(conn, b)
+        conn.execute('RESET jit')
         for table in (
             'photos',
             'items',

@@ -20,7 +20,7 @@ import _library_people_seed as seed
 import psycopg
 import pytest
 from _app_plan import APP_ROLE, app_explain, app_plan_with_bodies
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _people_handle import people_from_handle, people_handle
 from _research_seed import make_project
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -175,7 +175,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     return people_handle(people)
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=(*PEOPLE_TABLES, 'photo_state', 'project_data_sizes'))
+PG_SEED = Seed(_seed)
+"""No ``defer_foreign_keys``: ``_other_projects_world`` writes the state rows of other projects past the foreign
+keys under ``session_replication_role = replica`` (they name no face or photo); re-added keys would refuse them."""
 
 
 @pytest.fixture(scope='module')

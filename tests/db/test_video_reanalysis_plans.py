@@ -30,7 +30,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return video_plans.seed_video_world(conn)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 def test_the_stored_choice_of_a_set_of_videos_is_read_by_their_key(world) -> None:

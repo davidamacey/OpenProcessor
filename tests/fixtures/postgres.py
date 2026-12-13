@@ -26,6 +26,7 @@ import greenlet
 import psycopg
 import pytest
 from fixtures import seed_cache, seed_policy
+from fixtures.seed_timeout import seed_setup_budget
 from psycopg import sql
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine, make_url
@@ -743,6 +744,7 @@ def build_seed_host(
         server_command=SERVER_COMMAND,
         run_id=run_id,
         worker=worker,
+        strategy=seed_cache.PERSISTENT_COPY_STRATEGY if choice.url else seed_cache.COPY_STRATEGY,
     )
     return _SeedHost(seed_cache.SeedCache(setup), cache_server)
 
@@ -791,7 +793,8 @@ def _database_copy(
         host: _SeedHost = request.getfixturevalue('_seed_host')
         server = host.server
         name = seed_policy.copy_name(_RUN_ID, worker, next(_counter))
-        handle = host.cache.copy_into(seed, name)
+        with seed_setup_budget():
+            handle = host.cache.copy_into(seed, name)
     database = PgDatabase(
         server, _settings_for(server, name, secrets), seed=MappingProxyType(dict(handle))
     )
@@ -825,16 +828,24 @@ def two_sessions(pg: PgDatabase) -> Iterator[tuple[Session, Session]]:
 
 
 @pytest.fixture
-def pg_env(pg: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> Iterator[PgDatabase]:
+def pg_env(pg: PgDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[PgDatabase]:
     """Point this process's settings at ``pg`` and drop the engines a test built.
 
     It sets no ``WEB_CONCURRENCY``: only the API has one, so a test that exercises the API engine
     sets it itself and a test that calls a service binds ``bound_async_engine``.
+
+    The store is a folder under ``tmp_path`` unless the test set ``OP_STORAGE_URL`` first (``export_store``,
+    ``fake_bucket``). No ``api-py`` or ``jobs`` worker starts without one (``require_front_settings``), and
+    a service the test calls may write or delete under it: a photo erase deletes the photo's burned copies
+    under ``exports/outbound/`` (``src/services/erasure/files.py``).
     """
+    from src.config.storage import STORAGE_URL_VAR
     from src.db import engine as db_engine
 
     for name, value in pg.environ().items():
         monkeypatch.setenv(name, value)
+    if STORAGE_URL_VAR not in os.environ:
+        monkeypatch.setenv(STORAGE_URL_VAR, f'file://{tmp_path / "op_store"}')
     yield pg
     for engine in list(db_engine._engines.values()):  # test-only cache reset
         (engine.sync_engine if hasattr(engine, 'sync_engine') else engine).dispose()

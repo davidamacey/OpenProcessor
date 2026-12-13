@@ -259,7 +259,7 @@ def _seed_feed(conn: psycopg.Connection) -> dict[str, Any]:
             (project, status, *profile),
         ).fetchone()
         assert run is not None
-        runs.append(run[0])
+        runs.append(str(run[0]))
         conn.execute(
             'WITH ks AS (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
             'WHERE project_id = %(project)s ORDER BY photo_key LIMIT 20000), '

@@ -223,7 +223,7 @@ def world(pg):
 ```
 
 - `Seed` lives in the new `tests/fixtures/seed_cache.py`. A recipe gets one superuser connection
-  (autocommit, `ClientCursor`) on the database being built. It writes only rows in that database: no
+  (autocommit, `ClientCursor`, `jit = off` as the application role has it) on the database being built. It writes only rows in that database: no
   files, no environment reads, no subprocess, nothing outside it. It returns a JSON-serialisable mapping,
   the **handle**.
 - `pg` reads `PG_SEED` and `pg_module_own` reads `PG_MODULE_OWN_SEED` from `request.module`. The database
@@ -296,12 +296,18 @@ not against a list of source files:
 It sits outside the copied databases, so no test ever sees it (the alembic `check` tests would refuse
 an extra table).
 
-**Locks, all bounded.** `pg_try_advisory_lock` (and the `_shared` form) is retried with a deadline of 300 s,
-below the 400 s test timeout. On timeout the worker fails with a named error,
+**Locks, all bounded.** `pg_try_advisory_lock` (and the `_shared` form) is retried with a deadline of 1,200 s,
+below the seed setup limit. On timeout the worker fails with a named error,
 `SeedBuildBusy(recipe, holder)`, where the holder is read from `pg_locks` and the holder's
 `application_name` (which carries the run id). Builders and evictors take the recipe's key
 **exclusive**. A worker copying a hit takes it **shared**, so copies run in parallel and an eviction
 cannot drop a template mid-copy.
+
+**The seed setup limit.** While a module's seed is looked up, built and copied, pytest-timeout's timer runs
+with `SEED_SETUP_TIMEOUT_S = 1500` (`tests/fixtures/seed_timeout.py`, through pytest-timeout's own
+`pytest_timeout_cancel_timer` / `pytest_timeout_set_timer` hooks) instead of the test's 400 s, and the test's
+own timer starts again after it. A cold build at product size under twelve workers ran past 400 s (153 setups
+in the round of 13 Dec). The limits nest: lock deadline < setup limit < `BUILD_STALE` (30 min).
 
 **The flow for one seeded module:**
 
@@ -317,8 +323,9 @@ cannot drop a template mid-copy.
    <name>`; `ALTER DATABASE <name> WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`; insert the row last.
    Then copy as for a hit.
 5. The copy is `CREATE DATABASE op_t_<run>_<worker>_<n> TEMPLATE <name> STRATEGY <S>`, where `<S>` is
-   chosen by the wave 1 smoke (`FILE_COPY` forces two checkpoints per copy on a shared server; `WAL_LOG`
-   writes the whole seed to WAL). `CREATE` and `RENAME` retry up to 10 times, 0.5 s apart, on SQLSTATE
+   `FILE_COPY` on a run's own server (RAM, no fsync: measured faster) and `WAL_LOG` on the seed server
+   (`FILE_COPY` forces two checkpoints per copy, and on that durable shared server they flushed every
+   builder's pages: 406 checkpoints in 58 min in the round of 13 Dec). `CREATE` and `RENAME` retry up to 10 times, 0.5 s apart, on SQLSTATE
    55006 ("being accessed by other users"): a client's `close()` returns before its backend has exited.
 6. Yield the copy as today (row-level-security guard registered, dropped at module end). Each copy
    updates the run's `heartbeat_at`.
@@ -360,11 +367,15 @@ Seeds are never shrunk, because that would weaken a plan test.
 `docker/test/compose.seed.yml`, always run with `docker compose -p op-test-seed`:
 
 - service `seed-pg`, image `${POSTGRES_IMAGE}` (the tag the fixture builds), `restart: unless-stopped`, a
-  `pg_isready` healthcheck, `shm_size: 1gb`, published on `127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}`
+  `pg_isready` healthcheck, `shm_size: 16gb` (a parallel index build takes a `maintenance_work_mem`
+  segment of 1 GB from `/dev/shm`, and twelve workers build at once: 1gb failed in the round of 13 Dec),
+  published on `127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}`
   (4620 is free on the host and unused in the repository; it goes into the port list of `CLAUDE.md`);
 - command: the shared settings of `SERVER_COMMAND` **with durability on**: `fsync = on`,
   `full_page_writes = on`, `synchronous_commit = on`. Seeds are built rarely, so durability costs little.
-  A cache that outlives the run must not hold a seed damaged by a crash;
+  A cache that outlives the run must not hold a seed damaged by a crash. `max_wal_size = 32GB`, not the
+  workers' 1GB (their WAL is RAM): on disk at 1GB twelve builders checkpointed every few seconds, each
+  checkpoint made every next page change log a full page, and builds ran past the test timeout;
 - data in a bind mount, `<main checkout>/.claude/cache/test-seed-pg/` (the main checkout is found with
   `git rev-parse --git-common-dir`, so every worktree shares one cache). It is on the NVMe drive, never a
   Docker volume: Docker's data root on this host is a network drive. Seeded modules therefore run on
@@ -721,7 +732,7 @@ flip means no.
 | One shared seed server couples the seeded modules (the reason per-worker servers came in) | Only seeded modules use it; copies take a shared lock and run in parallel; the copy strategy is chosen under 12-way contention in the smoke; the fallback is to stop the seed server (same code path, per-run cache) |
 | Crashed runs leak databases on the persistent server | The orphan sweep (runs, heartbeats, `_build` age, rows without databases); test 7 |
 | A crash damages a cached seed | `fsync = on`, `full_page_writes = on` on the seed server; the boot check drops every entry after a recovery; test 8 |
-| A peer's long build looks like a hang | Bounded lock waits (300 s), then `SeedBuildBusy` naming the holder |
+| A peer's long build looks like a hang | Bounded lock waits (1,200 s), then `SeedBuildBusy` naming the holder |
 | Disk use on the local data drive | The cap is sized from the measured working set in wave 1; the size is reported in wave 2; removing the cache folder is an owner-run clean-up |
 | The commit tier misses a break | It is labelled PARTIAL on screen and in the JUnit; `gate_verdict.py` refuses it as proof; the triggers cover migrations, fixtures and the isolation sweep; the CI job and the wave sweep are the gates; L9 measures recall |
 | Lanes running db commit tiers in parallel load the host | Lanes never run it (owner, 12 Dec); the coordinator runs the commit tier at merge |

@@ -89,20 +89,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     return {'project': str(project), 'owner': owner}
 
 
-PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        'project_members',
-        'users',
-        'user_sessions',
-        'api_keys',
-        'auth_flows',
-        'audit_events',
-        'user_source_roots',
-        'passkeys',
-        'project_data_sizes',
-    ),
-)
+PG_SEED = Seed(_seed)
+"""No ``defer_foreign_keys``: the loaders run under ``session_replication_role = replica`` and write the
+memberships, keys and sessions of people the seed does not create; re-added keys would refuse them."""
 
 
 @pytest.fixture(scope='module')

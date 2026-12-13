@@ -355,13 +355,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     }
 
 
-PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        'photos', 'items', 'item_state', 'photo_state', 'photo_places', 'entities', 'entity_state',
-        'membership_state', 'person_details', 'print_documents', 'text_lines',
-    ),
-)  # fmt: skip
+PG_SEED = Seed(_seed)
+"""No ``defer_foreign_keys``: the planner and birthday worlds load under ``session_replication_role =
+replica`` and name photos and people they do not write; re-added keys would refuse them."""
 
 
 @pytest.fixture(scope='module')

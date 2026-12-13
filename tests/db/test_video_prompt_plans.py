@@ -28,7 +28,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return video_plans.seed_video_world(conn)
 
 
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 @pytest.fixture(scope='module')

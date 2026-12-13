@@ -16,15 +16,7 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE, app_explain, rows_read
-from _library9_frame import (
-    assert_plan,
-    explain,
-    named,
-    planner_frame,
-    planner_tables,
-    psycopg_style,
-    seed_planner,
-)
+from _library9_frame import assert_plan, explain, named, planner_frame, psycopg_style, seed_planner
 from _storage_seed import analyser
 from _video_world import SEEDED
 from fixtures.seed_cache import Seed
@@ -1208,11 +1200,9 @@ def _seed(conn: Any) -> dict[str, str]:
     return seed_video_world(conn)
 
 
-VIDEO_WORLD_TABLES = planner_tables(SEEDED)
-PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=VIDEO_WORLD_TABLES)
-"""Keep last: the tables are those of every loader above. The modules that re-export ``planner`` and
-``world`` declare a recipe of their own over ``seed_video_world`` and ``VIDEO_WORLD_TABLES`` (the cache
-keys a seed by the module that declares it)."""
+PG_MODULE_OWN_SEED = Seed(_seed)
+"""The modules that re-export ``planner`` and ``world`` declare a recipe of their own over
+``seed_video_world`` (the cache keys a seed by the module that declares it)."""
 
 
 @pytest.fixture(scope='module')
