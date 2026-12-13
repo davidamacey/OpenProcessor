@@ -1,0 +1,134 @@
+# Opt-in overlay: the SQL and API speed audit's measurement stack (plan docs/design/v080_rust/18_sql_and_api_speed_audit_plan.md
+# section 5.1). It builds nothing and mounts no source: it reuses the images and the harness the wave already built,
+# and pins the box the numbers are taken on.
+#
+#   export OP_TEST_IMAGE_TAG=<the wave's image tag>
+#   export OP_SQLAUDIT_POSTGRES_IMAGE=<the postgres image the wave built, e.g. op-live-built-postgres:latest>
+#   export VERIFY_COMPOSE_PROJECT=op-sqlaudit VERIFY_CONTAINER_PREFIX=op-sqlaudit
+#   export API_WORKERS=16 OP_API_REPLICAS=1
+#   export OP_SQLAUDIT_SUT_CPUS=0-15            # the 16 cores of the box under test; Locust runs on the others
+#   export OP_SQLAUDIT_PGDATA=$PWD/artifacts_local/sqlaudit/pgdata   # made first: mkdir -p, owner-writable
+#   docker compose -p op-sqlaudit -f docker/test/compose.yml -f docker/test/compose.built.yml \
+#     -f docker/test/compose.scale.yml -f docker/test/compose.sqlaudit.yml up -d --no-build --wait
+#
+# * A reference box of 16 cores and 64 GB, pinned in this file and not read from the host: PostgreSQL's memory is
+#   what scripts/lib/host_sizing.sh `postgres_memory_for_host` prints for OP_HOST_MEM_MB=65536 (16 GB container,
+#   shared_buffers 4 GB, effective_cache_size 12 GB, work_mem 32 MB, maintenance_work_mem 1 GB); the product's
+#   command otherwise (max_connections 400, random_page_cost 1.1, the preload list, pg_stat_statements.max 10000,
+#   track_io_timing, log_lock_waits). The one confirmation row at the 16 GB default sets the OP_PG_* variables below.
+# * `auto_explain.log_min_duration` is NOT in the command: a server option on the command line outranks
+#   `ALTER SYSTEM`, so scripts/bench/sqlaudit/pass_settings.py owns it (pass A sets the product's 500ms, pass B 20ms).
+# * No measurement-overhead setting here: pass B's settings are switched at run time.
+# * `cpuset` pins the database, the API, the front and the workers to OP_SQLAUDIT_SUT_CPUS together.
+# * PGDATA is a bind mount under the checkout's git-ignored artifacts_local/sqlaudit/, never the Docker root.
+#   `create_host_path: false` makes a missing folder an error instead of a root-owned folder in the checkout.
+# * `cap_add: [SYS_PTRACE]` on `api` only, for py-spy.
+# * Locust targets the front direct on OP_SQLAUDIT_FRONT_PORT (one replica; the budgets are server time at the front),
+#   or the proxy of compose.scale.yml on VERIFY_API_PORT (the two-replica row; the proxy hop is measured on /live and
+#   subtracted). The api accepts both as loopback origins.
+#
+# https://docs.docker.com/reference/compose-file/merge/ (`!reset`, `!override`), .../services/#cpuset, .../services/#cap_add
+x-sut-cpus: &sut_cpus ${OP_SQLAUDIT_SUT_CPUS:?set OP_SQLAUDIT_SUT_CPUS to the cores of the box under test, e.g. 0-15}
+
+services:
+  postgres:
+    image: ${OP_SQLAUDIT_POSTGRES_IMAGE:?set OP_SQLAUDIT_POSTGRES_IMAGE to the postgres image already built}
+    build: !reset null
+    command: !override
+      - postgres
+      - -c
+      - max_connections=400
+      - -c
+      - shared_buffers=${OP_PG_SHARED_BUFFERS:-4096MB}
+      - -c
+      - effective_cache_size=${OP_PG_EFFECTIVE_CACHE_SIZE:-12288MB}
+      - -c
+      - work_mem=${OP_PG_WORK_MEM:-32MB}
+      - -c
+      - maintenance_work_mem=${OP_PG_MAINTENANCE_WORK_MEM:-1024MB}
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
+      - -c
+      - auto_explain.sample_rate=1
+      - -c
+      - track_io_timing=on
+      - -c
+      - pg_stat_statements.max=10000
+      - -c
+      - log_lock_waits=on
+      # scripts/curation/seed_live_harness.py checks this name
+      - -c
+      - cluster_name=op-live-harness
+    volumes:
+      - type: bind
+        source: ${OP_SQLAUDIT_PGDATA:?set OP_SQLAUDIT_PGDATA to artifacts_local/sqlaudit/pgdata, made first}
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+    shm_size: 256m
+    cpuset: *sut_cpus
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_PG_MEM_LIMIT:-16g}
+
+  # Shares the postgres image anchor of compose.yml; without this it would name an image nobody built.
+  backup-verify-db:
+    image: ${OP_SQLAUDIT_POSTGRES_IMAGE:?set OP_SQLAUDIT_POSTGRES_IMAGE to the postgres image already built}
+
+  api:
+    cap_add:
+      - SYS_PTRACE
+    cpuset: *sut_cpus
+    environment:
+      # one knob, no default: the number of workers is part of the measurement (the reference box is 16)
+      WEB_CONCURRENCY: ${API_WORKERS:?set API_WORKERS (16 for the reference box)}
+      OP_LOOPBACK_PORTS: 4603,5184,${VERIFY_API_PORT:-14701},${OP_SQLAUDIT_FRONT_PORT:-14730}
+
+  front:
+    ports:
+      - ${OP_SQLAUDIT_FRONT_PORT:-14730}:8000
+    cpuset: *sut_cpus
+
+  valkey:
+    cpuset: *sut_cpus
+  frame-engine:
+    cpuset: *sut_cpus
+  jobs-worker:
+    cpuset: *sut_cpus
+  interactive-worker:
+    cpuset: *sut_cpus
+  periodic-worker:
+    cpuset: *sut_cpus
+  jobs-beat:
+    cpuset: *sut_cpus
+  assist-loop-worker:
+    cpuset: *sut_cpus
+  cluster-worker:
+    cpuset: *sut_cpus
+  library-worker:
+    cpuset: *sut_cpus
+  library-scan-worker:
+    cpuset: *sut_cpus
+  media-remux-worker:
+    cpuset: *sut_cpus
+  media-transcode-worker:
+    cpuset: *sut_cpus
+  media-analyse-worker:
+    cpuset: *sut_cpus
+  open-vocab-worker:
+    cpuset: *sut_cpus
+  autolabel-worker:
+    cpuset: *sut_cpus
+  export-worker:
+    cpuset: *sut_cpus
+  probe-worker:
+    cpuset: *sut_cpus
+  eval-worker:
+    cpuset: *sut_cpus
+  arbiter-worker:
+    cpuset: *sut_cpus
