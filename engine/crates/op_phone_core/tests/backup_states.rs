@@ -99,6 +99,7 @@ fn seed(store: &mut Store, refs: &[(&str, AssetState)]) {
                 let kept = [VerifyOutcome {
                     item_ref: format!("photo:{r}"),
                     result: VerifyResult::Kept,
+                    reason: None,
                 }];
                 apply_verify(store, &kept).unwrap();
             }
@@ -180,7 +181,12 @@ fn a_deleted_asset_the_server_holds_keeps_its_state_and_id_and_is_marked() {
             ("other", AssetState::Verified),
         ],
     );
-    let waiting_before = backup_counts(store.conn()).unwrap();
+    let counts_before = backup_counts(store.conn()).unwrap();
+    assert_eq!(
+        (counts_before.on_server, counts_before.waiting),
+        (2, 0),
+        "present and uploaded are on the server, not left to send"
+    );
     let marked = deleted(&mut store, &["present", "uploaded", "verified"], 7);
     assert_eq!(marked, 3);
     for (r, state) in [
@@ -196,13 +202,13 @@ fn a_deleted_asset_the_server_holds_keeps_its_state_and_id_and_is_marked() {
     assert_eq!(row(&store, "other").unwrap().local_deleted_ms, None);
     let after = backup_counts(store.conn()).unwrap();
     assert_eq!(
-        after.backed_up, waiting_before.backed_up,
+        after.backed_up, counts_before.backed_up,
         "a verified copy still counts"
     );
     assert_eq!(
-        after.waiting,
-        waiting_before.waiting - 2,
-        "present and uploaded leave the waiting count"
+        (after.on_server, after.waiting),
+        (0, 0),
+        "present and uploaded leave the on-the-server count"
     );
     // A mark is set once: a second call does not move it.
     deleted(&mut store, &["present"], 99);
@@ -222,6 +228,7 @@ fn a_deleted_resource_that_the_library_then_calls_missing_is_never_due() {
     let lost = ["v", "w"].map(|r| VerifyOutcome {
         item_ref: format!("photo:{r}"),
         result: VerifyResult::Missing,
+        reason: None,
     });
     apply_verify(&mut store, &lost).unwrap();
     let due = plan_uploads(&store, 0, 10).unwrap();

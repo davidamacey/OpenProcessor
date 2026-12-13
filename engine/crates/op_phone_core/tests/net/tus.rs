@@ -86,7 +86,7 @@ async fn append(State(tus): State<Shared>, headers: HeaderMap, body: Bytes) -> i
     out.insert("upload-offset", HeaderValue::from(tus.data.len()));
     if tus.data.len() as u64 == tus.length {
         out.insert("op-image-id", HeaderValue::from_static("srv-1"));
-        out.insert("op-result", HeaderValue::from_static("ingested"));
+        out.insert("op-result", HeaderValue::from_static("accepted"));
     }
     (StatusCode::NO_CONTENT, out).into_response()
 }
@@ -154,7 +154,7 @@ async fn an_interrupted_upload_continues_from_the_offset_the_server_holds() {
         .unwrap();
 
     assert_eq!(outcome.image_id, "srv-1");
-    assert_eq!(outcome.result, "ingested");
+    assert_eq!(outcome.result, "accepted");
     let tus = tus.lock().unwrap();
     assert_eq!(tus.data, data, "every byte arrived, once");
     assert_eq!(

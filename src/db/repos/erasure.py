@@ -337,6 +337,12 @@ WHERE s.id = f.source_id AND s.project_id = :p AND f.image_id = ANY(:wire_texts)
         """DELETE FROM job_items i USING jobs j
 WHERE j.id = i.job_id AND j.project_id = :p AND i.item_id = ANY(:wire_texts)"""
     ),
+    # a failed upload names the photo by the id the hook answered (uq_phone_uploads_original_id); a live row is the
+    # job's work and counts as a reference to its original, so only the refused ones go
+    'phone_uploads': text(
+        """DELETE FROM phone_uploads WHERE project_id = :p AND role = 'original' AND state = 'failed'
+  AND image_id = ANY(:wires)"""
+    ),
     # a duplicate verdict names its second member only by wire id (ix_claims_dup_verdict)
     'claims': text(
         """DELETE FROM claims WHERE project_id = :p AND kind = 'duplicate_verdict'
@@ -507,13 +513,19 @@ async def clear_pending(
     return tuple(r.pending_files), dict(r.counts)
 
 
-# Rows of the project that still name each original by its SHA-256: uq_photos_sha256 and
-# ix_photo_files_sha256 (both on (project_id, content_sha256), bytea); hex text in, hex keys out.
+# Rows of the project that still name each original by its SHA-256: uq_photos_sha256, ix_photo_files_sha256 and
+# uq_phone_uploads_content (all on (project_id, content_sha256, ...), bytea); hex text in, hex keys out. A phone's
+# accepted upload that is not finished (queued, waiting or processing) names the bytes before any photo does: the
+# hook keeps the object, writes the row under this original's lock, and the job stores the photo later. A refused
+# upload is no reference: its row is kept to answer verify, and a sent-again file is kept again before its row moves.
 _ROWS_NAMING_ORIGINAL = text(
     """SELECT h AS sha,
   (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = decode(h, 'hex'))
   + (SELECT count(*) FROM photo_files f
-     WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex')) AS n
+     WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex'))
+  + (SELECT count(*) FROM phone_uploads u
+     WHERE u.project_id = :p AND u.content_sha256 = decode(h, 'hex')
+       AND u.state IN ('queued', 'waiting', 'processing')) AS n
 FROM unnest(CAST(:hexes AS text[])) AS h"""
 ).bindparams(bindparam('hexes', type_=_TEXTS))
 
@@ -521,7 +533,7 @@ FROM unnest(CAST(:hexes AS text[])) AS h"""
 async def count_rows_naming_original(
     session: AsyncSession, project_id: uuid.UUID, sha256_hexes: Sequence[str]
 ) -> dict[str, int]:
-    """How many ``photos`` and ``photo_files`` rows of the project name each original (hex)."""
+    """How many ``photos``, ``photo_files`` and unfinished ``phone_uploads`` rows of the project name each original (hex)."""
     wanted = sorted(set(sha256_hexes))
     if not wanted:
         return {}

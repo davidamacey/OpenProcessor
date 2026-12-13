@@ -19,6 +19,7 @@ from src.clients import model_residency
 from src.config.cluster_profile import DEFAULT_REFRESH_INTERVAL_S, REFRESH_INTERVAL_ENV
 from src.config.env import env_float, env_int, env_str
 from src.config.footprint import sequencer_enabled
+from src.domain.phone_processing import DRAIN_TICK_S
 
 
 REAPER_DEFAULT_S = 30
@@ -33,6 +34,7 @@ JOB_STATS_INTERVAL_S = 30
 UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 DIRECT_UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 PHONE_UPLOAD_SWEEP_INTERVAL_S = 24 * 60 * 60
+PHONE_UPLOAD_DRAIN_INTERVAL_S = DRAIN_TICK_S
 NEAR_DUP_RESCORE_INTERVAL_S = 30
 RELOAD_PROMOTED_INTERVAL_S = 15
 MODEL_IDLE_UNLOAD_INTERVAL_S = 60
@@ -134,6 +136,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['phone_upload_sweep'] = _every(
         'op.periodic.phone_upload_sweep', PHONE_UPLOAD_SWEEP_INTERVAL_S
+    )
+    schedule['phone_upload_drain'] = _every(
+        'op.periodic.phone_upload_drain', PHONE_UPLOAD_DRAIN_INTERVAL_S
     )
     schedule['serving_inventory'] = _every(
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S

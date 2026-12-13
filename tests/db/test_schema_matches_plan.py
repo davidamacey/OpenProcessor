@@ -27,6 +27,7 @@ import _phone2_plan as phone2
 import _phone_pairing_plan as phone_pairing
 import _phone_pass_plan as phone_pass
 import _phone_plan as phone
+import _phone_uploads_plan as phone_uploads
 import _prints_plan as prints
 import _privacy_reads_plan as privacy_reads
 import _region_text_plan as region_text
@@ -459,6 +460,15 @@ FOREIGN_KEYS |= phone2.FOREIGN_KEYS
 UNIQUE_CONSTRAINTS |= phone_pairing.UNIQUE_CONSTRAINTS
 NAMED_CHECKS |= phone_pairing.NAMED_CHECKS
 NAMED_CHECKS |= phone_pass.NAMED_CHECKS
+# 0091: the uploads a phone handed over and the server has not finished
+TABLES |= phone_uploads.TABLES
+UNIQUE_CONSTRAINTS |= phone_uploads.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= phone_uploads.PARTIAL_INDEXES
+PLAIN_INDEXES |= phone_uploads.PLAIN_INDEXES
+NAMED_CHECKS |= phone_uploads.NAMED_CHECKS
+POLICIES |= phone_uploads.POLICIES
+UNPROTECTED |= phone_uploads.UNPROTECTED
+FOREIGN_KEYS |= phone_uploads.FOREIGN_KEYS
 
 # 0051: the memories knowledge graph's relations and details, the away evidence of an event, the located-photo index
 TABLES |= graph.TABLES

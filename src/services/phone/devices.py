@@ -5,8 +5,8 @@ the phone connected with). Only that credential may update it; any other answers
 nothing is written. A person's browser session, which holds no key, lists and forgets devices of the
 library it may write to (a library has one owner, fact A4) but reports none.
 
-Forgetting ends the phone's key first (so the next request of the phone is a 401), then deletes the rows and
-their checkpoints, then audits. A failure in the key service leaves the device in place for a retry; a
+Forgetting ends the phone's key first (so the next request of the phone is a 401), then deletes the rows, their
+checkpoints and the uploads the server could not store (the ones it is still processing finish), then audits. A failure in the key service leaves the device in place for a retry; a
 retry after a failed delete finds the key ended already and the port treats that as done.
 
 Assumed until chapter 13 joins this line: ``DeviceCaller`` is read from its ``Principal`` (``user_key``,
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import phone_devices as repo
+from src.db.repos import phone_devices as repo, phone_uploads as uploads
 from src.db.session import project_tx
 from src.domain import phone_words as words
 from src.domain.list_totals import TOTAL_CAP
@@ -87,17 +87,21 @@ def _live_pass(row: repo.DeviceRow, now: dt.datetime) -> tuple[str, int, int, dt
     return row.pass_state, row.in_flight, row.pass_total, row.pass_started_at
 
 
-def as_wire(row: repo.DeviceRow, now: dt.datetime) -> PhoneDevice:
-    """A device in served words: ``not seen`` beats ``failing`` beats ``waiting`` beats ``backed up``."""
+def as_wire(row: repo.DeviceRow, now: dt.datetime, accepted: uploads.DeviceUploads) -> PhoneDevice:
+    """A device in served words: ``not seen`` beats ``failing`` beats ``waiting`` beats ``processing`` beats
+    ``backed up``. ``accepted`` is what the server holds of the phone's uploads (counted by the server, so it lags the
+    phone's own report by at most one batch of the job that finishes them)."""
     pass_state, in_flight, pass_total, pass_started = _live_pass(row, now)
     days = (now - row.last_seen_at).days
     if days >= NOT_SEEN_AFTER_DAYS:
         state: words.DeviceState = 'not_seen'
         label = words.not_seen_words(days)
-    elif row.failed > 0 or row.last_error:
+    elif row.failed > 0 or row.last_error or accepted.not_stored > 0:
         state, label = 'failing', words.DEVICE_STATE_WORDS['failing']
     elif row.waiting > 0:
         state, label = 'waiting', words.DEVICE_STATE_WORDS['waiting']
+    elif accepted.processing > 0:
+        state, label = 'processing', words.DEVICE_STATE_WORDS['processing']
     else:
         state, label = 'backed_up', words.DEVICE_STATE_WORDS['backed_up']
     return PhoneDevice(
@@ -112,6 +116,10 @@ def as_wire(row: repo.DeviceRow, now: dt.datetime) -> PhoneDevice:
         backed_up=row.backed_up,
         waiting=row.waiting,
         failed=row.failed,
+        processing=accepted.processing,
+        processing_note=accepted.processing_note,
+        not_stored=accepted.not_stored,
+        not_stored_note=accepted.not_stored_note,
         last_error=row.last_error,
         settings=dict(row.settings),
         state=state,
@@ -175,9 +183,14 @@ async def report_device(
             pass_state=report.pass_state,
             pass_started_at=pass_started,
         )
+        accepted = (
+            {}
+            if row is None
+            else await uploads.device_summaries(session, project, [row.device_key])
+        )
     if row is None:
         raise not_found()
-    return as_wire(row, now)
+    return as_wire(row, now, accepted.get(row.device_key, uploads.DeviceUploads()))
 
 
 async def forget_device(
@@ -197,13 +210,19 @@ async def forget_device(
     wanted = uuid.UUID(device_id)
     async with project_tx(session, project):
         row = await repo.device_by_id(session, project, wanted)
+        accepted = (
+            {}
+            if row is None
+            else await uploads.device_summaries(session, project, [row.device_key])
+        )
     if row is None or caller.api_key_id not in (None, row.credential_ref):
         raise not_found()
     await port.revoke(caller, row.credential_ref)
     async with project_tx(session, project):
+        await uploads.delete_failed_of_device(session, project, row.device_key)
         await repo.delete_device(session, project, wanted)
     await port.audit_forgotten(caller, project, wanted)
-    return as_wire(row, now)
+    return as_wire(row, now, accepted.get(row.device_key, uploads.DeviceUploads()))
 
 
 def _after(cursor: str | None) -> tuple[dt.datetime, int] | None:
@@ -236,9 +255,12 @@ async def list_devices(
         rows = await repo.device_page(session, project, after=after, limit=limit + 1)
         counted = await repo.device_count(session, project, TOTAL_CAP + 1)
         lag = await repo.feed_lag_seconds(session)
-    page = rows[:limit]
+        page = rows[:limit]
+        accepted = await uploads.device_summaries(session, project, [r.device_key for r in page])
     return PhoneDevices(
-        devices=[as_wire(r, now) for r in page],
+        devices=[
+            as_wire(r, now, accepted.get(r.device_key, uploads.DeviceUploads())) for r in page
+        ],
         words=PhoneScreenWords(
             forget_body=words.FORGET_BODY,
             connect_help=words.CONNECT_HELP,

@@ -11,7 +11,7 @@ use std::sync::Once;
 use super::pin::{CHANGED_SENTENCE, ServerPin, is_pin_mismatch, pinned_config};
 use super::{
     ByteStream, CALL_TIMEOUT, CONNECT_TIMEOUT, IDLE_TIMEOUT, MAX_ANSWER_BYTES, Request, Response,
-    TransportError,
+    TransportError, delay_seconds,
 };
 
 static PROVIDER: Once = Once::new();
@@ -212,12 +212,11 @@ fn failed(error: reqwest::Error) -> TransportError {
 }
 
 fn retry_after(response: &reqwest::Response) -> Option<u64> {
-    response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+    delay_seconds(
+        response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)?
+            .to_str()
+            .ok()?,
+    )
 }

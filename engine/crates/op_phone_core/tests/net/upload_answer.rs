@@ -11,7 +11,7 @@ use axum::routing::post;
 use base64::Engine as _;
 use op_phone_core::backup::{Backup, BackupError, UploadAnswer};
 use op_phone_core::client::tus::{UploadJob, upload_fields};
-use op_phone_core::client::{CancelToken, ClientError};
+use op_phone_core::client::{CancelToken, ClientError, delay_seconds};
 use op_phone_core::planner::{apply_check, list_assets, record_hashes};
 use op_phone_core::store::Store;
 use op_phone_core::store::assets::{
@@ -28,6 +28,14 @@ fn key(local_ref: &str, kind: ResourceKind) -> AssetKey {
     AssetKey {
         local_ref: local_ref.into(),
         kind,
+    }
+}
+
+fn retry(code: &str, sentence: Option<&str>, retry_after: Option<u64>) -> Verdict {
+    Verdict::Retry {
+        code: code.into(),
+        sentence: sentence.map(Into::into),
+        retry_after,
     }
 }
 
@@ -125,12 +133,12 @@ fn the_parser_reads_each_kind_of_answer_and_header_names_in_any_case() {
             &none,
         )
     };
-    let mixed = pairs(&[("Op-Image-Id", "srv-1"), ("OP-RESULT", "ingested")]);
+    let mixed = pairs(&[("Op-Image-Id", "srv-1"), ("OP-RESULT", "accepted")]);
     assert_eq!(
         raw(204, &mixed, b""),
         Verdict::Accepted {
             image_id: Some("srv-1".into()),
-            result: "ingested".into()
+            result: "accepted".into()
         }
     );
     let lower = pairs(&[("op-image-id", "srv-2")]);
@@ -141,7 +149,7 @@ fn the_parser_reads_each_kind_of_answer_and_header_names_in_any_case() {
             result: String::new()
         }
     );
-    assert_eq!(header(&mixed, "op-result"), Some("ingested"));
+    assert_eq!(header(&mixed, "op-result"), Some("accepted"));
     assert_eq!(
         raw(
             413,
@@ -153,8 +161,8 @@ fn the_parser_reads_each_kind_of_answer_and_header_names_in_any_case() {
             sentence: Some("Your library is full.".into())
         }
     );
-    assert_eq!(raw(502, &[], b"<html>"), Verdict::Retry);
-    assert_eq!(raw(301, &[], b""), Verdict::Retry);
+    assert_eq!(raw(502, &[], b"<html>"), retry("server", None, None));
+    assert_eq!(raw(301, &[], b""), retry("server", None, None));
     assert_eq!(
         raw(400, &[], b"not json"),
         Verdict::Refused {
@@ -237,14 +245,14 @@ fn an_accepted_answer_marks_the_resource_uploaded_under_the_servers_id() {
         &backup,
         "a",
         204,
-        &[("op-image-id", "srv-a"), ("op-result", "ingested")],
+        &[("op-image-id", "srv-a"), ("op-result", "accepted")],
         "",
     );
     assert_eq!(
         got,
         UploadAnswer::Accepted {
             image_id: "srv-a".into(),
-            result: "ingested".into()
+            result: "accepted".into()
         }
     );
     let row = assets::get(store.lock().unwrap().conn(), &key("a", ResourceKind::Photo))
@@ -540,5 +548,279 @@ fn the_name_the_shell_listed_is_in_the_sessions_headers_for_that_resource() {
             .contains(&("OP-Name".to_owned(), "IMG_0042.HEIC".to_owned())),
         "{:?}",
         request.headers
+    );
+}
+
+/// A Live Photo `L1`: its still is uploaded (the server's 201 came) and its clip waits in the queue.
+fn live_pair() -> (Backup, Arc<Mutex<Store>>) {
+    let store = shared_store();
+    {
+        let mut held = store.lock().unwrap();
+        let listed: Vec<LocalAsset> = [ResourceKind::Photo, ResourceKind::PairedVideo]
+            .into_iter()
+            .map(|kind| LocalAsset {
+                key: key("L1", kind),
+                modified_ms: 1,
+                size: Some(10),
+                created_ms: 1,
+                original_name: None,
+            })
+            .collect();
+        list_assets(&mut held, &listed).unwrap();
+        for item in &listed {
+            let kind = item.key.kind.as_str();
+            let hashes = op_phone_core::content_key::FileHashes {
+                size: 10,
+                sha256: format!("sha-{kind}"),
+                imohash: format!("imo-{kind}"),
+                image_id: format!("id-{kind}"),
+            };
+            record_hashes(&mut held, &item.key, &hashes).unwrap();
+        }
+        let answers: Vec<CheckResult> = ["photo:L1", "paired_video:L1"]
+            .into_iter()
+            .map(|r| CheckResult {
+                item_ref: r.into(),
+                state: BackupPresence::Absent,
+            })
+            .collect();
+        apply_check(&mut held, &answers).unwrap();
+        op_phone_core::planner::record_uploaded(
+            &mut held,
+            &key("L1", ResourceKind::Photo),
+            "id-photo",
+        )
+        .unwrap();
+    }
+    (
+        Backup::new(Arc::clone(&store), client_for("http://127.0.0.1:9")),
+        store,
+    )
+}
+
+fn clip_answered(backup: &Backup, status: u16, body: &str, now: i64) -> UploadAnswer {
+    backup
+        .upload_answered(
+            &refusals(),
+            &key("L1", ResourceKind::PairedVideo),
+            &RawAnswer {
+                status,
+                headers: &[],
+                body: body.as_bytes(),
+            },
+            now,
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_clip_refused_because_the_server_does_not_know_its_still_waits_and_is_no_failure() {
+    let (backup, store) = live_pair();
+    let body = r#"{"detail":{"error":"upload_original_unknown","message":"The photo is not on the server yet."}}"#;
+    let clip = key("L1", ResourceKind::PairedVideo);
+
+    let got = clip_answered(&backup, 409, body, 1000);
+
+    let due = 1000 + uploads::BACKOFF_BASE_SECS;
+    assert_eq!(
+        got,
+        UploadAnswer::Refused {
+            code: "upload_original_unknown".into(),
+            sentence: Some("The photo is not on the server yet.".into()),
+            retry_at: due,
+        }
+    );
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &clip).unwrap().unwrap();
+    assert_eq!(
+        (upload.state, upload.attempts, upload.next_attempt_at),
+        (uploads::UploadState::Queued, 0, due),
+        "no attempt is spent: the clip waits for its still"
+    );
+    assert_eq!(
+        op_phone_core::store::counts::backup_counts(held.conn())
+            .unwrap()
+            .failed,
+        0,
+        "it is not shown as failing"
+    );
+    assert!(
+        op_phone_core::planner::plan_uploads(&held, due - 1, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        op_phone_core::planner::plan_uploads(&held, due, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn the_wait_for_the_still_does_not_grow_with_each_refusal_nor_reset_earlier_failures() {
+    let (backup, store) = live_pair();
+    let clip = key("L1", ResourceKind::PairedVideo);
+    // An earlier, real failure stays counted.
+    clip_answered(&backup, 503, "", 500);
+    let body = r#"{"detail":{"error":"upload_original_unknown"}}"#;
+    clip_answered(&backup, 409, body, 1000);
+    clip_answered(&backup, 409, body, 2000);
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &clip).unwrap().unwrap();
+    assert_eq!(upload.attempts, 1, "only the 503 was a failure");
+    assert_eq!(upload.next_attempt_at, 2000 + uploads::BACKOFF_BASE_SECS);
+}
+
+#[test]
+fn an_original_refused_with_that_code_is_a_failure_like_any_other() {
+    let (backup, store) = queued(&["a"]);
+    answered(
+        &backup,
+        "a",
+        409,
+        &[],
+        r#"{"detail":{"error":"upload_original_unknown"}}"#,
+    );
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!(upload.attempts, 1);
+}
+
+#[test]
+fn retry_after_is_read_as_delay_seconds_only() {
+    // RFC 9110 section 10.2.3: `Retry-After = HTTP-date / delay-seconds`, delay-seconds = 1*DIGIT.
+    // The server's hooks send seconds, so the date form is not read.
+    assert_eq!(delay_seconds("60"), Some(60));
+    assert_eq!(delay_seconds("  30 "), Some(30));
+    assert_eq!(delay_seconds("0"), Some(0));
+    for not_seconds in [
+        "",
+        "+60",
+        "-5",
+        "1.5",
+        "sixty",
+        "Wed, 21 Oct 2026 07:28:00 GMT",
+        "99999999999999999999999",
+    ] {
+        assert_eq!(delay_seconds(not_seconds), None, "{not_seconds:?}");
+    }
+}
+
+#[test]
+fn a_503_answer_carries_its_retry_after_and_the_code_and_sentence_of_its_body() {
+    let none = BTreeMap::new();
+    let headers = pairs(&[("Retry-After", "60")]);
+    let body = br#"{"detail":{"error":"processing_backlog","message":"Still processing earlier photos."}}"#;
+    let verdict = parse(
+        &RawAnswer {
+            status: 503,
+            headers: &headers,
+            body,
+        },
+        &none,
+    );
+    assert_eq!(
+        verdict,
+        retry(
+            "processing_backlog",
+            Some("Still processing earlier photos."),
+            Some(60)
+        )
+    );
+    let date = pairs(&[("retry-after", "Wed, 21 Oct 2026 07:28:00 GMT")]);
+    let verdict = parse(
+        &RawAnswer {
+            status: 503,
+            headers: &date,
+            body: b"",
+        },
+        &none,
+    );
+    assert_eq!(verdict, retry("server", None, None));
+}
+
+#[test]
+fn a_503_with_retry_after_waits_that_long_but_never_less_than_the_ladder_nor_more_than_its_cap() {
+    let storage = r#"{"detail":{"error":"storage_unavailable"}}"#;
+    for (retry_after, expected_wait) in [
+        (60, 60),
+        (30, 30),
+        (5, 30),
+        (600, 600),
+        (99_999, uploads::BACKOFF_CAP_SECS),
+    ] {
+        let (backup, store) = queued(&["a"]);
+        let got = answered(
+            &backup,
+            "a",
+            503,
+            &[("Retry-After", &retry_after.to_string())],
+            storage,
+        );
+        assert_eq!(
+            got,
+            UploadAnswer::Retry {
+                retry_at: 1000 + expected_wait
+            },
+            "Retry-After {retry_after}"
+        );
+        let held = store.lock().unwrap();
+        let upload = uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+            .unwrap()
+            .unwrap();
+        assert_eq!(upload.attempts, 1, "a server in trouble is a failure");
+        assert_eq!(upload.last_code.as_deref(), Some("storage_unavailable"));
+    }
+}
+
+#[test]
+fn the_ladder_still_governs_after_many_failures_when_retry_after_is_short() {
+    let (backup, store) = queued(&["a"]);
+    {
+        let mut held = store.lock().unwrap();
+        for _ in 0..3 {
+            op_phone_core::planner::record_failure(
+                &mut held,
+                &key("a", ResourceKind::Photo),
+                0,
+                "server",
+                None,
+            )
+            .unwrap();
+        }
+    }
+    let got = answered(&backup, "a", 503, &[("Retry-After", "60")], "");
+    assert_eq!(
+        got,
+        UploadAnswer::Retry {
+            retry_at: 1000 + backoff_secs(4)
+        }
+    );
+}
+
+#[test]
+fn a_processing_backlog_makes_the_upload_wait_without_counting_a_failure() {
+    let (backup, store) = queued(&["a"]);
+    let body =
+        r#"{"detail":{"error":"processing_backlog","message":"Still processing earlier photos."}}"#;
+    let got = answered(&backup, "a", 503, &[("Retry-After", "60")], body);
+    assert_eq!(got, UploadAnswer::Retry { retry_at: 1060 });
+    let held = store.lock().unwrap();
+    let upload = uploads::get(held.conn(), &key("a", ResourceKind::Photo))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (upload.state, upload.attempts, upload.next_attempt_at),
+        (uploads::UploadState::Queued, 0, 1060),
+        "the server asked the phone to slow down: that is waiting, not failing"
+    );
+    assert_eq!(
+        op_phone_core::store::counts::backup_counts(held.conn())
+            .unwrap()
+            .failed,
+        0
     );
 }

@@ -1,8 +1,9 @@
 //! What is left to back up, read from the local queue alone (no server, so the same offline): the
 //! totals the status card shows and the files behind them, keyset-paged by resource.
 //!
-//! "Left" is what [`super::counts::backup_counts`] calls waiting: not verified, not erased on the
-//! server and not deleted from the phone, so the card's count and the list are one set. A resource's
+//! "Left" is what [`super::counts::backup_counts`] calls waiting: not on the server yet (neither
+//! verified nor uploaded nor found present), not erased on the server and not deleted from the
+//! phone, so the card's count and the list are one set. A resource's
 //! size is known from the platform or, failing that, from the hash; before either it is `None`, and
 //! the totals say how many have none so the shell can say "at least".
 
@@ -40,20 +41,20 @@ pub struct WaitingItem {
 pub const WAITING_TOTALS_SQL: &str = concat!(
     "SELECT COUNT(*), COALESCE(SUM(size), 0), COALESCE(SUM(size IS NULL), 0)
      FROM local_assets WHERE ",
-    "state NOT IN ('verified', 'server_deleted') AND local_deleted_ms IS NULL"
+    "state NOT IN ('verified', 'server_deleted', 'uploaded', 'present') AND local_deleted_ms IS NULL"
 );
 
 /// The first page of [`waiting`] (`?1` limit).
 pub const WAITING_FIRST_SQL: &str = concat!(
     "SELECT local_ref, resource_kind, created_ms, size FROM local_assets WHERE ",
-    "state NOT IN ('verified', 'server_deleted') AND local_deleted_ms IS NULL",
+    "state NOT IN ('verified', 'server_deleted', 'uploaded', 'present') AND local_deleted_ms IS NULL",
     " ORDER BY local_ref, resource_kind LIMIT ?1"
 );
 
 /// A later page of [`waiting`] (`?1` and `?2` the last row's reference and kind, `?3` limit).
 pub const WAITING_AFTER_SQL: &str = concat!(
     "SELECT local_ref, resource_kind, created_ms, size FROM local_assets WHERE ",
-    "state NOT IN ('verified', 'server_deleted') AND local_deleted_ms IS NULL",
+    "state NOT IN ('verified', 'server_deleted', 'uploaded', 'present') AND local_deleted_ms IS NULL",
     " AND (local_ref, resource_kind) > (?1, ?2) ORDER BY local_ref, resource_kind LIMIT ?3"
 );
 

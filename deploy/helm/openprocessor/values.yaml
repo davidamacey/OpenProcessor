@@ -277,6 +277,18 @@ workers:
     resources:
       requests: {cpu: "1", memory: 1Gi}
       limits: {memory: 8Gi}
+  phone_ingest:
+    enabled: true
+    queue: phone_ingest
+    concurrency: 2
+    maxTasksPerChild: 20
+    graceSeconds: 60
+    minReplicas: 1
+    maxReplicas: 2
+    listLength: 2
+    resources:
+      requests: {cpu: "1", memory: 512Mi}
+      limits: {memory: 8Gi}
   media_remux:
     enabled: true
     gpu: 1

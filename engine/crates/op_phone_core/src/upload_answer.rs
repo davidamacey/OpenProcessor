@@ -4,19 +4,29 @@
 //! A `2xx` is accepted (`OP-Image-Id`, `OP-Result`, tusd's hook sets them on the final response); a
 //! `4xx` is a refusal with the served code and sentence (`{"detail": {"error", "message"}}`, the
 //! body the `pre-create` hook answers, read by the client's own `refusal`), whose sentence falls back
-//! to the one the server served in its configuration; anything else is the server's trouble and is tried again later
-//! (`INTERFACE.md` section 7). Header names match without regard to case (RFC 9110 section 5.1) and
+//! to the one the server served in its configuration; anything else is the server's trouble and is tried again later, after
+//! the `Retry-After` it sent when it sent one (`INTERFACE.md` section 7). Header names match without regard to case (RFC 9110 section 5.1) and
 //! at most [`MAX_BODY_BYTES`] of the body are read.
 
 use std::collections::BTreeMap;
 
-use crate::client::{ClientError, Response, refusal};
+use crate::client::{ClientError, Response, delay_seconds, refusal};
 
 /// The most bytes of an answer's body that are read.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// The code of a refusal that carried none.
 pub const UNCODED_REFUSAL: &str = "refused";
+
+/// The code of a server's answer that was neither a success nor a refusal and said nothing more.
+pub const SERVER_TROUBLE: &str = "server";
+
+/// The code of the 503 that asks the phone to slow down: the server is still processing earlier
+/// photos.
+pub const PROCESSING_BACKLOG: &str = "processing_backlog";
+
+/// The code the server refuses a member with while it does not know the member's original.
+pub const ORIGINAL_UNKNOWN: &str = "upload_original_unknown";
 
 /// The raw answer of a finished upload.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +47,7 @@ pub enum Verdict {
         /// `OP-Image-Id`, when the answer carried it (the caller falls back to the id the core
         /// computed).
         image_id: Option<String>,
-        /// `OP-Result`: `ingested`, `duplicate`, `member`, `orphan`; empty when absent.
+        /// `OP-Result`: `accepted`, `duplicate` or `member`; empty when absent.
         result: String,
     },
     /// The server refused the file.
@@ -48,7 +58,15 @@ pub enum Verdict {
         sentence: Option<String>,
     },
     /// The server failed or answered something else: try again later.
-    Retry,
+    Retry {
+        /// The served error code of the answer's body (`storage_unavailable`,
+        /// `processing_backlog`), `server` when it had none.
+        code: String,
+        /// The served sentence, when the body had one.
+        sentence: Option<String>,
+        /// The `Retry-After` of the answer, in seconds (RFC 9110 section 10.2.3).
+        retry_after: Option<u64>,
+    },
 }
 
 /// The value of header `name`, without regard to case.
@@ -85,7 +103,24 @@ pub fn parse(answer: &RawAnswer<'_>, refusals: &BTreeMap<String, String>) -> Ver
             let (code, sentence) = refusal_words(&code, &message, refusals);
             Verdict::Refused { code, sentence }
         }
-        _ => Verdict::Retry,
+        _ => {
+            let response = Response {
+                status: answer.status,
+                body: answer.body[..answer.body.len().min(MAX_BODY_BYTES)].to_vec(),
+                retry_after: None,
+            };
+            let (code, sentence) = match refusal(&response) {
+                ClientError::Refused { code, message, .. } if !code.is_empty() => {
+                    (code, (!message.is_empty()).then_some(message))
+                }
+                _ => (SERVER_TROUBLE.to_owned(), None),
+            };
+            Verdict::Retry {
+                code,
+                sentence,
+                retry_after: header(answer.headers, "retry-after").and_then(delay_seconds),
+            }
+        }
     }
 }
 

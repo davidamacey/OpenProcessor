@@ -1,7 +1,8 @@
 """The settings of the phone app's server side (chapter 16 INTERFACE section 12).
 
 Each variable has one reader. The feed's two (:func:`sync_page`, :func:`tombstone_days`) and the upload
-service's three (:func:`upload_max_bytes`, :func:`upload_expire_hours`, :func:`upload_root`) are read where
+service's four (:func:`upload_max_bytes`, :func:`upload_expire_hours`, :func:`upload_root`,
+:func:`processing_max_pending`) are read where
 they are used, so a test can set them; :class:`PhoneSettings` is what the configuration route serves, and
 holds the same values (it calls those readers).
 
@@ -46,6 +47,9 @@ UPLOAD_MAX_BYTES_VAR: Final = 'OP_PHONE_UPLOAD_MAX_BYTES'
 UPLOAD_MAX_BYTES_DEFAULT: Final = 4 * 1024**3
 UPLOAD_EXPIRE_H_VAR: Final = 'OP_PHONE_UPLOAD_EXPIRE_H'
 UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
+PROCESSING_MAX_PENDING_VAR: Final = 'OP_PHONE_PROCESSING_MAX_PENDING'
+PROCESSING_MAX_PENDING_DEFAULT: Final = 2_000
+PROCESSING_MAX_PENDING_RANGE: Final = (50, 100_000)
 HINTS_VAR: Final = 'OP_PHONE_HINTS'
 TITLE_DRAFTS_VAR: Final = 'OP_PHONE_TITLE_DRAFTS'
 LOCAL_CA_VAR: Final = 'OP_TLS_LOCAL_CA'
@@ -106,6 +110,15 @@ def upload_expire_hours() -> int:
         DEFAULT_UPLOAD_EXPIRE_HOURS,
         minimum=1,
         maximum=MAX_UPLOAD_EXPIRE_HOURS,
+    )
+
+
+def processing_max_pending() -> int:
+    """The most uploads of one library the server may hold accepted and not finished (default 2,000); an upload
+    created at or above it is refused with 503 ``processing_backlog``."""
+    low, high = PROCESSING_MAX_PENDING_RANGE
+    return env_int(
+        PROCESSING_MAX_PENDING_VAR, PROCESSING_MAX_PENDING_DEFAULT, minimum=low, maximum=high
     )
 
 

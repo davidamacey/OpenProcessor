@@ -660,6 +660,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the feed, which resets a checkpoint below the floor (lane L-SF)',
         'chapter 16',
     ),
+    'phone_uploads': (
+        'the phone upload hooks (keep and accept) and the phone_upload_process job (claim, close); the Phones tick deletes old failed rows; a forgotten phone takes its failed rows',
+        'verify, the presence check, the Phones list and the erasure, which counts a live row as a reference to its original (plan phone_async_ingest)',
+        'v0.8.0',
+    ),
     'phone_hints': (
         'the hints route, one row per photo and kind (lane L-HN); the erasure of its photo removes it, the faces purge removes its face quality hints and the text purge its text hints',
         "the photo's detail, which serves hints after the server's own values (lane L-HN)",

@@ -6,7 +6,8 @@
 //! * An asset is offered for deletion from the phone only when the server proved, in this call,
 //!   that it holds every resource of the asset byte for byte (`kept`). A resource the server
 //!   answers `different` or `missing` is queued for upload again; a `not_stored` one keeps its
-//!   state and the asset is not offered.
+//!   state and the asset is not offered; so is one the server still `processing`: it holds the
+//!   bytes safely but has not finished with them, which proves nothing yet.
 //! * What the phone deleted is trashed on the server only for assets the store marked as deleted
 //!   from the phone, and only when the server changed exactly the photos named.
 //! * Nothing here deletes from the phone and nothing on the server is erased: the server's trash
@@ -31,8 +32,8 @@ pub const FREE_UP_BATCH: usize = 500;
 pub struct DeletionVerdict {
     /// The assets whose every resource the server holds byte for byte, in the order asked.
     pub offered: Vec<HeldAsset>,
-    /// The assets asked about that are not offered (a resource differs, is missing, was declined,
-    /// was never hashed, or the asset left the phone meanwhile).
+    /// The assets asked about that are not offered (a resource differs, is missing, was declined or
+    /// is still processing on the server, was never hashed, or the asset left the phone meanwhile).
     pub refused: u32,
     /// The resources the server answered `different` or `missing`: queued for upload again.
     pub requeued: u32,
@@ -108,21 +109,21 @@ impl Backup {
                 }
             }
         }
-        let outcomes = self
+        let answer = self
             .client
             .verify(&items, config.verify_max_items as usize, cancel)
             .await?;
-        apply_verify(&mut self.store(), &outcomes)?;
+        apply_verify(&mut self.store(), &answer.items)?;
         let mut kept: BTreeMap<String, u32> = BTreeMap::new();
         let mut requeued = 0;
-        for outcome in &outcomes {
+        for outcome in &answer.items {
             let Some(AssetKey { local_ref, .. }) = parse_item_ref(&outcome.item_ref) else {
                 continue;
             };
             match outcome.result {
                 VerifyResult::Kept => *kept.entry(local_ref).or_default() += 1,
                 VerifyResult::Different | VerifyResult::Missing => requeued += 1,
-                VerifyResult::NotStored => {}
+                VerifyResult::NotStored | VerifyResult::Processing => {}
             }
         }
         let mut verdict = DeletionVerdict {

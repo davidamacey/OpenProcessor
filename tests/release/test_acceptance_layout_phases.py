@@ -24,8 +24,8 @@ HOME_SERVICES = [
 SCALE_SERVICES = [
     'postgres', 'valkey', 'backup-verify-db', 'frame-engine', 'api', 'api-py', 'jobs-beat',
     'jobs-worker', 'interactive-worker', 'periodic-worker', 'backup-worker', 'open-vocab-worker',
-    'library-worker', 'library-scan-worker', 'media-remux-worker', 'media-transcode-worker',
-    'media-analyse-worker',
+    'library-worker', 'library-scan-worker', 'phone-ingest-worker', 'media-remux-worker',
+    'media-transcode-worker', 'media-analyse-worker',
 ]  # fmt: skip
 N = 3
 

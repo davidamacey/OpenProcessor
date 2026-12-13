@@ -142,7 +142,7 @@ async fn every_route_the_app_calls_answers_with_its_contract_example() {
         .await
         .unwrap();
     assert_eq!(
-        serde_json::to_value(proved[0].result).unwrap(),
+        serde_json::to_value(proved.items[0].result).unwrap(),
         example("VerifyOutcome")["result"]
     );
 

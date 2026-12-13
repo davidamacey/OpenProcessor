@@ -407,14 +407,17 @@ fn an_uploaded_item_is_verified_and_a_different_one_is_queued_again() {
             VerifyOutcome {
                 item_ref: item_ref(&a.key),
                 result: VerifyResult::Kept,
+                reason: None,
             },
             VerifyOutcome {
                 item_ref: item_ref(&b.key),
                 result: VerifyResult::Different,
+                reason: None,
             },
             VerifyOutcome {
                 item_ref: item_ref(&c.key),
                 result: VerifyResult::NotStored,
+                reason: None,
             },
         ],
     )
@@ -461,6 +464,7 @@ fn a_copy_the_server_lost_is_queued_again_like_a_different_one() {
         &[VerifyOutcome {
             item_ref: item_ref(&a.key),
             result: VerifyResult::Missing,
+            reason: None,
         }],
     )
     .unwrap();
@@ -700,4 +704,102 @@ fn the_reset_of_a_lost_session_reads_the_in_flight_rows_through_the_index() {
     let plan = details.join("\n");
     assert!(plan.contains("uploads_due"), "{plan}");
     assert!(!plan.contains("SCAN uploads"), "{plan}");
+}
+
+fn uploaded_photo(store: &mut Store, name: &str) -> AssetKey {
+    let k = key(name, ResourceKind::Photo);
+    queued(store, &[asset(name, ResourceKind::Photo, 1)], &[]);
+    record_started(store, &k).expect("test store");
+    record_uploaded(store, &k, &format!("srv-{name}")).expect("test store");
+    k
+}
+
+fn verdict(k: &AssetKey, result: VerifyResult, reason: Option<&str>) -> VerifyOutcome {
+    VerifyOutcome {
+        item_ref: item_ref(k),
+        result,
+        reason: reason.map(str::to_owned),
+    }
+}
+
+fn last_error(store: &Store, k: &AssetKey) -> Option<String> {
+    assets::get(store.conn(), k)
+        .expect("test store")
+        .expect("test store")
+        .last_error
+}
+
+#[test]
+fn a_processing_verdict_keeps_an_uploaded_resource_uploaded_and_out_of_the_plan() {
+    let mut store = Store::open_in_memory().unwrap();
+    let k = uploaded_photo(&mut store, "L1");
+    apply_verify(&mut store, &[verdict(&k, VerifyResult::Processing, None)]).unwrap();
+    assert_eq!(state(&store, &k), AssetState::Uploaded);
+    assert!(
+        plan_uploads(&store, i64::MAX, 10).unwrap().is_empty(),
+        "the server holds the bytes: nothing is sent again"
+    );
+    assert_eq!(
+        verify_batch(&store).unwrap().len(),
+        1,
+        "it is asked about again at the next verify"
+    );
+}
+
+#[test]
+fn a_processing_verdict_keeps_a_present_resource_present() {
+    let mut store = Store::open_in_memory().unwrap();
+    queued(
+        &mut store,
+        &[asset("L1", ResourceKind::Photo, 1)],
+        &["L1-photo"],
+    );
+    let k = key("L1", ResourceKind::Photo);
+    apply_verify(&mut store, &[verdict(&k, VerifyResult::Processing, None)]).unwrap();
+    assert_eq!(state(&store, &k), AssetState::Present);
+    assert!(plan_uploads(&store, i64::MAX, 10).unwrap().is_empty());
+}
+
+#[test]
+fn the_reason_of_a_held_up_resource_is_recorded_and_dropped_when_it_moves_or_is_kept() {
+    let mut store = Store::open_in_memory().unwrap();
+    let k = uploaded_photo(&mut store, "L1");
+    let held = "The photo engine is not running.";
+    apply_verify(
+        &mut store,
+        &[verdict(&k, VerifyResult::Processing, Some(held))],
+    )
+    .unwrap();
+    assert_eq!(last_error(&store, &k).as_deref(), Some(held));
+
+    apply_verify(&mut store, &[verdict(&k, VerifyResult::Processing, None)]).unwrap();
+    assert_eq!(
+        last_error(&store, &k),
+        None,
+        "the work moves again: the old note would be a lie"
+    );
+
+    apply_verify(
+        &mut store,
+        &[verdict(&k, VerifyResult::Processing, Some(held))],
+    )
+    .unwrap();
+    apply_verify(&mut store, &[verdict(&k, VerifyResult::Kept, None)]).unwrap();
+    assert_eq!(state(&store, &k), AssetState::Verified);
+    assert_eq!(last_error(&store, &k), None);
+}
+
+#[test]
+fn a_not_stored_verdict_records_the_servers_reason_not_a_fixed_sentence() {
+    let mut store = Store::open_in_memory().unwrap();
+    let k = uploaded_photo(&mut store, "L1");
+    let why = "The server could not read this file.";
+    apply_verify(
+        &mut store,
+        &[verdict(&k, VerifyResult::NotStored, Some(why))],
+    )
+    .unwrap();
+    assert_eq!(state(&store, &k), AssetState::Uploaded);
+    assert_eq!(last_error(&store, &k).as_deref(), Some(why));
+    assert!(plan_uploads(&store, i64::MAX, 10).unwrap().is_empty());
 }

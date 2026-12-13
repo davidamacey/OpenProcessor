@@ -305,6 +305,18 @@ pub struct Response {
     pub retry_after: Option<u64>,
 }
 
+/// The seconds of a `Retry-After` header value. RFC 9110 section 10.2.3 allows an HTTP-date or
+/// `delay-seconds` (`1*DIGIT`); the server's hooks send seconds, so only that form is read, and
+/// anything else (a date, a sign, a fraction, a number too large) is no wait at all.
+#[must_use]
+pub fn delay_seconds(value: &str) -> Option<u64> {
+    let digits = value.trim();
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 /// The body of a streamed answer, read chunk by chunk.
 #[derive(Debug)]
 pub enum ByteStream {

@@ -25,6 +25,7 @@ PYTHON_SERVICES = (
     'cluster-worker',
     'library-worker',
     'library-scan-worker',
+    'phone-ingest-worker',
     'media-remux-worker',
     'media-transcode-worker',
     'library-render',

@@ -39,7 +39,7 @@ pub struct UploadOutcome {
     /// The image id the server gave (`OP-Image-Id`); it differs from the one the core computed
     /// only after an imohash collision.
     pub image_id: String,
-    /// What the server did (`OP-Result`: `ingested`, `duplicate`, `member`, `orphan`).
+    /// What the server did (`OP-Result`: `accepted`, `duplicate` or `member`).
     pub result: String,
 }
 
@@ -179,7 +179,7 @@ impl ApiClient {
                 result: if job.of_image_id.is_some() {
                     "member"
                 } else {
-                    "ingested"
+                    "accepted"
                 }
                 .into(),
             });
@@ -222,7 +222,7 @@ impl ApiClient {
         };
         let (image_id, result) = match parse(&answer, &std::collections::BTreeMap::new()) {
             Verdict::Accepted { image_id, result } => (image_id, result),
-            Verdict::Refused { .. } | Verdict::Retry => (None, String::new()),
+            Verdict::Refused { .. } | Verdict::Retry { .. } => (None, String::new()),
         };
         Ok(UploadOutcome {
             image_id: image_id.unwrap_or_else(|| job.image_id.clone()),

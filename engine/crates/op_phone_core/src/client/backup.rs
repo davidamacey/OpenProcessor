@@ -3,7 +3,7 @@
 use super::{ApiClient, CancelToken, ClientError, Route};
 use crate::wire::{
     BackupCheckAnswer, BackupCheckRequest, CheckItem, CheckResult, ImportBatchRequest,
-    ImportBatchResult, VerifyAnswer, VerifyItem, VerifyOutcome, VerifyRequest,
+    ImportBatchResult, VerifyAnswer, VerifyItem, VerifyRequest,
 };
 
 impl ApiClient {
@@ -34,7 +34,8 @@ impl ApiClient {
     }
 
     /// Prove the stored copies of `items`, in calls of at most `limit` items (the served
-    /// `verify_max_items`).
+    /// `verify_max_items`). The answer joins the calls': every outcome, and the longest wait any
+    /// call asked for before verifying again.
     ///
     /// # Errors
     ///
@@ -44,8 +45,11 @@ impl ApiClient {
         items: &[VerifyItem],
         limit: usize,
         cancel: &CancelToken,
-    ) -> Result<Vec<VerifyOutcome>, ClientError> {
-        let mut out = Vec::with_capacity(items.len());
+    ) -> Result<VerifyAnswer, ClientError> {
+        let mut out = VerifyAnswer {
+            items: Vec::with_capacity(items.len()),
+            recheck_after_s: None,
+        };
         for chunk in items.chunks(limit.max(1)) {
             let request = VerifyRequest {
                 device_id: self.device_id().to_owned(),
@@ -54,7 +58,8 @@ impl ApiClient {
             let answer: VerifyAnswer = self
                 .call(Route::BackupVerify, Some(&request), cancel)
                 .await?;
-            out.extend(answer.items);
+            out.items.extend(answer.items);
+            out.recheck_after_s = out.recheck_after_s.max(answer.recheck_after_s);
         }
         Ok(out)
     }

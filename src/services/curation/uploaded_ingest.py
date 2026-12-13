@@ -16,6 +16,7 @@ closed before it returns.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.clients import photo_path, photo_path_keys
@@ -229,6 +230,35 @@ async def _video_choices(
     }
 
 
+@dataclass(frozen=True)
+class _Plan:
+    """What the request fixes before any photo is kept or ingested: the project's recipe, one recipe per photo when
+    any photo carries its own stage set, and the own choice of each video that asked for one."""
+
+    recipe: IngestRecipe | None
+    recipes: list[IngestRecipe] | None
+    choices: dict[int, dict[str, Any]]
+
+
+async def _prepare(
+    request: UploadedRequest,
+    recipe: IngestRecipe | None,
+    service_factory: Callable[[], Awaitable[CurationIngestService]] | None,
+    refused: Mapping[int, IngestResult],
+) -> _Plan:
+    """Resolve the request's stage sets and video choices: a set or choice that breaks the rules is refused here
+    (422), so :func:`ingest_uploaded` runs it before any photo is kept."""
+    recipes = await _recipes_for(request, recipe, service_factory)
+    if (
+        recipes is None
+        and recipe is None
+        and service_factory is None
+        and request.stages is not None
+    ):
+        recipe = await project_recipe(request.stages)
+    return _Plan(recipe, recipes, await _video_choices(request, refused))
+
+
 async def ingest_uploaded(
     request: UploadedRequest,
     *,
@@ -261,20 +291,69 @@ async def ingest_uploaded(
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
     the photos or every new photo met an engine that was not ready (the ingest flow raises it).
     """
-    recipes = await _recipes_for(request, recipe, service_factory)
-    if (
-        recipes is None
-        and recipe is None
-        and service_factory is None
-        and request.stages is not None
-    ):
-        recipe = await project_recipe(request.stages)
     refused = refused or {}
-    own_choices = await _video_choices(request, refused)
+    plan = await _prepare(request, recipe, service_factory, refused)
     live = [p for position, p in enumerate(request.photos) if position not in refused]
     if live:
         await quota.precheck_project(current_project_id(), sum(p.size for p in live))
     kept = await _keep(request, live) if live else []
+    return await _ingest_kept_files(
+        request,
+        kept,
+        plan,
+        registry=registry,
+        identifiers_of=identifiers_of,
+        client_metadata_of=client_metadata_of,
+        refused=refused,
+        service_factory=service_factory,
+    )
+
+
+async def ingest_kept_files(
+    request: UploadedRequest,
+    kept: Sequence[KeptFile | PhotoPathError],
+    *,
+    registry: Any,
+    recipe: IngestRecipe | None = None,
+    identifiers_of: Sequence[str | None] | None = None,
+    client_metadata_of: Sequence[dict[str, Any] | None] | None = None,
+    refused: Mapping[int, IngestResult] | None = None,
+    service_factory: Callable[[], Awaitable[CurationIngestService]] | None = None,
+) -> BatchIngestResult:
+    """Ingest photos that are kept already and return one result per request photo, in order.
+
+    ``kept`` holds one outcome of the front's ``keep`` per request photo that is not in ``refused``, in request order
+    (a :class:`~src.clients.photo_path_errors.PhotoPathError` fails that photo alone). The arguments are those of
+    :func:`ingest_uploaded`, which is the quota check and the keep and then this. Nothing here checks the quota or
+    keeps a file: a caller that kept the bytes when they arrived (the phone's upload job) has done both.
+
+    Raises :class:`~src.core.exceptions.EngineUnavailableError` when every new photo met an engine that was not ready.
+    """
+    refused = refused or {}
+    plan = await _prepare(request, recipe, service_factory, refused)
+    return await _ingest_kept_files(
+        request,
+        kept,
+        plan,
+        registry=registry,
+        identifiers_of=identifiers_of,
+        client_metadata_of=client_metadata_of,
+        refused=refused,
+        service_factory=service_factory,
+    )
+
+
+async def _ingest_kept_files(
+    request: UploadedRequest,
+    kept: Sequence[KeptFile | PhotoPathError],
+    plan: _Plan,
+    *,
+    registry: Any,
+    identifiers_of: Sequence[str | None] | None,
+    client_metadata_of: Sequence[dict[str, Any] | None] | None,
+    refused: Mapping[int, IngestResult],
+    service_factory: Callable[[], Awaitable[CurationIngestService]] | None,
+) -> BatchIngestResult:
     files: list[PhotoFile] = []
     paths: list[str] = []
     identifiers: list[str | None] = []
@@ -295,7 +374,7 @@ async def ingest_uploaded(
                 outcome.key,
                 photo.identifier if identifiers_of is None else identifiers_of[position],
                 ContentRef(size=photo.size, imohash=photo.imohash, sha256=photo.sha256),
-                own_choices.get(position),
+                plan.choices.get(position),
             )
             continue
         kept_at[position] = len(files)
@@ -318,9 +397,9 @@ async def ingest_uploaded(
             client_metadata=metadata if client_metadata_of is not None else None,
             request=request,
             registry=registry,
-            recipe=recipe,
+            recipe=plan.recipe,
             service_factory=service_factory,
-            recipes=None if recipes is None else [recipes[p] for p in kept_at],
+            recipes=None if plan.recipes is None else [plan.recipes[p] for p in kept_at],
         )
     registered = (
         await register_landed_videos(list(landed_videos.values()), source=request.source)

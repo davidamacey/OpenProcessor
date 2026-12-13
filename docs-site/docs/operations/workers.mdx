@@ -31,6 +31,7 @@ These start with the core stack on the scale layout. On the home layout the same
 | `interactive-worker` | `interactive` | Runs the label operations a person waits on (bulk label, move, undo) on their own queue, so bulk jobs cannot hold every slot in front of them. Concurrency `OP_INTERACTIVE_CONCURRENCY` (default 2) |
 | `jobs-worker` | `jobs` | Runs most jobs: dataset import, bulk ingest, reprocess, scores, promote, combine, project create and delete, embedding builds, near-duplicate runs. Concurrency `OP_JOBS_CONCURRENCY` (default 4); replicas `OP_JOBS_REPLICAS` |
 | `periodic-worker` | `periodic` | Runs the scheduled ticks and the reaper |
+| `phone-ingest-worker` | `phone_ingest` | Processes the photos and videos a phone has handed over. The upload hook keeps the bytes and answers at once; one drain per library then decodes and analyses them in batches, and a Live clip's stream facts are read on the way. It has its own worker so a backup never waits behind the long runs of `jobs`. Two slots (`OP_PHONE_INGEST_CONCURRENCY`, default 2), so two libraries drain at once. Memory ceiling `OP_PHONE_INGEST_MEM_LIMIT` (default 8g). If the photo engine is down, the photos stay safe and wait; the Phones page says so |
 | `library-scan-worker` | `library_scan` | Runs a library's whole-library scans (source scan, metadata scan, health check, path repair), which can take an hour on a big library. Three scans at once, so one library's long scan leaves two slots for the others. CPU only |
 | `open-vocab-worker` | `open_vocab` | The open-vocabulary sweep and the prompt pass over a video's kept stills |
 | `jobs-beat` | | The beat scheduler: one replica. It queues the reaper (every 30 s), the ingest dispatcher, the open-vocabulary sweep, the serving inventory, the near-duplicate rescore, the cluster refresh, the optional database backup and the GPU arbiter tick |
@@ -48,7 +49,7 @@ container runs two Celery workers and the beat beside the front and the Python A
 
 | Member | Queues | Why |
 |---|---|---|
-| `worker` | `jobs`, `library`, `library_scan`, `open_vocab`, `media_analyse`, `media_transcode`; with the curation tier also `cluster`, `autolabel`, `assist_loop` | The bulk work. One slot on `tiny`, three on `small`, four on `standard`; a child that outgrows its memory limit is recycled. Stops in up to 210 s |
+| `worker` | `jobs`, `phone_ingest`, `library`, `library_scan`, `open_vocab`, `media_analyse`, `media_transcode`; with the curation tier also `cluster`, `autolabel`, `assist_loop` | The bulk work. One slot on `tiny`, three on `small`, four on `standard`; a child that outgrows its memory limit is recycled. Stops in up to 210 s |
 | `worker-fast` | `interactive`, `periodic`, `media_remux` | What a person waits on: labels, the scheduled ticks, video playback preparation. Three slots, so a long import never holds them |
 | `beat` | | The beat scheduler. One per install; a second one that loses the lock exits and waits before it retries |
 | `curation-detection`, `curation-vlm` | | The two stream workers, only with the curation tier |

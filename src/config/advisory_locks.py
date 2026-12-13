@@ -151,3 +151,7 @@ LIBRARY_CAMERA_CLOCKS = 113
 # pg_try_advisory_xact_lock(114, <project lock_key>): the daily tick that starts the sweep of one library's burned copies
 # (plan 15 section 4.10; the sweep itself is one at a time per project by its exclusive group).
 OUTBOUND_SWEEP = 114
+# pg_try_advisory_xact_lock(113, <project lock_key>): the one-minute tick that starts the drain of a library's phone uploads
+# when a row is due or left processing and no drain is live (the job itself is one at a time per project by its
+# exclusive group; the hook that ends an upload starts it on the main path).
+PHONE_UPLOAD_DRAIN = 115

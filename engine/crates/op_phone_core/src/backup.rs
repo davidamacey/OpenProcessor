@@ -15,19 +15,22 @@ use crate::content_key::{FileHashes, hash_file};
 use crate::import_batches::batches;
 use crate::planner::{
     apply_check, apply_verify, check_batch, drop_outside_scope, list_assets, needs_hashing,
-    plan_uploads, record_changed_under, record_failure, record_hashes, record_started,
-    record_uploaded, reset_stale_in_flight, verify_batch,
+    plan_uploads, record_changed_under, record_failure, record_failure_after, record_hashes,
+    record_started, record_uploaded, record_waiting, reset_stale_in_flight, verify_batch,
 };
 use crate::store::assets::{
-    self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
+    self, AssetKey, AssetRow, AssetState, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
+    UploadRole,
 };
 use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
 use crate::store::failures::{Failure, failures};
-use crate::store::uploads::DueUpload;
+use crate::store::uploads::{BACKOFF_BASE_SECS, BACKOFF_CAP_SECS, DueUpload};
 use crate::store::waiting::{WaitingItem, WaitingTotals, waiting, waiting_totals};
 use crate::store::{Store, StoreError};
-use crate::upload_answer::{RawAnswer, Verdict, parse, refusal_words};
+use crate::upload_answer::{
+    ORIGINAL_UNKNOWN, PROCESSING_BACKLOG, RawAnswer, Verdict, parse, refusal_words,
+};
 use crate::wire::{
     CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, PhoneConfig,
     PhoneDevice, VerifyResult,
@@ -83,7 +86,7 @@ pub enum UploadAnswer {
     Accepted {
         /// The id the server filed it under.
         image_id: String,
-        /// What the server did: `ingested`, `duplicate`, `member`, `orphan`.
+        /// What the server did: `accepted`, `duplicate` or `member`.
         result: String,
     },
     /// The server refused the file.
@@ -127,7 +130,7 @@ pub struct CheckSummary {
 }
 
 /// What a verify pass found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct VerifySummary {
     /// Resources asked about.
     pub asked: u64,
@@ -137,6 +140,14 @@ pub struct VerifySummary {
     pub requeued: u64,
     /// The server declined the file on purpose; the state is kept.
     pub not_stored: u64,
+    /// The server holds the bytes safely and has not finished with them: nothing is sent again or
+    /// deleted, and the shell asks again after [`Self::recheck_after_s`].
+    pub processing: u64,
+    /// Seconds to wait before verifying again: the longest wait any answer asked for; `None` when
+    /// nothing is processing.
+    pub recheck_after_s: Option<u32>,
+    /// Why the server is held up, from the last `processing` answer that said so.
+    pub processing_reason: Option<String>,
 }
 
 /// The shell's description of a photo that is now on the server.
@@ -175,8 +186,10 @@ pub struct DescribeSummary {
     pub kept_person_change: u32,
     /// Photos refused.
     pub refused: u32,
-    /// Photos with no description to send (their original is not on the server yet).
-    pub skipped: u32,
+    /// The local references of the photos whose description was not sent because their original is
+    /// not proved on the server yet (uploaded and still processing, or not uploaded): the shell
+    /// keeps them for the next pass.
+    pub skipped: Vec<String>,
     /// The served sentences of the refusals.
     pub refusals: Vec<String>,
 }
@@ -436,16 +449,20 @@ impl Backup {
                 })
             }
             Verdict::Refused { code, sentence } => {
-                let retry_at =
-                    record_failure(&mut self.store(), key, now, &code, sentence.as_deref())?;
+                let retry_at = self.record_refusal(key, now, &code, sentence.as_deref())?;
                 Ok(UploadAnswer::Refused {
                     code,
                     sentence,
                     retry_at,
                 })
             }
-            Verdict::Retry => {
-                let retry_at = record_failure(&mut self.store(), key, now, "server", None)?;
+            Verdict::Retry {
+                code,
+                sentence,
+                retry_after,
+            } => {
+                let retry_at =
+                    self.record_retry(key, now, &code, sentence.as_deref(), retry_after)?;
                 Ok(UploadAnswer::Retry { retry_at })
             }
         }
@@ -498,10 +515,60 @@ impl Backup {
             }
             Err(error) => {
                 let (code, sentence) = failure_words(&error, &config.refusals);
-                record_failure(&mut self.store(), key, now, &code, sentence.as_deref())?;
+                self.record_refusal(key, now, &code, sentence.as_deref())?;
                 Err(error.into())
             }
         }
+    }
+
+    /// A refusal of the server's hook: a failure with the back-off, except a member refused because
+    /// the server does not know its original yet, which waits without a failure. Returns when it
+    /// may start again.
+    fn record_refusal(
+        &self,
+        key: &AssetKey,
+        now: i64,
+        code: &str,
+        sentence: Option<&str>,
+    ) -> Result<i64, BackupError> {
+        let mut store = self.store();
+        if code == ORIGINAL_UNKNOWN && key.kind.role() != UploadRole::Original {
+            return Ok(record_waiting(&mut store, key, now, BACKOFF_BASE_SECS)?);
+        }
+        Ok(record_failure(&mut store, key, now, code, sentence)?)
+    }
+
+    /// The server failed or asked the phone to wait (`Retry-After`). A failure waits the back-off, or
+    /// the longer `Retry-After`; a `processing_backlog` is the server saying it is still working on
+    /// earlier photos, so the upload waits as long as it asked, without a failure. Returns when it
+    /// may start again.
+    fn record_retry(
+        &self,
+        key: &AssetKey,
+        now: i64,
+        code: &str,
+        sentence: Option<&str>,
+        retry_after: Option<u64>,
+    ) -> Result<i64, BackupError> {
+        let mut store = self.store();
+        if code == PROCESSING_BACKLOG {
+            let asked =
+                retry_after.map_or(BACKOFF_BASE_SECS, |s| i64::try_from(s).unwrap_or(i64::MAX));
+            return Ok(record_waiting(
+                &mut store,
+                key,
+                now,
+                asked.min(BACKOFF_CAP_SECS),
+            )?);
+        }
+        Ok(record_failure_after(
+            &mut store,
+            key,
+            now,
+            code,
+            sentence,
+            retry_after,
+        )?)
     }
 
     fn requeue_now(&self, key: &AssetKey) -> Result<(), BackupError> {
@@ -535,14 +602,21 @@ impl Backup {
                 return Ok(summary);
             }
             seen.extend(batch.iter().map(|item| item.item_ref.clone()));
-            let results = self.client.verify(&batch, limit, cancel).await?;
-            apply_verify(&mut self.store(), &results)?;
-            for result in &results {
+            let answer = self.client.verify(&batch, limit, cancel).await?;
+            apply_verify(&mut self.store(), &answer.items)?;
+            summary.recheck_after_s = summary.recheck_after_s.max(answer.recheck_after_s);
+            for result in &answer.items {
                 summary.asked += 1;
                 match result.result {
                     VerifyResult::Kept => summary.kept += 1,
                     VerifyResult::Different | VerifyResult::Missing => summary.requeued += 1,
                     VerifyResult::NotStored => summary.not_stored += 1,
+                    VerifyResult::Processing => {
+                        summary.processing += 1;
+                        if result.reason.is_some() {
+                            summary.processing_reason.clone_from(&result.reason);
+                        }
+                    }
                 }
             }
         }
@@ -551,7 +625,9 @@ impl Backup {
     /// Send what PhotoKit knows of photos now on the server (`POST .../imports/phone/batch`), in
     /// batches of at most [`MAX_IMPORT_ITEMS`](crate::wire::MAX_IMPORT_ITEMS), each opening with the album
     /// records its photos name ([`batches`]). The photo is named by the image id its original was
-    /// stored under; one with no uploaded original yet is skipped.
+    /// stored under. Only an original the library proved (`verified`) or already held (`present`) is
+    /// described: the server refuses a description of a photo that is not in the library, and one
+    /// it accepted but is still processing is not yet. Any other is skipped and named in the summary.
     ///
     /// # Errors
     ///
@@ -566,7 +642,7 @@ impl Backup {
         for description in descriptions {
             match self.original_image_id(&description.local_ref)? {
                 Some(image_id) => items.push(self.import_item(description, image_id)),
-                None => summary.skipped += 1,
+                None => summary.skipped.push(description.local_ref.clone()),
             }
         }
         for batch in batches(items) {
@@ -589,7 +665,9 @@ impl Backup {
                 kind,
             };
             if let Some(row) = crate::store::assets::get(store.conn(), &key)? {
-                return Ok(row.image_id);
+                return Ok(row
+                    .image_id
+                    .filter(|_| matches!(row.state, AssetState::Verified | AssetState::Present)));
             }
         }
         Ok(None)
