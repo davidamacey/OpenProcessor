@@ -1,7 +1,7 @@
-"""The three definer readers of revision 0092 answer the bound project's rows only, and refuse with no project bound
+"""The three definer readers of revision 0093 answer the bound project's rows only, and refuse with no project bound
 (plan 15 card PV5; pending the wave run, needs PostgreSQL 18).
 
-Each function (``src/db/migrations/schema_0092/definer_reads.py``) reads its index past row-level security, as its
+Each function (``src/db/migrations/schema_0093/definer_reads.py``) reads its index past row-level security, as its
 owner, so the project clause in its body is the one barrier between projects. Two projects hold the same plates here,
 and one plate that only each holds, so a body that lost its clause would answer the other project's rows too. A call
 outside project scope (no scope bound, or deployment scope) must raise, never fall back to every project.

@@ -1,4 +1,4 @@
-"""The steps of revision 0092 in the order they run, up and down (the revision file only calls them).
+"""The steps of revision 0093 in the order they run, up and down (the revision file only calls them).
 
 The three functions are made or replaced and their default ``EXECUTE`` right for ``PUBLIC`` revoked; nothing is rebuilt
 (the indexes they read exist since revisions 0011, 0081 and 0082). The grants to the application role are
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from alembic import op
 
-from src.db.migrations.schema_0092 import definer_reads
+from src.db.migrations.schema_0093 import definer_reads
 
 
 def upgrade_all() -> None:

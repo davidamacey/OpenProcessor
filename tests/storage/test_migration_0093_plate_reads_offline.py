@@ -1,4 +1,4 @@
-"""Revision 0092_plate_search_reads with no database (plan 15 card PV5): three ``SECURITY DEFINER`` readers, each bound to
+"""Revision 0093_plate_search_reads with no database (plan 15 card PV5): three ``SECURITY DEFINER`` readers, each bound to
 the transaction's project and schema qualified, made and revoked from ``PUBLIC``, dropped by the downgrade; no table, no
 index.
 
@@ -19,11 +19,11 @@ from _schema_head import HEAD  # tests/db is put on the path by tests/storage/co
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
-from src.db.migrations.schema_0092 import definer_reads
+from src.db.migrations.schema_0093 import definer_reads
 from src.db.schema_check import code_head
 
 
-MODULE = 'src.db.migrations.versions.0092_plate_search_reads'
+MODULE = 'src.db.migrations.versions.0093_plate_search_reads'
 VERSIONS = Path('src/db/migrations/versions')
 FUNCTIONS = (
     'op_video_plate_near_keys(text, integer, integer)',
@@ -54,7 +54,7 @@ def downgrade_sql() -> str:
 
 def test_the_revision_chains_on_0090_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0092_plate_search_reads' == HEAD
+    assert module.revision == '0093_plate_search_reads' == HEAD
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0090_export_template_kind'
     named = {
