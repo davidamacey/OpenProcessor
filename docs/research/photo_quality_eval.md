@@ -329,37 +329,40 @@ Registered before any scoring in the culling and photo-quality plan (`docs/desig
 | QB frames (Eyeblink8) | every annotated frame of the 8 Eyeblink8 videos through the product path, sampled at every 3rd frame (10 frames/s, a burst rate); truth: **closed** when both eyes' fully-closed flags are `C`, **open** when the frame is in no blink (blink id `-1`); half-closed blink frames and frames with an eye not visible are left out | precision at least 0.90 and recall at least 0.80 over the pooled frames, with Wilson intervals; per video reported. SCRFD not-found at most 0.10 |
 | QB bursts (Eyeblink8) | each annotated blink as a burst: its frames plus 0.5 s before and after, at 10 frames/s; the `eyes_open` tier then `face_sharpness` pick a top frame | the top frame is truly open (blink id `-1`) in at least 0.95 of bursts [P] |
 
-Results (wave-1 sweep, 13 December 2026; one RTX 3080 Ti, untimed; the frame engine and the `faces_rs` harness
-built from the merged branch, faces at FP16 as the product runs them and at FP32 where a row names the native FP32
-reference). Numbers only.
-
-**The landmarker does not load on the card.** At FP16 and at FP32 the frame engine's preload of `facemesh_v2`
-fails and the engine exits before it serves: "preload facemesh_v2: facemesh_v2: loading facemesh_v2: step 181: a
-product's operand, row stride or image stride is not 16-byte aligned" (the device lowering of a whole-map product,
-`map_linear` in `engine/crates/gpu_nn/src/net/cuda/face_ops.rs`; the landmarker's whole-map products are its two
-heads, which write one FP32 row of 1,435 values, 1,434 landmark values then the presence logit: a 5,740-byte row
-and a presence offset of 5,736 bytes, neither a multiple of 16). The `faces_rs` device session refuses
-the same step (`real_model_gpu.rs`, kind `facemesh`, `Lower(Unsupported { step: 181, .. })`). The blendshape model
-loads and runs at both precisions. So every row that needs the native landmarker was **not measured**; no row is
-scored on a substitute path.
+Results, first sweep (13 December 2026, morning): the native landmarker (`facemesh_v2`) did not load on the card at
+FP16 or FP32 ("step 181: a product's operand, row stride or image stride is not 16-byte aligned"; its two heads
+wrote a 1,435-value FP32 row), so no row that needs it was measured. Lane v8-cq-mesh-align put each head on 16
+bytes of its output row (merged at `c4c18c4937`); the numbers below are the **one allowed re-run** of plan section
+3.3 on that merge (13 December 2026; one RTX 3080 Ti, untimed; the frame engine built from the merge, faces at FP16
+as the product runs them, FP32 only for A-C1's engine side). Numbers only; no bar, cut, `min_side_px`, canvas or
+precision was changed.
 
 | Row | Result | Meets the bar |
 |---|---|---|
-| A-R3 | Landmarker: not measured (does not load). Blendshape half only, on the LiteRT landmarker's points of the 2,423 CEW faces resized to 256 x 256 (not the registered captured crops): scores max abs 3.5e-6 against LiteRT (p99 1.3e-6); BI-1 batch 8 against alone and two runs bit-identical | not measured |
-| A-R4 | Landmarker: not measured. Blendshape alone on the same points, FP16 against FP32, 2,396 judged faces: `eyes_closed` max abs 0.0028, `smile` 0.0030; decision identical on 0.9992 (eyes) and 1.000 (smile) | not measured |
-| A-C1 crop parity | not measured (needs the native landmarker) | not measured |
-| Q3 eyes, pipeline equivalence | not measured (the engine does not start with the landmarker preloaded) | not measured |
-| Q3 eyes, face-size sweep (64, 128, 256 px) | not measured | not measured |
-| Q3 smile | not measured | not measured |
-| QB frames (Eyeblink8) | not measured | not measured |
-| QB bursts (Eyeblink8) | not measured | not measured |
+| A-R3 | Landmarks, native FP32 against LiteRT FP32: max abs 4.12e-4 crop px, batch 8 equal to alone, two runs bit-equal (measured on GPU 1 by lane v8-cq-mesh-align with this harness). Blendshape scores against LiteRT on the same points: max abs 3.5e-6, BI-1 batch and repeat bit-identical (first sweep) | PASS |
+| A-R4 | not measured in the re-run (the GPU window closed before the harness chain ran) | not measured |
+| A-C1 crop parity | not measured in the re-run (needs the native landmarker's points through the harness; the GPU window closed) | not measured |
+| Q3 eyes, pipeline equivalence | 10 of 10 scoring halves: precision 0.930 to 0.952 (lowest Wilson 95% 0.907 to 0.948), recall 0.943 to 0.971 (lowest 0.921 to 0.959); 1,191 to 1,192 judged faces of 1,193 per half, 1 to 2 found and not judged; SCRFD not-found 0.04% (1 of 2,423) | PASS |
+| Q3 eyes, face-size sweep 64 px | SCRFD finds 2,421 of 2,423 (not-found 0.08%), but its boxes on a 64 px image are under `min_side_px` (median side 51.7 px, largest 64.1): 1 face judged in all. Per scoring half 0 or 1 judged face; 5 of 10 halves have none (precision and recall 0) | MISS |
+| Q3 eyes, face-size sweep 128 px | 10 of 10: precision 0.935 to 0.956 (lowest Wilson 0.913 to 0.953), recall 0.953 to 0.967; 1,193 judged per half; not-found 0 | PASS |
+| Q3 eyes, face-size sweep 256 px | 10 of 10: precision 0.945 to 0.961 (lowest Wilson 0.923 to 0.961), recall 0.946 to 0.960; 1,193 judged per half; not-found 0 | PASS |
+| Q3 smile | 2,493 usable faces (judged, at least 64 px, yaw at most 0.35 rad); agreement 0.931 to 0.945 on the 10 halves of 1,246 to 1,247 faces (lowest Wilson 95% 0.916 to 0.944) | PASS |
+| QB frames (Eyeblink8) | 23,006 labelled frames of 23,665 sampled (every 3rd frame), all judged, not-found 0: pooled precision 0.742 (Wilson 95% 0.709 to 0.772), recall 0.972 (0.955 to 0.983), 552 true closed frames. Per video precision / recall: 1: 0.458 / 0.974; 2: 0.990 / 0.975; 3: 0.785 / 0.911; 4: 0.617 / 0.974; 8: 0.377 / 0.952; 9: 0.962 / 0.974; 10: 0.946 / 1.000; 11: 0.568 / 1.000 | MISS (precision) |
+| QB bursts (Eyeblink8) | 408 bursts, every one with a judged frame: the top frame is open in 364, share 0.892 (Wilson 95% 0.858 to 0.919) | MISS |
+
+QB is the new data the eyes decision rests on, and it misses: on video frames of 4 people at about 140 px, the
+frozen cut calls many open frames closed (precision 0.742 pooled, 0.377 to 0.990 by video), and the burst pick keeps
+an open frame on top in 0.892 of blinks, under 0.95. The 64 px size misses because the sweep's 64 px image holds
+a face box smaller than the branch's 64 px floor, so the branch judges almost nothing; the floor was not moved.
 
 Q0's rows were re-extracted for Q3's halves (`eyes_refit extract`, MediaPipe 1.3.0 CPU) and reproduce R5c exactly:
 2,423 images, 2,386 usable faces, 10 of 10 half-directions, full-set cut 0.3456573486328125.
 
-The eyes decision of plan section 3.3 needs Q0, every Q3 eyes row, A-C1 and QB frames to pass, and QB bursts for
-the `eyes_open` default weight of 1. With those rows unmeasured the rule's conditions are not met: as things
-stand the "Eyes closed" culling reason and the `eyes` filter are not built and `eyes_open` defaults to 0, until the
-rows are measured once the landmarker loads.
+**The eyes decision (plan section 3.3).** The "Eyes closed" culling reason and the `eyes` filter are built only when
+Q0, every Q3 eyes row, A-C1 and QB frames pass: QB frames and the 64 px sweep miss, so **neither is built** (lane
+CQ9's `eyes` filter comes out). The `eyes_open` tier keeps a default weight of 1 only when QB bursts passes: it
+misses, so **`eyes_open` defaults to 0** (a person may turn it on). The scores are still computed and stored with
+faces on. This was the one allowed re-run; the plan's fail branch applies and no bar moves. Smile passes Q3 on the
+product path; its ranking weights stay 0 as section 3.5 sets them.
 
 Reproduce: `scripts/research/photo_quality/product_path.py` collects each set through the frame engine (`collect cew|genki|eyeblink8|mesh`, with `--side 64|128|256` for the sweep) and scores Q3 and QB against the bars above (`score q3-eyes|q3-sweep|q3-smile|qb-frames|qb-bursts ROWS.json --eyes-cut 0.3456573486328125 --smile-cut 0.3236`, with `--q0-rows` for Q3 eyes). `scripts/research/photo_quality/mesh_parity.py` scores A-R3, A-R4 and A-C1 against the `expressions` profile of `scripts/bench/parity_gates.json`: `mediapipe` adds MediaPipe's own side to the `mesh` rows, `crops` cuts the branch's landmarker crops from the engine's boxes and points, `litert` runs the LiteRT FP32 reference, `points` makes the blendshape input of a native mesh, and `r3`, `r4`, `c1` judge the files the harness `engine/crates/faces_rs/tests/real_model_gpu.rs` (kinds `facemesh` and `blendshape`) writes.
