@@ -67,10 +67,11 @@ LIBRARY_IDS = [c[0] for c in CASES if c[1] == 'library']
 
 
 def _stored(stages: frozenset[str]) -> dict[str, Any]:
-    """The stored document of a stage set (``faces`` is a library setting, never stored)."""
+    """The stored document of a stage set (``faces`` and ``plates`` are library settings, never stored: a
+    document that names either breaks the rules and reads as every stage on)."""
     return {
         'preset': 'custom',
-        'stages': {s: s in stages for s in STAGES if s != 'faces'},
+        'stages': {s: s in stages for s in STAGES if s not in {'faces', 'plates'}},
     }
 
 
