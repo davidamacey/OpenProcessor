@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
 import { photoDetail, sharedPhoto } from '$lib/test/fixtures/sharingLink';
 
-const api = vi.hoisted(() => ({ getLinkPhoto: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getLinkPhoto: vi.fn(),
+  getSharedVideoPlayback: vi.fn(),
+}));
 vi.mock('$lib/api_sharing', () => api);
 
 import LinkViewer from './LinkViewer.svelte';
@@ -74,5 +77,50 @@ describe('LinkViewer', () => {
     expect(onindex).toHaveBeenCalledWith(1);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     expect(onindex).toHaveBeenCalledTimes(2);
+  });
+
+  it('plays a video in the video component, with its served download address', async () => {
+    api.getLinkPhoto.mockResolvedValue(photoDetail('v1'));
+    api.getSharedVideoPlayback.mockResolvedValue({
+      state: 'preparing',
+      file_url: null,
+      poster_url: '/served/l1/photos/v1/preview',
+      duration_s: 5,
+      width: 1920,
+      height: 1080,
+      mime: null,
+      words: 'Covering faces and plates.',
+      retry_after_s: 60,
+    });
+    mountUi(LinkViewer, {
+      linkId: 'l1',
+      photos: [
+        sharedPhoto('v1', {
+          media_kind: 'video',
+          playback_url: '/curation/s/l1/videos/v1/playback',
+          download_url: '/curation/s/l1/videos/v1/download',
+        }),
+      ],
+      index: 0,
+      onindex: vi.fn(),
+      onclose: vi.fn(),
+    });
+    await vi.waitFor(() => expect(q('shared-video-preparing')).not.toBeNull());
+    expect(q('shared-video-download')!.getAttribute('href')).toBe(
+      '/curation/s/l1/videos/v1/download',
+    );
+    expect(q('link-viewer-image')).toBeNull();
+  });
+
+  it('draws the placeholder for a picture_pending photo', () => {
+    api.getLinkPhoto.mockResolvedValue(photoDetail('p1'));
+    mountUi(LinkViewer, {
+      linkId: 'l1',
+      photos: [sharedPhoto('p1', { picture_pending: true })],
+      index: 0,
+      onindex: vi.fn(),
+      onclose: vi.fn(),
+    });
+    expect(q('picture-placeholder')).not.toBeNull();
   });
 });
