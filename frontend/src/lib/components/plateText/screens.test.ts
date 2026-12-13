@@ -15,31 +15,33 @@ import { WORDS_FIXTURE } from '$lib/plateText/wordsFixture';
 import type {
   PlateTextGroup,
   PlateTextGroups,
-  PlateTextPolicy,
+  PrivacySettings,
 } from '$contracts/ts/libraryWire';
 
 const sentinels = stubSentinels();
 const api = vi.hoisted(() => ({
   getPlateTextWords: vi.fn(),
-  getPlateTextPolicy: vi.fn(),
-  putPlateTextPolicy: vi.fn(),
   listPlateTextGroups: vi.fn(),
   listPhotosOfText: vi.fn(),
 }));
 vi.mock('$lib/api_plateText', () => api);
+const privacyApi = vi.hoisted(() => ({ getPrivacy: vi.fn(), putPrivacy: vi.fn() }));
+vi.mock('$lib/api_privacy', () => privacyApi);
 
 import GroupsList from './GroupsList.svelte';
 import ModeGate from './ModeGate.svelte';
-import PrivacyMode from './PrivacyMode.svelte';
 import TextPhotos from './TextPhotos.svelte';
 import TextSearch from './TextSearch.svelte';
 
-const POLICY: PlateTextPolicy = {
-  mode: 'raw',
+const POLICY: PrivacySettings = {
+  plate_mode: 'raw',
   ceiling: 'raw',
   effective_mode: 'raw',
   modes_offered: ['off', 'raw'],
   raw_retention_days: 90,
+  faces: { in_app: 'show', shares: 'show', exports: 'show' },
+  plates: { in_app: 'show', shares: 'show', exports: 'show' },
+  faces_enabled: null,
   revision: 3,
   purge_job_id: null,
 };
@@ -78,134 +80,12 @@ afterEach(() => {
   document.body.textContent = '';
 });
 
-describe('the privacy mode', () => {
-  it('offers exactly the served modes and names the ceiling and what is in effect', async () => {
-    api.getPlateTextPolicy.mockResolvedValue({
-      ...POLICY,
-      modes_offered: ['off', 'raw'],
-    });
-    const el = mountUi(PrivacyMode);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
-    );
-    const radios = [...el.querySelectorAll('[role=radio]')].map((r) => words(r));
-    expect(radios).toEqual(['Do not keep text', 'Keep the text']);
-    expect(el.querySelector('[data-testid=privacy-effective]')!.textContent).toBe(
-      'Keep the text',
-    );
-    expect(el.querySelector('[data-testid=privacy-retention]')).not.toBeNull();
-  });
-
-  it('offers no mode the server did not list', async () => {
-    api.getPlateTextPolicy.mockResolvedValue({
-      ...POLICY,
-      mode: 'off',
-      effective_mode: 'off',
-      modes_offered: ['off'],
-    });
-    const el = mountUi(PrivacyMode);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
-    );
-    expect(el.querySelectorAll('[role=radio]')).toHaveLength(1);
-    expect(el.querySelector('[data-testid=privacy-retention]')).toBeNull();
-  });
-
-  it('switches off a mode above the deployment ceiling, with the reason', async () => {
-    api.getPlateTextPolicy.mockResolvedValue({
-      ...POLICY,
-      mode: 'off',
-      ceiling: 'off',
-      effective_mode: 'off',
-    });
-    const el = mountUi(PrivacyMode);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
-    );
-    const raw = [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')].find(
-      (r) => words(r) === 'Keep the text',
-    )!;
-    expect(raw.disabled).toBe(true);
-    expect(raw.title).toBe('This installation allows at most: Do not keep text');
-  });
-
-  it('saves a changed mode against the revision on screen and says what happened', async () => {
-    api.getPlateTextPolicy.mockResolvedValue(POLICY);
-    api.putPlateTextPolicy.mockResolvedValue({
-      ...POLICY,
-      mode: 'off',
-      effective_mode: 'off',
-      raw_retention_days: null,
-      revision: 4,
-    });
-    const el = mountUi(PrivacyMode);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
-    );
-    [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')]
-      .find((r) => words(r) === 'Do not keep text')!
-      .click();
-    flushSync();
-    el.querySelector<HTMLButtonElement>(
-      '[data-testid=save-bar] button:last-child',
-    )!.click();
-    await vi.waitFor(() => expect(api.putPlateTextPolicy).toHaveBeenCalled());
-    expect(api.putPlateTextPolicy).toHaveBeenCalledWith({
-      mode: 'off',
-      raw_retention_days: null,
-      expected_revision: 3,
-    });
-  });
-
-  it('shows the served sentence of a stale revision and offers a reload', async () => {
-    api.getPlateTextPolicy.mockResolvedValue(POLICY);
-    api.putPlateTextPolicy.mockRejectedValue(
-      new ApiError(409, '/x', {
-        detail: { error: 'revision_conflict', message: 'Someone changed this first.' },
-      }),
-    );
-    const el = mountUi(PrivacyMode);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=privacy-mode]')).not.toBeNull(),
-    );
-    [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')]
-      .find((r) => words(r) === 'Do not keep text')!
-      .click();
-    flushSync();
-    el.querySelector<HTMLButtonElement>(
-      '[data-testid=save-bar] button:last-child',
-    )!.click();
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=privacy-error]')).not.toBeNull(),
-    );
-    expect(words(el.querySelector('[data-testid=privacy-error]')!)).toContain(
-      'Someone changed this first.',
-    );
-    expect(words(el.querySelector('[data-testid=privacy-error]')!)).toContain(
-      'Reload the setting',
-    );
-  });
-
-  it('says the served sentence when the setting does not load', async () => {
-    api.getPlateTextPolicy.mockRejectedValue(
-      new ApiError(503, '/x', { detail: 'Busy.' }),
-    );
-    const el = mountUi(PrivacyMode);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid=error-state]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid=error-state-message]')!.textContent).toBe(
-      'Busy.',
-    );
-  });
-});
-
 describe('the mode gate', () => {
   const gate = () =>
     mountUi(ModeGate, { children: snip('<p data-testid="inside">content</p>') });
 
   it('draws its content while text is on', async () => {
-    api.getPlateTextPolicy.mockResolvedValue(POLICY);
+    privacyApi.getPrivacy.mockResolvedValue(POLICY);
     const el = gate();
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid=inside]')).not.toBeNull(),
@@ -213,7 +93,7 @@ describe('the mode gate', () => {
   });
 
   it('says text is switched off, and draws no content, while the effective mode is off', async () => {
-    api.getPlateTextPolicy.mockResolvedValue({
+    privacyApi.getPrivacy.mockResolvedValue({
       ...POLICY,
       ceiling: 'off',
       effective_mode: 'off',
@@ -338,7 +218,7 @@ describe('the served words', () => {
     api.getPlateTextWords.mockRejectedValue(
       new ApiError(500, '/x', { detail: 'No words.' }),
     );
-    api.getPlateTextPolicy.mockResolvedValue({
+    privacyApi.getPrivacy.mockResolvedValue({
       ...POLICY,
       ceiling: 'off',
       effective_mode: 'off',
@@ -351,7 +231,7 @@ describe('the served words', () => {
   });
 
   it('label the match kinds and the modes the screens offer', async () => {
-    api.getPlateTextPolicy.mockResolvedValue(POLICY);
+    privacyApi.getPrivacy.mockResolvedValue(POLICY);
     const search = mountUi(TextSearch);
     await vi.waitFor(() => expect(search.querySelector('[role=radio]')).not.toBeNull());
     expect([...search.querySelectorAll('[role=radio]')].map((r) => words(r))).toEqual([

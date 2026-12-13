@@ -22,7 +22,7 @@ from fixtures.wire import (
     plate_text_group,
     plate_text_groups,
     plate_text_off,
-    plate_text_policy,
+    privacy_settings,
 )
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
@@ -72,16 +72,16 @@ class Seen:
     def __init__(self) -> None:
         self.crops: list[dict[str, list[str]]] = []
         self.puts: list[dict] = []
-        self.policy = plate_text_policy()
+        self.policy = privacy_settings()
 
 
 def serve(stub, *, policy=None, groups=None, photos=None) -> Seen:
-    """The classes the shell reads, the policy, the groups and the crops list of a group or a search."""
+    """The classes the shell reads, the privacy settings, the groups and the crops list of a group or a search."""
     seen = Seen()
     if policy is not None:
         seen.policy = policy
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
-    stub.on('GET', r'/plate_text/policy$', lambda _r, _m: seen.policy)
+    stub.on('GET', r'/privacy$', lambda _r, _m: seen.policy)
 
     def put_policy(request, _m):
         body = request.post_data_json or {}
@@ -93,22 +93,24 @@ def serve(stub, *, policy=None, groups=None, photos=None) -> Seen:
                     'message': 'Someone else changed this setting.',
                 }
             }
-        if body['mode'] == 'raw' and seen.policy['ceiling'] == 'off':
+        if body['plate_mode'] == 'raw' and seen.policy['ceiling'] == 'off':
             return 422, {
                 'detail': {
                     'error': 'plate_text_mode_above_ceiling',
                     'message': 'The deployment ceiling is off; the mode cannot be raw.',
                 }
             }
-        seen.policy = plate_text_policy(
-            mode=body['mode'],
-            effective_mode=body['mode'],
+        seen.policy = privacy_settings(
+            plate_mode=body['plate_mode'],
+            effective_mode=body['plate_mode'],
             raw_retention_days=body['raw_retention_days'],
+            faces=body['faces'],
+            plates=body['plates'],
             revision=seen.policy['revision'] + 1,
         )
         return seen.policy
 
-    stub.on('PUT', r'/plate_text/policy$', put_policy)
+    stub.on('PUT', r'/privacy$', put_policy)
     stub.on('GET', r'/plate_text/groups(\?|$)', groups if groups is not None else groups_page())
 
     def crops(request, _m):
@@ -197,35 +199,52 @@ def test_the_privacy_mode_saves_against_the_revision_and_shows_a_refusal(stub, p
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.goto(f'{app_url}{URL}/privacy')
     # the page's own modes; the top bar's Library | Workspace switch is a radio group too
-    modes = page.get_by_role('main').get_by_role('radio')
+    modes = page.get_by_test_id('privacy-mode').get_by_role('radio')
     expect(modes).to_have_text(['Do not keep text', 'Keep the text'], timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('privacy-effective')).to_have_text('Keep the text')
     expect(page.get_by_test_id('privacy-retention')).to_have_value('90')
+    for subject in ('faces', 'plates'):
+        for surface in ('in_app', 'shares', 'exports'):
+            expect(
+                page.get_by_test_id(f'privacy-{subject}-{surface}').get_by_role('radio')
+            ).to_have_text(['Show', 'Blur', 'Hide'])
     shot(page, 'plate-text-privacy', widths=(1440, 430))
     page.set_viewport_size({'width': 1440, 'height': 900})
 
-    page.get_by_role('radio', name='Do not keep text').click()
+    page.get_by_test_id('privacy-mode').get_by_role('radio', name='Do not keep text').click()
+    page.get_by_test_id('privacy-plates-in_app').get_by_role('radio', name='Blur').click()
     page.get_by_role('button', name='Save').click()
     expect(page.get_by_test_id('privacy-effective')).to_have_text('Do not keep text')
-    assert seen.puts == [{'mode': 'off', 'raw_retention_days': None, 'expected_revision': 3}]
+    assert seen.puts == [
+        {
+            'plate_mode': 'off',
+            'raw_retention_days': 90,
+            'faces': seen.policy['faces'],
+            'plates': {**seen.policy['plates'], 'in_app': 'blur'},
+            'expected_revision': 3,
+        }
+    ]
     expect(page.get_by_test_id('privacy-retention')).to_have_count(0)
 
     seen.policy = {**seen.policy, 'revision': 9}
-    page.get_by_role('radio', name='Keep the text').click()
+    page.get_by_test_id('privacy-mode').get_by_role('radio', name='Keep the text').click()
     page.get_by_role('button', name='Save').click()
     error = page.get_by_test_id('privacy-error')
     expect(error).to_contain_text('Someone else changed this setting.')
-    page.get_by_role('button', name='Reload the setting').click()
+    page.get_by_role('button', name='Reload the settings').click()
     expect(page.get_by_test_id('privacy-error')).to_have_count(0)
 
 
 def test_a_mode_above_the_ceiling_cannot_be_picked(stub, page, app_url):
-    serve(stub, policy=plate_text_policy(mode='off', ceiling='off', effective_mode='off'))
+    serve(
+        stub,
+        policy=privacy_settings(plate_mode='off', ceiling='off', effective_mode='off'),
+    )
     page.goto(f'{app_url}{URL}/privacy')
-    raw = page.get_by_role('radio', name='Keep the text')
+    raw = page.get_by_test_id('privacy-mode').get_by_role('radio', name='Keep the text')
     expect(raw).to_be_disabled(timeout=ACTION_TIMEOUT_MS)
     expect(raw).to_have_attribute('title', 'This installation allows at most: Do not keep text')
-    expect(page.get_by_test_id('privacy-ceiling')).to_have_text('Do not keep text')
+    expect(page.get_by_test_id('privacy-ceiling').locator('dd')).to_have_text('Do not keep text')
 
 
 def test_a_failed_groups_read_says_why_and_retries(stub, page, app_url):

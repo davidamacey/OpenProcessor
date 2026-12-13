@@ -1,37 +1,14 @@
 /**
- * Plate text (`{P}/plate_text/...`, workspace-project routes): the privacy mode of the
- * project and the groups of items whose boxes carry one text. The photos of a text, and the
+ * Plate text (`{P}/plate_text/...`, workspace-project routes): the words and the groups of items whose boxes carry one text. The photos of a text, and the
  * search by reading, are the crops list's `region_text`, `region_text_match` and `same_text_as`.
  * Wire models are the generated `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import { getCrops } from '$lib/api_cropRead';
-import type {
-  PlateTextGroups,
-  PlateTextPolicy,
-  PlateTextPolicyUpdate,
-  PlateTextWords,
-} from '$contracts/ts/libraryWire';
+import type { PlateTextGroups, PlateTextWords } from '$contracts/ts/libraryWire';
 import type { Crop, CropFilter } from '$lib/types';
 import type { CursorPage } from '$lib/types_cursor';
 import type { TextMatch } from '$lib/types_itemFilter';
-
-/** `GET {P}/plate_text/policy`: the project's mode, the deployment ceiling and the modes offered. */
-export function getPlateTextPolicy(signal?: AbortSignal): Promise<PlateTextPolicy> {
-  return apiFetch<PlateTextPolicy>(`${scoped()}/plate_text/policy`, {}, signal);
-}
-
-/** `PUT {P}/plate_text/policy`: 409 `revision_conflict` when `expected_revision` is stale, 422
- *  `plate_text_mode_above_ceiling` for a mode the deployment does not allow. */
-export function putPlateTextPolicy(
-  body: PlateTextPolicyUpdate,
-): Promise<PlateTextPolicy> {
-  return apiFetch<PlateTextPolicy>(`${scoped()}/plate_text/policy`, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-}
 
 /** `GET {P}/plate_text/words`: the label and help line of every mode, match kind and tier, and
  *  the two sentences of an empty screen. */

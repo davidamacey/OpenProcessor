@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { librarySettings } from '$lib/test/fixtures/libraryWire';
-import { modeAfterToggle, plateSwitch } from './plateSwitch';
+import { plateSwitch } from './plateSwitch';
 
 describe('the library plate switch', () => {
   it('is on when the library reads plates', () => {
@@ -26,10 +26,5 @@ describe('the library plate switch', () => {
     expect(plateSwitch(librarySettings({ plate_text_reader: 'pair' })).singleReader).toBe(
       false,
     );
-  });
-
-  it('turns a click into the mode it asks for', () => {
-    expect(modeAfterToggle(true)).toBe('raw');
-    expect(modeAfterToggle(false)).toBe('off');
   });
 });

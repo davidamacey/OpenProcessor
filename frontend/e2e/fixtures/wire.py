@@ -495,17 +495,17 @@ def library_model(name: str, /, **over: Any) -> dict[str, Any]:
     return {**json.loads(json.dumps(schema['examples'][0])), **over}
 
 
-def plate_text_policy(**over: Any) -> dict[str, Any]:
-    """``GET {P}/plate_text/policy``: raw mode, ceiling raw, 90 days, revision 3."""
-    return library_model('PlateTextPolicy', **over)
+def privacy_settings(**over: Any) -> dict[str, Any]:
+    """``GET {P}/privacy``: plate mode raw, ceiling raw, 90 days, revision 3."""
+    return library_model('PrivacySettings', **over)
 
 
 def plate_text_off(**over: Any) -> dict[str, Any]:
-    """The policy of a project whose effective mode is off (the deployment ceiling is off)."""
+    """The privacy settings of a project whose effective plate mode is off (the ceiling is off)."""
     return library_model(
-        'PlateTextPolicy',
+        'PrivacySettings',
         **{
-            'mode': 'off',
+            'plate_mode': 'off',
             'ceiling': 'off',
             'effective_mode': 'off',
             'raw_retention_days': None,
