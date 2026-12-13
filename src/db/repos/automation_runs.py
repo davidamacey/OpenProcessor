@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.db.queries.totals import scalar_in_budget
 from src.domain.automations import LEDGER_KIND_OF_TRIGGER
 
 
@@ -133,6 +134,17 @@ def preview_statement(where: Sequence[str], *, trigger: str, branches: Sequence[
     tests.append('(' + ' OR '.join(f'({b})' for b in branches) + ')')
     inner = f'SELECT 1 FROM photo_state s WHERE {" AND ".join(tests)} LIMIT :cap'  # nosec B608  constant fragments
     return f'SELECT count(*) FROM ({inner}) t'  # nosec B608  constant fragments
+
+
+def _statement(sql: str) -> Any:
+    return text(sql)
+
+
+async def preview_count(
+    session: AsyncSession, statement: str, params: dict[str, Any], budget_ms: int
+) -> Any | None:
+    """The count of :func:`preview_statement` read inside ``budget_ms``, or ``None`` when it ran over."""
+    return await scalar_in_budget(session, _statement(statement), params, budget_ms)
 
 
 async def candidates(session: AsyncSession, statement: str, params: dict[str, Any]) -> list[int]:

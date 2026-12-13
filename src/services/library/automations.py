@@ -18,11 +18,9 @@ import uuid
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from src.core.exceptions import RequestRejectedError
-from src.db.queries.totals import scalar_in_budget
 from src.db.repos import automation_runs as runs_repo, config as repo
 from src.db.session import project_tx
 from src.domain import automation_words as words
@@ -325,7 +323,7 @@ async def preview(
         branches, bound = preview_branches(acting)
         params: dict[str, Any] = {**elig.params, **bound, 'cap': TOTAL_CAP + 1, 'rule': str(rid)}
         sql = runs_repo.preview_statement(elig.where, trigger=body.trigger.kind, branches=branches)
-        n = await scalar_in_budget(session, text(sql), params, COUNT_BUDGET_MS)
+        n = await runs_repo.preview_count(session, sql, params, COUNT_BUDGET_MS)
     if n is None:
         return AutomationPreview(
             n_photos=0, n_photos_capped=False, n_photos_unknown=True,
