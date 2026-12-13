@@ -35,6 +35,9 @@ serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+# FP16 features of the capture format (replay example).
+half.workspace = true
 serde_json.workspace = true
 
 [[test]]

@@ -1,0 +1,10 @@
+{"header": {"detector": "fixture-detector", "labels": ["person", "car"], "face_class": 2, "encoders": {"enc": {"dim": 4, "version": "fixture"}}}}
+{"frame": 1, "ran": true, "detections": [{"box": [110, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}, {"box": [400, 100, 30, 80], "class": "person", "score": 0.8, "feats": {"enc": "AAAAAAA8ZjI="}}]}
+{"frame": 2, "ran": true, "detections": [{"box": [120, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}, {"box": [400, 100, 30, 80], "class": "person", "score": 0.8, "feats": {"enc": "AAAAAAA8ZjI="}}]}
+{"frame": 3, "ran": true, "detections": [{"box": [130, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}, {"box": [400, 100, 30, 80], "class": "person", "score": 0.8, "feats": {"enc": "AAAAAAA8ZjI="}}]}
+{"frame": 4, "ran": true, "detections": [{"box": [140, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}]}
+{"frame": 5, "ran": false, "detections": []}
+{"frame": 6, "ran": true, "detections": [{"box": [160, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}]}
+{"frame": 7, "ran": true, "detections": [{"box": [170, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}]}
+{"frame": 8, "ran": true, "detections": [{"box": [180, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}]}
+{"frame": 9, "ran": true, "detections": [{"box": [190, 200, 60, 40], "class": "car", "score": 0.9, "feats": {"enc": "ADxmLgAAAAA="}}]}
