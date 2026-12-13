@@ -2,9 +2,10 @@
 a share, and the activity of a shared album.
 
 Spec: chapter 15's ``INTERFACE.md`` sections 10 and 11. ``SharedPhoto`` and ``SharedPhotoDetail`` have no
-field for text lines, box texts, face boxes, favorites, picks, notes or ratings, and none for a media
-kind: a share holds photos only. Every picture URL is a field the backend fills under the share's own
-prefix; every permission is a served flag. The shared vocabulary, ids and bounds come from
+field for text lines, box texts, face boxes, favorites, picks, notes or ratings. A share holds photos and
+videos: an item says which (``media_kind``), a video's length, where its viewer asks how to play it, and whether
+the burned picture it needs is ready (plan 15 section 4.12). Every picture URL is a field the backend fills under
+the share's own prefix; every permission is a served flag. The shared vocabulary, ids and bounds come from
 ``sharing`` (one copy).
 """
 
@@ -167,9 +168,8 @@ class SharedPerson(LibraryResponse):
 
 
 class SharedPhoto(LibraryResponse):
-    """One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the
-    backend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or
-    ratings, and none for a media kind: a share holds photos only."""
+    """One photo or video of a share, as a tile. Every URL is under the share's own prefix and is filled by the
+    backend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or ratings."""
 
     model_config = example(
         image_id=IMAGE_ID,
@@ -180,6 +180,10 @@ class SharedPhoto(LibraryResponse):
         preview_url=_tile_url('preview'),
         full_url=_tile_url('full'),
         download_url=_tile_url('download'),
+        media_kind='photo',
+        duration_s=None,
+        playback_url=None,
+        picture_pending=False,
         taken='2019-06-02T10:15:00',
         added_by=sample(AddedBy),
         can_remove=False,
@@ -194,7 +198,19 @@ class SharedPhoto(LibraryResponse):
     thumbnail_url: str
     preview_url: str
     full_url: str
-    download_url: str | None = Field(description='Null when the share allows no download.')
+    download_url: str | None = Field(
+        description="Null when the share allows no download; a video's is under `videos/`."
+    )
+    media_kind: Literal['photo', 'video']
+    duration_s: float | None = Field(description="A video's length in seconds; null for a photo.")
+    playback_url: str | None = Field(
+        description='Where a viewer asks how to play a video (`SharedVideoPlayback`); null for a photo.'
+    )
+    picture_pending: bool = Field(
+        description='True while the burned picture a redaction needs (the thumbnail, preview or full picture, a '
+        "video's poster) is not ready: draw the placeholder, ask the list again later. The picture routes "
+        'answer 409 for it.'
+    )
     taken: str | None = Field(
         description='Null under the `strip` choice, and for an undated photo.'
     )

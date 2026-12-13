@@ -1,0 +1,1 @@
+tests/sharing/test_partners.py::test_the_library_page_counts_and_months_are_under_where_shared_and_exclude_videos	gone: a partner library now serves videos, so the test that months and counts exclude them is replaced by the one that includes them; renamed test_the_library_page_counts_and_months_are_under_where_media_and_include_videos (lane v8-pv-share-video)

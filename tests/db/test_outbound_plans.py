@@ -1,4 +1,4 @@
-"""Plans of the reads and writes of the burned copies (Q14 to Q16, plan 15 section 4.10), as the application role
+"""Plans of the reads and writes of the burned copies (Q14 to Q17, plan 15 section 4.10), as the application role
 (pending the wave run: needs PostgreSQL 18).
 
 Two projects of the same size (``ROWS`` photos, one picture copy each in one of five privacy revisions, the oldest
@@ -246,3 +246,35 @@ def test_the_photos_of_a_page_of_copies_are_read_by_their_primary_key(world: Any
     )
     _uses(plan, 'photos_pkey|pk_photos', 'photos')
     assert rows_read(plan, 'photos') <= SMALL
+
+
+def test_q17_the_copy_state_of_a_page_reads_the_unique_key_by_the_pages_photo_keys(
+    world: Any,
+) -> None:
+    """A page of 200 share or zip items: one statement, ``photo_key = ANY`` behind the project, no scan."""
+    conn, w = world
+    page = w.keys[:200]
+    plan = _plan(
+        conn,
+        copies.STATES_SQL,
+        {**KEY, 'project': w.project, 'keys': page},
+        w.project,
+    )
+    _uses(plan, 'uq_outbound_copies_key')
+    assert rows_read(plan, 'outbound_copies') <= SMALL
+
+
+def test_q17_the_batch_that_makes_the_missing_copies_arbitrates_on_the_unique_key(
+    world: Any,
+) -> None:
+    conn, w = world
+    params = {
+        **KEY,
+        'project': w.project,
+        'photos': w.keys[:200],
+        'digests': ['c' * 64] * 200,
+    }
+    _uses(
+        _plan(conn, copies.INSERT_MANY_SQL, params, w.project, analyze=False),
+        'uq_outbound_copies_key',
+    )

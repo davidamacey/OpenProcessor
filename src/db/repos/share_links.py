@@ -173,20 +173,6 @@ async def title_of(session: AsyncSession, link_key: int) -> str | None:
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
-async def media_photos(session: AsyncSession, keys: Sequence[int]) -> set[int]:
-    """The keys among ``keys`` that are photos (not videos), one read by the primary key of ``photo_state``."""
-    if not keys:
-        return set()
-    rows = await session.execute(
-        text(
-            'SELECT s.photo_key FROM photo_state s WHERE s.photo_key = ANY(:keys) '
-            "AND s.media_kind = 'photo'"
-        ).bindparams(bindparam('keys', type_=_KEYS)),
-        {'keys': sorted(set(keys))},
-    )
-    return {int(r[0]) for r in rows}
-
-
 def _rule(where_shared: Sequence[str]) -> str:
     return ''.join(f' AND {conjunct}' for conjunct in where_shared)
 
@@ -499,7 +485,6 @@ __all__ = [
     'insert_link_photos',
     'link_by_id',
     'links_page',
-    'media_photos',
     'open_link_session',
     'photo_counts',
     'revoke_link',

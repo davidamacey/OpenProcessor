@@ -27,16 +27,23 @@ removed leaves a copy that covers more than is stored, never less.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.config.library_plates import PLATE_VEHICLE_MIN_PX, VEHICLE_CLASSES
 from src.config.plate_text import effective_mode
-from src.db.repos import outbound_copies as copies, privacy_policies, redact_box_reads as reads
+from src.db.repos import (
+    outbound_copies as copies,
+    photo_reads,
+    privacy_policies,
+    redact_box_reads as reads,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.privacy_display import PrivacyValues
 from src.domain.redaction import (
+    FAILURE_RENDER,
     PENDING_ANALYSIS,
     PENDING_RENDER,
     REDACTION_VERSION,
@@ -58,7 +65,7 @@ from src.services.privacy.redact_boxes import is_settled, ledger_kinds, redact_f
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +76,8 @@ if TYPE_CHECKING:
 JOB_KIND: Final = 'privacy_redact'
 VIDEO_JOB_KIND: Final = 'privacy_video_burn'
 REQUESTER: Final = 'outbound'
+MAX_COPIES: Final = 200
+"""The most copy keys one ``privacy_redact`` job takes (a page of a share asks once for as many as this)."""
 PICTURES: Final = 'pictures'
 VIDEO: Final = 'video'
 
@@ -101,6 +110,8 @@ class Ready:
 
 Copy = Unredacted | Pending | Failed | Ready
 UNREDACTED: Final = Unredacted()
+WAITING: Final = (Pending, Failed)
+"""The answers that say a picture cannot be sent now."""
 
 
 def content_id(photo: PhotoSource) -> str:
@@ -205,6 +216,100 @@ async def copy_for(
         recipe=REDACTION_VERSION,
     )
     return await _serve(session, project, photo, made, outbox)
+
+
+async def page_copies(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    sends: Send,
+    outbox: Outbox,
+) -> dict[int, Copy]:
+    """The picture copy ``sends`` needs of each photo of a page (a share's list, a zip's start), by photo key (inside
+    the caller's ``project_tx``; the caller sends ``outbox`` after the commit). A photo that needs no copy is not in
+    the answer. One read of the boxes (Q11), one of the copies (Q17) and one statement that makes the missing ones;
+    those are asked for in jobs of at most :data:`MAX_COPIES` keys, the idempotency key the digest of the keys, so a
+    second request for the same page joins the first. A failed copy is tried again when its own picture is asked for
+    (:func:`copy_for`), not by a page."""
+    wanted, revision = await send_styles(session, project, sends)
+    if wanted.is_show or not photo_keys:
+        return {}
+    sources = await photo_reads.photo_sources_by_key(session, project, list(photo_keys))
+    found = await redact_for_photos(session, project, list(sources), wanted.by_kind())
+    out: dict[int, Copy] = {}
+    digests: dict[int, str] = {}
+    for key, redaction in found.items():
+        if redaction.pending:
+            out[key] = Pending(PENDING_ANALYSIS)
+        elif redaction.boxes:
+            digests[key] = box_digest(
+                content_id(sources[key]), wanted.text, REDACTION_VERSION, covered(redaction.boxes)
+            )
+    if not digests:
+        return out
+    states = await copies.copy_states(
+        session,
+        project,
+        list(digests),
+        part=PICTURES,
+        privacy_revision=revision,
+        styles=wanted.text,
+        recipe=REDACTION_VERSION,
+    )
+    missing: list[tuple[int, str]] = []
+    for key, digest in digests.items():
+        row = states.get((key, digest))
+        if row is None:
+            missing.append((key, digest))
+        out[key] = _of_row(row)
+    if missing:
+        made = await copies.create_missing(
+            session,
+            project,
+            missing,
+            part=PICTURES,
+            privacy_revision=revision,
+            styles=wanted.text,
+            recipe=REDACTION_VERSION,
+        )
+        await _start_page(session, project, [r.copy_key for r in made], outbox)
+    return out
+
+
+def _of_row(row: copies.CopyRow | None) -> Copy:
+    """What a stored copy says to a sender; a copy with no row is being made."""
+    if row is None or row.state == 'pending':
+        return Pending(PENDING_RENDER)
+    if row.state == 'ready':
+        return Ready(row.copy_id)
+    return Failed(row.reason or FAILURE_RENDER)
+
+
+async def _start_page(
+    session: AsyncSession, project: uuid.UUID, copy_keys: Sequence[int], outbox: Outbox
+) -> None:
+    for start in range(0, len(copy_keys), MAX_COPIES):
+        keys = sorted(copy_keys[start : start + MAX_COPIES])
+        digest = hashlib.sha256(','.join(map(str, keys)).encode()).hexdigest()
+        await start_job(
+            session,
+            JOB_KIND,
+            project,
+            params={'copy_keys': keys},
+            idempotency_key=f'outbound:page:{digest}',
+            requested_by=REQUESTER,
+            outbox=outbox,
+        )
+
+
+async def page_for(project: uuid.UUID, photo_keys: Sequence[int], sends: Send) -> dict[int, Copy]:
+    """:func:`page_copies` in a transaction of its own, with the jobs it started sent after the commit."""
+    outbox = Outbox()
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            found = await page_copies(session, project, photo_keys, sends, outbox)
+        await outbox.send(session, project)
+    return found
 
 
 @dataclass(frozen=True)

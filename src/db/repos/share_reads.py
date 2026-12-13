@@ -184,14 +184,14 @@ async def album_of_share(session: AsyncSession, share: int) -> int | None:
 
 
 # --- S10: what an album share leaves out ---------------------------------------------------------------
-# Each member that fails the share rule, by the reason it fails first (shown, kept in, processed, a photo);
+# Each member that fails the share rule, by the reason it fails first (shown, kept in, processed);
 # the members first (a read of the album's index entries), then their states by the primary key of photo_state
 # as one array condition, so the planner cannot start from the few photos that fail the rule and scan the library.
 _NOT_SHARED = (
     'WITH members AS MATERIALIZED (SELECT m.subject_key FROM membership_state m '
     "WHERE m.entity_key = :album AND m.subject_kind = 'photo' AND m.project_id = :p) "
     "SELECT CASE WHEN NOT ({shown}) THEN 'not_shown' WHEN NOT ({kept}) THEN 'kept_out' "
-    "WHEN NOT ({processed}) THEN 'unprocessed' ELSE 'video' END AS reason, count(*) AS n "
+    "WHEN NOT ({processed}) THEN 'unprocessed' END AS reason, count(*) AS n "
     'FROM photo_state s WHERE s.project_id = :p '
     'AND s.photo_key = ANY (ARRAY(SELECT subject_key FROM members)) '
     'AND NOT ({shared}) GROUP BY 1'
@@ -262,6 +262,9 @@ class TileRow:
     """A ``share_contributions`` row exists for the photo in the share."""
     mine: bool
     """The photo was added by the person the transaction acts as."""
+    media_kind: str = 'photo'
+    duration_s: float | None = None
+    """A video's length from its ``library_videos`` row; ``None`` for a photo."""
 
 
 # A page of photos by the primary keys of photos and photo_state; the town by the primary key of
@@ -270,8 +273,10 @@ _TILES = text(
     'SELECT s.photo_key, p.image_id, p.content_sha256, p.imohash, p.width, p.height, s.taken_local, '
     'pl.locality, '
     'c.contributor_user_key, c.guest_name, c.photo_key IS NOT NULL AS contributed, '
-    'COALESCE(c.contributor_user_key = (SELECT op_scope_user()), false) AS mine '
+    'COALESCE(c.contributor_user_key = (SELECT op_scope_user()), false) AS mine, '
+    's.media_kind, lv.duration_s '
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
+    'LEFT JOIN library_videos lv ON lv.photo_key = s.photo_key '
     'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
     'LEFT JOIN share_contributions c ON c.share_key = :share AND c.photo_key = s.photo_key '
     'WHERE s.photo_key = ANY(:keys) AND s.project_id = :p'
@@ -298,6 +303,8 @@ async def tiles(
             r.guest_name,
             r.contributed,
             r.mine,
+            r.media_kind,
+            r.duration_s,
         )
         for r in rows
     }

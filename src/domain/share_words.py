@@ -130,7 +130,6 @@ NOT_SHARED_REASONS: Final = (
     ('not_shown', 'Hidden, archived or in the trash'),
     ('kept_out', 'Kept out by a rule'),
     ('unprocessed', 'Not processed yet'),
-    ('video', 'Videos'),
 )
 """The reasons a photo of an album is not shared, in the order they are tried, with their served names."""
 VISITOR_LABEL: Final = 'Visitor'
@@ -395,8 +394,8 @@ LINK_NOT_ROTATABLE_WORDS: Final = 'A link with your own address has no key to re
 LINK_NOT_FOUND_WORDS: Final = 'There is no such link in this library.'
 LINK_PHOTOS_NONE_WORDS: Final = 'None of those photos can be shared.'
 LINK_LEFT_OUT_WORDS: Final = (
-    '{n} of the chosen photos were left out: videos, photos in the trash, hidden or kept out by a rule, '
-    'and photos not found.'
+    '{n} of the chosen photos and videos were left out: ones in the trash, hidden or kept out by a rule, '
+    'and ones not found.'
 )
 LINK_SLUG_ADDRESS_FORM_WORDS: Final = 'A custom address has 8 to 64 letters, digits and hyphens, and starts and ends with a letter or digit.'
 LINK_TOUCH_SECONDS: Final = 60

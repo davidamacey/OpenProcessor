@@ -661,6 +661,8 @@ def test_s17_a_photo_of_the_whole_library_that_shows_a_person_is_found_by_the_pe
 
 # --- the share read path: S6 to S10 ---------------------------------------------------------------------------
 SHARE_RULE = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
+SHARE_MEDIA_RULE = SHARE_RULE[:-1]
+"""The rule of the share lists once they serve videos (plan 15 Q19): the same without the photo-only test."""
 LINK_PHOTOS = 500
 
 
@@ -766,6 +768,46 @@ def test_s7_a_page_of_a_links_photos_by_position_reads_the_position_index(read_w
     found = _scoped_plan(read_world, count, owner.project)
     assert 'pk_share_link_photos' in found or 'ix_share_link_photos_position' in found, found
     _no_scan(found, 'share_link_photos', 'photo_state')
+
+
+def test_q19_the_share_lists_with_videos_read_the_same_indexes_as_the_photo_lists(
+    read_world,
+) -> None:
+    """The list, count and is-it-in-the-share statements under the media rule: the photo-only conjunct left out
+    changes no index (it was a filter on ``photo_state``)."""
+    owner: Library = read_world['owner']
+    spec = query.ListSpec(
+        LibraryFilterSpec(),
+        'album_position',
+        order_key=read_world['album'],
+        also=query.Also(SHARE_MEDIA_RULE),
+    )
+    found = _page_plan(read_world, spec, 'v', None)
+    assert 'ix_membership_state_position' in found, found
+    _no_scan(found, 'membership_state', 'photo_state')
+    page = share_reads.link_page_stmt(SHARE_MEDIA_RULE, after=False).bindparams(
+        p=owner.project, link=read_world['link_key'], limit=51
+    )
+    found = _scoped_plan(read_world, page, owner.project)
+    assert 'ix_share_link_photos_position' in found, found
+    _no_scan(found, 'share_link_photos', 'photo_state')
+    count = share_reads.link_count_stmt(SHARE_MEDIA_RULE).bindparams(
+        p=owner.project, link=read_world['link_key'], cap=2001
+    )
+    _no_scan(_scoped_plan(read_world, count, owner.project), 'share_link_photos', 'photo_state')
+    one = (
+        read_world['conn']
+        .execute(
+            'SELECT p.image_id FROM photos p JOIN share_link_photos l ON l.photo_key = p.photo_key LIMIT 1'
+        )
+        .fetchone()[0]
+    )
+    inside = share_reads.photo_in_share_stmt('link', SHARE_MEDIA_RULE).bindparams(
+        p=owner.project, image_id=one, link=read_world['link_key']
+    )
+    found = _scoped_plan(read_world, inside, owner.project)
+    assert 'uq_photos_image_id' in found, found
+    _no_scan(found, 'photos', 'photo_state', 'share_link_photos')
 
 
 @pytest.fixture(scope='module')
@@ -881,7 +923,9 @@ def test_s10_the_tiles_of_a_page_and_the_names_read_primary_keys(read_world) -> 
         owner.project,
     )
     assert 'ix_photo_state_added' in found or 'pk_photo_state' in found, found
-    _no_scan(found, 'photo_state', 'photos', 'photo_places', 'share_contributions')
+    _no_scan(
+        found, 'photo_state', 'photos', 'photo_places', 'share_contributions', 'library_videos'
+    )
     users = [
         r[0] for r in read_world['conn'].execute('SELECT user_key FROM users LIMIT 20').fetchall()
     ]

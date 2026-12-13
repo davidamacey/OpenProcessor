@@ -368,8 +368,9 @@ _put(
 _put(
     _repo('share_reads'),
     'video_aware',
-    'ch15: the caller binds the share rule (eligibility.shared_where), whose last conjunct is PHOTO_ONLY, '
-    "s.media_kind = 'photo': a share serves no video, whatever the list, the count or the month says",
+    'ch15, lane L-PV13: the caller binds the share rule: eligibility.media_where (photos and videos) for the '
+    "share lists and video routes, eligibility.shared_where (last conjunct PHOTO_ONLY, s.media_kind = 'photo') for "
+    'the surfaces that serve photos only',
     '_LINK_PAGE',
     '_LINK_COUNT',
     '_NOT_SHARED',
@@ -416,18 +417,11 @@ _put(
     '_STILL_SHARED',
 )
 _put(
-    _repo('share_links'),
-    'photo_only',
-    "the photos among a link's picks: a link carries stills only, so a video key is dropped (the statement "
-    "keeps s.media_kind = 'photo' itself)",
-    'media_photos',
-)
-_put(
     _query('library_filter/exclusions'),
     'video_aware',
     'ch15: the candidates of the months a partner share leaves out are the rule-covered photos, the open face '
-    'work and every video, on purpose: the caller keeps the ones the share rule (PHOTO_ONLY) fails, so a video '
-    'is counted as left out',
+    'work and every video, on purpose: the caller keeps the ones the share rule fails (media_where for a partner '
+    'share, which serves videos: a video passes it and is not left out)',
     'shared_left_out_keys_sql',
 )
 _put(

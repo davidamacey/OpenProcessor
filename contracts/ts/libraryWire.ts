@@ -4790,6 +4790,10 @@ export interface SharedPhoto {
   preview_url: string;
   full_url: string;
   download_url: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  playback_url: string | null;
+  picture_pending: boolean;
   taken: string | null;
   added_by: AddedBy | null;
   can_remove: boolean;
@@ -4804,6 +4808,10 @@ export interface SharedPhotoDetail {
   preview_url: string;
   full_url: string;
   download_url: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  playback_url: string | null;
+  picture_pending: boolean;
   taken: string | null;
   added_by: AddedBy | null;
   can_remove: boolean;
