@@ -51,7 +51,8 @@ COPY_STRATEGY = 'FILE_COPY'
 (https://www.postgresql.org/docs/18/sql-createdatabase.html). ``FILE_COPY`` measured faster on an idle
 server; the wave 1 smoke chooses under 12-way contention."""
 STRATEGIES = frozenset({'FILE_COPY', 'WAL_LOG'})
-SEED_CONTAINER = 'op-test-seed-pg'
+SEED_CONTAINER = 'op-test-seed-seed-pg-1'
+"""Compose's own name for the one replica of ``seed-pg`` under the project ``op-test-seed`` (no container_name, D-54)."""
 _DOCKER_TIMEOUT_S = 30
 _PROBE_TIMEOUT_S = 3
 

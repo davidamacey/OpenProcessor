@@ -317,7 +317,7 @@ DB_WORKERS ?= 12
 SEED_COMPOSE = docker compose -p op-test-seed -f docker/test/compose.seed.yml
 # The main checkout's cache folder, shared by every worktree (git-common-dir is the main checkout's .git).
 SEED_DATA_DIR := $(abspath $(shell git rev-parse --git-common-dir)/../.claude/cache/test-seed-pg)
-SEED_SERVER_CONTAINER := op-test-seed-pg
+SEED_SERVER_CONTAINER := op-test-seed-seed-pg-1
 
 .PHONY: test-db
 test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU); uses the seed server when it is up

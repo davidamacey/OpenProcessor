@@ -25,7 +25,6 @@
 services:
   seed-pg:
     image: ${POSTGRES_IMAGE:-openprocessor-postgres:test}
-    container_name: op-test-seed-pg
     restart: unless-stopped
     user: "${OP_TEST_SEED_UID:?set by make test-seed-server}:${OP_TEST_SEED_GID:?set by make test-seed-server}"
     shm_size: 1gb
