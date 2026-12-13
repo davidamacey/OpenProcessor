@@ -108,6 +108,17 @@ READERS: dict[str, set[str]] = {
 }
 
 
+def reads_through_the_connection_layer(text: str, role: str) -> bool:
+    """A call that opens a connection as the superuser (``server_connection``, ``server_engine``) or as
+    ``op_vector`` (``database_url`` or ``one_off_connection`` with ``'vector'``): ``src/db/engine.py`` reads the
+    password inside, so the caller is the reader the map must name."""
+    if role == 'super':
+        return re.search(r'(?<!def )\b(?:server_connection|server_engine)\(', text) is not None
+    if role == 'vector':
+        return re.search(r"(?:database_url|one_off_connection)\([^)]*'vector'", text) is not None
+    return False
+
+
 def _env(service: dict[str, Any]) -> dict[str, str]:
     env = service.get('environment') or {}
     if isinstance(env, list):
@@ -169,9 +180,11 @@ def test_the_role_readers_in_the_code_are_the_ones_the_map_assumes() -> None:
             text = source.read_text(encoding='utf-8')
             rel = source.relative_to(REPO_ROOT).as_posix()
             for role in ('owner', 'super'):
-                if re.search(rf"\.password\(\s*'{role}'", text):
+                if re.search(
+                    rf"\.password\(\s*'{role}'", text
+                ) or reads_through_the_connection_layer(text, role):
                     found[role].add(rel)
-            if re.search(r"database_url\([^)]*'vector'", text):
+            if reads_through_the_connection_layer(text, 'vector'):
                 found['vector'].add(rel)
     assert found == READERS
     for role in ('app', 'owner', 'super', 'vector'):

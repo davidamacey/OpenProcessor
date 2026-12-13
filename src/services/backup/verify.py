@@ -42,9 +42,10 @@ from src.clients.restic import (
     WrongPasswordError,
 )
 from src.clients.storage.scratch import ScratchFolder
-from src.config.database import CONNECT_TIMEOUT_S, DatabaseSettings
+from src.config.database import DatabaseSettings
 from src.config.storage import store_is_bucket, store_local_dir
 from src.core.logging import get_logger
+from src.db.engine import connect_autocommit, direct_conninfo
 from src.db.repos import (
     backup_databases as databases,
     backup_runs as runs_repo,
@@ -292,17 +293,8 @@ class Subject:
 def _live_spec() -> databases.DatabaseSpec:
     """The live database's owner, encoding and collation: the scratch database is made the same."""
     live = DatabaseSettings.from_env()
-    conninfo = psycopg.conninfo.make_conninfo(
-        host=live.direct_host,
-        port=live.port,
-        dbname=live.name,
-        user=live.user('app'),
-        password=live.password('app'),
-        sslmode=live.sslmode,
-        application_name=dump_restore.APPLICATION_NAME,
-        connect_timeout=CONNECT_TIMEOUT_S,
-    )
-    with psycopg.connect(conninfo, autocommit=True) as conn:
+    conninfo = direct_conninfo(live, 'app', live.name, dump_restore.APPLICATION_NAME)
+    with connect_autocommit(conninfo) as conn:
         spec = databases.read_spec(conn, live.name)
     if spec is None:
         raise RuntimeError(f'the live database {live.name!r} is not on its server')

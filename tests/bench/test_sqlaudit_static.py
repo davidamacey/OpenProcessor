@@ -327,20 +327,21 @@ def test_section_11_offset_site_is_found() -> None:
 
 
 def test_section_11_connection_sites_are_found() -> None:
-    files = (
-        'src/db/schema_upgrade.py',
+    """After SQC1 the allow-listed bootstrap site is the only connection site the scan lists; four moved behind engine.py."""
+    kept = 'src/db/schema_upgrade.py'
+    moved = (
         'src/services/backup/dump_restore.py',
         'src/services/backup/verify.py',
         'src/services/backup/swap.py',
         'src/tasks/beat_lock.py',
         'src/db/migrations/vector_owner.py',
     )
-    # vector_owner.py is under the excluded migrations tree, so the scan lists five of the six sites of 3.1
-    found = {
-        s.file_line.split(':')[0] for rel in files[:5] for s in _real(rel) if s.kind == 'connection'
-    }
-    assert found == set(files[:5])
-    assert not any(p.relative_to(REPO).as_posix() == files[5] for p in inv.python_files(REPO))
+    assert {s.file_line.split(':')[0] for s in _real(kept) if s.kind == 'connection'} == {kept}
+    # vector_owner.py stays as it is (the helper of released revisions 0054 and 0057, which never change);
+    # it is under the excluded migrations tree, so the scan never lists it
+    assert not any(p.relative_to(REPO).as_posix() == moved[-1] for p in inv.python_files(REPO))
+    for rel in moved[:-1]:
+        assert not [s for s in _real(rel) if s.kind == 'connection'], rel
 
 
 def test_section_11_per_row_sites_are_found() -> None:
