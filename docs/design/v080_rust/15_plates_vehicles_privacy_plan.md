@@ -28,7 +28,9 @@ plates on them and the readers read the text. What the person wants from that:
 
 1. **Plate reading is a task like face recognition, and it is on.** One switch, on by default. While it is on, plates
    are found and read in new photos *and* new videos without anything else to do, the viewer shows them, search finds
-   them, and the docs say how. When it is turned off, nothing is read, shown or searched and what was stored is removed.
+   them, and the docs say how. When it is turned off, plates are not read in new photos and videos and the plate feature (Vehicles, plate search and
+   sort, groups) is off; what was stored is removed by the purge (owner question 1 of plan 15b). Copy text is whole-photo
+   text and stays searchable (plan 15b).
 2. **Privacy is a display setting**, the same for faces and plates: show them, blur them, or hide (cover) them,
    separately for what the person sees in the app, what a share shows and what an export writes, or turn the feature
    off. Every action starts at Show. In the person's own app, blur and cover are drawn at display time (photos, and
@@ -152,7 +154,7 @@ This plan turns that row into the general privacy row (section 4.2).
   (`src/db/models/sharing.py`; `src/services/sharing/views.py:shared_plate_text` serves readings only when it is true and
   the mode is not `off`), the workspace dataset export key `include_plate_text` (default `false`,
   `src/routers/curation/_export_models.py:112`, `export_single_class.py`), search weight C hidden while off
-  (migrations 0067, 0068).
+  (migrations 0067, 0068; removed by plan 15b, lane PV0b).
 - Faces: on/off only (`faces_enabled` + `OP_FACES_ENABLED`, set by `PATCH {L}/settings`,
   `settings.patch_settings`). Turning faces off does not purge: the purge is its own action,
   `POST {L}/people/purge` (`src/routers/curation/library_people.py:165`, `face_purge.py`). **No blur and no cover**
@@ -265,7 +267,7 @@ cars, trucks, buses or motorcycles."). `plates` is **not** in `NEEDS_KEPT_STILLS
 vehicle track for it, as it keeps a still per face (section 4.4), whatever `keep_stills` says. `still_branches` does not
 change. Features (words in `src/domain/processing_words.py`):
 
-- `video_plates` needs `('plates',)`: "Plates in newly analyzed videos are not read, so they cannot be searched or
+- `video_plates` needs `('plates',)`: "Plates in newly analyzed videos are not read, so they cannot be found in plate search or
   followed."
 - `video_following` needs `('detect',)`: "Vehicles in newly analyzed videos are not tracked, so following cannot be
   checked."
@@ -292,7 +294,7 @@ switches still decide whether text is served or written.
 it read-only beside the actions; the Privacy page's Faces switch sets it through the existing `PATCH {L}/settings`
 (each row keeps its own revision; no transaction spans two rows). Turning faces off stops finding and showing faces; what
 was found stays until the person runs Purge faces (`POST {L}/people/purge`, which needs faces off), and the Privacy page
-says so and links the action. Turning plates off purges at once, as today.
+says so and links the action. Turning plates off purges at once, as today (owner question 1 of plan 15b may change this to the faces rule).
 
 **What each action means** (pure rules in `src/domain/privacy_display.py`, PV0). Order: `show` < `blur` < `hide`.
 
@@ -301,7 +303,7 @@ says so and links the action. Turning plates off purges at once, as today.
 | `show` | untouched | boxes and text drawn as today (shares and exports: text still only when their own `include_plate_text` is true) |
 | `blur` | every box of the subject is blurred (display: a blur element over the served box; a file that leaves: blur burned in) | no box outline, no text, no names for that subject on that surface |
 | `hide` | every box of the subject is covered by an opaque fill (same paths as `blur`) | as `blur` |
-| feature off | `faces_enabled` false: nothing found or shown (purge is its own action); `plate_mode` `off`: nothing read, shown or searched, stored readings purged | none |
+| feature off | `faces_enabled` false: nothing found or shown (purge is its own action); `plate_mode` `off`: no plate read in new photos and videos; the plate feature is off; stored readings purged (plan 15b question 1); copy text and the word search unchanged | none |
 
 **Surfaces.** `in_app`: the person's own screens (grid tiles, viewer, video player, posters, the analyst's thumbnails,
 the following screen). `shares`: what a share recipient's viewer shows (share list and detail, `thumbnail`, `preview`,
@@ -314,9 +316,12 @@ are training data for the person's own classes and are never blurred, covered or
 
 **Text gate.** `effective_action(values, subject, surface) -> Action` is the one function every reader calls; a second
 pure function `text_served(action, switch: bool | None) -> bool` returns true only for `show` and, on a share or export,
-only when that share's or request's `include_plate_text` is true. Plate text in the analyst and in search is the
-feature itself: it is governed by the plate mode, not by the display action (an `in_app` `hide` covers plate pixels and
-drops the overlay text on photos, and the analyst still lists the plates; to remove the text, turn the feature off).
+only when that share's or request's `include_plate_text` is true. Plate text in the analyst, the plate filter, the plate
+part of the typed search and the groups is the plate feature: it is governed by the plate mode, not by the display
+action (an `in_app` `hide` covers plate pixels and drops the overlay text on photos, and the analyst still lists the
+plates; to remove the text, turn the feature off). The general word search and copy text are governed by neither (plan
+15b): a copy-text line on a plate box is served and searchable under every action; `blur` and `hide` cover pixels and
+drop the plate reading overlay only.
 `OP_PLATE_TEXT_MAX_MODE` keeps its meaning (feature off for every project). Fail closed: a row that does not parse, or an
 action outside the list, raises; no reader guesses `show`.
 
@@ -579,7 +584,8 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
 
 - **Purge** (`plate_text_purge`, PV1): a new sink for video plates: `still_box_texts` rows go, the `region` rows' text
   columns are set to `NULL` (the boxes stay, as photo boxes do; the generated keys follow), `following_alerts` with
-  `identity_kind = 'text'` go, and `following_known` rows go. Counts per sink as today.
+  `identity_kind = 'text'` go, and `following_known` rows go. Counts per sink as today. Sink S5 (copy-text lines on a box) was removed by PV0b; the purge never
+  deletes a copy-text line.
 - **Retention** (`plate_text_retention`, PV1): video readings older than `raw_retention_days` by `read_at` go with the
   photo readings (Q9), and so do text alerts whose `updated_at` is older. The due check gains the video readings:
   `retention_due` is due when `has_run_before` or a new `video_reads_before(session, project, days)` (one probe of
@@ -590,8 +596,8 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
   `following_alerts` with `identity_kind = 'text'`. Erasure of a photo or video (the photo subjects) removes tracks,
   region rows, readings and members by cascade, then calls `delete_memberless_alerts`. The new tables are registered in
   `src/services/erasure/catalogue.py` (`CATALOGUE`, `tests/storage/test_erasure_catalogue.py`) by PV0.
-- **Search** (PV5): the library plate filter and the typed search include videos (Q10); the word search weight C rule of
-  0067 is unchanged.
+- **Search** (PV5): the library plate filter and the typed search include videos (Q10); the word search reads every text with no plate
+  argument (plan 15b, revision `0085_copy_text_searchable`).
 - **Shares and exports** (PV7, PV8, PV11 to PV13): display and files follow sections 4.2 and 4.10 to 4.12;
   `include_plate_text` gates text as today.
 - **Burned copies** (PV0, PV8, PV11): `outbound_copies` rows go with their photo or video (`ON DELETE CASCADE`) and are
@@ -1071,11 +1077,12 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 | Wave | Lane | Start |
 |---|---|---|
 | A | PV0 `v8-pv-schema` | now, from `int/v080`; the coordinator runs row W2a meanwhile |
-| B | PV1 `v8-pv-privacy` | PV0 merged |
+| A2 | PV0b `v8-pv-ocr-open` (plan 15b) | PV0 merged |
+| B | PV1 `v8-pv-privacy` | PV0 and PV0b merged |
 | B | PV2 `v8-pv-redact-app` | PV0 merged |
 | B | PV3 `v8-pv-plates-task` | PV0 merged |
 | B | PV4a `v8-pv-video-places` | PV0 and plan 14 TK11a merged |
-| B | PV5 `v8-pv-analyst-api` | PV0 merged and W2a reported |
+| B | PV5 `v8-pv-analyst-api` | PV0 and PV0b merged and W2a reported |
 | B | PV6 `v8-pv-following` | PV0 and plan 14 TK11a merged |
 | B2 | PV4b `v8-pv-video-plates` | PV3 and PV4a merged |
 | B2 | PV8 `v8-pv-redact-files` (burned copies, pictures) | PV0, PV1 and PV2 merged |
@@ -1111,7 +1118,7 @@ rows W8 to W10; no lane builds an image.
 | `src/services/erasure/catalogue.py` | A: PV0 (new tables); B: PV1 (`PLATE_TEXT_TABLES`) | |
 | `tests/curation/cross_project_leak/_route_bodies.py` | B: PV1 (the `('PUT', '/plate_text/policy')` body at line 303 becomes `('PUT', '/privacy')`); PV6 (the `alert_id` path parameter in `route_params`, near line 74) | separate hunks; PV5's still route takes `t_ms` as a query parameter, so it adds no path parameter |
 | `docs-site/sidebars.ts` | B: PV2 (`developer-guide/redaction` in the developer category); PV6 (`guides/following` after `guides/plate-text`, line 33) | separate hunks |
-| docs pages | PV0, PV4a, PV4b: `plate-text-dev.mdx` (separate headings, sequential lanes); PV1: `privacy-and-location.mdx`; PV2, then PV8, then PV11: `developer-guide/redaction.mdx` (separate headings, sequential waves); PV5 then PV7: `guides/plate-text.mdx` (including the user text of PV3's Plates row); PV6: `guides/following.mdx`; PV13 then PV12: `guides/library-albums-and-sharing.mdx` (same wave D: PV13 writes the share sections, PV12 adds one zip paragraph under its own heading) | `guides/processing.mdx` and `cropwright/user-guide/*` belong to the `v8-release-docs` lane (plan 14 section 9): PV3, PV9 and PV10 hand their sentences to it in their reports |
+| docs pages | PV0, PV0b, PV4a, PV4b: `plate-text-dev.mdx` (separate headings, sequential lanes); PV0b (one sentence), then PV1: `privacy-and-location.mdx`; PV2, then PV8, then PV11: `developer-guide/redaction.mdx` (separate headings, sequential waves); PV0b, then PV5, then PV7: `guides/plate-text.mdx` (including the user text of PV3's Plates row); PV6: `guides/following.mdx`; PV13 then PV12: `guides/library-albums-and-sharing.mdx` (same wave D: PV13 writes the share sections, PV12 adds one zip paragraph under its own heading) | `guides/processing.mdx` and `cropwright/user-guide/*` belong to the `v8-release-docs` lane (plan 14 section 9): PV3, PV9 and PV10 hand their sentences to it in their reports |
 | `contracts/` | every backend lane runs `make contracts` and commits its own | a conflict is resolved by regenerating on the integration branch (coordinator) |
 
 **Caller sweeps** (S5): a lane that removes or renames a name lists every caller below, edits it, and ends with an
@@ -1172,7 +1179,12 @@ rows W8 to W10; no lane builds an image.
   row), `src/services/curation/plate_text_purge.py` + `src/db/repos/plate_text_purge.py` (video sink, text alerts,
   known; `video_reads_before`), `src/services/periodic/plate_text_retention.py` (video readings, text alerts, due
   check), `src/services/erasure/runner.py` + `catalogue.py` (`PLATE_TEXT_TABLES`, the two extra steps,
-  `delete_memberless_alerts` after photo erasure), `src/routers/curation/__init__.py` (line 54 only).
+  `delete_memberless_alerts` after photo erasure), `src/routers/curation/__init__.py` (line 54 only); the plate words move to `src/domain/privacy_words.py` with these
+  meanings: `off` help "Plates are not read in new photos and videos, and the Vehicles screen and plate search are off.
+  Text read from the whole photo stays searchable."; the switch help says plates are read by default and can be turned
+  off for new imports; the turn-off help follows the answer to plan 15b question 1 (frontend fixtures
+  `frontend/src/lib/plateText/wordsFixture.ts`, `frontend/e2e/fixtures/wire.py` and `PlateTextSettings.test.ts` follow
+  in PV10).
 - **Caller sweep (routes and module):** `src/routers/curation/_library_routes.py:36` (`/privacy` replaces
   `/plate_text/policy` on the library allow-list), `src/services/projects/clone_settings.py`,
   `src/services/library/plate_text_remove.py` (`PURGE_KIND` import), `tests/curation/cross_project_leak/_route_bodies.py:303`,
@@ -1554,6 +1566,7 @@ follows in waves C to E. Rows that need the stack, GPU or real data:
 | 8. Live camera streams | No live feeds: a static post-analysis library | 0 |
 | 9. Share pictures and the display-time blur | **Shares are burned in.** Anything sent to a person outside the owner's account is a server-made copy with the blur or cover baked in: share display pictures, share downloads, share zips. The owner's own viewing keeps display-time blur. Fail closed: a share picture whose copy is not ready is a placeholder or a 409 with a served reason, never the original | 3, 4.2, 4.10, PV8, PV12, PV13 |
 | 10. Video in files that leave, and share video | **Video burn-in is in 0.8.0, with share video playback.** "I hope we do not have to re-transcode the whole video if it's just a segment that we can slice, blur and re-slice quickly." Segment-only burn-in on the GPU, full re-encode only where matching is impossible (recorded with a reason); a job on the GPU video worker; output keyed by video, privacy revision and box revision; verified frame by frame, by copied packets and by A/V sync; shares play video; zips pack burned videos; a registered speed bar | 4.11, 4.12, PV11 to PV14, W8 to W11 |
+| 11. OCR and plates | 12 Dec: every model runs by default; switches act on future processing; copy text is whole-photo text, always stored and searchable; plate settings govern only the plate feature and display; burned-in share blur stays | plan 15b, lane PV0b, S1 to S11 |
 
 Self-answered by this amendment (standards and the owner's earlier rules; no owner input needed): the burned copy keeps
 the source resolution up to H.264 NVENC's limit and tone-maps HDR to SDR as every transcode does; a video copy carries no
