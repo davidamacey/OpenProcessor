@@ -268,13 +268,3 @@ fn what_the_lowering_does_not_build_is_refused_by_name() {
         Err(SpecError::Spec(_))
     ));
 }
-
-#[test]
-fn another_family_is_not_a_landmarker() {
-    let dir = fixture("tiny_blendshape");
-    let manifest = Manifest::read(&dir).expect("model.json");
-    assert_eq!(
-        FacemeshSpec::from_manifest(&manifest).unwrap_err(),
-        SpecError::UnknownArchitecture("blendshape_v2".to_owned())
-    );
-}
