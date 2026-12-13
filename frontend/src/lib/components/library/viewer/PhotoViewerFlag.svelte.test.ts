@@ -7,6 +7,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PhotoDetail } from '$contracts/ts/libraryWire';
 import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
+import { emit, viewers } from '$lib/test/fakeOpenSeadragon';
 import { mountUi } from '$lib/test/mountUi';
 import { librarySettings } from '$lib/test/fixtures/libraryWire';
 
@@ -51,6 +52,11 @@ vi.mock('$lib/api_libraryVideo', () => ({
   previewAnalyseVideos: vi.fn(),
   postMotionPlayback: vi.fn(),
 }));
+// OpenSeadragon draws on a canvas, which the test window does not have.
+vi.mock(
+  'openseadragon',
+  async () => (await import('$lib/test/fakeOpenSeadragon')).default,
+);
 import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
 
 const detail = (favourite: boolean, over: Partial<PhotoDetail> = {}) =>
@@ -62,6 +68,8 @@ const detail = (favourite: boolean, over: Partial<PhotoDetail> = {}) =>
     height: 2000,
     preview_url: '/p/preview?c=abc',
     file_url: '/p/file',
+    levels: [{ url: '/p/preview?c=abc', width: 1600, height: 800 }],
+    focus: [],
     files: [],
     faces: [],
     annotations: { favourite },
@@ -101,12 +109,26 @@ function open(first: PhotoDetail) {
   });
   return viewer;
 }
-const image = () =>
-  document.querySelector<HTMLImageElement>('[data-testid=viewer-image]')!;
+const image = () => document.querySelector<HTMLElement>('[data-testid=viewer-image]')!;
+/** The first tile of the open picture is in. */
+const tileLoaded = async () => {
+  await vi.waitFor(() => expect(viewers.length).toBeGreaterThan(0));
+  emit(viewers.at(-1)!, 'tile-loaded');
+  flushSync();
+};
 const click = (testid: string) =>
   document.querySelector<HTMLElement>(`[data-testid=${testid}]`)!.click();
 
 beforeEach(() => {
+  viewers.length = 0;
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    value: 1000,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    value: 750,
+  });
   text.read.mockReset().mockResolvedValue({
     lines: [{ seq: 1, text: 'OPEN', box: [0.1, 0.1, 0.5, 0.2] }],
   });
@@ -127,20 +149,25 @@ beforeEach(() => {
     removeEventListener: vi.fn(),
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+  delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+});
 
 describe('the open photo after a flag changes', () => {
-  it('keeps the loaded picture shown', () => {
+  it('keeps the loaded picture shown, on the same stage', async () => {
     const viewer = open(detail(false));
-    image().dispatchEvent(new Event('load'));
-    flushSync();
-    expect(image().classList.contains('opacity-100')).toBe(true);
+    await tileLoaded();
+    expect(image().getAttribute('data-loaded')).toBe('true');
 
     viewer.detail = detail(true);
     flushSync();
 
-    expect(image().getAttribute('src')).toBe('/p/preview?c=abc');
-    expect(image().classList.contains('opacity-100')).toBe(true);
+    expect(image().getAttribute('data-src')).toBe('/p/preview?c=abc');
+    expect(image().getAttribute('data-loaded')).toBe('true');
+    expect(viewers).toHaveLength(1);
+    expect(viewers[0]!.destroyed).toBe(false);
   });
 
   it('keeps the text layer the person opened', async () => {
@@ -158,12 +185,17 @@ describe('the open photo after a flag changes', () => {
     expect(text.read).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the zoom and counts one view, not one per flag', () => {
+  it('keeps the zoom and counts one view, not one per flag', async () => {
     const viewer = open(detail(false));
+    await vi.waitFor(() => expect(viewers).toHaveLength(1));
+    emit(viewers[0]!, 'animation');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }));
+    // one press is a step of 1.5 on the fitted photo: an OpenSeadragon zoom of 1.5 on this stage
+    expect(viewers[0]!.calls).toContainEqual(['zoomTo', 1.5, false]);
+    emit(viewers[0]!, 'animation');
     flushSync();
     const zoom = document.querySelector('[data-testid=viewer-zoom]')!.textContent;
-    expect(zoom).toBe('150%');
+    expect(zoom!.trim()).toBe('38%');
 
     viewer.detail = detail(true);
     flushSync();
@@ -200,9 +232,9 @@ describe('the open photo after a flag changes', () => {
     expect(document.querySelector('[data-testid=motion-video]')).not.toBeNull();
   });
 
-  it('starts again for another photo', () => {
+  it('starts again for another photo', async () => {
     const viewer = open(detail(false));
-    image().dispatchEvent(new Event('load'));
+    await tileLoaded();
     click('viewer-text');
     flushSync();
     expect(document.querySelector('[data-testid=text-loading]')).not.toBeNull();
@@ -210,7 +242,9 @@ describe('the open photo after a flag changes', () => {
     viewer.detail = detail(false, { image_id: 'p2', preview_url: '/p/other?c=def' });
     flushSync();
 
-    expect(image().classList.contains('opacity-100')).toBe(false);
+    expect(image().getAttribute('data-loaded')).toBe('false');
+    await vi.waitFor(() => expect(viewers).toHaveLength(2));
+    expect(viewers[0]!.destroyed).toBe(true);
     expect(document.querySelector('[data-testid=text-loading]')).toBeNull();
     expect(dwell.noted).toHaveBeenCalledTimes(2);
   });

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
 from src.domain.picture_levels import EDITOR_LEVELS, PREVIEW_SIDE, picture_levels
@@ -54,3 +57,11 @@ def test_the_levels_are_listed_from_the_smallest_to_the_largest() -> None:
 def test_a_size_that_is_not_positive_has_no_pyramid(size: tuple[int, int]) -> None:
     with pytest.raises(ValueError, match='positive'):
         picture_levels(*size)
+
+
+def test_the_editor_asks_for_the_same_levels() -> None:
+    """The frontend keeps the editor's values in ``zoomPan.ts``; both lists name the same four cuts."""
+    zoom_pan = Path(__file__).resolve().parents[2] / 'frontend/src/lib/library/zoomPan.ts'
+    found = re.search(r'EDITOR_LEVELS\s*=\s*\[([^\]]+)\]', zoom_pan.read_text())
+    assert found is not None
+    assert tuple(int(v) for v in found.group(1).split(',')) == EDITOR_LEVELS

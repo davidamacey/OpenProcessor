@@ -64,12 +64,12 @@ def _serve_motion(stub, v):
 
 
 def _shown(page):
-    """The picture is decoded and drawn, not faded out (the fade-in takes 150 ms)."""
+    """The stage has its first tile in (the tiles blend in over 150 ms)."""
     try:
         page.wait_for_function(
             """() => {
               const e = document.querySelector('[data-testid=viewer-image]');
-              return !!e && e.complete && e.naturalWidth > 0 && getComputedStyle(e).opacity === '1';
+              return !!e && e.dataset.loaded === 'true';
             }""",
             timeout=ACTION_TIMEOUT_MS,
         )

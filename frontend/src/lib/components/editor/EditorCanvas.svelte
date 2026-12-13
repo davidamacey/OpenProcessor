@@ -10,6 +10,7 @@
   import BoxLayer from '$components/boxes/BoxLayer.svelte';
   import type { DetectorView, ImageBox } from '$lib/types_images';
   import type { XYXY } from '$lib/annotations/types';
+  import { EDITOR_LEVELS } from '$lib/library/zoomPan';
   import {
     isDrawable,
     pointToNorm,
@@ -80,8 +81,6 @@
     onfitted,
   }: Props = $props();
 
-  const LEVELS = [1280, 2560, 4096, 8192];
-
   let container = $state<HTMLDivElement | null>(null);
   let frame = $state<HTMLDivElement | null>(null);
   let box = $state({ w: 0, h: 0 });
@@ -113,8 +112,8 @@
   const wantLevel = $derived.by(() => {
     const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
     const need = Math.max(rect.width, rect.height) * dpr;
-    const i = LEVELS.findIndex((l) => l >= need);
-    return i === -1 ? LEVELS.length - 1 : i;
+    const i = EDITOR_LEVELS.findIndex((l) => l >= need);
+    return i === -1 ? EDITOR_LEVELS.length - 1 : i;
   });
   $effect(() => {
     const want = wantLevel;
@@ -401,7 +400,7 @@
     data-testid="editor-frame"
   >
     <img
-      src={imageUrl(LEVELS[loadedLevel])}
+      src={imageUrl(EDITOR_LEVELS[loadedLevel])}
       alt=""
       draggable="false"
       class="pointer-events-none block h-full w-full object-fill"
@@ -465,7 +464,7 @@
       onpointerdown={panFromMinimap}
     >
       <img
-        src={imageUrl(LEVELS[0])}
+        src={imageUrl(EDITOR_LEVELS[0])}
         alt=""
         draggable="false"
         class="pointer-events-none block h-full w-full object-fill"

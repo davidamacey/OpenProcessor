@@ -24,7 +24,9 @@ import CircleCheck from '@lucide/svelte/icons/circle-check';
 import CircleHelp from '@lucide/svelte/icons/circle-question-mark';
 import CircleDot from '@lucide/svelte/icons/circle-dot';
 import CircleX from '@lucide/svelte/icons/circle-x';
+import Columns2 from '@lucide/svelte/icons/columns-2';
 import Copy from '@lucide/svelte/icons/copy';
+import Focus from '@lucide/svelte/icons/focus';
 import CornerDownRight from '@lucide/svelte/icons/corner-down-right';
 import Download from '@lucide/svelte/icons/download';
 import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -228,6 +230,9 @@ export const ICONS = {
   // The viewer: the pick mark, and the faces drawn over a photo.
   pick: Flag,
   faces: ScanFace,
+  // Photos side by side (the compare view), and zoom to the sharpest face or the subject (the viewer's focus key).
+  compare: Columns2,
+  'focus-face': Focus,
   // Editing a photo's metadata, and sending a selection to a training project.
   'capture-time': CalendarClock,
   track: Route,
