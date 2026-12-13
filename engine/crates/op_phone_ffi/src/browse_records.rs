@@ -533,6 +533,7 @@ impl From<CoreHint> for PhotoHint {
 
 impl From<PhotoDetail> for PhotoInfo {
     fn from(detail: PhotoDetail) -> Self {
+        let people = detail.visible_people().to_vec();
         let text_ocr = detail.text.available.then_some(detail.text.ocr);
         Self {
             image_id: detail.image_id,
@@ -566,8 +567,7 @@ impl From<PhotoDetail> for PhotoInfo {
                     title: a.title,
                 })
                 .collect(),
-            people: detail
-                .people
+            people: people
                 .into_iter()
                 .map(|p| PhotoPerson {
                     person_id: p.person_id,
