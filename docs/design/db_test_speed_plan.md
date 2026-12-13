@@ -360,11 +360,15 @@ Seeds are never shrunk, because that would weaken a plan test.
 `docker/test/compose.seed.yml`, always run with `docker compose -p op-test-seed`:
 
 - service `seed-pg`, image `${POSTGRES_IMAGE}` (the tag the fixture builds), `restart: unless-stopped`, a
-  `pg_isready` healthcheck, `shm_size: 1gb`, published on `127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}`
+  `pg_isready` healthcheck, `shm_size: 16gb` (a parallel index build takes a `maintenance_work_mem`
+  segment of 1 GB from `/dev/shm`, and twelve workers build at once: 1gb failed in the round of 13 Dec),
+  published on `127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}`
   (4620 is free on the host and unused in the repository; it goes into the port list of `CLAUDE.md`);
 - command: the shared settings of `SERVER_COMMAND` **with durability on**: `fsync = on`,
   `full_page_writes = on`, `synchronous_commit = on`. Seeds are built rarely, so durability costs little.
-  A cache that outlives the run must not hold a seed damaged by a crash;
+  A cache that outlives the run must not hold a seed damaged by a crash. `max_wal_size = 32GB`, not the
+  workers' 1GB (their WAL is RAM): on disk at 1GB twelve builders checkpointed every few seconds, each
+  checkpoint made every next page change log a full page, and builds ran past the test timeout;
 - data in a bind mount, `<main checkout>/.claude/cache/test-seed-pg/` (the main checkout is found with
   `git rev-parse --git-common-dir`, so every worktree shares one cache). It is on the NVMe drive, never a
   Docker volume: Docker's data root on this host is a network drive. Seeded modules therefore run on

@@ -17,7 +17,21 @@
 #
 # * Unlike the per-worker test servers, this one is durable: fsync, full_page_writes and synchronous_commit
 #   are on, so a crash cannot leave a damaged seed in a cache that outlives the run. The rest of the
-#   settings are those of SERVER_COMMAND in tests/fixtures/postgres.py (a test compares them).
+#   settings are those of SERVER_COMMAND in tests/fixtures/postgres.py (a test compares them), but for
+#   max_wal_size: the per-worker servers keep their WAL in RAM and stay at 1GB; this one writes to the NVMe
+#   drive. At 1GB the round of 13 Dec 2026 (12 workers building seeds at once) checkpointed every 5 to 13 s
+#   ("checkpoints are occurring too frequently", 406 checkpoints in 58 min), and with full_page_writes on
+#   each checkpoint makes the next change of every page log the whole page again, so the builds wrote WAL
+#   and synced it without end and ran past the 400 s test timeout. max_wal_size is the soft limit of WAL
+#   between checkpoints (https://www.postgresql.org/docs/18/wal-configuration.html); a large one is what
+#   "Populating a Database" advises for bulk loads (https://www.postgresql.org/docs/18/populate.html).
+# * shm_size: PostgreSQL's dynamic shared memory is POSIX shared memory, /dev/shm in the container
+#   (dynamic_shared_memory_type, https://www.postgresql.org/docs/18/runtime-config-resource.html), and a
+#   parallel index build takes a segment of maintenance_work_mem (1GB) from it: pgvector asks for
+#   --shm-size at least that size for parallel HNSW builds (https://github.com/pgvector/pgvector#docker).
+#   Twelve workers build and query here at once, and at 1gb the round failed with "could not resize
+#   shared memory segment ... No space left on device". 16gb holds twelve such segments; a tmpfs takes
+#   memory only for what is in it (https://docs.docker.com/reference/compose-file/services/#shm_size).
 # * --user needs /etc/passwd mounted read-only: the postgres image's "Arbitrary --user Notes"
 #   (https://hub.docker.com/_/postgres): initdb fails with "could not look up effective user ID" without it.
 # * The published port is on 127.0.0.1 only. The password is the throwaway one of the test superuser.
@@ -27,7 +41,7 @@ services:
     image: ${POSTGRES_IMAGE:-openprocessor-postgres:test}
     restart: unless-stopped
     user: "${OP_TEST_SEED_UID:?set by make test-seed-server}:${OP_TEST_SEED_GID:?set by make test-seed-server}"
-    shm_size: 1gb
+    shm_size: 16gb
     environment:
       POSTGRES_USER: op_super
       POSTGRES_PASSWORD: op-test-super-password
@@ -49,7 +63,7 @@ services:
       - -c
       - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
       - -c
-      - max_wal_size=1GB
+      - max_wal_size=32GB
       - -c
       - checkpoint_timeout=1h
       - -c

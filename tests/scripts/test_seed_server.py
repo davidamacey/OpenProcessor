@@ -154,7 +154,7 @@ def _settings(command: list[str]) -> dict[str, str]:
 def test_compose_service_shape() -> None:
     svc = _compose()['services']['seed-pg']
     assert svc['restart'] == 'unless-stopped'
-    assert svc['shm_size'] == '1gb'
+    assert svc['shm_size'] == '16gb'
     assert svc['healthcheck']['test'][0] in ('CMD', 'CMD-SHELL')
     assert 'pg_isready' in ' '.join(svc['healthcheck']['test'])
     assert svc['ports'] == ['127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}:5432']
@@ -168,4 +168,5 @@ def test_compose_is_durable_and_otherwise_shares_the_worker_settings() -> None:
     mine = _settings(_compose()['services']['seed-pg']['command'])
     shared = _settings(postgres.SERVER_COMMAND)
     durable = {'fsync': 'on', 'full_page_writes': 'on', 'synchronous_commit': 'on'}
-    assert mine == {**shared, **durable}
+    on_disk = {'max_wal_size': '32GB'}  # the per-worker servers keep their WAL in RAM
+    assert mine == {**shared, **durable, **on_disk}
