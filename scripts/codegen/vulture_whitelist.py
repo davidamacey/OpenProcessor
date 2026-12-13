@@ -31,6 +31,7 @@ _.get_next  # onnxruntime CalibrationDataReader protocol, called by the quantize
 _.rewind  # onnxruntime CalibrationDataReader protocol, called by the quantizer
 _.TritonPythonModel  # Triton's Python backend instantiates the class of this name in a model's model.py
 
+_.on_start  # Locust calls a user class's hook by name (scripts/bench/sqlaudit/load/locustfile.py)
 _.pytest_addoption  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
 _.pytest_configure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
 _.pytest_unconfigure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
