@@ -504,6 +504,7 @@ async def test_a_video_with_a_choice_is_registered_with_its_resolved_choice(
             'faces': False,
             'embed_frame': False,
             'ocr': False,
+            'plates': False,
             'pose': False,
             'open_vocab': False,
         }

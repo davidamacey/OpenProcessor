@@ -345,6 +345,10 @@ export interface CropFilter extends ItemFilterQuery {
   // -- Primary-subject filters -------------------------------------------
   /** Clarity slider: keep crops with blur_lap_ratio >= this (null-safe). */
   min_blur_ratio?: number | null;
+  /** Keep out boxes whose absolute sharpness (Laplacian variance) is below this. */
+  min_box_sharpness?: number | null;
+  /** Keep out boxes whose larger dark or bright share is above this (0 to 1). */
+  max_box_exposure?: number | null;
   /** Mine the low-confidence pool: classifier_raw_confidence < this OR no detector box. */
   classifier_conf_lt?: number | null;
   /** Crops permanently dismissed from every /review queue via {API_PREFIX}/crops/{id}/review_dismiss. */
