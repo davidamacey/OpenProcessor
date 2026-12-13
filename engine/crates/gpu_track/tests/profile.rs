@@ -457,3 +457,88 @@ fn arm_a2_gives_each_group_its_own_motion_model() {
     as_a0.estimator = todays_default().estimator;
     assert_eq!(as_a0, todays_default());
 }
+
+#[test]
+fn the_reassociation_arms_load_and_switch_on_what_the_plan_says() {
+    use gpu_track::config::ReidType;
+    // (profile, ReID of the groups that have one, a visual tracker)
+    let arms = [
+        ("groups_tuned_motion_reassoc.toml", ReidType::Dummy, true),
+        ("parity_reassoc_reid.toml", ReidType::Reassociation, true),
+        ("parity_reid_in_association.toml", ReidType::Both, true),
+        ("no_dcf_motion_only.toml", ReidType::Dummy, false),
+        ("no_dcf_reid.toml", ReidType::Reassociation, false),
+    ];
+    for (file, reid_type, visual) in arms {
+        let profile = research_profile(file);
+        let names: Vec<_> = profile.groups().iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["person", "vehicle", "long_vehicle", "face", "default"],
+            "{file}"
+        );
+        for group in profile.groups() {
+            let t = &group.tracker;
+            // The default group keeps A0's values: no re-association there.
+            let tracked = group.name != "default";
+            assert_eq!(
+                t.trajectory.enable_reassoc, tracked,
+                "{file} {}",
+                group.name
+            );
+            let expected = if tracked { reid_type } else { ReidType::Dummy };
+            assert_eq!(t.reid.reid_type, expected, "{file} {}", group.name);
+            assert_eq!(
+                group.reid.is_some(),
+                expected.is_on(),
+                "{file} {}",
+                group.name
+            );
+            if tracked {
+                assert_eq!(
+                    t.visual.tracker == VisualTrackerType::None,
+                    !visual,
+                    "{file} {}",
+                    group.name
+                );
+                // Held tracklets and shadow tracking both end before the video service's safety net.
+                t.check_expiry(gpu_track::lifecycle::TRACK_EXPIRY_FRAMES)
+                    .expect("the expiry net outlasts the re-association window");
+            }
+        }
+        if reid_type.is_on() {
+            let size = |name: &str| {
+                profile
+                    .groups()
+                    .iter()
+                    .find(|g| g.name == name)
+                    .map(|g| (g.reid.clone().unwrap(), g.tracker.reid.feature_size))
+                    .unwrap()
+            };
+            assert_eq!(
+                size("person"),
+                ("pe_crop_encoder".to_owned(), 1024),
+                "{file}"
+            );
+            assert_eq!(
+                size("face"),
+                ("arcface_w600k_r50".to_owned(), 512),
+                "{file}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_association_arm_adds_the_appearance_term_the_others_leave_out() {
+    let weight = |file: &str| {
+        research_profile(file)
+            .groups()
+            .iter()
+            .find(|g| g.name == "person")
+            .map(|g| g.tracker.association.weight_reid_similarity)
+            .unwrap()
+    };
+    assert!(weight("parity_reid_in_association.toml") > 0.0);
+    assert!(weight("parity_reassoc_reid.toml").abs() < f32::EPSILON);
+}
