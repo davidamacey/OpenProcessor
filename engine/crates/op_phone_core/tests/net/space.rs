@@ -178,6 +178,49 @@ async fn only_an_asset_every_resource_of_which_the_server_proves_is_offered() {
     );
 }
 
+fn processing_d(item: &str) -> &'static str {
+    match item {
+        "photo:D" => "processing",
+        _ => "kept",
+    }
+}
+
+#[tokio::test]
+async fn an_asset_the_server_still_processes_is_not_offered_and_nothing_is_queued() {
+    let store = shared_store();
+    verified(&store, &["A", "D"]);
+    let calls = Calls::default();
+    let server = serve(
+        Router::new()
+            .route(&route("phone/backup/verify"), post(verdicts))
+            .with_state((calls.clone(), processing_d as Verdict)),
+    )
+    .await;
+    let backup = Backup::new(Arc::clone(&store), client_for(&server.url));
+
+    let verdict = backup
+        .verify_for_deletion(&config(500), &strings(&["A", "D"]), &CancelToken::new())
+        .await
+        .unwrap();
+
+    let offered: Vec<&str> = verdict
+        .offered
+        .iter()
+        .map(|a| a.local_ref.as_str())
+        .collect();
+    assert_eq!(
+        offered,
+        ["A"],
+        "bytes held but not finished prove nothing yet"
+    );
+    assert_eq!((verdict.refused, verdict.requeued), (1, 0));
+    assert_eq!(
+        plan_uploads(&store.lock().unwrap(), 0, 10).unwrap().len(),
+        0,
+        "the server holds the bytes: nothing is sent again"
+    );
+}
+
 #[tokio::test]
 async fn a_resource_never_hashed_keeps_its_asset_out_without_a_call_for_it() {
     let store = shared_store();

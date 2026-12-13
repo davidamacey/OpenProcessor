@@ -127,7 +127,7 @@ pub struct CheckSummary {
 }
 
 /// What a verify pass found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct VerifySummary {
     /// Resources asked about.
     pub asked: u64,
@@ -137,6 +137,14 @@ pub struct VerifySummary {
     pub requeued: u64,
     /// The server declined the file on purpose; the state is kept.
     pub not_stored: u64,
+    /// The server holds the bytes safely and has not finished with them: nothing is sent again or
+    /// deleted, and the shell asks again after [`Self::recheck_after_s`].
+    pub processing: u64,
+    /// Seconds to wait before verifying again: the longest wait any answer asked for; `None` when
+    /// nothing is processing.
+    pub recheck_after_s: Option<u32>,
+    /// Why the server is held up, from the last `processing` answer that said so.
+    pub processing_reason: Option<String>,
 }
 
 /// The shell's description of a photo that is now on the server.
@@ -535,14 +543,21 @@ impl Backup {
                 return Ok(summary);
             }
             seen.extend(batch.iter().map(|item| item.item_ref.clone()));
-            let results = self.client.verify(&batch, limit, cancel).await?;
-            apply_verify(&mut self.store(), &results)?;
-            for result in &results {
+            let answer = self.client.verify(&batch, limit, cancel).await?;
+            apply_verify(&mut self.store(), &answer.items)?;
+            summary.recheck_after_s = summary.recheck_after_s.max(answer.recheck_after_s);
+            for result in &answer.items {
                 summary.asked += 1;
                 match result.result {
                     VerifyResult::Kept => summary.kept += 1,
                     VerifyResult::Different | VerifyResult::Missing => summary.requeued += 1,
                     VerifyResult::NotStored => summary.not_stored += 1,
+                    VerifyResult::Processing => {
+                        summary.processing += 1;
+                        if result.reason.is_some() {
+                            summary.processing_reason.clone_from(&result.reason);
+                        }
+                    }
                 }
             }
         }

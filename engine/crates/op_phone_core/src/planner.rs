@@ -13,7 +13,9 @@
 //!    accepted its original (its 201); a failed attempt waits out a capped back-off ([`record_failure`]).
 //! 5. [`verify_batch`] then [`apply_verify`]: `kept` is `verified`; `different` and `missing` queue
 //!    the upload again through the normal path (the server's collision rule keeps both files);
-//!    `not_stored` keeps the state and records the reason.
+//!    `not_stored` keeps the state and records the served reason; `processing` (the server holds the
+//!    bytes and has not finished with them) keeps the state too, so it is neither sent again nor
+//!    offered for deletion, and is asked about again later.
 
 use crate::content_key::FileHashes;
 use crate::store::assets::{
@@ -269,7 +271,9 @@ pub fn verify_batch(store: &Store) -> Result<Vec<VerifyItem>, StoreError> {
 /// `kept` is `verified`; `different` (other bytes under the id) and `missing` (the server lost its
 /// copy) queue the upload again through the normal path; `not_stored` (the server declined the file
 /// on purpose) leaves the resource where it is with the reason recorded, so it is neither
-/// uploaded in a loop nor offered for deletion.
+/// uploaded in a loop nor offered for deletion; `processing` (the server holds the bytes safely and
+/// has not finished with them) does the same and replaces the resource's note with the served
+/// reason, or with none when the work is moving.
 ///
 /// # Errors
 ///
@@ -289,8 +293,13 @@ pub fn apply_verify(store: &mut Store, results: &[VerifyOutcome]) -> Result<(), 
                     requeue(tx, &key, "the library lost its copy")?;
                 }
                 VerifyResult::NotStored => {
-                    keep_state(tx, &key, "the library has not stored its file")?;
+                    let reason = result
+                        .reason
+                        .as_deref()
+                        .unwrap_or("the library has not stored its file");
+                    keep_state(tx, &key, Some(reason))?;
                 }
+                VerifyResult::Processing => keep_state(tx, &key, result.reason.as_deref())?,
             }
         }
         Ok(())
@@ -302,9 +311,13 @@ fn requeue(conn: &rusqlite::Connection, key: &AssetKey, reason: &str) -> Result<
     uploads::enqueue(conn, key)
 }
 
-fn keep_state(conn: &rusqlite::Connection, key: &AssetKey, reason: &str) -> Result<(), StoreError> {
+fn keep_state(
+    conn: &rusqlite::Connection,
+    key: &AssetKey,
+    reason: Option<&str>,
+) -> Result<(), StoreError> {
     if let Some(row) = assets::get(conn, key)? {
-        assets::set_state(conn, key, row.state, Some(reason))?;
+        assets::set_state(conn, key, row.state, reason)?;
     }
     Ok(())
 }

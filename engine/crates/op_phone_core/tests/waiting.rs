@@ -48,6 +48,7 @@ fn verified(store: &mut Store, local_ref: &str) {
     let kept = [VerifyOutcome {
         item_ref: format!("photo:{local_ref}"),
         result: VerifyResult::Kept,
+        reason: None,
     }];
     apply_verify(store, &kept).unwrap();
 }

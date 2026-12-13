@@ -202,6 +202,117 @@ async fn a_verdict_of_lost_or_different_bytes_queues_the_upload_again_and_kept_i
 }
 
 #[tokio::test]
+async fn a_processing_verdict_is_counted_keeps_the_upload_and_says_when_to_ask_again() {
+    let store = shared_store();
+    hashed(&store, 3);
+    {
+        let mut guard = store.lock().unwrap();
+        for i in 0..3 {
+            let k = key(&format!("L{i:04}"));
+            record_uploaded(&mut guard, &k, &format!("{:0>32}", k.local_ref)).unwrap();
+        }
+    }
+    async fn verdicts(State(calls): State<Calls>, body: Bytes) -> impl IntoResponse {
+        let request: Value = serde_json::from_slice(&body).unwrap();
+        let items = request["items"].as_array().unwrap();
+        let call = {
+            let mut sizes = calls.sizes.lock().unwrap();
+            sizes.push(items.len());
+            sizes.len()
+        };
+        let out: Vec<Value> = items
+            .iter()
+            .map(|item| match item["ref"].as_str().unwrap() {
+                "photo:L0000" => json!({"ref": item["ref"], "result": "processing", "reason": "The photo engine is not running."}),
+                "photo:L0001" => json!({"ref": item["ref"], "result": "processing", "reason": null}),
+                _ => json!({"ref": item["ref"], "result": "kept", "reason": null}),
+            })
+            .collect();
+        // The first call finds everything moving, the second finds a held-up one.
+        let recheck = if call == 1 { json!(10) } else { json!(60) };
+        axum::Json(json!({"items": out, "recheck_after_s": recheck}))
+    }
+    let calls = Calls::default();
+    let server = serve(
+        Router::new()
+            .route(&route("phone/backup/verify"), post(verdicts))
+            .with_state(calls.clone()),
+    )
+    .await;
+    let backup = Backup::new(Arc::clone(&store), client_for(&server.url));
+
+    let summary = backup
+        .verify(&config(1000, 2), &CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (
+            summary.kept,
+            summary.processing,
+            summary.requeued,
+            summary.not_stored
+        ),
+        (1, 2, 0, 0)
+    );
+    assert_eq!(
+        summary.recheck_after_s,
+        Some(60),
+        "the longest wait any call asked for"
+    );
+    assert_eq!(
+        summary.processing_reason.as_deref(),
+        Some("The photo engine is not running.")
+    );
+    let guard = store.lock().unwrap();
+    let state = |i: usize| {
+        assets::get(guard.conn(), &key(&format!("L{i:04}")))
+            .unwrap()
+            .unwrap()
+            .state
+    };
+    assert_eq!(
+        (state(0), state(1), state(2)),
+        (
+            AssetState::Uploaded,
+            AssetState::Uploaded,
+            AssetState::Verified
+        )
+    );
+    assert!(
+        plan_uploads(&guard, i64::MAX, 10).unwrap().is_empty(),
+        "nothing is sent again while the server works"
+    );
+}
+
+#[tokio::test]
+async fn a_verify_with_nothing_processing_has_no_recheck_time() {
+    let store = shared_store();
+    hashed(&store, 1);
+    record_uploaded(
+        &mut store.lock().unwrap(),
+        &key("L0000"),
+        &format!("{:0>32}", "L0000"),
+    )
+    .unwrap();
+    let calls = Calls::default();
+    let server = serve(
+        Router::new()
+            .route(&route("phone/backup/verify"), post(echo))
+            .with_state((calls.clone(), "result", "kept")),
+    )
+    .await;
+    let backup = Backup::new(Arc::clone(&store), client_for(&server.url));
+    let summary = backup
+        .verify(&config(1000, 500), &CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!((summary.kept, summary.processing), (1, 0));
+    assert_eq!(summary.recheck_after_s, None);
+    assert_eq!(summary.processing_reason, None);
+}
+
+#[tokio::test]
 async fn the_device_report_carries_the_counts_of_the_store() {
     let store = shared_store();
     hashed(&store, 3);
@@ -225,7 +336,8 @@ async fn the_device_report_carries_the_counts_of_the_store() {
         axum::Json(json!({
             "device_id": DEVICE, "name": "n", "platform": "ios", "os_version": "18", "app_version": "1",
             "created_at": "c", "last_seen_at": "s", "last_backup_at": null, "backed_up": 1, "waiting": 2,
-            "failed": 0, "last_error": null, "settings": {}, "state": "waiting", "state_label": "Waiting",
+            "failed": 0, "processing": 0, "processing_note": null, "not_stored": 0, "not_stored_note": null,
+            "last_error": null, "settings": {}, "state": "waiting", "state_label": "Waiting",
             "pass_state": "running", "in_flight": 3, "pass_total": 10, "pass_started_at": "2026-12-12T20:00:00Z"
         }))
     }

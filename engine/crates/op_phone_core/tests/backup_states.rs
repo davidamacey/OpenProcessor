@@ -99,6 +99,7 @@ fn seed(store: &mut Store, refs: &[(&str, AssetState)]) {
                 let kept = [VerifyOutcome {
                     item_ref: format!("photo:{r}"),
                     result: VerifyResult::Kept,
+                    reason: None,
                 }];
                 apply_verify(store, &kept).unwrap();
             }
@@ -222,6 +223,7 @@ fn a_deleted_resource_that_the_library_then_calls_missing_is_never_due() {
     let lost = ["v", "w"].map(|r| VerifyOutcome {
         item_ref: format!("photo:{r}"),
         result: VerifyResult::Missing,
+        reason: None,
     });
     apply_verify(&mut store, &lost).unwrap();
     let due = plan_uploads(&store, 0, 10).unwrap();

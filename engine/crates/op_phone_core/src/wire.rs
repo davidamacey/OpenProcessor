@@ -426,8 +426,12 @@ pub enum VerifyResult {
     Missing,
     /// The library has a photo of that id with other bytes.
     Different,
-    /// The photo exists but its file is not stored.
+    /// The photo exists but its file is not stored: the server could not store it, and says why in
+    /// `reason`.
     NotStored,
+    /// The server holds the bytes safely and has not finished with them: do not upload again, do
+    /// not delete anything, ask again after `recheck_after_s`.
+    Processing,
 }
 
 /// The library's answer for one verified item.
@@ -440,6 +444,9 @@ pub struct VerifyOutcome {
     pub item_ref: String,
     /// What was found.
     pub result: VerifyResult,
+    /// The served sentence for `not_stored`, and for `processing` while the server is held up (its
+    /// photo engine is down, its database busy); otherwise null.
+    pub reason: Option<String>,
 }
 
 /// The answer of `POST .../phone/backup/verify`.
@@ -449,6 +456,8 @@ pub struct VerifyOutcome {
 pub struct VerifyAnswer {
     /// One result per item sent.
     pub items: Vec<VerifyOutcome>,
+    /// Seconds to wait before verifying again; null when no item is `processing`.
+    pub recheck_after_s: Option<u32>,
 }
 
 /// The platform a device runs.
@@ -677,11 +686,21 @@ pub struct PhoneDevice {
     pub waiting: u32,
     /// Resources whose upload keeps failing.
     pub failed: u32,
+    /// Uploads of this device the server holds and is still working on (queued, waiting for their
+    /// original, or being processed), counted by the server.
+    pub processing: u32,
+    /// The latest sentence that says why that work is held up; null when it is moving.
+    pub processing_note: Option<String>,
+    /// Uploads of this device the server could not store, counted by the server.
+    pub not_stored: u32,
+    /// The latest sentence that says why a file was not stored.
+    pub not_stored_note: Option<String>,
     /// The last error.
     pub last_error: Option<String>,
     /// The switches the app reported.
     pub settings: BTreeMap<String, SettingValue>,
-    /// The state word (`backed_up`, `waiting`, `failing`, `not_seen`); shown, never branched on.
+    /// The state word (`backed_up`, `processing`, `waiting`, `failing`, `not_seen`); shown, never
+    /// branched on.
     pub state: String,
     /// The served words of the state.
     pub state_label: String,
