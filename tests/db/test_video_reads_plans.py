@@ -8,9 +8,12 @@ application role under row-level security: each statement is the repository's ow
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import assert_plan, explain, named
+from fixtures.seed_cache import Seed
 
 from src.db.repos import (
     still_box_texts,
@@ -24,6 +27,13 @@ pytestmark = pytest.mark.db
 
 planner = video_plans.planner
 world = video_plans.world
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return video_plans.seed_video_world(conn)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
 
 
 def test_the_frames_a_window_supersedes_are_cleared_by_the_videos_frame_index(world) -> None:

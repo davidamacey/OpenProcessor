@@ -15,7 +15,8 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain, make_planner, seeded_registry
+from _library9_frame import explain, planner_frame, planner_tables, seed_planner, seeded_registry
+from fixtures.seed_cache import Seed
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.library_operations import count_statement, page_statement, photo_keys_statement
@@ -24,7 +25,6 @@ from src.db.repos.library_operations import count_statement, page_statement, pho
 pytestmark = pytest.mark.db
 
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
 
 OPERATIONS = 6_000
 KINDS = ('annotate', 'trash', 'keyword_edit', 'album_add', 'stack_edit', 'capture_edit')
@@ -141,3 +141,16 @@ def test_the_photos_of_one_operation_read_the_operation_claims(planner) -> None:
     _check(plan, 'uq_claims_op_subject')
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=planner_tables(SEEDED))
+"""Keep last: the tables are those of every loader above."""
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)

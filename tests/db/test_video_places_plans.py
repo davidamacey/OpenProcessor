@@ -7,9 +7,12 @@ a copy. Run with ``OP_CH2_SEED_DATABASE`` set.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import assert_plan, explain, named
+from fixtures.seed_cache import Seed
 
 from src.db.repos import analysers, video_track_places as places
 
@@ -18,6 +21,13 @@ pytestmark = pytest.mark.db
 
 planner = video_plans.planner
 world = video_plans.world
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return video_plans.seed_video_world(conn)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
 
 
 def test_the_work_list_walks_the_videos_of_the_project_in_key_order_and_probes_the_ledger_by_key(

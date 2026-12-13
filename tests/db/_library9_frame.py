@@ -1,8 +1,9 @@
 """The shared frames of chapter 9's plan tests (``test_library9_plans.py`` for stages 0 to 2,
 ``test_library9_stage3_plans.py`` for stage 3): the ``planner`` frame built from a module's own
-``@seeded`` loaders, the ``library_planner`` frame, and the explain helpers. Every plan runs as the
-application role (``_app_plan.app_explain``). Each test module gets a fresh database (``pg`` is
-module-scoped), so each module registers and seeds only the tables its statements read."""
+``@seeded`` loaders (``seed_planner`` is the body of a module's recipe, ``planner_frame`` the fixture
+body), the ``library_planner`` frame (``seed_library``, ``library_frame``), and the explain helpers. Every
+plan runs as the application role (``_app_plan.app_explain``). Each test module gets a fresh database
+(``pg`` is module-scoped), so each module registers and seeds only the tables its statements read."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import psycopg
 from _app_plan import app_explain, app_plan_with_bodies
 from _library_seed import vacuum
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import ARRAY
 from sqlalchemy.dialects import postgresql
 
@@ -72,47 +74,69 @@ def advance_identities(conn: Any, tables: set[str]) -> None:
         )
 
 
-def make_planner(
-    loaders: list[tuple[str, Loader]],
-) -> Callable[[Any], Iterator[tuple[Any, dict[str, Any]]]]:
-    """The ``planner`` frame over ``loaders``: ``(connection, params)``, a project beside a neighbour that
-    holds as many rows, every seeded table analysed, the planner on its defaults."""
-
-    def planner(pg: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
-        with psycopg.connect(
-            pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-        ) as conn:
-            project = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
-            other = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
-            conn.execute('SET session_replication_role = replica')
-            for _table, loader in loaders:
-                loader(conn, project, 0)
-                loader(conn, other, 1_000_000)
-            conn.execute('RESET session_replication_role')
-            advance_identities(conn, {table for table, _ in loaders})
-            # VACUUM ANALYZE, not ANALYZE alone: an index-only plan needs the visibility map, which
-            # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
-            vacuum(conn, *sorted({table for table, _ in loaders}))
-            yield conn, {'p': project}
-
-    return planner
+def seed_planner(conn: Any, loaders: list[tuple[str, Loader]]) -> dict[str, str]:
+    """The recipe body of the ``planner`` frame: a project beside a neighbour that holds as many rows,
+    every seeded table analysed, the planner on its defaults. Returns the handle ``planner_frame`` reads."""
+    project = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'l9-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    for _table, loader in loaders:
+        loader(conn, project, 0)
+        loader(conn, other, 1_000_000)
+    conn.execute('RESET session_replication_role')
+    advance_identities(conn, {table for table, _ in loaders})
+    # VACUUM ANALYZE, not ANALYZE alone: an index-only plan needs the visibility map, which
+    # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
+    vacuum(conn, *sorted({table for table, _ in loaders}))
+    return {'p': str(project)}
 
 
-def library_planner(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
-    """``(connection, project)``: the harness project of the gate, or a library of our own."""
+def planner_tables(loaders: list[tuple[str, Loader]]) -> tuple[str, ...]:
+    """The tables a ``planner`` recipe loads: its ``defer_foreign_keys``."""
+    return tuple(sorted({table for table, _ in loaders}))
+
+
+def planner_frame(db: Any, seed: Seed) -> Iterator[tuple[Any, dict[str, Any]]]:
+    """``(connection, params)`` over a database seeded by ``seed``, a module recipe that returns
+    ``seed_planner``'s handle (declared as ``PG_MODULE_OWN_SEED``: the keys are hand-written)."""
+    handle = seed_handle(db, seed)
     with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+        db.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        if SEED_PROJECT:
+        yield conn, {'p': uuid.UUID(handle['p'])}
+
+
+LIBRARY_TABLES = (
+    'photos', 'items', 'item_state', 'photo_state', 'photo_capture', 'photo_places', 'entities',
+    'entity_state', 'membership_state', 'entity_edges', 'photo_files', 'photo_provenance',
+    'label_operations', 'library_videos', 'media_tracks', 'media_track_points', 'video_playables',
+    'photo_search', 'sum_timeline', 'geo_places', 'geo_country_shapes',
+)  # fmt: skip
+"""The tables ``seed_library`` loads: the ``defer_foreign_keys`` of a recipe that calls it."""
+
+
+def seed_library(conn: Any) -> dict[str, str]:
+    """The recipe body of the ``library_planner`` frame: the query seed's library of 100,000 photos with
+    photo sizes spread. Returns the handle ``library_frame`` reads."""
+    project = seed.seed_library_query(conn)
+    spread_sizes(conn)
+    return {'project': str(project)}
+
+
+def library_frame(db: Any, library: Seed) -> Iterator[tuple[Any, uuid.UUID]]:
+    """``(connection, project)``: the harness project of the gate, or the library ``library`` seeds."""
+    handle = None if SEED_PROJECT else seed_handle(db, library)
+    with psycopg.connect(
+        db.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        if handle is None:
             row = conn.execute(
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
             ).fetchone()
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
-            project = row[0]
+            yield conn, row[0]
         else:
-            project = seed.seed_library_query(conn)
-            spread_sizes(conn)
-        yield conn, project
+            yield conn, uuid.UUID(handle['project'])
 
 
 def spread_sizes(conn: Any) -> None:
