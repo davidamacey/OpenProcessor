@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
-from src.db.repos import library_edited_copies as repo, photo_locks
+from src.db.repos import duplicate_verdicts as verdicts, library_edited_copies as repo, photo_locks
 from src.domain import edited_copies as rule
 from src.domain.near_dup import DEFAULT_MAX_GROUP_SIZE
 from src.services.near_duplicates.vectors import fetch_members
@@ -133,6 +133,13 @@ async def page_keys(
             return
         yield page
         after = page[-1]
+
+
+async def live_verdicts(env: Env) -> Mapping[tuple[int, int], str]:
+    """The live verdicts of the library's photo pairs, keyed as :func:`src.domain.near_dup.order_pair` orders
+    them: what each pass reads so a ``different`` verdict (a person's unstack) beats its rule."""
+    async with env.scope() as session:
+        return await verdicts.live_pairs(session, env.project_id, 'image')
 
 
 async def apply(

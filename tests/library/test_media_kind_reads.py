@@ -197,6 +197,7 @@ _put(
     'a phone backs up its videos as well as its photos: the presence and verify reads take either (chapter 16)',
     'PRESENT_SQL',
     'VERIFY_SQL',
+    'VERIFY_MEMBERS_SQL',
 )
 _put(
     _repo('phone_sync'),
@@ -812,6 +813,7 @@ _put(
     'both',
     'the search document of every photo row (its writer and the purge count): title, caption, keywords and text',
     '_DOC_SQL',
+    '_RELEASED_REBUILD_SQL',
 )
 _put(
     _repo('sum_compact'),

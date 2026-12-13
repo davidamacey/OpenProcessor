@@ -1,5 +1,10 @@
 # Plan 15: plate reading as a task on photos and videos, the vehicles analyst view, "is a vehicle following me", and one privacy display setting for faces and plates
 
+**Scope change, 13 Dec 2026 (owner): vehicle following ("is a vehicle following me", PV6, its Following screen in PV9 and the
+`following_*` settings) is NOT part of 0.8.0.** It stays below as a local plan for a later release; every mention of
+following, `library_following`, `following_alerts` or PV6 in this file describes that later work, not this release. PV6
+does not run. The tables of 4.8 exist from PV0's migration but nothing writes them.
+
 Status: **plan only; nothing here is built.** Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
 `.claude/worktrees/int-v080`), from the owner's ask of 12 Dec; fix pass the same day after the independent review
 and the owner's answers (section 11), names re-checked at `5071fba776` (no `src/` change since `6bef0dc7a3`). Second
@@ -45,7 +50,7 @@ plates on them and the readers read the text. What the person wants from that:
    stay two entries. All of it is done by the server. Any sighting opens in the viewer at the right moment. With GPS:
    the sightings on the map, the plate's path over time, plates seen together with it, and vehicles seen at the same
    places.
-4. **"Is a vehicle following me?"** In GPS video, a vehicle seen again and again over a span of time and distance driven,
+4. **"Is a vehicle following me?"** (dropped from 0.8.0, 13 Dec: kept as a later plan.) In GPS video, a vehicle seen again and again over a span of time and distance driven,
    and after turns, is flagged. It is matched by its plate when the plate is readable, else by its look (the appearance
    vector the tracker stores per track, plan 14), with the same rule. The thresholds are settings with the defaults the
    owner accepted; the person can mark a vehicle as known (the family's own car) so it never alerts.
@@ -211,7 +216,7 @@ Each lane re-reads the pages for the versions it touches and cites them in its c
 | Sightings | Not a table. A photo sighting is a vehicle item with a reading (today's rows); a video sighting is a vehicle track with its best still, time and place on new columns of `video_object_tracks`. |
 | Analyst view | The library Vehicles screen grows into the analyst (photos + video, timeline, map, together, nearby, four sorts, closest-first for near search). The workspace Groups tab is unchanged. |
 | Look vectors | Plan 14's `video_track` vectors (one per track, crop encoder space), read through `src/db/repos/video_track_vectors.py`. This plan adds no vector target. |
-| Following | A domain rule over a window of video sightings, run by a sweep driven by the analysis ledger; results in `following_alerts` (+ members) and `following_known`; no plate text stored in alerts. Thresholds are library settings with the accepted defaults; on by default. |
+| Following | **Not in 0.8.0 (13 Dec).** A domain rule over a window of video sightings, run by a sweep driven by the analysis ledger; results in `following_alerts` (+ members) and `following_known`; no plate text stored in alerts. Thresholds are library settings with the accepted defaults; on by default. |
 
 ---
 
@@ -610,6 +615,8 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
 
 ### 4.8 "Is a vehicle following me": the rule, its storage and its sweep
 
+**Not in 0.8.0 (owner, 13 Dec 2026): this section is the plan for a later release.**
+
 **Tables** (migration 0080, PV0). No plate text is stored in an alert; the text shown is read from the members'
 readings when the alert is served, so purge, retention and erasure of readings take it away.
 
@@ -1004,7 +1011,7 @@ only (no frontend wording of a decision).
   video time, place, reading; a row opens the viewer at `?t=`), Map (`MapView` with the segments in time order and
   numbered points), Seen together, Nearby. The workspace Groups tab is not changed.
 - **Video detail** (PV9): a Plates panel beside `VideoPeoplePanel.svelte` from `GET {L}/videos/{image_id}/plates`.
-- **Following** (PV9): a Following screen in the library sidebar: alert cards (cover, plate or "looks like", why
+- **Following** (dropped from 0.8.0 with PV6; later plan): a Following screen in the library sidebar: alert cards (cover, plate or "looks like", why
   sentences, span, distance), a detail with the drive's path and the sightings on the map, Dismiss and "Known vehicle"
   actions; the settings section for the thresholds.
 - **Privacy** (PV10): one Privacy section in library Settings (replacing the mode part of `PlateTextSettings.svelte`)
@@ -1083,7 +1090,7 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 | B | PV3 `v8-pv-plates-task` | PV0 merged |
 | B | PV4a `v8-pv-video-places` | PV0 and plan 14 TK11a merged |
 | B | PV5 `v8-pv-analyst-api` | PV0 and PV0b merged and W2a reported |
-| B | PV6 `v8-pv-following` | PV0 and plan 14 TK11a merged |
+| B | PV6 `v8-pv-following` | **dropped from 0.8.0 (owner, 13 Dec); not run, kept as a local plan for later** |
 | B2 | PV4b `v8-pv-video-plates` | PV3 and PV4a merged |
 | B2 | PV8 `v8-pv-redact-files` (burned copies, pictures) | PV0, PV1 and PV2 merged |
 | C | PV7 `v8-pv-redact-surfaces` | waves B and B2 merged, contracts regenerated |
@@ -1308,6 +1315,8 @@ rows W8 to W10; no lane builds an image.
   kinds with look-alikes, sorts, timeline, map, together, nearby, the sampling limit).
 
 ### PV6 `v8-pv-following` (wave B): the following rule, sweep, routes and settings
+
+**Dropped from 0.8.0 by the owner on 13 Dec 2026; this card is not run. It is kept as the local plan for a later release.**
 
 - **Model, effort:** Sonnet, high (rule).
 - **Files:** new `src/domain/following.py`, `src/domain/following_words.py`, `src/db/repos/following_alerts.py` (Q6 to

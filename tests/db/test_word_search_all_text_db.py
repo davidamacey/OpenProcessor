@@ -22,7 +22,7 @@ from _plan_seed import boxes, detections_and_results, library
 from _research_seed import make_project
 
 from src.db.migrations.schema_0086.apply import REBUILD_SCOPE
-from src.db.repos.search_copy import rebuild_sql
+from src.db.repos.search_copy import rebuild_documents_sql
 from src.db.search_config import SEARCH_CONFIG
 
 
@@ -77,7 +77,7 @@ def world(pg):
                 f"VALUES (%s, %s, %s, 0, %s, '{box}'::real[])",
                 (project, key, det, line),
             )
-        conn.execute(rebuild_sql(SEARCH_CONFIG))
+        conn.execute(rebuild_documents_sql(SEARCH_CONFIG))
         yield conn, project, keys
 
 
@@ -157,7 +157,7 @@ def test_a_moved_box_leaves_the_document_unchanged(world) -> None:
         '(SELECT item_key FROM items WHERE photo_key = %s)',
         (keys[3],),
     )
-    conn.execute(rebuild_sql(SEARCH_CONFIG))
+    conn.execute(rebuild_documents_sql(SEARCH_CONFIG))
     assert _doc(world, keys[3]) == before
     conn.execute(
         f"UPDATE box_state SET bbox = '{TOP_LEFT_BOX}'::real[] WHERE item_key IN "
@@ -187,7 +187,7 @@ def test_the_revision_rebuilds_only_the_documents_that_change(world) -> None:
     ).fetchone()
     assert found(world, OCR_ONLY) == set()
 
-    conn.execute(rebuild_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))
+    conn.execute(rebuild_documents_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))
 
     assert found(world, OCR_ONLY) == {keys[3]}
     assert (

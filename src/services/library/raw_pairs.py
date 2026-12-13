@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from src.db.repos import duplicate_verdicts as verdicts, library_raw_pairs as repo
+from src.db.repos import library_raw_pairs as repo
 from src.domain import edited_copies as edit_rule, raw_pairs as rule
 from src.services.core_encoder import encoder_name_of_space
 from src.services.library import stack_pass
@@ -31,7 +31,7 @@ from src.services.near_duplicates.vectors import fetch_members
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Collection, Sequence
 
     from src.services.near_duplicates.runs import Env
 
@@ -88,12 +88,6 @@ async def _cosines(env: Env, pairs: Sequence[rule.Pair]) -> dict[rule.Pair, floa
     }
 
 
-async def _broken(env: Env) -> Mapping[tuple[int, int], str]:
-    """The live verdicts of the library's photo pairs (the rule drops the ``different`` ones)."""
-    async with env.scope() as session:
-        return await verdicts.live_pairs(session, env.project_id, 'image')
-
-
 async def stack_raw_pairs(env: Env, run_id: uuid.UUID, touched: Collection[int] | None) -> Result:
     """Stack each RAW of the current run's library with its still.
 
@@ -104,7 +98,7 @@ async def stack_raw_pairs(env: Env, run_id: uuid.UUID, touched: Collection[int] 
         EditedCopyCutMissingError: the library's encoder has no measured cut (nothing is read or written).
     """
     cut = edit_rule.edited_copy_cut(encoder_name_of_space(env.plan.space_key))
-    decisions = await _broken(env)
+    decisions = await stack_pass.live_verdicts(env)
     total = Result()
     async for page in stack_pass.page_keys(env, touched, repo.raw_keys_page):
         facts, photo_pairs = await _gather(env, page)

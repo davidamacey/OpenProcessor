@@ -25,7 +25,7 @@ PROJECT = uuid.uuid4()
 
 
 def test_the_writer_stores_one_document_with_no_weight_and_no_line_rule() -> None:
-    sql = search_copy.rebuild_sql('x')
+    sql = search_copy.rebuild_documents_sql('x')
     assert 'setweight(' not in sql
     assert 'box_norm[3]' not in sql  # no whole-photo line is left out for lying on a box
     assert 'ps.title, ps.caption, kw.names, tx.body, bx.body))' in sql

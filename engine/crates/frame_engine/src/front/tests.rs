@@ -140,6 +140,14 @@ async fn an_overload_is_counted_and_the_slot_comes_back() {
     });
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(handle.in_flight(), 1);
+    assert!(
+        front
+            .state
+            .metrics
+            .render()
+            .contains("op_frame_engine_in_flight 1\n"),
+        "a photo in flight shows on the scrape"
+    );
     assert_eq!(
         refused(infer(&front, request(b"x", FRAME)).await).code(),
         Code::ResourceExhausted
@@ -364,10 +372,12 @@ async fn a_caller_that_goes_away_cancels_its_photo() {
         max_in_flight: 4,
         request_deadline_seconds: 30.0,
     };
-    let (front, handle) = Front::new(Arc::new(pipeline), Metrics::new(), config);
+    let metrics = Metrics::new();
+    let (front, handle) = Front::new(Arc::new(pipeline), Arc::clone(&metrics), config);
     let call = tokio::spawn(async move { infer(&front, request(b"x", FRAME)).await });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(handle.in_flight(), 1);
+    assert!(metrics.render().contains("op_frame_engine_in_flight 1\n"));
     call.abort();
     let _ = call.await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
@@ -379,6 +389,10 @@ async fn a_caller_that_goes_away_cancels_its_photo() {
         "the photo saw its request cancelled"
     );
     assert_eq!(handle.in_flight(), 0, "and its slot is free");
+    assert!(
+        metrics.render().contains("op_frame_engine_in_flight 0\n"),
+        "and the scrape says so"
+    );
 }
 
 #[tokio::test]

@@ -79,8 +79,8 @@ must be live; the system binds any scope). Application code reaches rows only th
   Its appearance vector is one row of the library's `video_track` space, keyed by `track_key` and made by the same
   encoder as the box space, so a track compares with a photo's boxes and, through the text tower, with text. The
   video engine sends the vector with the ended track; a vector made by another model than the space's is never
-  stored. Erasing or re-analysing a video deletes its track vectors with its tracks. After an encoder switch the
-  space fills as videos are analysed again.
+  stored. Erasing or re-analyzing a video deletes its track vectors with its tracks. After an encoder switch the
+  space fills as videos are analyzed again.
 - **Claims** point at a photo and, by `subject_*` columns, at a crop, a box, a face, a pair or an entity.
   `withdraws_claim_id` makes undo a new claim.
 - **`item_state`** is folded from the machine results and the live claims by `fold_item`

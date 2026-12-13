@@ -51,8 +51,8 @@ frame (faces of one `video_face_tracks` number are one track) and each vehicle t
   sample's vehicle box and grown by 50%;
 - a vehicle whose best still was too small to look for a plate (its long side under `PLATE_VEHICLE_MIN_PX`), or that
   has no best still, is covered by its whole box; a vehicle searched at full size that found no plate is not covered;
-- a vehicle track with no per-sample boxes (a video analysed before they were kept) makes the answer pending until the
-  video is analysed again.
+- a vehicle track with no per-sample boxes (a video analyzed before they were kept) makes the answer pending until the
+  video is analyzed again.
 
 One answer reads at most 900 sampled frames and 20,000 face boxes; `next_from_s` is where the next page starts. The
 burn-in of the files that leave the app reads the same samples (`track_samples`).

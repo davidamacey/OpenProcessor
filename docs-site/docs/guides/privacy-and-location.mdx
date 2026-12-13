@@ -100,10 +100,8 @@ can read. Command-line purges empty them; there is no purge route:
 
 `ocr purge` empties the core text index. `plate-text purge` removes the readings of text on
 objects (plates and the like) of one project that a library in `raw` mode stored, and in a library the plate readings
-of its videos, the alerts of "is a vehicle following me" that were found by plate text and the vehicles you marked
-as known; a library set to `off` runs it by itself, so the command is for the dry-run count and for a workspace.
-A "keep for N days" setting removes video plate readings and plate-text alerts the same way once a day, and never your
-known vehicles. All write a
+of its videos; a library set to `off` runs it by itself, so the command is for the dry-run count and for a workspace.
+A "keep for N days" setting removes video plate readings the same way once a day. All write a
 counts-only record to the `privacy_purges` table. The plate-text purge never removes copy text (the
 text read from the whole photo). They do not reach backups you
 took yourself. Details: `SECURITY.md` in the repository.

@@ -54,7 +54,7 @@ behavior in
 
 ### Video tracks: time and place (plan 15)
 
-- **Per-sample boxes.** While a video is analysed, `Carry.track_samples` (`src/services/library/video/analyse_window.py`)
+- **Per-sample boxes.** While a video is analyzed, `Carry.track_samples` (`src/services/library/video/analyse_window.py`)
   collects, for every open object track and whatever the choice keeps, the box the engine gave on each sampled still
   as flat `t_s, x1, y1, x2, y2`. When the engine ends the track the window writes them to
   `video_object_tracks.sample_boxes` (`TrackWrite.sample_boxes`). A track keeps at most `MAX_FRAMES_PER_VIDEO` samples
@@ -65,16 +65,16 @@ behavior in
   comes from the video's GPS segments on its own timeline (`src/domain/video_track_time.py`). A position is
   interpolated only inside one segment; a moment in the gap between segments or outside them has none. A library that
   stores coarse positions is never interpolated (the nearest stored point is the position), and a `drop` library has no
-  points and so no position. `path_m` is the distance the camera travelled while the track lasted, summed along each
-  segment; a gap is not travelled.
+  points and so no position. `path_m` is the distance the camera traveled while the track lasted, summed along each
+  segment; a gap is not traveled.
 - **The pass.** `library_video_objects` (`src/services/library/video/objects_job.py`, task `op.library_video.objects`
   on the library queue) is one project-wide job in the exclusive group `region_text_write`, so no purge or re-read runs
-  beside it. Its work list is the analysis ledger: analysed videos whose `video_track_places` row is missing, belongs to
-  another analyser or is not `done`. The step (`track_places.place_video`) runs one transaction per video: it locks the
+  beside it. Its work list is the analysis ledger: analyzed videos whose `video_track_places` row is missing, belongs to
+  another analyzer or is not `done`. The step (`track_places.place_video`) runs one transaction per video: it locks the
   video's row `FOR SHARE` (a re-analysis rewinds that row in its first window, so either it waits for the step or the
-  step sees the video as not analysed and writes nothing), writes the track columns and the ledger row together. The
+  step sees the video as not analyzed and writes nothing), writes the track columns and the ledger row together. The
   job walks the keys in order, then asks the list again from the start and ends only when a whole walk settles
-  nothing, so a video analysed again while it ran is not missed. The analysis job's follow-ups start it
+  nothing, so a video analyzed again while it ran is not missed. The analysis job's follow-ups start it
   (`analyse_ports._follow_ups`, the analysis job's id is the idempotency key); a start that finds the group busy is
   not an error.
 - **Re-analysis keeps it honest.** `reset_for_analysis` forgets both follow-up ledger rows (`video_track_places`,

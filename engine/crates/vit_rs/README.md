@@ -131,8 +131,7 @@ Every session type has a `Precision` parameter, chosen the way the detector and 
 `cct::exec::DeviceSession::with_precision(runtime, owner, model, (max_batch, Precision))` (the plate reader). `new` and
 `image` are the FP32 forms. The PE, the plate reader and the MobileCLIP image tower replay a captured CUDA graph per bucket and batch size at either
 precision (`exec/device/captured.rs`, `gpu_nn::net::cuda::PrecisionSessions`), and an FP32 replay answers the bytes of the
-eager runner it replaced, which the parity rows judge (`Math::Tf32` still picks TF32 products for PE; FP16 takes none, its
-rerun is the exact forward). The text towers still launch eagerly (`EagerSet`;
+eager runner it replaced, which the parity rows judge (`Math::Tf32` still picks TF32 products for PE; FP16 takes none: the head island keeps exact FP32 products). The text towers still launch eagerly (`EagerSet`;
 a token program has no captured form and no FP16 session). The MobileCLIP image tower's products are FP32 (no engine
 setting names TF32 for it).
 
@@ -147,10 +146,11 @@ setting names TF32 for it).
   `mma.m16n8k16`: FP32 scores and accumulators, an online softmax, probabilities rounded to FP16 for `P V`); the other
   heads (the pooling head's 128) use the scalar `attn_sdpa_f16`, which is FP32 arithmetic on FP16 storage; the plate reader's heads of 56 and
   28 are zero-padded to 64 and 32 and run on the tensor-core kernels (section "The plate reader");
-- the casts to FP32 flag a value that is not finite and the casts to FP16 one that does not fit, per image; an image
-  that flagged is rerun alone in FP32, eagerly, and `Outcome::fell_back` and `Outcome::reran` say so
-  (`run_at`, `run_image_at`, `run_from_device_at`; the engine reads them for `op_frame_engine_model_fp16_fallbacks` and
-  `_reruns`). `run` returns the rows only.
+- the casts to FP32 flag a value that is not finite and the casts to FP16 one that does not fit, per image; a batch with
+  such an image is refused naming it (`PrecisionError::NonFinite`, `fp16_non_finite`) and no image is rerun at another
+  precision: one precision per loaded model. `Outcome::precision` names the precision the rows were computed in
+  (`run_at`, `run_image_at`, `run_from_device_at`); the engine counts the refusal in `op_frame_engine_model_fp16_non_finite`.
+  `run` returns the rows only.
 
 A card below compute capability 8.0 refuses an FP16 session with a typed error, as the detectors do. Wiring the setting into
 `frame_engine` (a precision beside `OP_FRAME_ENGINE_PE_PRECISION`) is the engine's, after its own precision settings land.

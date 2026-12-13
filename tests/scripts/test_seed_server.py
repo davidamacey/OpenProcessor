@@ -75,8 +75,9 @@ def test_url_is_built_from_the_port_and_the_test_superuser(monkeypatch: pytest.M
 
 def test_status_prints_size_count_and_both_image_ids() -> None:
     answers = {'seed_cache_entries': [(3, 5_368_709_120)]}
-    docker = {'container': 'sha256:aaa', 'image': 'sha256:bbb'}
-    text = seed_server.status(fake_connect([], answers), lambda what: docker[what])
+    text = seed_server.status(
+        fake_connect([], answers), lambda _c, _i: ('sha256:aaa', 'sha256:bbb')
+    )
     assert 'entries: 3' in text
     assert 'cache size: 5.0 GiB' in text
     assert 'running container image: sha256:aaa' in text
@@ -86,7 +87,7 @@ def test_status_prints_size_count_and_both_image_ids() -> None:
 
 def test_status_says_match_when_the_image_ids_agree() -> None:
     text = seed_server.status(
-        fake_connect([], {'seed_cache_entries': [(0, 0)]}), lambda what: 'sha256:same'
+        fake_connect([], {'seed_cache_entries': [(0, 0)]}), lambda _c, _i: ('sha256:same',) * 2
     )
     assert 'MISMATCH' not in text
     assert 'images match' in text
@@ -155,11 +156,5 @@ def test_compose_service_shape() -> None:
 def test_compose_is_durable_and_otherwise_shares_the_worker_settings() -> None:
     mine = _settings(_compose()['services']['seed-pg']['command'])
     shared = _settings(postgres.SERVER_COMMAND)
-    assert (mine['fsync'], mine['full_page_writes'], mine['synchronous_commit']) == (
-        'on',
-        'on',
-        'on',
-    )
-    for key, value in shared.items():
-        if key not in ('fsync', 'full_page_writes'):
-            assert mine.get(key) == value, key
+    durable = {'fsync': 'on', 'full_page_writes': 'on', 'synchronous_commit': 'on'}
+    assert mine == {**shared, **durable}

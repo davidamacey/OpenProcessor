@@ -64,7 +64,7 @@ class _Stubs:
         monkeypatch.setattr(repo, 'neighbours', self.neighbours)
         monkeypatch.setattr(repo, 'facts', self.facts)
         monkeypatch.setattr(service, 'fetch_members', self.fetch)
-        monkeypatch.setattr(service, '_broken', self.broken)
+        monkeypatch.setattr(stack_pass, 'live_verdicts', self.broken)
         monkeypatch.setattr(stack_pass, 'apply', self.apply)
 
     async def neighbours(self, _s: Any, _p: Any, keys: Any) -> list[tuple[int, int]]:
@@ -444,7 +444,7 @@ async def test_a_pair_a_person_broke_is_not_stacked_again(
     async def broken(_env: Env) -> dict[tuple[int, int], str]:
         return {(min(keys[0], keys[1]), max(keys[0], keys[1])): 'different'}
 
-    monkeypatch.setattr(service, '_broken', broken)
+    monkeypatch.setattr(stack_pass, 'live_verdicts', broken)
     await _run_pass(pass_world)
     assert _groups(pass_world) == {(2, 3): 'raw_pair'}
 
