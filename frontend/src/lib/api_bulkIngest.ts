@@ -69,12 +69,12 @@ export function getBulkIngest(
 
 export function getBulkIngestFailures(
   runId: string,
-  params: { offset?: number; limit?: number } = {},
+  params: { cursor?: string | null; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<BulkIngestFailurePage> {
   return apiFetch<BulkIngestFailurePage>(
     `${scoped()}/ingest/bulk/${encodeURIComponent(runId)}/failures${qs({
-      offset: params.offset,
+      cursor: params.cursor,
       limit: params.limit,
     })}`,
     {},

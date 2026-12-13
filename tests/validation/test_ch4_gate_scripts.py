@@ -102,7 +102,7 @@ def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, 
             'folder': '/d/coco',
         },
         ('GET', f'{PREFIX}/ingest/bulk/r1/failures'): extra.get(
-            'failures', {'items': [], 'total': 0, 'offset': 0, 'limit': 500}
+            'failures', {'items': [], 'total': 0, 'next_cursor': None, 'limit': 500}
         ),
         ('GET', f'{PREFIX}/ingest/bulk/r1'): statuses,
         ('GET', f'{PREFIX}/jobs?kind=library_metadata_scan'): extra.get('scans', {'items': []}),
@@ -261,7 +261,7 @@ def test_a_run_with_failures_lists_each_file_and_its_served_reason_and_exits_1()
     page = {
         'items': [{'path': '/d/coco/a.jpg', 'error': 'unreadable', 'error_kind': 'decode'}],
         'total': 1,
-        'offset': 0,
+        'next_cursor': None,
         'limit': 500,
     }
     api = FakeApi(

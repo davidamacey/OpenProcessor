@@ -92,9 +92,10 @@ describe('W10 wrappers hit the scoped routes', () => {
       split: 'test',
       label_state: 'negative',
       status: null,
+      cursor: 'c1',
     });
     expect(sent().url).toBe(
-      `${P}/datasets/imports/${ID}/entries?split=test&label_state=negative`,
+      `${P}/datasets/imports/${ID}/entries?split=test&label_state=negative&cursor=c1`,
     );
   });
 

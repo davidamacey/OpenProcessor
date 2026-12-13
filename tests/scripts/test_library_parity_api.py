@@ -7,7 +7,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -20,6 +20,10 @@ from scripts.bench.library_parity_api import (
     match_local,
     read_ingest_failures,
 )
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -121,19 +125,26 @@ def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page()
     assert [p['t_utc'] for p in served['sub/clip.mp4']['track']] == ['a', 'b']
 
 
-def test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_total() -> None:
+def test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_last_cursor() -> None:
     url = '/curation/projects/lib/ingest/bulk/r1/failures'
     first = {'path': '/data/source/a.dng', 'error_kind': 'no_embedded_jpeg'}
     second = {'path': '/data/source/b.raw', 'error_kind': 'not_a_raw'}
     third = {'path': '/data/source/c.dng', 'error_kind': 'decode_failed'}
-    api = FakeApi(
-        {
-            f'{url}?offset=0&limit=500': {'total': 3, 'items': [first, second]},
-            f'{url}?offset=2&limit=500': {'total': 3, 'items': [third]},
-        }
+    pages: Iterator[dict[str, Any]] = iter(
+        [
+            {'total': 3, 'items': [first, second], 'next_cursor': 'c2'},
+            {'total': 3, 'items': [third], 'next_cursor': None},
+        ]
     )
+    api = FakeApi({})
+
+    def get(path: str) -> dict[str, Any]:
+        api.asked.append(path)
+        return next(pages)
+
+    api.get = get  # type: ignore[method-assign]
     assert read_ingest_failures(api, 'lib', 'r1') == [first, second, third]  # type: ignore[arg-type]
-    assert len(api.asked) == 2
+    assert api.asked == [f'{url}?limit=500', f'{url}?limit=500&cursor=c2']
 
 
 def test_the_served_wire_names_and_a_sub_second_compare_at_the_references_precision() -> None:

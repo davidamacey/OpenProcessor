@@ -32,6 +32,7 @@ describe('FindDisagreementsDialog', () => {
         { job_id: 'j1', state: 'finished', checkpoint_path: '/x/best.pt' },
       ] as never,
       total: 1,
+      next_cursor: null,
     });
     instance = mount(FindDisagreementsDialog, { target, props: { onclose: vi.fn() } });
     await tick();
@@ -42,7 +43,7 @@ describe('FindDisagreementsDialog', () => {
   });
 
   it('says to train first when no run can be probed', async () => {
-    vi.mocked(getTrainRuns).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(getTrainRuns).mockResolvedValue({ items: [], total: 0, next_cursor: null });
     instance = mount(FindDisagreementsDialog, { target, props: { onclose: vi.fn() } });
     await tick();
     flushSync();

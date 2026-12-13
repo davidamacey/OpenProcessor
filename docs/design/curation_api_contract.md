@@ -2000,7 +2000,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
 | GET | `/ingest/bulk/config` | | `BulkIngestConfig` (includes `preview`: the caps and the measured figures the estimate uses) |
 | POST | `/ingest/bulk/preview` | `BulkPreviewRequest`: exactly one of `folder`, `manifest`, `s3`, `source_id`; `extensions` (`extra='forbid'`) | `BulkPreview` (200): read-only; counts, bytes, extensions, size sample, estimate; `partial` with `stop_reason` when a cap or a client disconnect ended the walk |
 | GET | `/ingest/bulk/{run_id}` | | `BulkIngestRun` |
-| GET | `/ingest/bulk/{run_id}/failures` | query `offset`, `limit` | `BulkIngestFailurePage` |
+| GET | `/ingest/bulk/{run_id}/failures` | query `cursor`, `limit` | `BulkIngestFailurePage` (`items`, `total`, `next_cursor`, `limit`); 400 `cursor_invalid` |
 | POST | `/ingest/bulk/{run_id}/cancel` | | `BulkIngestRun` |
 
 - `IngestImageResponse`: `status` (`success`, `duplicate`, `failed`),
@@ -2143,7 +2143,7 @@ planning and writing wins.
 | GET | `/datasets/imports` | `page`, `page_size`, `status` | `DatasetImportList` | |
 | GET | `/datasets/imports/{import_id}` | | `DatasetImportJob` | `404 import_not_found` |
 | GET | `/datasets/imports/{import_id}/issues` | `code`, `page`, `page_size` | `DatasetIssuePage` | |
-| GET | `/datasets/imports/{import_id}/entries` | `split`, `label_state`, `status`, `page`, `page_size` | `DatasetImportEntryPage` | |
+| GET | `/datasets/imports/{import_id}/entries` | `split`, `label_state`, `status`, `cursor`, `page_size` | `DatasetImportEntryPage` (`items` by file path, `total`, `next_cursor`, `page_size`); 400 `cursor_invalid` | |
 | POST | `/datasets/imports/{import_id}/cancel` | | `DatasetImportJob` | |
 | POST | `/datasets/imports/{import_id}/resume` | | `202 DatasetImportJob` | `409 import_not_resumable` (only `interrupted`, `failed` or `cancelled`), `409 import_busy`, `409 dataset_changed` |
 | POST | `/datasets/imports/{import_id}/undo` | `DatasetUndoRequest` | `200 DatasetUndoReportWire` for a dry run, else `202 DatasetImportJob` | `409 import_not_undoable`, `409 import_busy`, `409 protected_by_model` |
@@ -2434,7 +2434,7 @@ trained it.
 | POST | `/train/start_campaign` | `TrainCampaignSpec`, query `force` | `201 {campaign_id, job_ids[]}` |
 | GET | `/train/status` | | the newest run's `TrainJobStatus`, or `null` |
 | GET | `/train/status/{job_id}` | | `TrainJobStatus` |
-| GET | `/train/runs` | `limit`, `offset` | `{items[], total}` |
+| GET | `/train/runs` | `limit`, `cursor` | `{items[], total, next_cursor}`; 400 `cursor_invalid` |
 | GET | `/train/log/tail/{job_id}` | `lines` (1 to 5000, default 200) | `{job_id, lines[]}` |
 | POST | `/train/cancel/{job_id}` | | `{cancelled, job_id}` |
 | POST | `/train/cancel_campaign/{campaign_id}` | | `{cancelled, campaign_id}` |

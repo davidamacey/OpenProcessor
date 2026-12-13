@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Callable, Collection, Mapping, Sequence
 
-    from sqlalchemy import ColumnElement
+    from sqlalchemy import ColumnElement, Delete
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -477,26 +477,30 @@ async def class_op_counts(session: AsyncSession, op_ids: Sequence[str]) -> dict[
     return {str(r.class_op_id): int(r.n) for r in rows}
 
 
+def prune_group_statement(
+    project_id: uuid.UUID, *, keep: int, group: ColumnElement[bool]
+) -> Delete:
+    """The delete of the operations of a retention ``group`` beyond the newest ``keep`` (the id is
+    time-ordered): the group is ranked by a window and the ones ranked past the count go, except one
+    still writing or undoing, which counts toward the ``keep`` and is never deleted."""
+    ranked = (
+        select(
+            LabelOperation.id,
+            func.row_number().over(order_by=LabelOperation.id.desc()).label('place'),
+        )
+        .where(LabelOperation.project_id == project_id, group)
+        .subquery()
+    )
+    old = select(ranked.c.id).where(ranked.c.place > keep)
+    return delete(LabelOperation).where(
+        LabelOperation.id.in_(old), LabelOperation.status.notin_(('writing', 'undoing'))
+    )
+
+
 async def _prune_group(
     session: AsyncSession, project_id: uuid.UUID, *, keep: int, group: ColumnElement[bool]
 ) -> int:
-    ids = list(
-        (
-            await session.execute(
-                select(LabelOperation.id)
-                .where(LabelOperation.project_id == project_id, group)
-                .order_by(LabelOperation.id.desc())
-                .offset(keep)
-            )
-        ).scalars()
-    )
-    if not ids:
-        return 0
-    result = await session.execute(
-        delete(LabelOperation).where(
-            LabelOperation.id.in_(ids), LabelOperation.status.notin_(('writing', 'undoing'))
-        )
-    )
+    result = await session.execute(prune_group_statement(project_id, keep=keep, group=group))
     return rows_affected(result)
 
 

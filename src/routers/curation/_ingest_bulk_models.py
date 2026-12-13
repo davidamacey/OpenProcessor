@@ -166,7 +166,7 @@ class BulkIngestFailure(BaseModel):
 class BulkIngestFailurePage(BaseModel):
     items: list[BulkIngestFailure]
     total: int
-    offset: int
+    next_cursor: str | None
     limit: int
 
 

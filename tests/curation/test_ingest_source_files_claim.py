@@ -112,7 +112,7 @@ def test_settle_retry_and_dead_rows(pg, source) -> None:
         assert repo.retry_dead(session, source_id) == 2
         counts = repo.counts(session, source_id)
         assert (counts['pending'], counts['dead']) == (2, 0)
-        page, total = repo.failures(session, source_id, job, offset=0, limit=10)
+        page, total = repo.failures(session, source_id, job, after=None, limit=10)
         assert (page, total) == ([], 0)
 
 
@@ -247,7 +247,7 @@ def test_a_file_that_fails_transiently_too_often_is_dead_with_its_last_error(pg,
             'last',
         )
         # the run's failure list holds it, as the counters do
-        assert repo.failures(session, source_id, job, offset=0, limit=10)[1] == 1
+        assert repo.failures(session, source_id, job, after=None, limit=10)[1] == 1
         # a retry of dead rows starts it again with a clean count
         assert repo.retry_dead(session, source_id) == 1
         assert _transient(session, source_id, 'flaky') == 0

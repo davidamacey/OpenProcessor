@@ -10,6 +10,7 @@ from src.db.repos import ingest_sources as repo
 from src.db.session import project_tx
 from src.domain.wire_ids import parse_dashed
 from src.services.curation.bulk_ingest.source_runs import ACTIVE_RUN_STATUSES, KIND
+from src.services.curation.list_cursor import decode_cursor_state, split_rows
 from src.services.jobs.status import MAX_PAGE, get_job, list_jobs
 
 
@@ -62,14 +63,18 @@ async def live_run(session: AsyncSession, project: uuid.UUID) -> JobView | None:
 
 
 async def failures(
-    session: AsyncSession, project: uuid.UUID, run: JobView, *, offset: int, limit: int
-) -> tuple[list[dict[str, str]], int]:
-    """``(page, total)`` of the files the run left failed."""
+    session: AsyncSession, project: uuid.UUID, run: JobView, *, cursor: str | None, limit: int
+) -> tuple[list[dict[str, str]], int, str | None]:
+    """``(page, total, next_cursor)`` of the files the run left failed; ``next_cursor`` is ``None``
+    on the last page. Raises :class:`CursorError` for a foreign cursor."""
+    after = None if cursor is None else decode_cursor_state(cursor, repo.FAILURE_SORT).after
     source = uuid.UUID(str(run.params['source_id'])) if run.params else None
     if source is None:
-        return [], 0
+        return [], 0, None
     job = uuid.UUID(run.id)
     async with project_tx(session, project):
-        return await session.run_sync(
-            lambda sync: repo.failures(sync, source, job, offset=offset, limit=limit)
+        found, total = await session.run_sync(
+            lambda sync: repo.failures(sync, source, job, after=after, limit=limit + 1)
         )
+    kept, next_cursor = split_rows(found, repo.FAILURE_SORT, limit)
+    return [{k: v for k, v in row.items() if k != 'k0'} for row in kept], total, next_cursor

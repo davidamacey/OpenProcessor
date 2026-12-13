@@ -57,6 +57,7 @@ class _Api:
                 200,
                 json={
                     'total': 2,
+                    'next_cursor': None,
                     'items': [
                         {
                             'rel_path': 'a.jpg',

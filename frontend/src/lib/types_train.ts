@@ -324,6 +324,7 @@ export interface StartCampaignResponse {
 export interface RunsListResponse {
   items: TrainJobStatus[];
   total: number;
+  next_cursor: string | null;
 }
 
 export interface LogTailResponse {

@@ -62,7 +62,7 @@ image size that disagrees with the image skips it (`image_size_mismatch`).
 | `POST /curation/projects/{project}/datasets/preview` | Preview; writes nothing |
 | `POST`/`GET /curation/projects/{project}/datasets/imports` | Start / list (`page`, `page_size`, `status`) |
 | `GET /curation/projects/{project}/datasets/imports/{import_id}` | Status and report |
-| `GET /curation/projects/{project}/datasets/imports/{import_id}/entries` | Per-image rows (filters `split`, `label_state`, `status`) |
+| `GET /curation/projects/{project}/datasets/imports/{import_id}/entries` | Per-image rows by file path (filters `split`, `label_state`, `status`; `cursor` from the previous page's `next_cursor`) |
 | `GET /curation/projects/{project}/datasets/imports/{import_id}/issues` | Issues with samples |
 | `POST /curation/projects/{project}/datasets/imports/{import_id}/cancel` | Stop |
 | `POST /curation/projects/{project}/datasets/imports/{import_id}/resume` | Continue an interrupted, failed or canceled import (re-checks the source) |

@@ -90,7 +90,8 @@ async def list_trained_models(dataset_id: str | None, limit: int) -> list[Traine
         except evd.UnknownDatasetError as exc:
             raise BakeoffRequestError(400, str(exc)) from exc
     out: list[TrainedModel] = []
-    for status in await train_jobs.list_runs(limit=limit, offset=0):
+    runs, _next_cursor = await train_jobs.list_runs(limit=limit)
+    for status in runs:
         if status.state != 'finished' or not status.checkpoint_path:
             continue
         if not host_checkpoint(status.checkpoint_path).is_file():

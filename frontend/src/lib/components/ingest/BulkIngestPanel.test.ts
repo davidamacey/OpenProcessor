@@ -205,7 +205,7 @@ describe('BulkIngestPanel', () => {
           },
         ],
         total: 1,
-        offset: 0,
+        next_cursor: null,
         limit: 20,
       }),
     });

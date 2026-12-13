@@ -19,6 +19,7 @@ from src.db.session import async_session_factory
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._dataset_import_models import (
     DatasetFormatsResponse,
     DatasetImportEntry,
@@ -47,12 +48,14 @@ from src.services.curation.dataset_import.prepare import (
     pin_project_view,
     prepare_import,
 )
+from src.services.curation.dataset_import.rows import EntryFilter
 from src.services.curation.dataset_import.scan import FormatUndetectedError
 from src.services.curation.dataset_import.status import COMPLETED_STATUSES, RESUMABLE_STATUSES
 from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.dataset_import.upload import UploadTooLargeError
 from src.services.curation.export_support import ExportNotFoundError
 from src.services.curation.ingest_library_settings import project_recipe
+from src.services.curation.list_cursor import CursorError
 from src.services.curation.training_protection import refuse_protected_undo
 
 
@@ -285,16 +288,20 @@ async def dataset_import_entries(
     split: str | None = None,
     label_state: str | None = None,
     status: str | None = None,
-    page: Annotated[int, Query(ge=1)] = 1,
+    cursor: CursorQ = None,
     page_size: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> DatasetImportEntryPage:
-    window, total = await control.ledger_of(await _open(import_id)).page(
-        split=split,
-        label_state=label_state,
-        status=status,
-        offset=(page - 1) * page_size,
-        limit=page_size,
-    )
+    """The images of the import by file path, ``page_size`` after ``cursor``. ``total`` counts the
+    images matching the filters; ``next_cursor`` is the cursor of the next page (``null`` on the last),
+    and a cursor this route did not serve is 400 ``cursor_invalid``."""
+    try:
+        window, total, next_cursor = await control.ledger_of(await _open(import_id)).page(
+            filters=EntryFilter(split=split, label_state=label_state, status=status),
+            cursor=cursor,
+            limit=page_size,
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
     return DatasetImportEntryPage(
         items=[
             DatasetImportEntry(
@@ -303,7 +310,7 @@ async def dataset_import_entries(
             for r in window
         ],
         total=total,
-        page=page,
+        next_cursor=next_cursor,
         page_size=page_size,
     )
 

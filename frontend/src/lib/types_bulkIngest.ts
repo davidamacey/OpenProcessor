@@ -202,6 +202,6 @@ export interface BulkIngestFailure {
 export interface BulkIngestFailurePage {
   items: BulkIngestFailure[];
   total: number;
-  offset: number;
+  next_cursor: string | null;
   limit: number;
 }

@@ -19,7 +19,7 @@
 
   $effect(() => {
     const ctl = new AbortController();
-    getTrainRuns(50, 0, ctl.signal)
+    getTrainRuns(50, null, ctl.signal)
       .then((res) => {
         run = res.items.find((r) => canRunProbe(r)) ?? null;
         loading = false;
