@@ -27,6 +27,7 @@ from src.db.repos import (
     library_albums,
     library_photo_reads as reads,
     person_links,
+    privacy_policies,
     settings as settings_repo,
     share_reads,
 )
@@ -35,6 +36,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import UNDATED_BUCKET, LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.privacy_display import PrivacyValues, effective_action, text_served
 from src.domain.share_details import (
     PlaceLevel,
     place_level,
@@ -373,10 +375,21 @@ async def _place_words(session: AsyncSession, key: int, level: PlaceLevel) -> st
     return ', '.join(p.name for p in kept if p is not None) or None
 
 
+async def _share_actions(session: AsyncSession, scope: ShareScope) -> PrivacyValues:
+    """The library's display actions, read in the share's own transaction (a library with no privacy row reads as
+    all ``show``; a row that does not parse raises, so no text is served on a guess)."""
+    row = await privacy_policies.read_policy(session, scope.project_id)
+    return PrivacyValues() if row is None else row.actions
+
+
 async def _linked_people(session: AsyncSession, scope: ShareScope, key: int) -> list[SharedPerson]:
     """The recipient's own names for the owner's persons in the photo: nothing for a visitor or a partner,
-    nothing for a person with no library of their own or no accepted link."""
+    nothing for a person with no library of their own or no accepted link, and no name while the library blurs
+    or covers faces on shares (a name of a covered face is the subject's text)."""
     if scope.principal_kind != 'user' or scope.recipient_project_id is None:
+        return []
+    actions = await _share_actions(session, scope)
+    if not text_served(effective_action(actions, 'face', 'shares'), None):
         return []
     faces = await reads.photo_faces(session, scope.project_id, key)
     owned = [
@@ -402,11 +415,15 @@ async def _names_of(scope: ShareScope, person_keys: list[int]) -> list[str]:
 async def shared_plate_text(session: AsyncSession, scope: ShareScope, key: int) -> list[str]:
     """The photo's readings a share serves: none unless the share's owner turned plate text on and the
     library's effective mode is not ``off`` (its row or the deployment ceiling: readings stored before
-    stay until a purge, and ``off`` shows them nowhere). A share's project is a library, whose region
-    text is always plate text."""
+    stay until a purge, and ``off`` shows them nowhere) and the library's ``shares`` action for plates is
+    ``show`` (``blur`` and ``hide`` cover the plate, so its text goes with it). A share's project is a library,
+    whose region text is always plate text."""
     if not scope.include_plate_text:
         return []
     if not text_admitted(await project_mode(session, scope.project_id), marked=True):
+        return []
+    actions = await _share_actions(session, scope)
+    if not text_served(effective_action(actions, 'plate', 'shares'), scope.include_plate_text):
         return []
     return await share_reads.plate_texts(session, key)
 
