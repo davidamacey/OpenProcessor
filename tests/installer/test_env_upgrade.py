@@ -371,3 +371,16 @@ def test_every_name_retired_since_v070_is_carried_or_refused_by_the_upgrade() ->
         else:
             assert renamed.get(name) == was, f'{name}: the upgrade does not rename it to {was}'
     assert stripped <= refused, 'a name the upgrade removes is still refused when left by hand'
+
+
+def test_the_region_detection_settings_of_v070_are_carried_not_dropped(tmp_path: Path) -> None:
+    """0.7.0 read both through the region detection settings (``OP_REGION_DETECTION_<FIELD>``); 0.8.0 renamed the
+    plate flag and dropped the output field, so without the upgrade the first would silently do nothing."""
+    env = tmp_path / '.env'
+    env.write_text(
+        'OP_REGION_DETECTION_IDENTITY_TEXT=true\nOP_REGION_DETECTION_DETECTOR_OUTPUT=fused\n'
+    )
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 2
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert _keys(env) == {'OP_REGION_DETECTION_PLATE_TEXT': 'true'}
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0

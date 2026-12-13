@@ -198,8 +198,16 @@
       "was": "removed: the in-process ONNX Runtime session is gone; Triton sizes its own instances"
     },
     {
+      "name": "OP_REGION_DETECTION_DETECTOR_OUTPUT",
+      "was": "removed: every detector answers fused rows; the suppression is set per model on the model routes"
+    },
+    {
       "name": "OP_REGION_DETECTION_FEATURE_OUTPUT",
       "was": "removed: the profile feature_output field was removed"
+    },
+    {
+      "name": "OP_REGION_DETECTION_IDENTITY_TEXT",
+      "was": "renamed to OP_REGION_DETECTION_PLATE_TEXT"
     },
     {
       "name": "OP_REGION_DETECTION_OCR_PIPELINE_MODEL",
