@@ -24,49 +24,49 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n2src/clients/_video_engine_pb/video_engine_v1.proto\x12\x12op.video_engine.v1\"\xd1\x02\n\x0e\x41nalyseRequest\x12\x11\n\tvideo_ref\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0f\n\x07start_s\x18\x03 \x01(\x01\x12\x14\n\x0crotation_deg\x18\x04 \x01(\x05\x12\x12\n\nduration_s\x18\x05 \x01(\x01\x12\x12\n\nframe_rate\x18\x06 \x01(\x01\x12\x16\n\x0esample_every_s\x18\x07 \x01(\x01\x12\x12\n\nmax_stills\x18\x08 \x01(\r\x12\x0f\n\x07\x63lasses\x18\t \x03(\t\x12\x12\n\nwant_faces\x18\n \x01(\x08\x12.\n\x08priority\x18\x0b \x01(\x0e\x32\x1c.op.video_engine.v1.Priority\x12\x0c\n\x04solo\x18\x0c \x01(\x08\x12\x13\n\x0brun_objects\x18\r \x01(\x08\x12\x14\n\x0cobject_model\x18\x0e \x01(\t\x12\x15\n\rtasks_version\x18\x0f \x01(\r\"5\n\x03\x42ox\x12\n\n\x02x1\x18\x01 \x01(\x02\x12\n\n\x02y1\x18\x02 \x01(\x02\x12\n\n\x02x2\x18\x03 \x01(\x02\x12\n\n\x02y2\x18\x04 \x01(\x02\"g\n\nTrackedBox\x12\x10\n\x08track_no\x18\x01 \x01(\r\x12\x12\n\nclass_name\x18\x02 \x01(\t\x12$\n\x03\x62ox\x18\x03 \x01(\x0b\x32\x17.op.video_engine.v1.Box\x12\r\n\x05score\x18\x04 \x01(\x02\"\xa1\x01\n\x05Still\x12\x0b\n\x03t_s\x18\x01 \x01(\x01\x12\x0c\n\x04jpeg\x18\x02 \x01(\x0c\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12/\n\x07objects\x18\x05 \x03(\x0b\x32\x1e.op.video_engine.v1.TrackedBox\x12-\n\x05\x66\x61\x63\x65s\x18\x06 \x03(\x0b\x32\x1e.op.video_engine.v1.TrackedBox\"\xde\x01\n\nTrackEnded\x12\x10\n\x08track_no\x18\x01 \x01(\r\x12\x12\n\nclass_name\x18\x02 \x01(\t\x12\x0f\n\x07start_s\x18\x03 \x01(\x01\x12\r\n\x05\x65nd_s\x18\x04 \x01(\x01\x12\x10\n\x08\x62\x65st_t_s\x18\x05 \x01(\x01\x12)\n\x08\x62\x65st_box\x18\x06 \x01(\x0b\x32\x17.op.video_engine.v1.Box\x12\r\n\x05score\x18\x07 \x01(\x02\x12\x10\n\x08n_frames\x18\x08 \x01(\r\x12\x12\n\nappearance\x18\t \x03(\x02\x12\x18\n\x10\x61ppearance_model\x18\n \x01(\t\"\xab\x01\n\x0eWindowCounters\x12\x16\n\x0e\x66rames_decoded\x18\x01 \x01(\x04\x12\x17\n\x0f\x66rames_inferred\x18\x02 \x01(\x04\x12\x0e\n\x06stills\x18\x03 \x01(\r\x12\x16\n\x0estills_skipped\x18\x04 \x01(\r\x12\x15\n\rdecode_errors\x18\x05 \x01(\x04\x12\x18\n\x10host_frame_bytes\x18\x06 \x01(\x04\x12\x0f\n\x07\x64\x65\x63oder\x18\x07 \x01(\t\"\xb2\x01\n\tWindowEnd\x12\x11\n\twindow_no\x18\x01 \x01(\r\x12\x0f\n\x07start_s\x18\x02 \x01(\x01\x12\r\n\x05\x65nd_s\x18\x03 \x01(\x01\x12.\n\x06tracks\x18\x04 \x03(\x0b\x32\x1e.op.video_engine.v1.TrackEnded\x12\x34\n\x08\x63ounters\x18\x05 \x01(\x0b\x32\".op.video_engine.v1.WindowCounters\x12\x0c\n\x04\x64one\x18\x06 \x01(\x08\"H\n\x07Refusal\x12-\n\x04\x63ode\x18\x01 \x01(\x0e\x32\x1f.op.video_engine.v1.RefusalCode\x12\x0e\n\x06\x64\x65tail\x18\x02 \x01(\t\"\xa8\x01\n\x0c\x41nalyseEvent\x12*\n\x05still\x18\x01 \x01(\x0b\x32\x19.op.video_engine.v1.StillH\x00\x12\x33\n\nwindow_end\x18\x02 \x01(\x0b\x32\x1d.op.video_engine.v1.WindowEndH\x00\x12.\n\x07refusal\x18\x03 \x01(\x0b\x32\x1b.op.video_engine.v1.RefusalH\x00\x42\x07\n\x05\x65vent\"\x0f\n\rStatusRequest\"D\n\x0bModelStatus\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x11\n\tprecision\x18\x02 \x01(\t\x12\x14\n\x0c\x65ngine_built\x18\x03 \x01(\x08\"\x87\x02\n\x0c\x45ngineStatus\x12\r\n\x05ready\x18\x01 \x01(\x08\x12\x18\n\x10not_ready_reason\x18\x02 \x01(\t\x12\x13\n\x0bslots_total\x18\x03 \x01(\r\x12\x12\n\nslots_free\x18\x04 \x01(\r\x12\x13\n\x0b\x66resh_slots\x18\x05 \x01(\r\x12\x0f\n\x07waiting\x18\x06 \x01(\r\x12/\n\x06models\x18\x07 \x03(\x0b\x32\x1f.op.video_engine.v1.ModelStatus\x12\x10\n\x08gpu_name\x18\x08 \x01(\t\x12\x10\n\x08gpu_uuid\x18\t \x01(\t\x12\x13\n\x0bregistry_ok\x18\n \x01(\x08\x12\x15\n\rtasks_version\x18\x0b \x01(\r\" \n\x10LoadModelRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\" \n\x0eLoadModelReply\x12\x0e\n\x06loaded\x18\x01 \x01(\x08\"\"\n\rCancelRequest\x12\x11\n\tvideo_ref\x18\x01 \x01(\t\"\r\n\x0b\x43\x61ncelReply*N\n\x08Priority\x12\x18\n\x14PRIORITY_UNSPECIFIED\x10\x00\x12\x12\n\x0ePRIORITY_FRESH\x10\x01\x12\x14\n\x10PRIORITY_BACKLOG\x10\x02*\x8e\x01\n\x0bRefusalCode\x12\x1c\n\x18REFUSAL_CODE_UNSPECIFIED\x10\x00\x12\x14\n\x10VIDEO_UNREADABLE\x10\x01\x12\x0f\n\x0bVIDEO_CODEC\x10\x02\x12\x12\n\x0eVIDEO_TOO_LONG\x10\x03\x12\x13\n\x0fVIDEO_TOO_LARGE\x10\x04\x12\x11\n\rVIDEO_CORRUPT\x10\x05\x32\xd4\x02\n\x0bVideoEngine\x12Q\n\x07\x41nalyse\x12\".op.video_engine.v1.AnalyseRequest\x1a .op.video_engine.v1.AnalyseEvent0\x01\x12M\n\x06Status\x12!.op.video_engine.v1.StatusRequest\x1a .op.video_engine.v1.EngineStatus\x12L\n\x06\x43\x61ncel\x12!.op.video_engine.v1.CancelRequest\x1a\x1f.op.video_engine.v1.CancelReply\x12U\n\tLoadModel\x12$.op.video_engine.v1.LoadModelRequest\x1a\".op.video_engine.v1.LoadModelReplyb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n2src/clients/_video_engine_pb/video_engine_v1.proto\x12\x12op.video_engine.v1\"\xe7\x02\n\x0e\x41nalyseRequest\x12\x11\n\tvideo_ref\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0f\n\x07start_s\x18\x03 \x01(\x01\x12\x14\n\x0crotation_deg\x18\x04 \x01(\x05\x12\x12\n\nduration_s\x18\x05 \x01(\x01\x12\x12\n\nframe_rate\x18\x06 \x01(\x01\x12\x16\n\x0esample_every_s\x18\x07 \x01(\x01\x12\x12\n\nmax_stills\x18\x08 \x01(\r\x12\x0f\n\x07\x63lasses\x18\t \x03(\t\x12\x12\n\nwant_faces\x18\n \x01(\x08\x12.\n\x08priority\x18\x0b \x01(\x0e\x32\x1c.op.video_engine.v1.Priority\x12\x0c\n\x04solo\x18\x0c \x01(\x08\x12\x13\n\x0brun_objects\x18\r \x01(\x08\x12\x14\n\x0cobject_model\x18\x0e \x01(\t\x12\x15\n\rtasks_version\x18\x0f \x01(\r\x12\x14\n\x0c\x63rop_encoder\x18\x10 \x01(\t\"5\n\x03\x42ox\x12\n\n\x02x1\x18\x01 \x01(\x02\x12\n\n\x02y1\x18\x02 \x01(\x02\x12\n\n\x02x2\x18\x03 \x01(\x02\x12\n\n\x02y2\x18\x04 \x01(\x02\"g\n\nTrackedBox\x12\x10\n\x08track_no\x18\x01 \x01(\r\x12\x12\n\nclass_name\x18\x02 \x01(\t\x12$\n\x03\x62ox\x18\x03 \x01(\x0b\x32\x17.op.video_engine.v1.Box\x12\r\n\x05score\x18\x04 \x01(\x02\"\xa1\x01\n\x05Still\x12\x0b\n\x03t_s\x18\x01 \x01(\x01\x12\x0c\n\x04jpeg\x18\x02 \x01(\x0c\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12/\n\x07objects\x18\x05 \x03(\x0b\x32\x1e.op.video_engine.v1.TrackedBox\x12-\n\x05\x66\x61\x63\x65s\x18\x06 \x03(\x0b\x32\x1e.op.video_engine.v1.TrackedBox\"\xde\x01\n\nTrackEnded\x12\x10\n\x08track_no\x18\x01 \x01(\r\x12\x12\n\nclass_name\x18\x02 \x01(\t\x12\x0f\n\x07start_s\x18\x03 \x01(\x01\x12\r\n\x05\x65nd_s\x18\x04 \x01(\x01\x12\x10\n\x08\x62\x65st_t_s\x18\x05 \x01(\x01\x12)\n\x08\x62\x65st_box\x18\x06 \x01(\x0b\x32\x17.op.video_engine.v1.Box\x12\r\n\x05score\x18\x07 \x01(\x02\x12\x10\n\x08n_frames\x18\x08 \x01(\r\x12\x12\n\nappearance\x18\t \x03(\x02\x12\x18\n\x10\x61ppearance_model\x18\n \x01(\t\"\xab\x01\n\x0eWindowCounters\x12\x16\n\x0e\x66rames_decoded\x18\x01 \x01(\x04\x12\x17\n\x0f\x66rames_inferred\x18\x02 \x01(\x04\x12\x0e\n\x06stills\x18\x03 \x01(\r\x12\x16\n\x0estills_skipped\x18\x04 \x01(\r\x12\x15\n\rdecode_errors\x18\x05 \x01(\x04\x12\x18\n\x10host_frame_bytes\x18\x06 \x01(\x04\x12\x0f\n\x07\x64\x65\x63oder\x18\x07 \x01(\t\"\xb2\x01\n\tWindowEnd\x12\x11\n\twindow_no\x18\x01 \x01(\r\x12\x0f\n\x07start_s\x18\x02 \x01(\x01\x12\r\n\x05\x65nd_s\x18\x03 \x01(\x01\x12.\n\x06tracks\x18\x04 \x03(\x0b\x32\x1e.op.video_engine.v1.TrackEnded\x12\x34\n\x08\x63ounters\x18\x05 \x01(\x0b\x32\".op.video_engine.v1.WindowCounters\x12\x0c\n\x04\x64one\x18\x06 \x01(\x08\"H\n\x07Refusal\x12-\n\x04\x63ode\x18\x01 \x01(\x0e\x32\x1f.op.video_engine.v1.RefusalCode\x12\x0e\n\x06\x64\x65tail\x18\x02 \x01(\t\"\xa8\x01\n\x0c\x41nalyseEvent\x12*\n\x05still\x18\x01 \x01(\x0b\x32\x19.op.video_engine.v1.StillH\x00\x12\x33\n\nwindow_end\x18\x02 \x01(\x0b\x32\x1d.op.video_engine.v1.WindowEndH\x00\x12.\n\x07refusal\x18\x03 \x01(\x0b\x32\x1b.op.video_engine.v1.RefusalH\x00\x42\x07\n\x05\x65vent\"\x0f\n\rStatusRequest\"D\n\x0bModelStatus\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x11\n\tprecision\x18\x02 \x01(\t\x12\x14\n\x0c\x65ngine_built\x18\x03 \x01(\x08\"\x87\x02\n\x0c\x45ngineStatus\x12\r\n\x05ready\x18\x01 \x01(\x08\x12\x18\n\x10not_ready_reason\x18\x02 \x01(\t\x12\x13\n\x0bslots_total\x18\x03 \x01(\r\x12\x12\n\nslots_free\x18\x04 \x01(\r\x12\x13\n\x0b\x66resh_slots\x18\x05 \x01(\r\x12\x0f\n\x07waiting\x18\x06 \x01(\r\x12/\n\x06models\x18\x07 \x03(\x0b\x32\x1f.op.video_engine.v1.ModelStatus\x12\x10\n\x08gpu_name\x18\x08 \x01(\t\x12\x10\n\x08gpu_uuid\x18\t \x01(\t\x12\x13\n\x0bregistry_ok\x18\n \x01(\x08\x12\x15\n\rtasks_version\x18\x0b \x01(\r\" \n\x10LoadModelRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\" \n\x0eLoadModelReply\x12\x0e\n\x06loaded\x18\x01 \x01(\x08\"\"\n\rCancelRequest\x12\x11\n\tvideo_ref\x18\x01 \x01(\t\"\r\n\x0b\x43\x61ncelReply*N\n\x08Priority\x12\x18\n\x14PRIORITY_UNSPECIFIED\x10\x00\x12\x12\n\x0ePRIORITY_FRESH\x10\x01\x12\x14\n\x10PRIORITY_BACKLOG\x10\x02*\x8e\x01\n\x0bRefusalCode\x12\x1c\n\x18REFUSAL_CODE_UNSPECIFIED\x10\x00\x12\x14\n\x10VIDEO_UNREADABLE\x10\x01\x12\x0f\n\x0bVIDEO_CODEC\x10\x02\x12\x12\n\x0eVIDEO_TOO_LONG\x10\x03\x12\x13\n\x0fVIDEO_TOO_LARGE\x10\x04\x12\x11\n\rVIDEO_CORRUPT\x10\x05\x32\xd4\x02\n\x0bVideoEngine\x12Q\n\x07\x41nalyse\x12\".op.video_engine.v1.AnalyseRequest\x1a .op.video_engine.v1.AnalyseEvent0\x01\x12M\n\x06Status\x12!.op.video_engine.v1.StatusRequest\x1a .op.video_engine.v1.EngineStatus\x12L\n\x06\x43\x61ncel\x12!.op.video_engine.v1.CancelRequest\x1a\x1f.op.video_engine.v1.CancelReply\x12U\n\tLoadModel\x12$.op.video_engine.v1.LoadModelRequest\x1a\".op.video_engine.v1.LoadModelReplyb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'src.clients._video_engine_pb.video_engine_v1_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_PRIORITY']._serialized_start=2035
-  _globals['_PRIORITY']._serialized_end=2113
-  _globals['_REFUSALCODE']._serialized_start=2116
-  _globals['_REFUSALCODE']._serialized_end=2258
+  _globals['_PRIORITY']._serialized_start=2057
+  _globals['_PRIORITY']._serialized_end=2135
+  _globals['_REFUSALCODE']._serialized_start=2138
+  _globals['_REFUSALCODE']._serialized_end=2280
   _globals['_ANALYSEREQUEST']._serialized_start=75
-  _globals['_ANALYSEREQUEST']._serialized_end=412
-  _globals['_BOX']._serialized_start=414
-  _globals['_BOX']._serialized_end=467
-  _globals['_TRACKEDBOX']._serialized_start=469
-  _globals['_TRACKEDBOX']._serialized_end=572
-  _globals['_STILL']._serialized_start=575
-  _globals['_STILL']._serialized_end=736
-  _globals['_TRACKENDED']._serialized_start=739
-  _globals['_TRACKENDED']._serialized_end=961
-  _globals['_WINDOWCOUNTERS']._serialized_start=964
-  _globals['_WINDOWCOUNTERS']._serialized_end=1135
-  _globals['_WINDOWEND']._serialized_start=1138
-  _globals['_WINDOWEND']._serialized_end=1316
-  _globals['_REFUSAL']._serialized_start=1318
-  _globals['_REFUSAL']._serialized_end=1390
-  _globals['_ANALYSEEVENT']._serialized_start=1393
-  _globals['_ANALYSEEVENT']._serialized_end=1561
-  _globals['_STATUSREQUEST']._serialized_start=1563
-  _globals['_STATUSREQUEST']._serialized_end=1578
-  _globals['_MODELSTATUS']._serialized_start=1580
-  _globals['_MODELSTATUS']._serialized_end=1648
-  _globals['_ENGINESTATUS']._serialized_start=1651
-  _globals['_ENGINESTATUS']._serialized_end=1914
-  _globals['_LOADMODELREQUEST']._serialized_start=1916
-  _globals['_LOADMODELREQUEST']._serialized_end=1948
-  _globals['_LOADMODELREPLY']._serialized_start=1950
-  _globals['_LOADMODELREPLY']._serialized_end=1982
-  _globals['_CANCELREQUEST']._serialized_start=1984
-  _globals['_CANCELREQUEST']._serialized_end=2018
-  _globals['_CANCELREPLY']._serialized_start=2020
-  _globals['_CANCELREPLY']._serialized_end=2033
-  _globals['_VIDEOENGINE']._serialized_start=2261
-  _globals['_VIDEOENGINE']._serialized_end=2601
+  _globals['_ANALYSEREQUEST']._serialized_end=434
+  _globals['_BOX']._serialized_start=436
+  _globals['_BOX']._serialized_end=489
+  _globals['_TRACKEDBOX']._serialized_start=491
+  _globals['_TRACKEDBOX']._serialized_end=594
+  _globals['_STILL']._serialized_start=597
+  _globals['_STILL']._serialized_end=758
+  _globals['_TRACKENDED']._serialized_start=761
+  _globals['_TRACKENDED']._serialized_end=983
+  _globals['_WINDOWCOUNTERS']._serialized_start=986
+  _globals['_WINDOWCOUNTERS']._serialized_end=1157
+  _globals['_WINDOWEND']._serialized_start=1160
+  _globals['_WINDOWEND']._serialized_end=1338
+  _globals['_REFUSAL']._serialized_start=1340
+  _globals['_REFUSAL']._serialized_end=1412
+  _globals['_ANALYSEEVENT']._serialized_start=1415
+  _globals['_ANALYSEEVENT']._serialized_end=1583
+  _globals['_STATUSREQUEST']._serialized_start=1585
+  _globals['_STATUSREQUEST']._serialized_end=1600
+  _globals['_MODELSTATUS']._serialized_start=1602
+  _globals['_MODELSTATUS']._serialized_end=1670
+  _globals['_ENGINESTATUS']._serialized_start=1673
+  _globals['_ENGINESTATUS']._serialized_end=1936
+  _globals['_LOADMODELREQUEST']._serialized_start=1938
+  _globals['_LOADMODELREQUEST']._serialized_end=1970
+  _globals['_LOADMODELREPLY']._serialized_start=1972
+  _globals['_LOADMODELREPLY']._serialized_end=2004
+  _globals['_CANCELREQUEST']._serialized_start=2006
+  _globals['_CANCELREQUEST']._serialized_end=2040
+  _globals['_CANCELREPLY']._serialized_start=2042
+  _globals['_CANCELREPLY']._serialized_end=2055
+  _globals['_VIDEOENGINE']._serialized_start=2283
+  _globals['_VIDEOENGINE']._serialized_end=2623
 # @@protoc_insertion_point(module_scope)

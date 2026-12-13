@@ -83,6 +83,7 @@ class AnalyseRequest(_message.Message):
     RUN_OBJECTS_FIELD_NUMBER: _builtins.int
     OBJECT_MODEL_FIELD_NUMBER: _builtins.int
     TASKS_VERSION_FIELD_NUMBER: _builtins.int
+    CROP_ENCODER_FIELD_NUMBER: _builtins.int
     video_ref: _builtins.str
     """The image id as text; no integer key leaves OP."""
     path: _builtins.str
@@ -107,6 +108,14 @@ class AnalyseRequest(_message.Message):
     """2: this request states its tasks (run_objects, object_model, want_faces). The engine refuses
     any other value.
     """
+    crop_encoder: _builtins.str
+    """The served model of the library's crop encoder, the space the video's object-track vectors are
+    made in (TrackEnded.appearance_model). The library's encoder choice follows the library, so
+    the caller states it and no engine profile does. Empty: no track gets a vector. Only with
+    run_objects; the engine refuses a name it cannot read as a PE or MobileCLIP image tower
+    (INVALID_ARGUMENT, `crop_encoder_unreadable`) and one that is not loaded (FAILED_PRECONDITION,
+    `model_not_loaded`). Added by the change that moved the crop encoder off the tracker profile.
+    """
     @_builtins.property
     def classes(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
         """Class names; empty means every class."""
@@ -129,10 +138,11 @@ class AnalyseRequest(_message.Message):
         run_objects: _builtins.bool = ...,
         object_model: _builtins.str = ...,
         tasks_version: _builtins.int = ...,
+        crop_encoder: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["classes", b"classes", "duration_s", b"duration_s", "frame_rate", b"frame_rate", "max_stills", b"max_stills", "object_model", b"object_model", "path", b"path", "priority", b"priority", "rotation_deg", b"rotation_deg", "run_objects", b"run_objects", "sample_every_s", b"sample_every_s", "solo", b"solo", "start_s", b"start_s", "tasks_version", b"tasks_version", "video_ref", b"video_ref", "want_faces", b"want_faces"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["classes", b"classes", "crop_encoder", b"crop_encoder", "duration_s", b"duration_s", "frame_rate", b"frame_rate", "max_stills", b"max_stills", "object_model", b"object_model", "path", b"path", "priority", b"priority", "rotation_deg", b"rotation_deg", "run_objects", b"run_objects", "sample_every_s", b"sample_every_s", "solo", b"solo", "start_s", b"start_s", "tasks_version", b"tasks_version", "video_ref", b"video_ref", "want_faces", b"want_faces"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

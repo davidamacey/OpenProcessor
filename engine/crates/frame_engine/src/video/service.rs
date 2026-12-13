@@ -98,6 +98,13 @@ pub enum TaskRefusal {
     Internal(String),
 }
 
+impl std::fmt::Display for TaskRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Invalid(why) | Self::Precondition(why) | Self::Internal(why)) = self;
+        f.write_str(why)
+    }
+}
+
 impl From<TaskRefusal> for Status {
     fn from(refusal: TaskRefusal) -> Self {
         match refusal {
@@ -276,6 +283,10 @@ fn task_statement(request: &AnalyseRequest) -> Option<String> {
         (false, false) => {
             Some("object_model_without_objects: an object_model needs run_objects to be set".into())
         }
+        (false, true) if !request.crop_encoder.is_empty() => Some(
+            "crop_encoder_without_objects: a crop_encoder makes the vectors of object tracks and needs run_objects"
+                .into(),
+        ),
         _ => None,
     }
 }

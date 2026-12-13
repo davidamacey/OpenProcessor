@@ -313,6 +313,7 @@ class World:
     refused_follow_ups_made: int = 0
     paths: list[str] = field(default_factory=list)
     plan: RunChoice | None = None
+    crop_encoder: str | None = None
 
     def run_plan(self) -> RunChoice:
         """The tasks of the run: the one a test set, else what the video's facts and the library's choice resolve to."""
@@ -358,6 +359,7 @@ class World:
             media_path=media_path,
             still_key=lambda t_s: f'stills/{t_s:06.1f}.jpg',
             plan=self.run_plan(),
+            crop_encoder=self.crop_encoder,
             sleep=sleep,
         )
 

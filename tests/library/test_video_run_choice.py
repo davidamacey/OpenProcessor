@@ -218,6 +218,38 @@ async def test_a_model_the_engine_cannot_read_is_the_models_fault_not_the_tasks(
 
 
 @pytest.mark.asyncio
+async def test_a_crop_encoder_the_engine_cannot_read_is_the_models_fault_not_the_tasks() -> None:
+    unreadable = client.VideoEngineTasksRejectedError(
+        'crop_encoder_unreadable: crop_encoder `pe_crop_encoder`: no folder'
+    )
+    db = _db(facts())
+    w = World(FakeEngine([Script((), unreadable), Script((), unreadable)]), db)
+    w.engine.set_status(V2)
+    await run(w)
+    assert db.ledger == ('failed', 'model_missing')
+
+
+@pytest.mark.asyncio
+async def test_the_request_the_job_sends_names_the_ports_crop_encoder() -> None:
+    w = World(FakeEngine([Script(ONE_WINDOW)]), _db(facts()), crop_encoder='pe_crop_encoder')
+    w.engine.set_status(V2)
+    await run(w)
+    assert [r.crop_encoder for r in w.engine.requests] == ['pe_crop_encoder']
+
+
+@pytest.mark.asyncio
+async def test_a_crop_encoder_the_engine_does_not_hold_loaded_refuses_the_video_not_vector_less() -> (
+    None
+):
+    gone = client.VideoEngineModelNotLoadedError('model_not_loaded: pe_crop_encoder')
+    db = _db(facts())
+    w = World(FakeEngine([Script((), gone), Script((), gone)]), db, crop_encoder='pe_crop_encoder')
+    w.engine.set_status(V2)
+    await run(w)
+    assert db.ledger == ('failed', 'video_tasks_rejected')
+
+
+@pytest.mark.asyncio
 async def test_a_checkpoint_of_the_old_run_is_not_resumed_when_a_re_analysis_was_asked_meanwhile() -> (
     None
 ):

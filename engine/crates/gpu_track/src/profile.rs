@@ -7,8 +7,6 @@
 //! [`TrackerConfig::parse`], so NVIDIA's sample files and ours read the same way:
 //!
 //! ```toml
-//! crop_encoder = "encoder_model"     # optional: the library's crop encoder, the space track vectors are made in
-//!
 //! [[group]]
 //! name = "person"                    # unique; "default" takes every class no other group names
 //! classes = ["person"]               # class NAMES, never indices; "face" is the face class
@@ -26,10 +24,8 @@
 //! encoder and `reidType: 1`, `botsort` takes no visual tracker and an optional encoder; none of the three
 //! has target re-association, and a file that turns it on is refused.
 //!
-//! `crop_encoder` is the served model of the library's crop encoder (plan 14 section 4.8): a group whose `reid`
-//! is that model with the box-rule crop has its track vectors from the tracker's gallery, any other group with an
-//! encoder and the feature output has them made by this model. A profile with no `crop_encoder` stores no track
-//! vectors.
+//! A profile does not name the library's crop encoder (the space track vectors are made in, plan 14 section
+//! 4.8): that follows the library, so the analyse request carries it and `crop_encoder` is an unknown key.
 //!
 //! A group's `rules` is not a key of NVIDIA's format: `adopted` counts frames the detector skipped
 //! toward a target's age and turns the recovery stage on, `previous` leaves the file's keys alone.
@@ -242,13 +238,11 @@ pub struct Profile {
     groups: Vec<Group>,
     default: usize,
     by_class: BTreeMap<String, usize>,
-    crop_encoder: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawProfile {
-    crop_encoder: Option<String>,
     group: Vec<toml::Value>,
 }
 
@@ -307,27 +301,11 @@ impl Profile {
             .position(|g| g.name == DEFAULT_GROUP)
             .ok_or(ProfileError::NoDefault)?;
         let by_class = index_classes(&groups)?;
-        if raw
-            .crop_encoder
-            .as_deref()
-            .is_some_and(|m| m.trim().is_empty())
-        {
-            return Err(ProfileError::Syntax {
-                reason: "crop_encoder names no model".to_owned(),
-            });
-        }
         Ok(Self {
             groups,
             default,
             by_class,
-            crop_encoder: raw.crop_encoder,
         })
-    }
-
-    /// The served model of the library's crop encoder, the space track vectors are made in.
-    #[must_use]
-    pub fn crop_encoder(&self) -> Option<&str> {
-        self.crop_encoder.as_deref()
     }
 
     /// The groups, in the profile's order.

@@ -308,6 +308,22 @@ fn a_request_that_does_not_state_its_tasks_is_invalid() {
     );
 }
 
+#[test]
+fn a_crop_encoder_needs_a_detector_whose_tracks_it_makes_vectors_for() {
+    assert!(
+        !is_refused(&|r| r.crop_encoder = "pe_crop_encoder".into()),
+        "a video with objects"
+    );
+    assert!(
+        is_refused(&|r| {
+            r.run_objects = false;
+            r.object_model.clear();
+            r.crop_encoder = "pe_crop_encoder".into();
+        }),
+        "a crop encoder with no detector"
+    );
+}
+
 async fn refused_call(rig: &Rig, edit: &dyn Fn(&mut AnalyseRequest)) -> Status {
     let mut r = request(VIDEO);
     r.video_ref = "refused".into();
