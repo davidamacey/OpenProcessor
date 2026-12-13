@@ -439,7 +439,8 @@ _put(
 _put(
     _repo('notifications'),
     'video_aware',
-    "ch15: the count of an album's photos that pass the share rule (shared_where, PHOTO_ONLY included)",
+    "ch15: the count of an album's photos and videos that pass the share rule: the caller passes where_media (no "
+    'PHOTO_ONLY), so a video in the digest counts',
     'count_shared',
 )
 _put(

@@ -18,6 +18,7 @@ import pytest
 from src.db.repos.outbound_copies import CopyRow
 from src.db.repos.photo_reads import PhotoSource
 from src.db.repos.redact_box_reads import FRAMES_PER_PAGE, VideoRow
+from src.domain import redaction
 from src.domain.privacy_display import PrivacyValues
 from src.domain.redaction_track import FaceBox
 from src.domain.video_burn import BURN_RECIPE, ledger_stamp
@@ -25,7 +26,7 @@ from src.domain.wire_ids import to_wire
 from src.services.privacy import outbound
 
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('outbound_covers_on')]
 
 PROJECT = uuid.uuid4()
 VIDEO = PhotoSource(9, 'b' * 32, 'store/v', 10, 'ab' * 8, 'cd' * 32, 1920, 1080, media_kind='video')
@@ -229,6 +230,19 @@ async def test_the_original_goes_only_while_every_style_is_show_and_the_share_al
     (row,) = world.rows.values()
     assert row.styles == 'face=show;plate=show'
     assert world.started[0]['kind'] == 'privacy_video_burn'
+
+
+async def test_with_covering_parked_a_video_is_the_original_or_a_share_copy_with_nothing_drawn(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', False)
+    assert await outbound.original_allowed(None, PROJECT, 'share')  # type: ignore[arg-type]
+    assert await world.send(original_may_go=True) is outbound.ORIGINAL
+    assert world.rows == {}
+    assert await world.send(original_may_go=False) == outbound.Pending('rendering')
+    (row,) = world.rows.values()
+    assert row.styles == 'face=show;plate=show'
+    assert await world.ask() == outbound.UNREDACTED  # not the whole-copy ask: nothing to burn
 
 
 async def test_a_redaction_is_never_answered_with_the_original(world: World) -> None:

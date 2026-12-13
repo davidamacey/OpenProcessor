@@ -512,3 +512,34 @@ async def test_the_library_zip_start_refuses_before_a_job_exists_and_the_answer_
     answer = await request_rejected_response(request, refused.value)
     assert answer.status_code == 409
     assert answer.headers['retry-after'] == str(words.ZIP_REDACTION_RETRY_AFTER_S)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('sends', ['export', 'share_file'])
+async def test_with_covering_parked_a_zip_packs_the_plain_photo_and_makes_no_copy(
+    monkeypatch: pytest.MonkeyPatch, sends: str
+) -> None:
+    async def policy(_s: Any, _p: Any) -> Any:
+        values = outbound.PrivacyValues(
+            face_shares='blur', plate_shares='hide', face_exports='hide', plate_exports='blur'
+        )
+        return SimpleNamespace(actions=values, revision=2, plate_mode='raw')
+
+    async def never(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError('no box is read and no copy is made while covering is parked')
+
+    monkeypatch.setattr(outbound.privacy_policies, 'read_policy', policy)
+    monkeypatch.setattr(outbound, 'redact_for_photos', never)
+    monkeypatch.setattr(
+        outbound, 'copies', SimpleNamespace(get_or_create=never, create_missing=never)
+    )
+    monkeypatch.setattr(zip_redaction.redact_job, 'make_copies', never)
+    found = await zip_redaction.slice_sources(
+        _ctx(),
+        PROJECT,
+        PROJECT_KEY,
+        {1: _file(1)},
+        sends,  # type: ignore[arg-type]
+        original_video=False,
+    )
+    assert found == {}  # packed as it always was

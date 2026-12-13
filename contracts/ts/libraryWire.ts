@@ -4059,6 +4059,7 @@ export interface PrivacySettings {
   faces: SurfaceActions;
   plates: SurfaceActions;
   faces_enabled: boolean | null;
+  outbound_covers: boolean;
   revision: number;
   purge_job_id: string | null;
 }

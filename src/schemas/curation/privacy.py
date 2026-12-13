@@ -35,12 +35,14 @@ class SurfaceActions(LibraryWire):
         'display time from boxes the server sends; the stored picture is untouched.'
     )
     shares: Action = Field(
-        description='What a share recipient receives: pictures and video are made on the server with the blur or '
-        'cover burned in, and a share item waits as a placeholder until its copy is ready.'
+        description='What a share recipient receives while `outbound_covers` is true: pictures and video are made on '
+        'the server with the blur or cover burned in, and a share item waits as a placeholder until its copy is '
+        'ready. Stored but not applied while `outbound_covers` is false.'
     )
     exports: Action = Field(
-        description='Files that leave the app (a library zip, a print export): made with the blur or cover burned '
-        'in. Workspace dataset exports are training data and are never changed.'
+        description='Files that leave the app (a library zip, a print export) while `outbound_covers` is true: made '
+        'with the blur or cover burned in. Stored but not applied while it is false. Workspace dataset exports are '
+        'training data and are never changed.'
     )
 
 
@@ -57,6 +59,7 @@ class PrivacySettings(LibraryResponse):
             'faces': {'in_app': 'show', 'shares': 'blur', 'exports': 'blur'},
             'plates': {'in_app': 'show', 'shares': 'hide', 'exports': 'hide'},
             'faces_enabled': True,
+            'outbound_covers': False,
             'revision': 3,
             'purge_job_id': None,
         },
@@ -69,6 +72,7 @@ class PrivacySettings(LibraryResponse):
             'faces': {'in_app': 'show', 'shares': 'show', 'exports': 'show'},
             'plates': {'in_app': 'show', 'shares': 'show', 'exports': 'show'},
             'faces_enabled': None,
+            'outbound_covers': True,
             'revision': 1,
             'purge_job_id': JOB_ID,
         },
@@ -97,6 +101,11 @@ class PrivacySettings(LibraryResponse):
     faces_enabled: bool | None = Field(
         description="A library's own face switch, read only here (`PATCH {L}/settings` changes it); null for a "
         'workspace.'
+    )
+    outbound_covers: bool = Field(
+        description='Whether this build covers faces and plates in what leaves the account (a share, a zip, a print '
+        'export). While false the `shares` and `exports` actions are stored but have no effect and a screen does not '
+        'offer them; what `in_app` shows is not affected.'
     )
     revision: int = Field(
         description='Send it back as `expected_revision`; 0 while the project has no row.'

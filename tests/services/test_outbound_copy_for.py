@@ -21,6 +21,8 @@ from src.services.privacy import outbound
 from src.services.privacy.redact_boxes import PhotoRedaction
 
 
+pytestmark = pytest.mark.usefixtures('outbound_covers_on')
+
 PROJECT = uuid.uuid4()
 PHOTO = PhotoSource(7, 'a' * 32, 'store/x', 10, 'ab' * 8, 'cd' * 32, 640, 480)
 BOX = RedactBox(kind='face', style='blur', box=[0.1, 0.1, 0.3, 0.3])
@@ -227,6 +229,29 @@ async def test_the_stricter_of_shares_and_exports_covers_a_share_download(world:
     (row,) = world.copies.rows.values()
     assert row.styles == 'face=hide;plate=show'
     assert world.asked_styles == {'face': 'cover'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('sends', ['share', 'share_file', 'export'])
+async def test_with_covering_parked_every_send_is_the_plain_picture_and_starts_no_job(
+    world: World, monkeypatch: pytest.MonkeyPatch, sends: str
+) -> None:
+    monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', False)
+    world.policy.actions = PrivacyValues(
+        face_shares='blur', plate_shares='hide', face_exports='hide', plate_exports='blur'
+    )
+    world.redaction = None  # type: ignore[assignment]  # asking for the boxes would raise
+    assert await world.ask(sends) == outbound.UNREDACTED
+    state = await outbound.page_state(
+        None,  # type: ignore[arg-type]
+        PROJECT,
+        [PHOTO.photo_key],
+        sends,  # type: ignore[arg-type]
+        create=True,
+    )
+    assert state == outbound.PageState({}, {}, ())
+    assert world.copies.rows == {}
+    assert world.started == []
 
 
 @pytest.mark.asyncio

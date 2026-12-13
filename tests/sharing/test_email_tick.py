@@ -277,7 +277,7 @@ async def test_twenty_photos_added_to_an_album_are_one_email_with_the_count_take
     _sql(world['pg'], 'UPDATE photo_state SET hidden = true WHERE photo_key = %s', keys[1])
     _sql(world['pg'], "UPDATE photo_state SET media_kind = 'video' WHERE photo_key = %s", keys[2])
     friend = person(conn)
-    # 20 additions: each photo of the world is named, some twice; two are not in the album, one is hidden, one a video
+    # 20 additions: each photo of the world is named, some twice; two are not in the album, one is hidden, one a video (counted: a share lists videos)
     names = [str(uuid.UUID(ids[k])) for k in keys] * 3
     for n, name in enumerate(names[:20]):
         _row(
@@ -288,7 +288,7 @@ async def test_twenty_photos_added_to_an_album_are_one_email_with_the_count_take
     report = await share_notify.tick(connector=server.connector)
     assert report.sent == 1
     [message] = server.messages
-    assert message['Subject'].startswith('4 new in ')  # six members, one hidden, one video
+    assert message['Subject'].startswith('5 new in ')  # six members, one hidden; the video counts
     assert conn.execute(
         'SELECT count(*) FROM notification_outbox WHERE user_key = %s AND sent_at IS NOT NULL',
         (friend,),

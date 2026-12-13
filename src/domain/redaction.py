@@ -36,6 +36,13 @@ Send = Literal['share', 'share_file', 'export']
 """What is being sent: a share's picture (its ``shares`` action), a file that leaves through a share (the stricter
 of ``shares`` and ``exports``), or a file of the library's own export (its ``exports`` action)."""
 
+OUTBOUND_COVERS_ENABLED: Final = False
+"""Whether anything that leaves the account (a share's pictures and video, a share or library zip, a print export)
+is made with the blur or cover burned in. Owner decision 13 Dec 2026: off for 0.8.0, parked until the share-privacy
+design is revisited. While it is off :func:`styles` answers ``show`` for every send, so no copy is asked for, made or
+served and a send is the plain picture (the share's own location and metadata rules still apply); the burn pipeline
+(the ``privacy_redact`` and ``privacy_video_burn`` jobs, the copy ledger, the renderers) stays in the tree and is
+tested with the switch turned on. What the owner sees in the app is not affected: it is drawn at display time."""
 REDACTION_VERSION: Final = 1
 """The recipe of a picture copy: raised with any change of what a copy holds (the blur, the fill, the sizes)."""
 OUTBOUND_KEEP_UNUSED_DAYS: Final = 30
@@ -111,6 +118,8 @@ def styles(values: PrivacyValues, sends: Send) -> Styles:
     Raises:
         PrivacyRowError: ``sends`` is not one of :data:`SENDS`, or an action is not one of the three.
     """
+    if not OUTBOUND_COVERS_ENABLED:
+        return Styles()
     if sends == 'share':
         return Styles(
             effective_action(values, 'face', 'shares'), effective_action(values, 'plate', 'shares')

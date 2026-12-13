@@ -12,6 +12,8 @@ from src.domain import redaction as r
 from src.domain.privacy_display import Action, PrivacyRowError, PrivacyValues
 
 
+pytestmark = pytest.mark.usefixtures('outbound_covers_on')
+
 ACTIONS = get_args(Action)
 CONTENT = 'ab' * 32
 

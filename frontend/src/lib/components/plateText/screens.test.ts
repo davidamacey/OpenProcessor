@@ -42,6 +42,7 @@ const POLICY: PrivacySettings = {
   faces: { in_app: 'show', shares: 'show', exports: 'show' },
   plates: { in_app: 'show', shares: 'show', exports: 'show' },
   faces_enabled: null,
+  outbound_covers: false,
   revision: 3,
   purge_job_id: null,
 };

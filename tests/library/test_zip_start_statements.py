@@ -29,6 +29,8 @@ from src.services.library import zip_redaction
 from src.services.privacy import outbound
 
 
+pytestmark = pytest.mark.usefixtures('outbound_covers_on')
+
 PROJECT = uuid.UUID(int=3)
 DIGEST = 'd' * 64
 STYLES = Styles('blur', 'show')

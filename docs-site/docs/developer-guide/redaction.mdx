@@ -91,6 +91,12 @@ own screens draw over the stored bytes; everything that leaves the app is made w
 
 ## Burned copies
 
+**Parked in 0.8.0 (owner decision, 13 Dec 2026).** `OUTBOUND_COVERS_ENABLED` in `src/domain/redaction.py` is `False`:
+`styles()` answers `show` for every send, so no share, share video, zip or print export asks for, makes or serves a
+burned copy and each sends the plain picture; covering applies inside the app only. `GET .../privacy` serves the switch
+as `outbound_covers`, and the Privacy table offers the Shares and Exports columns only while it is `true`. The
+pipeline below stays in the tree and is tested with the switch turned on (the `outbound_covers_on` fixture).
+
 Everything a person outside the account receives, and every file that leaves, is a server-made copy with the blur or
 the cover in its pixels. The owner's own screens keep drawing over the stored bytes (above); a share never gets those
 bytes. This section is the picture half: the job that makes a copy, the key that says when it is out of date, and how a

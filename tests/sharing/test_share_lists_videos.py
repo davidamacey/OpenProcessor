@@ -27,6 +27,8 @@ from src.services.privacy.redact_boxes import PhotoRedaction
 from src.services.sharing import views
 
 
+pytestmark = pytest.mark.usefixtures('outbound_covers_on')
+
 PROJECT = uuid.uuid4()
 BASE = '/curation/s/abc'
 BOX = RedactBox(kind='face', style='blur', box=[0.1, 0.1, 0.3, 0.3])
