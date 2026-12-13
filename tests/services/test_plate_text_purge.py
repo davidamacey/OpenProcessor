@@ -98,13 +98,12 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(purge.rows, 'delete_crop_lines', recorder('crop_lines', 5))
     monkeypatch.setattr(purge, 'fold_context', recorder('context', None))
     monkeypatch.setattr(purge, 'apply', recorder('apply', None))
-    monkeypatch.setattr(purge, 'remove_lines_on_boxes', recorder('lines', 4))
     monkeypatch.setattr(purge, 'refresh_search_copy', recorder('refresh_search', None))
     return log
 
 
 @pytest.mark.asyncio
-async def test_a_chunk_locks_empties_refolds_and_scrubs_in_that_order(calls: list[str]) -> None:
+async def test_a_chunk_locks_empties_and_refolds_in_that_order(calls: list[str]) -> None:
     done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
     assert calls == [
         'scoped',
@@ -118,7 +117,6 @@ async def test_a_chunk_locks_empties_refolds_and_scrubs_in_that_order(calls: lis
         'crop_lines',
         'context',
         'apply',
-        'lines',
         'refresh_search',
         'count',
     ]
@@ -130,7 +128,16 @@ async def test_a_chunk_locks_empties_refolds_and_scrubs_in_that_order(calls: lis
         3,
         5,
     )
-    assert (done['lines_removed'], done['items_refolded'], done['photos_seen']) == (4, 1, 2)
+    assert (done['items_refolded'], done['photos_seen']) == (1, 2)
+
+
+def test_the_purge_has_no_sink_or_move_for_copy_text_lines() -> None:
+    """Copy text is whole-photo text (plan 15b): the purge never deletes a line of it."""
+    assert 'lines' not in purge.rows.SINKS
+    assert 'lines_removed' not in purge.MOVES
+    assert 'lines_removed' not in purge.NAMES
+    assert not hasattr(purge, 'remove_lines_on_boxes')
+    assert not hasattr(purge.rows, 'drop_overlapping_lines')
 
 
 @pytest.mark.asyncio
@@ -146,7 +153,7 @@ async def test_a_chunk_with_nothing_to_remove_writes_nothing(
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
     done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
     assert calls == ['scoped', 'count', 'count']
-    assert done['box_texts_deleted'] == done['claims_emptied'] == done['lines_removed'] == 0
+    assert done['box_texts_deleted'] == done['claims_emptied'] == 0
 
 
 @pytest.mark.asyncio
@@ -600,7 +607,7 @@ async def test_a_finished_row_is_not_run_again(job: dict[str, Any]) -> None:
 async def test_the_project_count_adds_every_page_of_photos_for_the_scoped_items(
     job: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    found = iter([{**ZERO, 'box_texts': 2}, {**ZERO, 'box_texts': 1, 'lines': 4}])
+    found = iter([{**ZERO, 'box_texts': 2}, {**ZERO, 'box_texts': 1, 'crop_lines': 4}])
     seen: list[tuple[str, ...]] = []
 
     async def counts(*_a: Any, **_k: Any) -> dict[str, int]:
@@ -617,4 +624,4 @@ async def test_the_project_count_adds_every_page_of_photos_for_the_scoped_items(
     total = await purge.count_project(None, PROJECT, CLASSES)  # type: ignore[arg-type]
     assert job['after'] == [0, 2, 3]
     assert seen == [CLASSES, CLASSES]
-    assert (total['box_texts'], total['lines'], total['box_state']) == (3, 4, 0)
+    assert (total['box_texts'], total['crop_lines'], total['box_state']) == (3, 4, 0)

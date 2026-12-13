@@ -43,7 +43,6 @@ from src.schemas.search import (
     SearchResult,
 )
 from src.services import core_encoder, engine_inference
-from src.services.curation.plate_text_mode import plate_text_searchable
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.inference import InferenceService
 from src.services.library.exclusion_filters import ViewFilter, view_filter
@@ -395,14 +394,13 @@ async def search_by_ocr(
         )
     async with project_tx(session, project):
         view = await view_filter(session, project)
-        plates = await plate_text_searchable(session, project)
         ranked = await reads.ocr_hits(
             session, project, query, exact=not fuzzy, min_score=min_score, limit=depth,
-            plates=plates, view=view.where, view_params=view.params,
+            view=view.where, view_params=view.params,
         )  # fmt: skip
         total = await reads.ocr_total(
             session, project, query, exact=not fuzzy, min_score=min_score,
-            cap=OCR_MAX_DEPTH + top_k, plates=plates, view=view.where, view_params=view.params,
+            cap=OCR_MAX_DEPTH + top_k, view=view.where, view_params=view.params,
         )  # fmt: skip
         page_hits = ranked[page * top_k : depth]
         keys = [k for k, _score in page_hits]

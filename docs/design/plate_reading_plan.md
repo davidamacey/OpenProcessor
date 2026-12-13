@@ -405,6 +405,7 @@ This is the first code lane. Everything else writes through it, so it is not rew
   A count needs a new definer function, which is schema work for a migration lane.
 - A share whose "include plate text" switch is on serves no reading while the library's effective mode
   is `off` (readings stored before the change stay until a purge).
+- **Superseded 12 Dec 2026 by plan 15b (owner decision): the weight, the two-argument function and the line-on-a-box exclusion below are removed; the word search reads every text.**
 - **Decided, 7 Dec 2026 (lane c-ceilsearch, G-15; coordinator decision under the fail-closed rule): both fixes.**
   While a library is `off` with readings stored in `raw` and not yet purged (a row turned `off`, or the ceiling
   flipped and the API restarted), the word-search document still holds them.
@@ -434,6 +435,8 @@ This is the first code lane. Everything else writes through it, so it is not rew
   the document at all.
 
 ### 2.5 Copy text when plate reading is off (the owner's decision, with a recommended answer)
+
+**Superseded 12 Dec 2026 by plan 15b (owner decision): copy text is whole-photo text, always stored, shown and searchable; the line rule, the hide read and the purge's S5 step are removed.**
 
 **Status, 7 Dec 2026 (lane c-ceilsearch2, G-15).** Built: the document half. `_REFRESH_SQL`'s `tx` lateral
 (`src/db/repos/search_copy.py`) leaves out every whole-photo line that lies on a stored box, a box of any state, by
@@ -1059,13 +1062,13 @@ tests); no dead code (L18-RET or the column's removal, L18-R5B-DEL); bounded wor
 | G-11 | Workspace walk | a project with the plate example: activate, ingest public photos, see readings with agreement in review, edit one, export with `include_identity_text`, check the JSONL, export without it, check no text | the label-and-train walk plus this row |
 | G-12 | Screens | browser test plus the UX audit of the info panel, viewer overlay, settings and filter chip at desktop and 430 px | Playwright through pytest, `DISPLAY` for headed runs |
 | G-13 | Chapter 3 | the R7 and R5b notes carry their Decision lines; every write-up under `docs/research/` for R0 to R8 has its archive line; the R3 paragraph and guard test are merged | review |
-| G-14 | Library with the setting off | a library with no policy row stores no reading through the pass; copy lines on stored plate boxes are not in the text route or `photo_search`; the purge removes earlier stored plate lines | live API test over a fresh library |
-| G-15 | Ceiling flip | readings stored, ceiling set to `off` and the API restarted: no route, filter or typed search returns one | live API test |
+| G-14 (restated 12 Dec 2026, plan 15b: a library with plates off stores no reading through the pass; copy-text lines on stored plate boxes are in the text route and in `photo_search`; the purge removes plate readings and leaves those lines) | Library with the setting off | a library with no policy row stores no reading through the pass; copy lines on stored plate boxes are not in the text route or `photo_search`; the purge removes earlier stored plate lines | live API test over a fresh library |
+| G-15 (restated 12 Dec 2026, plan 15b: no plate route, plate filter or plate part of the typed search returns a reading; the word search still finds the photo by its copy text) | Ceiling flip | readings stored, ceiling set to `off` and the API restarted: no route, filter or typed search returns one | live API test |
 | G-16 | Roles | owner served; member, share link and other-library caller refused on every new route | `tests/auth/` |
 
 ## 8. Owner questions (eight, plain words first, each with the recommended answer)
 
-1. **When plate reading is off, may the ordinary text search still find a car by its plate?** Today it
+1. *(Superseded 12 Dec 2026 by plan 15b: yes, copy text is always searchable.)* **When plate reading is off, may the ordinary text search still find a car by its plate?** Today it
    can: the text read from the whole photo already contains plates. *Recommended:* no. While plate reading
    is off, text inside a detected plate box is left out of search and of the photo's text list, and plate
    text already stored is removed. It costs one small detector pass over photos that have a vehicle, and it

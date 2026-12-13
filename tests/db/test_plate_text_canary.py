@@ -3,17 +3,19 @@
 A marker is planted through the paths production uses, in a library in ``raw``: the region stage's
 write of a worker's reading, a drawn box with text, a typed reading (one of them undone), a vote's rows
 (``vote_rows`` then ``write_votes``), a person's text edit through ``run_one`` and ``patch_builder``
-(the route's own writer, which opens an operation row), a whole-photo line on a box. The failing-write
+(the route's own writer, which opens an operation row); beside them a whole-photo copy-text line on a
+box, which carries a marker of its own and is the control that a purge keeps copy text. The failing-write
 path runs with the marker too: a statement that violates a constraint with the marker in its row, its
 text logged with its traceback, and the request line of a search by the marker.
 
 Before the purge the test asserts the marker is present in exactly the sinks ``INTERFACE.md`` section 4
-names as storing text (S1 to S5), and nowhere else in the two schemas. A constraint violation in
+names as storing text (S1 to S4), and nowhere else in the two schemas. A constraint violation in
 ``box_texts`` carries no row in its error (the table has forced row security, so PostgreSQL leaves
 the row out of ``DETAIL``): the test proves that. The log and job-message controls use a handler's
 text in the shape of ``psql`` (``DETAIL:  Failing row contains (...)``) built with the marker, so the
 absence below proves something. After the purge a scan of every
-text, JSON, text-array and text-search column of the schemas ``public`` and ``txt`` finds it nowhere,
+text, JSON, text-array and text-search column of the schemas ``public`` and ``txt`` finds the plate
+markers nowhere (the copy-text line's marker is still where it was),
 the export manifest line built from the stored boxes never held it, and no rendered log line or job
 message holds it. The scan covers the ``character varying``, ``text``, ``json``, ``jsonb``, ``tsvector``
 and ``text[]`` columns (``TEXT_COLUMNS``): the schemas hold no ``bytea``, ``character`` or user-defined
@@ -75,17 +77,21 @@ STORING = {
     'public.box_texts',
     'public.box_state',
     'public.claims',
-    'public.text_lines',
     'public.photo_search',
     'txt.item_box_text',
 }
-"""The sinks S1 to S5 of the table in ``INTERFACE.md`` section 4: where plate text may be."""
+"""The sinks S1 to S4 of the table in ``INTERFACE.md`` section 4: where plate text may be. The whole-photo
+line on a box is copy text and not one of them (plan 15b)."""
+COPY_TEXT_HOMES = {'public.text_lines', 'public.photo_search'}
+"""Where the copy-text line's own marker (``marks(project).line``) is stored."""
 
 
-def tables_holding(conn: Any, stem: str) -> set[str]:
-    """Every base table of the schemas with a text-bearing column that holds ``stem`` (the world's own
-    marker prefix, see ``marks``), by a scan of each such column (the superuser sees every row, those
+def tables_holding(conn: Any, stem: str, *, copy_text: bool = False) -> set[str]:
+    """Every base table of the schemas with a text-bearing column that holds a plate marker of ``stem``
+    (the world's own marker prefix, see ``marks``; the copy-text line's marker, the fourth, is left out), or
+    with ``copy_text`` only that marker, by a scan of each such column (the superuser sees every row, those
     of every other test's project too, which is why each world has a stem of its own)."""
+    pattern = f'{stem}4' if copy_text else f'{stem}[^4]'
     columns: dict[str, list[str]] = {}
     listing = (
         'SELECT c.table_schema, c.table_name, c.column_name FROM information_schema.columns c '
@@ -99,13 +105,13 @@ def tables_holding(conn: Any, stem: str) -> set[str]:
     for qualified, names in columns.items():
         schema, table = qualified.split('.')
         test = sql.SQL(' OR ').join(
-            sql.SQL('upper({}::text) LIKE {}').format(sql.Identifier(n), sql.Placeholder())
+            sql.SQL('upper({}::text) ~ {}').format(sql.Identifier(n), sql.Placeholder())
             for n in names
         )
         query = sql.SQL('SELECT 1 FROM {} WHERE {} LIMIT 1').format(
             sql.Identifier(schema, table), test
         )
-        if conn.execute(query, [f'%{stem}%'] * len(names)).fetchone() is not None:
+        if conn.execute(query, [pattern] * len(names)).fetchone() is not None:
             found.add(qualified)
     return found
 
@@ -358,6 +364,8 @@ def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds
     ids = plant_real_paths(project)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         assert tables_holding(conn, stem) == STORING, 'the marker is not planted: nothing to purge'
+        copy_before = tables_holding(conn, stem, copy_text=True)
+    assert copy_before >= COPY_TEXT_HOMES, 'the copy-text control is not planted'
     paths = read_paths(project, ids)
     # The controls: a handler's text with the row reaches a tap that does not scrub (the raw one) with
     # the marker, and re-raised it would carry the marker into a job message. The database itself
@@ -369,6 +377,9 @@ def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds
     asyncio.run(run_chunk(project, photo_key, row))
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         assert tables_holding(conn, stem) == set()
+        assert tables_holding(conn, stem, copy_text=True) == copy_before, (
+            'the purge removed copy text'
+        )
     assert set(asyncio.run(holders(project)).values()) == {0}
     asyncio.run(search_refused(project))
     rendered = logs.app.getvalue()

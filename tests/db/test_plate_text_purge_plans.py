@@ -21,7 +21,6 @@ from _research_seed import make_project
 from _storage_seed import analyser
 
 from src.db.repos import plate_text_claims as claim_repo, plate_text_purge as repo
-from src.db.repos.line_on_box import LINE_OVERLAP
 
 
 pytestmark = pytest.mark.db
@@ -177,18 +176,6 @@ def _no_seq_scan_of_big_tables(plan: str) -> None:
         assert not re.search(rf'Seq Scan on {table}\b', plan), plan
 
 
-def test_the_scrub_reads_the_photo_index_of_the_lines_and_the_box_key(world: Any) -> None:
-    conn, project, items, _photos, _ids = world
-    plan = _plan(
-        conn,
-        repo.DROP_OVERLAPPING_LINES,
-        {'items': items, 'project': project, 'share': LINE_OVERLAP},
-    )
-    assert 'ix_text_lines_photo_key' in plan, plan
-    assert 'uq_box_state_item_box' in plan, plan
-    _no_seq_scan_of_big_tables(plan)
-
-
 def test_the_question_of_the_periodic_check_reads_the_project_index_of_the_readings(
     world: Any, pg: Any
 ) -> None:
@@ -273,10 +260,9 @@ def test_the_counts_of_a_chunk_read_by_item_keys(world: Any) -> None:
     plan = _plan(
         conn,
         repo.CHUNK_COUNTS,
-        {'project': project, 'photos': photos, 'items': items, 'share': LINE_OVERLAP},
+        {'project': project, 'photos': photos, 'items': items},
     )
     assert 'ix_claims_photo' in plan, plan
-    assert 'ix_text_lines_photo_key' in plan, plan
     assert 'ix_text_lines_item_key' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 

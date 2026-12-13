@@ -62,9 +62,11 @@ behavior in
   ceiling `OP_PLATE_TEXT_MAX_MODE` is 422 `plate_text_mode_above_ceiling`; a typed reading under
   `off` is 400 `plate_text_off`.
 - While the effective mode is `off`, a reading is not stored (readings, box state, search copy); the
-  crops list refuses `region_text` and `same_text_as`. In a workspace whose profile marks identity
-  text, a photo's text lines at least half inside a marked box are also dropped
-  (`lines_hidden` in `plate_text_mode.py`); a library never hides or scrubs its copy text.
+  crops list refuses `region_text` and `same_text_as`. Copy text is not plate text (plan 15b): the
+  whole-photo lines (`text_lines` with no item) are always stored, always served by the text route and the
+  info panel (`photo_text.py`), and always part of the photo's word-search document, a line that lies on a
+  plate box included, in a library and in a workspace. No plate setting removes, hides or filters a line, and
+  neither does the purge or the retention run.
 - In a library the folded text of a photo's boxes is part of the word-search document
   (`photo_search.doc`, `src/db/repos/search_copy.py`): `apply` rebuilds the document of a photo whose
   box text can change, and the purge rebuilds it after removing the readings. The purge's sink
@@ -72,14 +74,15 @@ behavior in
   without the text on the scoped boxes (`search_copy.HOLDING_OBJECT_TEXT`); the fragment copy
   `txt.item_box_text` is counted by the definer function `txt.box_text_count` (migration 0059; the
   application role reaches the copy through functions only), sink `txt`.
-- The word search leaves plate text out while the effective mode is `off` (policy row or ceiling), whatever an
-  earlier `raw` period left in the documents: the writer stores the text on boxes under the tsvector weight `C`
-  (`search_copy.PLATE_TEXT_WEIGHT`), and `public.op_photos_matching(query, plates)`, `op_search_query` and
-  `op_search_doc` (migration 0067) restrict the query and the rank to the other weights when `plates` is false.
-  The scope carries it as `FilterScope.plate_text_searchable`, set by `library_scope` from `plate_text_searchable`
-  (default false, so a scope that never read the mode hides plate text); the ranked words, the exclusion rules of
-  kind text and `/search/ocr` pass it too. No rebuild runs when the mode changes; the purge removes the text
-  from the documents afterwards. Whole-photo copy text is not weighted: it is ordinary text.
+- The general word search reads every text of the photo: title, caption, keywords, copy text and the text
+  read on its boxes, as one document under one weight (`search_copy.py`), through the one-argument
+  `public.op_photos_matching(query)`; the text filter, the exclusion rules of kind text, the ranked words and
+  `/search/ocr` call it with the words only and no plate argument. The plate mode does not narrow it. The plate
+  feature is separate: the plate mode (`raw` or `off`, with the ceiling `OP_PLATE_TEXT_MAX_MODE`) gates the
+  Vehicles analyst, the Plate text filter, the plate part of the typed search, the groups, the readings route
+  and the reading edits (`plate_text_filter.py`); the display actions decide only how plate pixels and the
+  reading overlay are drawn. Migration `0086_copy_text_searchable` undid the weight and the two-argument
+  function of 0067 and the line-on-a-box exclusion of 0068 and remade the affected documents.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
 - Off means purged. `PUT .../plate_text/policy` queues `plate_text_purge` for a library whose effective
@@ -92,5 +95,7 @@ behavior in
   `./openprocessor plate-text purge --project SLUG [--dry-run | --yes]` runs the same job by hand, and is
   the way to purge a workspace; it refuses unless the project's own mode is `off` and, in a workspace,
   its active region profile marks plate text (`plate_text_not_marked`). A library is always
-  marked, so its purge covers every item.
+  marked, so its purge covers every item. The purge empties the sinks S1 to S4 (the readings, the box state,
+  the claims' text and crop lines, the fragment copy) and rebuilds the word-search documents without them; it
+  never deletes a copy-text line.
 - Nothing in this repository looks up a plate against a vehicle or a person.

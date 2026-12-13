@@ -5,9 +5,9 @@ none). A worker reads text only under an active region profile, and the fold ref
 so the world has one. With the policy row
 ``off`` a worker's reading is never stored; with no row (``raw``, the default) it is. It holds a marker in every sink (the
 world of ``_plate_text_world``); the mode goes to ``off``, the purge's scope is every item of the
-library, and one chunk leaves sinks S1 to S5 at zero: ``box_texts``, the text columns of
-``box_state``, the claims' text, the fragment copy, the whole-photo line on a box and
-``photo_search``, whose count the purge also reports (``before_photo_search``). Synthetic marks.
+library, and one chunk leaves sinks S1 to S4 at zero: ``box_texts``, the text columns of
+``box_state``, the claims' text, the fragment copy and ``photo_search``, whose count the purge also reports
+(``before_photo_search``); the whole-photo copy-text line on a box stays (plan 15b). Synthetic marks.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import pytest
 from _plate_text_world import (
     MACHINE,
     SINKS,
+    copy_text_held,
     holders,
     marked_profile,
     marks,
@@ -114,7 +115,7 @@ def test_the_library_purge_scopes_every_item_and_zeroes_every_sink(planted: Any)
     assert asyncio.run(holders(project)) == dict.fromkeys(SINKS, 0)
     assert {done[f'after_{s}'] for s in purge.rows.SINKS} == {0}
     assert done['before_box_texts'] == 1
-    assert done['before_lines'] == 1
+    assert asyncio.run(copy_text_held(project)) == {'text_lines': 1, 'photo_search': 1}
     # apply rebuilt the planted photo's word-search document with its box text (a library), so the
     # purge counts it before and rebuilds it without the reading.
     assert (done['before_photo_search'], done['after_photo_search']) == (1, 0)

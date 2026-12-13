@@ -73,7 +73,6 @@ def test_the_core_face_and_word_searches_leave_out_a_hidden_photo(world: PeopleW
                 exact=False,
                 min_score=0.0,
                 limit=10,
-                plates=True,
                 **view_args,
             )
 
@@ -89,7 +88,6 @@ def test_the_core_face_and_word_searches_leave_out_a_hidden_photo(world: PeopleW
                 exact=False,
                 min_score=0.0,
                 cap=100,
-                plates=True,
                 view=view.where,
                 view_params=view.params,
             ),

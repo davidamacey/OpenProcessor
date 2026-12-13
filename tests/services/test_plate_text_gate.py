@@ -212,10 +212,10 @@ def test_a_batch_that_can_change_a_boxs_text_asks_for_the_search_copy_to_be_rebu
     assert gate.changes_box_text([], [typed()])
     assert gate.changes_box_text([], [drawn(None)])
     assert gate.changes_box_text([], [moved_state()])
-    assert gate.changes_box_text([], [moved_box()])  # a line lies on the box it is moved onto
 
 
 def test_a_batch_that_leaves_every_boxs_text_alone_does_not() -> None:
+    assert not gate.changes_box_text([], [moved_box()])  # a moved box changes no text (plan 15b)
     assert not gate.changes_box_text([], [])
     assert not gate.changes_box_text([ResultWrite('region_boxes', [])], [])
     assert not gate.changes_box_text([ResultWrite('item_scores', [{'x': 1}])], [])

@@ -28,8 +28,9 @@ group by it. It is on by default (it is data in your own photos) and you can tur
 **Library settings, Privacy, Plate text** turns reading on or off. It is grayed out, with the reason, when the
 server has no plate detector. While off, Settings says how many photos hold a vehicle large enough to read
 before you turn it on. Turning it off asks first, because the stored text is removed; **Remove all plate
-text** (offered while it is off) removes whatever is left. Once reading is off, search no longer finds a photo
-by a plate, even before the stored text has been removed.
+text** (offered while it is off) removes whatever is left. Turning plates off stops reading new plates in photos
+and videos and turns the Vehicles screen and the **Plate text** filter off. Text read from the whole photo
+stays in copy text and in search: a plate that also appears there is found by the ordinary word search.
 
 Shares, links, guests and zips do not carry plate text unless you turn on **Include plate text** for that
 share (off by default). Logs and job rows never carry the text; send to project never includes it.
@@ -49,5 +50,6 @@ own mode and the server ceiling `OP_PLATE_TEXT_MAX_MODE`. Count or purge from th
 ## Limits
 
 - The image-meaning half of search can still match characters that are visible in a photo, the way it matches
-  any visible text; copy text is never hidden.
+  any visible text. Copy text is whole-photo text: it is stored, shown and searchable in every mode and is
+  never hidden or removed by a plate setting or by **Remove all plate text**.
 - Developer view: [Plate text, for developers](../developer-guide/plate-text-dev.mdx).

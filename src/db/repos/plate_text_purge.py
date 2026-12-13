@@ -1,13 +1,11 @@
-"""The statements that take plate text out of the stored rows (sinks S1, S2, S4 and S5 of
+"""The statements that take plate text out of the stored rows (sinks S1, S2 and S4 of
 chapter 5; the claims of S3 are in :mod:`src.db.repos.plate_text_claims`, the count of the word-search
 document in :mod:`src.db.repos.search_copy`).
 
-``drop_overlapping_lines`` is the scrub of S5: the whole-photo OCR lines that sit at least half inside
-a box of the given items are deleted, and the photos that lost a line are returned for the search
-copy's refresh. The rest serves the purge, one chunk of photos at a time: the page of photos, the items
-of the purge's scope, the items that hold a reading, the delete of their ``box_texts`` rows and crop
-lines, and the count of every sink. Every statement names the project and runs in the caller's session;
-none commits. ``readings_left`` is the cheap project-wide question of the periodic check.
+They serve the purge, one chunk of photos at a time: the page of photos, the items of the purge's scope,
+the items that hold a reading, the delete of their ``box_texts`` rows and crop lines, and the count of
+every sink. The whole-photo copy-text lines are not plate text and no statement here touches them.
+Every statement names the project and runs in the caller's session; none commits. ``readings_left`` is the cheap project-wide question of the periodic check.
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
-from src.db.repos.line_on_box import LINE_ON_BOX, LINE_OVERLAP
 from src.db.repos.plate_text_claims import IN_SCOPE, TEXT_CLAIM
 from src.db.repos.search_copy import photos_holding_object_text
 from src.db.repos.text_search import count_box_text, put_line_text
@@ -25,36 +22,11 @@ from src.db.repos.text_search import count_box_text, put_line_text
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _KEYS = ARRAY(BigInteger())
-
-# The line rule is src.db.repos.line_on_box. ix_text_lines_photo_key (photo), the items' primary key,
-# uq_box_state_item_box.
-DROP_OVERLAPPING_LINES: Final = text(
-    'DELETE FROM text_lines tl USING items i, box_state b '  # nosec B608 constant fragments only
-    'WHERE i.project_id = :project AND i.item_key = ANY(:items) AND b.item_key = i.item_key '
-    'AND b.project_id = :project AND tl.project_id = :project AND tl.photo_key = i.photo_key '
-    f'AND tl.item_key IS NULL AND {LINE_ON_BOX} RETURNING tl.photo_key'
-).bindparams(bindparam('items', type_=_KEYS))
-
-
-async def drop_overlapping_lines(
-    session: AsyncSession, project: uuid.UUID, item_keys: Iterable[int]
-) -> list[int]:
-    """Delete the whole-photo lines at least half inside a box of ``item_keys``; the photo key of
-    each line deleted, ascending (a photo that lost two lines is named twice). Idempotent: a second
-    call finds nothing."""
-    keys = sorted(set(item_keys))
-    if not keys:
-        return []
-    rows = await session.execute(
-        DROP_OVERLAPPING_LINES, {'items': keys, 'project': project, 'share': LINE_OVERLAP}
-    )
-    return sorted(r.photo_key for r in rows)
-
 
 # The next photos of the project above the cursor: ix_photos_project_photo, in key order, bounded.
 PHOTO_PAGE: Final = text(
@@ -130,7 +102,7 @@ DELETE_CROP_LINES: Final = text(
 ).bindparams(bindparam('items', type_=_KEYS))
 
 # What the chunk still holds, per sink: the items' box_texts rows, box_state rows with text, claims
-# with a reading, crop lines, and the whole-photo lines on a box (the scrub's own predicate).
+# with a reading and crop lines.
 CHUNK_COUNTS: Final = text(
     'SELECT (SELECT count(*) FROM box_texts bt JOIN region_boxes rb ON rb.box_key = bt.box_key '  # nosec B608
     'WHERE bt.project_id = :project AND rb.project_id = :project AND rb.item_key = ANY(:items)) '
@@ -142,12 +114,7 @@ CHUNK_COUNTS: Final = text(
     f"(SELECT count(*) {_HOLDING_CLAIMS} AND c.kind = 'box_created' AND {TEXT_CLAIM}) "
     'AS claims_created_with_text, '
     '(SELECT count(*) FROM text_lines tl WHERE tl.project_id = :project '
-    'AND tl.item_key = ANY(:items)) AS crop_lines, '
-    '(SELECT count(DISTINCT tl.line_key) FROM text_lines tl JOIN items i ON i.photo_key = tl.photo_key '
-    'JOIN box_state b ON b.item_key = i.item_key '
-    'WHERE tl.project_id = :project AND i.project_id = :project AND b.project_id = :project '
-    'AND tl.item_key IS NULL AND i.item_key = ANY(:items) '
-    f'AND {LINE_ON_BOX}) AS lines'
+    'AND tl.item_key = ANY(:items)) AS crop_lines'
 ).bindparams(bindparam('items', type_=_KEYS), bindparam('photos', type_=_KEYS))
 
 _ROW_SINKS: Final = (
@@ -156,7 +123,6 @@ _ROW_SINKS: Final = (
     'claims_text_set',
     'claims_created_with_text',
     'crop_lines',
-    'lines',
 )
 SINKS: Final = (*_ROW_SINKS, 'txt', 'photo_search')
 """The counted sinks: those of ``CHUNK_COUNTS``, in its order, then the scoped items that still have a row in the
@@ -289,12 +255,7 @@ async def chunk_counts(
     row = (
         await session.execute(
             CHUNK_COUNTS,
-            {
-                'project': project,
-                'photos': list(photos),
-                'items': list(items),
-                'share': LINE_OVERLAP,
-            },
+            {'project': project, 'photos': list(photos), 'items': list(items)},
         )
     ).one()
     found = {name: int(getattr(row, name)) for name in _ROW_SINKS}

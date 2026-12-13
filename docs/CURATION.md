@@ -606,10 +606,10 @@ ceiling `OP_PLATE_TEXT_MAX_MODE` (default `raw`; `off` forces `off` everywhere; 
 does not set `plate_text` is not affected. In a library the text read on a photo's objects is part
 of the photo's word-search document, so the library's word search finds a plate; no share, link, guest
 answer or share zip carries it today (a per-share switch is planned), and an export carries it only
-with its include option. Turning plate reading off removes the stored plate readings and the plate-box
-text lines from word search; the image-meaning half of search (`q=`, the photo encoder) can still
-match characters that are visible in a photo, the same way it matches any visible text, and copy text
-is never hidden.
+with its include option. Turning plate reading off removes the stored plate readings; copy text, the
+text read from the whole photo (a line on a plate box included), stays stored and in word search in
+every mode, and the image-meaning half of search (`q=`, the photo encoder) can still
+match characters that are visible in a photo, the same way it matches any visible text.
 
 `GET /curation/projects/{project}/plate_text/policy` answers the mode, the ceiling, the effective
 mode, the modes this build offers and the revision (0 and mode `raw` while the project has no
@@ -622,9 +622,8 @@ takes an `Idempotency-Key`; the field is null while a re-read or a vote runs, an
 the purge then). A deployment ceiling that is flipped to `off` is found by the same check. A workspace keeps
 what is stored until the purge command. While the effective mode is `off`, a reading a worker finds is not stored (not in the
 readings, the box state or the search copy), a typed reading is refused with `400 plate_text_off`,
-and a box a person draws is kept without its text. In a workspace whose profile marks plate text, a
-photo's text lines that lie at least half inside such a box are removed when the box is written, and
-the photo's search document is rebuilt; a library keeps its copy text.
+and a box a person draws is kept without its text. Copy text, the photo's own text lines, is never
+removed or hidden by the mode, in a library or in a workspace.
 
 A reading is kept as long as its photo unless the setting `raw_retention_days` ("keep for N days", 1 or more; none by default)
 is set in the policy. Once a day (02:50, server time) a check starts the `plate_text_purge` job with that bound for each
@@ -639,7 +638,7 @@ reading), then `--yes`. The purge is the job `plate_text_purge` of the library w
 objects the active region profile marks as plate text (its `parent_classes`, every item when empty;
 in a library every item, since a library's region text is always plate text) it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each
 claim keeps its id, so the box keeps its place, state and lock and the undo history reads as before),
-the crop text lines and the photo lines on a box, refolds the boxes, rebuilds the photos' word-search
+and the crop text lines (the photo's own text lines are copy text and stay), refolds the boxes, rebuilds the photos' word-search
 documents (in a library they hold the text read on a photo's boxes; the count `photo_search` is the
 photos whose document still does), and counts every place before and after. It refuses unless that project's own mode is `off` and, in a workspace, an active region
 profile marks plate text (`plate_text_not_marked`); other projects and the deployment ceiling are not touched. It

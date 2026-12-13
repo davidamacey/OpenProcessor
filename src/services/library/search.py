@@ -308,7 +308,6 @@ async def rank(
             built.params,
             words,
             limit=SEARCH_DEPTH,
-            plates=scope.plate_text_searchable,
         )
         lists.append(keys)
         weights.append(1.0)
