@@ -19,12 +19,12 @@
 LAYOUT_HOME_REQUIRED=(postgres valkey backup-verify-db frame-engine api backup-worker)
 LAYOUT_HOME_ABSENT=(
     api-py jobs-beat worker worker-fast jobs-worker interactive-worker periodic-worker open-vocab-worker
-    library-worker library-scan-worker media-remux-worker media-transcode-worker media-analyse-worker
+    library-worker library-scan-worker phone-ingest-worker media-remux-worker media-transcode-worker media-analyse-worker
     curation-detection-worker curation-vlm-worker
 )
 LAYOUT_SCALE_REQUIRED=(
     postgres valkey backup-verify-db frame-engine api api-py jobs-beat jobs-worker interactive-worker
-    periodic-worker backup-worker open-vocab-worker library-worker library-scan-worker media-remux-worker
+    periodic-worker backup-worker open-vocab-worker library-worker library-scan-worker phone-ingest-worker media-remux-worker
     media-transcode-worker media-analyse-worker
 )
 LAYOUT_SCALE_ABSENT=(worker worker-fast)

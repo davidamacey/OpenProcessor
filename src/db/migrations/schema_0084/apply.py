@@ -2,8 +2,8 @@
 
 Every step is idempotent, so the installed-database catch-up may replay it: the table is created only when it is
 missing (the ``CREATE TABLE`` of :mod:`~src.db.migrations.schema_0010.ddl` has no ``IF NOT EXISTS`` form, so the step
-asks the catalogue first) and each index is ``IF NOT EXISTS``. ``lock_timeout`` bounds the wait for the lock that the
-foreign key to ``phone_devices`` takes, as in revision 0080.
+asks the catalogue first), each index is ``IF NOT EXISTS`` and the queue check is dropped and made again.
+``lock_timeout`` bounds the wait for the lock that the foreign key to ``phone_devices`` takes, as in revision 0080.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from src.db.migrations.schema_0010 import ddl, security
-from src.db.migrations.schema_0084 import tables
+from src.db.migrations.schema_0084 import changes, tables
 
 
 LOCK_TIMEOUT = '60s'
@@ -33,12 +33,15 @@ def upgrade_all() -> None:
     if _missing(tables.PHONE_UPLOADS):
         ddl.create((tables.PHONE_UPLOADS,))
         security.create_policies((tables.PHONE_UPLOADS,))
-    for statement in tables.INDEXES:
+    for statement in (*tables.INDEXES, *changes.widen_statements()):
         op.execute(statement)
 
 
 def downgrade_all() -> None:
-    """The table, with its indexes and policy. The rows are accepted uploads the server has not finished: a downgrade
-    to a server that has no job for them leaves the kept bytes in the store for the store's own reconcile."""
+    """The queue list returns to its old form (a hold on the new queue is deleted first), then the table goes with its
+    indexes and policy. The rows are accepted uploads the server has not finished: a downgrade to a server that has no
+    job for them leaves the kept bytes in the store for the store's own reconcile."""
     op.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
+    for statement in changes.narrow_statements():
+        op.execute(statement)
     op.execute(f'DROP TABLE IF EXISTS {tables.PHONE_UPLOADS.name}')

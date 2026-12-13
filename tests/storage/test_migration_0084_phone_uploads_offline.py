@@ -22,7 +22,10 @@ from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
+from src.config.queue import TaskQueues
 from src.db.base import Base
+from src.db.migrations.schema_0049 import changes as changes_0049
+from src.db.migrations.schema_0084 import changes
 from src.db.models.phone import PhoneUpload
 from src.db.schema_check import code_head
 from src.db.table_use import TABLE_USE
@@ -190,3 +193,29 @@ def test_the_registries_know_the_table() -> None:
     assert 'phone_uploads' in TABLE_USE
     assert 'phone_uploads' in catalogue.tables()
     assert 'phone_uploads' in photo_refresh.REFRESH_POLICY
+
+
+def _queue_list(sql: str) -> tuple[str, ...]:
+    found = re.search(
+        r'ADD CONSTRAINT ck_queue_controls_queue CHECK \(queue IN \(([^)]*)\)\)', _flat(sql)
+    )
+    assert found, sql
+    return tuple(re.findall(r"'([a-z_]+)'", found.group(1)))
+
+
+def test_the_queue_list_gains_phone_ingest_and_nothing_else_and_is_validated() -> None:
+    up = upgrade_sql()
+    assert _queue_list(up)[-1] == 'phone_ingest'
+    assert _queue_list(up)[:-1] == changes_0049.QUEUE_NAMES_0049
+    assert _queue_list(up) == changes.QUEUE_NAMES_0084 == TaskQueues.ALL
+    assert 'VALIDATE CONSTRAINT ck_queue_controls_queue' in up
+
+
+def test_the_downgrade_deletes_a_row_of_the_queue_restores_the_list_then_drops_the_table() -> None:
+    down = _flat(downgrade_sql())
+    delete = down.index("DELETE FROM queue_controls WHERE queue = 'phone_ingest'")
+    assert delete < down.index('DROP CONSTRAINT ck_queue_controls_queue')
+    assert down.index('VALIDATE CONSTRAINT ck_queue_controls_queue') < down.index(
+        'DROP TABLE IF EXISTS phone_uploads'
+    )
+    assert _queue_list(downgrade_sql()) == changes_0049.QUEUE_NAMES_0049

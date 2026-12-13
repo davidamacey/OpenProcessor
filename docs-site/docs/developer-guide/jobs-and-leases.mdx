@@ -59,6 +59,7 @@ the table so the Rust runner reads the same data.
 | `interactive` | `interactive-worker`: single label, cluster label, undo | core |
 | `periodic` | `periodic-worker`, fed by `jobs-beat` | core |
 | `open_vocab` | `open-vocab-worker` | core |
+| `phone_ingest` | `phone-ingest-worker` (two slots, one drain per library; `phone_upload_process`) | core |
 | `library`, `library_scan` | `library-worker` (one job at a time), `library-scan-worker` (three slots, hour-long scans) | core |
 | `media_remux`, `media_transcode`, `media_analyse` | `media-remux-worker`, `media-transcode-worker` (NVDEC/NVENC), `media-analyse-worker` | core |
 | `backup` | `backup-worker`: the only holder of the database owner and superuser passwords | core |

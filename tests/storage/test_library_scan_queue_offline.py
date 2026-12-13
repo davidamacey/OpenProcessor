@@ -66,7 +66,7 @@ def test_the_queue_list_gains_library_scan_and_nothing_else() -> None:
 
 
 def test_the_list_is_what_the_build_declares_and_the_queue_runs_with_the_core_services() -> None:
-    assert changes.QUEUE_NAMES_0049 == TaskQueues.ALL
+    assert TaskQueues.ALL[: len(changes.QUEUE_NAMES_0049)] == changes.QUEUE_NAMES_0049
     assert TaskQueues.LIBRARY_SCAN == 'library_scan'
     assert QUEUE_PROFILE[TaskQueues.LIBRARY_SCAN] == 'core'
 

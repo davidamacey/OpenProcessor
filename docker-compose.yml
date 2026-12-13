@@ -1029,6 +1029,86 @@ services:
     networks:
       - op_net
 
+  # The phone_ingest queue: the drain that processes the uploads a phone handed over (docs/PHONE.md). The hook that ends an
+  # upload keeps the bytes and answers at once; this worker decodes and analyses them. It has its own worker so a backup
+  # never waits behind the day-long reprocess or bulk ingest runs of the `jobs` queue (the optimizing guide advises
+  # separately configured workers for a mix of long and short tasks,
+  # https://docs.celeryq.dev/en/stable/userguide/optimizing.html). A slot is one library's drain, which runs the ingest's
+  # own stage workers; two slots, so two libraries drain at once. The environment, secrets and mounts are the jobs
+  # worker's: the ingest calls the frame engine and the front, and the store is only read (the front keeps the bytes,
+  # the kind declares no writes_store).
+  phone-ingest-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    command: celery -A src.tasks.app worker -Q phone_ingest --concurrency=${OP_PHONE_INGEST_CONCURRENCY:-2} --max-tasks-per-child=20 --max-memory-per-child=${OP_PHONE_INGEST_MAX_MEMORY_PER_CHILD_KB:-8000000} --hostname phone_ingest@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      # The front's internal listener (never published): photo-path calls (the tracks read of a Live clip).
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      # A video registered by the drain may open a new target's vector tables as op_vector, as the jobs worker's send does.
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "phone_ingest"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: ${OP_PHONE_INGEST_MEM_LIMIT:-8g}
+        reservations:
+          memory: 512m
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      frame-engine:
+        condition: service_healthy
+    networks:
+      - op_net
+
   # Label operations a person waits on (single label, cluster label, undo) have their own queue and
   # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
   interactive-worker:

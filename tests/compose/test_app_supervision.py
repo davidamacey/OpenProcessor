@@ -204,6 +204,7 @@ def test_the_celery_members_read_each_queue_once_and_leave_backup_to_its_own_con
     bulk, fast = [*queues('worker')[0], *queues('worker')[1]], list(queues('worker-fast')[0])
     assert bulk == [
         'jobs',
+        'phone_ingest',
         'library',
         'library_scan',
         'open_vocab',

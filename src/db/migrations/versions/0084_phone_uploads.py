@@ -10,7 +10,9 @@ so a repeated hook, a second device with the same bytes or a redelivered job is 
 stored. It is a project table with the forced row-level security of ``schema_0010``. Each index is named for the
 statement it serves (``src/db/repos/phone_uploads.py``, Q1 to Q8).
 
-The downgrade drops the table.
+``queue_controls.queue`` is a closed list of every queue (``TaskQueues.ALL``), so it accepts the new queue
+``phone_ingest`` that the worker of the upload job consumes. The downgrade deletes a row for it, restores the old
+list and drops the table.
 
 Official documentation read: PostgreSQL 18 CREATE TABLE (identity columns, ``ON DELETE SET NULL``;
 https://www.postgresql.org/docs/18/sql-createtable.html), CREATE INDEX (partial and unique indexes;

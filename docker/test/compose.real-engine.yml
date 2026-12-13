@@ -67,6 +67,9 @@ services:
   library-scan-worker:
     environment:
       OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
+  phone-ingest-worker:
+    environment:
+      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
   backup-worker:
     environment:
       OP_INGEST_SECONDARY_DETECTOR_MODEL: ""

@@ -99,6 +99,7 @@ connection pooler for PostgreSQL.
 | `api-py` | none (scale) | | Scale layout: the Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service. On home it is a member of `api` (and an alias of it) |
 | `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, items and vectors, recognised text, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
 | `db-migrate` | none | | One-shot: Alembic upgrade; `api` and every worker wait for it |
+| `phone-ingest-worker` | none | | Celery worker for the `phone_ingest` queue: the `phone_upload_process` job, one drain per library, which analyses the uploads a phone has handed over (the upload hook only keeps the bytes); needs `frame-engine` |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | none (scale) | | Celery workers for the `jobs`, `interactive` (label operations a person waits on), `periodic` and `open_vocab` queues, and the beat scheduler (one replica) |
 | `backup-worker` | none | | The one runner of backups and restores (queue `backup`); its own container on both layouts, the only one that mounts the database owner and superuser passwords and the backup repository secrets |
 | `curation-detection-worker`, `curation-vlm-worker` | `curation` (scale) | | Region cascade and VLM loop stream workers; replicas share projects through claims in PostgreSQL |
