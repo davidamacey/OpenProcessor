@@ -42,7 +42,7 @@
 # The ffmpeg image the ffmpeg-base stage reads (see that stage). It is built locally from a pinned
 # source by scripts/release/build_ffmpeg_base.sh (`make ffmpeg-base`; build_and_publish.sh runs it
 # when the image is missing); --build-arg FFMPEG_BASE_IMAGE=<ref> names another.
-ARG FFMPEG_BASE_IMAGE=op-local/ffmpeg-base:8.1.3-2-nofdk
+ARG FFMPEG_BASE_IMAGE=op-local/ffmpeg-base:8.1.3-2-nofdk-probe
 
 # -----------------------------------------------------------------------------
 # base: the Debian runtime shared by every target
@@ -382,9 +382,10 @@ LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 # builder/) by scripts/release/build_ffmpeg_base.sh, which checks the pinned commit and removes
 # builder/scripts.d/50-fdk-aac-stripped.sh: the release build links no libfdk-aac,
 # whose licence "is incompatible with the GPL" (https://ffmpeg.org/general.html). The native `aac`
-# encoder replaces it. The result is a FROM-scratch image holding `/ffmpeg` and `/COPYING.GPLv3`
-# (labels `io.openprocessor.ffmpeg.*` name the builder commit). Only `ffmpeg` is kept: nothing calls
-# ffprobe (stream facts come from ExifTool). The reference is the build argument FFMPEG_BASE_IMAGE
+# encoder replaces it. The result is a FROM-scratch image holding `/ffmpeg`, `/ffprobe` and `/COPYING.GPLv3`
+# (labels `io.openprocessor.ffmpeg.*` name the builder commit). ffprobe is kept because the video burn-in
+# of shares (plan 15 section 4.11) reads packet timestamps, keyframe flags and payload hashes that no stored
+# fact holds; stream facts still come from ExifTool. The reference is the build argument FFMPEG_BASE_IMAGE
 # (declared before the first FROM, the only place a FROM may read it:
 # https://docs.docker.com/reference/dockerfile/#understand-how-arg-and-from-interact).
 # `tests/docker/test_render_image_licence.py` fails when a built image links fdk-aac.
@@ -700,8 +701,10 @@ FROM runtime-base AS api
 COPY --from=restic-fetch --chown=root:root --chmod=0755 /out/restic /usr/local/bin/restic
 # ffmpeg (GPL-3.0) is a separate program in this image, run as a child process by the media workers and
 # never linked: the Python code binds no ffmpeg library. GPL-3.0 section 6: the licence text is shipped at
-# /usr/share/doc/media/ and the source is the tag named in the labels.
+# /usr/share/doc/media/ and the source is the tag named in the labels. ffprobe, from the same build, is run
+# the same way by the video burn-in (src/services/privacy/video_burn/probe.py).
 COPY --from=ffmpeg-base /ffmpeg /opt/ffmpeg/ffmpeg
+COPY --from=ffmpeg-base /ffprobe /opt/ffmpeg/ffprobe
 COPY --from=ffmpeg-base /COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-tokenizer
 # The print program and its fonts and profiles, built above. No --chown: root owns them, so the app user

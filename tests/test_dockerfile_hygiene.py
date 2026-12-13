@@ -850,8 +850,8 @@ def test_every_image_carries_the_src_files_its_entry_points_import(target: str) 
 def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache_folder() -> None:
     """GPL-3.0 ffmpeg is a separate program in the api image (a child process, never linked): the
     binary comes from the pinned fdk-aac-free ffmpeg-base image (a build argument, declared before the
-    first FROM), ffprobe is not shipped, the licence text is, the labels name both licences, and no
-    `media` target is left to build."""
+    first FROM), ffprobe of the same build is shipped beside it for the video burn-in (plan 15 section
+    4.11), the licence text is, the labels name both licences, and no `media` target is left to build."""
     stages = _named_stages()
     assert 'media' not in stages
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
@@ -865,7 +865,7 @@ def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache
     copies = [r for k, r in stages['api'] if k == 'COPY' and '--from=ffmpeg-base' in r]
     assert any(r.endswith('/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
     assert any(r.endswith('/usr/share/doc/media/COPYING.GPLv3') for r in copies)
-    assert 'ffprobe' not in ' '.join(r for _, r in stages['api'])
+    assert any(r.endswith('/ffprobe /opt/ffmpeg/ffprobe') for r in copies)
     api_text = text.split('AS api', 1)[1]
     assert 'org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"' in api_text
     assert 'jellyfin-ffmpeg 8.1.3-2' in api_text

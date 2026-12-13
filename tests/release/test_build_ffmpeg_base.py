@@ -54,10 +54,18 @@ def test_an_existing_image_is_left_alone(tmp_path: Path) -> None:
         ['bash', str(SCRIPT)], env=env, capture_output=True, text=True, check=False
     )
     assert done.returncode == 0, done.stderr
-    assert log.read_text().splitlines() == ['image inspect op-local/ffmpeg-base:8.1.3-2-nofdk'], (
-        'no clone, no build'
-    )
+    assert log.read_text().splitlines() == [
+        'image inspect op-local/ffmpeg-base:8.1.3-2-nofdk-probe'
+    ], 'no clone, no build'
     assert not (tmp_path / 'work').exists()
+
+
+def test_the_image_keeps_ffprobe_beside_ffmpeg() -> None:
+    """The video burn-in (plan 15 section 4.11) runs ffprobe from the same pinned build."""
+    text = _script_text()
+    assert 'for tool in ffmpeg ffprobe; do' in text
+    assert 'COPY ffprobe /ffprobe' in text
+    assert '"$pkg/ffprobe" -hide_banner -version' in text
 
 
 def test_the_dockerfile_default_is_the_image_the_script_builds() -> None:
