@@ -109,6 +109,7 @@ async def test_every_read_names_its_index_and_scans_no_large_table(library) -> N
             for name, _indexes, call in reads:
                 label['name'] = name
                 await call(session)
+            label['name'] = ''  # the lock and the writes below are no read of the list
             await repo.lock_clocks(session, project)
             await repo.replace_segments(
                 session, project, key, [clock.Segment(None, None, 60)], created_by='plan'

@@ -432,6 +432,8 @@ ADDED_COLUMNS_0087 = {
     'detections': ('exposure_dark', 'exposure_bright'),
     'region_boxes': ('sharpness', 'exposure_dark', 'exposure_bright'),
 }
+# revision 0088: the stored digest of a capture's camera body
+ADDED_COLUMNS_0088 = camera_clock.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -456,6 +458,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0082.get(table, ()),  # 0082
         *ADDED_COLUMNS_0085.get(table, ()),  # 0085
         *ADDED_COLUMNS_0087.get(table, ()),  # 0087
+        *ADDED_COLUMNS_0088.get(table, ()),  # 0088
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),

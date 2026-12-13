@@ -5,7 +5,7 @@ missing (the ``CREATE TABLE`` of :mod:`~src.db.migrations.schema_0010.ddl` has n
 asks the catalogue first), the unique index with ``IF NOT EXISTS``. The index of ``photo_capture`` is built last,
 outside the revision's transaction and without blocking writes; a failed build leaves an invalid index that the
 next run drops first (:mod:`src.db.migrations.concurrent`). ``lock_timeout`` bounds every wait for a lock, as in
-revision 0079.
+revision 0079. The generated digest column of ``photo_capture`` is added before the index and dropped after it.
 """
 
 from __future__ import annotations
@@ -32,13 +32,15 @@ def upgrade_all() -> None:
             ddl.create((table,))
             security.create_policies((table,))
     op.execute(changes.SEGMENT_INDEX_SQL)
+    op.execute(changes.ADD_DIGEST_COLUMN_SQL)
     concurrent.build_index(changes.DIGEST_INDEX, changes.DIGEST_INDEX_SQL)
 
 
 def downgrade_all() -> None:
-    """Every object of the upgrade goes: the index of ``photo_capture`` first (outside the transaction), then the
-    table with its policy."""
+    """Every object of the upgrade goes: the index of ``photo_capture`` first (outside the transaction), then its
+    digest column, then the table with its policy."""
     concurrent.drop_index(changes.DIGEST_INDEX)
     op.execute(f"SET LOCAL lock_timeout = '{changes.LOCK_TIMEOUT}'")
+    op.execute(changes.DROP_DIGEST_COLUMN_SQL)
     for table in reversed(changes.TABLES):
         op.execute(f'DROP TABLE IF EXISTS {table.name}')

@@ -9,11 +9,12 @@ Plan 17 card CQ12 (``docs/design/v080_rust/17_culling_and_photo_quality_plan.md`
 * ``camera_clocks``: the seconds a body's clock is off, for all of its photos or for a range of their raw capture times,
   one row per segment. Forced row security as every project table; the unique index
   ``uq_camera_clocks_segment`` (``NULLS NOT DISTINCT``) allows one segment per start of a body;
-* ``ix_photo_capture_camera_digest``: the photos of one body in key order, found by the digest of the body's key (its
-  serial, else its make and model), so a body is listed by a loose scan, counted and walked in chunks with no sort and
-  no serial on the wire. Built without blocking writes.
+* ``photo_capture.camera_digest``: the digest of the body's key (its serial, else its make and model), a stored
+  generated column, so a plain column is what the application role compares under row security;
+* ``ix_photo_capture_camera_digest``: the photos of one body in key order, found by that column, so a body is listed by
+  a loose scan, counted and walked in chunks with no sort and no serial on the wire. Built without blocking writes.
 
-The downgrade drops both.
+The downgrade drops all three.
 
 Official documentation read: PostgreSQL 18 CREATE INDEX (unique indexes with ``NULLS NOT DISTINCT``, "Building
 Indexes Concurrently", expression and partial indexes; https://www.postgresql.org/docs/18/sql-createindex.html), Row

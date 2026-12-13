@@ -13,6 +13,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _camera_clock_plan as camera_clock
 import _colour_plan as colour
 import _graph_schema_plan as graph
 import _library9_plan as chapter9
@@ -107,6 +108,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *playable_attempts.ADDED_COLUMNS.get(table, ()),  # and 0056 to the prepared copies
             *video_start_offset.ADDED_COLUMNS.get(table, ()),  # and 0061 to the videos
             *video_processing.ADDED_COLUMNS.get(table, ()),  # and 0077 to the videos
+            *camera_clock.ADDED_COLUMNS.get(table, ()),  # and 0088 to the capture
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
@@ -133,6 +135,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *colour.ADDED_COLUMNS.get(table, ()),
                 *phone2.ADDED_COLUMNS.get(table, ()),
                 *graph.ADDED_COLUMNS.get(table, ()),
+                *camera_clock.ADDED_COLUMNS.get(table, ()),
             )
         ]
         assert names[-len(added) :] == list(added), table

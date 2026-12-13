@@ -12,6 +12,7 @@ from typing import Any, Final, get_args
 
 from sqlalchemy import (
     BigInteger,
+    Computed,
     DateTime,
     ForeignKey,
     Identity,
@@ -257,6 +258,9 @@ class PhotoCapture(Base):
     """Apple's ``ContentIdentifier`` of a still: the key that pairs a Live Photo's still with its clip."""
     hdr_kind: Mapped[str | None]
     """What the file says about its high dynamic range (``HDR_KINDS``); ``NULL`` until the capture reader has read it."""
+    camera_digest: Mapped[str | None] = mapped_column(Computed(DIGEST_SQL, persisted=True))
+    """The digest of the camera body's key (:mod:`src.domain.camera_clock`), written by the database; ``NULL`` for a
+    photo of no known body."""
 
 
 Index(
@@ -286,11 +290,11 @@ Index(
     PhotoCapture.camera_model,
     postgresql_where=text('camera_model IS NOT NULL'),
 )
-# plan 17 section 8: a body's photos in key order, by the digest of its key (revision 0087)
+# plan 17 section 8: a body's photos in key order, by the digest of its key (revision 0088)
 Index(
     'ix_photo_capture_camera_digest',
     PhotoCapture.project_id,
-    text(DIGEST_SQL),
+    PhotoCapture.camera_digest,
     PhotoCapture.photo_key,
     postgresql_where=text(PRESENT_SQL),
 )

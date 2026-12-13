@@ -1,7 +1,8 @@
 """The clock of a camera body: the seconds its photos' times are off (plan 17 section 8).
 
 A body is named by its key: the serial when the file has one, else the make and model (:func:`camera_key_of`). The
-database indexes the digest of that key (:data:`DIGEST_SQL`, ``ix_photo_capture_camera_digest``), and the wire names a
+database stores the digest of that key in a generated column (:data:`DIGEST_COLUMN`, made by :data:`DIGEST_SQL`) and indexes
+it (``ix_photo_capture_camera_digest``), and the wire names a
 body by that digest (:func:`camera_id_of`), so a serial never leaves the database. A clock is a list of segments of
 a body: each moves the photos whose raw capture time lies in ``[raw_from, raw_to)`` (an open end is no bound) by its
 offset. The fold (:mod:`src.domain.fold_photo`) applies the one segment a photo's raw time falls in; a person's own
@@ -29,8 +30,11 @@ KEY_SQL: Final = (
 """The key of a photo's body over the columns of ``photo_capture``; ``NULL`` for a photo of no known body. The
 capture reader stores no empty text, so a serial or model that is not ``NULL`` is a name."""
 DIGEST_SQL: Final = f'md5({KEY_SQL})'
-"""What the index holds: the digest of the key, in the project's key order."""
-PRESENT_SQL: Final = 'camera_serial IS NOT NULL OR camera_model IS NOT NULL'
+"""What the generated column ``photo_capture.camera_digest`` computes: the digest of the key."""
+DIGEST_COLUMN: Final = 'camera_digest'
+"""The stored digest. A statement compares this column, never the expression: the expression's functions are not
+leakproof, so under row-level security the application role could not use the index for it."""
+PRESENT_SQL: Final = f'{DIGEST_COLUMN} IS NOT NULL'
 """The predicate of the partial index: a photo with a body. A statement that reads the index repeats it."""
 
 CAMERA_CLOCK_TIME_SOURCE: Final = 'camera_clock'
