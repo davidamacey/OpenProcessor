@@ -58,8 +58,20 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
   there in photo coordinates. The maths (fit, 100% as one photo pixel per device pixel, clamping, sync) is
   `$lib/library/zoomPan.ts`; the editor's level choice reads `EDITOR_LEVELS` from there. Keymap actions
   `library.viewer_focus` (`e`) and `library.viewer_fit` (`0`).
+- **Focus overlay.** `GET {L}/photos/{image_id}/focus` (`src/services/library/focus.py`) answers `cols`, `rows`,
+  `cells` (the stored bytes), `regions` (the boxes `blur_cause.judged_boxes` judged, with served labels), `cause`
+  and `legend`; 404 `grid_absent` for a photo with no stored grid, nothing computed on demand. The faces are read
+  only while `faces_are_shown`; otherwise the subject rule and no face region. `FocusOverlay.svelte` draws the
+  cells on a canvas in the stage's overlay slot with the `--color-danger` and `--color-success` tokens
+  (`$lib/library/focusOverlay.ts`), `FocusReadout.svelte` prints the cause and legend; key `o`
+  (`library.viewer_focus_overlay`). There is no eyes surface: the eyes rows missed their bars (plan 17 section 3.3).
+  `PhotoDetail.quality_facts` and the extra `CompareMember.facts` (`Why it is soft`, `Smiles`) come from
+  `viewer_quality.quality_of`: the counts of `photo_face_traits` (read only while faces are shown) and the cause of
+  `blur_causes`, for all the photos of a request in one read each. `library.undo_last` (`ctrl+z`, `meta+z`) is
+  registered by the library shell and calls `undoLast`; the History drawer opens from `libraryHistory` (the shell's
+  toolbar, the viewer's More menu, the culling screen).
 - **Compare.** `GET {L}/compare` answers a `CompareMember` per id in the order asked: levels, focus, capture time,
-  `facts` (served sentences: sharpness, sharpest shown face, clipped pixels) and the in-app `redact` boxes with
+  `facts` (served sentences: sharpness, why it is soft, sharpest shown face, smiling faces, clipped pixels) and the in-app `redact` boxes with
   `redact_pending`, so each pane can mount the viewer's privacy layer. Two to four different photos (422
   otherwise, and for a video); an unknown id and a locked photo while the folder is shut are one 404. One read for
   all photos (`photo_reads.PHOTO_SOURCES_SQL`, `library_compare_reads.COMPARE_STATE_SQL`, the focus reads).

@@ -54,12 +54,21 @@ the picture clears the name. A face is offered only when faces are on for the li
 place to zoom to. The sharpest copy the library keeps of a photo is 8,192 pixels on its long side, so on a
 larger photo 100% is shown from that copy.
 
+The key `o` (or the **Show where the photo is sharp** button) draws the sharpness of each part of the photo over
+it, soft parts in red and sharp parts in green, with the boxes of the faces or the subject the library judged and,
+when the photo is soft, a sentence that says why: the faces are soft and the background sharp, the subject is soft,
+or everything is soft. Press it again to hide it. A photo the library has not processed since this was added has
+no grid and says so. With faces off, or while your privacy setting for faces in the app is not **show**, no face is
+drawn and the sentence is about the main subject instead. The **Photo quality** part of the information panel
+prints the same sentence and how many of the faces smile; there is no closed-eyes line, because the library's
+closed-eyes check did not reach its accuracy bar and is used only to rank a stack's best pick.
+
 ### Compare photos
 
 Two to four photos open side by side from a stack (**Compare**, on the ticked photos or the best four), a
 duplicate group, or the photos you ticked on **Culling**. Under each photo the library prints when it was
-taken and what it measured: how sharp the whole photo is, how sharp its sharpest face is, and how much of it is
-pure black or white. In **Synced** mode a pan or zoom in one photo moves them all, so the same part of every
+taken and what it measured: how sharp the whole photo is and why it is soft, how sharp its sharpest face is, how
+many of its faces smile, and how much of it is pure black or white. In **Synced** mode a pan or zoom in one photo moves them all, so the same part of every
 photo shows; in **Subject** mode each photo zooms to its own sharpest face or subject at 100%, so the same face
 is compared across the shots (`s` switches the mode). `1` to `4` choose a photo, `p` marks it a pick and `x` a
 reject (each can be undone), `e` goes to the next face or subject, `0` fits every photo and Escape closes. On

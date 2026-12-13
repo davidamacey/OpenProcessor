@@ -56,6 +56,7 @@ from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
 from src.services.library.plate_readings import photo_summary
 from src.services.library.viewer_facts import faces_are_shown, focus_of, levels_of
+from src.services.library.viewer_quality import quality_of, wire_facts
 from src.services.phone.hints import served_hints
 from src.services.privacy.redact_boxes import redact_for_photos, surface_styles
 
@@ -330,17 +331,16 @@ async def read_photo_detail(
     )
     prefix = project_api_base()
     still = base['media_kind'] != 'video'
+    shown = await faces_are_shown(session, project, styles)
     focus = (
-        (
-            await focus_of(
-                session,
-                project,
-                [photo_key],
-                faces_shown=await faces_are_shown(session, project, styles),
-            )
-        )[photo_key].targets
+        (await focus_of(session, project, [photo_key], faces_shown=shown))[photo_key].targets
         if still
         else []
+    )
+    quality = (
+        (await quality_of(session, project, [photo_key], faces_shown=shown))[photo_key]
+        if still
+        else None
     )
     ocr, has_text_lines = await info_text(session, project, photo_key)
     file_name = stored_file_name(
@@ -396,6 +396,7 @@ async def read_photo_detail(
         faces_hidden=faces_hidden,
         focus=focus,
         levels=levels_of(prefix, image_id, key, base['width'], base['height']) if still else [],
+        quality_facts=[] if quality is None else wire_facts(quality.facts()),
     )
 
 

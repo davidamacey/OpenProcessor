@@ -33,6 +33,7 @@
   import { formatCount, formatTotal, pluralTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { libraryHistory } from '$stores/libraryHistory.svelte';
 
   const store = new CullingStore();
   let editing = $state(false);
@@ -77,6 +78,14 @@
           onclick={() => (comparing = ticked)}
         >
           Compare
+        </Button>
+        <Button
+          icon="history"
+          title="See what was marked and undo it"
+          data-testid="culling-history"
+          onclick={() => libraryHistory.show()}
+        >
+          History
         </Button>
         <Button
           icon="settings"

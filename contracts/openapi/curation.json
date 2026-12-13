@@ -16780,6 +16780,7 @@
               "import_not_found",
               "upload_not_found",
               "image_not_found",
+              "grid_absent",
               "import_busy",
               "bulk_ingest_not_found",
               "bulk_ingest_busy",
@@ -28003,6 +28004,200 @@
           "filter"
         ],
         "title": "FilterTarget",
+        "type": "object"
+      },
+      "FocusCause": {
+        "additionalProperties": false,
+        "description": "Why the photo is soft, from its grid.",
+        "examples": [
+          {
+            "code": "faces_soft",
+            "sentence": "The faces are soft and the background is sharp: the focus missed the faces"
+          }
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "faces_soft",
+              "subject_soft",
+              "all_soft"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "The served sentence for `code`.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "sentence"
+        ],
+        "title": "FocusCause",
+        "type": "object"
+      },
+      "FocusLegend": {
+        "additionalProperties": false,
+        "description": "The words for the two ends of the cell scale.",
+        "examples": [
+          {
+            "sharp": "Sharp",
+            "soft": "Soft"
+          }
+        ],
+        "properties": {
+          "sharp": {
+            "title": "Sharp",
+            "type": "string"
+          },
+          "soft": {
+            "title": "Soft",
+            "type": "string"
+          }
+        },
+        "required": [
+          "soft",
+          "sharp"
+        ],
+        "title": "FocusLegend",
+        "type": "object"
+      },
+      "FocusMap": {
+        "additionalProperties": false,
+        "description": "One photo's focus grid with the regions and cause read from it.",
+        "examples": [
+          {
+            "cause": {
+              "code": "faces_soft",
+              "sentence": "The faces are soft and the background is sharp: the focus missed the faces"
+            },
+            "cells": [
+              0,
+              255
+            ],
+            "cols": 32,
+            "legend": {
+              "sharp": "Sharp",
+              "soft": "Soft"
+            },
+            "regions": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "kind": "face",
+                "label": "Face 1"
+              }
+            ],
+            "rows": 24
+          }
+        ],
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FocusCause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the photo is soft; null when it has no cause."
+          },
+          "cells": {
+            "description": "`rows` x `cols` sharpness bytes (0 soft to 255 sharp), row by row from the top left.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "cols": {
+            "description": "Cells across.",
+            "exclusiveMinimum": 0.0,
+            "title": "Cols",
+            "type": "integer"
+          },
+          "legend": {
+            "$ref": "#/components/schemas/FocusLegend"
+          },
+          "regions": {
+            "description": "The boxes the cause judged; no face while faces are off or covered in the app.",
+            "items": {
+              "$ref": "#/components/schemas/FocusRegion"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "rows": {
+            "description": "Cells down.",
+            "exclusiveMinimum": 0.0,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cols",
+          "rows",
+          "cells",
+          "regions",
+          "cause",
+          "legend"
+        ],
+        "title": "FocusMap",
+        "type": "object"
+      },
+      "FocusRegion": {
+        "additionalProperties": false,
+        "description": "A box the blur-cause rule judged: a main face, or the photo's main subject.",
+        "examples": [
+          {
+            "box": [
+              0.3,
+              0.1,
+              0.5,
+              0.4
+            ],
+            "kind": "face",
+            "label": "Face 1"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "face",
+              "subject"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Served words that name the region.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "box",
+          "label"
+        ],
+        "title": "FocusRegion",
         "type": "object"
       },
       "FocusTarget": {
@@ -53384,6 +53579,13 @@
               "to_check": 1
             },
             "preview_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
+            "quality_facts": [
+              {
+                "label": "Sharpness",
+                "text": "Sharpness of the whole photo: 412",
+                "value": "412"
+              }
+            ],
             "redact": [],
             "redact_pending": false,
             "signals": {
@@ -53629,6 +53831,14 @@
             "title": "Preview Url",
             "type": "string"
           },
+          "quality_facts": {
+            "description": "Why the photo is soft, and how many of its judged main faces smile, as served sentences. No smile fact while faces are off or the in-app action of faces is not `show`; no eyes fact exists.",
+            "items": {
+              "$ref": "#/components/schemas/CompareFact"
+            },
+            "title": "Quality Facts",
+            "type": "array"
+          },
           "redact": {
             "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video carries the boxes of its poster frame.",
             "items": {
@@ -53728,7 +53938,8 @@
           "redact_pending",
           "faces_hidden",
           "focus",
-          "levels"
+          "levels",
+          "quality_facts"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -135010,6 +135221,59 @@
           }
         },
         "summary": "Get Member File",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/focus": {
+      "get": {
+        "description": "How sharp each cell of the photo is, with the boxes and the cause the blur rule read from the grid. 404\n`grid_absent` for a photo with no stored grid (nothing is computed here), 404 for an id this library does not\nhold. No face region while faces are off or covered in the app.",
+        "operationId": "get_photo_focus_curation_projects__project__library_photos__image_id__focus_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusMap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Focus",
         "tags": [
           "Curation",
           "Library"

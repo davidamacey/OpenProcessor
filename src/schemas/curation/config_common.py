@@ -127,6 +127,7 @@ ErrorCode = Literal[
     'import_not_found',
     'upload_not_found',
     'image_not_found',
+    'grid_absent',
     'import_busy',
     'bulk_ingest_not_found',
     'bulk_ingest_busy',

@@ -199,6 +199,16 @@ class FocusTarget(LibraryResponse):
     label: str = Field(description='Served words that name the target.')
 
 
+class CompareFact(LibraryResponse):
+    """One measured signal of a photo, in words."""
+
+    model_config = example(label='Sharpness', value='412', text='Sharpness of the whole photo: 412')
+
+    label: str = Field(description='What is measured; the same label on every member that has it.')
+    value: str = Field(description='The value as printed, with its unit.')
+    text: str = Field(description='The fact as one sentence.')
+
+
 class ExcludedBy(LibraryResponse):
     """An exclusion rule that covers a photo, served on its detail."""
 
@@ -254,6 +264,7 @@ class PhotoDetail(LibraryResponse):
         faces_hidden=False,
         focus=[sample(FocusTarget)],
         levels=[sample(ImageLevel)],
+        quality_facts=[sample(CompareFact)],
     )
 
     image_id: str
@@ -338,6 +349,11 @@ class PhotoDetail(LibraryResponse):
         default_factory=list,
         description="The picture pyramid, smallest first: the preview, then the editor's whole-frame levels up to the "
         "first one at or above the photo's long side. A video has none.",
+    )
+    quality_facts: list[CompareFact] = Field(
+        default_factory=list,
+        description='Why the photo is soft, and how many of its judged main faces smile, as served sentences. No '
+        'smile fact while faces are off or the in-app action of faces is not `show`; no eyes fact exists.',
     )
 
 

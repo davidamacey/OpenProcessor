@@ -2,15 +2,16 @@
   /**
    * The flat picture of the photo viewer: the deep-zoom stage with the layers a photo can carry,
    * mounted in the stage's overlay so each follows every zoom and pan: the Live Photo motion, the
-   * selectable text, the box drawn for a missed face or plate, the faces and the plates, and the
-   * served blur and cover of what the person chose to cover (last, so nothing shows through). The
-   * edited version of a photo is drawn as one picture; every other photo is its served pyramid.
+   * selectable text, the box drawn for a missed face or plate, the faces and the plates, the focus
+   * overlay, and the served blur and cover of what the person chose to cover (last, so nothing
+   * shows through). The edited version of a photo is drawn as one picture; every other photo is its served pyramid.
    * A picture that does not load shows the typed reason with Retry.
    */
   import { displayPath, motionFile } from '$components/library/bundles/bundleView';
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
   import PlateBoxes from '$components/library/plates/PlateBoxes.svelte';
+  import FocusOverlay from '$components/library/viewer/FocusOverlay.svelte';
   import DeepZoomStage from '$components/library/viewer/DeepZoomStage.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
   import DrawFace from '$components/library/viewer/DrawFace.svelte';
@@ -18,7 +19,11 @@
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import type { PhotoDetail, PlateTextReading } from '$contracts/ts/libraryWire';
+  import type {
+    FocusMap,
+    PhotoDetail,
+    PlateTextReading,
+  } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import type { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { NormBox, Viewport } from '$lib/library/zoomPan';
@@ -35,6 +40,8 @@
     showOriginal: boolean;
     showFaces: boolean;
     showText: boolean;
+    /** The served sharpness grid, drawn while the focus overlay is on; null when it is off. */
+    focusMap: FocusMap | null;
     /** The plates are drawn: the toggle is on and the readings of this photo are in. */
     plates: readonly PlateTextReading[] | null;
     drawingFace: boolean;
@@ -56,6 +63,7 @@
     showOriginal,
     showFaces,
     showText,
+    focusMap,
     plates,
     drawingFace,
     drawingPlate,
@@ -148,6 +156,9 @@
       {/if}
       {#if plates}
         <PlateBoxes readings={plates} />
+      {/if}
+      {#if focusMap}
+        <FocusOverlay map={focusMap} width={rect.width} height={rect.height} />
       {/if}
       <RedactLayer boxes={detail.redact} pending={detail.redact_pending} />
     {/snippet}

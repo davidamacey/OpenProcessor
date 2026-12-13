@@ -138,6 +138,11 @@
         'library',
       ),
       keyboardStore.registerAction(
+        'library.viewer_focus_overlay',
+        whenFree(() => void viewerView?.toggleFocusOverlay()),
+        'library',
+      ),
+      keyboardStore.registerAction(
         'library.viewer_fit',
         whenFree(() => viewerView?.fit()),
         'library',

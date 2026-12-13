@@ -14,10 +14,11 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.library_compare_reads import CompareState
 from src.db.repos.photo_reads import PhotoSource
+from src.domain.blur_cause import FACES_SOFT_WORDS, Cause
 from src.domain.focus_targets import FaceFacts, SubjectFacts
 from src.schemas.curation.privacy_display import RedactBox
 from src.services.accounts import locked_access
-from src.services.library import compare, viewer_facts
+from src.services.library import compare, viewer_facts, viewer_quality
 from src.services.privacy.redact_boxes import PhotoRedaction
 
 
@@ -74,6 +75,18 @@ def world(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> dict[str, Any]
     async def redaction(_s: Any, _p: Any, keys: Any, _st: Any) -> dict[int, PhotoRedaction]:
         return {k: state['redact'].get(k, PhotoRedaction()) for k in keys}
 
+    async def quality(_s: Any, _p: Any, keys: Any, *, faces_shown: bool) -> dict[int, Any]:
+        state['asked'].append(('quality', len(keys)))
+        state['quality_shown'] = faces_shown
+        return {
+            k: viewer_quality.Quality(
+                (1, 2) if faces_shown else None,
+                Cause('faces_soft', FACES_SOFT_WORDS) if state.get('cause') else None,
+            )
+            for k in keys
+        }
+
+    monkeypatch.setattr(compare, 'quality_of', quality)
     monkeypatch.setattr(compare.photo_reads, 'photo_sources', sources)
     monkeypatch.setattr(compare.reads, 'compare_states', states)
     monkeypatch.setattr(viewer_facts.reads, 'focus_faces', faces)
@@ -95,14 +108,35 @@ async def test_the_members_come_in_the_order_asked_with_their_pyramid_focus_and_
     assert (first.width, first.height, first.taken) == (4000, 3000, '2019-06-14T18:22:05')
     assert [lv.width for lv in first.levels] == [1600, 2560, 4000]
     assert [t.kind for t in first.focus] == ['face', 'subject']
-    assert [f.label for f in first.facts] == ['Sharpness', 'Face sharpness', 'Clipped pixels']
+    assert [f.label for f in first.facts] == [
+        'Sharpness',
+        'Face sharpness',
+        'Smiles',
+        'Clipped pixels',
+    ]
     assert first.facts[0].value == '103'
+
+
+@pytest.mark.asyncio
+async def test_the_smile_count_and_the_blur_cause_are_served_as_facts_and_there_is_no_eyes_fact(
+    world: dict[str, Any],
+) -> None:
+    world['cause'] = True
+    got = await compare.read_compare(SESSION, PROJECT, [IDS[0], IDS[1]])
+    labels = [f.label for f in got.members[0].facts]
+    assert labels == ['Sharpness', 'Why it is soft', 'Face sharpness', 'Smiles', 'Clipped pixels']
+    assert [f.text for f in got.members[0].facts if f.label == 'Smiles'] == [
+        'Smiling faces: 1 of 2'
+    ]
+    assert not any(
+        'eye' in f.label.lower() or 'eye' in f.text.lower() for f in got.members[0].facts
+    )
 
 
 @pytest.mark.asyncio
 async def test_a_compare_reads_once_for_all_its_photos(world: dict[str, Any]) -> None:
     await compare.read_compare(SESSION, PROJECT, IDS[:4])
-    assert sorted(world['asked']) == [('faces', 4), ('sources', 4), ('states', 4)]
+    assert sorted(world['asked']) == [('faces', 4), ('quality', 4), ('sources', 4), ('states', 4)]
 
 
 @pytest.mark.asyncio
@@ -171,6 +205,7 @@ async def test_a_covered_face_is_no_target_and_has_no_fact_and_the_cover_is_serv
     got = await compare.read_compare(SESSION, PROJECT, [IDS[0], IDS[1]])
     assert [t.kind for t in got.members[0].focus] == ['subject']
     assert [f.label for f in got.members[0].facts] == ['Sharpness', 'Clipped pixels']
+    assert world['quality_shown'] is False
     assert got.members[0].redact == [COVER]
     assert got.members[0].redact_pending is True
     assert got.members[1].redact == []
@@ -185,6 +220,8 @@ async def test_faces_off_for_the_library_serves_no_face_target_and_no_face_fact(
     for member in got.members:
         assert [t.kind for t in member.focus] == ['subject']
         assert 'Face sharpness' not in [f.label for f in member.facts]
+        assert 'Smiles' not in [f.label for f in member.facts]
+    assert world['quality_shown'] is False
 
 
 def test_the_route_asks_for_two_to_four_ids_in_the_contract() -> None:

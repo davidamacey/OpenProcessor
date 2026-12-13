@@ -100,6 +100,7 @@ const SCANNED_FILES = [
   'lib/api_libraryPrints.ts',
   'lib/api_libraryStacks.ts',
   'lib/api_libraryCompare.ts',
+  'lib/api_libraryFocus.ts',
   'lib/api_libraryRanking.ts',
   'lib/api_libraryToday.ts',
   'lib/api_libraryRunning.ts',
