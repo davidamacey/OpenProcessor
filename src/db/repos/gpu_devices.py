@@ -56,8 +56,18 @@ UPSERT = text(
 )
 
 
+_TOUCH = text(
+    'UPDATE gpu_devices SET seen_at = now() WHERE host = :host AND gpu_uuid = ANY(:uuids)'
+)
+
+
 def upsert(session: Session, cards: Sequence[Card]) -> None:
     session.execute(UPSERT, [vars(c) for c in cards])
+
+
+def touch_seen(session: Session, host: str, uuids: Sequence[str]) -> None:
+    """Mark the cards of ``host`` named by ``uuids`` as seen now."""
+    session.execute(_TOUCH, {'host': host, 'uuids': list(uuids)})
 
 
 def on_host(session: Session, host: str) -> list[Card]:
