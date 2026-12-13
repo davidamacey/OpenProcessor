@@ -101,8 +101,9 @@ class NearDupRun(Base):
     """Set while the run is ``building``: from then on writers emit duplicate-group deltas (15b 6.7)."""
 
 
-STACK_REASONS = ('near_copy', 'edited_copy')
-"""Why a library stack exists: near copies of one shot, or an edit stacked with its unedited original."""
+STACK_REASONS = ('near_copy', 'edited_copy', 'raw_pair')
+"""Why a library stack exists: near copies of one shot, an edit stacked with its unedited original, or a RAW file and
+its JPEG of one shot."""
 
 
 class NearDupGroup(Base):

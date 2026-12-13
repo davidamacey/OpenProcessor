@@ -254,7 +254,9 @@ def test_the_two_ledger_kinds_widen_the_analyser_list_and_narrow_not_valid() -> 
     for kind in plan.NEW_ANALYSER_KINDS:
         assert f"'{kind}'" not in returned.group(1)
     assert 'VALIDATE CONSTRAINT ck_analysers_kind' not in down
-    assert tuple(re.findall(r"'([^']*)'", added.group(1))) == tuple(analysis.ANALYSER_KINDS)
+    assert tuple(re.findall(r"'([^']*)'", added.group(1))) == tuple(
+        analysis.ANALYSER_KINDS[:-2]
+    )  # 0085 appends two kinds
 
 
 def test_the_downgrade_deletes_the_region_rows_before_the_source_list_narrows() -> None:
@@ -299,7 +301,9 @@ def test_the_model_lists_are_the_lists_of_the_plan() -> None:
     assert outbound.BURN_FALLBACKS == plan.BURN_FALLBACKS
     assert outbound.COPY_STYLES == plan.COPY_STYLES
     assert len(outbound.COPY_STYLES) == 9
-    assert tuple(analysis.ANALYSER_KINDS[-2:]) == plan.NEW_ANALYSER_KINDS
+    assert (
+        tuple(analysis.ANALYSER_KINDS[-4:-2]) == plan.NEW_ANALYSER_KINDS
+    )  # 0085 appends two after them
 
 
 def test_the_migration_lists_equal_the_model_lists() -> None:
@@ -312,7 +316,7 @@ def test_the_migration_lists_equal_the_model_lists() -> None:
     assert frozen_outbound.COPY_STYLES == outbound.COPY_STYLES
     assert video.STILL_BOX_SOURCES_0082 == library_video.STILL_BOX_SOURCES
     assert video.STILL_BOX_READERS == library_video.STILL_BOX_READERS
-    assert tuple(analysis.ANALYSER_KINDS) == video.ANALYSER_KINDS_0082
+    assert tuple(analysis.ANALYSER_KINDS[:-2]) == video.ANALYSER_KINDS_0082
 
 
 def test_the_model_indexes_and_checks_are_the_plans() -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _colour_plan as colour
+import _culling_plan as culling
 import _db_audit_plan as db_audit
 import _graph_schema_plan as graph
 import _library9_plan as library9
@@ -423,6 +424,8 @@ ADDED_COLUMNS_0079 = still_boxes.ADDED_COLUMNS
 ADDED_COLUMNS_0080 = track_vectors.ADDED_COLUMNS
 # revision 0082: the six display actions of the privacy row (and the plate readings and places of a video's tables)
 ADDED_COLUMNS_0082 = privacy_reads.ADDED_COLUMNS
+# revision 0085: the two face scores that replace eyes_open (the 0010 plan above keeps the column 0010 made)
+ADDED_COLUMNS_0085 = culling.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -445,11 +448,13 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0079.get(table, ()),  # 0079
         *ADDED_COLUMNS_0080.get(table, ()),  # 0080
         *ADDED_COLUMNS_0082.get(table, ()),  # 0082
+        *ADDED_COLUMNS_0085.get(table, ()),  # 0085
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
         *motion.DROPPED_COLUMNS.get(table, ()),
         *colour.DROPPED_COLUMNS.get(table, ()),  # 0047 moves the colours to their own table
+        *culling.DROPPED_COLUMNS.get(table, ()),  # 0085 replaces eyes_open with two scores
     )
     renamed_table, old, new = privacy_reads.RENAMED_COLUMN  # 0082 renames a column in place
     return tuple(
@@ -474,6 +479,7 @@ COLUMNS_NOW = {
         *ADDED_COLUMNS_0082['video_still_boxes'],
     ),
     **privacy_reads.COLUMNS,
+    **culling.COLUMNS,
     **motion.COLUMNS,
     **{
         t: (
@@ -502,6 +508,7 @@ TABLES_NOW = (
     | video14.TABLES
     | still_boxes.TABLES
     | privacy_reads.TABLES
+    | culling.TABLES
     | motion.TABLES
     | backup.TABLES
     | phone.TABLES

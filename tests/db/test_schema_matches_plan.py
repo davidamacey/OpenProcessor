@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _colour_plan as colour
+import _culling_plan as culling
 import _db_audit_plan as db_audit
 import _graph_schema_plan as graph
 import _library9_plan as library9
@@ -324,6 +325,14 @@ NAMED_CHECKS |= privacy_reads.NAMED_CHECKS
 POLICIES |= privacy_reads.POLICIES
 UNPROTECTED |= privacy_reads.UNPROTECTED
 FOREIGN_KEYS |= privacy_reads.FOREIGN_KEYS
+# 0085: the face scores' checks, the face counts and the focus grid
+TABLES |= culling.TABLES
+PARTIAL_INDEXES |= culling.PARTIAL_INDEXES
+PLAIN_INDEXES |= culling.PLAIN_INDEXES
+NAMED_CHECKS |= culling.NAMED_CHECKS
+POLICIES |= culling.POLICIES
+UNPROTECTED |= culling.UNPROTECTED
+FOREIGN_KEYS |= culling.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

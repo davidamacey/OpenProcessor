@@ -54,7 +54,7 @@ def test_the_revision_follows_the_vector_key_cover_and_is_the_head() -> None:
 def test_the_models_hold_exactly_the_lists_the_revision_makes() -> None:
     # revision 0076 renamed the two analyser kinds; the revision's own list is the 0076 old side
     assert changes.ANALYSER_KINDS_0058 == renamed.ANALYSER_KINDS_OLD
-    assert tuple(ANALYSER_KINDS[:-2]) == renamed.renamed(
+    assert tuple(ANALYSER_KINDS[:-4]) == renamed.renamed(
         changes.ANALYSER_KINDS_0058, renamed.KIND_RENAMES
     )
     assert tuple(READERS) == changes.READERS_0058

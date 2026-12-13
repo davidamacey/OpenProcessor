@@ -82,7 +82,7 @@ class Frame:
     motion: float | None
     face_area: float | None
     """The largest face's share of the frame (its box area); ``None``: no face."""
-    eyes_open: float | None
+    open_share: float | None
     """The share of this frame's faces whose eyes are open, among those the detector judged; ``None``: unknown."""
     object_seen: bool
 
@@ -132,8 +132,8 @@ def _parts(frame: Frame, scale: tuple[float, float], sound: Sound) -> dict[str, 
     faces = 0.0
     if frame.face_area is not None:
         faces = 0.5 + 0.5 * _unit(frame.face_area / FACE_FULL_AREA)
-        if frame.eyes_open is not None:
-            faces *= 1.0 - _NO_EYES_PENALTY * (1.0 - frame.eyes_open)
+        if frame.open_share is not None:
+            faces *= 1.0 - _NO_EYES_PENALTY * (1.0 - frame.open_share)
     parts = {
         'sharp': sharp,
         'faces': faces,

@@ -237,7 +237,6 @@ def _face_rows(
                 'quality': quality,
                 'sharpness': sharp,
                 'yaw_deg': yaw_deg(marks, photo.width, photo.height),
-                'eyes_open': None,
                 'side_px': side_px(box, photo.width, photo.height),
                 'person_item_key': None,
             }

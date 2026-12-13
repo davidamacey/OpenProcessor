@@ -47,7 +47,7 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0082_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0082_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0083_phone_pass_progress'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
@@ -58,7 +58,11 @@ def test_the_revision_chains_on_0082_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD == module.revision
+    # 0084 and later chain on it: the head of the code reaches 0083 through the later down_revisions
+    assert code_head() == HEAD != module.revision
+    revision = code_head()
+    while revision != module.revision:
+        revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
 
 
 def test_the_four_columns_are_added_with_constant_defaults_so_no_row_is_rewritten() -> None:

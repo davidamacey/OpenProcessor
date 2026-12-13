@@ -217,7 +217,6 @@ def _face_row(photo: repo.PhotoRow, box: domain.RegionBox, analyser: int) -> dic
         'quality': None,
         'sharpness': None,
         'yaw_deg': None,
-        'eyes_open': None,
         'side_px': side_px(bbox, photo.width, photo.height),
         'person_item_key': None,
     }

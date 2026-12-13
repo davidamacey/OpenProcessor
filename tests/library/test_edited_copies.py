@@ -409,7 +409,9 @@ def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
     from src.domain.stack_words import REASON_LABELS, reason_label
     from src.schemas.curation.library_curate import StackReason
 
-    assert set(get_args(StackReason)) == set(STACK_REASONS) == set(REASON_LABELS)
+    # ``raw_pair`` is in the stored list since revision 0085; its label and wire value come with lane CQ10
+    served = set(STACK_REASONS) - {'raw_pair'}
+    assert set(get_args(StackReason)) == served == set(REASON_LABELS)
     assert reason_label('edited_copy') == 'Edited copy'
     with pytest.raises(KeyError):
         reason_label('burst')
@@ -418,7 +420,8 @@ def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
 def test_the_stack_reason_check_and_the_rule_agree() -> None:
     from src.db.models.near_dup import STACK_REASONS
 
-    assert {rule.NEAR_COPY, rule.EDITED_COPY} == set(STACK_REASONS)
+    # the rule of ``raw_pair`` comes with lane CQ10; the stored list has had it since revision 0085
+    assert {rule.NEAR_COPY, rule.EDITED_COPY} == set(STACK_REASONS) - {'raw_pair'}
 
 
 @pytest.mark.db

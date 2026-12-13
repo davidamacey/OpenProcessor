@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import _accounts_plan as accounts
+import _culling_plan as culling
 import _graph_schema_plan as graph
 import _library9_plan as chapter9
 import _library_advanced_plan as head_plan  # tests/db is put on the path by tests/storage/conftest.py
@@ -104,6 +105,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
             *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
             *privacy_reads.ADDED_COLUMNS.get(table, ()),  # and 0082 to the privacy row
+            *culling.ADDED_COLUMNS.get(table, ()),  # and 0085 to the faces
         )
         old, new = accounts.SEAM_COLUMNS.get(
             table, ('', '')
@@ -111,6 +113,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         planned = [new if c == old else c for c in columns]
         renamed_table, was, now = privacy_reads.RENAMED_COLUMN  # revision 0082 renames one in place
         planned = [now if (table, c) == (renamed_table, was) else c for c in planned]
+        planned = [c for c in planned if c not in culling.DROPPED_COLUMNS.get(table, ())]  # 0085
         assert [c.name for c in Base.metadata.tables[table].columns] == [*planned, *later], table
     for table, added in head_plan.ADDED_COLUMNS.items():
         names = [
@@ -121,6 +124,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *chapter9.ADDED_COLUMNS.get(table, ()),
                 *chapter14.ADDED_COLUMNS.get(table, ()),
                 *graph.ADDED_COLUMNS.get(table, ()),
+                *culling.ADDED_COLUMNS.get(table, ()),
                 *LATER_COLUMNS.get(table, ()),
             )
         ]
@@ -178,8 +182,8 @@ MODEL_LISTS = {
     ('box_texts', 'ck_box_texts_reader'): READERS,
     ('config_documents', 'ck_config_documents_kind'): CONFIG_KINDS,
     ('analysers', 'ck_analysers_kind'): ANALYSER_KINDS[
-        :-2
-    ],  # 0082 appends the two kinds of the video follow-up passes
+        :-4
+    ],  # 0082 appends the two kinds of the video follow-up passes, 0085 the two of the culling stages
     ('entities', 'ck_entities_kind'): ENTITY_KINDS,
     ('region_text_runs', 'ck_region_text_runs_trigger'): RUN_TRIGGERS,
     ('project_state', 'ck_project_state_key'): PROJECT_STATE_KEYS,

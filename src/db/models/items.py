@@ -285,6 +285,8 @@ class Face(Base):
         check('landmarks', 'landmarks IS NULL OR cardinality(landmarks) = 10'),
         check('detection_pair', '(landmarks IS NULL) = (det_score IS NULL)'),
         check('track_needs_frame', 'track_no IS NULL OR video_frame_key IS NOT NULL'),
+        check('eyes_closed', 'eyes_closed IS NULL OR eyes_closed BETWEEN 0 AND 1'),
+        check('smile', 'smile IS NULL OR smile BETWEEN 0 AND 1'),
     )
 
     face_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -307,7 +309,6 @@ class Face(Base):
     """The detector's score; ``NULL`` exactly when ``landmarks`` is (``ck_faces_detection_pair``)."""
     quality: Mapped[float | None] = mapped_column(REAL)
     yaw_deg: Mapped[float | None] = mapped_column(REAL)
-    eyes_open: Mapped[bool | None]
     side_px: Mapped[int | None] = mapped_column(Integer)
     sharpness: Mapped[float | None] = mapped_column(REAL)
     video_frame_key: Mapped[int | None] = mapped_column(
@@ -316,6 +317,10 @@ class Face(Base):
     """The sampled frame of a video a face was found in; ``NULL`` for the face of a still photo."""
     track_no: Mapped[int | None] = mapped_column(Integer)
     """The face track (``video_face_tracks``) the face belongs to; ``NULL`` until the tracks job runs."""
+    eyes_closed: Mapped[float | None] = mapped_column(REAL)
+    """The lower of the two blink scores, 0 to 1 (closed from ``face_expressions.EYES_CLOSED_CUT``); ``NULL``: not judged."""
+    smile: Mapped[float | None] = mapped_column(REAL)
+    """The smile score, 0 to 1; ``NULL``: not judged."""
 
 
 class VectorGap(Base):

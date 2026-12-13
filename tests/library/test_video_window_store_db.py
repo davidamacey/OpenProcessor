@@ -117,7 +117,6 @@ class Lab:
                             'quality': 0.8,
                             'sharpness': 3.0,
                             'yaw_deg': 0.0,
-                            'eyes_open': None,
                             'side_px': 80,
                             'person_item_key': None,
                         },

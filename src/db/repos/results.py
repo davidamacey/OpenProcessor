@@ -20,7 +20,14 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, or_, text
 
 from src.db.models.boxes import BoxText, RegionBox
-from src.db.models.gallery import EntityEdge, PhotoDerivative, PhotoPlace, PhotoSignal
+from src.db.models.gallery import (
+    EntityEdge,
+    PhotoDerivative,
+    PhotoFaceTrait,
+    PhotoFocusGrid,
+    PhotoPlace,
+    PhotoSignal,
+)
 from src.db.models.items import ClassOpinion, Detection, Face, ItemRegionResult, RawLabelCluster
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.repos.upserts import upsert_distinct
@@ -72,6 +79,8 @@ RESULT_SPECS: dict[str, ResultSpec] = {
     ),
     'photo_derivatives': ResultSpec(PhotoDerivative, ('photo_key',)),
     'photo_signals': ResultSpec(PhotoSignal, ('photo_key',)),
+    'photo_focus_grids': ResultSpec(PhotoFocusGrid, ('photo_key',)),
+    'photo_face_traits': ResultSpec(PhotoFaceTrait, ('photo_key',)),
     'photo_places': ResultSpec(PhotoPlace, ('photo_key',)),
 }
 _ORDER = {name: n for n, name in enumerate(RESULT_SPECS)}
@@ -85,6 +94,7 @@ RANK_NEUTRAL_TABLES = frozenset(
         'class_opinions', 'raw_label_clusters', 'item_region_results', 'region_boxes', 'box_texts',
         'probe_predictions', 'item_scores', 'item_projections', 'assist_answers', 'faces',
         'entity_edges', 'photo_derivatives', 'photo_signals', 'photo_places',
+        'photo_focus_grids', 'photo_face_traits',
     }
 )  # fmt: skip
 
