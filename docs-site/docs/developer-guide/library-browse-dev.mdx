@@ -24,6 +24,7 @@ Routers in `src/routers/curation/`: `library_folders.py`, `library_cleanup.py`, 
 | Export | `POST {L}/exports/zip/estimate`, `POST {L}/exports/zip`, `GET {L}/exports/{export_id}`, `GET .../file`; `POST {L}/sidecars/export` |
 | Health | `GET {L}/health_report`, `POST {L}/health_report/run`, `POST {L}/health_report/{finding_id}/dismiss` |
 | Running | `GET {L}/statistics`, `POST {L}/statistics/refresh`; `GET {L}/queues`, `POST {L}/queues/{queue}/pause`, `.../resume`, `.../clear_failed`; `GET {L}/outbound` |
+| Camera clocks | `GET {L}/cameras`; `PUT {L}/cameras/{camera_id}/clock`; `POST {L}/cameras/clock_from_pair` |
 | People | `GET {L}/people/review_counts`, `POST {L}/photos/{image_id}/faces`, `POST {L}/people/import_regions`, `POST {L}/people/purge`; `pinned` on `PATCH {L}/people/{person_id}` |
 
 ## Rules a change must keep
@@ -42,5 +43,17 @@ Routers in `src/routers/curation/`: `library_folders.py`, `library_cleanup.py`, 
   decided, and write through the same code as a person; one operation per action per run.
 - **Outbound registry**: `src/domain/outbound.py`; a test fails for any module that builds an outside
   client and is not named there.
+- **Camera clocks** (`src/services/library/camera_clocks.py`, `src/db/repos/camera_clocks.py`,
+  `src/domain/camera_clock.py`): a body is the serial, else the make and model; the wire names it by the MD5 digest of
+  that key (`camera_id`), which the partial index `ix_photo_capture_camera_digest` holds with the photo key, so the list
+  is a loose scan, a body's photos are counted and walked from the index alone, and a serial never leaves the
+  database. A clock is rows of `camera_clocks` (segments of the raw capture time, an offset in seconds); `fold_photo`
+  applies the one that holds the file's time (`time_source` `camera_clock`) and a per-photo `capture_corrected` claim,
+  holding an absolute time, wins. An edit writes the operation `camera_clock` (the segments before and after, the key
+  in `params`, never served) and the job `library_camera_clock_apply` in one transaction under the advisory lock
+  `LIBRARY_CAMERA_CLOCKS`; the undo writes the segments back and starts the same idempotent job, which refolds by key in
+  chunks of 500, opens the `events` ledger of the photos whose time moved (`forget_ledger`), runs
+  `stack_chain.after_time_change` and starts the events job. A stack a move made false is not taken apart there: the next
+  full run regroups it. The files are never written.
 - Frontend: `frontend/src/routes/p/[project]/library/` (`folders`, `cleanup`, `duplicates`,
   `stacks`, `rules`, `imports`, `health`, `statistics`, `jobs`, `outbound`, `locked`).
