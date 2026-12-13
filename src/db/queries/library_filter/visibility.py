@@ -40,6 +40,10 @@ _LISTS: dict[str, str] = {
     # the locked folder (``ix_photo_state_locked``): never named by the wire's list choice, only by the
     # locked list's own route, which opens it for an elevated session
     'locked': f's.locked AND {_NOT_TRASHED}',
+    # every photo outside the locked folder, whatever else it is (shown, archived, hidden or trashed): the list of
+    # the photos one operation touched, which may have trashed or hidden them. Named by that route only, never by the
+    # wire's list choice; the locked folder stays out of it, as out of every list but its own.
+    'unlocked': 'NOT s.locked',
 }
 # The ``vis`` values of ``sum_timeline`` each list counts; ``favourites`` is not a summary key.
 _SUMMARY_VIS: dict[str, tuple[int, ...]] = {

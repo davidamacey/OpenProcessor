@@ -14,7 +14,7 @@ from typing import Literal
 from src.domain.region_text import TextMatch
 
 
-Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked']
+Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked', 'unlocked']
 Quality = Literal['low', 'ok']
 
 

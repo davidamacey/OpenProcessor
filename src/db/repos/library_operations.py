@@ -6,17 +6,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import exists, func, select, tuple_
+from sqlalchemy import exists, func, select, text, tuple_
+from sqlalchemy.orm import aliased
 
 from src.db.models.claims import Claim as ClaimRow
 from src.db.models.datasets import LabelOperation
+from src.db.models.gallery import PhotoState
 from src.domain.library_operations import LISTED_OPERATION_KINDS
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,17 +119,24 @@ async def count_library_operations(
     return int(found.scalar_one())
 
 
-def photo_keys_statement(op_id: uuid.UUID, after: int, limit: int) -> Select[Any]:
-    """The photos an operation touched, by ``photo_key``: the subjects of its claims (a withdraw
-    names the same photo, so it is left out), read through ``uq_claims_op_subject`` led by ``op_id``.
-    Keyset on the photo key; no ``OFFSET``."""
+def photo_keys_statement(
+    op_id: uuid.UUID, after: int, limit: int, view: Sequence[str]
+) -> Select[Any]:
+    """The photos an operation touched that the library's view keeps, by ``photo_key``: the subjects of its
+    claims (a withdraw names the same photo, so it is left out), read through ``uq_claims_op_subject`` led by
+    ``op_id``, each joined to its ``photo_state`` row by ``pk_photo_state`` for the ``view`` conjuncts of
+    ``query.build`` (over ``photo_state s``; their values are bound by the caller). Keyset on the photo key; no
+    ``OFFSET``."""
+    state = aliased(PhotoState, name='s')
     return (
         select(ClaimRow.photo_key)
+        .join(state, state.photo_key == ClaimRow.photo_key)
         .where(
             ClaimRow.op_id == op_id,
             ClaimRow.kind != 'withdraw',
             ClaimRow.photo_key.is_not(None),
             ClaimRow.photo_key > after,
+            text(f'({" AND ".join(view)})'),  # nosec B608  conjuncts of the list builder; values are bound
         )
         .distinct()
         .order_by(ClaimRow.photo_key)
@@ -136,8 +145,16 @@ def photo_keys_statement(op_id: uuid.UUID, after: int, limit: int) -> Select[Any
 
 
 async def operation_photo_keys(
-    session: AsyncSession, op_id: uuid.UUID, *, after: int, limit: int
+    session: AsyncSession,
+    op_id: uuid.UUID,
+    *,
+    after: int,
+    limit: int,
+    view: Sequence[str],
+    view_params: Mapping[str, Any],
 ) -> list[int]:
-    """Up to ``limit`` photo keys of the operation past ``after``, ascending (inside ``project_tx``:
-    row security adds the project)."""
-    return [r[0] for r in await session.execute(photo_keys_statement(op_id, after, limit))]
+    """Up to ``limit`` photo keys of the operation past ``after`` that the view keeps, ascending (inside
+    ``project_tx``: row security adds the project). ``view`` and ``view_params`` are a built list's
+    ``where`` and ``params``: the hide rules, the locked folder and the project apply as on every photo list."""
+    rows = await session.execute(photo_keys_statement(op_id, after, limit, view), dict(view_params))
+    return [r[0] for r in rows]

@@ -58,6 +58,7 @@ from src.services.library import (
     timeline,
     today as today_service,
 )
+from src.services.library.annotations import run_photo_act, trash_act
 from src.services.library.calendar import albums as calendar_albums
 from src.services.library.meanings import browse, document
 from src.services.library.memories import featured, surfacing
@@ -102,6 +103,7 @@ SURFACE_CASES = {
     'map/cells': 'test_library_route_table: build() applies the view clauses',
     'trash': 'test_library_route_table: build() applies the view clauses',
     'albums/{album_id}/photos': 'test_library_route_table: build() applies the view clauses',
+    'operations/{op_id}': 'test_a_hide_rule_and_the_locked_folder_leave_the_photos_of_an_operation',
     'colours/{colour}/photos': 'test_colour_ranked: test_the_colour_list_leaves_out_what_every_list_leaves_out, and test_library_route_table: build() applies the view clauses',
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
@@ -164,6 +166,41 @@ async def test_a_hide_rule_leaves_every_list_and_count(world: dict[str, Any]) ->
             ExclusionRulePatch(enabled=False, expected_revision=rule.revision),
         )
     assert (await _timeline(world))[1:] == (PHOTOS, PHOTOS)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_hide_rule_and_the_locked_folder_leave_the_photos_of_an_operation(
+    world: dict[str, Any],
+) -> None:
+    """An operation that trashed five photos lists the trashed ones (the operation did it), but not a photo a
+    hide rule covers and not a photo that was locked since: the list rules of every photo list apply, whoever
+    asks."""
+    keys, ids, project = world['keys'], world['ids'], world['project']
+    touched = keys[:5]
+    done = await run_photo_act(
+        project, trash_act(), LibrarySelection(image_ids=[ids[k] for k in touched]), dry=False
+    )
+
+    assert done.op_id is not None
+    op_id = done.op_id
+
+    async def listed() -> list[str]:
+        async with async_session_factory()() as session:
+            detail = await operations.operation_detail(
+                session, project, op_id, cursor=None, limit=50
+            )
+        return [t.image_id for t in detail.photos]
+
+    assert sorted(await listed()) == sorted(ids[k] for k in touched), 'trashed photos are listed'
+    await create_person_rule(world, 'hide')  # Ana: the first two photos
+    assert sorted(await listed()) == sorted(ids[k] for k in touched[2:])
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET locked = true, hidden = true WHERE photo_key = %s',
+        touched[4],
+    )
+    assert sorted(await listed()) == sorted(ids[k] for k in touched[2:4])
 
 
 @pytest.mark.db

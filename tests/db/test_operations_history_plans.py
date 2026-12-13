@@ -65,6 +65,17 @@ def _claims(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+@seeded('photo_state')
+def _photo_state(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The state row of every photo the claims name: the detail joins each to it by the primary key."""
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        "SELECT %(base)s + g * 1000 + s, %(p)s, TIMESTAMP '2015-01-01' + g * interval '1 minute', 1, now() "
+        'FROM generate_series(1, %(n)s) g, generate_series(1, %(per)s) s',
+        {'p': project, 'base': base, 'n': OPERATIONS, 'per': PHOTOS_PER_OPERATION},
+    )
+
+
 def _sql(statement: Any) -> str:
     return str(
         statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
@@ -110,8 +121,23 @@ def test_my_operations_find_their_claims_by_operation(planner) -> None:
 
 
 def test_the_photos_of_one_operation_read_the_operation_claims(planner) -> None:
+    from src.db.queries.library_filter import LibraryScope
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.services.library import query
+
     conn, params = planner
     found = conn.execute("SELECT md5('op-0-1')::uuid").fetchone()
     assert found is not None
-    plan = explain(conn, _sql(photo_keys_statement(found[0], 0, 51)), {}, project=params['p'])
+    # the statement the detail runs: the list rules of ``query.build`` (the project and the locked folder) are its
+    # conjuncts over ``photo_state s``
+    view = query.build(
+        LibraryScope(project_id=params['p'], location_policy='store'),
+        query.ListSpec(LibraryFilterSpec(visibility='unlocked')),
+    )
+    compiled = photo_keys_statement(found[0], 0, 51, view.where).compile(
+        dialect=postgresql.dialect()
+    )
+    plan = explain(conn, str(compiled), {**compiled.params, **view.params}, project=params['p'])
     _check(plan, 'uq_claims_op_subject')
+    assert 'pk_photo_state' in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan

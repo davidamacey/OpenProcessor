@@ -22,6 +22,7 @@ from src.db.repos.records import RecordNotFoundError, get_label_operation
 from src.db.session import async_session_factory, current_actor, project_tx
 from src.domain import people_words
 from src.domain.automation_words import undo_sentence as automation_undo_sentence
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_operations import (
     AUTOMATION_RUN,
     EXCLUSION_RULE_DELETE,
@@ -54,12 +55,12 @@ from src.services.library import (
     exclusions,
     imports,
     media_trash,
+    query,
     stacks,
 )
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
 from src.services.library.calendar import albums as calendar_albums
 from src.services.library.people import faces_drawn
-from src.services.library.query import library_scope
 from src.services.library.tiles import keyed_tiles_for
 from src.services.record.human import undo_gallery_operation
 
@@ -184,7 +185,9 @@ async def operation_detail(
 
     The photos are the subjects of the operation's claims (the walk of
     :func:`~src.services.record.human.undo_gallery_operation`), so an undone operation still names
-    them. Only tiles are served: no face, score or position beyond the tile's own badges.
+    them. Only tiles are served: no face, score or position beyond the tile's own badges. The photos
+    pass the library's list rules (``query.build``): a hide rule or the locked folder leaves a photo
+    out, a trashed photo stays in.
 
     Raises:
         OperationNotFoundError: no such listed operation of this project (404).
@@ -196,12 +199,19 @@ async def operation_detail(
     sort_id = f'{_PHOTOS_SORT}{key}'
     after = _photos_after(cursor, sort_id)
     async with project_tx(session, project):
+        scope = await query.library_scope(session, project)
+        # the list rules of every photo list: the project, the hide rules and the locked folder. An operation's
+        # photos may be trashed, hidden or archived by it, so the views are not applied; a locked photo is
+        # never listed here, whoever asks.
+        view = query.build(scope, query.ListSpec(LibraryFilterSpec(visibility='unlocked')))
         row = await get_label_operation(session, project, key)
         if row is None or row.kind not in LISTED_OPERATION_KINDS:
             raise OperationNotFoundError(op_id)
-        keys = await operation_photo_keys(session, key, after=after, limit=limit + 1)
+        keys = await operation_photo_keys(
+            session, key, after=after, limit=limit + 1, view=view.where, view_params=view.params
+        )
         page = keys[:limit]
-        tiles = await keyed_tiles_for(session, await library_scope(session, project), page)
+        tiles = await keyed_tiles_for(session, scope, page)
     return OperationDetail(
         op_id=str(key),
         kind=row.kind,
