@@ -32,6 +32,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.ingest_gpu_decode import call_frame_engine, crop_embed_spec
+from src.services.detection.crop_quality import BoxQuality, box_quality
 from src.services.library.encoder_choice import project_encoder
 from src.utils.task_group import run_all
 
@@ -67,8 +68,9 @@ async def _photo_vectors(
     storage_key: str,
     boxes: list[RegionBox],
     slots: asyncio.Semaphore,
-) -> np.ndarray | None:
-    """The vectors of ``boxes`` of the photo ``storage_key``, one row per box; ``None`` when the
+) -> tuple[np.ndarray, list[BoxQuality | None]] | None:
+    """The vectors of ``boxes`` of the photo ``storage_key``, one row per box, with each box's measures
+    (``None`` for a box the engine counted no pixel in); ``None`` when the
     engine cannot read the photo or answers the wrong rows (those boxes carry no vector; the
     backfill picks them up). Any exception of one photo stays with that photo, so one bad source
     never fails the flush or the writer behind it (#374); cancellation still propagates."""
@@ -84,7 +86,12 @@ async def _photo_vectors(
             vectors = np.asarray(answer.outputs[engine_out.CROP_EMBEDDINGS], np.float32)
             if vectors.ndim != 2 or vectors.shape[0] != len(boxes):
                 return None
-            return np.asarray(_l2_normalize(vectors))
+            blur = np.asarray(answer.outputs[engine_out.BLUR_SUMS]).reshape(-1, 3)
+            exposure = np.asarray(answer.outputs[engine_out.BOX_EXPOSURE]).reshape(-1, 3)
+            if blur.shape[0] != len(boxes) + 1 or exposure.shape[0] != blur.shape[0]:
+                return None
+            measures = [box_quality(b, e) for b, e in zip(blur[1:], exposure[1:], strict=True)]
+            return np.asarray(_l2_normalize(vectors)), measures
         except Exception as exc:
             logger.warning(
                 'region_embed_photo_failed',
@@ -115,11 +122,14 @@ async def embed_written_regions(tasks: list[_ItemTask], engine: Any) -> None:
     found = await run_all(
         [_photo_vectors(engine, plan, p, [b for _, b in by_path[p]], slots) for p in paths]
     )
-    for path, vectors in zip(paths, found, strict=True):
-        if vectors is None:
+    for path, answered in zip(paths, found, strict=True):
+        if answered is None:
             continue
-        for (t, b), vector in zip(by_path[path], vectors, strict=True):
+        vectors, measures = answered
+        for (t, b), vector, measure in zip(by_path[path], vectors, measures, strict=True):
             t.box_vectors[b.box_id] = np.asarray(vector, dtype=float).tolist()
+            if measure is not None:
+                t.box_quality[b.box_id] = measure
 
 
 __all__ = ['ENGINE_CALLS_IN_FLIGHT', 'embed_written_regions']

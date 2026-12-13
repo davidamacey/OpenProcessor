@@ -51,6 +51,14 @@ class QualityValues:
     strongest first; empty when no colour is prominent, ``None`` when the engine did not count colours."""
 
 
+def exposure_shares(pixels: int, dark: int, bright: int) -> tuple[float, float] | None:
+    """The dark and bright shares of a box from its ``box_exposure`` row (pixels, dark, bright); ``None``
+    when the row counts no pixel (a box the engine cut nothing for), so no share is invented."""
+    if pixels <= 0:
+        return None
+    return dark / pixels, bright / pixels
+
+
 def sharpness_from_sums(pixels: int, total: int, squares: int, width: int, height: int) -> float:
     """The Laplacian variance of a ``width`` x ``height`` picture from its exact integer sums; 0.0
     when a side is under 2 pixels or there are no pixels."""

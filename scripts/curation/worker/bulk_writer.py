@@ -392,6 +392,7 @@ async def _item_result(
         return None, results
     new_boxes = []
     for box in boxes:
+        measure = task.box_quality.get(box.box_id)
         texts = []
         for reading in gate.admit(_box_texts(box, task, gate.run_id)):
             analyser = await analysers.get(reading.pop('analyser'))
@@ -407,6 +408,9 @@ async def _item_result(
                 confidence=box.confidence,
                 rejection_reason=box.rejection_reason,
                 texts=texts,
+                sharpness=None if measure is None else measure.sharpness,
+                exposure_dark=None if measure is None else measure.dark,
+                exposure_bright=None if measure is None else measure.bright,
             )
         )
     return RegionItemResult(item_key, region_analyser, new_boxes, results), []

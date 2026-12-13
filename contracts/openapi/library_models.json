@@ -17116,6 +17116,20 @@
             "default": null,
             "title": "Max Area"
           },
+          "max_box_exposure": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Box Exposure"
+          },
           "max_rank": {
             "anyOf": [
               {
@@ -17155,6 +17169,19 @@
             ],
             "default": null,
             "title": "Min Blur Ratio"
+          },
+          "min_box_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Box Sharpness"
           },
           "near_dup_group": {
             "anyOf": [

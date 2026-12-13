@@ -17,6 +17,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -100,6 +101,9 @@ class Detection(Base):
     keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
     # The track of the still box this detection was made from (``video_object_tracks``); revision 0079 adds the column.
     track_no: Mapped[int | None] = mapped_column(Integer)
+    # The share of the box's pixels at or below the dark cut and at or above the bright cut; revision 0087.
+    exposure_dark: Mapped[float | None] = mapped_column(REAL)
+    exposure_bright: Mapped[float | None] = mapped_column(REAL)
 
 
 Index(
@@ -114,6 +118,20 @@ Index(
     Detection.project_id,
     Detection.analyser_id,
     Detection.blur_lap_ratio,
+    Detection.item_key,
+)
+Index(
+    'ix_detections_exposure',
+    Detection.project_id,
+    Detection.analyser_id,
+    func.greatest(Detection.exposure_dark, Detection.exposure_bright),
+    Detection.item_key,
+)
+Index(
+    'ix_detections_sharpness',
+    Detection.project_id,
+    Detection.analyser_id,
+    Detection.blur_lap_var,
     Detection.item_key,
 )
 Index(

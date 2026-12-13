@@ -183,6 +183,8 @@ class ItemDoc(BaseModel):
     crop_area_norm: float | None = None
     blur_lap_ratio: float | None = None
     clarity_label: Literal['soft', 'clear', 'sharp'] | None = None
+    # "Dark", "Bright" or "Well exposed": the box's dark and bright pixel shares, in words.
+    exposure_label: str | None = None
     rank_label: str | None = None
     proposal_name: str | None = None
     # The detector's own answer (set at ingest, never overwritten by a relabel):

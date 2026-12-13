@@ -428,6 +428,8 @@ const CASES: [string, string[]][] = [
       max_rank: true,
       min_area: true,
       min_blur_ratio: true,
+      min_box_sharpness: true,
+      max_box_exposure: true,
       missing_provenance: true,
       missing_status: true,
       needs_new_class: true,

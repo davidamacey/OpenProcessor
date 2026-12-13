@@ -293,6 +293,9 @@ class PreparedImage:
     ledger row's ``done`` (``None``: no pose pass ran on this photo in this call)."""
     video_still: VideoStillOrigin | None = None
     """The finders of the boxes of a video's kept still, when this photo is one (a send from a library's video)."""
+    box_exposures: list[tuple[float, float] | None] | None = None
+    """Per item, the ``(dark, bright)`` shares of its box (``None`` for a box the engine counted no pixel in);
+    ``None`` when the photo's frame carried no per-box exposure."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -344,6 +347,7 @@ async def prepare_image(
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
         detector_errors or [], open_vocab, import_origin, replaces, pose, video_still,
+        [frame.box_exposure(item) for item in items],
     )  # fmt: skip
 
 

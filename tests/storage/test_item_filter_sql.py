@@ -57,6 +57,8 @@ CORE_SAMPLES: dict[str, object] = {
     'review_dismissed': False,
     'audit_outcome': ['agree'],
     'min_blur_ratio': 0.5,
+    'min_box_sharpness': 40.0,
+    'max_box_exposure': 0.25,
     'classifier_conf_lt': 0.4,
     'detector_class_names': ['traffic light'],
     'detector_conf_min': 0.1,
@@ -260,3 +262,13 @@ def test_has_pose_reads_the_key_points_of_the_items_detections_and_its_negation_
     assert 'd.item_key = s.item_key' in yes
     assert no == f'NOT {yes}'
     assert not _build(has_pose=None).where
+
+
+def test_the_box_quality_filters_hide_only_measured_boxes_past_the_limit() -> None:
+    sharp = _build(min_box_sharpness=40.0)
+    assert 'd.blur_lap_var < :' in sharp.where
+    assert sharp.where.startswith('NOT EXISTS')
+    assert 40.0 in sharp.params.values()
+    dark = _build(max_box_exposure=0.25)
+    assert 'greatest(d.exposure_dark, d.exposure_bright) > :' in dark.where
+    assert 0.25 in dark.params.values()

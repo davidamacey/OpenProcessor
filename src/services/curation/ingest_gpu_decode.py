@@ -50,6 +50,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.domain.quality_signals import exposure_shares
 from src.domain.suppression import SuppressionSettings
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
@@ -154,6 +155,8 @@ class GpuDecodeFrame:
     """The frame vector; ``None`` when the recipe runs no ``embed_frame``."""
     crop_embeddings: np.ndarray | None
     blur_sums: np.ndarray
+    exposure_sums: np.ndarray
+    """``box_exposure``: ``[pixels, dark, bright]`` in the rows of ``blur_sums``."""
     det_of: dict[int, int] = field(default_factory=dict)
     embedded: np.ndarray | None = None
     """Per detection, whether the engine embedded its crop (a plan with ``embed_classes`` skips
@@ -184,6 +187,11 @@ class GpuDecodeFrame:
     def box_var(self, item: DetectedItem) -> float | None:
         n, total, squares = (int(v) for v in self.blur_sums[1 + self._row(item)])
         return variance_from_sums(n, total, squares) if n > 0 else None
+
+    def box_exposure(self, item: DetectedItem) -> tuple[float, float] | None:
+        """The ``(dark, bright)`` shares of the item's box; ``None`` when the engine counted no pixel in it."""
+        pixels, dark, bright = (int(v) for v in self.exposure_sums[1 + self._row(item)])
+        return exposure_shares(pixels, dark, bright)
 
     def crop_embedding(self, item: DetectedItem) -> np.ndarray | None:
         if self.crop_embeddings is None:
@@ -682,6 +690,9 @@ async def run_engine_stage(
         whole_embedding=None if whole is None else _l2_normalize(whole.astype(np.float32)),
         crop_embeddings=crops,
         blur_sums=out[engine_out.BLUR_SUMS].reshape(-1, 3)
+        if cut_crops
+        else np.zeros((1 + n, 3), np.int64),
+        exposure_sums=out[engine_out.BOX_EXPOSURE].reshape(-1, 3)
         if cut_crops
         else np.zeros((1 + n, 3), np.int64),
         det_of={id(item): i for i, item in enumerate([*items, *people])},

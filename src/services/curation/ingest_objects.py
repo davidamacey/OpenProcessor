@@ -200,6 +200,8 @@ def detection_row(
     """The object's ``detections`` row; every row names the open-vocabulary columns (attach
     writes one column set per call), set only for an open-vocabulary run's object."""
     item, box_var = p.items[idx], p.box_vars[idx]
+    exposure = p.box_exposures[idx] if p.box_exposures is not None else None
+    dark, bright = exposure if exposure is not None else (None, None)
     still = p.video_still is not None and analyser_id in p.video_still.analysers.values()
     outline = item.extra_fields.get('mask_polygon') if open_vocab or still else None
     # an import's own boxes, and the detector's boxes it proposed (``proposed_by_import``): an
@@ -220,6 +222,8 @@ def detection_row(
         'blur_lap_var': box_var,
         'blur_lap_ratio': blur_ratio(box_var, p.full_var),
         'blur_full_var': p.full_var,
+        'exposure_dark': dark,
+        'exposure_bright': bright,
         'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
         'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
         'keypoints': item.extra_fields.get('keypoints'),
