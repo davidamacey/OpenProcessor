@@ -16,7 +16,7 @@ import Testing
 
   private func answer(_ rig: BackupRig, _ key: ResourceKey, status: UInt16, body: Data = Data()) throws {
     _ = try CoreLedger(backup: rig.backup).answered(
-      key, status: status, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: body,
+      key, status: status, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: body,
       now: Int64(Date().timeIntervalSince1970))
   }
 

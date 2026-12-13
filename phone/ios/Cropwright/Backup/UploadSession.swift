@@ -365,7 +365,7 @@ struct StubUploader: Uploader {
         refusing
         ? try? ledger.answered(key, status: 409, headers: [], body: Self.refusal, now: now)
         : try? ledger.answered(
-          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: now)
+          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: now)
       exporter.remove(key)
       if case .accepted? = answer { onEnded(key, .accepted) } else { onEnded(key, .failed) }
     }

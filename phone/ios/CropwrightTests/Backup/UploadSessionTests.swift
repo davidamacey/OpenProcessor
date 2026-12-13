@@ -81,7 +81,7 @@ import Testing
     #expect(rig.uploader.keys.count == 1)
     let still = try #require(rig.uploader.keys.first)
     _ = try CoreLedger(backup: rig.backup).answered(
-      still, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: 1)
+      still, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: 1)
     await rig.controller.run(.appOpen)
     #expect(rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo])
     let clip = try #require(rig.uploader.sent.withLock { $0.last?.request })
@@ -131,7 +131,7 @@ import Testing
     relaunched.received(Data("{}".utf8), task: 7)
     let url = try #require(URL(string: "https://photos.example.org:4617/phone/v1/uploads/7"))
     let response = HTTPURLResponse(
-      url: url, statusCode: 200, httpVersion: nil, headerFields: ["op-image-id": "img-7", "OP-Result": "ingested"])
+      url: url, statusCode: 200, httpVersion: nil, headerFields: ["op-image-id": "img-7", "OP-Result": "accepted"])
     relaunched.finished(task: 7, description: UploadSession.description(of: key), response: response, error: nil)
     relaunched.urlSessionDidFinishEvents(forBackgroundURLSession: URLSession.shared)
 
