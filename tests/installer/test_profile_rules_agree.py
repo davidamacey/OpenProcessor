@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 GPU_SH = REPO_ROOT / 'scripts' / 'lib' / 'gpu.sh'
 CLI_GPU_SH = REPO_ROOT / 'scripts' / 'lib' / 'cli_gpu.sh'
-PROFILES = ('minimal', 'small', 'standard', 'full')
+PROFILES = ('minimal', 'small', 'standard', 'library', 'full')
 CARD_GB = (8, 10, 12, 16, 24, 32, 48)
 
 # What nvidia-smi answers for one card: total MiB, used MiB.

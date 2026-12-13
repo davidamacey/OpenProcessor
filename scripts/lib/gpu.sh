@@ -130,6 +130,9 @@ get_profile_description() {
         standard)
             echo "16-24GB VRAM (RTX 4080, RTX 4090) - All models"
             ;;
+        library)
+            echo "16GB+ VRAM, no curation tier - Library models only, loaded on demand, lean batch and parallelism"
+            ;;
         full)
             echo "40GB+ VRAM (A6000, A100) - All models, max parallelism"
             ;;

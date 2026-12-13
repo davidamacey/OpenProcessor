@@ -661,10 +661,17 @@ def _table(call: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ('card_gb', 'profile'), [(12, 'small'), (24, 'standard'), (48, 'standard')]
+    ('card_gb', 'tiers', 'profile'),
+    [
+        (12, 'core cropwright render', 'small'),
+        (24, 'core cropwright render', 'library'),
+        (48, 'core cropwright render', 'library'),
+        (24, 'core curation cropwright render', 'standard'),
+        (48, 'core curation cropwright render', 'standard'),
+    ],
 )
-def test_the_planned_memory_lines_equal_the_tables(card_gb: int, profile: str) -> None:
-    mem = _mem_lines(printed_plan([(0, gb(card_gb), 0)], 'core cropwright render', 'force=1'))
+def test_the_planned_memory_lines_equal_the_tables(card_gb: int, tiers: str, profile: str) -> None:
+    mem = _mem_lines(printed_plan([(0, gb(card_gb), 0)], tiers, 'force=1'))
     triton_gb = _table(f'_engine_need_gb {profile}')
     pe_gb = _table('pe_need_gb 224')
     region, pool, _budget, lanes, _workers = _table(
@@ -740,3 +747,68 @@ def test_the_engine_follows_the_triton_card_and_the_larger_card_hosts_triton() -
     assert rc == 0
     assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '0'
     assert kv['OP_FRAME_ENGINE_INPUT_MIB'] == '64'
+
+
+# --- a library-only install is sized by what it runs (library GPU memory plan, mechanism 1) -----------------
+
+LIBRARY_TIERS = 'core cropwright render'
+LIBRARY_SIZES = {
+    'OP_FRAME_ENGINE_INPUT_MIB': '512',
+    'OP_FRAME_ENGINE_POOL_MIB': '1536',
+    'OP_FRAME_ENGINE_BUDGET_MIB': '1024',
+    'OP_FRAME_ENGINE_LANES': '8',
+    'OP_FRAME_ENGINE_WORKERS': '8',
+}
+
+
+@pytest.mark.parametrize('host', ['1x16', '1x24', '1x32', '1x40', '1x48', '2x24', '2x48'])
+def test_a_library_only_install_on_a_big_card_gets_the_library_profile_and_its_sizes(
+    host: str,
+) -> None:
+    rc, kv, _ = plan(HOSTS[host], LIBRARY_TIERS)
+    assert rc == 0
+    assert kv['GPU_PROFILE'] == 'library'
+    assert {key: kv[key] for key in LIBRARY_SIZES} == LIBRARY_SIZES
+
+
+@pytest.mark.parametrize(
+    ('host', 'profile'),
+    [('1x24', 'standard'), ('1x48', 'standard'), ('2x24', 'standard'), ('2x48', 'full')],
+)
+def test_the_curation_tier_keeps_the_card_sized_profile(host: str, profile: str) -> None:
+    rc, kv, _ = plan(HOSTS[host], 'core curation cropwright render')
+    assert rc == 0
+    assert kv['GPU_PROFILE'] == profile
+    assert kv['OP_FRAME_ENGINE_INPUT_MIB'] != LIBRARY_SIZES['OP_FRAME_ENGINE_INPUT_MIB']
+
+
+def test_a_card_below_the_standard_profile_keeps_its_own_profile() -> None:
+    rc, kv, _ = plan(HOSTS['1x12'], LIBRARY_TIERS)
+    assert rc == 0
+    assert kv['GPU_PROFILE'] == 'small'
+
+
+def test_an_explicit_profile_wins_over_the_library_rule() -> None:
+    rc, kv, _ = plan(HOSTS['1x48'], LIBRARY_TIERS, 'profile=full')
+    assert rc == 0
+    assert kv['GPU_PROFILE'] == 'full'
+    assert kv['OP_FRAME_ENGINE_LANES'] == '16'
+
+
+def test_the_library_models_need_what_the_gpu_plan_table_says() -> None:
+    done = subprocess.run(
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _engine_need_gb library'],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.stdout.strip() == '5'
+
+
+def test_pe_must_fit_beside_the_library_profile_models() -> None:
+    """The engine's need is the library's own (5 GB), so a 16 GB card holds PE-Core beside it and no consent
+    for MobileCLIP is asked where it is not needed."""
+    rc, kv, _ = plan(HOSTS['1x16'], LIBRARY_TIERS)
+    assert rc == 0
+    assert kv['ENCODER_SETS'] == 'pe'

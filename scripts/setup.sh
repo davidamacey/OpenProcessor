@@ -146,7 +146,7 @@ Usage: ./scripts/setup.sh [OPTIONS]
 
 Options:
   --yes, -y           Skip confirmation prompts (auto-accept defaults)
-  --profile=NAME      Force GPU profile (minimal, small, standard, full)
+  --profile=NAME      Force GPU profile (minimal, small, standard, library, full)
   --gpu=ID            Use specific GPU ID (default: 0)
   --footprint=NAME    tiny, small or standard: write that footprint's values (workers, memory, engine
                       preload) into a new .env; exits 4 when this host is below its floors.

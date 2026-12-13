@@ -280,7 +280,9 @@ def test_a_different_footprint_rewrites_the_values_of_the_old_one(shimmed: Shimm
         == 0
     )
     assert env_file(shimmed)['OP_MODEL_ON_DEMAND'] == 'true'
-    done = configure(shimmed, '--footprint', 'standard', tiers='core', OP_HOST_MEM_MB=RAM_64G)
+    done = configure(
+        shimmed, '--footprint', 'standard', tiers='core,curation', OP_HOST_MEM_MB=RAM_64G
+    )
     assert done.returncode == 0, done.stdout + done.stderr
     env = env_file(shimmed)
     assert env['OP_FOOTPRINT'] == 'standard'
@@ -357,7 +359,7 @@ def test_an_engine_gpu_plan_sizes_the_profile_from_the_engine_card(shimmed: Shim
         'home',
         '--gpu-plan',
         'engine=0',
-        tiers='core,cropwright',
+        tiers='core,curation,cropwright',
         OP_HOST_MEM_MB=RAM_64G,
     )
     assert done.returncode == 0, done.stdout + done.stderr
@@ -365,3 +367,14 @@ def test_an_engine_gpu_plan_sizes_the_profile_from_the_engine_card(shimmed: Shim
     assert env['OP_FOOTPRINT'] == 'standard'
     assert env['GPU_PROFILE'] == 'full'
     assert env['OP_FRAME_ENGINE_LANES'] != '1'
+
+
+def test_a_footprint_cap_below_the_library_profile_still_wins() -> None:
+    """An install without the curation tier gets `library` in place of `standard` or `full`, never in place of
+    the smaller profile a footprint caps the card at."""
+    rc, kv = plan(49152, 0, 'footprint=small', tiers='core cropwright render')
+    assert rc == 0, kv
+    assert kv['GPU_PROFILE'] == 'small'
+    rc, kv = plan(49152, 0, 'footprint=standard', tiers='core cropwright render')
+    assert rc == 0, kv
+    assert kv['GPU_PROFILE'] == 'library'

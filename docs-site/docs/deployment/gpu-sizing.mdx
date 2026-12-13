@@ -34,7 +34,7 @@ wave. Details: [Footprint](https://github.com/davidamacey/OpenProcessor/blob/mai
 
 ## GPU profiles
 
-A profile (`micro`, `minimal`, `small`, `standard` or `full`) is a set of **frame engine model settings**. It
+A profile (`micro`, `minimal`, `small`, `standard`, `library` or `full`) is a set of **frame engine model settings**. It
 does not choose which models exist. `scripts/setup.sh` and the installer detect your
 GPU and pick one from the **free** VRAM of the frame engine's card. OCR is installed on every profile. The
 library's image encoder is chosen with `--encoder pe|mobileclip|both`: PE-Core where it fits next to the
@@ -49,7 +49,43 @@ line; PE-Core is installed with the `curation` tier or as the library encoder. W
 | `minimal` | under 12 GB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | smallest |
 | `small` | 12-15 GB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | smallest |
 | `standard` | 16-39 GB | RTX 4080, RTX 4090, 32 GB cards | 2 | 32 | smallest |
+| `library` | 16 GB+, no `curation` tier | RTX 4090, A6000 | 1 | 16 | library: 512 MiB region, 1,536 MiB pool, 8 lanes and workers |
 | `full` | 40 GB+ | A6000, A100 | 4 | 64 | working |
+
+`library` is not chosen from the card. The installer picks it in place of `standard` and `full` when the install has
+no `curation` tier (a library of photos only, for example `--tiers core,cropwright,render`): that install runs the
+photo-library stages, not the project side that clusters and labels with the whole model set, so it does not size or
+load as one. A card under 16 GB free keeps its own profile, `--profile` and the footprint's cap still win, and adding
+the `curation` tier on a later installer run moves the install back to the card's profile.
+
+### Memory budget per profile
+
+`vram_budget_mib` in each `config_templates/profiles/*.json` is the engine's own memory the profile is held to during an
+ingest (the process's memory, not the card's: other processes on the card are excluded). The installer, this page and the
+memory gate read that one number. The figures are proposals until the measurement wave replaces each with the measured
+peak rounded up to the next 128 MiB; a budget is never raised to make a run pass.
+
+| Profile | Budget (MiB) |
+|---|---|
+| `micro` | 3,277 |
+| `minimal` | 7,168 |
+| `small` | 10,752 |
+| `standard` | 14,336 |
+| `library` | 5,120 |
+| `full` | 10,240 |
+
+The targets for a `library` install (not yet measured): with the lean photo-library preset and PE-Core its peak stays
+within 5,120 MiB and, 360 seconds after the last photo, falls to about 2 GiB (the context, the colour table and the text
+tower stay; everything else unloads). The default preset adds the detector, crop encoder and plate models and needs about
+6.5 GiB at its peak. With MobileCLIP2-S2 the lean preset needs about 3.3 GiB.
+
+**Residency of a library install.** Without the `curation` tier the installer writes `OP_MODEL_ON_DEMAND=true` and
+`OP_MODEL_IDLE_UNLOAD_S=300` whatever the footprint, and the preload list derived at start is the text tower of the
+library encoder alone (`pe_text_encoder`, or `mobileclip2_s2_text_encoder` with `--encoder mobileclip`), so a search
+answers at once. Every other model loads when a stage needs it and unloads after 300 idle seconds
+([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). A value you set yourself in `.env`
+stays on a later run, and an install that sets `OP_MODEL_ON_DEMAND=false` keeps the full derived list, because a model
+that is neither preloaded nor loadable on demand is refused on its first call.
 
 `micro` is the GPU profile of the `tiny` footprint: it builds every engine with a 1 GB workspace and a max batch of
 4, keeps one instance of each model and the engine's smallest sizes. Its peak on a card held to 3.2 GiB free is

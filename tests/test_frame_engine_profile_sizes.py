@@ -46,7 +46,7 @@ SETTING_RANGES = {
     )['ranges']
 }
 PROFILES = ROOT / 'config_templates' / 'profiles'
-NAMES = ('micro', 'minimal', 'small', 'standard', 'full')
+NAMES = ('micro', 'minimal', 'small', 'standard', 'library', 'full')
 #: The profiles whose card floor and model memory the installer already knows (``_engine_need_gb``,
 #: ``_profile_min_free_gb``). ``micro`` is the tiny footprint's profile: its floor is the footprint
 #: table's ``MIN_FREE_VRAM_MIB`` (lane 8 reads it into the installer) and its engines' peak on a card
@@ -63,6 +63,10 @@ SETTINGS = ('input_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
 #: The free memory each profile's own models need (setup-openprocessor.sh _engine_need_gb).
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
+#: The ``library`` profile (a library-only install, no curation tier): eight workers each get the 64 MiB
+#: window the largest first round needs (the region is split by the workers), the pool and budget hold one
+#: photo of the largest frame with room to spare, and eight decode lanes.
+LIBRARY = (512, 1536, 1024, 8, 8)
 #: Region, pool cap, frame budget, lanes, workers: what the formulas below give for one photo of
 #: ``POOL_SIZED_FOR_MEGAPIXELS`` (``_smallest_budget_mib``, ``_smallest_pool_mib``), and the
 #: region that holds the largest first round the product sends (``_largest_first_round_bytes``).
@@ -264,7 +268,7 @@ def test_every_profile_sizes_the_engine_and_has_no_prep_instances(name: str) -> 
     profile = _profile(name)
     assert 'gpu_image_prep_instances' not in profile
     assert 'ingest_gpu_decode' not in profile
-    assert _sizes(name) == (WORKING if name == 'full' else SMALLEST)
+    assert _sizes(name) == {'full': WORKING, 'library': LIBRARY}.get(name, SMALLEST)
 
 
 def test_the_mirror_of_the_engines_frame_budget_rule_equals_its_goldens() -> None:
@@ -309,11 +313,15 @@ def test_every_profiles_region_holds_the_largest_first_round_and_chunk_the_produ
     (``engine/crates/frame_engine/src/photo/calls.rs``). With one worker the window is the whole region,
     so the region alone must hold the largest first round and the largest chunk of a plan the
     product sends. The smallest region is that need rounded up to a power of two."""
-    region = _sizes(name)[0] * lane_budget.MIB
+    region_mib, _pool, _budget, _lanes, workers = _sizes(name)
+    region = region_mib * lane_budget.MIB
     need = max(_largest_first_round_bytes(), _largest_chunk_bytes())
     assert region >= need
     if name != 'full':
-        assert region == 1 << (need - 1).bit_length()
+        # The window of a photo is the region over the workers (``engine/mod.rs``): it is the smallest power of
+        # two that holds the need, so a photo's first round is staged together whatever the worker count.
+        assert region % workers == 0
+        assert region // workers == 1 << (need - 1).bit_length()
 
 
 @pytest.mark.parametrize('name', ['micro', 'minimal', 'small', 'standard'])
@@ -399,6 +407,38 @@ def test_each_profiles_lanes_are_what_the_lane_arithmetic_gives(name: str) -> No
         profile['frame_engine_pool_mib'],
     )
     assert profile['frame_engine_lanes'] == want
+
+
+def test_the_library_lanes_fit_the_smallest_card_that_gets_the_profile() -> None:
+    """``library`` replaces ``standard`` and ``full`` (16 GB free and up) when the install has no curation tier;
+    its eight lanes are what the lane arithmetic gives on 16 GB free beside the library models (5,120 MiB, the
+    installer's ``_engine_need_gb library``), capped at the profile's own count."""
+    profile = _profile('library')
+    models = int(_sh('_engine_need_gb library')) * 1024
+    want = lane_budget.profile_lanes(
+        True,
+        16 * 1024,
+        models,
+        profile['frame_engine_input_mib'],
+        profile['frame_engine_pool_mib'],
+    )
+    assert want >= profile['frame_engine_lanes'] == LIBRARY[3]
+
+
+@pytest.mark.parametrize('name', NAMES)
+def test_every_profile_names_its_vram_budget_and_the_docs_table_repeats_it(name: str) -> None:
+    """``vram_budget_mib`` is the engine's own memory the profile is held to (``gpu_memory_budget.py``); the
+    gpu-sizing page lists the same number, so the installer, the page and the gate read one figure."""
+    budget = _profile(name)['vram_budget_mib']
+    assert isinstance(budget, int)
+    assert budget >= 1024
+    assert f'| `{name}` | {budget:,} |' in SIZING_DOC.read_text()
+
+
+def test_the_library_budget_is_the_plan_figure_and_below_the_project_profiles() -> None:
+    budgets = {name: _profile(name)['vram_budget_mib'] for name in NAMES}
+    assert budgets['library'] == 5120
+    assert budgets['library'] < budgets['full']
 
 
 def test_the_full_profiles_memory_does_not_lower_its_lanes() -> None:
