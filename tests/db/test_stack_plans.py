@@ -43,6 +43,8 @@ LARGE = {
     'photos',
     'photo_state',
     'photo_signals',
+    'photo_face_traits',
+    'photo_focus_grids',
     'near_dup_members',
     'near_dup_groups',
     'claims',
@@ -87,6 +89,7 @@ def _run(conn: Any, project: Any, profile: tuple[Any, int], status: str) -> Any:
 
 def _seed(conn: psycopg.Connection) -> dict[str, str]:
     project = seed.seed_library_query(conn)
+    seed.face_traits(conn, project)
     profile = make_profile(conn, project, 'near_dup_profile')
     runs = [
         _run(conn, project, profile, status) for status in ('superseded', 'superseded', 'current')
@@ -102,7 +105,20 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
             'FROM photos WHERE project_id = %s',
             (det, project),
         )
-    analyse(conn, 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals')
+        conn.execute(
+            'INSERT INTO photo_focus_grids (photo_key, project_id, analyser_id, cols, rows, grid) '
+            "SELECT photo_key, project_id, %s, 4, 4, decode(repeat('80', 16), 'hex') FROM photos "
+            'WHERE project_id = %s',
+            (analyser(conn, 'focus_grid', 'frame_engine_focus_grid', '1'), project),
+        )
+    analyse(
+        conn,
+        'near_dup_runs',
+        'near_dup_groups',
+        'near_dup_members',
+        'photo_signals',
+        'photo_focus_grids',
+    )
     return {'project': str(project), 'run': str(runs[-1])}
 
 
@@ -253,6 +269,11 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 repo.member_facts(session, members, plain.where, plain.params),
             )
             await step(
+                'facts of the members with the expression counts',
+                'pk_photo_face_traits',
+                repo.member_facts(session, members, plain.where, plain.params, traits=True),
+            )
+            await step(
                 'groups needing a top',
                 'ix_near_dup_groups_run',
                 repo.groups_needing_a_top(session, run, None, 500),
@@ -304,6 +325,11 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 'culling: signals of photos',
                 'pk_photo_signals',
                 culling.signals_of(session, members),
+            )
+            await step(
+                'culling: focus grids of photos',
+                'pk_photo_focus_grids',
+                culling.focus_grids_of(session, members),
             )
             await step(
                 'culling: groups of photos',

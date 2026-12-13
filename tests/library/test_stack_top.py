@@ -55,6 +55,8 @@ def _facts(key: int, **kw: Any) -> repo.MemberFacts:
         'exposure': None,
         'face_sharpness': None,
         'face_side_px': None,
+        'closed_faces': None,
+        'smiling_faces': None,
         'shown': True,
         'pick_group': None,
     }

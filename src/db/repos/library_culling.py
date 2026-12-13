@@ -5,7 +5,8 @@ Every read of a person's view takes the conjuncts ``query.build`` made over ``ph
 
 - ``blurry_page``: ``ix_photo_signals_blur (project_id, sharpness) WHERE sharpness IS NOT NULL`` for the
   photos below the limit, worst first, each probed in ``photo_state`` by its primary key.
-- ``free_in_view``, ``signals_of``: primary keys of ``photo_state`` and ``photo_signals``.
+- ``free_in_view``, ``signals_of``, ``focus_grids_of``: primary keys of ``photo_state``, ``photo_signals`` and
+  ``photo_focus_grids``.
 - ``groups_of_members``: ``pk_near_dup_members`` (run, purpose, member).
 - ``members_of_groups``: ``ix_near_dup_members_group`` joined to ``photo_state`` by its primary key.
 """
@@ -16,6 +17,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
+
+from src.domain.focus_grid import FocusGrid
 
 
 if TYPE_CHECKING:
@@ -111,6 +114,20 @@ async def signals_of(session: AsyncSession, photo_keys: Sequence[int]) -> dict[i
         )
         for r in found
     }
+
+
+async def focus_grids_of(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, FocusGrid]:
+    """The focus grid of each photo that has one (a photo stored before the grid, or a workspace's, has none)."""
+    if not photo_keys:
+        return {}
+    found = await session.execute(
+        text(
+            'SELECT photo_key, cols, rows, grid FROM photo_focus_grids '
+            'WHERE photo_key = ANY(:cul_keys)'
+        ),
+        {'cul_keys': list(photo_keys)},
+    )
+    return {int(r.photo_key): FocusGrid(int(r.cols), int(r.rows), bytes(r.grid)) for r in found}
 
 
 async def groups_of_members(

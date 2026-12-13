@@ -14,6 +14,7 @@ from src.domain.culling import (
     Reason,
     Thresholds,
     judge,
+    suggested_as,
 )
 
 
@@ -93,3 +94,36 @@ def test_a_measured_reason_reads_as_a_sentence_without_the_numbers() -> None:
     for reason in (blurry, clipped):
         assert not any(ch.isdigit() for ch in reason.sentence), reason.sentence
     assert Reason(COPY_LABEL).sentence == COPY_LABEL
+
+
+def test_a_blur_cause_is_words_on_the_blur_reason_and_adds_no_reason() -> None:
+    verdict = judge(Facts(sharpness=12.5), LIMITS)
+    caused = verdict.with_blur_cause('The faces are soft and the background is sharp')
+    assert [r.label for r in caused.reasons] == [BLUR_LABEL]
+    assert caused.suggest == verdict.suggest == 'reject'
+    (reason,) = caused.reasons
+    assert (reason.value, reason.threshold) == (12.5, 30.0)
+    assert reason.sentence == (
+        'Blurry: it is less sharp than your culling limit allows. '
+        'The faces are soft and the background is sharp'
+    )
+    assert judge(Facts(sharpness=12.5), LIMITS).reasons[0].sentence == (
+        'Blurry: it is less sharp than your culling limit allows'
+    )
+
+
+def test_a_cause_is_put_on_the_blur_reason_only() -> None:
+    verdict = judge(Facts(utility=True, sharpness=12.5, role='copy'), LIMITS)
+    caused = verdict.with_blur_cause('Soft everywhere')
+    assert [r.cause for r in caused.reasons] == [None, 'Soft everywhere', None]
+    assert judge(Facts(role='top'), LIMITS).with_blur_cause('x').reasons[0].cause is None
+
+
+def test_the_accepted_reasons_are_worded_in_a_fixed_order() -> None:
+    assert suggested_as([BLUR_LABEL]) == 'blurry'
+    assert suggested_as([COPY_LABEL, BLUR_LABEL]) == 'blurry or a near-copy of a better photo'
+    assert suggested_as([UTILITY_LABEL, BLUR_LABEL, COPY_LABEL]) == (
+        'a screenshot or a document, blurry or a near-copy of a better photo'
+    )
+    assert suggested_as([EXPOSURE_LABEL]) is None
+    assert suggested_as([]) is None

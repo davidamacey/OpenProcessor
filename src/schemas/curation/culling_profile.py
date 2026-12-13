@@ -13,7 +13,7 @@ from typing import Any, Final
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.domain.quality_signals import DEFAULT_BLUR_MAX
-from src.domain.stack_pick import DEFAULT_WEIGHT, TIER_HELP
+from src.domain.stack_pick import DEFAULT_WEIGHTS, TIER_HELP
 
 
 DEFAULT_EXPOSURE_MAX: Final = 0.25
@@ -24,7 +24,9 @@ class _Strict(BaseModel):
 
 
 def _weight(tier: str) -> Any:
-    return Field(default=DEFAULT_WEIGHT, ge=0, description=f'{TIER_HELP[tier]} 0 turns it off.')
+    return Field(
+        default=DEFAULT_WEIGHTS[tier], ge=0, description=f'{TIER_HELP[tier]} 0 turns it off.'
+    )
 
 
 class CullingThresholds(_Strict):
@@ -51,9 +53,13 @@ class CullingThresholds(_Strict):
 
 class CullingWeights(_Strict):
     """One weight per tier of the best pick, in the order the tiers decide. 0 turns a tier off, any
-    other value keeps it; the values never reorder the tiers."""
+    other value keeps it; the values never reorder the tiers. ``eyes_open`` is on by default (an owner
+    decision, 12 Dec 2026, not a measured pass: QB's bursts row scored 0.892 against its bar of 0.95) and a
+    person can set it to 0; ``smiles`` is 0 by default (no burst set measures it)."""
 
     utility: float = _weight('utility')
+    eyes_open: float = _weight('eyes_open')
+    smiles: float = _weight('smiles')
     face_sharpness: float = _weight('face_sharpness')
     exposure: float = _weight('exposure')
     face_size: float = _weight('face_size')

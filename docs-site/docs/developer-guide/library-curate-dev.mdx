@@ -40,4 +40,28 @@ behavior (levels, codes, counts, jobs) is in
 - **Holiday dates.** A yearly date given by holiday name is resolved when the rule is made, from
   `GET {L}/holidays` and the library's holiday country; changing the country later does not change an
   existing rule. The filter grammar of the library's rules is served by `GET {L}/rules/schema`.
+- **Best-pick tiers** (`src/domain/stack_pick.py`, one fixed order): `utility`, `eyes_open`, `smiles`,
+  `face_sharpness`, `exposure`, `face_size`, `sharpness`, `pixels`, `taken`. A profile weight of 0 turns a tier
+  off (`DEFAULT_WEIGHTS` names the default of each); it never reorders them. `eyes_open` keys on
+  `-closed_faces` and `smiles` on `smiling_faces` of `photo_face_traits`, and a member is `None` only with no
+  row, so a photo with no face (a row of zeros) never loses to a closed-eyes one. The counts are read by
+  `library_stacks.member_facts(..., traits=True)` only while `expressions_access.served` holds (faces on and not
+  covered in the app); otherwise nothing of them is read and both tiers decide nothing.
+  **Defaults.** `smiles` 0: no burst set measures whether more smiles is the frame people keep. `eyes_open` **1**
+  by owner decision (12 Dec 2026): the plan set it to 0 unless the burst check QB passed, and QB's bursts row
+  scored 0.892 against its bar of 0.95, so the default is a preference the person can turn off, not a
+  measured pass.
+- **No "Eyes closed" culling reason.** The reason, the `eyes_closed` profile switch and a culling eyes pass were
+  not built: QB frames (precision 0.742), QB bursts and QD0 missed their bars
+  (`docs/research/photo_quality_eval.md` R5c, `docs/research/sharpness_thresholds.md`). So `_PASSES` and `SORT_ID`
+  are unchanged and there is no `faces_soft` reject reason.
+- **Blur cause** (`src/domain/blur_cause.py`, pure; reads in `services/library/blur_causes.py`). From the focus
+  grid, the main faces (or the main detection) and `blur_max`: `faces_soft` / `subject_soft` (region median
+  byte under `SOFT_Q`, the 90th percentile of the other cells at or above the byte of `blur_max`) and `all_soft`
+  (90th percentile of all cells under it, unless the judged region is itself sharp). A sharp face on a soft
+  background has no cause. The words ride on the blur reason (`Reason.cause`) in the blur pass of the
+  suggestions; a photo with no grid has none. `SOFT_Q` is a starting value, not fitted: QD0 found no positive photo
+  in WIDER FACE, so the cause is words only. Faces are read only while `expressions_access.served` holds.
+- **Apply words.** `cull_act` records the accepted reason labels in `params['reasons']`;
+  `library_operations._annotate` words them ("Rejected 12 photos suggested as blurry").
 - A shipped set of things: `examples/meanings/default.json`.
