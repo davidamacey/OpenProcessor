@@ -11,8 +11,8 @@ field. Each model carries one example in ``json_schema_extra``; the frontend stu
 ``WIRE_MODELS`` is every model of the file; the exporter writes them into
 ``contracts/openapi/library_models.json``.
 
-What stays here: the filter and the selection, the photo tile and
-detail, the summary, the timeline, the acts, albums, places and facets. The trash is
+What stays here: the filter and the selection, the photo tile, the summary, the timeline, the acts, albums,
+places and facets. The photo's own detail page is ``library_photo_detail``. The trash is
 ``library_trash``; the saved rules and smart albums are ``library_rules``; the search and its
 suggestions are ``library_search``. The bases and example helpers are in ``wire_base``.
 """
@@ -23,14 +23,12 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from src.domain import phone_words
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
 from src.domain.colours import index_of
 from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
-from src.domain.motion_photo import MotionRefusalCode
 from src.domain.title_words import MAX_TITLE_CHARS
-from src.schemas.curation.phone_hints import PhotoHint
+from src.schemas.curation.privacy_display import RedactBox
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
@@ -351,6 +349,8 @@ class PhotoTile(LibraryResponse):
         duration_s=None,
         duration_words=None,
         preview_url=None,
+        redact=[],
+        redact_pending=False,
     )
 
     image_id: str
@@ -366,7 +366,9 @@ class PhotoTile(LibraryResponse):
         default=None, description='Photos in the stack the `stack` badge shows; null if none.'
     )
     motion_url: str | None = Field(
-        default=None, description='The clip of a Live or motion photo, for hover play; else null.'
+        default=None,
+        description='The clip of a Live or motion photo, for hover play; else null. Null too while the '
+        'in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.',
     )
     panorama: Literal['equirectangular'] | None = Field(
         default=None,
@@ -381,6 +383,16 @@ class PhotoTile(LibraryResponse):
     duration_s: float | None = Field(default=None, description='Length of a video; else null.')
     duration_words: str | None = Field(default=None, description='`duration_s` as `1:02`.')
     preview_url: str | None = Field(default=None, description='Silent hover preview, once made.')
+    redact: list[RedactBox] = Field(
+        default_factory=list,
+        description='The boxes to blur or cover while the in-app display action of faces or plates is '
+        '`blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.',
+    )
+    redact_pending: bool = Field(
+        default=False,
+        description='True while the analysis that finds the boxes of a covered subject has not settled: '
+        'draw a placeholder instead of the picture.',
+    )
 
 
 class PlaceRef(LibraryResponse):
@@ -423,245 +435,6 @@ class ObjectCount(LibraryResponse):
     @property
     def display_name(self) -> str:
         return class_display_name(self.class_name)
-
-
-class PhotoText(LibraryResponse):
-    model_config = example(ocr='TAP Air Portugal', available=True, failure=None, retry_scope=None)
-
-    ocr: str = Field(description='The text read in the photo; empty when none.')
-    available: bool = Field(
-        description='False while the text has not been read yet, and when the read failed (see `failure`).'
-    )
-    failure: str | None = Field(
-        default=None,
-        description='A plain sentence that says why the read failed; null unless it did.',
-    )
-    retry_scope: Literal['ocr'] | None = Field(
-        default=None,
-        description='The reprocess scope that reads the text again (`POST /images/{image_id}/reprocess` with '
-        '`scopes: [retry_scope]`); null when the read did not fail or no scope applies to this item.',
-    )
-
-
-PlateTextState = Literal['off', 'pending', 'done', 'none_found']
-
-
-class PhotoPlateText(LibraryResponse):
-    """What the plate reading found in a photo, for the info panel's one line. The readings
-    themselves come from `GET {L}/photos/{image_id}/plate_text`."""
-
-    model_config = example(state='done', count=2, to_check=1)
-
-    state: PlateTextState = Field(
-        description='`off` while plate reading is off for the library, `pending` until the photo '
-        'has been read, `done` when it holds a reading, `none_found` when it was read and holds none.'
-    )
-    count: int = Field(ge=0, description='Readings of the photo; 0 while `off`.')
-    to_check: int = Field(
-        ge=0, description='Readings whose two readers disagree: the person is asked to check them.'
-    )
-
-
-class AlbumRef(LibraryResponse):
-    model_config = example(album_id=ALBUM_ID, title='Portugal 2019')
-
-    album_id: str
-    title: str
-
-
-class PhotoAnnotations(LibraryResponse):
-    model_config = example(
-        favourite=False, pick='none', archived=False, hidden=False, locked=False, trashed_at=None
-    )
-
-    favourite: bool
-    pick: Pick
-    archived: bool
-    hidden: bool
-    locked: bool = Field(
-        description='The photo or video is in the locked folder. Only a session that unlocked the folder is answered a locked item at all.'
-    )
-    trashed_at: str | None
-
-
-class PhotoSignalWire(LibraryResponse):
-    """One scored signal of a photo, with the model that made it."""
-
-    model_config = example(value=0.82, model='sharpness', version='1')
-
-    value: float | str
-    model: str
-    version: str
-
-
-class PhotoFileWire(LibraryResponse):
-    """One other file of a photo: motion clip, edited copy, recipe, raw file or sidecar."""
-
-    model_config = example(
-        role='raw',
-        display_name='IMG_0042.RAF',
-        size_bytes=25_400_000,
-        format='RAF',
-        path='/curation/files/raw',
-    )
-
-    role: FileRole
-    display_name: str
-    size_bytes: int = Field(description='The size of the file as stored, in bytes.')
-    format: str = Field(
-        description='The kind of file in words: JPEG, HEIC, CR2, AAE; empty if none.'
-    )
-    path: str = Field(description='The served path of the file.')
-
-
-class PhotoPersonWire(LibraryResponse):
-    model_config = example(person_id=PERSON_ID, name='Ana', age_years=7)
-
-    person_id: str
-    name: str | None = Field(description='Null while the person is unnamed.')
-    age_years: int | None = Field(
-        default=None,
-        ge=0,
-        description='Their age when the photo was taken; null without a birth year or a date.',
-    )
-
-
-class PhotoFaceWire(LibraryResponse):
-    """One face of a photo, for the viewer's face boxes."""
-
-    model_config = example(face_id=FACE_ID, box=BOX, person_id=PERSON_ID, name='Ana')
-
-    face_id: str
-    box: list[float] = Field(min_length=4, max_length=4, description='Normalized x1, y1, x2, y2.')
-    person_id: str | None
-    name: str | None
-
-
-class PhotoMotion(LibraryResponse):
-    """The refusal of a motion photo's clip, served on its detail."""
-
-    model_config = example(
-        code='outside_file',
-        note='The motion clip is listed outside the file, so it was not taken out.',
-    )
-
-    code: MotionRefusalCode = Field(
-        description="The check's refusal: a clip that lies outside the file, is not a video, is too large or is "
-        'in a form not supported yet.'
-    )
-    note: str = Field(description='The served sentence for `code`.')
-
-
-class ExcludedBy(LibraryResponse):
-    """An exclusion rule that covers a photo, served on its detail."""
-
-    model_config = example(
-        rule_id='6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30', level='show_less', reason_label='Ana'
-    )
-
-    rule_id: str
-    level: ExclusionLevel
-    reason_label: str = Field(description='Served: why the rule covers the photo.')
-
-
-class PhotoDetail(LibraryResponse):
-    """One photo with its provenance."""
-
-    model_config = example(
-        image_id=IMAGE_ID,
-        file_name='IMG_0042.JPG',
-        file_size_bytes=4_200_000,
-        file_format='JPEG',
-        folder='Trips/2019',
-        source_state='present',
-        width=4000,
-        height=3000,
-        capture=sample(CaptureWire),
-        place=sample(PlaceWire),
-        objects=[sample(ObjectCount)],
-        text=sample(PhotoText),
-        plate_text=sample(PhotoPlateText),
-        title=None,
-        caption=None,
-        keywords=['Travel/Portugal'],
-        albums=[sample(AlbumRef)],
-        annotations=sample(PhotoAnnotations),
-        signals={'sharpness': sample(PhotoSignalWire)},
-        track_id=None,
-        near_dup_group_id=None,
-        preview_url=f'/curation/projects/holiday/library/photos/{IMAGE_ID}/preview',
-        file_url=f'/curation/projects/holiday/images/{IMAGE_ID}/file',
-        people=[sample(PhotoPersonWire)],
-        files=[sample(PhotoFileWire)],
-        faces=[sample(PhotoFaceWire)],
-        excluded_by=[sample(ExcludedBy)],
-        has_text_lines=True,
-        panorama=None,
-        motion=None,
-        media_kind='photo',
-        hdr_kind='gain_map',
-        hdr_label=phone_words.HDR_KIND_WORDS['gain_map'],
-        phone_hints=[sample(PhotoHint)],
-    )
-
-    image_id: str
-    file_name: str
-    file_size_bytes: int = Field(
-        description="The size of the photo's own (original) file in bytes."
-    )
-    file_format: str = Field(description='The kind of the original file in words: JPEG, HEIC, CR2.')
-    folder: str
-    source_state: SourceState
-    width: int
-    height: int
-    capture: CaptureWire = Field(description='Effective capture; its `*_source` fields say whence.')
-    place: PlaceWire | None
-    objects: list[ObjectCount]
-    text: PhotoText
-    plate_text: PhotoPlateText
-    title: str | None
-    caption: str | None
-    keywords: list[str] = Field(description='Keyword paths.')
-    albums: list[AlbumRef]
-    annotations: PhotoAnnotations
-    signals: dict[str, PhotoSignalWire]
-    track_id: str | None
-    near_dup_group_id: str | None
-    preview_url: str
-    file_url: str
-    people: list[PhotoPersonWire]
-    files: list[PhotoFileWire]
-    faces: list[PhotoFaceWire]
-    excluded_by: list[ExcludedBy] = Field(
-        default_factory=list, description='The rules that cover the photo; empty when none.'
-    )
-    has_text_lines: bool = Field(
-        default=False, description='Text lines with boxes can be had from `photos/{id}/text`.'
-    )
-    panorama: Literal['equirectangular'] | None = Field(
-        default=None,
-        description='The 360-degree kind: the GPano XMP `ProjectionType` value '
-        '(https://developers.google.com/streetview/spherical-metadata); else null.',
-    )
-    media_kind: MediaKind = Field(
-        default='photo', description='`video` for a video file; the viewer opens the video page.'
-    )
-    motion: PhotoMotion | None = Field(
-        default=None,
-        description='Why the clip of a motion photo was not taken out of the file; null for every other photo.',
-    )
-
-    hdr_kind: phone_words.HdrKind | None = Field(
-        default=None, description="Read from the file's tags; null until the photo has been read."
-    )
-    hdr_label: str | None = Field(
-        default=None, description='Served words for `hdr_kind`; else null.'
-    )
-    phone_hints: list[PhotoHint] = Field(
-        default_factory=list,
-        description="What phones read in the photo, after the server's own values and never merged "
-        'into them; empty when none.',
-    )
 
 
 class CoverageCount(LibraryResponse):

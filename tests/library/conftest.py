@@ -12,7 +12,8 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, new_project_record
 from src.db.repos import library_video_reads
-from src.services.library import first_reports
+from src.services.library import first_reports, tiles
+from src.services.privacy import redact_boxes
 
 
 if TYPE_CHECKING:
@@ -38,6 +39,22 @@ def _no_storyboards(monkeypatch: pytest.MonkeyPatch) -> None:
         return {}
 
     monkeypatch.setattr(library_video_reads, 'storyboards_by_photo_keys', none)
+
+
+@pytest.fixture(autouse=True)
+def _no_privacy_row_in_offline_tiles(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tile page reads the privacy row first; an offline test over a faked session shows every subject
+    (the database tier reads the real row, and ``test_tiles_redact`` and ``test_video_detail`` replace this read)."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+
+    async def show(*_a: Any) -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr(tiles, 'surface_styles', show)
+    monkeypatch.setattr(redact_boxes, 'surface_styles', show)
 
 
 @pytest.fixture(autouse=True)

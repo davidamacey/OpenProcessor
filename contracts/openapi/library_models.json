@@ -8085,6 +8085,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -9123,6 +9125,8 @@
                 "value": 0.12
               }
             ],
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "suggest": "reject",
             "taken_local": "2019-06-14T18:22:05",
@@ -9225,7 +9229,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -9270,6 +9274,20 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -9339,6 +9357,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "suggest",
           "reasons"
         ],
@@ -9383,6 +9403,8 @@
                     "value": 0.12
                   }
                 ],
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "suggest": "reject",
                 "taken_local": "2019-06-14T18:22:05",
@@ -11832,6 +11854,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -11940,7 +11964,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -11978,6 +12002,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -12038,6 +12076,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "evidence"
         ],
         "title": "ExclusionCandidatePhoto",
@@ -12075,6 +12115,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -14200,6 +14242,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -14244,6 +14288,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -14346,7 +14392,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -14384,6 +14430,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -14448,6 +14508,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "years_ago"
         ],
         "title": "FeaturedPhoto",
@@ -18891,6 +18953,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "score": 0.41,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -20815,6 +20879,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -22211,6 +22277,8 @@
                         "value": "92%"
                       }
                     ],
+                    "redact": [],
+                    "redact_pending": false,
                     "role": "cover",
                     "stack_size": null,
                     "taken_local": "2019-06-14T18:22:05",
@@ -22623,6 +22691,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -22736,7 +22806,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -22774,6 +22844,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -22834,6 +22918,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "mark"
         ],
         "title": "MemoryCandidate",
@@ -22865,6 +22951,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -23145,6 +23233,8 @@
                     "value": "92%"
                   }
                 ],
+                "redact": [],
+                "redact_pending": false,
                 "role": "cover",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -23384,6 +23474,8 @@
                 "value": "92%"
               }
             ],
+            "redact": [],
+            "redact_pending": false,
             "role": "cover",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -23509,7 +23601,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -23554,6 +23646,20 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "role": {
             "enum": [
@@ -23623,6 +23729,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "moment",
           "role",
           "caption",
@@ -24101,6 +24209,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -24187,6 +24297,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -24226,6 +24338,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -24339,7 +24453,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -24377,6 +24491,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -24437,6 +24565,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "moment"
         ],
         "title": "MomentTile",
@@ -25862,6 +25992,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -29082,6 +29214,7 @@
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
               }
             ],
+            "faces_hidden": false,
             "file_format": "JPEG",
             "file_name": "IMG_0042.JPG",
             "file_size_bytes": 4200000,
@@ -29160,10 +29293,13 @@
             },
             "plate_text": {
               "count": 2,
+              "hidden": false,
               "state": "done",
               "to_check": 1
             },
             "preview_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
+            "redact": [],
+            "redact_pending": false,
             "signals": {
               "sharpness": {
                 "model": "sharpness",
@@ -29223,6 +29359,12 @@
             },
             "title": "Faces",
             "type": "array"
+          },
+          "faces_hidden": {
+            "default": false,
+            "description": "True while the in-app display action of faces is `blur` or `hide`: `faces` and `people` are empty.",
+            "title": "Faces Hidden",
+            "type": "boolean"
           },
           "file_format": {
             "description": "The kind of the original file in words: JPEG, HEIC, CR2.",
@@ -29393,6 +29535,20 @@
             "title": "Preview Url",
             "type": "string"
           },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "signals": {
             "additionalProperties": {
               "$ref": "#/components/schemas/PhotoSignalWire"
@@ -29473,7 +29629,10 @@
           "motion",
           "hdr_kind",
           "hdr_label",
-          "phone_hints"
+          "phone_hints",
+          "redact",
+          "redact_pending",
+          "faces_hidden"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -30177,6 +30336,7 @@
         "examples": [
           {
             "count": 2,
+            "hidden": false,
             "state": "done",
             "to_check": 1
           }
@@ -30187,6 +30347,12 @@
             "minimum": 0,
             "title": "Count",
             "type": "integer"
+          },
+          "hidden": {
+            "default": false,
+            "description": "True while the in-app display action of plates is `blur` or `hide`: `count` and `to_check` are 0 and no reading is served.",
+            "title": "Hidden",
+            "type": "boolean"
           },
           "state": {
             "description": "`off` while plate reading is off for the library, `pending` until the photo has been read, `done` when it holds a reading, `none_found` when it was read and holds none.",
@@ -30209,7 +30375,8 @@
         "required": [
           "state",
           "count",
-          "to_check"
+          "to_check",
+          "hidden"
         ],
         "title": "PhotoPlateText",
         "type": "object"
@@ -30219,6 +30386,7 @@
         "description": "The photo's readings, vehicle by vehicle in key order, boxes in reading order; bounded.",
         "examples": [
           {
+            "hidden": false,
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "readings": [
               {
@@ -30244,6 +30412,12 @@
           }
         ],
         "properties": {
+          "hidden": {
+            "default": false,
+            "description": "True while the in-app display action of plates is `blur` or `hide`: `readings` is empty.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "image_id": {
             "title": "Image Id",
             "type": "string"
@@ -30258,7 +30432,8 @@
         },
         "required": [
           "image_id",
-          "readings"
+          "readings",
+          "hidden"
         ],
         "title": "PhotoPlateTextReadings",
         "type": "object"
@@ -30740,6 +30915,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -30841,7 +31018,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -30879,6 +31056,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -30938,7 +31129,9 @@
           "analysis_words",
           "duration_s",
           "duration_words",
-          "preview_url"
+          "preview_url",
+          "redact",
+          "redact_pending"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -33032,6 +33225,8 @@
             "ppi_level": "ok",
             "ppi_words": "Prints sharp at this size.",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -33133,7 +33328,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -33189,6 +33384,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -33249,6 +33458,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "ppi",
           "ppi_level",
           "ppi_words"
@@ -33282,6 +33493,8 @@
                 "ppi_level": "ok",
                 "ppi_words": "Prints sharp at this size.",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -38334,6 +38547,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -39244,6 +39459,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "score": 0.41,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -39284,6 +39501,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "score": 0.38,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -39398,7 +39617,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -39436,6 +39655,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "score": {
             "title": "Score",
@@ -39500,6 +39733,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "moment",
           "score"
         ],
@@ -43191,6 +43426,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -43849,6 +44086,8 @@
                   "Sharper faces",
                   "Fewer clipped pixels"
                 ],
+                "redact": [],
+                "redact_pending": false,
                 "score": 0.82,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -44012,6 +44251,8 @@
               "Sharper faces",
               "Fewer clipped pixels"
             ],
+            "redact": [],
+            "redact_pending": false,
             "score": 0.82,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -44122,7 +44363,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -44173,6 +44414,20 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "score": {
             "title": "Score",
@@ -44237,6 +44492,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "rank",
           "score",
           "contributions",
@@ -44270,6 +44527,8 @@
               "panorama": null,
               "pick": "none",
               "preview_url": null,
+              "redact": [],
+              "redact_pending": false,
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
               "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -44382,6 +44641,8 @@
                   "panorama": null,
                   "pick": "none",
                   "preview_url": null,
+                  "redact": [],
+                  "redact_pending": false,
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
                   "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -47603,6 +47864,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -48901,6 +49164,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -49987,6 +50252,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -50165,6 +50432,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -50271,7 +50540,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -50309,6 +50578,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -50373,6 +50656,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "trashed_at",
           "days_left"
         ],
@@ -51291,6 +51576,8 @@
               "panorama": null,
               "pick": "none",
               "preview_url": null,
+              "redact": [],
+              "redact_pending": false,
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
               "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -51364,6 +51651,8 @@
                   "panorama": null,
                   "pick": "none",
                   "preview_url": null,
+                  "redact": [],
+                  "redact_pending": false,
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
                   "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -52625,7 +52914,7 @@
               }
             ],
             "default": null,
-            "description": "The WebVTT metadata track of the scrubbing previews; null until made.",
+            "description": "The WebVTT metadata track of the scrubbing previews; null until made, and null while the in-app display action of faces or plates is `blur` or `hide`.",
             "title": "Storyboard Url"
           },
           "taken_local": {
@@ -53393,6 +53682,26 @@
           "next_from_s"
         ],
         "title": "VideoRedaction",
+        "type": "object"
+      },
+      "VideoRedactionQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/redaction``: where to start; the page before it was answered with `next_from_s`.",
+        "examples": [
+          {
+            "from_s": 0
+          }
+        ],
+        "properties": {
+          "from_s": {
+            "default": 0,
+            "description": "Seconds into the video where the page starts.",
+            "minimum": 0,
+            "title": "From S",
+            "type": "number"
+          }
+        },
+        "title": "VideoRedactionQuery",
         "type": "object"
       },
       "VideoRow": {

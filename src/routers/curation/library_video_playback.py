@@ -6,6 +6,7 @@
 - ``GET  {L}/videos/{image_id}/preview``           the silent hover-preview MP4, ``206`` for a ``Range`` request
 - ``GET  {L}/videos/{image_id}/hls/index.m3u8``    the HLS playlist (RFC 8216), a VOD list of every segment
 - ``GET  {L}/videos/{image_id}/hls/{name}``        ``init.mp4`` or one ``seg_NNNNN.m4s``
+- ``GET  {L}/videos/{image_id}/redaction``         the faces and plates the player blurs or covers while it plays
 
 ``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
 (``require_library``). The decision is ``src/domain/video_playback.py``; the files are sent after the
@@ -22,18 +23,20 @@ from typing import TYPE_CHECKING, Annotated, Final
 from fastapi import Depends, HTTPException, Query, Request, Response
 
 from src.config.project_context import current_project_id
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.video_codec import HLS_MIME
 from src.routers.curation._accel_send import accel_supported, send_stored_file
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._library_ids import missing, wire_uuid
 from src.schemas.curation.library_video import PlaybackPlan, PlaybackQuery, PlaybackRequest
+from src.schemas.curation.privacy_display import VideoRedaction, VideoRedactionQuery
 from src.services.library.scope import require_library
 from src.services.library.video import playback, prepared_files
 from src.services.library.video.files import CACHE_CONTROL
 from src.services.library.video.playback import REMUX_MIME, RETRY_AFTER_S
 from src.services.library.video.transcode import INDEX_NAME
+from src.services.privacy.video_redaction import read_redaction_of_video
 
 
 if TYPE_CHECKING:
@@ -183,3 +186,26 @@ async def _hls(request: Request, image_id: str, name: str) -> Response:
     )
     mime = HLS_MIME if name == INDEX_NAME else _SEGMENT_MIME
     return await _prepared_response(request, found, image_id, mime, name)
+
+
+@router.get(
+    '/library/videos/{image_id}/redaction',
+    response_model=VideoRedaction,
+    tags=_TAGS,
+    dependencies=_LIBRARY,
+)
+async def get_video_redaction_route(
+    image_id: str, query: Annotated[VideoRedactionQuery, Query()]
+) -> VideoRedaction:
+    """The spans the player draws over the video while it plays: for each face or plate whose in-app display
+    action is `blur` or `hide`, a box and a style over a stretch of time. Empty under `show`. `pending` is true
+    while the analysis that finds the boxes has not settled: the player shows the poster and does not start. A
+    long video is answered in pages; `next_from_s` is the `from_s` of the next one. 404 for an id this library
+    does not hold."""
+    project = current_project_id()
+    wanted = wire_uuid('video', image_id)
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = await read_redaction_of_video(session, project, wanted, from_s=query.from_s)
+    if found is None:
+        raise missing('video', image_id)
+    return found

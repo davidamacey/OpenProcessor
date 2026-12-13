@@ -14,7 +14,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from src.schemas.curation.wire_base import LibraryResponse, example, sample
+from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
 RedactKind = Literal['face', 'plate']
@@ -69,6 +69,16 @@ class RedactSpan(LibraryResponse):
         return self
 
 
+class VideoRedactionQuery(LibraryWire):
+    """``GET {L}/videos/{image_id}/redaction``: where to start; the page before it was answered with `next_from_s`."""
+
+    model_config = example(from_s=0)
+
+    from_s: float = Field(
+        default=0, ge=0, description='Seconds into the video where the page starts.'
+    )
+
+
 class VideoRedaction(LibraryResponse):
     """``GET {L}/videos/{image_id}/redaction``: the spans a player draws while the video plays, for the subjects whose
     in-app action is not `show`; paged by `from_s`."""
@@ -90,4 +100,4 @@ class VideoRedaction(LibraryResponse):
 
 # Listed by hand: ``library_organise`` (the photo tile and detail) nests ``RedactBox``, so this file cannot import its
 # ``collect_wire_models`` back.
-WIRE_MODELS = (RedactBox, RedactSpan, VideoRedaction)
+WIRE_MODELS = (RedactBox, RedactSpan, VideoRedactionQuery, VideoRedaction)

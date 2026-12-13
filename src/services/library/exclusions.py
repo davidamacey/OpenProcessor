@@ -80,7 +80,8 @@ from src.schemas.curation.library_curate import (
     ExclusionRules,
     ExclusionSubject,
 )
-from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
+from src.schemas.curation.library_organise import LibraryOpResponse
+from src.schemas.curation.library_photo_detail import ExcludedBy
 from src.services.curation.image_facts import face_thumbnail_url
 from src.services.library import query
 from src.services.library.exclusion_holiday import holiday_subject

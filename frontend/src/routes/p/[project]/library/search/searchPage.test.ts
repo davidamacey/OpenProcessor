@@ -103,6 +103,8 @@ const tile = {
   duration_s: null,
   duration_words: null,
   preview_url: null,
+  redact: [],
+  redact_pending: false,
 };
 
 async function settle(): Promise<void> {

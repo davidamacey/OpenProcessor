@@ -44,6 +44,7 @@ from src.services.library.video.objects import objects_of_video
 from src.services.library.video.track import choose_track
 from src.services.library.video.transcript_link import read_transcript, with_speakers
 from src.services.library.video.trims import trim_wire
+from src.services.privacy import redact_boxes
 
 
 if TYPE_CHECKING:
@@ -152,6 +153,18 @@ async def analysed_with(
     )
 
 
+async def _storyboard_url(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, video: Mapping[str, Any]
+) -> str | None:
+    """The scrubbing previews' track once a whole one is recorded, and never while faces or plates are blurred or
+    covered: the sheets are pictures with no box of their own (the routes refuse them as well)."""
+    if storyboard_files.recorded(video['storyboard']) is None:
+        return None
+    if await redact_boxes.surface_styles(session, project_id):
+        return None
+    return f'{project_api_base()}/library/videos/{to_wire(image_id)}/storyboard.vtt'
+
+
 async def read_video_detail(
     session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, transcode_on: bool
 ) -> VideoDetail | None:
@@ -192,9 +205,7 @@ async def read_video_detail(
         poster_url=_poster_url(video, analysis),
         objects=await objects_of_video(session, project_id, video['photo_key']),
         captions=await captions.tracks_of_video(session, project_id, image_id, video['photo_key']),
-        storyboard_url=None
-        if storyboard_files.recorded(video['storyboard']) is None
-        else f'{project_api_base()}/library/videos/{to_wire(image_id)}/storyboard.vtt',
+        storyboard_url=await _storyboard_url(session, project_id, image_id, video),
         transcript=transcript,
         trim=trim_wire(await video_trim_reads.trim_of(session, project_id, video['photo_key'])),
         highlight=await highlights.highlight_view(session, project_id, scope, video['photo_key']),

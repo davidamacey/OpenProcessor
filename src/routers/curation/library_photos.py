@@ -33,9 +33,9 @@ from src.schemas.curation.library_organise import (
     ByContentResponse,
     FileRole,
     LibrarySummary,
-    PhotoDetail,
     PhotoTextLines,
 )
+from src.schemas.curation.library_photo_detail import PhotoDetail
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.library import query

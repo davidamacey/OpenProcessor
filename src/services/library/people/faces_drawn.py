@@ -51,8 +51,8 @@ from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.fold_gallery_state import FaceRef
 from src.domain.library_operations import FACE_DRAW
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_organise import PhotoFaceWire
 from src.schemas.curation.library_people import PhotoFaceDrawn, PhotoFaceDrawRequest
+from src.schemas.curation.library_photo_detail import PhotoFaceWire
 from src.services import engine_inference
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.image_serving import find_photo

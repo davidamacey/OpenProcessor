@@ -21,6 +21,7 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation import (
     library_browse,
     library_organise as wire,
+    library_photo_detail,
     library_rules,
     library_search,
     library_trash,
@@ -33,17 +34,15 @@ from src.schemas.curation.library_organise import (
     CaptureLocationWire,
     CaptureWire,
     CountedPage,
-    ExcludedBy,
     LibraryFilter,
     LibraryResponse,
     LibrarySelection,
-    PhotoDetail,
-    PhotoMotion,
     PhotoTile,
     TimelineLocateQuery,
     TimelinePhotosQuery,
     sample,
 )
+from src.schemas.curation.library_photo_detail import ExcludedBy, PhotoDetail, PhotoMotion
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyRequest, TrashEmptyResponse
 from src.services.library import query
 
@@ -52,6 +51,7 @@ from src.services.library import query
 # (library_search) included
 ORGANISE = (
     *WIRE_MODELS,
+    *library_photo_detail.WIRE_MODELS,
     *library_browse.WIRE_MODELS,
     *library_rules.WIRE_MODELS,
     *library_trash.WIRE_MODELS,
@@ -318,9 +318,11 @@ def test_a_calendar_album_is_served_but_never_written_by_hand() -> None:
 
 
 def test_the_photo_person_has_an_age_that_defaults_to_none() -> None:
-    row = {k: v for k, v in sample(wire.PhotoPersonWire).items() if k != 'age_years'}
-    assert wire.PhotoPersonWire.model_validate(row).age_years is None
-    assert 'age_years' in sample(wire.PhotoPersonWire)
+    row = {
+        k: v for k, v in sample(library_photo_detail.PhotoPersonWire).items() if k != 'age_years'
+    }
+    assert library_photo_detail.PhotoPersonWire.model_validate(row).age_years is None
+    assert 'age_years' in sample(library_photo_detail.PhotoPersonWire)
 
 
 def test_the_search_answer_carries_collections_and_defaults_to_none_found() -> None:

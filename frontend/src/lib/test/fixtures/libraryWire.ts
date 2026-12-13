@@ -27,6 +27,8 @@ export function photoTile(id: string, over: Partial<PhotoTile> = {}): PhotoTile 
     duration_s: null,
     duration_words: null,
     preview_url: null,
+    redact: [],
+    redact_pending: false,
     ...over,
   };
 }

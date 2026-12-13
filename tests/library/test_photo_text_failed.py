@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from src.domain.text_read_words import FAILED_FALLBACK, failed_sentence
-from src.schemas.curation.library_organise import PhotoText
+from src.schemas.curation.library_photo_detail import PhotoText
 from src.services.library.photo_detail import photo_text
 
 

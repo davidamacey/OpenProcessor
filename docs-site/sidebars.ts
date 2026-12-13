@@ -182,6 +182,7 @@ const sidebars: SidebarsConfig = {
             'developer-guide/library-understand-dev',
             'developer-guide/library-prints-dev',
             'developer-guide/plate-text-dev',
+            'developer-guide/redaction',
             'developer-guide/send-to-project-dev',
           ],
         },

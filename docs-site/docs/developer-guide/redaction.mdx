@@ -1,0 +1,63 @@
+---
+sidebar_position: 17
+title: Redaction (developers)
+---
+
+# Redaction of faces and plates, for developers
+
+The privacy settings give each subject (`face`, `plate`) one action per surface: `show`, `blur` or `hide`
+(served as the style `cover`). This page is what the app serves for the surface `in_app`, and why. The
+decision core is `src/domain/privacy_display.py`; the settings route is described in
+[Privacy and location](../guides/privacy-and-location.mdx). `{L}` is `/curation/projects/{project}/library`.
+
+## What the app serves
+
+The backend decides and the frontend draws. Nothing is cut in the stored bytes: the owner's own screens draw a
+blur or a cover over a box the server names, so the owner keeps the original. Everything a person outside the
+account receives is a different path (a burned copy) and is not served here.
+
+| Where | What it carries |
+|---|---|
+| `PhotoTile` (every grid) | `redact` (a list of `RedactBox`), `redact_pending`; `motion_url` is `null` while any subject is covered |
+| `PhotoDetail` | the same two fields, and `faces_hidden`: `faces` and `people` are empty; `plate_text.hidden` |
+| `GET {L}/photos/{image_id}/plate_text` | `hidden: true` and no readings |
+| `GET {L}/videos/{image_id}/redaction` | `VideoRedaction`: `interval_s`, `spans`, `pending`, `next_from_s`; paged by `from_s` |
+| `GET {L}/videos/{image_id}/storyboard.vtt` and sheets | `404 playable_not_ready` while any subject is covered (the previews are pictures with no box of their own); `VideoDetail.storyboard_url` is null then too |
+
+A subject is covered only while its feature is on (faces on for the library, plate mode not `off`) and its action is
+not `show`. A project with no privacy row covers nothing, and a tile page reads one row to find that out.
+
+### Boxes of a page of photos
+
+`src/services/privacy/redact_boxes.py` takes the styles as a parameter (`surface_styles` reads them for a surface), so
+the share and export paths ask the same question with their own styles. It collects the boxes of a whole page with
+one batched read per kind (`src/db/repos/redact_box_reads.py`): a still photo's face boxes and its plate boxes (the
+live, not rejected, boxes of its vehicle items), and for a video its poster frame's face boxes and the place of each
+vehicle's plate at the poster's time. A box detected on the picture is grown by 10% on each side.
+
+A tile is `redact_pending` until the analysis that finds the boxes of every covered subject has settled (the ledger
+rows `face_detector`; `plate_boxes` and `plate_read` for a photo; `video_object_reads` for a video; `done` and
+`skipped` both count as settled). The frontend then draws a placeholder instead of the picture. It fails closed: no
+ledger row at all is pending.
+
+### The redaction track of a video
+
+`src/domain/redaction_track.py` turns the stored samples into spans. The samples are the face boxes on each sampled
+frame (faces of one `video_face_tracks` number are one track) and each vehicle track's `sample_boxes`:
+
+- a face holds from its sample to the next sampled frame, as the union of its box on the two samples when the track has
+  both, so a face moving in a line stays inside; grown by 25% on each side;
+- a vehicle whose best still found a plate is covered by the plate's place inside the vehicle box, mapped onto each
+  sample's vehicle box and grown by 50%;
+- a vehicle whose best still was too small to look for a plate (its long side under `PLATE_VEHICLE_MIN_PX`), or that
+  has no best still, is covered by its whole box; a vehicle searched at full size that found no plate is not covered;
+- a vehicle track with no per-sample boxes (a video analysed before they were kept) makes the answer pending until the
+  video is analysed again.
+
+One answer reads at most 900 sampled frames and 20,000 face boxes; `next_from_s` is where the next page starts. The
+burn-in of the files that leave the app reads the same samples (`track_samples`).
+
+### Limits
+
+A face or plate that is in view for less than one sampling interval may have no box and is not covered. The owner's
+own screens draw over the stored bytes; everything that leaves the app is made with the cover in its pixels.
