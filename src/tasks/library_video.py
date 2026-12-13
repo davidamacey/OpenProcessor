@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from src.services.library.video import (
     analysis_copy,
     cache_job,
+    objects_job,
     prepare_ahead,
     preview_copy,
     remux,
@@ -31,6 +32,7 @@ async def _transcode(ctx: JobContext) -> dict[str, Any]:
     return await transcode.run(ctx)
 
 
+register_job(objects_job.JOB_KIND, objects_job.run_job)
 register_job('library_video_remux', remux.run)
 register_job('library_video_cache', cache_job.run)
 register_job('library_video_transcode', _transcode)

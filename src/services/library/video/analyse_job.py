@@ -66,6 +66,7 @@ from src.services.library.video.analyse_window import (
     EndedTrack,
     EngineStill,
     Pick,
+    TrackBox,
     assemble_window,
 )
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -405,6 +406,15 @@ def _objects(still: pb.Still) -> list[StillBox]:
     ]
 
 
+def _tracked_boxes(still: pb.Still) -> list[TrackBox]:
+    """The boxes of the still's objects that have a track (``0`` is the engine's no track)."""
+    return [
+        TrackBox(o.track_no, (o.box.x1, o.box.y1, o.box.x2, o.box.y2))
+        for o in still.objects
+        if o.track_no
+    ]
+
+
 class _Window:
     """The stills of the window being read, analysed as they arrive."""
 
@@ -428,7 +438,9 @@ class _Window:
         if self._ports.plan.choice.keep_stills and isinstance(analysis, StillAnalysis):
             boxes = await self._registry_boxes([*_objects(still), *analysis.pose])
         self.stills.append(
-            EngineStill(still.t_s, still.jpeg, _tracked_faces(still), analysis, boxes)
+            EngineStill(
+                still.t_s, still.jpeg, _tracked_faces(still), analysis, boxes, _tracked_boxes(still)
+            )
         )
 
     def check(self) -> None:
@@ -486,6 +498,7 @@ async def _read_stream(
     names: dict[str, str] = {}
     window = _Window(ports, names)
     state.seen_events = 0
+    state.carry.track_samples.clear()
     async with contextlib.aclosing(
         ports.engine.analyse(url, request, event_wait_s=wait_s)
     ) as events:

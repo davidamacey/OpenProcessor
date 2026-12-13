@@ -119,7 +119,7 @@ def _stored(row: Mapping[str, Any]) -> StoredPoint:
     )
 
 
-async def _read_segments(
+async def read_segments(
     session: AsyncSession, choice: TrackChoice, video: Mapping[str, Any]
 ) -> tuple[Alignment, list[Segment], int]:
     """The segments of every row of the choice on the video's timeline, the alignment they share, and
@@ -243,7 +243,7 @@ async def read_video_track(
     choice = await choose_track(session, project_id, video, policy)
     if choice.state is not None:
         return _empty(image_id, choice.state, choice.rows)
-    alignment, segments, stride = await _read_segments(session, choice, video)
+    alignment, segments, stride = await read_segments(session, choice, video)
     if alignment == 'none':
         return _empty(image_id, 'no_time', choice.rows)
     clipped = clip_to_video(segments, video['duration_s'])

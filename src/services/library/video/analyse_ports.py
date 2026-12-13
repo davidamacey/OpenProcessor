@@ -50,6 +50,7 @@ from src.services.library.video import (
     analyse_stills,
     job_common,
     lifecycle,
+    objects_job,
     prompts_job,
     storyboard_job,
 )
@@ -417,6 +418,15 @@ async def _follow_ups(
             parent_job_id=run,
         )
         (queued if started else busy).append(kind)
+    if analysed:
+        started = await start_job_or_busy(
+            project,
+            objects_job.JOB_KIND,
+            objects_job.START_KEY.format(run=run),
+            requested_by=SYSTEM_REQUESTER,
+            parent_job_id=run,
+        )
+        (queued if started else busy).append(objects_job.JOB_KIND)
     return {'queued': queued, 'busy': busy, 'not_registered': missing}
 
 
