@@ -2,8 +2,7 @@
 
 A video is one ``photos`` row (``media_kind = 'video'``). A statement that reads ``photos`` or ``photo_state``
 therefore sees videos unless it says otherwise, and a work list that hands a video's file to the photo engine
-records failures for ever. So each statement of ``src/db/repos``, ``src/db/queries`` and
-``src/services/library/tiles.py`` is classified here, with a one-line reason:
+records failures for ever. So each statement of ``src/db/repos`` and ``src/db/queries`` is classified here, with a one-line reason:
 
 * ``photo_only``: the statement is a work list or a read of the still-picture path and keeps
   ``media_kind = 'photo'`` (this test reads the statement's own text for it);
@@ -25,7 +24,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCANNED = ('src/db/repos', 'src/db/queries', 'src/services/library/tiles.py')
+SCANNED = ('src/db/repos', 'src/db/queries')
 
 #: A statement reads ``photos`` or ``photo_state``: SQL text, or an ORM ``select``/``join`` over their classes.
 _SQL = re.compile(
@@ -170,6 +169,13 @@ _put(
 # --- both, the statements of chapters 11 and 16 (classified at the line join) -------------------------------------
 
 _put(
+    _repo('library_view_reads'),
+    'both',
+    'whether the library holds a locked, hidden or trashed photo: a video is one of them as much as a still (SQC2a, moved from exclusion_filters)',
+    '_ANY_LOCKED',
+    '_ANY_UNLISTED',
+)
+_put(
     _repo('camera_clocks'),
     'both',
     "a camera body's clock is off for the videos it took as much as for its stills (plan 17 card CQ12)",
@@ -284,7 +290,7 @@ _put(
 # --- video_aware: another lane owns what the statement says about videos ------------------------------------------
 
 _put(
-    'src/services/library/tiles.py',
+    _repo('library_tiles'),
     'video_aware',
     'L-VI1a: the tile carries media_kind, the duration and the preview (W14b names)',
     'TILES_SQL',

@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from src.db.queries.item_filter.scope import FilterScope
-from src.services.library.tiles import TILES_SQL, tiles_for
+from src.db.repos.library_tiles import TILES_SQL
+from src.services.library.tiles import tiles_for
 
 
 def _row(key: int, **over: Any) -> dict[str, Any]:

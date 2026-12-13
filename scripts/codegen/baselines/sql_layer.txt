@@ -52,8 +52,6 @@ src/services/library/query.py (execute)	5	executes a statement outside src/db: m
 src/services/library/query.py (text)	7	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/smart_albums.py (execute)	5	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/library/smart_albums.py (text)	6	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/services/library/tiles.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/library/tiles.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/timeline.py (execute)	7	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/library/timeline.py (text)	8	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/library/video/remux.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
