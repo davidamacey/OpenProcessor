@@ -55,16 +55,15 @@ def conninfo(settings: DatabaseSettings) -> str:
 def acquire(settings: DatabaseSettings) -> psycopg.Connection[Any]:
     """Take the beat lock on a new direct connection and return it; the caller keeps it open."""
     from src.db.engine import connect_autocommit
+    from src.db.repos import beat_lock as beat_lock_repo
 
     conn = connect_autocommit(conninfo(settings))
     try:
-        row = conn.execute(
-            'SELECT pg_try_advisory_lock(%s, hashtext(%s))', (BEAT, settings.name)
-        ).fetchone()
+        held = beat_lock_repo.try_lock(conn, BEAT, settings.name)
     except BaseException:
         conn.close()
         raise
-    if row is None or not row[0]:
+    if not held:
         conn.close()
         raise BeatAlreadyRunningError('another beat holds the beat lock')
     return conn
@@ -74,8 +73,10 @@ def check_alive(conn: psycopg.Connection[Any], *, on_lost: Callable[[], None]) -
     """One probe of the lock connection; ``on_lost`` runs when it no longer answers."""
     import psycopg
 
+    from src.db.repos import beat_lock as beat_lock_repo
+
     try:
-        conn.execute('SELECT 1').fetchone()
+        beat_lock_repo.probe(conn)
     except psycopg.Error:
         on_lost()
 

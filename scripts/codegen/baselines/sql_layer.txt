@@ -63,4 +63,3 @@ src/services/sharing/views.py (execute)	2	executes a statement outside src/db: m
 src/services/sharing/views.py (text)	1	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/vector_index/build.py (execute)	9	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/vector_index/build.py (text)	9	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/tasks/beat_lock.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
