@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from src.clients.video_engine import ReplicaStatus
     from src.db.repos.settings import SettingsRow
     from src.domain.processing_choice import ProcessingStage
+    from src.domain.stage_choice import Switch
     from src.domain.video_choice import VideoChoice, VideoFacts, VideoStage
     from src.schemas.curation.processing import (
         VideoBackfillStep,
@@ -64,6 +65,13 @@ async def _waiting(session: AsyncSession, project_id: uuid.UUID) -> dict[str, in
         return await waiting_by_reason(session, project_id)
 
 
+async def _allowed(
+    session: AsyncSession, project_id: uuid.UUID, row: SettingsRow | None
+) -> frozenset[Switch]:
+    async with project_tx(session, project_id):
+        return await processing_store.video_switches(session, project_id, row)
+
+
 async def _view(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -76,7 +84,7 @@ async def _view(
         choice,
         facts,
         revision=0 if row is None else row.revision,
-        allowed=await processing_store.video_switches(session, project_id, row),
+        allowed=await _allowed(session, project_id, row),
         faces_off_sentence=off_sentence(row_values(row)),
         photo_stages=await _photo_stages(session, project_id),
         backfill=backfill,
