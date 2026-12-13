@@ -39064,7 +39064,7 @@
                 "type": "null"
               }
             ],
-            "description": "The crop of the box; null while the in-app action of plates is `blur` or `hide`: the crop is the covered subject whole.",
+            "description": "The crop of the box; null in a library while the in-app action of plates is `blur` or `hide`: the crop is the covered subject whole. A workspace is training data and is never covered.",
             "title": "Thumbnail Url"
           }
         },

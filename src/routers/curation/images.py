@@ -379,7 +379,8 @@ async def crop_region_thumbnail(
     included, since a rejected box is still reviewable. The ``ETag`` includes
     the box's own coordinates, so a later edit or re-detection that changes
     the box never serves a stale image; the response is ``no-cache`` and a
-    matching ``If-None-Match`` gets a 304.
+    matching ``If-None-Match`` gets a 304. In a library, while the in-app action of plates is ``blur`` or
+    ``hide``, no crop is served: 404 ``crop_withheld``. A workspace is never covered.
     """
     del c  # a cache key for the client: the picture is named by the photo
     if not box_id:

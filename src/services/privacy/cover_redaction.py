@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.photos import photo_keys_by_image_id
 from src.schemas.curation.privacy_display import PictureRedaction
-from src.services.curation.plate_text_mode import region_text_marked
+from src.services.curation.plate_text_mode import project_is_library
 from src.services.privacy.redact_boxes import PhotoRedaction, redact_for_photos, surface_styles
 
 
@@ -64,9 +64,9 @@ async def faces_covered(session: AsyncSession, project: uuid.UUID) -> bool:
 
 async def plate_crops_covered(session: AsyncSession, project: uuid.UUID) -> bool:
     """Whether a crop of a plate reading is withheld: the in-app action of plates is ``blur`` or ``hide`` (and plate
-    reading is on) and the project's region text is plate text (a library's always, a workspace's when its profile
-    marks it). A crop of a plate shows the covered subject whole, as a face crop does."""
-    return 'plate' in await surface_styles(session, project) and await region_text_marked(
+    reading is on) in a library. A crop of a plate shows the covered subject whole, as a face crop does. A
+    workspace is training data and is never covered, so its labeler always sees the crops it labels."""
+    return 'plate' in await surface_styles(session, project) and await project_is_library(
         session, project
     )
 

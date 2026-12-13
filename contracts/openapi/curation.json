@@ -69006,7 +69006,7 @@
                 "type": "null"
               }
             ],
-            "description": "The crop of the box; null while the in-app action of plates is `blur` or `hide`: the crop is the covered subject whole.",
+            "description": "The crop of the box; null in a library while the in-app action of plates is `blur` or `hide`: the crop is the covered subject whole. A workspace is training data and is never covered.",
             "title": "Thumbnail Url"
           }
         },
@@ -109444,7 +109444,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/region_thumbnail": {
       "get": {
-        "description": "The crop of one region box of the item with its longest edge at most `size` (written by the\nengine once and kept; the crop at its own size without `size`).\n\nUsed by the region-verification UI in the labeler. ``box_id`` names\nthe box (422 ``box_id_required`` without it, 404 ``unknown_box_id``\nfor a box the crop does not hold); any state renders, a rejected box\nincluded, since a rejected box is still reviewable. The ``ETag`` includes\nthe box's own coordinates, so a later edit or re-detection that changes\nthe box never serves a stale image; the response is ``no-cache`` and a\nmatching ``If-None-Match`` gets a 304.",
+        "description": "The crop of one region box of the item with its longest edge at most `size` (written by the\nengine once and kept; the crop at its own size without `size`).\n\nUsed by the region-verification UI in the labeler. ``box_id`` names\nthe box (422 ``box_id_required`` without it, 404 ``unknown_box_id``\nfor a box the crop does not hold); any state renders, a rejected box\nincluded, since a rejected box is still reviewable. The ``ETag`` includes\nthe box's own coordinates, so a later edit or re-detection that changes\nthe box never serves a stale image; the response is ``no-cache`` and a\nmatching ``If-None-Match`` gets a 304. In a library, while the in-app action of plates is ``blur`` or\n``hide``, no crop is served: 404 ``crop_withheld``. A workspace is never covered.",
         "operationId": "crop_region_thumbnail_curation_projects__project__crops__crop_id__region_thumbnail_get",
         "parameters": [
           {

@@ -24,7 +24,7 @@ CROP = uuid.UUID(int=9)
 
 
 def _stub_world(
-    monkeypatch: pytest.MonkeyPatch, styles: dict[str, str], *, marked: bool
+    monkeypatch: pytest.MonkeyPatch, styles: dict[str, str], *, library: bool
 ) -> list[str]:
     asked: list[str] = []
 
@@ -32,30 +32,32 @@ def _stub_world(
         asked.append('styles')
         return styles
 
-    async def is_marked(*_a: Any) -> bool:
-        asked.append('marked')
-        return marked
+    async def is_library(*_a: Any) -> bool:
+        asked.append('library')
+        return library
 
     monkeypatch.setattr(covers, 'surface_styles', surface)
-    monkeypatch.setattr(covers, 'region_text_marked', is_marked)
+    monkeypatch.setattr(covers, 'project_is_library', is_library)
     return asked
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ('styles', 'marked', 'expected'),
+    ('styles', 'library', 'expected'),
     [
         ({'plate': 'blur'}, True, True),
         ({'plate': 'cover'}, True, True),
+        ({'plate': 'blur'}, False, False),
         ({'plate': 'cover'}, False, False),
         ({'face': 'blur'}, True, False),
         ({}, True, False),
     ],
 )
 async def test_plate_crops_are_covered_only_for_plate_text_while_the_plate_action_draws_something(
-    monkeypatch: pytest.MonkeyPatch, styles: dict[str, str], marked: bool, expected: bool
+    monkeypatch: pytest.MonkeyPatch, styles: dict[str, str], library: bool, expected: bool
 ) -> None:
-    _stub_world(monkeypatch, styles, marked=marked)
+    """A workspace is training data and is never blurred, even one whose profile marks its text as plate text."""
+    _stub_world(monkeypatch, styles, library=library)
     assert await covers.plate_crops_covered(None, PROJECT) is expected  # type: ignore[arg-type]
 
 
@@ -63,7 +65,7 @@ async def test_plate_crops_are_covered_only_for_plate_text_while_the_plate_actio
 async def test_nothing_is_asked_about_the_project_while_plates_are_shown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    asked = _stub_world(monkeypatch, {}, marked=True)
+    asked = _stub_world(monkeypatch, {}, library=True)
     await covers.plate_crops_covered(None, PROJECT)  # type: ignore[arg-type]
     assert asked == ['styles']
 
@@ -84,7 +86,8 @@ def test_a_group_carries_its_plate_crop_only_while_plates_are_shown() -> None:
     assert (held.thumbnail_url, held.same_text_as) == (None, shown.same_text_as)
 
 
-def _route_world(monkeypatch: pytest.MonkeyPatch, *, covered: bool) -> list[str]:
+def _route_world(monkeypatch: pytest.MonkeyPatch, *, covered: bool | None) -> list[str]:
+    """``covered`` ``None`` leaves the real :func:`plate_crops_covered` in place (its reads are stubbed by the caller)."""
     looked: list[str] = []
 
     @contextlib.asynccontextmanager
@@ -92,14 +95,15 @@ def _route_world(monkeypatch: pytest.MonkeyPatch, *, covered: bool) -> list[str]
         yield None
 
     async def is_covered(*_a: Any) -> bool:
-        return covered
+        return bool(covered)
 
     async def crop(*_a: Any) -> Any:
         looked.append('crop')
         raise LookupError
 
     monkeypatch.setattr(images, 'project_tx', transaction)
-    monkeypatch.setattr(images, 'plate_crops_covered', is_covered)
+    if covered is not None:
+        monkeypatch.setattr(images, 'plate_crops_covered', is_covered)
     monkeypatch.setattr(images, 'current_project_id', lambda: PROJECT)
     monkeypatch.setattr(images, '_crop', crop)
     return looked
@@ -126,3 +130,18 @@ async def test_the_crop_route_goes_on_to_the_crop_while_plates_are_shown(
     with pytest.raises(LookupError):
         await images.crop_region_thumbnail(CROP.hex, request, None, box_id='b0')  # type: ignore[arg-type]
     assert looked == ['crop']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('action', ['blur', 'cover'])
+async def test_a_workspace_crop_is_served_and_its_group_keeps_its_thumbnail_under_blur_or_cover(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    _stub_world(monkeypatch, {'plate': action}, library=False)
+    looked = _route_world(monkeypatch, covered=None)
+    request: Any = SimpleNamespace(headers={})
+    with pytest.raises(LookupError):
+        await images.crop_region_thumbnail(CROP.hex, request, None, box_id='b0')  # type: ignore[arg-type]
+    assert looked == ['crop']
+    covered = await covers.plate_crops_covered(None, PROJECT)  # type: ignore[arg-type]
+    assert _group(covered=covered).representative.thumbnail_url is not None

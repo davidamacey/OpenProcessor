@@ -58,7 +58,7 @@ a subject is covered). A cover whose photo cannot be found is `redact_pending`. 
 | Operations history | its photos are `PhotoTile`s, which already carry the fields |
 | A map pin | `thumbnail_url` is `null` on the library map while any subject is covered (a pin has no boxes of its own) |
 | A person's cover | `PersonCard.cover_url` is `null` while faces are blurred or covered: the cover is a face crop, the covered subject whole. `GET {L}/faces/{face_id}/thumbnail` answers 404 `not_found` then too, so no face crop of any list is served |
-| A plate crop | `RepresentativeBox.thumbnail_url` of the plate text groups is `null` while plates are blurred or covered and the project's regions are plate text (`cover_redaction.plate_crops_covered`); `GET {P}/crops/{crop_id}/region_thumbnail` answers 404 `crop_withheld` then too |
+| A plate crop | `RepresentativeBox.thumbnail_url` of the plate text groups is `null` while plates are blurred or covered in a library (`cover_redaction.plate_crops_covered`; a workspace is never covered); `GET {P}/crops/{crop_id}/region_thumbnail` answers 404 `crop_withheld` then too |
 
 A cropped cover (`object-cover`) is drawn by `CoveredPicture.svelte`, which places the boxes in the picture's own
 rectangle from the loaded size of the picture (`RedactLayer` with `aspect` and `fit`) and covers the whole box until
