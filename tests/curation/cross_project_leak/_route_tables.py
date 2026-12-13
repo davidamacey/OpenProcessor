@@ -792,6 +792,16 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('POST', '/library/exports/zip/estimate'): lambda p: {
         'json': {'parts': [{'image_ids': [p['member_image_id']]}]}
     },
+    # the template every export is stamped with: saved from nothing (revision 0)
+    ('PUT', '/library/exports/template'): lambda _p: {
+        'json': {
+            'creator': 'Sweep Author',
+            'rights': None,
+            'credit': None,
+            'usage_terms': None,
+            'expected_revision': 0,
+        }
+    },
     ('POST', '/library/exports/zip'): lambda p: {
         'json': {'parts': [{'image_ids': [p['member_image_id']]}], 'location': 'drop'}
     },
@@ -919,16 +929,6 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
             'library does not show; the pair of two real photos is in tests/library/test_camera_clock_service.py'
         ),
     ),
-    ('GET', '/library/phone/title_requests'): (
-        409,
-        'title_drafts_off',
-        'the world leaves OP_PHONE_TITLE_DRAFTS off, its default; the drafts are in tests/phone/test_title_drafts.py',
-    ),
-    ('POST', '/library/phone/title_drafts'): (
-        409,
-        'title_drafts_off',
-        'the world leaves OP_PHONE_TITLE_DRAFTS off, its default; the drafts are in tests/phone/test_title_drafts.py',
-    ),
     ('POST', '/library/memories/{memory_id}/title_draft/use'): (
         404,
         'not_found',
@@ -980,6 +980,11 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
 asserts that very refusal and no other, so a 404 for a photo it cannot find still fails."""
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
+    ('POST', '/library/phone/title_drafts'): (
+        'the draft names the revision the phone read (1), and the memory of the world is edited by routes that run '
+        'before this one, so the draft is refused as stale (200, `refused`); a stored draft is in '
+        'tests/phone/test_title_drafts.py'
+    ),
     (
         'POST',
         '/processing/video/preview',

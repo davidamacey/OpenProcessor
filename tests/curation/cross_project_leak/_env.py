@@ -100,7 +100,7 @@ def leak_env(
         'HEARTBEAT_DIR': 'state/heartbeats',
         'TRAIN_RUNS_ROOT': 'state/training_runs',
         'SOURCE_ROOT': 'images',
-        'TRITON_MODEL_REPO': 'models',
+        'MODEL_REPO': 'models',
     }.items():
         monkeypatch.setenv(f'OP_{name}', str(tmp_path / sub))
     monkeypatch.setenv('OP_S3_ALLOWED', 'sweep-allowed-bucket')
