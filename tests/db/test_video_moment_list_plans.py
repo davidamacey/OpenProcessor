@@ -6,15 +6,25 @@ row-level security: the statement is the repository's own text, not a copy.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import assert_plan
+from fixtures.seed_cache import Seed
 
 
 pytestmark = pytest.mark.db
 
 planner = video_plans.planner
 world = video_plans.world
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return video_plans.seed_video_world(conn)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=video_plans.VIDEO_WORLD_TABLES)
 
 
 def test_the_person_moments_of_a_page_of_videos_read_the_tracks_by_the_primary_key_and_the_rest_by_key(

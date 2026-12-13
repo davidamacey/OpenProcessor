@@ -19,11 +19,14 @@ from _app_plan import APP_ROLE
 from _library9_frame import (
     assert_plan,
     explain,
-    make_planner,
     named,
+    planner_frame,
+    planner_tables,
     psycopg_style,
+    seed_planner,
     seeded_registry,
 )
+from fixtures.seed_cache import Seed
 
 from src.db import vector_ddl
 from src.db.repos import video_track_vectors
@@ -39,7 +42,6 @@ VIDEO_EVERY = 10
 VIDEOS = PHOTOS // VIDEO_EVERY
 TRACKS_PER_VIDEO = 3
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
 
 
 @seeded('photo_state')
@@ -227,3 +229,16 @@ def test_nearest_tracks_sends_the_ordered_index_scan_of_its_page(world) -> None:
     found = explain(conn, sql, bound, project=params['p'])
     assert re.search(r'Index Scan using r[qs]_\w+', found), found
     assert 'Seq Scan on video_object_tracks' not in found, found
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed, defer_foreign_keys=planner_tables(SEEDED))
+"""Keep last: the tables are those of every loader above."""
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)
