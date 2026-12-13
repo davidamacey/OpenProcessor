@@ -64,8 +64,35 @@ compose_preload_default() {
     sed -n -E 's/^ *- OP_FRAME_ENGINE_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}$/\1/p' "$1/docker-compose.yml" 2> /dev/null
 }
 
+# compose_library_text_model DIR: the text tower of the embedding family OP_CORE_ENCODER names (the default,
+# pe, or mobileclip); nothing for an encoder that is neither (the API refuses to start with it).
+compose_library_text_model() {
+    case "$(compose_setting "$1" OP_CORE_ENCODER | tr '[:upper:]' '[:lower:]')" in
+        '' | pe) echo pe_text_encoder ;;
+        mobileclip) echo mobileclip2_s2_text_encoder ;;
+        *) ;;
+    esac
+}
+
+# compose_library_preload DIR: the preload list of an install without the curation tier whose models load on demand
+# (OP_MODEL_ON_DEMAND=true, which the installer writes with the tiers): the active encoder's text tower alone, so a
+# search answers at once and every other model takes card memory only while a stage that needs it runs
+# (docs/design/v080_rust/19_library_gpu_memory_plan.md). Prints nothing when the install records no tiers, has the
+# curation tier, or does not load on demand: a model that is neither preloaded nor loadable on demand would be
+# refused on its first call, so those installs keep the list compose_model_preload derives.
+compose_library_preload() {
+    local dir="$1" model on_demand
+    tiers_lack_curation "$(compose_setting "$dir" OP_TIERS)" || return 0
+    on_demand="$(compose_setting "$dir" OP_MODEL_ON_DEMAND | tr '[:upper:]' '[:lower:]')"
+    [[ "$on_demand" == true || "$on_demand" == 1 || "$on_demand" == yes || "$on_demand" == on ]] || return 0
+    model="$(compose_library_text_model "$dir")"
+    [[ -n "$model" && ",$(compose_preload_default "$dir")," == *",${model},"* ]] && echo "$model"
+    return 0
+}
+
 # compose_model_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the
-# shell sets one: docker-compose.yml's default list without the models the install never calls. Those are the
+# shell sets one: docker-compose.yml's default list without the models the install never calls. An install
+# without the curation tier that loads on demand gets the text tower alone (compose_library_preload). Those are the
 # face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
 # does not name (compose_inactive_encoder_models): the active family stays resident and the other loads through
 # the engine's repository calls when a call needs it (src/clients/model_residency.py, inactive_encoder_models),
@@ -77,6 +104,10 @@ compose_model_preload() {
     local dir="$1" env_file="$1/.env" list left_out="" name
     local -a names=() kept=()
     [[ -z "${OP_MODEL_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_MODEL_PRELOAD)" ]] || return 0
+    list="$(compose_library_preload "$dir")"
+    [[ -z "$list" ]] || {
+        echo "$list"; return 0
+    }
     case "$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
         0 | false | no | off) left_out+=" $(model_setup_group_models faces)" ;;
         *) ;;
