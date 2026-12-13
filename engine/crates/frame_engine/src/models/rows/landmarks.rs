@@ -158,6 +158,7 @@ pub const INPUT_BYTES: usize = INPUT_VALUES * 4;
 mod tests {
     use super::*;
     use crate::models::wired::test_support::job_of;
+    use faces_rs::facemesh::PRESENCE_CHANNEL;
     use gpu_nn::net::cuda::DeviceSource;
 
     /// A session answering `rows` whatever it is asked.
@@ -270,8 +271,8 @@ mod tests {
     fn the_landmark_forward_answers_the_points_and_the_presence_probability() {
         let mut rows = vec![0.0_f32; 2 * OUTPUT_CHANNELS];
         rows[7] = 5.0;
-        rows[OUTPUT_CHANNELS - 1] = 0.0; // a logit of zero is a probability of one half
-        rows[2 * OUTPUT_CHANNELS - 1] = 20.0;
+        rows[PRESENCE_CHANNEL] = 0.0; // a logit of zero is a probability of one half
+        rows[OUTPUT_CHANNELS + PRESENCE_CHANNEL] = 20.0;
         let mut forward = LandmarkForward::new(Rows(rows));
         let job = job_of(1, &[2, 3, 256, 256], 0x1000);
         let out = forward.forward(&[&job]).expect("answers");

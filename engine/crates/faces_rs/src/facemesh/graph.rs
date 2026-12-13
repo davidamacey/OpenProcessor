@@ -11,7 +11,8 @@
 //!   convolution in two over disjoint channel ranges of one buffer: the first channels with the pooled
 //!   map as residual, the rest without;
 //! - `PRELU` is the in-place step on the map of its only reader;
-//! - the two convolutions that read the last map whole are products over it (`MapLinear`).
+//! - the two convolutions that read the last map whole are products over it (`MapLinear`), each into
+//!   its own part of the output row that starts and ends on 16 bytes ([`super::PRESENCE_CHANNEL`]).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -20,7 +21,7 @@ use gpu_nn::net::{Conv, ConvKind, FirstConv, Step, View, Window};
 use gpu_nn::shape::{Activation, WindowMode};
 
 use super::TURNED;
-use super::mesh::{LANDMARK_VALUES, OUTPUT_CHANNELS};
+use super::mesh::{OUTPUT_CHANNELS, PRESENCE_CHANNEL};
 use super::spec::FacemeshSpec;
 use crate::SpecError;
 use crate::builder::{Builder, Lowered, Map, padded};
@@ -499,22 +500,29 @@ impl<'a> Lower<'a> {
         let row = *self
             .out
             .get_or_insert_with(|| self.b.buffer(1, OUTPUT_CHANNELS));
-        let first = self
+        // Each head is a product into its own 16-byte part of the row (`PRESENCE_CHANNEL`), and
+        // writes the whole part: its weight and bias rows past the head's own are zeros.
+        let (first, width) = self
             .spec
             .graph
             .outputs
             .iter()
             .find(|o| o.reference == op.out())
-            .map_or(0, |o| {
+            .map_or((0, PRESENCE_CHANNEL), |o| {
                 if o.name == "face_landmarks" {
-                    0
+                    (0, PRESENCE_CHANNEL)
                 } else {
-                    LANDMARK_VALUES
+                    (PRESENCE_CHANNEL, OUTPUT_CHANNELS - PRESENCE_CHANNEL)
                 }
             });
+        if n > width {
+            return Err(spec_err(format!(
+                "a head of {n} values for {width} channels of the output row"
+            )));
+        }
         let dst = View {
             c_off: first,
-            c: n,
+            c: width,
             ..row
         };
         let weight = self.b.weight(
@@ -524,13 +532,13 @@ impl<'a> Lower<'a> {
                 k,
                 ic: src.real,
                 wc: src.real,
-                out_rows: n,
+                out_rows: width,
                 turn: TURNED && k > 1,
                 scale: Factor::ONE,
             }),
-            n * k * k * src.real,
+            width * k * k * src.real,
         );
-        let bias = self.bias(op, 0, n, n);
+        let bias = self.bias(op, 0, n, width);
         self.b.push(Step::MapLinear(MapLinear {
             src: src.view,
             dst,

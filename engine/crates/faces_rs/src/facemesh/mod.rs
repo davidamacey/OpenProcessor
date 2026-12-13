@@ -18,7 +18,7 @@ mod mesh;
 mod spec;
 
 pub use graph::lower;
-pub use mesh::{LANDMARK_VALUES, Mesh, OUTPUT_CHANNELS};
+pub use mesh::{LANDMARK_VALUES, Mesh, OUTPUT_CHANNELS, PRESENCE_CHANNEL};
 pub use spec::{FacemeshSpec, tensors};
 
 /// Whether the lowered program reads the crop turned 180 degrees (it does).
