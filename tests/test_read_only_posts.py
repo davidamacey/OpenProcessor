@@ -26,6 +26,7 @@ READ_ONLY_POSTS = (
     f'{SCOPED}/library/videos/analyse/preview',
     f'{SCOPED}/train/preflight',
     f'{SCOPED}/library/smart_albums/preview',
+    f'{SCOPED}/library/cameras/clock_from_pair',
     f'{SCOPED}/library/automations/{{rule_id}}/preview',
     '/curation/projects/combine/preview',
 )
