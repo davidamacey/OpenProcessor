@@ -24,10 +24,12 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
+from _app_plan import APP_ROLE, app_explain, app_plan_with_bodies
 from _library_people_seed import SEED_TIMEOUT_S, text_world
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_profile
 from _vector_world import _plan_run
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
@@ -197,23 +199,36 @@ def _decisions_world(conn: Any, project: uuid.UUID) -> None:
     )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people_seed = seed.seed_people(conn, app_role=APP_ROLE)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
+        'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
+        (people_seed.project,),
+    )
+    _decisions_world(conn, people_seed.project)
+    text_world(conn, people_seed)
+    for table in ('photo_state', 'entity_state', 'photo_exclusions', 'exclusion_candidates'):
+        conn.execute(f'ANALYZE {table}')
+    conn.execute('VACUUM (ANALYZE) faces')
+    return people_handle(people_seed)
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        *PEOPLE_TABLES, 'photo_state', 'exclusion_rules', 'photo_exclusions', 'exclusion_candidates',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    people_seed = people_from_handle(seed_handle(pg, PG_SEED))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people_seed = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
-            'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
-            (people_seed.project,),
-        )
-        _decisions_world(conn, people_seed.project)
-        text_world(conn, people_seed)
-        for table in ('photo_state', 'entity_state', 'photo_exclusions', 'exclusion_candidates'):
-            conn.execute(f'ANALYZE {table}')
-        conn.execute('VACUUM (ANALYZE) faces')
         yield (
             conn,
             {

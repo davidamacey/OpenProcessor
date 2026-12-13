@@ -26,7 +26,9 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import APP_ROLE, app_explain
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import capped_count_sql, facet_sql
@@ -236,29 +238,35 @@ def _recent_mark(conn: Any, project: uuid.UUID) -> int:
     return int(row[0])
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people = seed.seed_people(conn, app_role=APP_ROLE)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
+        'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
+        (people.project,),
+    )
+    conn.execute(
+        'UPDATE photo_state SET taken_local = NULL WHERE project_id = %s AND photo_key %% 29 = 0',
+        (people.project,),
+    )
+    # a person's count is over the photos a person sees: their state rows exist first
+    conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(gs.OWNING)})
+    conn.execute('ANALYZE entity_state')
+    conn.execute('ANALYZE photo_state')
+    conn.execute('VACUUM (ANALYZE) faces')  # what autovacuum does: the count reads the index alone
+    return people_handle(people)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=(*PEOPLE_TABLES, 'photo_state'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    people = people_from_handle(seed_handle(pg, PG_SEED))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
-            'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
-            (people.project,),
-        )
-        conn.execute(
-            'UPDATE photo_state SET taken_local = NULL WHERE project_id = %s AND photo_key %% 29 = 0',
-            (people.project,),
-        )
-        # a person's count is over the photos a person sees: their state rows exist first
-        conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(gs.OWNING)})
-        conn.execute('ANALYZE entity_state')
-        conn.execute('ANALYZE photo_state')
-        conn.execute(
-            'VACUUM (ANALYZE) faces'
-        )  # what autovacuum does: the count reads the index alone
         yield (
             conn,
             {
