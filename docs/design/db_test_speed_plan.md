@@ -223,7 +223,7 @@ def world(pg):
 ```
 
 - `Seed` lives in the new `tests/fixtures/seed_cache.py`. A recipe gets one superuser connection
-  (autocommit, `ClientCursor`) on the database being built. It writes only rows in that database: no
+  (autocommit, `ClientCursor`, `jit = off` as the application role has it) on the database being built. It writes only rows in that database: no
   files, no environment reads, no subprocess, nothing outside it. It returns a JSON-serialisable mapping,
   the **handle**.
 - `pg` reads `PG_SEED` and `pg_module_own` reads `PG_MODULE_OWN_SEED` from `request.module`. The database
