@@ -1,0 +1,21 @@
+%YAML:1.0
+# The keys of NVIDIA's NvSORT sample that the Gst-nvtracker page (DeepStream 9.2) shows: key names and values
+# only, written from the page. The sample has no ReID block.
+BaseConfig:
+  minDetectorConfidence: 0.0415
+  checkClassMatch: 1
+TargetManagement:
+  maxTargetsPerStream: 300
+  probationAge: 5
+  maxShadowTrackingAge: 42
+  earlyTerminationAge: 1
+TrajectoryManagement:
+  useUniqueID: 0
+DataAssociator:
+  dataAssociatorType: 0
+  associationMatcherType: 1
+StateEstimator:
+  stateEstimatorType: 2
+  noiseWeightVar4Loc: 0.0853
+  noiseWeightVar4Vel: 0.0061
+  useAspectRatio: 1

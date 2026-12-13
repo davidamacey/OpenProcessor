@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _switch_sets import faces_switch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -35,7 +36,7 @@ def _stages(*on: str) -> dict[str, bool]:
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
-    from src.services.curation import processing_store, processing_view
+    from src.services.curation import processing_store, processing_view, stage_switches
 
     repo = FakeSettings()
     monkeypatch.setattr(processing_store.settings_repo, 'get_settings', repo.get_settings)
@@ -53,6 +54,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
         return None
 
     monkeypatch.setattr(processing_view, 'project_mode', mode)
+    monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     monkeypatch.setenv('OP_STAGED_INGEST', 'false')
@@ -120,14 +122,14 @@ class TestGet:
             [],
             ['detect', 'pose'],
         )
-        assert rows['detect']['needed_by'] == ['region', 'embed_crops']
+        assert rows['detect']['needed_by'] == ['region', 'embed_crops', 'plates']
         assert rows['pose']['needed_by'] == ['embed_crops']
         assert rows['clustering']['label']
         assert {p['name'] for p in body['presets']} == {
             'detect_and_label',
             'detect_cluster_label',
             'full',
-            'like_immich',
+            'photo_library',
             'custom',
         }
         assert [a['key'] for a in body['always']] == ['decode', 'thumbnails', 'metadata']
@@ -149,8 +151,8 @@ class TestGet:
             assert rows[stage]['unavailable_reason']
         assert [x['key'] for x in body['linked']] == ['plate_text', 'vlm']
         presets = {p['name']: p for p in body['presets']}
-        assert presets['like_immich']['available'] is False
-        assert presets['like_immich']['unavailable_reason']
+        assert presets['photo_library']['available'] is False
+        assert presets['photo_library']['unavailable_reason']
         assert {e['feature'] for e in body['effects']}.isdisjoint({'people', 'text_search'})
 
     def test_a_library_with_faces_off_reads_the_library_setting(
@@ -159,7 +161,7 @@ class TestGet:
         fake.seed(library={'faces_enabled': False})
         body = library.get(URL).json()
         assert body['stages']['faces'] is False
-        assert body['preset'] == 'custom'
+        assert body['preset'] == 'full'  # a switched stage is ignored in the name
         people = next(e for e in body['effects'] if e['feature'] == 'people')
         assert people['available'] is False
         assert people['sentence'] == 'Faces are not found in new photos, so People does not grow.'
@@ -174,7 +176,7 @@ class TestGet:
         assert rows['faces']['available'] is False
         assert rows['faces']['unavailable_reason'] == 'Face recognition is off for this server.'
         presets = {p['name']: p for p in body['presets']}
-        for name in ('full', 'like_immich', 'detect_and_label'):
+        for name in ('full', 'photo_library', 'detect_and_label'):
             assert presets[name]['available'], name
             assert presets[name]['stages']['faces'] is False, name
 
@@ -204,7 +206,7 @@ class TestGet:
         self, workspace: TestClient, fake: FakeSettings
     ) -> None:
         stages = _stages('embed_crops')
-        del stages['faces']
+        del stages['faces'], stages['plates']
         bad = {'preset': 'custom', 'stages': stages}
         fake.seed(processing=bad, revision=3)
         response = workspace.get(URL)
@@ -293,18 +295,27 @@ class TestPut:
         self, library: TestClient, fake: FakeSettings
     ) -> None:
         fake.seed(library={'faces_enabled': True}, revision=1)
-        library.put(URL, json={'preset': 'like_immich', 'expected_revision': 1})
+        library.put(URL, json={'preset': 'photo_library', 'expected_revision': 1})
         body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
         steps = {s['stage']: s for s in body['backfill']}
-        assert steps['signals']['suggested_reprocess']['scopes'] == ['signals']
+        # the focus map of the photos measured before it existed rides the signals request
+        assert steps['signals']['suggested_reprocess']['scopes'] == ['signals', 'focus']
         flt = steps['signals']['suggested_reprocess']['targets']['filter']
         assert flt == {
             'all_images': False,
             'missing_status': False,
             'analysis_pending': [],
             'analysis_skipped': ['signals'],
+            'analysis_absent': ['focus'],
             'open_vocab_status': [],
         }
+        # the blink and smile scores of the photos stored while the stage was off, and of every photo before it
+        assert steps['expressions']['suggested_reprocess']['scopes'] == ['expressions']
+        flt = steps['expressions']['suggested_reprocess']['targets']['filter']
+        assert (flt['analysis_skipped'], flt['analysis_absent']) == (
+            ['expressions'],
+            ['expressions'],
+        )
         assert steps['detect']['suggested_reprocess']['targets']['filter']['all_images'] is True
 
     def test_a_library_faces_write_moves_both_columns_in_one_call_and_one_revision(
@@ -444,9 +455,9 @@ class TestRefusals:
                 'Text in photos is not available for this kind of project.',
             ),
             (
-                {'preset': 'like_immich'},
+                {'preset': 'photo_library'},
                 'preset_not_supported',
-                'like_immich',
+                'photo_library',
                 'This kind of project cannot use this preset.',
             ),
             (
@@ -491,10 +502,10 @@ class TestRefusals:
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-        response = library.put(URL, json={'preset': 'like_immich', 'expected_revision': 0})
+        response = library.put(URL, json={'preset': 'photo_library', 'expected_revision': 0})
         assert response.status_code == 200, response.text
         body = response.json()
-        assert (body['preset'], body['stages']['faces']) == ('like_immich', False)
+        assert (body['preset'], body['stages']['faces']) == ('photo_library', False)
 
     def test_a_library_refuses_a_missing_need_too(
         self, library: TestClient, fake: FakeSettings
@@ -537,6 +548,28 @@ class TestPreview:
         assert fake.writes == []
         assert workspace.get(URL).json()['preset'] == 'full'
 
+    def test_it_shows_plates_as_a_read_after_the_write_would_and_never_writes_them(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.services.curation import stage_switches
+
+        body = library.post(f'{URL}/preview', json={'preset': 'detect_and_label'}).json()
+        assert (body['preset'], body['stages']['plates']) == ('detect_and_label', True)
+        row = next(r for r in body['stage_rows'] if r['stage'] == 'plates')
+        assert row['note'] == 'Plate reading is switched in the privacy settings, not here.'
+
+        async def off(_session: Any, _project: Any) -> str:
+            return 'off'
+
+        monkeypatch.setattr(stage_switches, 'project_mode', off)
+        again = library.post(f'{URL}/preview', json={'preset': 'detect_and_label'}).json()
+        assert again['stages']['plates'] is False
+        stages = {**_stages('detect', 'plates'), 'faces': False}
+        put = library.put(URL, json={'stages': stages, 'expected_revision': 0})
+        assert put.status_code == 200, put.text
+        assert 'plates' not in fake.writes[-1]['processing']['stages']
+        assert put.json()['stages']['plates'] is False
+
     def test_it_shows_why_a_set_is_refused(self, workspace: TestClient, fake: FakeSettings) -> None:
         response = workspace.post(f'{URL}/preview', json={'stages': _stages('clustering')})
         assert response.status_code == 422
@@ -560,7 +593,7 @@ class TestPreview:
 def stored_form_of(kind: str, preset: str) -> dict:
     from src.domain.processing_choice import resolve_choice
 
-    return stored_form(resolve_choice(kind, preset=preset, faces_enabled=True))  # type: ignore[arg-type]
+    return stored_form(resolve_choice(kind, preset=preset, allowed=faces_switch(True)))  # type: ignore[arg-type]
 
 
 class TestClone:
@@ -570,7 +603,7 @@ class TestClone:
     def _source(kind: str, preset: str):
         from src.domain.processing_choice import resolve_choice
 
-        return resolve_choice(kind, preset=preset, faces_enabled=True)  # type: ignore[arg-type]
+        return resolve_choice(kind, preset=preset, allowed=faces_switch(True))  # type: ignore[arg-type]
 
     def test_faces_is_not_carried(self) -> None:
         from src.services.curation.processing_store import carried_stages
@@ -584,7 +617,7 @@ class TestClone:
 
         with pytest.raises(ChoiceError) as err:
             check_clone(self._source('library', 'full'), 'workspace')
-        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'expressions')
 
     def test_a_choice_both_kinds_can_run_clones_across_kinds(self) -> None:
         from src.services.curation.processing_store import check_clone
@@ -656,7 +689,7 @@ class TestClone:
         assert err.value.detail['error'] == 'processing_invalid'
         assert (err.value.detail['reason'], err.value.detail['stage']) == (
             'stage_not_supported',
-            'ocr',
+            'expressions',
         )
         assert written == []
         assert fake.writes == []
@@ -677,7 +710,8 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     from src.services.curation.reprocess_models import ReprocessRequest
 
     steps = backfill_steps(ALL, 'library')
-    assert [s.stage for s in steps] == [s for s in ALL if s != 'previews']
+    # previews render on first view, and plates are found by the plate job's own work list
+    assert [s.stage for s in steps] == [s for s in ALL if s not in {'previews', 'plates'}]
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)
         if step.suggested_reprocess is not None:

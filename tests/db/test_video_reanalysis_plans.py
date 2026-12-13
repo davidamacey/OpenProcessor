@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import assert_plan
+from fixtures.seed_cache import Seed
 
 from src.db.repos import video_moment_reads, video_reanalysis_reads as reads
 from src.db.session import async_session_factory, project_tx
@@ -23,6 +24,13 @@ pytestmark = pytest.mark.db
 
 planner = video_plans.planner
 world = video_plans.world
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return video_plans.seed_video_world(conn)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 def test_the_stored_choice_of_a_set_of_videos_is_read_by_their_key(world) -> None:

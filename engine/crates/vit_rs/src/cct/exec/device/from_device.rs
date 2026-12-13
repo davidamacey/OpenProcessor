@@ -21,7 +21,8 @@ impl DeviceSession {
         Ok(self.run_from_device_at(batch, parts)?.rows)
     }
 
-    /// [`Self::run_from_device`] with what the precision came to ([`Outcome::fell_back`]).
+    /// [`Self::run_from_device`] with the precision the rows were computed in
+    /// ([`Outcome::precision`]).
     ///
     /// # Errors
     ///

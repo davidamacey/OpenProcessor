@@ -144,7 +144,14 @@ STAGED_ANALYSIS_SWEEP = 111
 # project's "keep for N days" setting (plate text policy, raw_retention_days); the job itself is one at a time per
 # project by its exclusive group.
 PLATE_TEXT_RETENTION = 112
+# pg_advisory_xact_lock(113, hashtext(<project id>)): every write of a library's camera clocks (an edit and an undo), taken
+# first in the transaction, so two writers of one body's clock run one after the other and the second reads the first's
+# revision.
+LIBRARY_CAMERA_CLOCKS = 113
+# pg_try_advisory_xact_lock(114, <project lock_key>): the daily tick that starts the sweep of one library's burned copies
+# (plan 15 section 4.10; the sweep itself is one at a time per project by its exclusive group).
+OUTBOUND_SWEEP = 114
 # pg_try_advisory_xact_lock(113, <project lock_key>): the one-minute tick that starts the drain of a library's phone uploads
 # when a row is due or left processing and no drain is live (the job itself is one at a time per project by its
 # exclusive group; the hook that ends an upload starts it on the main path).
-PHONE_UPLOAD_DRAIN = 113
+PHONE_UPLOAD_DRAIN = 115

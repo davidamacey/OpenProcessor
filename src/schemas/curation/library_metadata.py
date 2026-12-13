@@ -11,8 +11,10 @@ from __future__ import annotations
 
 from typing import Literal, Self
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from src.domain.library_operations import LISTED_OPERATION_KINDS
+from src.schemas.curation.accounts import LabelledChoice
 from src.schemas.curation.library_organise import (
     MAX_SELECTION_IDS,
     CaptureWire,
@@ -20,11 +22,13 @@ from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibraryWire,
     PageQuery,
+    PhotoTile,
     collect_wire_models,
     example,
     page_example,
     sample,
 )
+from src.schemas.curation.privacy_display import PictureRedaction
 
 
 SidecarDestination = Literal['mirror', 'beside_original']
@@ -443,13 +447,15 @@ class TrackPoint(LibraryResponse):
     speed_mps: float | None
 
 
-class PhotoAlong(LibraryResponse):
+class PhotoAlong(PictureRedaction):
     model_config = example(
         image_id=MEDIA_ID,
         thumbnail_url=f'/curation/projects/holiday/images/{MEDIA_ID}/thumbnail?c=0123456789ab',
         taken_utc='2019-06-14T09:12:00Z',
         lat=38.72,
         lon=-9.14,
+        redact=[],
+        redact_pending=False,
     )
 
     image_id: str
@@ -549,10 +555,62 @@ class OperationRow(LibraryResponse):
     undone: bool
 
 
+class OperationsQuery(PageQuery):
+    """`GET {L}/operations`: the page query and what narrows the list."""
+
+    model_config = example(cursor=None, limit=100, kinds=['trash', 'annotate'], mine=False)
+
+    kinds: list[str] | None = Field(
+        default=None,
+        description='Only these operation kinds (repeat the parameter); every listed kind when '
+        'absent. An unknown kind is refused (422).',
+    )
+    mine: bool = Field(
+        default=False,
+        description='Only the operations the caller wrote a change for; refused (400) for a '
+        'caller that is not a signed-in person.',
+    )
+
+    @field_validator('kinds')
+    @classmethod
+    def _known_kinds(cls, kinds: list[str] | None) -> list[str] | None:
+        unknown = sorted(set(kinds or ()) - set(LISTED_OPERATION_KINDS))
+        if unknown:
+            msg = f'unknown operation kind: {", ".join(unknown)}'
+            raise ValueError(msg)
+        return kinds
+
+
 class LibraryOperations(CountedPage):
-    model_config = page_example(operations=[sample(OperationRow)])
+    model_config = page_example(
+        operations=[sample(OperationRow)],
+        undo_note='Undoing an older step keeps later changes to the same photos.',
+        kind_options=[sample(LabelledChoice)],
+    )
 
     operations: list[OperationRow] = Field(description='Newest first.')
+    undo_note: str = Field(description='What an undo of any row leaves alone, as served.')
+    kind_options: list[LabelledChoice] = Field(
+        description='Every kind `kinds` takes, with the words to show for it.'
+    )
+
+
+class OperationDetail(OperationRow):
+    """One operation with a page of the photos it touched."""
+
+    model_config = example(
+        **sample(OperationRow),
+        photos=[sample(PhotoTile)],
+        next_cursor=None,
+    )
+
+    photos: list[PhotoTile] = Field(
+        description='A page of the photos the operation touched, by photo key, each as a grid '
+        'tile; a photo erased since is left out. The detail serves no face score.'
+    )
+    next_cursor: str | None = Field(
+        description='Pass as `cursor` for the next page; null at the end.'
+    )
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

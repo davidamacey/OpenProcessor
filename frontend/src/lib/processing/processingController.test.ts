@@ -72,9 +72,9 @@ describe('ProcessingEditor', () => {
     const d = deps();
     const ed = new ProcessingEditor(d);
     await ed.load();
-    await ed.pickPreset('like_immich');
+    await ed.pickPreset('photo_library');
     expect(d.preview).toHaveBeenCalledWith(
-      { preset: 'like_immich', stages: null },
+      { preset: 'photo_library', stages: null },
       expect.anything(),
     );
   });
@@ -119,6 +119,7 @@ describe('ProcessingEditor', () => {
     expect(ed.backfill.map((s) => s.stage)).toEqual([
       'detect',
       'faces',
+      'expressions',
       'near_duplicates',
       'clustering',
     ]);

@@ -61,6 +61,8 @@ const slot = (id: string, over: Partial<PrintSlot> = {}): PrintSlot => ({
   ppi_words: 'May look soft at this size.',
   locked: false,
   stale: false,
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 const page = (
@@ -320,6 +322,33 @@ describe('PrintEditor: the acts on a photo', () => {
   const one = (over: Partial<PrintSlot> = {}) =>
     doc({ pages: [page('a', 'single', [slot('s1', over)])] });
   const edited = (revision: number) => ({ ...one(), revision }) as PrintDocument;
+
+  it('draws the served blur and cover on the candidates it offers', async () => {
+    api.getPrint.mockResolvedValue(one());
+    api.getPrintCandidates.mockResolvedValue({
+      candidates: [
+        {
+          ...candidate('n1', 'ok', 'Sharp.'),
+          aspect: 1.5,
+          redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
+          redact_pending: false,
+        },
+        {
+          ...candidate('n2', 'ok', 'Sharp.'),
+          aspect: 1.5,
+          redact: [],
+          redact_pending: true,
+        },
+      ],
+      next_cursor: null,
+    });
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    press('slot-swap');
+    await settle();
+    expect(all('redact-box')).toHaveLength(1);
+    expect(all('redact-pending')).toHaveLength(1);
+  });
 
   it('swaps the photo for one chosen from the candidates, with the served resolution on each, and sends the revision on screen', async () => {
     api.getPrint.mockResolvedValue(one());

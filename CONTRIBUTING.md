@@ -66,15 +66,16 @@ a plain `pytest tests/` never touches Docker or the network.
 A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
 (`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
 (`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m db` with pytest-xdist
-(`-n 12 --dist loadfile`). **Every pytest process, so every xdist worker, starts its own
+(`-n $(DB_WORKERS)`, default 12; the distribution mode is the plugin's, below). **Every pytest process, so every xdist worker, starts its own
 PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
 removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
-and `full_page_writes` are off, `/dev/shm` is 256 MB and `max_connections` 400
+and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
+is in RAM too: at 8 GB, two workers filled a 16 GB runner; the CI `db` job is 8 shards of two workers)
 (`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
 after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
 flake. Each worker migrates its own template database and each test module gets a copy of it.
 A run whose `-m` expression selects `db` tests uses `--dist loadfile` on its own
-(`tests/fixtures/db_xdist_grouping.py`; an explicit `--dist` is kept): a module seeds a library of 100,000 photos once, and the default `load`
+(`tests/fixtures/db_xdist_grouping.py`; an explicit `--dist` is kept, as CI's is): a module seeds a library of 100,000 photos once, and the default `load`
 mode spreads a module over several workers so each one seeds it again (measured on the 40 plan
 files at `-n 8`: 490 s with `load`, 319 s with `loadfile`; one container shared by all workers was
 slower still, 348 s with `loadfile`, because one server's checkpoints and WAL stall every worker).
@@ -87,6 +88,16 @@ server you already have, set `OP_TEST_DATABASE_URL` to a URL whose user is the s
 container, and every worker then shares it.
 The fixture raises when no database is reachable and never skips, so a green `-m db` run proves
 tests ran.
+
+**The seed server (opt-in, local runs).** `make test-seed-server` starts one durable PostgreSQL
+(`docker/test/compose.seed.yml`, compose project `op-test-seed`, `127.0.0.1:4620`, data in the main
+checkout's `.claude/cache/test-seed-pg/`, shared by every worktree) that keeps the cached seed databases
+of the plan tests between runs. `make test-db` passes its URL as `OP_TEST_SEED_SERVER_URL` when the service
+is healthy, or uses the value you set; `make test-seed-warm` builds every seed and runs no test, so a
+morning run starts warm. `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset` prints the URL, the cache
+size and both image ids, or drops every cached database (SQL only; deleting the folder is yours to do).
+Unset, a run builds its seeds in its own server, the path CI takes. Port `OP_TEST_SEED_SERVER_PORT`
+changes 4620. Plan: `docs/design/db_test_speed_plan.md`.
 
 The chapter 2 gate (`scripts/validation/ch2_gate.sh`) runs the plan tests over a project it seeded
 into a database of its own. It sets `OP_CH2_SEED_DATABASE` to that database's name (the seed's
@@ -331,6 +342,8 @@ Never add a line to hide a new finding; fix it.
 | `check_noqa_ratchet.py` | the number of `# noqa` lines per Python file may not grow; `baselines/noqa.txt` holds today's count per file and only shrinks |
 | `check_process_state.py` | no new `asyncio.create_task` / `loop.create_task` in `src/routers`, `src/services` or `src/app`, no new module-level `asyncio`/`threading` lock, semaphore or event, and no new module-level mutable `dict`/`set`/`list` in `src`: the API is stateless across workers. An entry in `baselines/process_state.txt` needs a reason that says why the use is correct per process (revision-checked cache, TTL, local throttle, process handle); see [Per-process state](docs/ARCHITECTURE.md#per-process-state) |
 | `check_process_ids.py` | no wave, round or work-package ids, and no history names, in comments, docstrings or file names |
+| `check_sql_layer.py` | SQL (`sqlalchemy.text`, `exec_driver_sql`), statement execution, Core builders, connections and engines, and `OFFSET` paging stay in `src/db` (connections in `src/db/engine.py`); `baselines/sql_layer.txt` holds today's sites per file and rule and only shrinks |
+| `check_plan_coverage.py` | every public SQL function or constant of `src/db/repos` and `src/db/queries` is imported or read by a test under `tests/db`; `baselines/plan_coverage.txt` holds the uncovered count per module and only shrinks |
 | `check_cited_paths.py` | a comment or docstring that cites a `docs/`, `scripts/` or similar file cites one that exists |
 | `check_vulture.py` | no unused code; a reviewed false positive goes in `vulture_whitelist.py` with a reason |
 | `check_mypy_tests.py` | `tests/` is type-checked by the mypy hook (`disallow_untyped_defs` on the `tests.*` override); test modules that still have errors sit in the `ignore_errors` block of `pyproject.toml` and in `baselines/mypy_tests.txt`, which only shrink. Fix a module, then delete it from both |

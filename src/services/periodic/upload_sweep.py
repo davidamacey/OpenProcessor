@@ -13,11 +13,10 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from sqlalchemy import text
-
 from src.config.advisory_locks import UPLOAD_SWEEP
 from src.config.curation_accessors import get_curation_config
 from src.core.logging import get_logger
+from src.db.repos import dataset_uploads
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.dataset_import.upload import sweep_uploads
 from src.services.periodic.runner import TickProject, TickReport, for_each_project
@@ -25,18 +24,11 @@ from src.services.periodic.runner import TickProject, TickReport, for_each_proje
 
 logger = get_logger(__name__)
 
-_REFERENCED = text(
-    "SELECT left(scan ->> 'source_sha', 16) FROM dataset_imports WHERE scan ? 'source_sha' "
-    'UNION '
-    'SELECT left(sha256, 16) FROM dataset_uploads WHERE sha256 IS NOT NULL AND ('
-    'expires_at > now() OR id IN (SELECT upload_id FROM dataset_imports WHERE upload_id IS NOT NULL))'
-)
-
 
 async def tick() -> TickReport:
     async def one(project: TickProject) -> None:
         async with async_session_factory()() as session, project_tx(session, project.id):
-            referenced = {row[0] for row in await session.execute(_REFERENCED) if row[0]}
+            referenced = await dataset_uploads.referenced_digests(session)
         removed = await asyncio.to_thread(
             sweep_uploads, Path(get_curation_config().upload_root), referenced=referenced
         )

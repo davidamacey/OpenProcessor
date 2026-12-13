@@ -21,4 +21,30 @@ describe('ShotOrder', () => {
     expect(caption.className).not.toContain('truncate');
     expect(el.querySelector('[data-testid="shot-row"]')!.textContent).toContain('Cover');
   });
+
+  it('draws the served blur on the thumbnail of a shot, and covers a pending one', () => {
+    const timeline = {
+      items: [{ image_id: 'a' }, { image_id: 'b' }],
+    } as unknown as TimelineDocument;
+    const row = (id: string, over: object): [string, object] => [
+      id,
+      {
+        image_id: id,
+        alt: id,
+        thumbnail_url: `/t/${id}`,
+        aspect: 1.5,
+        redact: [],
+        redact_pending: false,
+        ...over,
+      },
+    ];
+    const photos = new Map([
+      row('a', { redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }] }),
+      row('b', { redact_pending: true }),
+    ]) as unknown as ReadonlyMap<string, MemoryPhoto>;
+    const el = mountUi(ShotOrder, { timeline, photos, onmove: vi.fn() });
+    const rows = [...el.querySelectorAll('[data-testid="shot-row"]')];
+    expect(rows[0]!.querySelector('[data-testid="redact-box"]')).not.toBeNull();
+    expect(rows[1]!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+  });
 });

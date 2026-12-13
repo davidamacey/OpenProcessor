@@ -14,11 +14,12 @@
 
 mod gpu;
 mod gpu_native;
+mod idle_trim;
 pub mod native;
 mod slots;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpu_frame::OutputTensor;
@@ -27,12 +28,13 @@ use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
 pub use self::gpu::{Gpu, GpuConfig};
+use self::idle_trim::{IdleTrim, POOL_IDLE_TRIM};
 use self::native::Native;
 pub use self::slots::Frame;
 use crate::branches::ocr::ctc::{CtcDecoder, DICTIONARY_PATH};
 use crate::colour::ColourStep;
 use crate::lane_budget;
-use crate::metrics::{ByCode, Metrics};
+use crate::metrics::{ByCode, ByKind, Metrics};
 use crate::photo::budget::{GpuBudget, HostDecodeBudget};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
@@ -139,6 +141,8 @@ pub struct GpuPipeline {
     lost_counted: AtomicBool,
     /// nvJPEG's device peak last logged, in steps of [`NVJPEG_LOG_STEP`].
     nvjpeg_logged: AtomicU64,
+    /// When the frame pool is next given back to the driver.
+    idle_trim: Mutex<IdleTrim>,
     /// The in-process runtime: every model the engine serves.
     native: Native<CudaDevice>,
 }
@@ -206,6 +210,7 @@ impl GpuPipeline {
             ready: AtomicBool::new(false),
             lost_counted: AtomicBool::new(false),
             nvjpeg_logged: AtomicU64::new(0),
+            idle_trim: Mutex::new(IdleTrim::default()),
             native,
         })
     }
@@ -284,6 +289,45 @@ impl GpuPipeline {
         &self.flow.metrics
     }
 
+    /// The frame pool's and the ledger's gauges, and the idle trim: a pool with nothing in use for
+    /// [`POOL_IDLE_TRIM`] gives its cached memory back (`cuMemPoolTrimTo`).
+    fn sample_pool(&self, m: &Metrics, busy: bool) {
+        let gauge = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let pool = self.gpu.frame_pool();
+        let due = self
+            .idle_trim
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .due(Instant::now(), busy, POOL_IDLE_TRIM);
+        if due {
+            match pool.trim_idle() {
+                Ok((before, after)) => {
+                    m.pool_trims.inc();
+                    tracing::info!(
+                        "frame pool idle for {} s: trimmed {} MiB to {} MiB",
+                        POOL_IDLE_TRIM.as_secs(),
+                        before >> 20,
+                        after >> 20
+                    );
+                }
+                Err(e) => tracing::warn!("frame pool trim failed: {e}"),
+            }
+        }
+        match (pool.reserved(), pool.reserved_peak()) {
+            (Ok(now), Ok(peak)) => {
+                m.pool_reserved.set(gauge(now));
+                m.pool_reserved_peak.set(gauge(peak));
+            }
+            (Err(e), _) | (_, Err(e)) => tracing::warn!("frame pool size unreadable: {e}"),
+        }
+        let (weights, workspace) = self.native.process.leased_by_kind();
+        for (kind, bytes) in [("weights", weights), ("workspace", workspace)] {
+            m.ledger_bytes
+                .get_or_create(&ByKind { kind: kind.into() })
+                .set(gauge(bytes));
+        }
+    }
+
     /// Count a lost context once, by the code its message names.
     fn count_lost(&self, why: &str) {
         if self.lost_counted.swap(true, Ordering::AcqRel) {
@@ -344,6 +388,7 @@ impl Pipeline for GpuPipeline {
         m.slab_in_use.set(gauge(usage.in_use as u64));
         m.slab_peak.set(gauge(usage.peak as u64));
         m.slab_waits.set(gauge(usage.waits));
+        self.sample_pool(m, usage.in_use > 0);
         let (nvjpeg, nvjpeg_peak) = self.gpu.nvjpeg_device();
         m.nvjpeg_in_use.set(gauge(nvjpeg as u64));
         m.nvjpeg_peak.set(gauge(nvjpeg_peak as u64));

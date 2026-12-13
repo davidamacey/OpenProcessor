@@ -23,7 +23,15 @@ import psycopg
 import pytest
 from _item_read_support import seed_items
 from _research_seed import make_profile, make_project
-from _vector_world import _no_scan_of, _plan_run, new_project, sync_spaces_catalog
+from _vector_world import (
+    WORLD_TABLES,
+    _no_scan_of,
+    _plan_run,
+    new_project,
+    search_world_seed,
+    sync_spaces_catalog,
+)
+from fixtures.seed_cache import Seed
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, near_dups
@@ -37,6 +45,14 @@ if TYPE_CHECKING:
 
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    return search_world_seed(conn)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+
 
 OTHER_ITEMS = 40
 PROJECT_ITEMS = 100

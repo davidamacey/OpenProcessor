@@ -225,6 +225,18 @@ async def test_load_model_names_the_model_and_says_whether_the_engine_loaded_it(
         ),
         (
             StatusCode.INVALID_ARGUMENT,
+            'crop_encoder_unreadable: crop_encoder `pe_x`: no folder',
+            client.VideoEngineTasksRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
+            'crop_encoder_without_objects: a crop_encoder makes the vectors of object tracks',
+            client.VideoEngineTasksRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
             'the request does not state its tasks: tasks_version must be 2',
             client.VideoEngineTasksRejectedError,
             False,

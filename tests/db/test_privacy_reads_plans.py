@@ -1,4 +1,4 @@
-"""Plans of the reads the new indexes of revisions 0079 and 0080 serve, as the application role (pending the wave run:
+"""Plans of the reads the new indexes of revisions 0081 and 0082 serve, as the application role (pending the wave run:
 needs PostgreSQL 18).
 
 Two projects of the same size (``ROWS``) side by side, so a project filter is selective, then ``EXPLAIN (ANALYZE, FORMAT
@@ -29,7 +29,9 @@ import psycopg
 import pytest
 from _app_plan import app_explain, rows_read
 from _item_read_support import new_project, seed_photos
+from sqlalchemy.dialects import postgresql
 
+from src.db.repos import following_alerts
 from src.domain.region_text import lookalike_key
 
 
@@ -130,10 +132,14 @@ def _seed_project(conn: psycopg.Connection[Any], project: uuid.UUID) -> dict[str
 @pytest.fixture(scope='module')
 def world(pg) -> Iterator[tuple[psycopg.Connection[Any], World]]:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # the seed writes as a recipe does, JIT off (``seed_cache.RECIPE_OPTIONS``): the text keys of each
+        # still box are a function call per row, which JIT compiled again for every row
+        conn.execute('SET jit = off')
         a, b = new_project(conn), new_project(conn)
         seed_photos(conn, [a, b], ROWS)
         clip_a = _seed_project(conn, a)
         _seed_project(conn, b)
+        conn.execute('RESET jit')
         for table in (
             'photos',
             'items',
@@ -177,7 +183,7 @@ def _uses(plan: dict[str, Any], index: str, table: str) -> None:
     assert not found, f'a sequential scan of {table}: {json.dumps(plan)[:700]}'
 
 
-# --- the look-alike key of a stored fold on box_state (0079) -----------------------------------------
+# --- the look-alike key of a stored fold on box_state (0081) -----------------------------------------
 
 KEY_QUERY = (
     'SELECT b.item_key FROM box_state b WHERE b.project_id = %(p)s '
@@ -217,7 +223,7 @@ def test_the_strict_fold_read_of_box_state_is_still_an_index_condition(world) ->
     assert rows_read(plan, 'box_state') <= SMALL
 
 
-# --- the plate readings of a video (0080) -----------------------------------------------------------------
+# --- the plate readings of a video (0082) -----------------------------------------------------------------
 
 
 def test_a_video_plate_by_its_strict_fold_and_by_its_key_reads_its_matches_only(world) -> None:
@@ -270,7 +276,7 @@ def test_the_sweep_work_list_after_a_cursor_walks_the_ledger_index(world) -> Non
     assert rows_read(plan, 'analysis_ledger') <= 4 * 500
 
 
-# --- the alerts and the burned copies (0080) --------------------------------------------------------------
+# --- the alerts and the burned copies (0082) --------------------------------------------------------------
 
 
 def test_the_open_alerts_newest_first_are_a_page_of_the_open_index(world) -> None:
@@ -334,13 +340,12 @@ def test_the_memberless_delete_reads_the_projects_alerts_and_probes_the_members_
     world,
 ) -> None:
     conn, w = world
-    sql = (
-        'DELETE FROM following_alerts WHERE following_alerts.project_id = %(p)s AND NOT (EXISTS (SELECT * FROM '
-        'following_alert_sightings WHERE following_alert_sightings.alert_key = following_alerts.alert_key))'
+    # the statement the repository runs, compiled as the driver sends it, never a copy of its text
+    compiled = following_alerts.delete_memberless_statement(w.a).compile(
+        dialect=postgresql.dialect()
     )
-    plan = _plan(
-        conn, sql, {'p': w.a}, w.a
-    )  # EXPLAIN ANALYZE inside the rolled-back transaction of as_app
+    # EXPLAIN ANALYZE inside the rolled-back transaction of as_app
+    plan = _plan(conn, str(compiled), compiled.params, w.a)
     names = {n['Index Name'] for n in _nodes(plan) if 'Index Name' in n}
     assert (
         'pk_following_alert_sightings' in names or 'ix_following_alert_sightings_track' in names

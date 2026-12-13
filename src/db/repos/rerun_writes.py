@@ -39,6 +39,7 @@ _DELETE = text(
     bindparam('keep', type_=ARRAY(Text())),
 )
 
+# upsert kept as written: resets reason to NULL on every write; INSERT ... SELECT over an array
 _RESET = text(
     """
     INSERT INTO item_region_results (item_key, project_id, analyser_id, status)

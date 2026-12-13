@@ -57,13 +57,18 @@ def _result(summary: Any) -> dict[str, Any]:
     }
 
 
-async def _ranked(env: Env, run_id: uuid.UUID, touched: Collection[int] | None = None) -> None:
-    """After an image run: stack the edited copies into its groups (``touched``: the photos an
-    incremental run regrouped, ``None``: every photo), then store the automatic top of every group the
-    run left without one (the stacks of the library, :mod:`src.services.library.stack_ranking`)."""
-    if env.plan.level == 'image':
-        await stack_chain.after_image_run(env, run_id, touched)
-        await rank_stacks(env.scope, env.project_id, run_id)
+async def _ranked(
+    env: Env, run_id: uuid.UUID, touched: Collection[int] | None = None
+) -> dict[str, Any]:
+    """After an image run: stack the edited copies and the RAW pairs into its groups (``touched``: the photos
+    an incremental run regrouped, ``None``: every photo), then store the automatic top of every group the run
+    left without one (the stacks of the library, :mod:`src.services.library.stack_ranking`). Returns the part
+    of the job's result that says what the passes did (empty for an item-level run and for a workspace)."""
+    if env.plan.level != 'image':
+        return {}
+    done = await stack_chain.after_image_run(env, run_id, touched)
+    await rank_stacks(env.scope, env.project_id, run_id)
+    return {} if done is None else {'stack_passes': done.result()}
 
 
 def _chained(result: dict[str, Any], item_job: uuid.UUID | None) -> dict[str, Any]:
@@ -80,8 +85,8 @@ async def score(ctx: JobContext) -> dict[str, Any]:
         if summary is None:
             return {'cancelled': True}
         item_job = await chain.after_image_run(env, summary.run_id, touched=None)
-        await _ranked(env, summary.run_id)
-    return _chained(_result(summary), item_job)
+        stacks = await _ranked(env, summary.run_id)
+    return _chained({**_result(summary), **stacks}, item_job)
 
 
 async def group(ctx: JobContext) -> dict[str, Any]:
@@ -90,8 +95,8 @@ async def group(ctx: JobContext) -> dict[str, Any]:
         await ctx.progress(0, None, 'group')
         summary = await build.group_stored(env, scored=0)
         item_job = await chain.after_image_run(env, summary.run_id, touched=None)
-        await _ranked(env, summary.run_id)
-        return _chained(_result(summary), item_job)
+        stacks = await _ranked(env, summary.run_id)
+        return _chained({**_result(summary), **stacks}, item_job)
 
 
 async def run_rescore(ctx: JobContext) -> dict[str, Any]:
@@ -104,9 +109,10 @@ async def run_rescore(ctx: JobContext) -> dict[str, Any]:
         item_job = await chain.after_image_run(
             env, outcome.summary.run_id, touched=outcome.regrouped
         )
-        await _ranked(env, outcome.summary.run_id, outcome.regrouped)
+        stacks = await _ranked(env, outcome.summary.run_id, outcome.regrouped)
         result = {
             **_result(outcome.summary),
+            **stacks,
             'claimed': outcome.claimed,
             'missing_vectors': outcome.missing_vectors,
         }

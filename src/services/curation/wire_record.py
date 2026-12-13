@@ -16,7 +16,7 @@ from src.domain.ingest_class_sources import (
     is_classifier_class_source,
 )
 from src.domain.item_geometry import NOT_AN_OBJECT, crop_revision
-from src.domain.item_labels import clarity_label, rank_label
+from src.domain.item_labels import clarity_label, exposure_label, rank_label
 from src.domain.item_text import item_text_lines_to_wire
 from src.domain.region_boxes import RegionBox
 from src.domain.wire_ids import to_wire
@@ -427,6 +427,10 @@ def serialize_record(
         'crop_area_norm': s.area,
         'blur_lap_ratio': detection.blur_lap_ratio if detection else None,
         'clarity_label': clarity_label(detection.blur_lap_ratio if detection else None),
+        'exposure_label': exposure_label(
+            detection.exposure_dark if detection else None,
+            detection.exposure_bright if detection else None,
+        ),
         'rank_label': rank_label(s.rank),
         'proposal_name': named['proposal_name'],
         'detector_class_name': s.detector_class_name,

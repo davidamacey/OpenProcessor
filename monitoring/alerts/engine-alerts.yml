@@ -43,17 +43,18 @@ groups:
           summary: "Calls to {{ $labels.model }} wait long in the batcher"
           description: "Model {{ $labels.model }} calls wait {{ $value | humanize }}s in the batcher - the card is saturated"
 
-      # A batch whose FP16 run overflowed is rerun in FP32: correct, but slower.
-      - alert: HighFp16FallbackRate
+      # An image whose FP16 pass reached a value that is not finite failed with fp16_non_finite:
+      # FP16 is overflow-safe by construction, so any such image is a defect to look at.
+      - alert: Fp16NonFiniteImages
         expr: |
-          (rate(op_frame_engine_model_fp16_fallbacks_total[5m]) / rate(op_frame_engine_model_exec_count_total[5m])) > 0.01
-        for: 5m
+          increase(op_frame_engine_model_fp16_non_finite_total[15m]) > 0
+        for: 0m
         labels:
           severity: warning
           component: frame-engine
         annotations:
-          summary: "FP16 fallbacks on {{ $labels.model }}"
-          description: "{{ $value | humanizePercentage }} of the batches of {{ $labels.model }} overflowed in FP16 and were rerun in FP32"
+          summary: "FP16 non-finite images on {{ $labels.model }}"
+          description: "{{ $value }} images of {{ $labels.model }} failed with fp16_non_finite in the last 15 minutes"
 
       - alert: HighGPUUtilization
         expr: DCGM_FI_DEV_GPU_UTIL > 95

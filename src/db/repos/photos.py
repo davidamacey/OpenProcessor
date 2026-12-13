@@ -35,6 +35,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
 from src.db.models.gallery import PhotoState
 from src.db.models.photos import Photo, PhotoCapture
+from src.db.params import chunked_rows
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
 from src.db.rowcount import rows_affected
@@ -47,8 +48,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
-
-CHUNK = 2000
 
 __all__ = [
     'NewPhoto',
@@ -162,10 +161,11 @@ async def insert_photos(
     exists (a retry, or the same bytes again) is not in the answer and is left as it was. Each stored
     photo counts in ``sum_photos`` and gets its zero ``photo_counts`` row (``store_states``)."""
     stored: dict[str, int] = {}
-    for start in range(0, len(photos), CHUNK):
+    rows = [_values(project_id, p) for p in photos]
+    for chunk in chunked_rows(rows):
         result = await session.execute(
             pg_insert(Photo)
-            .values([_values(project_id, p) for p in photos[start : start + CHUNK]])
+            .values(chunk)
             .on_conflict_do_nothing(index_elements=['project_id', 'image_id'])
             .returning(Photo.photo_key, Photo.image_id)
         )
@@ -439,6 +439,8 @@ async def located_captures(
 
 
 SUMMARY_DAYS = 14
+# Identifiers per read: one array parameter (``= ANY``), so the parameter limit of ``src.db.params``
+# does not apply; the size bounds the work of one statement.
 IDENTIFIER_CHUNK = 10_000
 
 _DAY: ColumnElement[str] = literal_column("'day'")

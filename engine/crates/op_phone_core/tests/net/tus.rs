@@ -115,6 +115,7 @@ fn job(dir: &TempDir, size: usize) -> (UploadJob, Vec<u8>) {
             image_id: "img1".into(),
             of_image_id: None,
             local_ref: "L1".into(),
+            original_name: None,
         },
         data,
     )

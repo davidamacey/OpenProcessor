@@ -59,6 +59,12 @@ def test_every_case_gets_the_refusal_the_golden_records(name: str, tmp_path: Pat
         assert goldens._refusal_dict(got) == want
 
 
+def test_a_profile_built_for_a_larger_batch_is_stale(tmp_path: Path) -> None:
+    refusal = _check(CASES['profile_built_for_a_larger_batch'], tmp_path)
+    assert refusal is not None, 'a batch-64 profile was accepted for a batch-16 config'
+    assert (refusal.status, refusal.field) == ('stale', 'profiles')
+
+
 @pytest.mark.parametrize(
     ('name', 'status', 'field'),
     [

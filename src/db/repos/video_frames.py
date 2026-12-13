@@ -29,6 +29,7 @@ from sqlalchemy.types import REAL
 
 from src.db.models.boxes import TextLine
 from src.db.models.library_video import VideoFrame, VideoObjectTrack
+from src.db.repos.analysers import FOLLOW_UP_LEDGER_KINDS, forget_ledger_kinds
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.faces import face_keys_by_id
 from src.db.repos.photo_colours import replace_colours
@@ -36,7 +37,13 @@ from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.text_search import insert_text_lines
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
-from src.db.repos.video_still_boxes import BoxAnalysers, StillBoxWrite, replace_still_boxes
+from src.db.repos.video_still_boxes import (
+    BestStill,
+    BoxAnalysers,
+    StillBoxWrite,
+    replace_still_boxes,
+    store_best_stills,
+)
 from src.db.repos.video_track_vectors import delete_for_videos, write_vectors
 from src.domain.embedding_spaces import Role, Target
 from src.domain.wire_ids import to_wire
@@ -179,6 +186,10 @@ class TrackWrite:
     """The track's appearance vector as the engine sent it (``None``: the track's group makes none)."""
     appearance_model: str | None = None
     """The served model name that made ``appearance``."""
+    sample_boxes: Sequence[float] | None = None
+    """Flat ``t_s, x1, y1, x2, y2`` of each sampled still where the track had a box, in time order (``None``: none)."""
+    best_still: BestStill | None = None
+    """The kept still the track is read on for plates (a vehicle track of a run with ``plates``); ``None``: none."""
 
 
 @dataclass(frozen=True)
@@ -199,6 +210,9 @@ class WindowWrite:
     analysed_to_s: float
     start: RunStart | None = None
     """Set on the first window of a run only: its transaction holds the reset and the run's record."""
+    cleared_stills: Sequence[str] = ()
+    """The still keys of kept stills this window supersedes: the caller deletes the files after the commit, and the
+    transaction stops their frame rows naming them."""
 
 
 @dataclass(frozen=True)
@@ -348,12 +362,14 @@ async def store_window(
     *,
     text_analyser: int,
     box_analysers: BoxAnalysers | None = None,
+    object_analyser: int | None = None,
 ) -> StoredWindow:
     """Write one window in the caller's transaction; the store keys of the still files the run's reset dropped
     (the caller deletes them after the commit; empty for any window but the first of a reset run) and how many
     tracks arrived with a vector that was not stored.
     ``box_analysers`` (``None``: the choice keeps no stills for labeling) names the sources whose boxes in the
-    window's frames are replaced by the window's own.
+    window's frames are replaced by the window's own. ``object_analyser`` is the analyser of the object detector, which
+    a track's ``best_still`` row of the ``object`` source is written under (needed whenever a track carries one).
 
     The first window of a run (``window.start``) first drops what an earlier analysis stored, in the same
     transaction as the new window, so a refusal or a failure before this commit leaves the video as it was.
@@ -387,6 +403,7 @@ async def store_window(
                 box_analysers,
                 {keys[frame_time(f.t_s)]: f.boxes for f in window.frames},
             )
+    await _clear_stills(session, photo_key, window.cleared_stills)
     await upsert_distinct(
         session,
         VideoObjectTrack,
@@ -402,16 +419,59 @@ async def store_window(
                 'best_box': list(t.best_box),
                 'score': t.score,
                 'n_frames': t.n_frames,
+                'sample_boxes': None if t.sample_boxes is None else list(t.sample_boxes),
             }
             for t in window.tracks
         ],
         key=('photo_key', 'track_no'),
     )
+    await _store_best_stills(session, project, photo_key, window.tracks, object_analyser)
     refused = await _store_track_vectors(
         session, project, lock_key, photo_key, window.tracks, spaces
     )
     await session.execute(_RESUME, {'to_s': window.analysed_to_s, 'photo': photo_key})
     return StoredWindow(dropped, refused)
+
+
+_CLEAR_STILLS = text(
+    'UPDATE video_frames SET still_key = NULL, still_sha256 = NULL '
+    'WHERE photo_key = :photo AND still_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=ARRAY(Text())))
+
+
+async def _clear_stills(session: AsyncSession, photo_key: int, keys: Sequence[str]) -> None:
+    """Stop the frame rows of the video naming still files the window supersedes (the caller deletes the files after
+    the commit): one statement on ``uq_video_frames_time``'s leading ``photo_key``, a video having at most
+    ``MAX_FRAMES_PER_VIDEO`` frames."""
+    if keys:
+        await session.execute(_CLEAR_STILLS, {'photo': photo_key, 'keys': sorted(set(keys))})
+
+
+async def _store_best_stills(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_key: int,
+    tracks: Sequence[TrackWrite],
+    analyser: int | None,
+) -> None:
+    """The ``object`` still box of each ended track's final pick and the track's ``best_still_box_key``; after the
+    tracks' own upsert, so the track rows exist."""
+    best = {t.track_no: t for t in tracks if t.best_still is not None}
+    if not best:
+        return
+    if analyser is None:
+        msg = 'a track carries a best still but the window has no object analyser'
+        raise ValueError(msg)
+    times = {frame_time(t.best_still.t_s) for t in best.values() if t.best_still is not None}
+    rows = await session.execute(_FRAME_KEYS, {'photo': photo_key, 'times': sorted(times)})
+    frames = {frame_time(r.t_s): r.video_frame_key for r in rows}
+    picked = {
+        no: (t.class_name, frames[frame_time(t.best_still.t_s)], t.best_still)
+        for no, t in best.items()
+        if t.best_still is not None and frame_time(t.best_still.t_s) in frames
+    }
+    if picked:
+        await store_best_stills(session, project, photo_key, picked, analyser)
 
 
 async def _store_track_vectors(
@@ -591,7 +651,8 @@ async def reset_for_analysis(
 
     Every frame of the videos goes with its faces, text lines and vectors, and their object tracks, except a
     frame that holds a face a person confirmed (their decision stays, and the new analysis writes its frame
-    again in place). The still boxes of every frame go, a kept frame's too: they are machine output of the earlier
+    again in place). The follow-up pass's ledger rows go (:data:`FOLLOW_UP_LEDGER_KINDS`): the tracks and readings they
+    described are gone, so the next analysis places and reads the video again. The still boxes of every frame go, a kept frame's too: they are machine output of the earlier
     run, and their track numbers belong to tracks that are gone. The resume point and the analysed time are cleared; the caller sets the ledger rows.
     One statement per table, by key set.
     """
@@ -610,6 +671,7 @@ async def reset_for_analysis(
         await delete_for_videos(session, lock_key, spaces.track, keys)
     await session.execute(_DROP_TRACKS, {'photos': keys})
     await session.execute(_DROP_STILL_BOXES, {'photos': keys})
+    await forget_ledger_kinds(session, keys, FOLLOW_UP_LEDGER_KINDS)
     await session.execute(_REWIND, {'photos': keys})
     return Reset(len(frames), [r[1] for r in found if r[1] is not None])
 

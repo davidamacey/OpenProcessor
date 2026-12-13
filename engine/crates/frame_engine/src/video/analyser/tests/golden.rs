@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,6 +32,7 @@ use crate::video::analyser::{
     AnalyserConfig, DeviceCall, FaceModel, FrontCard, ObjectModel, StageSetup, stages,
 };
 use crate::video::analysers::{Detectors, EngineAnalysers, PixelsFactory};
+use crate::video::encoders::GroupEncoder;
 use crate::video::models::{DetectorFacts, ModelFactsError};
 use crate::video::proto::AnalyseRequest;
 use crate::video::proto::video_engine_server::VideoEngine;
@@ -39,10 +41,11 @@ use crate::video::sampling::{FrameSize, Geometry};
 use crate::video::service::{
     AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, TASKS_VERSION, VideoService,
 };
-use crate::video::settings::VideoSettings;
+use crate::video::settings::{DetectorInputs, TrackerProfile};
 use crate::video::stage::{Answer, Bounds, Halt, Next, StageError, StagePair};
+use crate::video::test_support::SHIPPED_PROFILES;
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held};
-use crate::video::wiring::tracker_config;
+use crate::video::wiring::tracker_profile;
 use crate::wire::plan::FaceSpec;
 
 const FIXTURE: &str = include_str!("golden_clips.txt");
@@ -518,7 +521,7 @@ impl PixelsFactory for GoldenFactory {
     type Track = HostTrack;
 
     fn open(&self, _rotation_deg: i32) -> Result<(GoldenCard, HostTrack), AnalyseError> {
-        Ok((GoldenCard::default(), HostTrack))
+        Ok((GoldenCard::default(), HostTrack::default()))
     }
 }
 
@@ -537,6 +540,12 @@ impl Detectors for GoldenDetectors {
         )))
     }
 
+    fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String> {
+        Err(format!(
+            "crop_encoder `{name}`: the golden makes no track vectors"
+        ))
+    }
+
     async fn load(&self, _name: &str) -> Result<bool, String> {
         Ok(false)
     }
@@ -544,11 +553,11 @@ impl Detectors for GoldenDetectors {
 
 /// The settings of a clip: the shipped tracker with the service's rules, stub detector names.
 pub fn config(clip: &Clip) -> AnalyserConfig {
-    let settings = VideoSettings::read(&|name| {
-        (name == "OP_VIDEO_TRACKER" && !clip.visual).then(|| "sort".to_owned())
-    })
-    .expect("settings");
-    let (tracker, dcf) = tracker_config(&settings).expect("tracker");
+    let profile = tracker_profile(
+        &TrackerProfile::Shipped(if clip.visual { "default" } else { "sort" }.to_owned()),
+        Path::new(SHIPPED_PROFILES),
+    )
+    .expect("the shipped profile");
     AnalyserConfig {
         objects: Some(ObjectModel {
             name: "yolo".into(),
@@ -574,9 +583,9 @@ pub fn config(clip: &Clip) -> AnalyserConfig {
         labels: vec!["person".into(), "car".into()],
         interval: clip.interval,
         faces_interval: clip.interval,
-        tracker,
-        dcf,
-        inputs: settings.inputs,
+        profile: Arc::new(profile),
+        encoders: Arc::default(),
+        inputs: DetectorInputs::default(),
     }
 }
 
@@ -610,15 +619,34 @@ fn observations(clip: &Clip) -> Vec<String> {
 
 /// [`observations`] over `card`, as one of `active` videos on the card.
 pub fn observations_on(clip: &Clip, card: GoldenCard, active: u32) -> Vec<String> {
+    observations_with(
+        clip,
+        config(clip),
+        card,
+        HostTrack::default(),
+        Bounds::for_idle(Duration::from_secs(5)),
+        active,
+    )
+}
+
+/// [`observations_on`] with the settings and the track side given.
+pub fn observations_with(
+    clip: &Clip,
+    config: AnalyserConfig,
+    card: GoldenCard,
+    track: HostTrack,
+    bounds: Bounds,
+    active: u32,
+) -> Vec<String> {
     let StagePair { decode, track } = stages(
         card,
-        HostTrack,
+        track,
         StageSetup {
-            config: Arc::new(config(clip)),
+            config: Arc::new(config),
             request: request(clip),
             container: clip.container,
             halt: Halt::new(Box::new(|| None)),
-            bounds: Bounds::for_idle(Duration::from_secs(5)),
+            bounds,
             active_videos: Arc::new(move || active),
         },
     )

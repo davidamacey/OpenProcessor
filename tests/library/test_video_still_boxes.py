@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from _switch_sets import faces_switch
 from _video_analyse_fakes import (
     FACTS,
     FakeCtx,
@@ -167,8 +168,10 @@ def _keeping(*, pose: bool = False) -> FakeDb:
     db = FakeDb()
     facts_ = POSE_FACTS if pose else FACTS
     stages = ['detect', 'pose'] if pose else ['detect']
-    choice = resolve_video_choice(stages=stages, keep_stills=True, faces_allowed=True, facts=facts_)
-    db.inputs = ChoiceInputs(choice, True, facts_)
+    choice = resolve_video_choice(
+        stages=stages, keep_stills=True, allowed=faces_switch(True), facts=facts_
+    )
+    db.inputs = ChoiceInputs(choice, faces_switch(True), facts_)
     return db
 
 
@@ -290,9 +293,9 @@ async def test_a_detect_off_run_has_no_object_analyser(monkeypatch: pytest.Monke
     db, _ = _db(monkeypatch)
     inputs = ChoiceInputs(
         resolve_video_choice(
-            stages=['pose'], keep_stills=True, faces_allowed=True, facts=POSE_FACTS
+            stages=['pose'], keep_stills=True, allowed=faces_switch(True), facts=POSE_FACTS
         ),
-        True,
+        faces_switch(True),
         POSE_FACTS,
     )
     held = FakeDb()
@@ -307,16 +310,16 @@ def test_the_pose_rows_of_a_still_are_the_rows_the_photo_path_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.config.settings import TritonModelConfig
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
     from src.services.curation import ingest_pose_items
 
     monkeypatch.setattr(ingest_pose_items, 'resolve_class_name', lambda _m, _i: 'person')
     spec = wire.PoseSpec(TritonModelConfig.POSE_MODEL, 320, 114)
     outputs = {
-        wire.POSE_BOXES: np.array([[0.25, 0.25, 0.75, 0.5]], np.float32),
-        wire.POSE_SCORES: np.array([0.8], np.float32),
-        wire.POSE_CLASSES: np.array([0], np.int32),
-        wire.POSE_KEYPOINTS: np.array([[0.4, 0.3, 0.9, 0.6, 0.45, 0.2]], np.float32),
+        engine_out.POSE_BOXES: np.array([[0.25, 0.25, 0.75, 0.5]], np.float32),
+        engine_out.POSE_SCORES: np.array([0.8], np.float32),
+        engine_out.POSE_CLASSES: np.array([0], np.int32),
+        engine_out.POSE_KEYPOINTS: np.array([[0.4, 0.3, 0.9, 0.6, 0.45, 0.2]], np.float32),
     }
     (row,) = ingest_pose_items.pose_rows(outputs, spec)
     assert (row.label, row.box) == ('person', (0.25, 0.25, 0.75, 0.5))

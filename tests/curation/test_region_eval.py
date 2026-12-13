@@ -657,10 +657,13 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
 
     def fake_get(url, params, headers, timeout):
         calls.append({'url': url, **params, 'headers': headers})
+        page = 2 if 'cursor' in params else 1
+        more = params['split'] == 'train' and page == 1
         return _Resp(
             {
-                'items': [{'rel_path': f'{params["split"]}{params["page"]}'}],
+                'items': [{'rel_path': f'{params["split"]}{page}'}],
                 'total': 501 if params['split'] == 'train' else 1,
+                'next_cursor': 'c2' if more else None,
             }
         )
 
@@ -672,5 +675,5 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
     )
     assert [r['rel_path'] for r in rows] == ['train1', 'train2', 'test1']
     assert calls[0]['url'] == 'http://api.test/curation/projects/p/datasets/imports/imp_1/entries'
-    assert [c['page'] for c in calls] == [1, 2, 1]
+    assert ['cursor' in c for c in calls] == [False, True, False]
     assert {c['headers']['Authorization'] for c in calls} == {'Bearer k'}

@@ -47,9 +47,10 @@ from src.config.ingest_profiles import model_class_name
 from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.domain.quality_signals import exposure_shares
 from src.domain.suppression import SuppressionSettings
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
@@ -74,11 +75,10 @@ from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
+from src.services.engine_faces import FACE_CONFIDENCE, expression_spec, face_spec
 from src.services.engine_inference import (
-    FACE_CONFIDENCE,
     crop_spec_of,
     embed_spec_of,
-    face_spec,
     fit_batches,
     ocr_spec,
     pose_spec,
@@ -154,6 +154,8 @@ class GpuDecodeFrame:
     """The frame vector; ``None`` when the recipe runs no ``embed_frame``."""
     crop_embeddings: np.ndarray | None
     blur_sums: np.ndarray
+    exposure_sums: np.ndarray
+    """``box_exposure``: ``[pixels, dark, bright]`` in the rows of ``blur_sums``."""
     det_of: dict[int, int] = field(default_factory=dict)
     embedded: np.ndarray | None = None
     """Per detection, whether the engine embedded its crop (a plan with ``embed_classes`` skips
@@ -184,6 +186,11 @@ class GpuDecodeFrame:
     def box_var(self, item: DetectedItem) -> float | None:
         n, total, squares = (int(v) for v in self.blur_sums[1 + self._row(item)])
         return variance_from_sums(n, total, squares) if n > 0 else None
+
+    def box_exposure(self, item: DetectedItem) -> tuple[float, float] | None:
+        """The ``(dark, bright)`` shares of the item's box; ``None`` when the engine counted no pixel in it."""
+        pixels, dark, bright = (int(v) for v in self.exposure_sums[1 + self._row(item)])
+        return exposure_shares(pixels, dark, bright)
 
     def crop_embedding(self, item: DetectedItem) -> np.ndarray | None:
         if self.crop_embeddings is None:
@@ -538,8 +545,8 @@ def ingest_engine_plan(
 ) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
     choice runs. The crop vectors are also left out when no class can be embedded (the policy's
-    class lists). A ``library`` adds the faces with their vectors (unless faces are off), the
-    whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
+    class lists). A ``library`` adds the faces with their vectors (unless faces are off) and, when the choice runs
+    ``expressions``, the blink and smile scores of those faces, the whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
     photo's sharpness and exposure; an engine built before the branch refuses the plan:
     ``unknown_branch``). The branch list may be empty: the photo is then stored with its thumbnail and
     metadata only, and no detector is needed. ``pose`` is the spec of the pose model
@@ -573,11 +580,14 @@ def ingest_engine_plan(
         branches.append('embed_crops')
         crop_embed = recipe.crop_embed
         embed_classes = _embed_class_ids(service, service.profile) if detect else None
-    faces = ocr = None
+    faces = ocr = expressions = None
     if library:
         if recipe.runs_faces():
             branches += ['faces', 'face_embed']
             faces = face_spec(FACE_CONFIDENCE)
+            if recipe.runs('expressions'):
+                branches.append('expressions')
+                expressions = expression_spec()
         if recipe.runs_text():
             branches.append('ocr')
             ocr = ocr_spec()
@@ -591,6 +601,7 @@ def ingest_engine_plan(
         embed_classes=embed_classes,
         crops='inline' if crops else 'none',
         faces=faces,
+        expressions=expressions,
         ocr=ocr,
         pose=pose,
         more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
@@ -603,10 +614,10 @@ def crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | Non
     """The normalized crop vectors with one row per detection, and which rows the engine embedded.
     The engine answers only the picked rows (``crop_embedded`` marks them); the others are zero
     rows no reader may use. The width is the crop encoder's own (the answer says it)."""
-    vectors = np.asarray(out[wire.CROP_EMBEDDINGS], np.float32)
+    vectors = np.asarray(out[engine_out.CROP_EMBEDDINGS], np.float32)
     dim = vectors.shape[-1] if vectors.ndim == 2 else 0
     picked = _l2_normalize(vectors.reshape(-1, dim)) if dim else vectors.reshape(0, 0)
-    mask = out.get(wire.CROP_EMBEDDED)
+    mask = out.get(engine_out.CROP_EMBEDDED)
     if mask is None:
         return picked, None
     flags = np.asarray(mask, np.bool_).reshape(-1)
@@ -659,9 +670,9 @@ async def run_engine_stage(
         return answer
     if library and (outage := await face_outage(answer)) is not None:
         return outage
-    plan_has_crops = wire.CROP_EMBEDDINGS in answer.outputs
+    plan_has_crops = engine_out.CROP_EMBEDDINGS in answer.outputs
     out = answer.outputs
-    width, height = (int(v) for v in out[wire.SIZE])
+    width, height = (int(v) for v in out[engine_out.SIZE])
     frame_code = answered_frame(out)
     if frame_code is None:
         return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
@@ -669,19 +680,22 @@ async def run_engine_stage(
     cut_crops = detect or pose is not None
     detectors = (service.detector, *service.later_detectors)
     items, errors = decode_detector_answer(out, detectors) if detect else ([], [])
-    n_boxes = out[wire.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
+    n_boxes = out[engine_out.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
     people = (
         pose_items(out, pose, width, height, det_source=len(detectors)) if pose is not None else []
     )
     n = n_boxes + len(people)
-    whole = out.get(wire.WHOLE_EMBEDDING)
+    whole = out.get(engine_out.WHOLE_EMBEDDING)
     crops, embedded = crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
         width=width,
         height=height,
         whole_embedding=None if whole is None else _l2_normalize(whole.astype(np.float32)),
         crop_embeddings=crops,
-        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3)
+        blur_sums=out[engine_out.BLUR_SUMS].reshape(-1, 3)
+        if cut_crops
+        else np.zeros((1 + n, 3), np.int64),
+        exposure_sums=out[engine_out.BOX_EXPOSURE].reshape(-1, 3)
         if cut_crops
         else np.zeros((1 + n, 3), np.int64),
         det_of={id(item): i for i, item in enumerate([*items, *people])},
@@ -699,6 +713,7 @@ async def run_engine_stage(
             faces_pending=service.recipe.defers_faces(),
             text_pending=service.recipe.defers_text(),
             signals_on=service.recipe.runs('signals'),
+            expressions_on=service.recipe.runs('expressions'),
         )
         if library
         else None,
@@ -729,19 +744,19 @@ async def face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None
 def _grid_name(out: dict[str, Any]) -> str | None:
     """The grid thumbnail's name when the engine says it wrote it."""
     name = rendition_file_name(GRID_RENDITION)
-    written = {bytes(n).decode() for n in out.get(wire.DERIVED_NAMES, [])}
+    written = {bytes(n).decode() for n in out.get(engine_out.DERIVED_NAMES, [])}
     return name if name in written else None
 
 
 def _thumbhash(out: dict[str, Any]) -> bytes | None:
     """The placeholder's bytes when the engine answered one."""
-    items = out.get(wire.THUMBHASH)
+    items = out.get(engine_out.THUMBHASH)
     return bytes(items[0]) if items is not None and len(items) else None
 
 
 def answered_frame(out: dict[str, Any]) -> int | None:
     """The answer's ``frame`` when it is one value from 1 to 8, else ``None``."""
-    value = out.get(wire.FRAME)
+    value = out.get(engine_out.FRAME)
     if value is None or np.asarray(value).size != 1:
         return None
     code = int(np.asarray(value).reshape(-1)[0])

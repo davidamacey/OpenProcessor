@@ -50,6 +50,13 @@ message AnalyseRequest {
   // 2: this request states its tasks (run_objects, object_model, want_faces). The engine refuses
   // any other value.
   uint32 tasks_version = 15;
+  // The served model of the library's crop encoder, the space the video's object-track vectors are
+  // made in (TrackEnded.appearance_model). The library's encoder choice follows the library, so
+  // the caller states it and no engine profile does. Empty: no track gets a vector. Only with
+  // run_objects; the engine refuses a name it cannot read as a PE or MobileCLIP image tower
+  // (INVALID_ARGUMENT, `crop_encoder_unreadable`) and one that is not loaded (FAILED_PRECONDITION,
+  // `model_not_loaded`). Added by the change that moved the crop encoder off the tracker profile.
+  string crop_encoder = 16;
 }
 
 // Normalised to the displayed frame (after rotation), 0.0 to 1.0.

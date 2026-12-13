@@ -23,8 +23,6 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import text
-
 from src.db.queries.item_filter.scope import Binder, FilterScope
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import (
@@ -39,7 +37,6 @@ from src.db.queries.library_filter import (
     summary_count_sql,
 )
 from src.db.queries.library_filter.exclusions import (
-    ENABLED_RULES_SQL,
     ExclusionSql,
     active_rule,
     hidden_count_sql,
@@ -51,9 +48,9 @@ from src.db.queries.library_filter.objects import CalendarAlbumScope
 from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
-from src.db.queries.totals import scalar_in_budget
 from src.db.repos import (
     calendar_albums as calendar_albums_repo,
+    library_exclusions as exclusions_repo,
     library_people_reads,
     library_points as points_repo,
     library_smart_albums as smart_album_repo,
@@ -61,6 +58,7 @@ from src.db.repos import (
     settings as settings_repo,
 )
 from src.db.repos.item_reads import class_names_of, resolve_scope
+from src.db.repos.library_timeline_reads import capped_count, mapping_rows, max_photo_key, one_value
 from src.db.repos.photos import photo_keys_by_image_id
 from src.domain.calendar_albums import album_window, during_entries
 from src.domain.item_filter import ItemFilter
@@ -87,9 +85,14 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
-from src.services.curation.plate_text_mode import plate_text_searchable
-from src.services.library import culling_profile, plate_text_filter, settings as library_settings
+from src.services.library import (
+    culling_profile,
+    expressions_access,
+    plate_text_filter,
+    settings as library_settings,
+)
 from src.services.library.meanings import document as meanings_document, status as meanings_status
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
@@ -209,6 +212,7 @@ async def library_scope(
     points: Sequence[str] = (),
     typed_text: tuple[str, TextMatch] | None = None,
     reading_check: bool = False,
+    expressions: bool = False,
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
@@ -223,15 +227,19 @@ async def library_scope(
     read; a filter that names a landmark the set lacks is refused, never read as another one); and the
     ``typed_text`` (a typed plate: its text and match) resolved into the folds or items it matches
     (:mod:`src.services.library.plate_readings_filter`; 400 for a refusal), and ``reading_check`` (the filter
-    asks for the plates to check): refused while plate reading is off.
+    asks for the plates to check): refused while plate reading is off. ``expressions`` (the filter names
+    ``smiling``): refused with 409 ``faces_off`` while faces are off or covered in the app.
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
     ``project_tx``."""
     if reading_check:
         await plate_text_filter.require_reading_on(session, project_id)
-    found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
-    exclusion_rows = [dict(r) for r in found.mappings()]
+    if expressions:
+        sentence = await expressions_access.refusal(session, project_id)
+        if sentence is not None:
+            raise rejection(409, 'faces_off', sentence)
+    exclusion_rows = await exclusions_repo.enabled_rules(session, project_id)
     row = await settings_repo.get_settings(session, project_id)
     policy = None
     if positions or any(r['subject_kind'] == PLACE_RULE for r in exclusion_rows):
@@ -283,7 +291,7 @@ async def library_scope(
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
         reading_check=reading_check,
-        plate_text_searchable=await plate_text_searchable(session, project_id),
+        expressions_served=expressions,
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),
@@ -310,6 +318,11 @@ def typed_text_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, TextMatch]
     if f.plate_text is None:
         return None
     return f.plate_text, f.plate_text_match or 'exact'
+
+
+def expressions_of(f: LibraryFilter | LibraryFilterSpec) -> bool:
+    """Whether a filter names ``smiling``: what :func:`library_scope` refuses while faces are off."""
+    return f.smiling is not None
 
 
 def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:
@@ -467,7 +480,7 @@ async def walk_rows(
     for i, seg in enumerate(built.segments[start:]):
         after = state[1] if state is not None and i == 0 else None
         sql, params = built.statement(seg, after, limit - len(rows))
-        rows.extend(dict(r) for r in (await session.execute(text(sql), params)).mappings())
+        rows.extend(await mapping_rows(session, sql, params))
         if len(rows) >= limit:
             break
     return rows
@@ -586,11 +599,15 @@ async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSp
     if tests is None:
         return None
     params = {**b.params, 'sum_project': scope.project_id, 'sum_vis': list(vis)}
-    n = int((await session.execute(text(summary_count_sql('sum_vis', tests)), params)).scalar_one())
+    n = int(await one_value(session, summary_count_sql('sum_vis', tests), params))
     if hidden is None:
         return Total.exact(n)
-    statement = text(hidden_count_sql(hidden.candidates, hidden.where))
-    left_out = await scalar_in_budget(session, statement, dict(hidden.params), COUNT_BUDGET_MS)
+    left_out = await capped_count(
+        session,
+        hidden_count_sql(hidden.candidates, hidden.where),
+        dict(hidden.params),
+        COUNT_BUDGET_MS,
+    )
     return None if left_out is None else Total.exact(n - int(left_out))
 
 
@@ -602,8 +619,8 @@ async def count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> To
     if exact is not None:
         return exact
     built = build(scope, spec)
-    statement = text(capped_count_sql(built.where, cap_param='cap_plus', joins=built.joins))
-    n = await scalar_in_budget(
+    statement = capped_count_sql(built.where, cap_param='cap_plus', joins=built.joins)
+    n = await capped_count(
         session, statement, {**built.params, 'cap_plus': TOTAL_CAP + 1}, COUNT_BUDGET_MS
     )
     return Total.not_counted() if n is None else Total.of_count(int(n), TOTAL_CAP)
@@ -626,11 +643,7 @@ def carried_total(cursor: str | None, sort_id: str) -> Total | None:
 async def selection_watermark(session: AsyncSession, project_id: uuid.UUID) -> int | None:
     """The largest photo key of the library now (``ix_photo_state_added``): what an act passes as
     ``watermark`` so a photo ingested after it started is never added to it when it resumes."""
-    found = await session.execute(
-        text('SELECT max(photo_key) FROM photo_state WHERE project_id = :project'),
-        {'project': project_id},
-    )
-    value = found.scalar_one()
+    value = await max_photo_key(session, project_id)
     return None if value is None else int(value)
 
 
@@ -840,7 +853,7 @@ async def count_spec(
     else:
         sql = capped_count_sql(where, cap_param='cap_plus')
         params['cap_plus'] = cap + 1 - len(named)
-    n = len(named) + int((await session.execute(text(sql), params)).scalar_one())
+    n = len(named) + int(await one_value(session, sql, params))
     return Total.of_count(n, cap) if cap is not None else Total.exact(n)
 
 

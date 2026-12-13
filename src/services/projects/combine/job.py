@@ -11,11 +11,9 @@ import asyncio
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
-
 from src.config.project_context import bind_project
 from src.core.logging import get_logger
-from src.db.models.datasets import CombineRun
+from src.db.repos import combine_runs
 from src.schemas.curation.library_people import SendToProjectJobResult
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.library.video.send_stills import send_stills
@@ -91,11 +89,7 @@ async def _location_policy_of(target: ProjectRecord) -> str:
 
 async def _run_document(ctx: JobContext) -> dict[str, Any]:
     async with ctx.session() as session:
-        document = (
-            await session.execute(
-                select(CombineRun.class_mapping).where(CombineRun.job_id == ctx.job_id)
-            )
-        ).scalar_one_or_none()
+        document = await combine_runs.class_mapping(session, ctx.job_id)
     if document is None:
         raise CombineJobError(f'job {ctx.job_id} has no combine run')
     return dict(document)

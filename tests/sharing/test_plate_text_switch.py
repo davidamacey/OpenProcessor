@@ -98,8 +98,12 @@ async def test_a_share_serves_plate_text_only_with_its_switch_on_and_the_library
     async def texts(*_a: Any) -> list[str]:
         return [READING]
 
+    async def no_row(*_a: Any) -> None:
+        return None
+
     monkeypatch.setattr(views, 'project_mode', mode_of)
     monkeypatch.setattr(views.share_reads, 'plate_texts', texts)
+    monkeypatch.setattr(views.privacy_policies, 'read_policy', no_row)
     scope = SimpleNamespace(include_plate_text=switch, project_id=uuid.UUID(int=3))
     assert await views.shared_plate_text(None, scope, 7) == served  # type: ignore[arg-type]
 

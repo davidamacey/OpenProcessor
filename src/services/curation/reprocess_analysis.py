@@ -1,5 +1,6 @@
-"""The ``faces``, ``ocr`` and ``signals`` reprocess scopes: read the faces, the whole-photo text or the colors and
-sharpness of stored photos that wait for it.
+"""The ``faces``, ``ocr``, ``signals`` and ``focus`` reprocess scopes: read the faces, the whole-photo text, the colors
+and sharpness or the focus map of stored photos that wait for it (the ``expressions`` scope judges faces already stored:
+:mod:`src.services.curation.reprocess_expressions`).
 
 A library on the ``tiny`` footprint ingests staged, so a photo's ``face_detector`` and ``text_reader`` ledger rows
 start ``pending`` (:mod:`src.domain.staged_analysis`); a photo stored while the project's processing choice had a
@@ -29,6 +30,7 @@ from src.db.repos.analysers import (
     LedgerEntry,
     clear_stage_off,
     face_detector_analyser,
+    focus_grid_analyser,
     photo_text_analyser,
     record_ledger,
     signals_analyser,
@@ -37,7 +39,7 @@ from src.db.repos.pending_analysis import waiting_among
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import faces_of_photos
 from src.db.session import async_session_factory, project_tx
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.staged_analysis import (
     FACES_KEPT_REASON,
     LEDGER_KIND,
@@ -56,12 +58,15 @@ from src.services.curation.ingest_library import (
     LibraryPhoto,
     is_library,
     library_answer,
+    store_focus,
     store_library,
 )
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.curation.ingest_vectors import write_spaces
+from src.services.curation.reprocess_expressions import analyse_chunk as analyse_expressions
 from src.services.curation.reprocess_targets import ReprocessTargetsError
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
+from src.services.engine_faces import FACE_CONFIDENCE, face_spec
+from src.services.engine_inference import ocr_spec
 from src.services.library.people.face_switch import library_values, off_sentence
 from src.utils.upstream_errors import UpstreamError
 
@@ -84,20 +89,25 @@ _READ_FAILED = 'read_failed'
 
 
 def engine_plan(scope: AnalysisScope) -> wire.EnginePlan:
-    """The engine plan of a scope: the face branches (a vector per face) or the whole-photo text, and nothing else."""
+    """The engine plan of a scope: the face branches (a vector per face), the whole-photo text or the signals (the
+    ``focus`` scope keeps only the grid of its answer), and nothing else. The ``expressions`` scope has no plan here:
+    it names the stored faces of each photo (:func:`~src.services.curation.reprocess_expressions.expressions_plan`)."""
     if scope == 'faces':
         return wire.EnginePlan(branches=('faces', 'face_embed'), faces=face_spec(FACE_CONFIDENCE))
-    if scope == 'signals':
+    if scope in ('signals', 'focus'):
         return wire.EnginePlan(branches=('signals',))
+    if scope == 'expressions':
+        msg = 'the expressions scope plans each photo by its stored faces'
+        raise ValueError(msg)
     return wire.EnginePlan(branches=('ocr',), ocr=ocr_spec())
 
 
 async def require_library_for(scopes: Sequence[str]) -> None:
-    """Refuse the analysis scopes where they cannot run: they read the photos of a library, and ``faces`` only
-    while face recognition is on for it.
+    """Refuse the analysis scopes where they cannot run: they read the photos of a library, and ``faces`` and
+    ``expressions`` only while face recognition is on for it.
 
     Raises:
-        ReprocessTargetsError: a workspace project, or ``faces`` with face recognition off.
+        ReprocessTargetsError: a workspace project, or ``faces`` or ``expressions`` with face recognition off.
     """
     wanted = [s for s in scopes if is_analysis_scope(s) and s != 'pose']
     if not wanted:
@@ -106,7 +116,7 @@ async def require_library_for(scopes: Sequence[str]) -> None:
         raise ReprocessTargetsError(
             f'{", ".join(wanted)} are scopes of a library, not of a workspace'
         )
-    if 'faces' in wanted:
+    if 'faces' in wanted or 'expressions' in wanted:
         sentence = off_sentence(await library_values(current_project_id()))
         if sentence is not None:
             raise ReprocessTargetsError(sentence)
@@ -158,7 +168,7 @@ async def _read(
         return answer.reason
     if scope == 'faces' and (outage := await face_outage(answer)) is not None:
         raise EngineUnavailableError(outage.detail)
-    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    width, height = (int(v) for v in answer.outputs[engine_out.SIZE])
     return LibraryPhoto(
         photo.photo_key,
         photo.image_id,
@@ -170,7 +180,7 @@ async def _read(
             height,
             faces_on=scope == 'faces',
             text_on=scope == 'ocr',
-            signals_on=scope == 'signals',
+            signals_on=scope in ('signals', 'focus'),
         ),
     )
 
@@ -185,6 +195,8 @@ async def _analyser_of(session: AsyncSession, scope: AnalysisScope) -> int:
         return await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))
     if scope == 'ocr':
         return await photo_text_analyser(session, ocr_spec())
+    if scope == 'focus':
+        return await focus_grid_analyser(session)
     return await signals_analyser(session)
 
 
@@ -215,7 +227,9 @@ async def _write(
                 for k in kept
             ]
             res.add_count('faces_kept', len(kept))
-        if stored:
+        if stored and scope == 'focus':
+            ledger += await store_focus(session, project, stored, analyser)
+        elif stored:
             spaces = await write_spaces(session, project, lock_key, library=True)
             assert spaces.face is not None
             ledger += await store_library(
@@ -258,6 +272,9 @@ async def analyse_chunk(
     Raises:
         EngineUnavailableError: the engine cannot take photos now; no row was written for the chunk's photos.
     """
+    if scope == 'expressions':
+        await analyse_expressions(service, photos, res)
+        return
     waiting = await waiting_photos(scope, photos)
     res.add_count('already_done', len(photos) - len(waiting))
     answers: dict[int, LibraryPhoto] = {}

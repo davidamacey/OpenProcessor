@@ -124,11 +124,13 @@ fn role(step: &Step) -> (Role, &'static str) {
         Step::AddRows(_) => (Network, "add rows"),
         Step::SetRows(_) => (Network, "set rows"),
         Step::L2Norm(_) => (Network, "l2 norm"),
+        Step::Transpose(_) => (Network, "transpose"),
         Step::ChannelScale(_) => (Network, "channel scale"),
         Step::Gather(_) => (Network, "gather"),
         Step::PoolEot(_) => (Network, "pool eot"),
         Step::Prelu(_) => (Network, "prelu"),
         Step::MapLinear(_) => (Network, "map linear"),
+        Step::LoadValues(_) => (Network, "load values"),
     }
 }
 

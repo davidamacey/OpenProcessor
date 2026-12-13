@@ -9,31 +9,45 @@ both families answer the same refusal for the same fault, in the order below:
 1. **The preset exists in the family** (``preset_not_supported``). ``custom`` is not a set to pick.
 2. **The family allows every stage** (``stage_not_supported``) and **this server's code runs it**
    (``stage_not_built``).
-3. **Faces need the ceiling** (``faces_disabled``): a stage set that names the faces stage is refused while
-   the caller's ceiling is off; a preset means its stages less faces (:func:`preset_stages`).
+3. **A switched stage needs its switch** (``faces_disabled``, ``plates_disabled``): a stage set that names a
+   stage under a switch is refused while the caller's ceiling for that switch is off; a preset means its stages
+   less the switched stages whose ceiling is off (:func:`preset_stages`).
 4. **Every stage's needs are on** (``missing_dependency``, naming the missing stage). A stage may also
    need *one of* a group (``requires_any``): it is refused only when every stage of the group is off, and
    the refusal names the group's first stage.
 
 Nothing is added or dropped to make a set valid: the person fixes the set. A stored document is read by
 :func:`stored_stages` under rules 2 and 4 plus its shape and is never repaired.
+
+**Switched stages.** A stage under a switch (faces, plates) is kept in the caller's own setting, never in the stored
+document. A read adds it while the switch is on and its needs are met (a switched stage whose needs are not met is
+simply not added). Naming a preset ignores switched stages (:func:`preset_named`), so a library whose switches are on
+still reads as the preset its other stages make.
+
+**A stage that needs a switch** (``switch_needs``, the blink and smile scores need the faces switch) is stored like an
+ordinary stage, so presets can differ on it. A read keeps it only while its switch is on, and never refuses a stored
+document for it: with the switch off it is dropped from the run set and the stored value comes back when the switch is
+turned on again. A write that names it is refused (``faces_disabled``) while the caller's ceiling for the switch is
+off, a preset means its stages less the ones whose switch is not allowed, naming a preset leaves it out while the
+switch is not on, and a run that drops the switch's stage drops it too (:func:`narrow`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
 
 
 ChoiceErrorReason = Literal[
     'missing_dependency',
     'stage_not_supported',
     'faces_disabled',
+    'plates_disabled',
     'preset_not_supported',
     'stored_malformed',
     'stage_not_in_choice',
@@ -43,7 +57,19 @@ ChoiceErrorReason = Literal[
     'unknown_class',
     'detector_not_detect',
     'bad_interval',
+    'no_vehicle_class',
 ]
+
+Switch = Literal['faces', 'plates']
+"""The settings a family's stage can be kept in instead of the stored document."""
+
+SWITCHES: Final[frozenset[Switch]] = frozenset(get_args(Switch))
+
+DISABLED_REASON: Final[Mapping[Switch, ChoiceErrorReason]] = {
+    'faces': 'faces_disabled',
+    'plates': 'plates_disabled',
+}
+"""The refusal of a stage set that names a stage whose switch is not allowed."""
 
 
 class ChoiceError(ValueError):
@@ -70,9 +96,9 @@ class StageFamily[S: str, P: str]:
     not in it."""
     requires: Mapping[S, tuple[S, ...]]
     feature_needs: Mapping[str, tuple[S, ...]]
-    faces_stage: S | None
-    """The stage under the faces ceiling: a caller keeps it in its own setting, so a stored document never
-    holds it."""
+    switched: Mapping[S, Switch]
+    """The stages under a switch: a caller keeps each in its own setting, so a stored document never holds
+    one."""
     allowed: frozenset[S]
     """The stages this family holds for this kind of caller (a workspace holds fewer photo stages)."""
     built: frozenset[S]
@@ -82,6 +108,8 @@ class StageFamily[S: str, P: str]:
     custom: P
     requires_any: Mapping[S, tuple[S, ...]] = field(default_factory=dict)
     """Stages that need at least one stage of a group on, beside the all-of ``requires``."""
+    switch_needs: Mapping[S, Switch] = field(default_factory=dict)
+    """Stages kept in the stored document that only run while a switch is on."""
 
 
 @dataclass(frozen=True)
@@ -105,32 +133,68 @@ class Narrowed[S: str, P: str]:
 
 
 def preset_stages[S: str, P: str](
-    family: StageFamily[S, P], name: P, *, faces_allowed: bool
+    family: StageFamily[S, P], name: P, *, allowed: frozenset[Switch]
 ) -> frozenset[S] | None:
-    """The stages of preset ``name`` on this server: its set, less the faces stage while the ceiling is
-    off. ``None`` for a preset the family refuses (and for ``custom``)."""
+    """The stages of preset ``name`` on this server: its set, less the switched stages whose switch is not in
+    ``allowed``. ``None`` for a preset the family refuses (and for ``custom``)."""
     chosen = family.presets.get(name)
-    if chosen is None or faces_allowed or family.faces_stage is None:
+    if chosen is None:
         return chosen
-    return chosen - {family.faces_stage}
+    return chosen - {
+        s
+        for s in family.stages
+        if (switch := switch_of(family, s)) is not None and switch not in allowed
+    }
 
 
-def preset_named[S: str, P: str](
-    family: StageFamily[S, P], stages: frozenset[S], *, faces_allowed: bool
-) -> P:
-    """The preset whose set on this server is exactly ``stages``, else ``custom``."""
-    for name in family.presets:
-        if preset_stages(family, name, faces_allowed=faces_allowed) == stages:
+def switch_of[S: str, P: str](family: StageFamily[S, P], stage: S) -> Switch | None:
+    """The switch ``stage`` is kept in or needs; ``None`` for an ordinary stage."""
+    return family.switched.get(stage) or family.switch_needs.get(stage)
+
+
+def _switched_on[S: str, P: str](family: StageFamily[S, P], stages: Iterable[S]) -> set[Switch]:
+    """The switches ``stages`` shows on: the ones some switched stage of ``stages`` is kept in."""
+    return {switch for s in stages if (switch := family.switched.get(s)) is not None}
+
+
+def _lacks_switch[S: str, P: str](
+    family: StageFamily[S, P], stage: S, on: Collection[Switch]
+) -> bool:
+    """Whether ``stage`` needs a switch that is not in ``on``."""
+    need = family.switch_needs.get(stage)
+    return need is not None and need not in on
+
+
+def preset_named[S: str, P: str](family: StageFamily[S, P], stages: frozenset[S]) -> P:
+    """The preset whose stages are ``stages``, else ``custom``. Switched stages are ignored on both sides: they
+    live in the caller's settings, so a set that differs from a preset only by them is that preset. So is a stage
+    that needs a switch while ``stages`` shows that switch off."""
+    on = _switched_on(family, stages)
+    ignored = {s for s in family.stages if s in family.switched or _lacks_switch(family, s, on)}
+    unswitched = frozenset(s for s in stages if s not in ignored)
+    for name, chosen in family.presets.items():
+        if chosen is not None and frozenset(s for s in chosen if s not in ignored) == unswitched:
             return name
     return family.custom
 
 
+def needs_of[S: str, P: str](family: StageFamily[S, P], stage: S) -> tuple[S, ...]:
+    """The stages ``stage`` needs on first: its all-of ``requires``, and for a stage that needs a switch the stages kept
+    in that switch (the blink and smile scores need the faces stage)."""
+    need = family.switch_needs.get(stage)
+    kept = tuple(s for s in family.stages if need is not None and family.switched.get(s) == need)
+    return (*family.requires.get(stage, ()), *kept)
+
+
 def needed_by[S: str, P: str](family: StageFamily[S, P], stage: S) -> tuple[S, ...]:
     """The stages that need ``stage`` (turning it off turns these off first)."""
+    kept_in = family.switched.get(stage)
     return tuple(
         s
         for s in family.stages
-        if stage in family.requires.get(s, ()) or stage in family.requires_any.get(s, ())
+        if stage in family.requires.get(s, ())
+        or stage in family.requires_any.get(s, ())
+        or (kept_in is not None and family.switch_needs.get(s) == kept_in)
     )
 
 
@@ -149,8 +213,8 @@ def _unmet[S: str, P: str](
 
 
 def stored_keys[S: str, P: str](family: StageFamily[S, P]) -> tuple[S, ...]:
-    """The keys of ``stages`` in a stored document: every stage but the faces stage."""
-    return tuple(s for s in family.stages if s != family.faces_stage)
+    """The keys of ``stages`` in a stored document: every stage but the switched ones."""
+    return tuple(s for s in family.stages if s not in family.switched)
 
 
 def check_runnable[S: str, P: str](family: StageFamily[S, P], stages: frozenset[S]) -> None:
@@ -192,11 +256,11 @@ def resolve[S: str, P: str](
     *,
     preset: P | None = None,
     stages: Iterable[str] | None = None,
-    faces_allowed: bool,
+    allowed: frozenset[Switch],
 ) -> tuple[P, frozenset[S]]:
     """The preset name and stages a write asks for. Exactly one of ``preset`` and ``stages`` is given. A
-    preset gives its stages less faces while ``faces_allowed`` is off; a stage set is taken as written and
-    refused, never trimmed.
+    preset gives its stages less the switched stages whose switch is not in ``allowed``; a stage set is taken
+    as written and refused, never trimmed.
 
     Raises:
         ChoiceError: the choice cannot run exactly as written.
@@ -207,16 +271,18 @@ def resolve[S: str, P: str](
         msg = 'give exactly one of preset and stages'
         raise ValueError(msg)
     if preset is not None:
-        chosen = preset_stages(family, preset, faces_allowed=faces_allowed)
+        chosen = preset_stages(family, preset, allowed=allowed)
         if chosen is None:
             raise ChoiceError('preset_not_supported', preset)
     else:
         chosen = named_stages(family, stages or ())
     check_runnable(family, chosen)
-    if family.faces_stage in chosen and not faces_allowed:
-        raise ChoiceError('faces_disabled', family.faces_stage)
+    for stage in family.stages:
+        switch = switch_of(family, stage)
+        if stage in chosen and switch is not None and switch not in allowed:
+            raise ChoiceError(DISABLED_REASON[switch], stage)
     check_needs(family, chosen)
-    return preset_named(family, chosen, faces_allowed=faces_allowed), chosen
+    return preset_named(family, chosen), chosen
 
 
 def stored_form[S: str, P: str](
@@ -255,40 +321,45 @@ def stored_stages[S: str, P: str](
     family: StageFamily[S, P],
     stored: Mapping[str, object] | None,
     *,
-    library_faces: bool,
-    faces_allowed: bool,
+    allowed: frozenset[Switch],
+    on: frozenset[Switch],
     extra_keys: frozenset[str] = frozenset(),
 ) -> tuple[P, frozenset[S]]:
     """The stages a caller runs: its stored document, or the family's default preset when it has none.
 
-    ``library_faces`` is the caller's own faces setting; the faces stage is on only when it and
-    ``faces_allowed`` both are. The stored ``preset`` is not trusted: the name comes from the set, so it
-    cannot disagree with it after a faces setting moves on its own.
+    ``on`` holds the switches the caller's own settings turn on; a switched stage is added only when its
+    switch is in both ``on`` and ``allowed`` and its needs are met by the stages read so far (a stage whose needs
+    are not met is not added, and nothing is refused for it). The stored ``preset`` is not trusted: the name comes
+    from the set, so it cannot disagree with it after a switch moves on its own.
 
     Raises:
         ChoiceError: ``stored_malformed`` for a document of the wrong shape, or the rule a set breaks
             (``stage_not_supported``, ``stage_not_built``, ``missing_dependency``). Never repaired.
     """
-    on: set[str]
+    read: set[S]
     if stored is None:
-        on = set(family.presets[family.default] or ())
-        on.discard(family.faces_stage or '')
+        read = set(family.presets[family.default] or ()) - set(family.switched)
     else:
-        on = stored_on(family, stored, extra_keys)
-    if library_faces and faces_allowed and family.faces_stage is not None:
-        on.add(family.faces_stage)
-    chosen = frozenset(s for s in family.stages if s in on)
+        wanted = stored_on(family, stored, extra_keys)
+        read = {s for s in family.stages if s in wanted}
+    live = on & allowed
+    # a stage that needs a switch runs only while the switch is on; its stored value is kept, never refused (a kind
+    # that has no such stage still refuses a stored one)
+    check_runnable(family, frozenset(read))
+    read = {s for s in read if not _lacks_switch(family, s, live)}
+    for stage in family.stages:  # in stage order, so a switched stage sees the ones before it
+        if family.switched.get(stage) in live and _unmet(family, stage, read) is None:
+            read.add(stage)
+    chosen = frozenset(s for s in family.stages if s in read)
     check_runnable(family, chosen)
     check_needs(family, chosen)
-    return preset_named(family, chosen, faces_allowed=faces_allowed), chosen
+    return preset_named(family, chosen), chosen
 
 
 def narrow[S: str, P: str](
     family: StageFamily[S, P],
     stages: frozenset[S],
     override: Mapping[str, bool],
-    *,
-    faces_allowed: bool,
 ) -> Narrowed[S, P]:
     """``stages`` for one run: a ``False`` drops that stage and every stage that needs it, a ``True`` for a
     stage that is on is a no-op. A request never widens a stored choice.
@@ -304,12 +375,15 @@ def narrow[S: str, P: str](
     kept = set(stages) - {s for s, wanted in override.items() if not wanted}
     shrinking = True
     while shrinking:  # a stage whose need was dropped goes too, and what needed that
-        gone = {s for s in kept if _unmet(family, s, kept) is not None}
+        on = _switched_on(family, kept)
+        gone = {
+            s for s in kept if _unmet(family, s, kept) is not None or _lacks_switch(family, s, on)
+        }
         kept -= gone
         shrinking = bool(gone)
     narrowed = frozenset(s for s in family.stages if s in kept)
     dropped = tuple(s for s in family.stages if s in stages and s not in narrowed)
-    return Narrowed(preset_named(family, narrowed, faces_allowed=faces_allowed), narrowed, dropped)
+    return Narrowed(preset_named(family, narrowed), narrowed, dropped)
 
 
 def effects[S: str, P: str](

@@ -11,9 +11,10 @@
    */
   import { onDestroy, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
-  import type { TimelineDocument } from '$contracts/ts/libraryWire';
+  import type { MemoryPhoto, TimelineDocument } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { musicAudioUrl } from '$lib/api_libraryMemories';
+  import { createVideoRedaction } from '$lib/privacy/videoRedaction.svelte';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { formatDuration } from '$lib/format/duration';
   import {
@@ -35,12 +36,13 @@
     previewUrls: Record<string, string>;
     aspects: ReadonlyMap<string, number>;
     alts: ReadonlyMap<string, string>;
+    covers: ReadonlyMap<string, Pick<MemoryPhoto, 'redact' | 'redact_pending'>>;
     /** The chosen track as a person reads it ("Dawn, A. Artist"), or null for no music. */
     musicLabel: string | null;
     /** Opens where the track is chosen; shown beside "No music chosen" when there is a handler. */
     onchoosemusic?: () => void;
   }
-  let { timeline, previewUrls, aspects, alts, musicLabel, onchoosemusic }: Props =
+  let { timeline, previewUrls, aspects, alts, covers, musicLabel, onchoosemusic }: Props =
     $props();
 
   const length = $derived(totalDuration(timeline));
@@ -58,8 +60,30 @@
   let clips = $state.raw<Record<string, ClipSource>>({});
   let clipFailed = $state.raw<Record<string, ClipFailure>>({});
   let video: ClipElement | undefined = $state();
+  // The shot whose clip shows the frame the playhead asked for: until then the whole clip is covered.
+  let seekedShot = $state<number | null>(null);
+  // A clip plays only once the server's spans of its video are all read (`GET {L}/videos/{id}/redaction`,
+  // empty while nothing is covered); a video whose spans are pending or failed to read shows its still,
+  // which the stage covers by the served boxes of the photo, and so does a clip with no aspect to place
+  // the spans in.
+  let redactions = $state.raw<Record<string, ReturnType<typeof createVideoRedaction>>>(
+    {},
+  );
+  const clipRedaction = $derived(moment ? redactions[moment.imageId] : undefined);
+  const clipAspect = $derived(moment ? aspects.get(moment.imageId) : undefined);
+  const clipCovered = $derived.by(() => {
+    const cover = moment ? covers.get(moment.imageId) : undefined;
+    return (
+      !cover ||
+      cover.redact_pending ||
+      clipAspect === undefined ||
+      clipRedaction?.status !== 'ready'
+    );
+  });
   const clip = $derived(
-    moment ? clipTarget(clips[moment.imageId], clipFailed[moment.imageId]) : null,
+    moment && !clipCovered
+      ? clipTarget(clips[moment.imageId], clipFailed[moment.imageId])
+      : null,
   );
   const clipSrc = $derived(clip?.url ?? null);
 
@@ -76,8 +100,17 @@
   });
   const musicVolume = $derived(music ? Math.min(1, 10 ** (music.gain_db / 20)) : 1);
 
-  // The files of the clip shots, found once per set of videos.
+  // The files and the spans of the clip shots, found once per set of videos.
   const clipIds = $derived(clipVideoIds(timeline).join(','));
+  $effect(() => {
+    const ids = clipIds === '' ? [] : clipIds.split(',');
+    const made = Object.fromEntries(ids.map((id) => [id, createVideoRedaction(id)]));
+    redactions = made;
+    for (const reader of Object.values(made)) void reader.load();
+    return () => {
+      for (const reader of Object.values(made)) reader.dispose();
+    };
+  });
   $effect(() => {
     const ids = clipIds === '' ? [] : clipIds.split(',');
     const ctrl = new AbortController();
@@ -96,6 +129,7 @@
    *  into the shot; it plays with the playhead and holds still when the playhead does. */
   function syncVideo(): void {
     if (!video || !moment || !clipSrc) return;
+    seekedShot = null;
     video.muted = !moment.withSound;
     video.currentTime = moment.mediaTime;
     if (player.playing) {
@@ -202,11 +236,16 @@
       {previewUrls}
       {aspects}
       {alts}
+      {covers}
       {reduced}
       {clipSrc}
       clipMedia={clip?.media}
       bind:video
+      clipSpans={clipRedaction?.spans}
+      {clipAspect}
+      clipTime={moment && seekedShot === moment.index ? moment.mediaTime : undefined}
       onclipready={syncVideo}
+      onclipseeked={() => (seekedShot = moment?.index ?? null)}
       onclipfailed={clipDidFail}
     />
   </div>

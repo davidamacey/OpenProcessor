@@ -18,8 +18,8 @@ from src.domain.library_operations import (
 
 
 def test_every_library_kind_is_a_label_operation_kind() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 35
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 35
+    assert len(LIBRARY_OPERATION_KINDS) == 36
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 36
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 
@@ -90,6 +90,43 @@ def test_the_caps_keep_a_longer_history_of_one_photo_acts() -> None:
             'Changed the marks of 7 photos',
         ),
         ('annotate', {'n_photos': 7}, 'Changed the marks of 7 photos'),
+        (
+            'annotate',
+            {'n_photos': 12, 'set': {'pick': 'reject'}, 'reasons': ['Blurry']},
+            'Rejected 12 photos suggested as blurry',
+        ),
+        (
+            'annotate',
+            {
+                'n_photos': 1,
+                'set': {'pick': 'reject'},
+                'reasons': ['A near-copy of the best photo of its stack', 'Blurry'],
+            },
+            'Rejected 1 photo suggested as blurry or a near-copy of a better photo',
+        ),
+        (
+            'annotate',
+            {
+                'n_photos': 3,
+                'set': {'pick': 'pick'},
+                'reasons': ['The best photo of its stack of near-copies'],
+            },
+            'Picked 3 photos suggested as the best photo of a stack',
+        ),
+        (
+            'annotate',
+            {'n_photos': 5, 'set': {'pick': 'mixed'}, 'reasons': ['Blurry']},
+            'Applied the culling suggestions to 5 photos suggested as blurry',
+        ),
+        (
+            'annotate',
+            {
+                'n_photos': 5,
+                'set': {'pick': 'reject'},
+                'reasons': ['Many clipped dark or bright pixels'],
+            },
+            'Marked 5 photos as rejects',
+        ),
         ('trash', {'n_photos': 40}, 'Moved 40 photos to the trash'),
         ('restore', {'n_photos': 2}, 'Restored 2 photos from the trash'),
         ('stack_edit', {'step': 'top', 'n_photos': 1}, 'Set the best pick of a stack'),
@@ -113,3 +150,11 @@ def test_a_quarantine_restore_is_named_by_the_files_put_back() -> None:
     line = OPERATION_SENTENCES['quarantine_restore']
     assert line({'n_photos': 3}) == 'Put 3 photos back from quarantine'
     assert line({'n_photos': 1}) == 'Put 1 photo back from quarantine'
+
+
+def test_every_listed_kind_has_its_filter_words() -> None:
+    from src.domain.library_operations import KIND_LABELS
+
+    assert set(KIND_LABELS) == set(LISTED_OPERATION_KINDS)
+    assert all(label.strip() and label.isascii() for label in KIND_LABELS.values())
+    assert len(set(KIND_LABELS.values())) == len(KIND_LABELS)

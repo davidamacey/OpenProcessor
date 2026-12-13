@@ -19,12 +19,22 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.item_filter import ItemFilter
 from src.domain.open_vocab_status import OpenVocabSelector
-from src.domain.staged_analysis import AnalysisScope
+from src.domain.staged_analysis import AbsentScope, AnalysisScope
 from src.services.curation.item_selection import Sample
 
 
 ReprocessScope = Literal[
-    'detect', 'pose', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals'
+    'detect',
+    'pose',
+    'open_vocab',
+    'region',
+    'vlm',
+    'embed',
+    'faces',
+    'expressions',
+    'ocr',
+    'signals',
+    'focus',
 ]
 RegionMode = Literal['redetect', 'reverify']
 
@@ -63,10 +73,12 @@ class ReprocessFilter(ItemFilter):
     open_vocab_status: list[OpenVocabSelector] = Field(default_factory=list)
     analysis_pending: list[AnalysisScope] = Field(default_factory=list)
     analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
+    analysis_absent: list[AbsentScope] = Field(default_factory=list)
     """Image-level selectors (``all_images``, ``open_vocab_status``, ``analysis_pending``,
-    ``analysis_skipped``) select photos (the open-vocabulary entry of the analysis ledger, the ``pending``
-    ledger entry of the faces or text analysis a staged ingest left, or the ledger entry ``skipped`` for
-    ``stage_off`` of a stage the project's processing choice had off when the photo was stored), so they
+    ``analysis_skipped``, ``analysis_absent``) select photos (the open-vocabulary entry of the analysis ledger, the
+    ``pending`` ledger entry of the faces or text analysis a staged ingest left, the ledger entry ``skipped`` for
+    ``stage_off`` of a stage the project's processing choice had off when the photo was stored, or no ledger entry at
+    all of an analysis that did not exist when the photo was stored: ``expressions`` and ``focus``), so they
     also reach photos with no item yet; they only combine with the image-unit scopes and not with the
     item selectors."""
 

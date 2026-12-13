@@ -1,4 +1,4 @@
-"""A stored ingest profile that still says ``"output": "raw"`` (retired in 0069) is listed as
+"""A stored ingest profile that still says ``"output": "raw"`` (retired in 0071) is listed as
 invalid with the reason, never fails the list, and is refused where it would be used."""
 
 from __future__ import annotations

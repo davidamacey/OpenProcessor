@@ -63,6 +63,73 @@ The browser draws the basemap from `OP_MAP_TILE_URL` (OpenStreetMap by default;
 which area is on screen. Point it at your own tile server to keep locations on
 your network.
 
+## Faces and plates: what a screen, a share and a file show
+
+`GET` and `PUT /curation/projects/{project}/privacy` hold two things for faces and plates. They start at the same
+defaults: plates are read, and every face and plate is shown.
+
+- **How each one looks on each surface.** For faces and for plates you choose `show`, `blur` or `hide` (an opaque cover)
+  for your own screens (`in_app`), for what a share shows (`shares`) and for files that leave the app (`exports`: a
+  library zip or a print export). In your own app a blur or cover is drawn over the photo or the playing video; your
+  stored files are not changed. In 0.8.0 shares and zips are not blurred or covered: covering applies inside the app
+  only, the Shares and Exports choices are stored but not offered or applied (`outbound_covers` is `false` in
+  `GET .../privacy`), and a share, a share video or a zip sends the plain picture, with the share's own location and
+  metadata rules. While they are not offered the stored Shares and Exports choices change nothing: a share serves plate
+  text and linked names, and an export writes the names of people, as under Show (a share's own plate text switch and the
+  deployment's plate text ceiling still apply).
+  A face or plate that appears for less than one sampling interval of a video may have no box and is not covered.
+  Dataset exports of a workspace are training data and are never changed. `PUT` replaces the whole row, so it
+  names all six actions.
+- **Whether plates are read.** `plate_mode` `raw` (the default) reads plates in new photos and videos; `off` stops
+  reading them in new imports, turns the plate feature off (the Vehicles screen, plate search and sort) and removes the
+  plate text already stored. A library's face switch is shown here and is changed in the library settings. Turning
+  plates back on reads the photos and videos that arrived while they were off.
+
+### The Privacy page
+
+In a library the Privacy section of Settings, and in a project the Privacy tab of Plate text, show one table with the
+rows Faces and Plates and the column In the app (Shares and Exports columns appear only in a build that covers what
+leaves the account). Each cell is a choice of Show, Blur or Hide.
+Above it, Plate text says whether plates are read (only the modes this installation offers can be picked, and the
+mode above the installation's ceiling is disabled with the reason), and how many days a stored reading is kept; leave
+the days empty to keep it until it is removed. Faces shows whether the library finds faces and is not changed here:
+turn it on or off under Faces in the same settings, where you can also remove the faces found so far. One Save writes
+the whole table. If someone changed the settings in the meantime the page shows the server's sentence and a button
+that reads them again, and your choices stay on screen. Turning plates off in a library asks first, because the stored
+readings are removed.
+
+With Blur, a blurred square sits over each face or plate in the grid, in the photo viewer, in a compare of photos and
+over a playing video, and it follows the zoom. With Hide the square is an opaque cover. A photo or video that is still
+being searched for faces and plates is covered whole until the search is done, and a video does not start until its
+covers are read.
+
+Text read from the whole photo (copy text) is not plate text: no setting here removes it, hides it or takes it out of
+the word search. A share or an export still includes plate readings only when its own `include_plate_text` is on.
+
+## Tags in exported files
+
+A library zip (and the sidecar files you export) can carry what the library knows about each photo, written by ExifTool
+into a new copy; your original file is never opened for writing. `POST .../library/exports/zip` takes
+`embed_tags` (default on) and `raw_sidecars` (default on) besides `location` and `sidecars`.
+
+| What | Written as | When |
+|---|---|---|
+| Keywords | `dc:Subject` and `lr:HierarchicalSubject`; IPTC `Keywords` only where the file already holds IPTC | not with "only the picture" |
+| Title and caption | `dc:Title`, `dc:Description` (also the EXIF and IPTC caption where the file holds them) | not with "only the picture" |
+| People | `PersonInImage` (names); with the library setting for face regions also the face regions | only with faces on, the Exports faces choice on Show, and not "only the picture" |
+| Favorite and reject | `xmp:Rating`: 5 for a favorite, -1 for a reject | not with "only the picture" |
+| Place | the GPS tags | only as your location choice says: keep the stored position, blur it to about 1 km, or none |
+| Time taken | `DateTimeOriginal` with its offset, `DateCreated` | the time the library shows, after a camera clock or an edit |
+| Export template | creator, rights, credit, usage terms | not with "only the picture"; set under Settings, Export template (`GET` and `PUT .../library/exports/template`) |
+
+Plate text is never written. When a face or plate is covered in the export, the copy is made from the covered picture
+(which holds no tags of its own), so the tags above are added to that file and the place comes only from the stored
+position under your location choice. Photos in formats ExifTool writes (JPEG, HEIC, TIFF, PNG, WebP, DNG) get the tags
+inside; a camera RAW other than DNG gets a sidecar beside it; other formats are packed as they are. A share's zip never
+carries these tags. If ExifTool cannot write the tags into a copy that only adds them, that entry is the original's own
+bytes and the manifest counts it as `n_tags_not_embedded`; a copy that rewrites the place is never sent unchanged.
+Names already written inside a photo's own file by another program stay in a copy that keeps the original's tags.
+
 ## Purge commands
 
 Stored faces and recognized text are label data that any signed-in person with access to the project
@@ -78,7 +145,9 @@ can read. Command-line purges empty them; there is no purge route:
 ```
 
 `ocr purge` empties the core text index. `plate-text purge` removes the readings of text on
-objects (plates and the like) of one project that a library in `raw` mode stored; a library set to `off`
-runs it by itself, so the command is for the dry-run count and for a workspace. All write a
-counts-only record to the `privacy_purges` table. They do not reach backups you
+objects (plates and the like) of one project that a library in `raw` mode stored, and in a library the plate readings
+of its videos; a library set to `off` runs it by itself, so the command is for the dry-run count and for a workspace.
+A "keep for N days" setting removes video plate readings the same way once a day. All write a
+counts-only record to the `privacy_purges` table. The plate-text purge never removes copy text (the
+text read from the whole photo). They do not reach backups you
 took yourself. Details: `SECURITY.md` in the repository.

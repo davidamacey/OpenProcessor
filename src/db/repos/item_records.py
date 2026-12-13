@@ -118,6 +118,8 @@ class DetectionRecord:
     mask_polygon: list[float] | None
     keypoints: list[float] | None
     import_id: uuid.UUID | None
+    exposure_dark: float | None = None
+    exposure_bright: float | None = None
 
 
 @dataclass(frozen=True)

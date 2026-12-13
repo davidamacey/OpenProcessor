@@ -22,6 +22,7 @@ UPDATED_BY = 'model_idle_unload'
 
 #: The two statements as text (``tests/db/test_model_residency_plans.py`` reads their plans).
 READ_SQL = 'SELECT value FROM deployment_settings WHERE key = :key'
+# upsert kept as written: the revision and updated_at move on every write
 WRITE_SQL = (
     'INSERT INTO deployment_settings (key, value, updated_by) '
     'VALUES (:key, CAST(:value AS jsonb), :by) '

@@ -133,6 +133,41 @@ pub struct PhotoAnnotations {
     pub favourite: bool,
 }
 
+/// What a box of the in-app display covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RedactKind {
+    /// A face.
+    Face,
+    /// A licence plate.
+    Plate,
+}
+
+/// How a covered box is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RedactStyle {
+    /// A blur over the box.
+    Blur,
+    /// An opaque fill.
+    Cover,
+}
+
+/// One box to blur or cover, normalized x1, y1, x2, y2 in the picture, already grown by the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct RedactBox {
+    /// What the box covers.
+    pub kind: RedactKind,
+    /// How to draw it.
+    pub style: RedactStyle,
+    /// Normalized x1, y1, x2, y2, inside the frame.
+    #[cfg_attr(test, schemars(length(min = 4, max = 4)))]
+    pub r#box: Vec<f64>,
+}
+
 /// A hint of a photo's detail: what a phone read in it, served after the server's own values.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -201,6 +236,23 @@ pub struct PhotoDetail {
     pub hdr_label: Option<String>,
     /// What phones read in it, after the server's own values.
     pub phone_hints: Vec<PhotoHint>,
+    /// The boxes to blur or cover while the in-app display action of faces or plates is `blur` or
+    /// `hide`; empty under `show`.
+    pub redact: Vec<RedactBox>,
+    /// True while the analysis that finds the boxes of a covered subject has not settled: show a
+    /// placeholder, never the picture.
+    pub redact_pending: bool,
+    /// True while the in-app display action of faces is `blur` or `hide`: the server sends no
+    /// `people`, and the phone shows none.
+    pub faces_hidden: bool,
+}
+
+impl PhotoDetail {
+    /// The people the info sheet may name: none while faces are covered, even if a server sent some.
+    #[must_use]
+    pub fn visible_people(&self) -> &[PhotoPersonWire] {
+        if self.faces_hidden { &[] } else { &self.people }
+    }
 }
 
 /// The photos an act applies to: the phone names ids only.

@@ -288,6 +288,9 @@ _EXPLICIT: dict[str, Any] = {
     'origin_item_id': None,
     'origin_image_id': None,
     'origin_split': None,
+    # A pose item's key points, and the second of a copied still in its video; null on a plain item.
+    'keypoints': None,
+    'origin_t_s': None,
     'combine_conflict': False,
     'combine_conflict_origins': [],
     'combine_merged_origins': [],
@@ -306,6 +309,8 @@ _EXPLICIT: dict[str, Any] = {
     'lock_label': None,
     # Capture time/place of the photo; null when the file carried none.
     'capture': None,
+    # The served word for how the exposure reads (too dark, too bright); null when not judged.
+    'exposure_label': None,
     # Audit draw state the audit queue shows (#166); all null off the audit queue.
     'audit_sample': None,
     'audit_batch_id': None,
@@ -492,17 +497,17 @@ def library_model(name: str, /, **over: Any) -> dict[str, Any]:
     return {**json.loads(json.dumps(schema['examples'][0])), **over}
 
 
-def plate_text_policy(**over: Any) -> dict[str, Any]:
-    """``GET {P}/plate_text/policy``: raw mode, ceiling raw, 90 days, revision 3."""
-    return library_model('PlateTextPolicy', **over)
+def privacy_settings(**over: Any) -> dict[str, Any]:
+    """``GET {P}/privacy``: plate mode raw, ceiling raw, 90 days, revision 3."""
+    return library_model('PrivacySettings', **over)
 
 
 def plate_text_off(**over: Any) -> dict[str, Any]:
-    """The policy of a project whose effective mode is off (the deployment ceiling is off)."""
+    """The privacy settings of a project whose effective plate mode is off (the ceiling is off)."""
     return library_model(
-        'PlateTextPolicy',
+        'PrivacySettings',
         **{
-            'mode': 'off',
+            'plate_mode': 'off',
             'ceiling': 'off',
             'effective_mode': 'off',
             'raw_retention_days': None,

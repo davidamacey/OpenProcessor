@@ -5,6 +5,7 @@ a partner's library. What the person may do is only what the stub's flags say.""
 from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from recipient_stub import PARTNER_ID, SHARE_ID, serve_recipient
 
@@ -90,7 +91,7 @@ def test_a_contributor_adds_from_this_device_and_from_their_library(stub, page, 
     expect(page.get_by_test_id('contribute-count')).to_contain_text('1 photo')
     page.get_by_test_id('contribute-upload').click()
     expect(page.get_by_text('1 photo sent to this album')).to_be_visible()
-    assert s.writes[-1][:2] == ('POST', 'upload')
+    wait_for_write(page, s.writes, lambda w: w[:2] == ('POST', 'upload'))
 
     page.get_by_test_id('add-photos').click()
     page.get_by_test_id('contribute-library').click()
@@ -106,7 +107,7 @@ def test_a_contributor_adds_from_this_device_and_from_their_library(stub, page, 
     # pending wave run: the status poll answers after two seconds with the served sentence
     expect(page.get_by_test_id('copying')).to_contain_text('1 photo added.', timeout=6000)
     expect(page.get_by_test_id('copy-added')).to_contain_text('1')
-    kind, what, body = s.writes[-1]
+    kind, what, body = wait_for_write(page, s.writes, lambda w: w[:2] == ('POST', 'copy'))
     assert (kind, what) == ('POST', 'copy')
     assert body['image_ids'] == ['own-2024-06']
     assert body['from_project']
@@ -118,7 +119,7 @@ def test_an_editor_arranges_edits_and_leaves(stub, page, app_url):
     page.get_by_test_id('arrange-photos').click()
     page.get_by_test_id('move-later').first.click()
     expect(page.get_by_test_id('shared-tile').nth(1)).to_have_attribute('data-image-id', 'p1')
-    assert s.writes[-1] == (
+    assert wait_for_write(page, s.writes, lambda w: w[:2] == ('PUT', 'order')) == (
         'PUT',
         'order',
         {'image_ids': ['p1'], 'after_image_id': 'p2', 'expected_revision': 3},
@@ -127,14 +128,14 @@ def test_an_editor_arranges_edits_and_leaves(stub, page, app_url):
     page.get_by_test_id('album-title').fill('Portugal, June')
     page.get_by_test_id('album-save').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Portugal, June')
-    assert s.writes[-1][2]['title'] == 'Portugal, June'
-    assert s.writes[-1][2]['expected_revision'] == 4
+    wait_for_write(page, s.writes, lambda w: w[2]['title'] == 'Portugal, June')
+    wait_for_write(page, s.writes, lambda w: w[2]['expected_revision'] == 4)
     page.get_by_test_id('leave-album').click()
     page.get_by_role('dialog', name='Leave this album?').get_by_role(
         'button', name='Leave album'
     ).click()
     expect(page).to_have_url(f'{app_url}/shared')
-    assert s.writes[-1][:2] == ('DELETE', 'membership')
+    wait_for_write(page, s.writes, lambda w: w[:2] == ('DELETE', 'membership'))
 
 
 def test_removing_photos_asks_once_and_only_offers_the_ones_the_flags_allow(stub, page, app_url):
@@ -150,7 +151,7 @@ def test_removing_photos_asks_once_and_only_offers_the_ones_the_flags_allow(stub
         'button', name='Remove 1 photo'
     ).click()
     expect(page.get_by_test_id('shared-tile')).to_have_count(2)
-    assert s.writes[-1] == ('DELETE', 'photos', {'image_ids': ['p1']})
+    wait_for_write(page, s.writes, lambda w: w == ('DELETE', 'photos', {'image_ids': ['p1']}))
 
 
 def test_activity_comments_are_posted_and_deleted_where_allowed(stub, page, app_url):
@@ -168,7 +169,9 @@ def test_activity_comments_are_posted_and_deleted_where_allowed(stub, page, app_
     side.get_by_test_id('comment-text').fill('Lovely')
     side.get_by_test_id('comment-send').click()
     expect(side.get_by_test_id('activity-item')).to_have_count(2)
-    assert s.writes[-1] == ('POST', 'activity', {'body': 'Lovely', 'image_id': None})
+    wait_for_write(
+        page, s.writes, lambda w: w == ('POST', 'activity', {'body': 'Lovely', 'image_id': None})
+    )
     side.get_by_test_id('activity-delete').click()
     side.get_by_test_id('activity-delete-confirm').click()
     expect(side.get_by_test_id('activity-item')).to_have_count(1)
@@ -189,11 +192,13 @@ def test_a_photo_has_its_own_activity_with_a_like(stub, page, app_url):
     viewer = page.get_by_role('dialog', name='Photo')
     viewer.get_by_test_id('like-photo').click()
     expect(viewer.get_by_test_id('like-photo')).to_have_text('Liked')
-    assert s.writes[-1] == ('POST', 'activity', {'image_id': 'p1'})
+    wait_for_write(page, s.writes, lambda w: w == ('POST', 'activity', {'image_id': 'p1'}))
     viewer.get_by_test_id('comment-text').fill('This one')
     viewer.get_by_test_id('comment-send').click()
     expect(viewer.get_by_test_id('activity-item').filter(has_text='This one')).to_have_count(1)
-    assert s.writes[-1] == ('POST', 'activity', {'body': 'This one', 'image_id': 'p1'})
+    wait_for_write(
+        page, s.writes, lambda w: w == ('POST', 'activity', {'body': 'This one', 'image_id': 'p1'})
+    )
 
 
 def test_the_partner_page_shows_months_a_viewer_and_no_favourite_or_people(stub, page, app_url):

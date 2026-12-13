@@ -1,6 +1,8 @@
 """The files of an erased photo: the entries a chunk leaves in ``erasure_jobs.pending_files``.
 
 An entry is ``<kind>:<value>``. ``derived:<image id>`` names the photo's crops and thumbnails,
+``outbound:<image id>`` the burned copies of the photo that left the account (every copy folder under
+``exports/outbound/<image id>/``; plan 15 section 4.10),
 ``sidecar:<path under the derived folder>`` its exported sidecar (``INTERFACE.md`` section 7:
 ``sidecars/<root name>/<relative path>.xmp``), ``original:<key>`` an uploaded original a deleted row
 named (``store/projects/<project key>/originals/<xx>/<sha256>``; whether another row still names it
@@ -25,11 +27,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.clients.opentranscribe import TranscribeError, TranscribeHeldError
+from src.clients.opentranscribe import TranscribeError
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.clients.storage.roots import build_rooted_store
@@ -38,24 +41,27 @@ from src.db.repos import erasure as repo
 from src.db.repos.erasure import JobRow
 from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, project_tx
+from src.domain import outbound_keys
 from src.domain.derived_keys import SHA256, box_id, raw_preview_path
 from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
 from src.domain.storage_keys import is_quarantinable, original_sha
 from src.domain.wire_ids import parse_dashed, to_wire
+from src.services.erasure.pending import clear_in
+from src.services.erasure.transcripts import TRANSCRIPT, remove_transcripts
 from src.services.library import quarantine
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from src.clients.opentranscribe import OpenTranscribeClient
     from src.clients.storage.roots import RootedStore
     from src.db.repos.projects import ProjectRow
 
 logger = logging.getLogger(__name__)
 
 DERIVED = 'derived'
+OUTBOUND = 'outbound'
 SIDECAR = 'sidecar'
 ORIGINAL = 'original'
 UPLOAD = 'upload'
@@ -63,7 +69,6 @@ FACE = 'face'
 RAW_PREVIEW = 'rawpreview'
 LINK = 'link'
 QUARANTINE = 'quarantine'
-TRANSCRIPT = 'transcript'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -121,7 +126,8 @@ def chunk_entries(
     photo row of the deployment still names that file (a kept combine copy, a second library on the
     same root), so it stays in place. ``transcripts`` are the OpenTranscribe file ids of the chunk's ``speech``
     rows, read before the rows go; each becomes a ``transcript:`` entry after every local one."""
-    entries = [f'{DERIVED}:{to_wire(i)}' for i in image_ids]
+    wire_ids = [to_wire(i) for i in image_ids]
+    entries = [f'{DERIVED}:{i}' for i in wire_ids] + [f'{OUTBOUND}:{i}' for i in wire_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
@@ -149,6 +155,8 @@ class Pending:
     """A row's pending entries by kind; each kind keeps its entries' text to clear them."""
 
     derived: dict[str, str] = field(default_factory=dict)
+    """entry -> image id"""
+    outbound: dict[str, str] = field(default_factory=dict)
     """entry -> image id"""
     sidecars: dict[str, str] = field(default_factory=dict)
     """entry -> path under the derived folder"""
@@ -178,9 +186,12 @@ def _is_uuid(value: str) -> bool:
     return parse_dashed(value) is not None
 
 
-def transcript_entries_of(entries: Iterable[str]) -> list[str]:
-    """The ``transcript:`` entries among ``entries``, in their order."""
-    return [e for e in entries if e.startswith(f'{TRANSCRIPT}:')]
+_WIRE_ID = re.compile(r'[0-9a-f]{32}')
+
+
+def _is_wire_id(value: str) -> bool:
+    """A photo's wire id (32 lower-case hex characters): the one shape a store folder may be named by."""
+    return _WIRE_ID.fullmatch(value) is not None
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -190,6 +201,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
         kind, _, value = entry.partition(':')
         if kind == DERIVED:
             pending.derived[entry] = value
+        elif kind == OUTBOUND and _is_wire_id(value):
+            pending.outbound[entry] = value
         elif kind == SIDECAR:
             pending.sidecars[entry] = value
         elif kind == RAW_PREVIEW and SHA256.fullmatch(value):
@@ -213,16 +226,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
     return pending
 
 
-async def _clear_in(
-    project_id: uuid.UUID, row: JobRow, done: Iterable[str], removed: int
-) -> JobRow:
-    async with async_session_factory()() as session, project_tx(session, project_id):
-        pending, counts = await repo.clear_pending(session, project_id, row.id, list(done), removed)
-    return JobRow(row.id, row.project_id, row.state, counts, pending)
-
-
 async def _clear(project: ProjectRow, row: JobRow, done: Iterable[str], removed: int) -> JobRow:
-    return await _clear_in(project.id, row, done, removed)
+    return await clear_in(project.id, row, done, removed)
 
 
 async def _remove_originals(
@@ -275,27 +280,6 @@ async def _remove_links(project: ProjectRow, row: JobRow, links: dict[str, str])
     return row
 
 
-async def remove_transcripts(
-    project_id: uuid.UUID, row: JobRow, client: OpenTranscribeClient
-) -> JobRow:
-    """Delete each ``transcript:`` file of the row in OpenTranscribe (to its trash, then for good) and clear its
-    entry. A file the server no longer holds counts as deleted; a file it holds back (a hold or a takedown review)
-    stays pending, and so does everything after an answer that is no answer (not connected, refused, down): the
-    entries wait for the next try, and the local erasure is never failed by them."""
-    for entry in transcript_entries_of(row.pending_files):
-        file_id = entry.partition(':')[2]
-        try:
-            await client.delete(file_id)
-            await client.purge(file_id)
-        except TranscribeHeldError:
-            logger.warning('transcript_held_in_opentranscribe file=%s', file_id)
-            continue
-        except TranscribeError:
-            break
-        row = await _clear_in(project_id, row, [entry], 0)
-    return row
-
-
 async def _remove_transcripts(project: ProjectRow, row: JobRow) -> JobRow:
     """The file step of the transcripts: only while OpenTranscribe is configured and the sweep found it connected
     (the sweep retries the rest)."""
@@ -331,6 +315,13 @@ async def remove_pending(
     if pending.derived:
         await client.forget_derived(project.lock_key, sorted(set(pending.derived.values())))
         row = await _clear(project, row, pending.derived, len(pending.derived))
+    if pending.outbound:
+        rooted = store if store is not None else build_rooted_store(storage_root_paths())
+        for image_id in sorted(set(pending.outbound.values())):
+            await asyncio.to_thread(
+                rooted.delete_prefix, outbound_keys.photo_folder(project.lock_key, image_id)
+            )
+        row = await _clear(project, row, pending.outbound, 0)
     if pending.faces:
         boxes: dict[str, list[str]] = {}
         for image, box in sorted(set(pending.faces.values())):

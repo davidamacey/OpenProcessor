@@ -21,6 +21,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos.library_events import PINNED_SQL
 from src.db.repos.library_memory_views import CARDS_BY_KEYS_SQL
@@ -112,21 +113,29 @@ def _matches(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'm8-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'm8-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    for _table, loader in SEEDED:
+        loader(conn, project, 0)
+        loader(conn, other, 1_000_000)
+    conn.execute('RESET session_replication_role')
+    analyse(conn, *sorted({table for table, _ in SEEDED}))
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: a project beside a neighbour that holds as many rows."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'm8-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'm8-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        for _table, loader in SEEDED:
-            loader(conn, project, 0)
-            loader(conn, other, 1_000_000)
-        conn.execute('RESET session_replication_role')
-        analyse(conn, *sorted({table for table, _ in SEEDED}))
-        yield conn, {'p': project, 'month': 3, 'day': 14}
+        yield conn, {'p': uuid.UUID(handle['project']), 'month': 3, 'day': 14}
 
 
 def test_p1_the_birthdays_of_a_day_use_the_birthday_index(planner) -> None:

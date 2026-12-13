@@ -65,6 +65,11 @@ const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
     ),
     (
         "PhotoDetail",
+        "focus",
+        "the web viewer's deep zoom jumps to these targets; the phone viewer fits the picture",
+    ),
+    (
+        "PhotoDetail",
         "folder",
         "the web viewer shows it; the info sheet does not",
     ),
@@ -72,6 +77,11 @@ const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
         "PhotoDetail",
         "has_text_lines",
         "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "levels",
+        "the web viewer's deep zoom reads the picture pyramid; the phone reads pictures through its own phone routes",
     ),
     (
         "PhotoDetail",

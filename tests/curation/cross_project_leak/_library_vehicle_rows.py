@@ -19,6 +19,7 @@ import psycopg
 from src.db.repos.privacy_policies import put_policy
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
+from src.domain.privacy_display import PrivacyValues
 from src.domain.wire_ids import to_wire
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
@@ -89,6 +90,7 @@ def turn_plate_text_off(project: uuid.UUID) -> None:
                 project,
                 plate_mode='off',
                 raw_retention_days=None,
+                actions=PrivacyValues(),
                 expected_revision=0,
                 by='sweep',
             )

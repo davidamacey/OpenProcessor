@@ -193,14 +193,14 @@ def read_failures(api: LiveApi, prefix: str, run_id: str) -> tuple[list[dict[str
     """Up to `MAX_FAILURES` failures, each with its path and the served reason, and the total."""
     found: list[dict[str, Any]] = []
     total = 0
+    cursor = ''
     while len(found) < MAX_FAILURES:
-        page = api.get(
-            f'{prefix}/ingest/bulk/{run_id}/failures?offset={len(found)}&limit={FAILURE_PAGE}'
-        )
+        page = api.get(f'{prefix}/ingest/bulk/{run_id}/failures?limit={FAILURE_PAGE}{cursor}')
         total = page['total']
         found += page['items']
-        if not page['items'] or len(found) >= total:
+        if not page['next_cursor']:
             break
+        cursor = f'&cursor={page["next_cursor"]}'
     return found[:MAX_FAILURES], total
 
 

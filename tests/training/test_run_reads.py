@@ -103,7 +103,7 @@ async def test_listing_is_newest_first_and_scoped_to_the_project(run_env) -> Non
     first = await _start()
     assert await jobs.cancel_run(first)  # one train job is active per project: the first ends first
     second = await _start()
-    listed = [r.job_id for r in await jobs.list_runs(limit=10)]
+    listed = [r.job_id for r in (await jobs.list_runs(limit=10))[0]]
     assert listed[:2] == [second, first]
     assert await jobs.count_runs() >= 2
     assert await jobs.read_status(str(uuid.uuid4())) is None

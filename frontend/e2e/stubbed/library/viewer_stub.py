@@ -212,6 +212,14 @@ class Viewer:
             'track_id': None,
             'near_dup_group_id': None,
             'preview_url': f'{LIBRARY_PREFIX}/library/photos/{image_id}/preview',
+            'levels': [
+                {
+                    'url': f'{LIBRARY_PREFIX}/library/photos/{image_id}/preview',
+                    'width': 1600,
+                    'height': 1067,
+                }
+            ],
+            'focus': [],
             'file_url': f'{LIBRARY_PREFIX}/images/{image_id}/file',
             'people': [{'person_id': 'person-000', 'name': 'Ana'}] if faces else [],
             'files': [],

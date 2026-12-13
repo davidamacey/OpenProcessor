@@ -17,6 +17,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -96,10 +97,13 @@ class Detection(Base):
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-    # A pose item's key points: flat ``x, y, visibility`` triples (revision 0076 adds the column last).
+    # A pose item's key points: flat ``x, y, visibility`` triples (revision 0078 adds the column last).
     keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
-    # The track of the still box this detection was made from (``video_object_tracks``); revision 0077 adds the column.
+    # The track of the still box this detection was made from (``video_object_tracks``); revision 0079 adds the column.
     track_no: Mapped[int | None] = mapped_column(Integer)
+    # The share of the box's pixels at or below the dark cut and at or above the bright cut; revision 0087.
+    exposure_dark: Mapped[float | None] = mapped_column(REAL)
+    exposure_bright: Mapped[float | None] = mapped_column(REAL)
 
 
 Index(
@@ -114,6 +118,20 @@ Index(
     Detection.project_id,
     Detection.analyser_id,
     Detection.blur_lap_ratio,
+    Detection.item_key,
+)
+Index(
+    'ix_detections_exposure',
+    Detection.project_id,
+    Detection.analyser_id,
+    func.greatest(Detection.exposure_dark, Detection.exposure_bright),
+    Detection.item_key,
+)
+Index(
+    'ix_detections_sharpness',
+    Detection.project_id,
+    Detection.analyser_id,
+    Detection.blur_lap_var,
     Detection.item_key,
 )
 Index(
@@ -285,6 +303,8 @@ class Face(Base):
         check('landmarks', 'landmarks IS NULL OR cardinality(landmarks) = 10'),
         check('detection_pair', '(landmarks IS NULL) = (det_score IS NULL)'),
         check('track_needs_frame', 'track_no IS NULL OR video_frame_key IS NOT NULL'),
+        check('eyes_closed', 'eyes_closed IS NULL OR eyes_closed BETWEEN 0 AND 1'),
+        check('smile', 'smile IS NULL OR smile BETWEEN 0 AND 1'),
     )
 
     face_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -307,7 +327,6 @@ class Face(Base):
     """The detector's score; ``NULL`` exactly when ``landmarks`` is (``ck_faces_detection_pair``)."""
     quality: Mapped[float | None] = mapped_column(REAL)
     yaw_deg: Mapped[float | None] = mapped_column(REAL)
-    eyes_open: Mapped[bool | None]
     side_px: Mapped[int | None] = mapped_column(Integer)
     sharpness: Mapped[float | None] = mapped_column(REAL)
     video_frame_key: Mapped[int | None] = mapped_column(
@@ -316,6 +335,10 @@ class Face(Base):
     """The sampled frame of a video a face was found in; ``NULL`` for the face of a still photo."""
     track_no: Mapped[int | None] = mapped_column(Integer)
     """The face track (``video_face_tracks``) the face belongs to; ``NULL`` until the tracks job runs."""
+    eyes_closed: Mapped[float | None] = mapped_column(REAL)
+    """The lower of the two blink scores, 0 to 1 (closed from ``face_expressions.EYES_CLOSED_CUT``); ``NULL``: not judged."""
+    smile: Mapped[float | None] = mapped_column(REAL)
+    """The smile score, 0 to 1; ``NULL``: not judged."""
 
 
 class VectorGap(Base):

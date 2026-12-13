@@ -24,7 +24,7 @@ from src.db.repos.analysers import LedgerEntry, face_detector_analyser, record_l
 from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_curate import ExclusionRuleCreate
-from src.services import engine_inference
+from src.services import engine_faces
 from src.services.erasure import files, runner
 from src.services.face_identity.assignment import assign_new_faces
 from src.services.library import exclusion_filters, exclusions, query
@@ -128,7 +128,7 @@ def test_a_video_whose_tracks_are_not_done_is_not_eligible_while_a_person_rule_e
     # the analysis job finished: only the tracks job's row is open
     async def analysed(session: AsyncSession) -> None:
         detector = await face_detector_analyser(
-            session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
+            session, engine_faces.face_spec(engine_faces.FACE_CONFIDENCE)
         )
         await record_ledger(
             session, v.w.project, [LedgerEntry(v.video, 'face_detector', detector, 'done')]

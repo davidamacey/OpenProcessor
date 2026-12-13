@@ -9,9 +9,9 @@ on `gpu_nn` and an FP32 host reference of every block. Card P3.2 adds the plate 
 | Module | What it does |
 |---|---|
 | `manifest` | the part of `model.json` this crate reads (architecture `pe`, the family's `spec`, the tensor table, verification) |
-| `arch::spec` | `PeSpec` from the manifest's `spec` (every attribute of the live `VisionTransformer`); `Bucket` (size, grid, tokens); anything the crate does not build (no class token, another pooling head, layer scale) is a `SpecError` |
+| `arch::spec` | `PeSpec` from the manifest's `spec` (every attribute of the live `VisionTransformer`); `Bucket` (height, width, grid, tokens: a bucket is `(height, width)`, a square one is a number in the manifest, a rectangle `[height, width]`); anything the crate does not build (no class token, another pooling head, layer scale) is a `SpecError` |
 | `arch::tensors` | the checkpoint tensors the architecture needs (names, shapes), checked against the manifest |
-| `arch::graph` | `lower(spec, size, stop)`: the flat `gpu_nn::net::Program` of a pass at a bucket, and the plan of its weights |
+| `arch::graph` | `lower(spec, (height, width), stop)`: the flat `gpu_nn::net::Program` of a pass at a bucket, and the plan of its weights |
 | `weights` | safetensors mapped and checked against the manifest (names, shapes, dtype, SHA-256) into a `Checkpoint`; `build` makes a bucket's weights from it (`layout`, `tables`) |
 | `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
 | `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets |
@@ -32,9 +32,14 @@ input" (`export/pe_image_constants.py`). The file keeps PyTorch's tensors and la
 changes is made at load, by PyTorch's own rules (`core/vision_encoder/pe.py`
 `_sample_abs_posemb`, `rope.py` `Rope2D.update_grid`): the position embedding of the patches resampled
 bilinearly to the bucket's grid (`F.interpolate`, `align_corners=False`), and the rotary tables of
-the grid (positions `1..=grid`, the class token's angles zero). Three weights of the program differ in
-size between the buckets (the position table and the two rotary tables); the lowering is otherwise the
-same steps over fewer tokens.
+the grid (positions `1..=grid` along each axis, the class token's angles zero). A bucket is a
+`(height, width)` in pixels, both whole numbers of patches: the position embedding is resampled to
+`(grid_h, grid_w)` (each axis by its own ratio), the rotary tables give each patch its column index along
+the first half of a head's channels and its row index along the second, row-major as `Rope2D.update_grid`
+builds them, and the program's input is the planar `uint8` `[3][height][width]`. Three weights of the program
+differ in size between the buckets (the position table and the two rotary tables); the lowering is otherwise
+the same steps over `grid_h * grid_w + 1` tokens. The attention kernels take any token count, so a rectangle
+needs no kernel change. The TensorRT build (`export/trt/sources/pe.py`) still refuses a non-square shape.
 
 ## The shipped channel permutation
 
@@ -103,7 +108,12 @@ stage for two images per bucket, the tables of each bucket and single-op cases. 
 judges the reference and the tables against PyTorch (and the shipped permutation), `lowering.rs` the
 lowered program on the host runner against the reference at every stage of both buckets, batch
 invariance (an image alone or in a batch gives the same bits) and the memory plan, `refusals.rs`
-every typed refusal.
+every typed refusal. `tests/fixtures/make_rect_fixtures.py` adds `tiny_pe/golden_rect.safetensors`: PyTorch's tables
+and every stage at 24 x 32 and 32 x 24 pixels (a 6 x 8 and an 8 x 6 patch grid) and the embedding at 192 x 256 (a
+48 x 64 grid, 3073 tokens), from the committed weights; `rect_buckets.rs` judges the tables, the reference, the
+lowered host program, the manifest forms of a bucket and the planning of the 128 x 384 and 256 x 128 buckets
+against them, and `square_guard.rs` holds the square buckets' lowering to the bytes recorded before shapes became
+`(height, width)`.
 
 The plate reader's fixtures (`tests/fixtures/tiny_cct`, written by `make_cct_fixtures.py` through the converter from a
 tiny synthetic graph with the Keras export's node names: 16 x 32 input, tokens of 24 channels in heads of 12, a reducer of
@@ -121,8 +131,7 @@ Every session type has a `Precision` parameter, chosen the way the detector and 
 `cct::exec::DeviceSession::with_precision(runtime, owner, model, (max_batch, Precision))` (the plate reader). `new` and
 `image` are the FP32 forms. The PE, the plate reader and the MobileCLIP image tower replay a captured CUDA graph per bucket and batch size at either
 precision (`exec/device/captured.rs`, `gpu_nn::net::cuda::PrecisionSessions`), and an FP32 replay answers the bytes of the
-eager runner it replaced, which the parity rows judge (`Math::Tf32` still picks TF32 products for PE; FP16 takes none, its
-rerun is the exact forward). The text towers still launch eagerly (`EagerSet`;
+eager runner it replaced, which the parity rows judge (`Math::Tf32` still picks TF32 products for PE; FP16 takes none: the head island keeps exact FP32 products). The text towers still launch eagerly (`EagerSet`;
 a token program has no captured form and no FP16 session). The MobileCLIP image tower's products are FP32 (no engine
 setting names TF32 for it).
 
@@ -137,10 +146,11 @@ setting names TF32 for it).
   `mma.m16n8k16`: FP32 scores and accumulators, an online softmax, probabilities rounded to FP16 for `P V`); the other
   heads (the pooling head's 128) use the scalar `attn_sdpa_f16`, which is FP32 arithmetic on FP16 storage; the plate reader's heads of 56 and
   28 are zero-padded to 64 and 32 and run on the tensor-core kernels (section "The plate reader");
-- the casts to FP32 flag a value that is not finite and the casts to FP16 one that does not fit, per image; an image
-  that flagged is rerun alone in FP32, eagerly, and `Outcome::fell_back` and `Outcome::reran` say so
-  (`run_at`, `run_image_at`, `run_from_device_at`; the engine reads them for `op_frame_engine_model_fp16_fallbacks` and
-  `_reruns`). `run` returns the rows only.
+- the casts to FP32 flag a value that is not finite and the casts to FP16 one that does not fit, per image; a batch with
+  such an image is refused naming it (`PrecisionError::NonFinite`, `fp16_non_finite`) and no image is rerun at another
+  precision: one precision per loaded model. `Outcome::precision` names the precision the rows were computed in
+  (`run_at`, `run_image_at`, `run_from_device_at`); the engine counts the refusal in `op_frame_engine_model_fp16_non_finite`.
+  `run` returns the rows only.
 
 A card below compute capability 8.0 refuses an FP16 session with a typed error, as the detectors do. Wiring the setting into
 `frame_engine` (a precision beside `OP_FRAME_ENGINE_PE_PRECISION`) is the engine's, after its own precision settings land.

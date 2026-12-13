@@ -33,6 +33,33 @@ const items = () => [
   ...target.querySelectorAll<HTMLElement>('[data-testid="filmstrip-item"]'),
 ];
 
+describe('Filmstrip with served blur and cover', () => {
+  it('draws the boxes of a tile over its thumbnail and covers a tile that is pending', () => {
+    render({
+      tiles: [
+        {
+          id: 'a',
+          label: 'Widget',
+          thumbUrl: '/t/a',
+          redact: [{ kind: 'face', style: 'cover', box: [0.2, 0.2, 0.4, 0.4] }],
+          redactPending: false,
+        },
+        { id: 'b', label: 'Bus', thumbUrl: '/t/b', redact: [], redactPending: true },
+        { id: 'c', label: 'Truck', thumbUrl: '/t/c' },
+      ],
+    });
+    const [a, b, c] = items();
+    const img = a!.querySelector('img')!;
+    Object.defineProperty(img, 'naturalWidth', { value: 1500 });
+    Object.defineProperty(img, 'naturalHeight', { value: 1000 });
+    img.dispatchEvent(new Event('load'));
+    flushSync();
+    expect(a!.querySelectorAll('[data-testid="redact-box"]')).toHaveLength(1);
+    expect(b!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+    expect(c!.querySelector('[data-testid="covered-picture"]')!.children).toHaveLength(1);
+  });
+});
+
 describe('Filmstrip (buttons, as Review uses it)', () => {
   it('says where the focus sits in the served order', () => {
     render();

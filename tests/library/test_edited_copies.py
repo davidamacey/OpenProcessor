@@ -22,9 +22,14 @@ from _stack_worlds import seed_run
 from src.db.repos import library_edited_copies as edited_repo
 from src.db.repos.library_edited_copies import CandidatePair, Held
 from src.db.session import async_session_factory, project_tx
-from src.domain import edited_copies as rule
+from src.domain import edited_copies as rule, raw_pairs
 from src.domain.edited_copies import EditedCopyCutMissingError
-from src.services.library import edited_copies as service, stack_chain
+from src.services.library import (
+    edited_copies as service,
+    raw_pairs as raw_pair_pass,
+    stack_chain,
+    stack_pass,
+)
 from src.services.near_duplicates.runs import Env
 from src.services.near_duplicates.vectors import MemberDoc
 
@@ -49,35 +54,86 @@ def pair(
 
 
 def test_an_edit_matches_its_original() -> None:
-    found = service.matches([pair(100, 1)], {(100, 1): 0.95}, CUT)
+    found = service.matches([pair(100, 1)], {(100, 1): 0.95}, CUT, {})
     assert found == {100: (1, 0.95)}
 
 
 def test_a_burst_of_one_software_is_no_pair() -> None:
     frames = [pair(1, 2, None, None), pair(2, 1, None, None), pair(1, 3, 'Ver.1.0', 'Ver.1.0')]
-    assert service.matches(frames, {(1, 2): 0.99, (2, 1): 0.99, (1, 3): 0.99}, CUT) == {}
+    assert service.matches(frames, {(1, 2): 0.99, (2, 1): 0.99, (1, 3): 0.99}, CUT, {}) == {}
 
 
 def test_the_edit_of_burst_frame_k_matches_frame_k_not_the_next() -> None:
     pairs = [pair(100, 10), pair(100, 11), pair(100, 12)]
     cosines = {(100, 10): 0.96, (100, 11): 0.93, (100, 12): 0.91}
-    assert service.matches(pairs, cosines, CUT) == {100: (10, 0.96)}
+    assert service.matches(pairs, cosines, CUT, {}) == {100: (10, 0.96)}
 
 
 def test_the_edit_of_burst_frame_k_matches_the_frame_taken_at_its_own_time() -> None:
     pairs = [pair(100, 10), pair(100, 11, gap_s=0.4)]
     cosines = {(100, 10): 0.959, (100, 11): 0.971}
-    assert service.matches(pairs, cosines, CUT - 0.05) == {100: (10, 0.959)}
+    assert service.matches(pairs, cosines, CUT - 0.05, {}) == {100: (10, 0.959)}
 
 
 def test_the_unedited_side_never_looks_for_an_original() -> None:
     reverse = pair(1, 100, None, 'Snapseed 2.0')
-    assert service.matches([reverse], {(1, 100): 0.99}, CUT) == {}
+    assert service.matches([reverse], {(1, 100): 0.99}, CUT, {}) == {}
 
 
 def test_a_pair_under_the_cut_or_without_a_vector_is_not_stacked() -> None:
     pairs = [pair(100, 1), pair(101, 2)]
-    assert service.matches(pairs, {(100, 1): 0.85}, CUT) == {}
+    assert service.matches(pairs, {(100, 1): 0.85}, CUT, {}) == {}
+
+
+def test_an_edit_the_person_unstacked_is_not_matched_again() -> None:
+    pairs = [pair(100, 1), pair(101, 2)]
+    cosines = {(100, 1): 0.96, (101, 2): 0.96}
+    # the verdict is keyed as order_pair orders the two photos, whichever of them is the edit
+    found = service.matches(pairs, cosines, CUT, {(1, 100): 'different', (2, 101): 'same'})
+    assert found == {101: (2, 0.96)}
+
+
+def test_an_edit_whose_best_original_was_unstacked_falls_to_the_next_original() -> None:
+    pairs = [pair(100, 10), pair(100, 11, gap_s=0.4)]
+    cosines = {(100, 10): 0.97, (100, 11): 0.96}
+    assert service.matches(pairs, cosines, CUT, {(10, 100): 'different'}) == {100: (11, 0.96)}
+
+
+@pytest.mark.asyncio
+async def test_the_pass_reads_the_live_verdicts_and_never_stacks_an_unstacked_edit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read: list[Any] = []
+    written: list[Any] = []
+
+    async def verdicts(env: Any) -> dict[tuple[int, int], str]:
+        read.append(env)
+        return {(1, 100): 'different'}
+
+    async def pairs(_env: Any, page: Any) -> list[CandidatePair]:
+        return [pair(100, 1)]
+
+    async def cosines(_env: Any, _pairs: Any) -> dict[tuple[int, int], float]:
+        return {(100, 1): 0.99}
+
+    async def one_page(_env: Any, _touched: Any, _full: Any) -> AsyncIterator[list[int]]:
+        yield [100]
+
+    async def apply(*args: Any) -> stack_pass.Outcome:
+        written.append(args)
+        return stack_pass.Outcome()
+
+    monkeypatch.setattr(rule, 'EDITED_COPY_CUT_BY_ENCODER', {'pe': CUT})
+    monkeypatch.setattr(stack_pass, 'live_verdicts', verdicts)
+    monkeypatch.setattr(stack_pass, 'page_keys', one_page)
+    monkeypatch.setattr(stack_pass, 'apply', apply)
+    monkeypatch.setattr(service, '_edit_pairs', pairs)
+    monkeypatch.setattr(service, '_cosines', cosines)
+    env: Any = SimpleNamespace(plan=SimpleNamespace(space_key='pe_core_l14_336_v1'))
+    done = await service.stack_edited_copies(env, uuid.uuid4(), {100})
+    assert read == [env]
+    assert written == []
+    assert (done.stacks, done.joined, done.edits) == (0, 0, 0)
 
 
 def held(group: uuid.UUID, reason: str, rep: int, count: int = 2) -> Held:
@@ -85,29 +141,29 @@ def held(group: uuid.UUID, reason: str, rep: int, count: int = 2) -> Held:
 
 
 def test_two_loose_photos_make_one_stack_with_all_the_edits_of_the_original() -> None:
-    plan = service.plan_stacks({100: (1, 0.95), 101: (1, 0.92)}, {})
-    assert plan.stacks == (service.NewStack(1, ((100, 0.95), (101, 0.92))),)
+    plan = stack_pass.plan_stacks({100: (1, 0.95), 101: (1, 0.92)}, {})
+    assert plan.stacks == (stack_pass.NewStack(1, ((100, 0.95), (101, 0.92))),)
     assert plan.joins == ()
 
 
 def test_an_original_in_a_group_takes_its_edit_in_and_the_reason_stays() -> None:
-    plan = service.plan_stacks({100: (1, 0.95)}, {1: held(G1, 'near_copy', 1)})
+    plan = stack_pass.plan_stacks({100: (1, 0.95)}, {1: held(G1, 'near_copy', 1)})
     assert plan.stacks == ()
-    assert plan.joins == (service.Join(100, 1, G1, 0.95),)
+    assert plan.joins == (stack_pass.Join(100, 1, G1, 0.95),)
 
 
 def test_an_edit_in_a_near_copy_group_takes_its_original_in() -> None:
-    plan = service.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'near_copy', 100)})
-    assert plan.joins == (service.Join(1, 100, G1, 0.95),)
+    plan = stack_pass.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'near_copy', 100)})
+    assert plan.joins == (stack_pass.Join(1, 100, G1, 0.95),)
 
 
 def test_an_edit_already_stacked_with_another_original_keeps_that_stack() -> None:
-    plan = service.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'edited_copy', 2)})
+    plan = stack_pass.plan_stacks({100: (1, 0.95)}, {100: held(G1, 'edited_copy', 2)})
     assert plan.empty
 
 
 def test_photos_in_two_different_groups_are_left_alone() -> None:
-    plan = service.plan_stacks(
+    plan = stack_pass.plan_stacks(
         {100: (1, 0.95)}, {1: held(G1, 'near_copy', 1), 100: held(G2, 'near_copy', 100)}
     )
     assert plan.empty
@@ -115,15 +171,15 @@ def test_photos_in_two_different_groups_are_left_alone() -> None:
 
 def test_a_second_pass_writes_nothing() -> None:
     best = {100: (1, 0.95), 101: (1, 0.92)}
-    first = service.plan_stacks(best, {})
+    first = stack_pass.plan_stacks(best, {})
     assert not first.empty
     both = held(G1, 'edited_copy', 1, 3)
-    again = service.plan_stacks(best, {1: both, 100: both, 101: both})
+    again = stack_pass.plan_stacks(best, {1: both, 100: both, 101: both})
     assert again.empty
 
 
 def test_an_original_joins_only_one_group() -> None:
-    plan = service.plan_stacks(
+    plan = stack_pass.plan_stacks(
         {100: (1, 0.95), 101: (1, 0.94)},
         {100: held(G1, 'near_copy', 100), 101: held(G2, 'near_copy', 101)},
     )
@@ -147,9 +203,13 @@ async def test_each_core_encoder_has_a_cut_so_its_pass_runs(
         for page in empty:
             yield page
 
-    monkeypatch.setattr(service, '_page_keys', no_pages)
+    async def no_verdicts(_env: Any) -> dict[tuple[int, int], str]:
+        return {}
+
+    monkeypatch.setattr(stack_pass, 'page_keys', no_pages)
+    monkeypatch.setattr(stack_pass, 'live_verdicts', no_verdicts)
     env: Any = SimpleNamespace(plan=SimpleNamespace(space_key=space_key))
-    assert await service.stack_edited_copies(env, uuid.uuid4(), None) == service.Outcome()
+    assert await service.stack_edited_copies(env, uuid.uuid4(), None) == stack_pass.Outcome()
 
 
 T1 = dt.datetime.fromisoformat('2024-05-01T10:00:00')
@@ -227,7 +287,7 @@ def _current_run(world: dict[str, Any]) -> uuid.UUID:
     return rows[0][0]
 
 
-async def _run_pass(world: dict[str, Any]) -> service.Outcome:
+async def _run_pass(world: dict[str, Any]) -> stack_pass.Outcome:
     return await service.stack_edited_copies(_env(world), _current_run(world), None)
 
 
@@ -243,6 +303,21 @@ async def test_pairs_are_stacked_and_a_burst_frame_is_not(pass_world: dict[str, 
         pass_world['project'], pass_world['keys'][3],
     )  # fmt: skip
     assert top == [(pass_world['keys'][3],)]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_edit_the_person_unstacked_is_not_stacked_again(
+    pass_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = pass_world['keys']
+
+    async def verdicts(_env: Env) -> dict[tuple[int, int], str]:
+        return {(min(keys[0], keys[1]), max(keys[0], keys[1])): 'different'}
+
+    monkeypatch.setattr(stack_pass, 'live_verdicts', verdicts)
+    await _run_pass(pass_world)
+    assert _groups(pass_world) == {(3, 4): 'edited_copy'}
 
 
 @pytest.mark.db
@@ -314,11 +389,15 @@ async def test_an_encoder_without_a_cut_writes_nothing(
 def pass_calls(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     calls: list[Any] = []
 
-    async def stack(env: Any, run: Any, touched: Any) -> service.Outcome:
+    async def stack(env: Any, run: Any, touched: Any) -> stack_pass.Outcome:
         calls.append((run, touched))
-        return service.Outcome()
+        return stack_pass.Outcome()
+
+    async def no_raw_pairs(*_a: Any) -> raw_pair_pass.Result:
+        return raw_pair_pass.Result()
 
     monkeypatch.setattr(service, 'stack_edited_copies', stack)
+    monkeypatch.setattr(raw_pair_pass, 'stack_raw_pairs', no_raw_pairs)
     return calls
 
 
@@ -335,7 +414,7 @@ async def test_a_library_run_stacks_the_edited_copies_of_the_photos_it_touched(
 async def test_a_refused_pass_leaves_the_run_standing(
     bound_library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def refuse(*_a: Any) -> service.Outcome:
+    async def refuse(*_a: Any) -> stack_pass.Outcome:
         raise EditedCopyCutMissingError('no cut')
 
     monkeypatch.setattr(service, 'stack_edited_copies', refuse)
@@ -346,7 +425,7 @@ async def test_a_refused_pass_leaves_the_run_standing(
 async def test_any_other_failure_of_the_pass_ends_the_job(
     bound_library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def fail(*_a: Any) -> service.Outcome:
+    async def fail(*_a: Any) -> stack_pass.Outcome:
         raise RuntimeError('db')
 
     monkeypatch.setattr(service, 'stack_edited_copies', fail)
@@ -418,7 +497,7 @@ def test_every_reason_a_stack_can_have_has_a_served_label() -> None:
 def test_the_stack_reason_check_and_the_rule_agree() -> None:
     from src.db.models.near_dup import STACK_REASONS
 
-    assert {rule.NEAR_COPY, rule.EDITED_COPY} == set(STACK_REASONS)
+    assert {rule.NEAR_COPY, rule.EDITED_COPY, raw_pairs.RAW_PAIR} == set(STACK_REASONS)
 
 
 @pytest.mark.db

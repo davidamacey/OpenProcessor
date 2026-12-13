@@ -14,7 +14,8 @@ from tritonclient.utils import InferenceServerException
 from src.config.faces import FRAME_ENGINE_FACE_MODELS
 from src.domain import frame_engine_wire as wire
 from src.services.curation import ingest_gpu_decode
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
+from src.services.engine_faces import FACE_CONFIDENCE, face_spec
+from src.services.engine_inference import ocr_spec
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +30,7 @@ def test_a_library_plan_adds_faces_face_vectors_and_text_with_the_existing_specs
     svc, *_ = engine_service(tmp_path, kind='library')
     plan = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     assert plan.branches == (
-        'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'signals',
+        'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'expressions', 'ocr', 'signals',
     )  # fmt: skip
     assert plan.faces == face_spec(FACE_CONFIDENCE)
     assert plan.ocr == ocr_spec()

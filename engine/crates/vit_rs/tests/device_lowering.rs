@@ -15,7 +15,7 @@ fn every_view_of_the_tiny_pe_model_starts_where_the_host_runner_puts_it() {
     let (_, spec, _) = tiny();
     let mut views = 0;
     for size in BUCKETS {
-        let program = lower(&spec, size, Stop::Embedding)
+        let program = lower(&spec, (size, size), Stop::Embedding)
             .expect("the model lowers")
             .program;
         for batch in [1, 2] {
@@ -28,7 +28,7 @@ fn every_view_of_the_tiny_pe_model_starts_where_the_host_runner_puts_it() {
 #[test]
 fn every_kind_of_vision_transformer_step_is_launched_by_the_tiny_program() {
     let (_, spec, _) = tiny();
-    let program = lower(&spec, BUCKETS[0], Stop::Embedding)
+    let program = lower(&spec, (BUCKETS[0], BUCKETS[0]), Stop::Embedding)
         .expect("lowers")
         .program;
     let arena = plan::arena(&program, 1).expect("a plan");

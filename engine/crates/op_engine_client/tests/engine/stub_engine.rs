@@ -67,6 +67,24 @@ async fn an_ingested_photo_comes_back_with_its_objects_vectors_and_crops() {
     assert_eq!(detections.classes, [1, 2]);
     assert_eq!(detections.boxes.len(), 2);
     assert_eq!(detections.blur_sums.len(), 3);
+    assert_eq!(
+        detections.box_exposure.len(),
+        3,
+        "a row of counts for each blur row"
+    );
+    assert_eq!(
+        detections
+            .box_exposure
+            .iter()
+            .map(|r| r[0])
+            .collect::<Vec<_>>(),
+        detections
+            .blur_sums
+            .iter()
+            .map(|r| r[0])
+            .collect::<Vec<_>>(),
+        "the same pixels"
+    );
     assert_eq!(answer.whole_embedding.unwrap().len(), 1024);
     let crops = answer.crop_embeddings.unwrap();
     assert_eq!((crops.vectors.rows, crops.vectors.dim), (2, 1024));
@@ -91,9 +109,13 @@ async fn a_photo_with_stored_boxes_skips_the_detector_and_may_have_no_box_at_all
     let blur = answer.box_blur_sums.as_ref().unwrap();
     assert_eq!(blur.len(), 4, "the frame, then each given box");
     assert!(blur.iter().all(|row| row[0] > 0));
+    let exposure = answer.box_exposure.as_ref().unwrap();
+    assert_eq!(exposure.len(), blur.len(), "the frame, then each given box");
+    assert!(exposure.iter().all(|row| row[1] >= 0 && row[2] >= 0));
     assert_eq!(answer.crop_embeddings.unwrap().vectors.rows, 3);
     let none = client.process(PHOTO, &plan, Some(&[])).await.unwrap();
     assert_eq!(none.box_blur_sums.unwrap().len(), 1, "the frame alone");
+    assert_eq!(none.box_exposure.unwrap().len(), 1, "the frame alone");
     assert_eq!(none.crop_embeddings.unwrap().vectors.rows, 0);
 }
 

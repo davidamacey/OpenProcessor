@@ -14,8 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
+from src.db.repos import cluster_partitions
 from src.domain import clustering_vocab as vocab
 
 
@@ -27,22 +26,6 @@ if TYPE_CHECKING:
 
     from src.domain.embedding_spaces import ResolvedSpace
 
-# PostgreSQL refuses COPY FROM into a table with row-level security ("COPY FROM not supported with
-# row-level security", https://www.postgresql.org/docs/current/sql-copy.html), so the rows are
-# copied into a transaction-local temporary table (no policy) and moved with one INSERT ... SELECT,
-# which the policy checks like any insert.
-CREATE_STAGING = (
-    'CREATE TEMPORARY TABLE IF NOT EXISTS cluster_memberships_staging (subject_key bigint, '
-    'cluster_uid uuid, state text, score real, margin real) ON COMMIT DROP'
-)
-COPY_STAGING = (
-    'COPY cluster_memberships_staging (subject_key, cluster_uid, state, score, margin) FROM STDIN'
-)
-MOVE_STAGING = (
-    'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
-    'score, margin) SELECT :partition, :project, subject_key, cluster_uid, state, score, margin '
-    'FROM cluster_memberships_staging'
-)
 UNASSIGNED = 'unassigned'
 
 
@@ -159,19 +142,8 @@ async def _insert_partition(
 ) -> uuid.UUID:
     config_id, revision = record.profile or (None, None)
     counts = Counter(m.state for m in members)
-    row = await session.execute(
-        text(
-            'INSERT INTO cluster_partitions (project_id, target, level, embedding_field, '
-            'embedding_model, preprocess_id, method, method_version, profile_config_id, '
-            'profile_revision, params, calibration_id, pool_filter, input_digest, seed, backend, '
-            'backend_detail, parent_partition_id, job_id, status, n_items, n_clusters, n_review, '
-            'n_unassigned, metrics, diff, stage_durations, created_by) VALUES (:project, :target, '
-            ':level, :field, :model, :preprocess, :method, :method_version, :config_id, :revision, '
-            'CAST(:params AS jsonb), :calibration, CAST(:pool_filter AS jsonb), :digest, :seed, '
-            ":backend, CAST(:backend_detail AS jsonb), :parent, :job, 'building', :n_items, "
-            ':n_clusters, :n_review, :n_unassigned, CAST(:metrics AS jsonb), CAST(:diff AS jsonb), '
-            'CAST(:durations AS jsonb), :created_by) RETURNING id'
-        ),
+    return await cluster_partitions.insert_partition(
+        session,
         {
             'project': project,
             'target': target,
@@ -202,8 +174,6 @@ async def _insert_partition(
             'created_by': record.created_by,
         },
     )
-    partition_id: uuid.UUID = row.scalar_one()
-    return partition_id
 
 
 async def _insert_clusters(
@@ -218,14 +188,8 @@ async def _insert_clusters(
 ) -> None:
     if not clusters:
         return
-    await session.execute(
-        text(
-            'INSERT INTO cluster_identities (cluster_uid, project_id, target, level, '
-            'first_partition_id, last_partition_id) '
-            'SELECT u, :project, :target, :level, :partition, :partition FROM unnest(CAST(:uids '
-            'AS uuid[])) AS u ON CONFLICT (cluster_uid) DO UPDATE SET '
-            'last_partition_id = EXCLUDED.last_partition_id'
-        ),
+    await cluster_partitions.insert_identities(
+        session,
         {
             'project': project,
             'target': target,
@@ -252,15 +216,7 @@ async def _insert_clusters(
                 'prototypes': json.dumps(list(record.prototypes.get(cluster.uid, ()))),
             }
         )
-    await session.execute(
-        text(
-            'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
-            'parent_uid, transition, predecessor_uids, size, dispersion, prototypes) VALUES '
-            '(:partition, :uid, :project, :display_no, :parent, :transition, '
-            'CAST(:predecessors AS uuid[]), :size, :dispersion, CAST(:prototypes AS jsonb))'
-        ),
-        rows,
-    )
+    await cluster_partitions.insert_partition_clusters(session, rows)
 
 
 async def _copy_memberships(
@@ -269,22 +225,15 @@ async def _copy_memberships(
     project: uuid.UUID,
     members: Iterable[PartitionMember],
 ) -> None:
-    await session.execute(text(CREATE_STAGING))
-    connection = await session.connection()
-    raw = await connection.get_raw_connection()
-    async with raw.driver_connection.cursor() as cursor, cursor.copy(COPY_STAGING) as copy:  # type: ignore[union-attr]
-        for m in members:
-            await copy.write_row((m.subject_key, m.cluster_uid, m.state, m.score, m.margin))
-    await session.execute(text(MOVE_STAGING), {'partition': partition_id, 'project': project})
-    await session.execute(text('TRUNCATE cluster_memberships_staging'))
+    rows = ((m.subject_key, m.cluster_uid, m.state, m.score, m.margin) for m in members)
+    await cluster_partitions.copy_memberships(session, partition_id, project, rows)
 
 
 async def mint_uids(session: AsyncSession, count: int) -> list[uuid.UUID]:
     """``count`` fresh cluster identities from the database's ``uuidv7()`` (time-ordered)."""
     if count <= 0:
         return []
-    rows = await session.execute(text('SELECT uuidv7() FROM generate_series(1, :n)'), {'n': count})
-    return [row[0] for row in rows]
+    return await cluster_partitions.mint_uuids(session, count)
 
 
 async def record_partition(
@@ -330,10 +279,7 @@ async def record_partition(
         record=record,
     )
     await _copy_memberships(session, partition_id, project, members)
-    await session.execute(
-        text("UPDATE cluster_partitions SET status = 'ready', finished_at = now() WHERE id = :id"),
-        {'id': partition_id},
-    )
+    await cluster_partitions.mark_ready(session, partition_id)
     return partition_id
 
 
@@ -372,42 +318,16 @@ class PartitionRow:
     filling: bool
 
 
-# Until ``fill.fill_and_serve`` ends, the partition is the activation's pending one: its summaries
-# are being written and its counts are unknown (null), never a partial number (S6a ruling 6c). A
-# first activation is serving and pending at once, so it answers ``serving`` and ``filling``.
-_SELECT_PARTITION = (
-    'SELECT p.id, p.target, p.level, p.embedding_field, p.method, p.status, '
-    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_items END, '
-    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_clusters END, '
-    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_review END, '
-    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_unassigned END, '
-    'p.metrics, p.diff, p.created_at::text, '
-    'p.parent_partition_id, COALESCE(a.serving_partition_id = p.id, false) AS serving, '
-    'CASE WHEN a.serving_partition_id = p.id THEN a.revision END AS serving_revision, '
-    'COALESCE(a.pending_partition_id = p.id, false) AS filling '
-    'FROM cluster_partitions p LEFT JOIN cluster_activations a ON a.project_id = p.project_id '
-    'AND a.target = p.target AND a.level = p.level AND a.embedding_field = p.embedding_field '
-)
-
-
 async def list_partitions(
     session: AsyncSession, *, target: str | None = None, limit: int = 50
 ) -> list[PartitionRow]:
     """The project's partitions, newest first (the session's scope limits it to one project)."""
-    rows = await session.execute(
-        text(
-            _SELECT_PARTITION + 'WHERE (CAST(:target AS text) IS NULL OR p.target = :target) '
-            'ORDER BY p.created_at DESC, p.id DESC LIMIT :limit'
-        ),
-        {'target': target, 'limit': limit},
-    )
+    rows = await cluster_partitions.select_partitions(session, target=target, limit=limit)
     return [PartitionRow(*row) for row in rows]
 
 
 async def get_partition(session: AsyncSession, partition_id: uuid.UUID) -> PartitionRow | None:
-    row = (
-        await session.execute(text(_SELECT_PARTITION + 'WHERE p.id = :id'), {'id': partition_id})
-    ).first()
+    row = await cluster_partitions.select_partition(session, partition_id)
     return None if row is None else PartitionRow(*row)
 
 
@@ -416,12 +336,4 @@ async def display_numbers(session: AsyncSession, cluster_uids: Sequence[str]) ->
     it to one project); a uid no serving partition holds is absent."""
     if not cluster_uids:
         return {}
-    rows = await session.execute(
-        text(
-            'SELECT pc.cluster_uid::text, pc.display_no FROM partition_clusters pc '
-            'JOIN cluster_activations a ON a.serving_partition_id = pc.partition_id '
-            'WHERE pc.cluster_uid = ANY(CAST(:uids AS uuid[]))'
-        ),
-        {'uids': list(cluster_uids)},
-    )
-    return {uid: int(no) for uid, no in rows.all()}
+    return await cluster_partitions.display_numbers(session, cluster_uids)

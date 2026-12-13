@@ -14,7 +14,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.types import BigInteger, Uuid
 
 from src.db.queries.item_filter import item_filter_sql, set_fields, visibility_clauses
 from src.db.queries.item_filter.near_dups import (
@@ -775,6 +777,20 @@ def photo_source_of(row: Any) -> PhotoSource:
     )
 
 
+PHOTO_SOURCES_SQL = text(
+    f'SELECT {_PHOTO_COLUMNS} FROM photos p WHERE p.project_id = :project AND p.image_id = ANY(:ids)'  # nosec B608
+).bindparams(bindparam('ids', type_=ARRAY(Uuid())))
+"""A few photos by their public ids, through ``uq_photos_image_id`` (the compare view reads two to four)."""
+
+
+async def photo_sources(
+    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, PhotoSource]:
+    """The photos of the wire ids that the project holds, by id (an id it does not hold has no entry)."""
+    rows = await session.execute(PHOTO_SOURCES_SQL, {'project': project_id, 'ids': list(image_ids)})
+    return {row['image_id']: photo_source_of(row) for row in rows.mappings()}
+
+
 async def photo_source(
     session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
 ) -> PhotoSource | None:
@@ -788,6 +804,22 @@ async def photo_source(
         .first()
     )
     return None if row is None else photo_source_of(row)
+
+
+PHOTO_SOURCES_BY_KEY_SQL = text(
+    f'SELECT {_PHOTO_COLUMNS} FROM photos p WHERE p.project_id = :project AND p.photo_key = ANY(:keys)'  # nosec B608
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+"""A few photos by their primary key (the burned-copy job reads the photos of its copies)."""
+
+
+async def photo_sources_by_key(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, PhotoSource]:
+    """The photos among ``photo_keys`` that the project holds, by key."""
+    rows = await session.execute(
+        PHOTO_SOURCES_BY_KEY_SQL, {'project': project_id, 'keys': list(photo_keys)}
+    )
+    return {row['photo_key']: photo_source_of(row) for row in rows.mappings()}
 
 
 _CROP_SOURCES_SQL = text(

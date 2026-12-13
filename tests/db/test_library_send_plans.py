@@ -9,12 +9,14 @@ defaults (ruling 8). The rule: no plan holds a sequential scan of ``photos`` or 
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import Any
 
 import _library_organise_seed as seed
 import psycopg
 import pytest
+from fixtures.seed_cache import Seed, seed_handle
 from test_library_organise_plans import _sqlalchemy, explain
 
 from src.db.repos import combine_reads, photos
@@ -50,13 +52,26 @@ CASES: tuple[tuple[str, str, Callable[[Any, list[int]], tuple[str, dict[str, Any
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(seed.seed_library_organise(conn))}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state',
+        'membership_state', 'faces',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, project, photo keys)`` of the library of 100,000 photos."""
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_organise(conn)
         keys = [
             r[0]
             for r in conn.execute(

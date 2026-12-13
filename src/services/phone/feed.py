@@ -370,7 +370,7 @@ def decide_album(kind: str, mark: phone_sync.Mark, found: _Albums) -> AlbumLine 
             name=row.name or '',
             cover_image_id=row.cover,
             count=found.counts.get(mark.key1, 0),
-            sort=albums.wire_of(row).sort,
+            sort=albums.album_sort(row),
             updated=instant(updated) or '',
         ),
         ack=ack,

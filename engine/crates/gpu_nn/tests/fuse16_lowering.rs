@@ -15,17 +15,13 @@ use gpu_nn::net::{
     BufferDesc, BufferId, Conv, ConvKind, FirstConv, Program, ProgramInput, Step, View, WeightDesc,
     WeightId,
 };
-use gpu_nn::shape::{Activation, AttnShape};
+use gpu_nn::shape::Activation;
 
 struct Fixed;
 
 impl TileChoice for Fixed {
     fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
-    }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
     }
 }
 

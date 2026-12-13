@@ -1,0 +1,2 @@
+# Lane v8-cq-schema: 0085 chains on 0083 and 0084, so 0083 is no longer the head
+tests/storage/test_migration_0083_phone_pass_offline.py::test_the_revision_chains_on_0082_and_is_the_one_head	python: tests/storage/test_migration_0083_phone_pass_offline.py::test_the_revision_chains_on_0082_and_is_followed_by_the_head

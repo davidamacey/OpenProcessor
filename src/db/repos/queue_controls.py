@@ -54,6 +54,7 @@ def is_paused(session: Session, queue: str) -> bool:
 
 def pause(session: Session, queue: str, by: str) -> bool:
     """Hold the queue; false when it was held already (the first person's time and name stay)."""
+    # upsert kept as written: fenced by WHERE paused_at IS NULL and sets paused_at = now()
     row = session.execute(
         text(
             'INSERT INTO queue_controls (queue, paused_at, paused_by) VALUES (:queue, now(), :by) '

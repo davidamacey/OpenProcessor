@@ -17,7 +17,6 @@ use cudakit::{Error, PtxTier};
 
 use super::conv::{check_holds, view_len};
 use super::launch::{u32_of, unsupported};
-use super::norm::Norm;
 use super::{NnKernels, NnRuntime};
 use crate::shape::{Activation, AttnShape, ConvShape, Layout, MapShape};
 
@@ -137,8 +136,6 @@ pub const ATTN_KEY_DIM: usize = 32;
 pub const ATTN_HEAD_DIM: usize = 64;
 /// Keys per tile of the fused kernel (`ATTN_KEY_TILE`).
 pub const ATTN_KEY_TILE: usize = 64;
-/// Threads per block of the value transpose.
-const VTRANS_THREADS: u32 = 256;
 
 /// Dynamic shared memory of the fused attention block (`attn_shared_bytes`).
 #[must_use]
@@ -160,7 +157,6 @@ pub const ENTRIES: &[&str] = &[
     "convmma_f16_t64x32",
     "convmma_f16_t32x32",
     "convmma_attn_f16",
-    "convmma_vtrans_f16",
     "convmma_first_u8_f16",
     "convmma_dw_f16",
     "convmma_maxpool5_f16",
@@ -194,12 +190,6 @@ pub const ABI: &[(&str, &str)] = &[
         "convmma_attn_f16",
         "qkv: &[u16], ctx: DisjointSlice<u16>, v_out: DisjointSlice<u16>, n: u32, scale: f32, \
          qkv_pix: u32, qkv_img: u32, ctx_pix: u32, ctx_img: u32, v_pix: u32, v_img: u32",
-    ),
-    (
-        "convmma_vtrans_f16",
-        "qkv: &[u16], vt: DisjointSlice<u16>, v_out: DisjointSlice<u16>, batch: u32, n: u32, \
-         heads: u32, key_dim: u32, head_dim: u32, qkv_pix: u32, qkv_img: u32, v_pix: u32, \
-         v_img: u32",
     ),
 ];
 
@@ -249,8 +239,8 @@ pub struct SeGateArgs<'a> {
     pub excite: GateConv<'a>,
 }
 
-/// The geometry of one launch: a convolution (`groups == 1`), or one of the attention's two
-/// products over the groups of heads.
+/// The geometry of one launch: a convolution (`groups == 1`, every caller's), or a grouped product
+/// the kernel's ABI allows.
 #[derive(Debug, Clone, Copy)]
 pub struct Geometry {
     /// The convolution; its `batch` images are folded into `M`.
@@ -297,7 +287,6 @@ pub struct ConvArgs<'a> {
 pub struct ConvMma {
     tiles: Vec<(Tile, CudaFunction)>,
     attn: CudaFunction,
-    vtrans: CudaFunction,
     se_gate: CudaFunction,
 }
 
@@ -400,55 +389,6 @@ fn check_conv<'a>(
     Ok((res, has_res))
 }
 
-/// The scores product of arm A for one image: the queries are the input rows, the keys the weight
-/// rows (`qkv_pix` apart, read in place), one group per head.
-fn scores_geometry(shape: &AttnShape, qkv_pix: usize) -> Geometry {
-    let span = 2 * shape.key_dim + shape.head_dim;
-    let n = shape.tokens;
-    Geometry {
-        shape: ConvShape {
-            batch: 1,
-            h: n,
-            w: 1,
-            c_in: shape.key_dim,
-            c_out: n,
-            k: 1,
-            stride: 1,
-            pad: 0,
-        },
-        wc: shape.key_dim,
-        w_stride: qkv_pix,
-        src_z: span,
-        w_z: span,
-        dst_z: n * n,
-        groups: shape.heads,
-    }
-}
-
-/// The context product of arm A for one image: the probabilities are the input rows, the
-/// transposed values the weight rows, written into the head's channels of the context.
-fn context_geometry(shape: &AttnShape) -> Geometry {
-    let n = shape.tokens;
-    Geometry {
-        shape: ConvShape {
-            batch: 1,
-            h: n,
-            w: 1,
-            c_in: n,
-            c_out: shape.head_dim,
-            k: 1,
-            stride: 1,
-            pad: 0,
-        },
-        wc: n,
-        w_stride: n,
-        src_z: n * n,
-        w_z: shape.head_dim * n,
-        dst_z: shape.head_dim,
-        groups: shape.heads,
-    }
-}
-
 impl ConvMma {
     /// Loads the `convmma` area.
     ///
@@ -476,7 +416,6 @@ impl ConvMma {
         Ok(Self {
             tiles,
             attn: kernels.function("convmma_attn_f16")?,
-            vtrans: kernels.function("convmma_vtrans_f16")?,
             se_gate: kernels.function("convmma_se_gate_f16")?,
         })
     }
@@ -790,193 +729,6 @@ impl ConvMma {
         // `n: u32`, `scale: f32`, then six `u32` strides. The views were checked against the shape;
         // the shared memory is `attn_shared_bytes`; a block writes only its own tokens' channels.
         unsafe { launch.launch(grid) }?;
-        Ok(())
-    }
-
-    /// The value transpose of arm A: `vt[image][head][c][token]` and the head-major `v_out`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::BufferLength`] for a view that is too short; a launch error.
-    pub fn vtrans(
-        &self,
-        stream: &CudaStream,
-        shape: &AttnShape,
-        qkv: Operand<'_>,
-        vt: &mut CudaViewMut<'_, u16>,
-        (v_out, v_layout): (&mut CudaViewMut<'_, u16>, Layout),
-    ) -> Result<(), Error> {
-        let context = "vtrans";
-        let AttnShape {
-            batch,
-            tokens,
-            heads,
-            key_dim,
-            head_dim,
-            ..
-        } = *shape;
-        let span = 2 * key_dim + head_dim;
-        check_holds(
-            context,
-            view_len(qkv.layout, batch, tokens, heads * span),
-            qkv.data.len(),
-        )?;
-        check_holds(context, batch * heads * head_dim * tokens, vt.len())?;
-        check_holds(
-            context,
-            view_len(v_layout, batch, tokens, heads * head_dim),
-            v_out.len(),
-        )?;
-        let count = batch * heads * head_dim * tokens;
-        let words = [
-            batch,
-            tokens,
-            heads,
-            key_dim,
-            head_dim,
-            qkv.layout.pix,
-            qkv.layout.img,
-            v_layout.pix,
-            v_layout.img,
-        ]
-        .iter()
-        .map(|v| u32_of(context, *v))
-        .collect::<Result<Vec<_>, _>>()?;
-        let grid = LaunchConfig {
-            grid_dim: (
-                u32_of(context, count.div_ceil(VTRANS_THREADS as usize).max(1))?,
-                1,
-                1,
-            ),
-            block_dim: (VTRANS_THREADS, 1, 1),
-            shared_mem_bytes: 0,
-        };
-        let lens = [qkv.data.len() as u64, vt.len() as u64, v_out.len() as u64];
-        let mut launch = stream.launch_builder(&self.vtrans);
-        launch
-            .arg(qkv.data)
-            .arg(&lens[0])
-            .arg(&mut *vt)
-            .arg(&lens[1])
-            .arg(&mut *v_out)
-            .arg(&lens[2]);
-        for word in &words {
-            launch.arg(word);
-        }
-        // SAFETY: the kernel is `convmma_vtrans_f16` of `ABI`: three slices then nine `u32`; the
-        // views cover every element a thread reads or writes; one thread per output element.
-        unsafe { launch.launch(grid) }?;
-        Ok(())
-    }
-
-    /// Attention arm A, any head shape with `tokens` and `key_dim` multiples of 8: the stride trick
-    /// of yolo.cu. Per image the scores are one launch of the convolution over all heads (the
-    /// queries are the input rows, the keys the weight rows, both read in place from `qkv`), then
-    /// the row softmax of the `norm` area, then `P V` as a second launch with the transposed
-    /// values as weights, written into the head's channels of `ctx`. `scratch` is the scores, the probabilities (each `heads * tokens^2`)
-    /// and `vt` `batch * heads * head_dim * tokens` values; `zero_bias` holds at least
-    /// `max(tokens, head_dim)` zeros.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::conv`], [`Self::vtrans`] and the softmax; [`Error::Unsupported`] when `tokens`
-    /// or `key_dim` is not a multiple of 8.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the composition's operands: shape, input, two outputs, two scratch buffers, the zero bias and the two tiles"
-    )]
-    pub fn attn_gemm(
-        &self,
-        (stream, norm): (&CudaStream, &Norm),
-        shape: &AttnShape,
-        qkv: Operand<'_>,
-        ctx: (&mut CudaViewMut<'_, u16>, Layout),
-        v_out: (&mut CudaViewMut<'_, u16>, Layout),
-        scratch: (
-            &mut CudaViewMut<'_, u16>,
-            &mut CudaViewMut<'_, u16>,
-            &mut CudaViewMut<'_, u16>,
-        ),
-        zero_bias: &CudaView<'_, f32>,
-        tiles: (Tile, Tile),
-    ) -> Result<(), Error> {
-        let context = "attn_gemm";
-        let AttnShape {
-            batch,
-            tokens: n,
-            heads,
-            key_dim: kd,
-            head_dim: hd,
-            scale,
-        } = *shape;
-        if !n.is_multiple_of(8) || !kd.is_multiple_of(8) || n == 0 {
-            return Err(unsupported(
-                context,
-                "tokens and key_dim must be multiples of 8",
-            ));
-        }
-        let (scores_buf, p, vt) = scratch;
-        let (ctx, ctx_layout) = ctx;
-        check_holds(context, heads * n * n, scores_buf.len())?;
-        check_holds(context, heads * n * n, p.len())?;
-        self.vtrans(stream, shape, qkv, vt, v_out)?;
-        for image in 0..batch {
-            let q_at = image * qkv.layout.img;
-            let q_view = qkv.data.slice(q_at..);
-            let k_view = qkv.data.slice(q_at + kd..);
-            let scores = ConvArgs {
-                geometry: scores_geometry(shape, qkv.layout.pix),
-                src: Operand {
-                    data: &q_view,
-                    layout: Layout {
-                        pix: qkv.layout.pix,
-                        img: 0,
-                    },
-                },
-                weight: &k_view,
-                bias: zero_bias,
-                act: Activation::None,
-                alpha: scale,
-                residual: None,
-                slope: None,
-            };
-            self.conv(
-                stream,
-                tiles.0,
-                &scores,
-                (&mut *scores_buf, Layout::dense(n, 1, n)),
-            )?;
-            norm.softmax::<u16>(stream, &scores_buf.as_view(), n, &mut *p)?;
-            let p_view = p.as_view();
-            let vt_view = vt.as_view();
-            let vt_image = vt_view.slice(image * heads * hd * n..);
-            let mut ctx_image = ctx.slice_mut(image * ctx_layout.img..);
-            let weighted = ConvArgs {
-                geometry: context_geometry(shape),
-                src: Operand {
-                    data: &p_view,
-                    layout: Layout { pix: n, img: 0 },
-                },
-                weight: &vt_image,
-                bias: zero_bias,
-                act: Activation::None,
-                alpha: 1.0,
-                residual: None,
-                slope: None,
-            };
-            self.conv(
-                stream,
-                tiles.1,
-                &weighted,
-                (
-                    &mut ctx_image,
-                    Layout {
-                        pix: ctx_layout.pix,
-                        img: 0,
-                    },
-                ),
-            )?;
-        }
         Ok(())
     }
 }

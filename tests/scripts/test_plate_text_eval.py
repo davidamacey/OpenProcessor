@@ -23,6 +23,7 @@ CLASS = 'marked_class'
 SAVED = (
     'example_text_eval'  # the example file's name is a read-only template, so the run saves its own
 )
+SHOW = {'in_app': 'show', 'shares': 'show', 'exports': 'show'}
 TEXTS = {'us': ['AB12CD', 'XY99ZZ'], 'eu': ['EU4567'], 'br': ['BR1A234']}
 
 
@@ -99,8 +100,8 @@ class FakeApi(ev.HttpApi):
         self.calls.append(('GET', path))
         if path == '':
             return {'slug': 'example', 'kind': self.kind}
-        if path == '/plate_text/policy':
-            return {'mode': 'off', 'revision': 0}
+        if path == '/privacy':
+            return {'plate_mode': 'off', 'faces': SHOW, 'plates': SHOW, 'revision': 0}
         if path == f'/region_profiles/{SAVED}':
             return {'revision': len(self.profiles)}
         if path == '/region_profiles/active':
@@ -189,7 +190,7 @@ class FakeApi(ev.HttpApi):
 
     def put(self, path: str, body: dict[str, Any]) -> Any:
         self.calls.append(('PUT', path))
-        if path == '/plate_text/policy':
+        if path == '/privacy':
             self.posted['policy'] = body
             if self.policy_status != 200:
                 raise _refused(self.policy_status)
@@ -375,8 +376,13 @@ def test_run_end_to_end_on_a_fake_api(tmp_path: Path, data: Path) -> None:
     api = FakeApi(truth, wrong={})
     args = _args(tmp_path, data, _profile(tmp_path / 'profile.json'))
     report = ev.run(args, api)
-    assert api.calls[:2] == [('GET', ''), ('GET', '/plate_text/policy')]
-    assert api.posted['policy'] == {'mode': 'raw', 'expected_revision': 0}
+    assert api.calls[:2] == [('GET', ''), ('GET', '/privacy')]
+    assert api.posted['policy'] == {
+        'plate_mode': 'raw',
+        'faces': SHOW,
+        'plates': SHOW,
+        'expected_revision': 0,
+    }
     assert api.posted['profile']['body']['plate_text'] is True
     assert api.posted['profile']['body']['text_recognizer'] == 'ocr'
     assert api.rereads == [{'filter': None}]
@@ -528,13 +534,13 @@ def test_the_shared_client_puts_a_json_body_under_the_projects_prefix() -> None:
     api = ev.HttpApi('http://api', 'proj')
     api._client = httpx.Client(base_url='http://api', transport=httpx.MockTransport(handler))
 
-    assert api.put('/plate_text/policy', {'mode': 'raw', 'expected_revision': 0}) == {'revision': 1}
+    assert api.put('/privacy', {'plate_mode': 'raw', 'expected_revision': 0}) == {'revision': 1}
     (request,) = seen
     assert (request.method, request.url.path) == (
         'PUT',
-        '/curation/projects/proj/plate_text/policy',
+        '/curation/projects/proj/privacy',
     )
-    assert json.loads(request.content) == {'mode': 'raw', 'expected_revision': 0}
+    assert json.loads(request.content) == {'plate_mode': 'raw', 'expected_revision': 0}
 
 
 def test_the_import_is_a_suggestion_and_the_matched_boxes_are_accepted_before_the_reread(

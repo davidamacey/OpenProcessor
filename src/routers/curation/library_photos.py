@@ -3,6 +3,7 @@
 - ``GET {L}``                           the library summary (counts equal to the lists they open)
 - ``GET {L}/photos/by_content/{image_id}``  whether this library holds the photo with that content id
 - ``GET {L}/photos/{image_id}``         one photo with its provenance
+- ``GET {L}/photos/{image_id}/focus``   the photo's focus grid with the regions and the cause read from it
 - ``GET {L}/photos/{image_id}/text``    the photo's lines of text with their boxes
 - ``GET {L}/photos/{image_id}/preview`` the 1600 px picture, rendered on its first view
 - ``GET {L}/photos/{image_id}/files/{role}``  one member file of the photo's bundle
@@ -25,20 +26,23 @@ from src.core.db_session import DbSessionDep
 from src.core.store_response import content_disposition, store_response
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.db.session import async_session_factory, project_tx
+from src.domain.picture_levels import PREVIEW_SIDE
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._derived_send import protected, send_derived, source_missing
+from src.schemas.curation.library_focus import FocusMap
 from src.schemas.curation.library_organise import (
     ByContentResponse,
     FileRole,
     LibrarySummary,
-    PhotoDetail,
     PhotoTextLines,
 )
+from src.schemas.curation.library_photo_detail import PhotoDetail
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.library import query
+from src.services.library.focus import read_focus
 from src.services.library.member_files import find_member_file, member_present
 from src.services.library.photo_detail import library_holds, read_photo_detail
 from src.services.library.photo_text import photo_text_lines
@@ -48,7 +52,6 @@ from src.services.library.summary import library_summary
 
 
 _LIBRARY = [Depends(require_library)]
-PREVIEW_SIDE = 1600
 # A derived file is written only when its key is missing (derived_files.rendition_store_key) and the
 # key names the photo's image id (derived_keys), which is derived from the content at first ingest and stays the
 # photo's id when a folder file is edited in place; the refresh of such a photo deletes its derived files, so they
@@ -102,6 +105,22 @@ async def get_photo_detail(image_id: str, session: DbSessionDep) -> PhotoDetail:
     if detail is None:
         raise HTTPException(status_code=404, detail=f'image not found: {image_id}')
     return detail
+
+
+@router.get(
+    '/library/photos/{image_id}/focus',
+    response_model=FocusMap,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_photo_focus(image_id: str, session: DbSessionDep) -> FocusMap:
+    """How sharp each cell of the photo is, with the boxes and the cause the blur rule read from the grid. 404
+    `grid_absent` for a photo with no stored grid (nothing is computed here), 404 for an id this library does not
+    hold. No face region while faces are off or covered in the app."""
+    project = current_project_id()
+    found = await find_photo(session, project, image_id)
+    async with project_tx(session, project):
+        return await read_focus(session, project, found.photo_key)
 
 
 @router.get(

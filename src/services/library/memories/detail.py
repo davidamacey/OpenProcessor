@@ -56,6 +56,7 @@ from src.services.library.memories.facts import period_facts
 from src.services.library.memories.served_about import about_facts
 from src.services.library.tiles import keyed_tiles_for
 from src.services.library.video import list_moments, moments
+from src.services.privacy.cover_redaction import covers_by_key, served
 from src.services.rejections import rejection
 
 
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.photo_reads import PictureRef
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 SORT_ID = 'memories'
@@ -97,9 +99,14 @@ def memory_reasons(raw: Any, shown: int) -> list[ReasonItem]:
 
 
 def memory_card(
-    row: views.MemoryRow, n: int, cover: PictureRef, surfaced: ReasonItem | None = None
+    row: views.MemoryRow,
+    n: int,
+    cover: PictureRef,
+    redaction: PhotoRedaction,
+    surfaced: ReasonItem | None = None,
 ) -> MemoryCard:
-    """The card of a memory with its eligible photo count and cover; ``surfaced`` is why it is shown today."""
+    """The card of a memory with its eligible photo count and cover (``redaction``: what is drawn over it);
+    ``surfaced`` is why it is shown today."""
     return MemoryCard.model_validate(
         {
             'memory_id': str(row.entity_id),
@@ -118,6 +125,7 @@ def memory_card(
             'recurring': row.kind in RECURRING_KINDS,
             'title_is_date': str(row.period_start.year) in (row.name or ''),
             'surfaced': None if surfaced is None else surfaced.model_dump(),
+            **served(redaction),
         }
     )
 
@@ -183,6 +191,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         )
         covers = await views.eligible_covers(session, project, keys, e.member_where, e.params)
         ids = await photo_reads.pin_pictures(session, list(covers.values()))
+        redactions = await covers_by_key(session, project, list(covers.values()))
         total, capped = await views.total(
             session,
             project,
@@ -220,7 +229,11 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         }
         cards = [
             memory_card(
-                r, counts[r.entity_key], ids[covers[r.entity_key]], reasons.get(r.entity_key)
+                r,
+                counts[r.entity_key],
+                ids[covers[r.entity_key]],
+                redactions[covers[r.entity_key]],
+                reasons.get(r.entity_key),
             )
             for r in shown
         ]
@@ -280,6 +293,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             session, project, [row.entity_key], e.member_where, e.params
         )
         cover_ids = await photo_reads.pin_pictures(session, list(covers.values()))
+        redactions = await covers_by_key(session, project, list(covers.values()))
         note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
         facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
         n_added = await views.added_count(session, project, row.entity_key, e.added_where, e.params)
@@ -317,7 +331,12 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         for idx, photos in sorted(by_chapter.items())
         if photos
     ]
-    card = memory_card(row, counts[row.entity_key], cover_ids[covers[row.entity_key]])
+    card = memory_card(
+        row,
+        counts[row.entity_key],
+        cover_ids[covers[row.entity_key]],
+        redactions[covers[row.entity_key]],
+    )
     return Memory.model_validate(
         {
             **card.model_dump(),

@@ -200,13 +200,15 @@ def prominence(face_area: float, importance_share: float) -> float:
 
 @dataclass(frozen=True)
 class QualityWeights:
-    """``q = a*sharpness + b*prominence + c*favourite + d*pick + e*look``, divided by the sum of the weights."""
+    """``q = a*sharpness + b*prominence + c*favourite + d*pick + e*look + f*smile``, divided by the sum of the
+    weights. ``smile`` is 0 until smiles are measured on real photos; the profile's ``quality_smile`` sets it."""
 
     sharpness: float
     prominence: float
     favourite: float
     pick: float
     look: float = 0.0
+    smile: float = 0.0
 
 
 def photo_quality(
@@ -217,9 +219,11 @@ def photo_quality(
     picked: bool,
     w: QualityWeights,
     look: float = 0.5,
+    smile: float = 0.0,
 ) -> float:
-    """The quality ``q`` of one photo, 0 to 1 (``look`` is the zero-shot look score, 0.5 when unknown)."""
-    total = w.sharpness + w.prominence + w.favourite + w.pick + w.look
+    """The quality ``q`` of one photo, 0 to 1 (``look`` is the zero-shot look score, 0.5 when unknown; ``smile`` the
+    share of its judged main faces that smile, 0 with faces off or not judged)."""
+    total = w.sharpness + w.prominence + w.favourite + w.pick + w.look + w.smile
     if total <= 0:
         return 0.0
     raw = (
@@ -228,5 +232,6 @@ def photo_quality(
         + w.favourite * favourite
         + w.pick * picked
         + w.look * look
+        + w.smile * smile
     )
     return raw / total

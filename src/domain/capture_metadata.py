@@ -99,6 +99,18 @@ REGION_FLAG_TAGS: Final = ('XMP-mwg-rs:RegionType', 'XMP-MP:RegionPersonDisplayN
 #: sidecar OpenProcessor wrote from one another tool wrote, and its library from every other.
 EXPORT_CREATOR: Final = 'OpenProcessor'
 EXPORT_ORIGIN_PREFIX: Final = 'openprocessor:'
+#: The tags only an export writes (plan 17 section 9): the rating, the people, the owner's template and, for a copy
+#: of a photo, the Metadata Working Group keyword and caption tags and the EXIF capture time pair.
+XMP_CREATOR_NAME_TAG: Final = 'XMP-dc:Creator'
+EXPORT_RATING_TAG: Final = 'XMP-xmp:Rating'
+EXPORT_PERSON_TAG: Final = 'XMP-iptcExt:PersonInImage'
+EXPORT_RIGHTS_TAG: Final = 'XMP-dc:Rights'
+EXPORT_CREDIT_TAG: Final = 'XMP-photoshop:Credit'
+EXPORT_USAGE_TERMS_TAG: Final = 'XMP-xmpRights:UsageTerms'
+EXPORT_COPY_KEYWORDS_TAG: Final = 'MWG:Keywords'
+EXPORT_COPY_DESCRIPTION_TAG: Final = 'MWG:Description'
+EXPORT_EXIF_DATE_TAG: Final = 'ExifIFD:DateTimeOriginal'
+EXPORT_EXIF_OFFSET_TAG: Final = 'ExifIFD:OffsetTimeOriginal'
 _TITLE_TAGS: Final = (XMP_TITLE_TAG, 'IPTC:ObjectName', 'Keys:Title')
 _CAPTION_TAGS: Final = (XMP_DESCRIPTION_TAG, 'IPTC:Caption-Abstract', 'IFD0:ImageDescription')
 _SOFTWARE_TAGS: Final = ('IFD0:Software', 'Keys:Software')
@@ -182,9 +194,10 @@ FILE_ERROR_KEY: Final = 'ExifTool:Error'
 
 ExifStatus = Literal['ok', 'absent', 'malformed', 'unknown']
 TimeSource = Literal[
-    'exif_original', 'exif_digitized', 'gps_utc', 'container', 'sidecar', 'user', 'none'
+    'exif_original', 'exif_digitized', 'gps_utc', 'container', 'sidecar', 'user', 'camera_clock', 'none'
 ]  # fmt: skip
-"""``user`` is written only by the fold of a ``capture_corrected`` claim, never by the reader."""
+"""``user`` is written only by the fold of a ``capture_corrected`` claim and ``camera_clock`` only by the fold of a
+camera's clock (``src.domain.camera_clock``), never by the reader."""
 OffsetSource = Literal[
     'exif_offset', 'gps_utc_delta', 'container_offset', 'make_table', 'track_utc_delta', 'user', 'none'
 ]  # fmt: skip
@@ -199,6 +212,7 @@ TIME_SOURCE_LABELS: Final[dict[str, str]] = {
     'container': 'Video file date',
     'sidecar': 'XMP sidecar file',
     'user': 'Set by you',
+    'camera_clock': 'Camera clock, corrected',
     'none': 'No time found',
 }
 #: The plain words for each offset source, one per value.

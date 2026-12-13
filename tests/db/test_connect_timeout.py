@@ -47,7 +47,6 @@ def _stalled_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv('OP_DB_PORT', '5432')
     monkeypatch.setenv('WEB_CONCURRENCY', '1')
     monkeypatch.setattr(db_engine, 'CONNECT_TIMEOUT_S', BOUND_S)
-    monkeypatch.setattr(beat_lock, 'CONNECT_TIMEOUT_S', BOUND_S)
     db_engine._engines.clear()  # test-only cache reset
     yield
     for engine in list(db_engine._engines.values()):

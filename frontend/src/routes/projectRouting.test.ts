@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { API_PREFIX, scoped } from '$lib/api';
 import { projectsStore } from '$stores/projects.svelte';
+import { capabilitiesStore } from '$stores/capabilities.svelte';
+import { testCapabilities } from '$lib/test/fixtures/capabilities';
 import { testProject } from '$lib/test/fixtures/projects';
 import { load as rootLoad } from './+page';
 import { load as legacyLoad } from './[...legacy]/+page';
@@ -47,6 +49,9 @@ const call = (fn: any, event: Record<string, unknown>) =>
 beforeEach(() => {
   projectsStore.list = [DEFAULT, ALPHA, WIP, HOME];
   projectsStore.defaultSlug = 'default';
+  projectsStore.listComplete = true;
+  capabilitiesStore.reset();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -55,15 +60,61 @@ afterEach(() => {
 });
 
 describe('/ and the legacy bare paths', () => {
-  it('/ goes to the served default project, query kept', async () => {
+  it('/ goes to the served default project, query kept, when the person has no library', async () => {
+    projectsStore.list = [DEFAULT, ALPHA, WIP];
     const r = await outcome(() => call(rootLoad, { url: new URL('http://x/?a=1') }));
     expect(r).toEqual({ location: '/p/default/dashboard?a=1', status: 307 });
   });
 
   it('follows the served default_slug, not a hardcoded one', async () => {
+    projectsStore.list = [DEFAULT, ALPHA, WIP];
     projectsStore.defaultSlug = 'alpha';
     const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
     expect(r.location).toBe('/p/alpha/dashboard');
+  });
+
+  describe('landing after sign-in', () => {
+    const SECOND = testProject({ slug: 'family', kind: 'library' });
+
+    it('a person with a library lands on it, not on the workspace default', async () => {
+      const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
+      expect(r).toEqual({ location: '/p/holiday/library', status: 307 });
+    });
+
+    it('the served default wins when it is itself a library', async () => {
+      projectsStore.list = [DEFAULT, HOME, SECOND];
+      projectsStore.defaultSlug = 'family';
+      const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
+      expect(r.location).toBe('/p/family/library');
+    });
+
+    it('with several libraries it opens the one this tab used last', async () => {
+      projectsStore.list = [DEFAULT, HOME, SECOND];
+      sessionStorage.setItem('op.lastProject.library', 'family');
+      const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
+      expect(r.location).toBe('/p/family/library');
+    });
+
+    it('with several libraries and no recent one it opens the project list, never a guess', async () => {
+      projectsStore.list = [DEFAULT, HOME, SECOND];
+      const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
+      expect(r.location).toBe('/projects');
+    });
+
+    it('a person with no library on a library-only install is led to create one', async () => {
+      projectsStore.list = [DEFAULT];
+      capabilitiesStore.doc = testCapabilities();
+      const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
+      expect(r).toEqual({ location: '/projects?create=library', status: 307 });
+    });
+
+    it('does not claim "no library" from a page that is not the whole list', async () => {
+      projectsStore.list = [DEFAULT];
+      projectsStore.listComplete = false;
+      capabilitiesStore.doc = testCapabilities();
+      const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
+      expect(r.location).toBe('/p/default/dashboard');
+    });
   });
 
   it('the return from Google sign-in finishes in the library the state names', async () => {

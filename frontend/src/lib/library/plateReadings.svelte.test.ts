@@ -23,6 +23,7 @@ const reading = (over: Partial<PlateTextReading> = {}): PlateTextReading => ({
 const answer = (...readings: PlateTextReading[]): PhotoPlateTextReadings => ({
   image_id: 'p1',
   readings,
+  hidden: false,
 });
 function api(over: Partial<PlateApi> = {}): PlateApi {
   return {

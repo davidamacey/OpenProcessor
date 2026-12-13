@@ -14,7 +14,7 @@ from typing import Literal
 from src.domain.region_text import TextMatch
 
 
-Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked']
+Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked', 'unlocked']
 Quality = Literal['low', 'ok']
 
 
@@ -43,6 +43,7 @@ class LibraryFilterSpec:
     visibility: Visibility = 'default'
     collapse_stacks: bool | None = None
     quality: Quality | None = None
+    smiling: bool | None = None
     event: tuple[str, ...] | None = None
     trip: tuple[str, ...] | None = None
     folder: str | None = None

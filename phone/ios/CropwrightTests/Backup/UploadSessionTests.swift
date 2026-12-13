@@ -54,17 +54,38 @@ import Testing
     #expect(!built.allowsConstrainedNetworkAccess)
   }
 
+  @Test func aFileNameThatIsNotAsciiIsLeftOffTheSessionsHeaders() {
+    let url = URL(fileURLWithPath: "/")
+    func name(_ value: String) -> String? {
+      let request = UploadRequest(
+        url: "https://photos.example.org:4617/phone/v1/uploads/", method: "POST",
+        headers: [HttpHeader(name: "OP-Name", value: value), HttpHeader(name: "OP-Role", value: "original")])
+      let built = UploadSession.urlRequest(url, request, policy(wifiOnly: true, cellular: false))
+      #expect(built.value(forHTTPHeaderField: "OP-Role") == "original")
+      return built.value(forHTTPHeaderField: "OP-Name")
+    }
+    #expect(name("IMG_1234.HEIC") == "IMG_1234.HEIC")
+    #expect(name("Straße.HEIC") == nil, "the library names it from the capture date instead")
+  }
+
   @Test func aPassHandsTheCoresDueUploadsToTheSessionOriginalsFirst() async throws {
     let rig = try BackupRig([.live("L/L0/001")])
     await rig.controller.run(.appOpen)
-    #expect(rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo])
+    // The clip waits until the server accepted its still.
+    #expect(rig.uploader.keys.map(\.kind) == [.photo])
     let request = try #require(rig.uploader.sent.withLock { $0.first?.request })
     #expect(request.method == "POST")
     #expect(request.headers.contains { $0.name == "OP-Role" && $0.value == "original" })
     // Started uploads leave the queue; a second pass hands nothing over twice.
-    #expect(try rig.queued().isEmpty)
     await rig.controller.run(.appOpen)
-    #expect(rig.uploader.keys.count == 2)
+    #expect(rig.uploader.keys.count == 1)
+    let still = try #require(rig.uploader.keys.first)
+    _ = try CoreLedger(backup: rig.backup).answered(
+      still, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: 1)
+    await rig.controller.run(.appOpen)
+    #expect(rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo])
+    let clip = try #require(rig.uploader.sent.withLock { $0.last?.request })
+    #expect(clip.headers.contains { $0.name == "OP-Role" && $0.value == "motion" })
   }
 
   @Test func aForceQuitLeavesNoUploadStuckInFlight() async throws {

@@ -75,7 +75,9 @@ export class ImportJob {
     label_state: '',
     status: '',
   });
-  entriesPage = $state(1);
+  /** The cursor that read each entries page shown so far (`null` is the first page); the last is the
+   *  page on screen, so Previous steps back without the server paging backwards. */
+  entriesCursors = $state<(string | null)[]>([null]);
   tablesError = $state<string | null>(null);
 
   #deps: JobDeps;
@@ -255,17 +257,45 @@ export class ImportJob {
     }
   }
 
-  async loadEntries(page = this.entriesPage): Promise<void> {
+  get entriesPage(): number {
+    return this.entriesCursors.length;
+  }
+
+  get hasPreviousEntries(): boolean {
+    return this.entriesCursors.length > 1;
+  }
+
+  get hasNextEntries(): boolean {
+    return this.entries?.next_cursor != null;
+  }
+
+  /** The first page of the entries under the current filters. */
+  async loadEntries(): Promise<void> {
+    await this.#readEntries([null]);
+  }
+
+  async nextEntries(): Promise<void> {
+    const next = this.entries?.next_cursor;
+    if (next == null) return;
+    await this.#readEntries([...this.entriesCursors, next]);
+  }
+
+  async previousEntries(): Promise<void> {
+    if (!this.hasPreviousEntries) return;
+    await this.#readEntries(this.entriesCursors.slice(0, -1));
+  }
+
+  async #readEntries(cursors: (string | null)[]): Promise<void> {
     try {
       const f = this.entryFilters;
       this.entries = await this.#deps.getDatasetImportEntries(this.importId, {
         split: f.split || null,
         label_state: f.label_state || null,
         status: f.status || null,
-        page,
+        cursor: cursors[cursors.length - 1],
         page_size: PAGE_SIZE,
       });
-      this.entriesPage = page;
+      this.entriesCursors = cursors;
       this.tablesError = null;
     } catch (e) {
       this.tablesError = apiErrorText(e);

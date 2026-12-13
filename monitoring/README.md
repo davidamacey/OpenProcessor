@@ -449,7 +449,7 @@ end in `_total`; the seconds series are counters too, so divide their rates by t
 | `op_frame_engine_model_queue_wait_seconds` (histogram) | Seconds each call waited before its batch started |
 | `op_frame_engine_model_batch_rows` (histogram) | Rows of each batch a model ran: count is batches, sum is rows |
 | `op_frame_engine_model_compute_seconds_total` | Seconds batches ran |
-| `op_frame_engine_model_fp16_fallbacks_total` | FP16 batches rerun in FP32 |
+| `op_frame_engine_model_fp16_non_finite_total` | Images whose FP16 pass reached a value that is not finite; each failed with `fp16_non_finite` |
 | `op_frame_engine_model_loads_total`, `..._unloads_total` | Models made ready, unloaded |
 | `op_frame_engine_model_load_seconds_total` | Seconds spent building models |
 | `op_frame_engine_model_device_bytes` | Device bytes of weights leased to a model |

@@ -86,6 +86,7 @@ def base_engine(
     onnx: str = 'onnx',
     built_at: str = BUILT_AT,
     cls_channels: int = 80,
+    profile_max: int = 32,
 ) -> dict[str, Any]:
     """A valid ``engine.json`` of a YOLO engine built on an A6000 (a document, not a model object)."""
     plan = PLAN_TEXT.encode()
@@ -145,9 +146,9 @@ def base_engine(
                 'shape': list(shape),
                 'min': 1,
                 'opt': 16,
-                'max': 32,
+                'max': profile_max,
                 'device_memory_bytes': 1_000_000 - 100_000 * index,
-                'outputs': _outputs(shape, 32, cls_channels),
+                'outputs': _outputs(shape, profile_max, cls_channels),
             }
             for index, shape in enumerate(shapes)
         ],
@@ -312,6 +313,15 @@ def cases() -> list[dict[str, Any]]:
     out.append(_case('current_three_profiles', _folder_spec(three), expected_of(three)))
     fp32 = base_engine(precision='fp32')
     out.append(_case('current_fp32', _folder_spec(fp32), expected_of(fp32)))
+    # Current only at the config's exact max batch: a profile built for a larger batch is stale, not current.
+    larger = base_engine(profile_max=64)
+    out.append(
+        _case(
+            'profile_built_for_a_larger_batch',
+            _folder_spec(larger),
+            replace(expected_of(larger), max_batch=16),
+        )
+    )
     equal = base_engine(cls_channels=BOX_CHANNELS)
     out.append(
         _case('current_with_two_equal_size_outputs', _folder_spec(equal), expected_of(equal))

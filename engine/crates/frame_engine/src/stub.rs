@@ -58,7 +58,7 @@ use crate::admission::Overload;
 use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
 use crate::branches::faces::region;
-use crate::branches::{colour_names, crops};
+use crate::branches::{colour_names, crops, signals};
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
 use crate::photo::derived_files::{DerivedRequest, DerivedStore, WriteError};
@@ -79,7 +79,7 @@ use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
 mod detectors;
-use detectors::{Found, detect_tensor, given_blur_tensor, pose_tensor, region_tensor};
+use detectors::{Found, detect_tensor, given_rect_tensor, pose_tensor, region_tensor};
 
 const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
@@ -200,14 +200,20 @@ fn sums_of(pixels: i64) -> [i64; 2] {
     [8 * pixels, 100 * pixels]
 }
 
+/// Dark and bright counts of a rectangle of `pixels`: one grey value in 16 dark and one in 32 bright.
+fn exposure_of(pixels: i64) -> [i64; 2] {
+    [pixels / 16, pixels / 32]
+}
+
 /// The `quality_sums` of the stub's photo: the Laplacian sums of a plausible sharp photo
-/// ([`sums_of`]), one grey value in 16 dark and one in 32 bright.
+/// ([`sums_of`]) and its exposure counts ([`exposure_of`]).
 fn quality_tensor(frame: (u32, u32)) -> Tensor {
     let pixels = i64::from(frame.0) * i64::from(frame.1);
     let [sum, squares] = sums_of(pixels);
+    let [dark, bright] = exposure_of(pixels);
     Tensor::Int64 {
         shape: vec![1, 5],
-        data: vec![pixels, sum, squares, pixels / 16, pixels / 32],
+        data: vec![pixels, sum, squares, dark, bright],
     }
 }
 
@@ -226,6 +232,26 @@ fn colour_tensor(frame: (u32, u32)) -> Tensor {
     Tensor::Int64 {
         shape: vec![2, colour_names::CLASSES as i64],
         data: [whole, centre].concat(),
+    }
+}
+
+/// The `sharpness_grid` of the stub's photo: every cell of the frame's grid with the Laplacian sums
+/// of [`sums_of`] for its pixels (`signals::grid_of`).
+fn grid_tensor(frame: (u32, u32)) -> Tensor {
+    let lap: Vec<[i64; 2]> = signals::grid_rects(frame.0, frame.1)
+        .iter()
+        .map(|[x1, y1, x2, y2]| sums_of((x2 - x1) * (y2 - y1)))
+        .collect();
+    match signals::grid_of(frame.0, frame.1, &lap) {
+        Ok(grid) => Tensor::Int64 {
+            shape: vec![
+                i64::from(grid.rows),
+                i64::from(grid.cols),
+                signals::GRID_SUMS as i64,
+            ],
+            data: grid.cells.concat(),
+        },
+        Err(e) => unreachable!("one pair per cell of the stub frame: {e}"),
     }
 }
 
@@ -302,6 +328,30 @@ fn face_tensor(name: &str, plan: &EnginePlan, frame: (u32, u32)) -> Option<Tenso
     })
 }
 
+/// The `expressions` tensors: one row per face (the plan's `given` faces, else the stub's faces),
+/// `[0.25, 0.75]` for a face with the detector's points and NaN (not judged) for one without.
+fn expression_tensor(name: &str, plan: &EnginePlan, frame: (u32, u32)) -> Option<Tensor> {
+    let judged: Vec<bool> = match plan.expressions.as_ref().and_then(|e| e.given.as_ref()) {
+        Some(given) => given.iter().map(|g| g.landmarks.is_some()).collect(),
+        None => vec![true; stub_faces(plan, frame).len()],
+    };
+    let n = judged.len() as i64;
+    Some(match name {
+        "face_expressions" => Tensor::Fp32 {
+            shape: vec![n, 2],
+            data: judged
+                .iter()
+                .flat_map(|j| if *j { [0.25, 0.75] } else { [f32::NAN; 2] })
+                .collect(),
+        },
+        "face_expressed" => Tensor::Bool {
+            shape: vec![n],
+            data: judged,
+        },
+        _ => return None,
+    })
+}
+
 /// One quad per stub line, in frame pixels as the engine answers: the 10% to 90% rectangle of the
 /// frame, corners clockwise from the top left.
 fn ocr_quads(frame: (u32, u32)) -> Tensor {
@@ -342,8 +392,9 @@ fn tensor(
     let frame = pic.map_or(FRAME, |p| p.frame);
     if let Some(t) = det
         .and_then(|det| detect_tensor(name, det, frame))
-        .or_else(|| given.and_then(|rects| given_blur_tensor(name, rects, frame)))
+        .or_else(|| given.and_then(|rects| given_rect_tensor(name, rects, frame)))
         .or_else(|| face_tensor(name, plan, frame))
+        .or_else(|| expression_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
         .or_else(|| pose_tensor(name))
     {
@@ -375,6 +426,7 @@ fn tensor(
         "ocr_det_scores" => fp32(&[d], 0.7),
         "quality_sums" => quality_tensor(frame),
         "colour_counts" => colour_tensor(frame),
+        "sharpness_grid" => grid_tensor(frame),
         "derivative_jpegs" => Tensor::Bytes(
             plan.derivatives
                 .iter()

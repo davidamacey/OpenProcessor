@@ -1,0 +1,31 @@
+# Arm A3n (plan 14 section 7.4): arm A2 with motion-only target re-association (enableReAssoc: 1, reidType 0): the twin of A3. The re-association values are those of NVIDIA's NvDCF accuracy sample as the Gst-nvtracker page shows them, a starting point.
+# Groups and class names as arm A2 (groups_tuned.toml); the default group keeps A0's values.
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "cascade"
+tracker = "a3n_person_vehicle.yml"
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "cascade"
+tracker = "a3n_person_vehicle.yml"
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "cascade"
+tracker = "a3n_long_vehicle.yml"
+
+[[group]]
+name = "face"
+classes = ["face"]
+mode = "cascade"
+tracker = "a3n_face.yml"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

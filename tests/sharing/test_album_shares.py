@@ -454,8 +454,8 @@ def test_the_owner_sees_the_grants_with_names_and_what_the_share_leaves_out_by_r
     names = {g['name']: (g['role'], g['user_id']) for g in body['grants']}
     assert names['Alice'] == (CONTRIBUTOR, user_id(shared, shared.alice))
     left = {r['kind']: r['count'] for r in body['not_shared']['reasons']}
-    assert left == {'not_shown': 2, 'video': 1}
-    assert body['not_shared']['total'] == 3
+    assert left == {'not_shown': 2}  # a video is shared now
+    assert body['not_shared']['total'] == 2
 
 
 def test_a_new_grantee_gets_one_album_shared_row_and_an_existing_one_gets_none(

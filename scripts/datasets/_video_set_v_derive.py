@@ -32,11 +32,13 @@ from scripts.datasets._video_set_v_ffmpeg import (
     PLANTED_STRINGS,
     av1_1080p,
     burned_text,
+    dashcam_h264,
     fps60,
     hdr10_excerpt,
     live_clip,
     motion_clip,
     mov_text,
+    open_gop_h264,
     phone_h264,
     phone_hevc,
     pick_av1_encoder,
@@ -45,6 +47,7 @@ from scripts.datasets._video_set_v_ffmpeg import (
     sidecar_video,
     speech,
     uhd4k,
+    vfr_h264,
 )
 from scripts.lib.ffmpeg_run import ffmpeg_version, run_tool
 
@@ -138,6 +141,7 @@ def pick_windows(cues: list[Cue], n: int, length_s: float, min_cues: int = 3) ->
 MBPS: Final = {
     'phone_h264': 4.0, 'phone_hevc': 2.5, 'av1_1080p': 2.0, 'rot90': 4.0, 'fps60': 6.0, 'uhd4k': 12.0,
     'hdr10_excerpt': 18.0, 'motion_clip': 4.0, 'live_clip': 4.0, 'text_h264': 4.0, 'mov_text': 2.5, 'sidecar_video': 2.5, 'speech': 1.5,
+    'dashcam_h264': 6.0, 'dashcam_h264_long': 6.0, 'open_gop_h264': 3.0, 'vfr_h264': 3.0,
 }  # fmt: skip
 
 
@@ -163,6 +167,19 @@ HDR_START_S: Final = 60.0
 
 
 HDR_LENGTH_S: Final = 60.0
+
+
+BURN_FILM: Final = 'sintel_1080p'
+"""The film the burn-in clips are cut from (1080p, with sound, about 15 minutes)."""
+BURN_CLIPS: Final = (
+    ('dashcam_h264', 60.0, 60.0),
+    ('dashcam_h264_long', 0.0, 600.0),
+    ('open_gop_h264', 120.0, 20.0),
+    ('vfr_h264', 150.0, 20.0),
+)
+"""``(op, start in the film, seconds)`` of the four clips of the video burn-in's checks (plan 15 section 4.11, rows W8
+and W9): the 1-minute and 10-minute dash-camera encodes of the speed bar, an open-GOP and a variable-frame-rate
+file that must take the full path."""
 
 
 @dataclass
@@ -370,6 +387,18 @@ class DerivePlanner:
                             [c], _est('live_clip', MOTION_CLIP_S), meta={'time_offset_s': 1.0}))  # fmt: skip
         return jobs
 
+    def burn_clips(self) -> list[DeriveJob]:
+        """The clips of the video burn-in's checks (:data:`BURN_CLIPS`)."""
+        builders = {'dashcam_h264': dashcam_h264, 'dashcam_h264_long': dashcam_h264,
+                    'open_gop_h264': open_gop_h264, 'vfr_h264': vfr_h264}  # fmt: skip
+        jobs = []
+        for op, start, length in BURN_CLIPS:
+            rel = f'derived/burn/{op}.mp4'
+            args = builders[op](self.src(BURN_FILM), start, length, self.path(rel), self.threads)
+            jobs.append(DeriveJob(f'd_{op}', op, rel, args, [BURN_FILM], _est(op, length),
+                                  meta={'time_offset_s': start}))  # fmt: skip
+        return jobs
+
     def stage_one(self) -> list[DeriveJob]:
         return [
             *self.phone(),
@@ -378,6 +407,7 @@ class DerivePlanner:
             *self.captions(),
             *self.speech_jobs(),
             *self.media_clips(),
+            *self.burn_clips(),
         ]
 
 

@@ -210,6 +210,17 @@ async def suggested_count(session: AsyncSession, project: uuid.UUID) -> int:
     )
 
 
+def _statement(sql: str) -> Any:
+    return text(sql)
+
+
+async def suggested_page(
+    session: AsyncSession, sql: str, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The rows of a page of suggested albums (``suggested_albums_page_sql``)."""
+    return [dict(r) for r in (await session.execute(_statement(sql), params)).mappings()]
+
+
 INSERT_MANY = text(
     'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, state, mode, '
     'calendar_event_key) '
@@ -246,6 +257,7 @@ async def insert_albums(
     return [int(k) for k in found.scalars()]
 
 
+# upsert kept as written: a state machine: the revision and updated_at move only when the album was not saved yet
 MAKE_SAVED = text(
     'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, state, mode, '
     'calendar_event_key) '
@@ -366,6 +378,7 @@ async def pin_photos(
     return len(found.all())
 
 
+# upsert kept as written: created_at moves with a changed decision and the statement is guarded on that one column
 _OVERRIDE = text(
     'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
     'SELECT :album, k, :project, :decision FROM unnest(CAST(:keys AS bigint[])) AS t(k) '

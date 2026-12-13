@@ -236,7 +236,7 @@ under `src/`; fix the file, never widen the allow-list. Tests use the neutral wi
 - Formatters: `src/lib/format/` (`duration.ts`, `bytes.ts`, `count.ts`, `date.ts`, `latency.ts`, `time.ts`).
   `format.scan.test.ts` fails on a second definition of `formatDuration|fmtBytes|formatTime|fmtEta`.
 - Dialogs: `lib/components/Modal.svelte` only; `modal.scan.test.ts` fails on a hand-rolled backdrop.
-- Server streams: `openStream()` in `src/lib/sse.ts`.
+- Server streams: `openStream()` in `src/lib/sse.ts`; the library layout holds the one `library.changed` stream and announces it on `$lib/library/libraryChanges`, which every timeline and the Phones list listen to.
 - Long lists: only the rows near the screen are in the page; nothing is pressed to read more.
   `InfiniteFooter` reads the next page a screen early (`$lib/actions/infiniteScroll`). A list that
   can pass a few hundred rows draws through `$components/ui/VirtualList.svelte` (virtua; `pack`:

@@ -48,10 +48,12 @@ impl Program {
     fn token_input(&self, step: usize) -> Result<(usize, usize), ProgramError> {
         match self.input {
             ProgramInput::Tokens { len, vocab } => Ok((len, vocab)),
-            ProgramInput::Planes { .. } | ProgramInput::Maps(_) => Err(ProgramError::Geometry {
-                step,
-                reason: "a token step in a program whose input is not token ids",
-            }),
+            ProgramInput::Planes { .. } | ProgramInput::Maps(_) | ProgramInput::Values { .. } => {
+                Err(ProgramError::Geometry {
+                    step,
+                    reason: "a token step in a program whose input is not token ids",
+                })
+            }
         }
     }
 

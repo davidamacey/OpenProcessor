@@ -33,6 +33,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * HOUR,
         exclusive_group='library_trash',
         auto_resume=True,
+        writes_store=True,
     ),
     JobKind(
         name='library_trash_expire',
@@ -44,5 +45,6 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * HOUR,
         exclusive_group='library_trash',
         auto_resume=True,
+        writes_store=True,
     ),
 )

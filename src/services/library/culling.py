@@ -5,7 +5,8 @@ utility meaning, the whole-photo sharpness and exposure of ``photo_signals`` and
 duplicate run (``src/domain/culling.py`` is the one place that decides). Photos a person has marked are
 never suggested and never overwritten, and a photo the view leaves out is in no suggestion. The list is
 served in three passes (screenshots and documents, blurry photos, stacks), each paged by its own index;
-a photo is listed in the first pass that finds it. Applying is the annotation act of the gallery, on the
+a photo is listed in the first pass that finds it. The blurry pass adds, to each photo whose focus map
+says, the words of why it is blurry (``blur_causes``); they explain the reason and never add one. Applying is the annotation act of the gallery, on the
 photos the person names, in one operation the library's undo takes back.
 """
 
@@ -37,7 +38,14 @@ from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySele
 from src.services.config_store import research_kinds
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
-from src.services.library import annotations as photo_acts, culling_profile, query, timeline
+from src.services.library import (
+    annotations as photo_acts,
+    blur_causes,
+    culling_profile,
+    expressions_access,
+    query,
+    timeline,
+)
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 
@@ -127,6 +135,8 @@ class _Pass:
     where: list[str]
     params: Mapping[str, Any]
     limits: Thresholds
+    faces_shown: bool = False
+    """Faces are on and not covered in the app: the cause of a blur may read them."""
 
 
 async def _roles(p: _Pass, keys: list[int]) -> dict[int, Role]:
@@ -189,6 +199,10 @@ async def _blur_pass(p: _Pass, pos: Position | None, want: int) -> tuple[Found, 
     keys = [r.photo_key for r in page]
     verdicts = await _verdicts(p, keys)
     found = [(k, verdicts[k]) for k in keys if not verdicts[k].utility]
+    causes = await blur_causes.causes_of(
+        p.session, p.project, [k for k, _v in found], p.limits.blur_max, faces_shown=p.faces_shown
+    )
+    found = [(k, v.with_blur_cause(causes[k].sentence) if k in causes else v) for k, v in found]
     more = (page[-1].sharpness, page[-1].photo_key) if len(rows) > want else None
     return found, more
 
@@ -277,6 +291,7 @@ async def suggestions(
             list(built.where),
             built.params,
             _limits(await _profile(session, project)),
+            await expressions_access.served(session, project),
         )
         found: Found = []
         fetches = 0
@@ -308,9 +323,10 @@ async def suggestions(
     )
 
 
-def cull_act(chosen: Mapping[int, str]) -> photo_acts.PhotoAct:
+def cull_act(chosen: Mapping[int, str], reasons: Sequence[str] = ()) -> photo_acts.PhotoAct:
     """The annotation act of the chosen picks and rejects: each photo gets its own value, and a photo
-    that carries a pick mark by the time the act runs is left as it is."""
+    that carries a pick mark by the time the act runs is left as it is. ``reasons`` are the labels of
+    the reasons the person accepted, kept in the operation."""
     values = set(chosen.values())
     plans = {v: photo_acts.annotate_of({'pick': v}).plan for v in values}
 
@@ -321,7 +337,10 @@ def cull_act(chosen: Mapping[int, str]) -> photo_acts.PhotoAct:
         return plans[value](marks, key, op_id)
 
     return photo_acts.PhotoAct(
-        'annotate', {'pick': values.pop() if len(values) == 1 else 'mixed'}, plan
+        'annotate',
+        {'pick': values.pop() if len(values) == 1 else 'mixed'},
+        plan,
+        reasons=tuple(reasons),
     )
 
 
@@ -361,6 +380,7 @@ async def apply(project: uuid.UUID, body: CullingApplyRequest) -> LibraryOpRespo
             for k, v in verdicts.items()
             if v.suggest != 'none' and body.accept in (v.suggest, 'both')
         }
+        accepted = sorted({r.label for k in chosen for r in verdicts[k].reasons})
         ids = await pin_image_ids(session, sorted(chosen))
     if not chosen:
         return LibraryOpResponse(
@@ -368,7 +388,7 @@ async def apply(project: uuid.UUID, body: CullingApplyRequest) -> LibraryOpRespo
         )
     return await photo_acts.run_photo_act(
         project,
-        cull_act(chosen),
+        cull_act(chosen, accepted),
         LibrarySelection(image_ids=[ids[k] for k in sorted(chosen)]),
         dry=body.dry_run,
     )

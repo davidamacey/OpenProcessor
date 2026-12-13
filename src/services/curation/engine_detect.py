@@ -31,7 +31,7 @@ from src.clients.storage.roots import RootNotConfiguredError
 from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.services.curation.ingest_detector_items import decode_detector_answer
 from src.services.curation.ingest_gpu_decode import (
@@ -171,7 +171,7 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
     out = answer.outputs
-    width, height = (int(v) for v in out[wire.SIZE])
+    width, height = (int(v) for v in out[engine_out.SIZE])
     detectors = (service.detector, *service.later_detectors)
     items, errors = decode_detector_answer(out, detectors)
     result = await service.filter_detections(items, width, height, errors)
@@ -214,7 +214,7 @@ async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: s
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
     out = answer.outputs
-    width, height = (int(v) for v in out[wire.SIZE])
+    width, height = (int(v) for v in out[engine_out.SIZE])
     items = pose_items(out, spec, width, height, det_source=1 + len(service.later_detectors))
     [error] = await service.resolve_classes([items])
     if error is not None:
@@ -227,11 +227,12 @@ def _pose_frame(
     out: dict[str, Any], items: Sequence[DetectedItem], *, width: int, height: int, key: str
 ) -> GpuDecodeFrame:
     """The products of the people's boxes in the engine's answer (rows in the order of ``items``)."""
-    blur = np.asarray(out[wire.BLUR_SUMS]).reshape(-1, 3)
+    blur = np.asarray(out[engine_out.BLUR_SUMS]).reshape(-1, 3)
+    exposure = np.asarray(out[engine_out.BOX_EXPOSURE]).reshape(-1, 3)
     vectors, embedded = (
-        crop_rows(out, len(items)) if wire.CROP_EMBEDDINGS in out and items else (None, None)
+        crop_rows(out, len(items)) if engine_out.CROP_EMBEDDINGS in out and items else (None, None)
     )
-    if blur.shape[0] != len(items) + 1:
+    if blur.shape[0] != len(items) + 1 or exposure.shape[0] != blur.shape[0]:
         raise ValueError(f'the engine answered the wrong number of rows for {len(items)} people')
     return GpuDecodeFrame(
         width=width,
@@ -239,6 +240,7 @@ def _pose_frame(
         whole_embedding=np.zeros(0, np.float32),
         crop_embeddings=vectors,
         blur_sums=blur,
+        exposure_sums=exposure,
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
         frame=answered_frame(out),
@@ -267,7 +269,7 @@ async def size_of_file(service: CurationIngestService, file: PhotoFile, image_id
     )
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
-    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    width, height = (int(v) for v in answer.outputs[engine_out.SIZE])
     return FileSize(width, height, answer.decode_route)
 
 
@@ -367,12 +369,17 @@ async def frame_for_items(
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
     out = answer.outputs
-    blur = np.asarray(out[wire.BLUR_SUMS]).reshape(-1, 3)
-    vectors = out.get(wire.CROP_EMBEDDINGS)
+    blur = np.asarray(out[engine_out.BLUR_SUMS]).reshape(-1, 3)
+    exposure = np.asarray(out[engine_out.BOX_EXPOSURE]).reshape(-1, 3)
+    vectors = out.get(engine_out.CROP_EMBEDDINGS)
     crops = None if vectors is None else _l2_normalize(np.asarray(vectors, np.float32))
-    if blur.shape[0] != len(items) + 1 or (crops is not None and crops.shape[0] != len(items)):
+    if (
+        blur.shape[0] != len(items) + 1
+        or exposure.shape[0] != blur.shape[0]
+        or (crops is not None and crops.shape[0] != len(items))
+    ):
         raise ValueError(f'the engine answered the wrong number of rows for {len(items)} boxes')
-    whole = out.get(wire.WHOLE_EMBEDDING)
+    whole = out.get(engine_out.WHOLE_EMBEDDING)
     return GpuDecodeFrame(
         width=width,
         height=height,
@@ -381,6 +388,7 @@ async def frame_for_items(
         else np.zeros(0, np.float32),
         crop_embeddings=crops,
         blur_sums=blur,
+        exposure_sums=exposure,
         det_of={id(item): i for i, item in enumerate(items)},
         frame=answered_frame(out),
         storage_key=file.key,

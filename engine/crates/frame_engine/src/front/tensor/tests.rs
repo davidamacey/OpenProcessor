@@ -222,17 +222,17 @@ async fn every_other_refusal_of_the_table_is_invalid_argument_with_its_message()
         "unexpected inference input 'ids' for model 'pe_text_encoder'"
     );
 
-    let mut batch = pe_request(33, 2);
+    let mut batch = pe_request(9, 2);
     assert_eq!(
         refusal(&front, batch.clone()).await,
-        "inference request batch-size must be from 1 to 32 for 'pe_text_encoder'"
+        "inference request batch-size must be from 1 to 8 for 'pe_text_encoder'"
     );
     batch.inputs[0].shape = vec![0, 2];
     batch.raw_input_contents[0] = Bytes::new();
     assert!(
         refusal(&front, batch)
             .await
-            .contains("batch-size must be from 1 to 32")
+            .contains("batch-size must be from 1 to 8")
     );
 
     let mut short = pe_request(2, 5);

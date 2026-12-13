@@ -4,8 +4,8 @@ This guard reads the source of ``src/`` and fails when:
 
 * a CPU video codec name (``libx264``, ``libx265``), an NVENC codec name or a ``-hwaccel`` option is written anywhere
   but ``video/gpu_media.py`` (the one module that decides and records the fallback);
-* a module that runs ffmpeg is not in :data:`USERS` with what it does to video, so a new ffmpeg caller has to be
-  classified here (decodes video on the card, or provably touches no video).
+* a module that runs ffmpeg (or ffprobe) is not in :data:`USERS` with what it does to video, so a new ffmpeg caller
+  has to be classified here (decodes video on the card, or provably touches no video).
 
 Docs: NVIDIA, "Using FFmpeg with NVIDIA GPU Hardware Acceleration"; FFmpeg "Hardware Acceleration" (NVDEC).
 """
@@ -23,6 +23,7 @@ SRC = Path(__file__).resolve().parents[2] / 'src'
 SHARED = SRC / 'services/library/video/gpu_media.py'
 VIDEO = SRC / 'services/library/video'
 RENDER = SRC / 'services/library/render'
+BURN = SRC / 'services/privacy/video_burn'
 
 #: A string that is exactly one of these is a hand-written encoder or decode option.
 FORBIDDEN_LITERALS = frozenset(
@@ -43,6 +44,7 @@ FORBIDDEN_LITERALS = frozenset(
 #:   audio    ``-vn``: no video stream is decoded
 #:   subtitle only a subtitle stream is mapped (``-map 0:s``)
 #:   wrapper  runs an argv another module built
+#:   probe    reads streams and packets with ffprobe through the runner's builders; decodes no frame
 #:   runner   the runner itself: builds no video argv
 USERS: dict[Path, str] = {
     VIDEO / 'transcode.py': 'gpu',
@@ -59,6 +61,8 @@ USERS: dict[Path, str] = {
     RENDER / 'render_job.py': 'gpu',
     RENDER / 'ffmpeg_graph.py': 'gpu',
     RENDER / 'beats.py': 'audio',
+    BURN / 'run.py': 'gpu',
+    BURN / 'probe.py': 'probe',
 }
 EVIDENCE = {
     'gpu': 'gpu_media',
@@ -66,8 +70,11 @@ EVIDENCE = {
     'audio': "'-vn'",
     'subtitle': "'0:s",
     'wrapper': 'transcode',
+    'probe': 'ffmpeg.probe_',
 }
-CALLS = re.compile(r'input_args\(|ffmpeg\.run\b|ffmpeg_arguments\(|command_line\(')
+CALLS = re.compile(
+    r'input_args\(|concat_input_args\(|ffmpeg\.run\b|ffmpeg\.probe\(|ffmpeg_arguments\(|command_line\('
+)
 
 
 def _sources() -> list[Path]:

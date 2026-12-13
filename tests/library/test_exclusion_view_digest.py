@@ -12,6 +12,7 @@ import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from src.db.repos import library_view_reads
 from src.services.library import exclusion_filters
 from src.services.library.exclusion_filters import ViewFilter
 
@@ -46,7 +47,7 @@ def _digest(monkeypatch: pytest.MonkeyPatch, fingerprint: list[tuple[int, int]] 
         return fingerprint
 
     monkeypatch.setattr(exclusion_filters, 'view_filter', view)
-    monkeypatch.setattr(exclusion_filters, 'rows_in_budget', rows)
+    monkeypatch.setattr(library_view_reads, 'rows_in_budget', rows)
     return asyncio.run(exclusion_filters.view_digest(_Session(), PROJECT))  # type: ignore[arg-type]
 
 

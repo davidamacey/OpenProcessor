@@ -11,6 +11,9 @@ Statements and the index each uses (plans in ``tests/db/test_phone2_plans.py``, 
 * H4 :data:`DRAFT_OF_MEMORY`: the draft of a memory, ``pk_memory_title_drafts``.
 * :data:`STORE_DRAFTS`: a batch of drafts kept only for memories whose revision is still the one the phone read
   (``uq_entities_entity_id``, the primary key of ``entity_state`` and of ``memory_details``).
+* H5 :data:`DELETE_KINDS_CHUNK`: up to a limit of the project's hints of some kinds, ``ix_phone_hints_project_id``
+  (the purge of faces and of text). H7 :data:`PROJECTS_HOLDING_KINDS`: the projects that
+  hold a hint of some kinds, ``ix_phone_hints_project_id`` per project.
 * :data:`SET_DRAFT_STATE`: ``used`` or ``dismissed`` for an offered draft, ``pk_memory_title_drafts``.
 
 PostgreSQL 18 ``INSERT ... ON CONFLICT``: https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT
@@ -28,7 +31,7 @@ from sqlalchemy import text
 
 if TYPE_CHECKING:
     import datetime as dt
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,12 +42,22 @@ HINTS_OF_PHOTOS: Final = (
 DEVICE_NAMES: Final = (
     'SELECT device_key, name FROM phone_devices WHERE device_key = ANY(CAST(:keys AS bigint[]))'
 )
+# upsert kept as written: INSERT ... SELECT over arrays, not a row mapping
 UPSERT_HINTS: Final = (
     'INSERT INTO phone_hints (photo_key, kind, project_id, device_key, model, payload, at) '
     'SELECT r.photo_key, r.kind, :project, :device, r.model, r.payload, now() '
     'FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS r(photo_key bigint, kind text, model text, payload jsonb) '
     'ON CONFLICT (photo_key, kind) DO UPDATE SET device_key = EXCLUDED.device_key, '
     'model = EXCLUDED.model, payload = EXCLUDED.payload, at = EXCLUDED.at'
+)
+DELETE_KINDS_CHUNK: Final = (
+    'DELETE FROM phone_hints WHERE (photo_key, kind) IN ('
+    'SELECT photo_key, kind FROM phone_hints WHERE project_id = :project '
+    'AND kind = ANY(CAST(:kinds AS text[])) LIMIT :limit)'
+)
+PROJECTS_HOLDING_KINDS: Final = (
+    'SELECT p.id AS project_id FROM projects p WHERE EXISTS (SELECT 1 FROM phone_hints h '
+    'WHERE h.project_id = p.id AND h.kind = ANY(CAST(:kinds AS text[])))'
 )
 MEMORIES_WANTING_DRAFTS: Final = (
     'SELECT d.entity_key, e.entity_id, d.kind, d.period_start, d.period_end, es.revision, d.event_entity_key '
@@ -59,6 +72,7 @@ DRAFT_OF_MEMORY: Final = (
     'SELECT memory_entity_key, draft, facts_revision, state, device_key, at FROM memory_title_drafts '
     'WHERE memory_entity_key = :memory'
 )
+# upsert kept as written: a draft is kept only for a memory whose revision is still the one the phone read: a custom WHERE
 STORE_DRAFTS: Final = (
     'WITH kept AS (INSERT INTO memory_title_drafts (memory_entity_key, project_id, device_key, draft, facts_revision, state, at) '
     "SELECT e.entity_key, :project, :device, r.draft, r.revision, 'offered', now() "
@@ -139,6 +153,22 @@ async def upsert_hints(
             text(UPSERT_HINTS),
             {'project': project, 'device': device_key, 'rows': json.dumps(list(rows))},
         )
+
+
+async def delete_kinds(
+    session: AsyncSession, project: uuid.UUID, kinds: Collection[str], limit: int
+) -> int:
+    """Delete up to ``limit`` of the project's hints of ``kinds`` (H5); how many went."""
+    done = await session.execute(
+        text(DELETE_KINDS_CHUNK), {'project': project, 'kinds': sorted(kinds), 'limit': limit}
+    )
+    return int(done.rowcount)  # type: ignore[attr-defined]  # a DELETE's CursorResult
+
+
+async def projects_holding(session: AsyncSession, kinds: Collection[str]) -> list[uuid.UUID]:
+    """The projects that hold a hint of ``kinds`` (H7); the session sees every project."""
+    rows = await session.execute(text(PROJECTS_HOLDING_KINDS), {'kinds': sorted(kinds)})
+    return [r.project_id for r in rows]
 
 
 async def memories_wanting_drafts(

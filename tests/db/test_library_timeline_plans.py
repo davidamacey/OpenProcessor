@@ -9,9 +9,11 @@ otherwise ``_library_query_seed`` builds a library of 100,000 photos beside a ne
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import os
 import re
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -20,6 +22,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _research_seed import make_profile, make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.keyset import before_clause, before_segments
 from src.db.queries.library_filter import (
@@ -30,12 +33,12 @@ from src.db.queries.library_filter import (
     facet_sql,
     row_sql,
     smart_album_page_sql,
-    summary_buckets_sql,
 )
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
+from src.db.repos import library_statistics
+from src.db.repos.library_tiles import TILES_SQL
 from src.domain.library_filter import LibraryFilterSpec, parse_bucket
 from src.services.library import query, timeline
-from src.services.library.tiles import TILES_SQL
 
 
 pytestmark = pytest.mark.db
@@ -142,6 +145,13 @@ def _event_count(p: Any, _mid: int) -> Statement:
     return capped_count_sql(built.where, cap_param='cap'), {**built.params, 'cap': 10_001}
 
 
+def _expressions(**f: Any) -> Maker:
+    """A page of the photos the ``smiling`` filter keeps, the scope serving expressions."""
+    return lambda p, _mid: _built(
+        p, scope=LibraryScope(project_id=p, location_policy='store', expressions_served=True), **f
+    ).statement('v', None, 201)
+
+
 def _hidden_low_quality(buckets: str | None) -> Maker:
     """The summary's grouped count while ``hide_low_quality`` is on: the default list (``timeline.defaulted``),
     whole or its ``undated`` bucket, counted as ``query.count`` does."""
@@ -161,8 +171,29 @@ def _hidden_low_quality(buckets: str | None) -> Maker:
     return make
 
 
+class _NoRows:
+    def __iter__(self) -> Any:
+        return iter(())
+
+
+class _Recorder:
+    """The session ``shown_photos_per_month`` runs on here: it keeps what the function sends."""
+
+    def __init__(self) -> None:
+        self.sent: list[Statement] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> _NoRows:
+        self.sent.append((str(statement), dict(params)))
+        return _NoRows()
+
+
 def _summary(p: Any, _mid: int) -> Statement:
-    return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
+    """The month tallies of ``sum_timeline_now`` as the repository reads them (the statistics and the
+    ``library.changed`` revision), never a copy of its text."""
+    session = _Recorder()
+    asyncio.run(library_statistics.shown_photos_per_month(session, p))  # type: ignore[arg-type]
+    assert len(session.sent) == 1, session.sent
+    return session.sent[0]
 
 
 # the rules of a page of smart albums: a favourite one, a summer, a keyword with no photo
@@ -225,6 +256,7 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
     ('summary buckets', 'sum_timeline', _summary),
     ('photos of one event', 'ix_photo_state_taken', _page(event=(str(seed.EVENT_ID),))),
     ('count of one event', 'ix_membership_state_weight', _event_count),
+    ('smiling page', 'ix_photo_face_traits_smiling', _expressions(smiling=True)),
     ('count with low quality hidden', 'ix_photo_state_added', _hidden_low_quality(None)),
     ('undated count with low quality hidden', 'ix_photo_state_taken', _hidden_low_quality('undated')),
     ('smart album page counts and covers', 'ix_photo_state_taken', _smart_page),
@@ -239,6 +271,26 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = seed.seed_library_query(conn)
+    seed.events_and_sharpness(conn, project)
+    seed.face_traits(conn, project)
+    return {'project': str(project), 'keys': _first_keys(conn, project)}
+
+
+def _first_keys(conn: psycopg.Connection, project: Any) -> list[int]:
+    return [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 500',
+            (project,),
+        )
+    ]
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, project, photo keys)``: the harness project of the gate, or a library of our own."""
@@ -250,18 +302,11 @@ def planner(pg):
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
             ).fetchone()
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
-            project = row[0]
-        else:
-            project = seed.seed_library_query(conn)
-            seed.events_and_sharpness(conn, project)
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 500',
-                (project,),
-            )
-        ]
-        yield conn, project, keys
+            yield conn, row[0], _first_keys(conn, row[0])
+            return
+        handle = seed_handle(pg, PG_SEED)
+        project = uuid.UUID(handle['project'])
+        yield conn, project, handle['keys']
 
 
 def explain(conn: Any, statement: Statement) -> str:

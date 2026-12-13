@@ -33,7 +33,7 @@ LIBRARY_OPEN_ROUTES: dict[str, str] = {
     '/config/vocabulary': 'served vocabulary of the config documents',
     '/jobs': 'the project jobs: a send to a project, sidecar export, people grouping',
     '/location_policy': 'the location policy of the project',
-    '/plate_text/policy': 'the plate text mode of the library (Settings, Privacy); the groups stay workspace-only',
+    '/privacy': 'the plate switch and the display actions of faces and plates (Settings, Privacy)',
     '/plate_text/words': 'the served words of plate text the library screens show',
     '/near_duplicates': 'near-duplicate runs and decisions: the library Duplicates screen',
     '/near_dup_profiles': 'near-duplicate profiles',

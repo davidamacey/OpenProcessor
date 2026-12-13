@@ -55,7 +55,10 @@ def _written(
 
 
 def _store(*written: Row) -> FakeSession:
-    session = FakeSession(FakeResult(), FakeResult(), FakeResult(), FakeResult(list(written)))
+    # the lock, the capture rows, the claims, the camera clocks, then the upsert
+    session = FakeSession(
+        FakeResult(), FakeResult(), FakeResult(), FakeResult(), FakeResult(list(written))
+    )
     run(photo_state.store_photo_states(session, PROJECT, [r.k for r in written] or [1]))
     return session
 
@@ -121,6 +124,9 @@ def test_the_writer_locks_its_photos_before_it_reads_anything() -> None:
     assert session.sql(0).endswith('FOR NO KEY UPDATE')
     assert 'ORDER BY photos.photo_key' in session.sql(0)
     assert 'photo_capture' in session.sql(1)
+    assert 'camera_clocks' in session.sql(3), (
+        'the writer reads the library clocks once, after the claims'
+    )
 
 
 def test_the_upsert_compares_with_is_distinct_from_and_returns_old_and_new_under_aliases() -> None:
@@ -281,6 +287,7 @@ def _photo_row(key: int, media_kind: str) -> Row:
         camera_make=None,
         camera_model=None,
         software=None,
+        camera_serial=None,
         taken_local=None,
         taken_utc=None,
         offset_minutes=None,
@@ -299,6 +306,7 @@ def test_the_writers_input_reads_the_media_kind_of_the_photo_and_a_rebuild_keeps
         session = FakeSession(
             FakeResult(),
             FakeResult([_photo_row(1, kind)]),
+            FakeResult(),
             FakeResult(),
             FakeResult([_written(1, None, (None, None, False, False))]),
         )

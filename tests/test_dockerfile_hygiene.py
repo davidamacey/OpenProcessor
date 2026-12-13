@@ -113,6 +113,7 @@ def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
         'Dockerfile',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
+        'docker/postgres/Dockerfile',
         'frontend/Dockerfile',
     } <= set(_upgrading_dockerfiles())
 
@@ -133,6 +134,26 @@ def test_an_os_package_upgrade_is_preceded_by_the_refresh_arg(rel: str) -> None:
                 assert re.search(r'\$\{?' + _REFRESH_ARG + r'\b', rest), (
                     f'{rel}: the upgrade RUN does not use ${_REFRESH_ARG}'
                 )
+
+
+def test_postgres_holds_the_pgdg_packages_before_the_os_upgrade() -> None:
+    # The base is digest-pinned to one PostgreSQL build that vchord is built and tested against. An
+    # unqualified `apt-get upgrade` also pulls the server (and libpq) from the pgdg repository the base
+    # configures, replacing the pinned build and re-adding ~100 MB in a new layer. Held packages are not
+    # upgraded (https://manpages.debian.org/trixie/apt/apt-mark.8.en.html), so only Debian security fixes land.
+    runs = [rest for kind, rest in _stages('docker/postgres/Dockerfile')[-1] if kind == 'RUN']
+    upgrade = next(i for i, rest in enumerate(runs) if _UPGRADE_RE.search(rest))
+    hold = [i for i, rest in enumerate(runs) if 'apt-mark hold' in rest]
+    assert hold, 'docker/postgres/Dockerfile: no `apt-mark hold` for the pgdg packages'
+    assert hold[0] <= upgrade, 'the pgdg hold must come before the upgrade'
+    run = runs[hold[0]]
+    if hold[0] == upgrade:
+        assert run.index('apt-mark hold') < _UPGRADE_RE.search(run).start()  # type: ignore[union-attr]
+    assert 'pgdg' in run, 'the hold must select the packages installed from the pgdg repository'
+    assert re.search(r'apt-mark hold\s+locales\s+libc-l10n', run), (
+        'the data-only locale packages stay held'
+    )
+    assert 'showhold' in run, 'the build must assert that postgresql-18 is held'
 
 
 # --- the root Dockerfile: one build graph, published targets -------------------------------
@@ -829,8 +850,8 @@ def test_every_image_carries_the_src_files_its_entry_points_import(target: str) 
 def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache_folder() -> None:
     """GPL-3.0 ffmpeg is a separate program in the api image (a child process, never linked): the
     binary comes from the pinned fdk-aac-free ffmpeg-base image (a build argument, declared before the
-    first FROM), ffprobe is not shipped, the licence text is, the labels name both licences, and no
-    `media` target is left to build."""
+    first FROM), ffprobe of the same build is shipped beside it for the video burn-in (plan 15 section
+    4.11), the licence text is, the labels name both licences, and no `media` target is left to build."""
     stages = _named_stages()
     assert 'media' not in stages
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
@@ -844,7 +865,7 @@ def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache
     copies = [r for k, r in stages['api'] if k == 'COPY' and '--from=ffmpeg-base' in r]
     assert any(r.endswith('/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
     assert any(r.endswith('/usr/share/doc/media/COPYING.GPLv3') for r in copies)
-    assert 'ffprobe' not in ' '.join(r for _, r in stages['api'])
+    assert any(r.endswith('/ffprobe /opt/ffmpeg/ffprobe') for r in copies)
     api_text = text.split('AS api', 1)[1]
     assert 'org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"' in api_text
     assert 'jellyfin-ffmpeg 8.1.3-2' in api_text

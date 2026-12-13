@@ -9,6 +9,7 @@
   "frame_engine_budget_mib": 630,
   "frame_engine_lanes": 1,
   "frame_engine_workers": 1,
+  "vram_budget_mib": 10752,
   "models": "all",
   "notes": "All models on a 12 GB card: one instance each, engines built with a 2 GB workspace and half the standard max batch (OP_TRT_BUILD_TARGET=small)."
 }

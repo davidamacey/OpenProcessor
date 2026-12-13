@@ -14,7 +14,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from src.schemas.curation.wire_base import LibraryResponse, example, sample
+from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
 RedactKind = Literal['face', 'plate']
@@ -46,6 +46,25 @@ class RedactBox(LibraryResponse):
         return self
 
 
+class PictureRedaction(LibraryResponse):
+    """What to draw over one in-app picture that stands for a photo: the boxes of the covered faces and plates and
+    whether they are all there yet. A card whose cover is a photo, or a list entry for a photo, inherits it (or
+    carries one per picture in a list); under the action `show` the list is empty and `redact_pending` false."""
+
+    model_config = example(redact=[sample(RedactBox)], redact_pending=False)
+
+    redact: list[RedactBox] = Field(
+        default_factory=list,
+        description='The boxes to blur or cover over the picture while the in-app display action of faces or '
+        'plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.',
+    )
+    redact_pending: bool = Field(
+        default=False,
+        description='True while the analysis that finds the boxes of a covered subject has not settled: draw a '
+        'placeholder instead of the picture.',
+    )
+
+
 class RedactSpan(LibraryResponse):
     """One box held over a stretch of a video's time."""
 
@@ -69,6 +88,16 @@ class RedactSpan(LibraryResponse):
         return self
 
 
+class VideoRedactionQuery(LibraryWire):
+    """``GET {L}/videos/{image_id}/redaction``: where to start; the page before it was answered with `next_from_s`."""
+
+    model_config = example(from_s=0)
+
+    from_s: float = Field(
+        default=0, ge=0, description='Seconds into the video where the page starts.'
+    )
+
+
 class VideoRedaction(LibraryResponse):
     """``GET {L}/videos/{image_id}/redaction``: the spans a player draws while the video plays, for the subjects whose
     in-app action is not `show`; paged by `from_s`."""
@@ -90,4 +119,4 @@ class VideoRedaction(LibraryResponse):
 
 # Listed by hand: ``library_organise`` (the photo tile and detail) nests ``RedactBox``, so this file cannot import its
 # ``collect_wire_models`` back.
-WIRE_MODELS = (RedactBox, RedactSpan, VideoRedaction)
+WIRE_MODELS = (RedactBox, PictureRedaction, RedactSpan, VideoRedactionQuery, VideoRedaction)

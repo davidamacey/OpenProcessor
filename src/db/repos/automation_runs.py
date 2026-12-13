@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.db.queries.totals import scalar_in_budget
 from src.domain.automations import LEDGER_KIND_OF_TRIGGER
 
 
@@ -135,6 +136,17 @@ def preview_statement(where: Sequence[str], *, trigger: str, branches: Sequence[
     return f'SELECT count(*) FROM ({inner}) t'  # nosec B608  constant fragments
 
 
+def _statement(sql: str) -> Any:
+    return text(sql)
+
+
+async def preview_count(
+    session: AsyncSession, statement: str, params: dict[str, Any], budget_ms: int
+) -> Any | None:
+    """The count of :func:`preview_statement` read inside ``budget_ms``, or ``None`` when it ran over."""
+    return await scalar_in_budget(session, _statement(statement), params, budget_ms)
+
+
 async def candidates(session: AsyncSession, statement: str, params: dict[str, Any]) -> list[int]:
     found = await session.execute(text(statement), params)
     return [int(k) for k in found.scalars()]
@@ -161,11 +173,13 @@ START: Final[Cursor] = (0, 0)
 
 _HORIZON = 'pg_snapshot_xmin(pg_current_snapshot())'
 # ``added_xid::text AS xid`` reads the xid8 as text (no driver type); ORDER BY names the qualified xid8 column.
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 KEYS_AFTER_SQL = text(
     'SELECT p.added_xid::text AS xid, p.photo_key FROM photos p WHERE p.project_id = :project '  # nosec B608
     'AND (p.added_xid, p.photo_key) > (CAST(:after_xid AS xid8), :after_key) '
     f'AND p.added_xid < {_HORIZON} ORDER BY p.added_xid, p.photo_key LIMIT :n'
 )
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 LEDGER_AFTER_SQL = text(
     'SELECT p.added_xid::text AS xid, p.photo_key, l.state FROM photos p '  # nosec B608
     'LEFT JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind '
@@ -174,6 +188,7 @@ LEDGER_AFTER_SQL = text(
 )
 """The photos after the cursor with the state of their ledger row of one kind (``NULL``: no row yet), by
 ``ix_photos_added_xid`` and the ledger's primary key ``(photo_key, kind)``."""
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 CONFIRMED_AFTER_SQL = text(
     'SELECT c.added_xid::text AS xid, c.claim_id, c.photo_key FROM claims c '  # nosec B608
     "WHERE c.project_id = :project AND c.kind = 'face_confirmed' "
@@ -261,6 +276,7 @@ READ_CURSOR_SQL = text(
 restore (pg_dump and pg_restore into a new cluster) keeps them while the new counter starts lower; pg_upgrade keeps
 the counter. ``pg_snapshot_xmax`` is the first id not yet assigned (PostgreSQL 18, 9.27.5), so no cursor this
 cluster wrote can reach it; reading it assigns no id, unlike ``pg_current_xact_id()``."""
+# upsert kept as written: updated_at moves on every write, which the unchanged-row guard would skip
 WRITE_CURSOR_SQL = text(
     'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_xid, after_key) '
     'VALUES (CAST(:rule AS uuid), :project, :revision, CAST(:after_xid AS xid8), :after_key) '
@@ -310,6 +326,7 @@ RUNS_SQL = text(
     'SELECT id, params, created_at, undone_at FROM label_operations '  # nosec B608  constant fragments
     f'WHERE {_RUNS_WHERE} ORDER BY created_at DESC, id DESC LIMIT :n'
 )
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 RUNS_AFTER_SQL = text(
     'SELECT id, params, created_at, undone_at FROM label_operations '  # nosec B608  constant fragments
     f'WHERE {_RUNS_WHERE} AND (created_at, id) < (CAST(:at AS timestamptz), CAST(:op AS uuid)) '

@@ -55,7 +55,11 @@ class MapCellProperties(BaseModel):
         default=None,
         description='The photo, when the cell holds exactly one at the finest zoom the policy allows.',
     )
-    thumbnail_url: str | None = Field(default=None, description='Thumbnail of `image_id`.')
+    thumbnail_url: str | None = Field(
+        default=None,
+        description='Thumbnail of `image_id`. Null on the library map while the in-app display action of faces '
+        'or plates is `blur` or `hide`: a map pin has no boxes of its own.',
+    )
 
 
 class MapCellFeature(BaseModel):

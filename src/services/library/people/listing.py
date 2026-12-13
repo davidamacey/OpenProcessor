@@ -31,6 +31,7 @@ from src.services.curation.list_cursor import cursor_carry, decode_cursor_state,
 from src.services.library import settings
 from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, people_filter
 from src.services.library.people import relations
+from src.services.privacy import cover_redaction as covers
 from src.services.rejections import rejection
 
 
@@ -54,7 +55,9 @@ def _state(row: reads.PersonRow) -> str:
     return STATE_NAMED if row.name else STATE_UNNAMED
 
 
-def card_of(row: reads.PersonRow) -> PersonCard:
+def card_of(row: reads.PersonRow, *, faces_covered: bool) -> PersonCard:
+    """The card of a person. The cover is a crop of the person's face, the covered subject whole, so it is
+    ``None`` while the in-app display action of faces is `blur` or `hide` (``faces_covered``)."""
     return PersonCard(
         person_id=person_wire(row.person_id),
         name=row.name,
@@ -62,7 +65,7 @@ def card_of(row: reads.PersonRow) -> PersonCard:
         photo_count=row.photo_count,
         cover_url=(
             None
-            if row.cover_face_id is None or row.cover_key is None
+            if faces_covered or row.cover_face_id is None or row.cover_key is None
             else face_thumbnail_url(project_api_base(), to_wire(row.cover_face_id), row.cover_key)
         ),
         pinned=row.pinned,
@@ -78,10 +81,11 @@ async def read_person(
     counts = await reads.face_counts(session, project, row.entity_key, view.where, view.params)
     owned = sum(counts.get(state, 0) for state in reads.OWNING)
     (viewed,) = await viewed_rows(session, project, view, [row])
+    covered = await covers.faces_covered(session, project)
     birth = (await read_birth_dates(session, [row.entity_key])).get(row.entity_key)
     often_with, groups = await relations.relations_of(session, project, row.entity_key)
     return Person(
-        **card_of(viewed).model_dump(),
+        **card_of(viewed, faces_covered=covered).model_dump(),
         face_count=owned,
         suggested_count=counts.get('suggested', 0),
         state=_state(row),
@@ -189,7 +193,12 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
         cards = await viewed_rows(
             session, project, view, [reads.person_row(r) for r in [*shown, *page]]
         )
-    return People(people=[card_of(r) for r in cards], next_cursor=next_cursor, **total.as_wire())
+        covered = await covers.faces_covered(session, project)
+    return People(
+        people=[card_of(r, faces_covered=covered) for r in cards],
+        next_cursor=next_cursor,
+        **total.as_wire(),
+    )
 
 
 def _without(view: reads.PeopleView, keys: Sequence[int]) -> reads.PeopleView:

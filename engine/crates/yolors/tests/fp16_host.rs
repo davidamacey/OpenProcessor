@@ -1,12 +1,14 @@
 //! The FP16 path on the host (card P2.3, the FP16 lowering): the tiny YOLO26 model run in FP16
-//! against FP32 on the committed fixtures, the overflow fallback, and the refusals.
+//! against FP32 on the committed fixtures, the overflow failure (`fp16_non_finite`), and the
+//! refusals.
 
 mod common;
 
 use common::{tiny_w8, tiny_w8_dir};
 use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::host::HostError;
 use yolors::arch::lower;
-use yolors::exec::HostSession;
+use yolors::exec::{HostSession, RunError};
 use yolors::weights;
 use yolors::{Answer, Detections};
 
@@ -93,7 +95,7 @@ fn the_fp16_answer_keeps_the_fp32_rows_within_the_documented_bound() {
         let s = session(None);
         let fp32 = s.run_at(Precision::Fp32, batch, &input).expect("fp32");
         let fp16 = s.run_at(Precision::Fp16, batch, &input).expect("fp16");
-        assert!(!fp16.fell_back && fp16.precision == Precision::Fp16);
+        assert_eq!(fp16.precision, Precision::Fp16);
         for (i, (a, b)) in detections(&fp32.answers)
             .into_iter()
             .zip(detections(&fp16.answers))
@@ -116,19 +118,20 @@ fn an_image_has_the_same_fp16_bits_alone_and_in_a_batch() {
 }
 
 #[test]
-fn an_overflowing_batch_is_rerun_in_fp32_and_says_so() {
+fn an_overflowing_batch_fails_with_fp16_non_finite_and_is_never_rerun() {
     // The stem weights 5,000 times larger pushes a convolution sum past 65504 while FP32 stays finite.
     let s = session(Some((0, 5000.0)));
     let input = picture(1, 3);
-    let run = s.run_at(Precision::Fp16, 1, &input).expect("falls back");
-    assert!(run.fell_back, "the FP16 pass overflowed");
-    assert_eq!(run.precision, Precision::Fp32);
-    let fp32 = s.run_at(Precision::Fp32, 1, &input).expect("fp32");
-    assert_eq!(
-        detections(&run.answers)[0].rows,
-        detections(&fp32.answers)[0].rows,
-        "the answer is the FP32 one"
+    let refused = s
+        .run_at(Precision::Fp16, 1, &input)
+        .expect_err("no answer from infinities, no FP32 rerun");
+    assert!(
+        matches!(refused, RunError::Host(HostError::Fp16Overflow)),
+        "{refused}"
     );
+    assert!(refused.to_string().contains("fp16_non_finite"), "{refused}");
+    // The premise: FP32 stays finite on the same input.
+    s.run_at(Precision::Fp32, 1, &input).expect("fp32");
 }
 
 #[test]

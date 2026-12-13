@@ -124,7 +124,7 @@ class PhoneDevice(Base):
     settings: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     """The switches the app reports."""
     in_flight: Mapped[int] = mapped_column(Integer, server_default=text('0'))
-    """Uploads of the running pass not finished yet, as the app last reported them (revision 0081)."""
+    """Uploads of the running pass not finished yet, as the app last reported them (revision 0083)."""
     pass_total: Mapped[int] = mapped_column(Integer, server_default=text('0'))
     """The resources the running pass was asked to send."""
     pass_state: Mapped[str] = mapped_column(server_default=text("'idle'"))
@@ -301,7 +301,7 @@ class MemoryTitleDraft(Base):
 
 
 class PhoneUpload(Base):
-    """One upload the server has kept and not finished (revision ``0084_phone_uploads``; plan
+    """One upload the server has kept and not finished (revision ``0091_phone_uploads``; plan
     ``docs/design/phone_async_ingest_plan.md`` section 5). The hook that ends a phone's upload keeps the bytes and
     writes this row; a ``phone_upload_process`` job claims it, ingests the photo and deletes it, so a row that exists
     is work not done (``queued``, ``waiting``, ``processing``) or a refusal to show (``failed``).

@@ -135,7 +135,7 @@ Box routes return one row per matching box, with `region_box_id`; filters apply 
 
 | Call (under `/curation/projects/{project}`) | Purpose |
 |---|---|
-| `GET /regions` | Rows. Filters: `detector`, `min_score`, `max_score`, `text`, `cluster_uid`, `box_state`, `status`, `class_id`, `verified`, `max_rank` |
+| `GET /regions` | Rows. Filters: `detector`, `min_score`, `max_score`, `text`, `cluster_uid`, `min_sharpness`, `max_exposure`, `box_state`, `status`, `class_id`, `verified`, `max_rank` |
 | `GET /regions/statuses`, `GET /regions/vocabulary` | Statuses and box states; vocabulary and write limits |
 | `GET /regions/clusters` | Cluster cards: `size` (items), `box_count`, representatives |
 | `POST /regions/fp_centroids/build` | Build false-positive centroids from `false_positive` boxes |
@@ -146,6 +146,10 @@ A page has `items`, `limit`, `next_cursor`, `total` (items) and `total_rows` (ro
 first. A count stops at 10,000 (`total_capped`, `total_rows_capped`); when it did not finish in time
 `total_unknown` or `total_rows_unknown` is `true` and the screen shows "many". Every matching box of a
 page item is a row. `text` alone is a fragment of 3 or more characters.
+
+`min_sharpness` hides a box whose Laplacian variance is below it, and `max_exposure` hides a box whose larger dark or
+bright share is above it (0 to 1). Both read the box's stored measures and keep a box that was never measured. The region stage measures each accepted box
+in the same engine call that embeds it, so no picture reaches Python.
 
 ```bash
 curl -s "$API/curation/projects/cars/regions?box_state=accepted&min_score=0.5&limit=50"

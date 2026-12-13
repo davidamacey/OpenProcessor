@@ -35,14 +35,32 @@ Exact copies and near-copies show as one tile on the timeline.
 <Screenshot name="app/library-stacks-1440.webp" alt="The Stacks screen" caption="Stacks: near-copies grouped, with the photo that stands for each" width={1440} height={900} />
 
 - Open **Stacks** and press **Find near copies** after a large import. Open a stack to choose the photo that
-  stands for it (by default the sharpest and best exposed, with the larger faces; the reasons are shown),
+  stands for it (by default the one with eyes open in more faces, then the sharpest faces and best exposure, with the
+  larger faces; the reasons are shown),
   make a stack by hand, break one, or keep the top and move the rest to the trash.
+- **Compare** a stack's photos side by side, 2 to 4 at once: tick the ones you want, or none for the best four. Zoom
+  and pan are synced, or each photo zooms to its own subject at 100%, and `p` and `x` mark the photo you are on
+  ([Photos and the viewer](./library-gallery.mdx#compare-photos)). **Culling** and **Duplicates** open the same
+  view.
 - **Culling** suggests picks and rejects (screenshots, blurry photos, near-copies that are not the top).
-  Nothing is applied until you apply it.
+  Nothing is applied until you apply it. A blurry photo that has a focus map also says why, when it can: the
+  focus missed the faces or the subject, or the picture is soft everywhere. A sharp face on a soft background is
+  shallow depth of field and gets no such note. The note explains the reason; it never rejects a photo by itself.
+  The operations list words an apply by what you accepted ("Rejected 12 photos suggested as blurry").
+- **Best photo of a stack.** In the culling profile, **Eyes open in more faces** is on by default, so a photo
+  with closed eyes does not top a stack when another member has them open; set its weight to 0 to turn it off.
+  **More smiling faces** is off by default; set its weight above 0 to prefer more smiles. Both need the
+  expression analysis of faces; with face recognition off or covered in the app they decide nothing. A photo with no
+  face never loses to one with closed eyes. The order of the tiers is fixed; a weight only turns a tier off.
 - **Duplicates** lists groups of similar photos; open one to pick the keeper. **Find duplicates** searches again.
 
 <Screenshot name="app/library-duplicates-1440.webp" alt="The Duplicates screen with two groups" caption="Duplicates: groups of similar photos" width={1440} height={900} />
 - An edited copy is stacked with its original and never counted as a near copy.
+- A camera RAW file and its JPEG or HEIC of the same shot are one stack, labeled **RAW and JPEG**, when they sit in
+  different folders (two card slots, renamed files). They must come from the same camera, be taken in the same
+  second, and match in shape or in content. The JPEG or HEIC stands for the stack. If a second would match more
+  than one file on a side, nothing is stacked. Unstack a pair and it stays apart. Clean-up never moves either file
+  to the trash, and both stay downloadable.
 
 ## Things
 

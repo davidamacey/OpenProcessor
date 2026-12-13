@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.services.curation.ingest_models import DetectorError
 
 
@@ -32,7 +32,11 @@ class DetectorSourceError(ValueError):
 def _letterbox_row(outputs: Mapping[str, Any], k: int) -> tuple[float, tuple[float, float]]:
     """``(scale, (pad_w, pad_h))`` of detector ``k``: ``letterbox`` for the main detector, its own
     row of ``det_letterbox`` for a later one."""
-    row = outputs[wire.LETTERBOX] if k == 0 else np.asarray(outputs[wire.DET_LETTERBOX])[k]
+    row = (
+        outputs[engine_out.LETTERBOX]
+        if k == 0
+        else np.asarray(outputs[engine_out.DET_LETTERBOX])[k]
+    )
     scale, pad_w, pad_h = (float(v) for v in row)
     return scale, (pad_w, pad_h)
 
@@ -47,10 +51,10 @@ def items_for_detectors(
     Raises:
         DetectorSourceError: a box names a detector index with no detector in ``detectors``.
     """
-    boxes = np.asarray(outputs[wire.DET_BOXES]).reshape(-1, 4)
-    scores = np.asarray(outputs[wire.DET_SCORES])
-    classes = np.asarray(outputs[wire.DET_CLASSES])
-    source = np.asarray(outputs[wire.DET_SOURCE]).reshape(-1)
+    boxes = np.asarray(outputs[engine_out.DET_BOXES]).reshape(-1, 4)
+    scores = np.asarray(outputs[engine_out.DET_SCORES])
+    classes = np.asarray(outputs[engine_out.DET_CLASSES])
+    source = np.asarray(outputs[engine_out.DET_SOURCE]).reshape(-1)
     unknown = sorted({int(k) for k in source if not 0 <= int(k) < len(detectors)})
     if unknown:
         raise DetectorSourceError(
@@ -84,7 +88,7 @@ def detector_errors(
 ) -> list[DetectorError]:
     """The later detectors the engine reports as failed, each with its plan index, its model and
     the engine's text; empty when none failed."""
-    raw = np.asarray(outputs[wire.DETECTOR_ERRORS], dtype=object).reshape(-1)[0]
+    raw = np.asarray(outputs[engine_out.DETECTOR_ERRORS], dtype=object).reshape(-1)[0]
     failures = json.loads(raw.decode() if isinstance(raw, bytes) else str(raw))
     errors = []
     for failure in failures:

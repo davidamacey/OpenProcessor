@@ -17,6 +17,7 @@ import _library_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
+from fixtures.seed_cache import Seed, seed_handle
 
 
 pytestmark = pytest.mark.db
@@ -159,6 +160,13 @@ CASES: tuple[tuple[str, str, str], ...] = (
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(seed.seed_library(conn))}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: the harness project of the gate, or a library of our own."""
@@ -172,7 +180,7 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             project = row[0]
         else:
-            project = seed.seed_library(conn)
+            project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         entity = conn.execute(
             'SELECT entity_key FROM entities WHERE project_id = %s ORDER BY entity_key LIMIT 1',
             (project,),
@@ -228,17 +236,14 @@ def test_each_library_query_uses_its_index_and_never_scans_its_table(
     assert f'Parallel Seq Scan on {table}' not in plan, plan
 
 
-@pytest.mark.parametrize('plates', ['true', 'false'])
 def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_scan(
-    planner, plates: str
+    planner,
 ) -> None:
-    """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter, whether plate
-    text may match or the query is restricted to the other weights (``op_search_query``)."""
+    """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter."""
     conn, params = planner
     plan = explain(
         conn,
-        'SELECT * FROM public.op_photos_matching('
-        f"websearch_to_tsquery('op_simple', 'word42'), {plates})",
+        "SELECT * FROM public.op_photos_matching(websearch_to_tsquery('op_simple', 'word42'))",
         params,
     )
     assert 'ix_photo_search_doc' in plan, plan

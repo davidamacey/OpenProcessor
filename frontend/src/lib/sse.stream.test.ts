@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   subscribeCurationEvents,
   subscribeGlobalEvents,
+  subscribeLibraryEvents,
   subscribePipelineEvents,
 } from './sse';
 
@@ -124,6 +125,18 @@ describe.each(Object.entries(subscribers))('%s subscription', (_name, subscribe)
 });
 
 describe('payload handling', () => {
+  it('delivers a library.changed frame on the library topic and asks to read again on a reset', () => {
+    const onChanged = vi.fn();
+    const onResync = vi.fn();
+    subscribeLibraryEvents(onChanged, onResync);
+    expect(new URL(last().url).searchParams.get('topic')).toBe('library');
+    expect([...last().listeners.keys()]).toContain('library.changed');
+    last().emit('library.changed', { revision: 7, added: 3, kind: 'photos' });
+    expect(onChanged).toHaveBeenCalledWith({ revision: 7, added: 3, kind: 'photos' });
+    last().emit('reset', { reason: 'cursor_too_old' });
+    expect(onResync).toHaveBeenCalledTimes(1);
+  });
+
   it('delivers a parsed global event and survives a garbled one', () => {
     const onEvent = vi.fn();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

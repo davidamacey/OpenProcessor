@@ -38,9 +38,9 @@
 //!
 //! Views: pixel `(y, x)` of image `n` of group `z`, channel `c` of the input is at
 //! `z * src_z + n * src_img + (y * w + x) * src_pix + c` once the slice starts at the view's
-//! first channel; the output likewise with `dst_*`. `z = blockIdx.z` is zero for a convolution
-//! and the head index of the attention's two products (arm A of K7); `w_z` steps the weight
-//! matrix per group.
+//! first channel; the output likewise with `dst_*`. `z = blockIdx.z` is the group of a grouped
+//! product (zero for a convolution, the only caller since the two-product attention was retired);
+//! `w_z` steps the weight matrix per group.
 
 use cuda_device::{DisjointSlice, kernel};
 

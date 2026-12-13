@@ -122,7 +122,9 @@ async fn every_tabled_model_round_trips_its_bytes_through_the_stub() {
             assert_eq!(raw.len(), size_of(&out.datatype, &out.shape));
             let per_row = raw.len() / usize::try_from(batch).unwrap();
             for (row, bytes) in first.chunks(row_bytes).enumerate() {
-                for column in [0, 1, per_row / 4 - 1] {
+                // the first, the second and the last column of the row (a one-column output has one)
+                let width = per_row / 4;
+                for column in [0, 1.min(width - 1), width - 1] {
                     let at = (row * per_row) + column * 4;
                     let word: [u8; 4] = raw[at..at + 4].try_into().unwrap();
                     let want = stub_value(bytes, column);
@@ -269,11 +271,11 @@ async fn a_tensor_that_is_not_the_models_is_refused_with_the_contracts_message()
 
     // the batch is checked before the bytes: no tensor is built for a batch the model refuses
     let mut r = valid(model("yolo26_small_trt"), 1);
-    r.inputs[0].shape[0] = 33;
+    r.inputs[0].shape[0] = 17;
     r.raw_input_contents[0] = Bytes::new();
     assert_eq!(
         refusal(&front, r).await,
-        "inference request batch-size must be from 1 to 32 for 'yolo26_small_trt'"
+        "inference request batch-size must be from 1 to 16 for 'yolo26_small_trt'"
     );
 
     let mut r = valid(model("paddleocr_det_trt_uint8"), 1);

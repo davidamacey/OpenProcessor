@@ -34,6 +34,7 @@ struct BackupScreen: View {
           Text("New photos and videos on this iPhone are backed up as they arrive.")
             .accessibilityIdentifier("backup.empty")
         } actions: {
+          BackUpNowButton(controller: controller)
           NavigationLink("Choose what to back up") { AlbumPicker(controller: controller) }
             .accessibilityIdentifier("backup.scope")
           if let sync = BackupCenter.shared.sync {
@@ -107,14 +108,6 @@ private struct BackupStatusList: View {
           FailedList(controller: controller)
         } label: {
           countRow("Failed", status.failed, symbol: "exclamationmark.triangle", id: "backup.count.failed")
-        }
-        if controller.phase == .running {
-          HStack {
-            ProgressView()
-            Text("Backing up")
-          }
-          .accessibilityElement(children: .combine)
-          .accessibilityIdentifier("backup.running")
         }
       } header: {
         Text("This iPhone")

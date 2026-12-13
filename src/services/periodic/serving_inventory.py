@@ -22,13 +22,13 @@ from typing import Any
 
 import httpx
 from prometheus_client.parser import text_string_to_metric_families
-from sqlalchemy import text
 
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.clients.model_router import DEFAULT_SERVER
 from src.config.env import env_int
 from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
+from src.db.repos import serving_report_writes
 from src.db.session import async_session_factory, deployment_tx
 from src.services.config_store.research_kinds import active_serving_profile
 
@@ -37,22 +37,6 @@ logger = get_logger(__name__)
 
 TIMEOUT_S = 5.0
 _STATES = {'READY': 'ready', 'LOADING': 'loading', 'UNLOADING': 'unloading'}
-
-_UPSERT = text(
-    'INSERT INTO serving_reports (server, model, version, state, instances, seen_at) '
-    'VALUES (:server, :model, :version, :state, :instances, now()) '
-    'ON CONFLICT (server, model, version) DO UPDATE SET state = excluded.state, '
-    'instances = excluded.instances, seen_at = now()'
-)
-_DELETE_GONE = text(
-    "DELETE FROM serving_reports WHERE server = :server AND NOT (model || '/' || version) "
-    '= ANY(:present)'
-)
-_DELETE_OTHER_SERVERS = text('DELETE FROM serving_reports WHERE NOT server = ANY(:servers)')
-_UNAVAILABLE = text(
-    "UPDATE serving_reports SET state = 'unavailable', seen_at = now() WHERE server = :server"
-)
-_SEEN = text('UPDATE gpu_devices SET seen_at = now() WHERE gpu_uuid = ANY(:uuids)')
 
 
 def _host(address: str) -> str:
@@ -103,7 +87,7 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
     """Refresh every server of the deployment; ``{'servers': n, 'unreachable': m}``."""
     servers, instances = servers_of(await active_serving_profile())
     async with async_session_factory()() as session, deployment_tx(session, 'serving'):
-        await session.execute(_DELETE_OTHER_SERVERS, {'servers': [s['name'] for s in servers]})
+        await serving_report_writes.delete_other_servers(session, [s['name'] for s in servers])
     owned = client is None
     http = client or httpx.AsyncClient(timeout=TIMEOUT_S)
     unreachable = 0
@@ -116,7 +100,7 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
                 unreachable += 1
                 logger.warning('serving_inventory_unreachable', server=name, error=str(exc))
                 async with async_session_factory()() as session, deployment_tx(session, 'serving'):
-                    await session.execute(_UNAVAILABLE, {'server': name})
+                    await serving_report_writes.mark_unavailable(session, name)
                 continue
             rows = [
                 {
@@ -130,14 +114,7 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
                 if entry.get('version')  # no version: a config with no weights is not serving
             ]
             async with async_session_factory()() as session, deployment_tx(session, 'serving'):
-                if rows:
-                    await session.execute(_UPSERT, rows)
-                await session.execute(
-                    _DELETE_GONE,
-                    {'server': name, 'present': [f'{r["model"]}/{r["version"]}' for r in rows]},
-                )
-                if uuids:
-                    await session.execute(_SEEN, {'uuids': sorted(uuids)})
+                await serving_report_writes.write_server(session, name, rows, sorted(uuids))
     finally:
         if owned:
             await http.aclose()

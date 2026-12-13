@@ -6,7 +6,7 @@ extension BackupController {
   /// Why the backup is not sending, for the status card.
   var reason: BackupReason? {
     BackupReason.of(
-      paused: isPaused, running: phase == .running, waiting: status?.waiting ?? 0, path: path,
+      paused: isPaused, busy: phase == .running || transfers.pending > 0, waiting: status?.waiting ?? 0, path: path,
       policy: NetworkPolicy(settings: parts.settings))
   }
 

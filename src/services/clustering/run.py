@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from sqlalchemy import text
 
+from src.db.repos import cluster_partitions
 from src.services.clustering.assign import AssignBands, band_state
 from src.services.clustering.carry_over import carry_over
 from src.services.clustering.partitions import (
@@ -323,14 +323,7 @@ async def _parent_labels(
 ) -> dict[int, uuid.UUID]:
     if parent_partition_id is None:
         return {}
-    rows = await session.execute(
-        text(
-            'SELECT subject_key, cluster_uid FROM cluster_memberships '
-            'WHERE partition_id = :p AND cluster_uid IS NOT NULL'
-        ),
-        {'p': parent_partition_id},
-    )
-    return dict(rows.all())
+    return await cluster_partitions.member_labels(session, parent_partition_id)
 
 
 __all__ = [

@@ -13,27 +13,38 @@ import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos.library_operations import count_library_operations, list_library_operations
+from src.db.repos.library_operations import (
+    count_library_operations,
+    list_library_operations,
+    operation_photo_keys,
+)
 from src.db.repos.records import RecordNotFoundError, get_label_operation
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory, current_actor, project_tx
 from src.domain import people_words
 from src.domain.automation_words import undo_sentence as automation_undo_sentence
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_operations import (
     AUTOMATION_RUN,
+    CAMERA_CLOCK,
     EXCLUSION_RULE_DELETE,
     FACE_DRAW,
+    KIND_LABELS,
     LIBRARY_IMPORT,
     LIBRARY_OPERATION_KINDS,
+    LISTED_OPERATION_KINDS,
     MEDIA_OPERATION_KINDS,
     OPERATION_SENTENCES,
     QUARANTINE_RESTORE,
     SMART_ALBUM_TAKE_OUT,
+    UNDO_NOTE,
     photo_count,
 )
 from src.domain.wire_ids import parse_dashed
+from src.schemas.curation.accounts import LabelledChoice
 from src.schemas.curation.library_metadata import (
     LibraryOperations,
     MetadataOpResponse,
+    OperationDetail,
     OperationRow,
 )
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
@@ -41,25 +52,31 @@ from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import (
     annotations as photo_acts,
+    camera_clocks,
     cleanup_merge,
     exclusions,
     imports,
     media_trash,
+    query,
     stacks,
 )
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
 from src.services.library.calendar import albums as calendar_albums
 from src.services.library.people import faces_drawn
+from src.services.library.tiles import keyed_tiles_for
 from src.services.record.human import undo_gallery_operation
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.tasks.runtime.context import JobContext
 
 INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
 _SORT_ID = 'library_operations'
+_PHOTOS_SORT = 'library_operation_photos:'
 
 
 def is_stack_edit(params: Any) -> bool:
@@ -77,6 +94,10 @@ class OperationBusyError(Exception):
     """The operation is still being written or undone (409)."""
 
 
+class NotAPersonError(ValueError):
+    """``mine`` was asked by a caller that is no signed-in person (400): there is no author to match."""
+
+
 def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
     values = decode_cursor(cursor, sort_id=_SORT_ID)
     try:
@@ -90,38 +111,118 @@ def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
     return stamp, key
 
 
+def _operation_row(r: Any) -> OperationRow:
+    return OperationRow(
+        op_id=str(r.id),
+        kind=r.kind,
+        label=OPERATION_SENTENCES[r.kind](r.params),
+        created_at=r.created_at.isoformat(),
+        n_media=photo_count(r.params),
+        undone=r.undone_at is not None,
+    )
+
+
+def _caller_key() -> int:
+    actor = current_actor()
+    if actor is None or actor.user_key is None:
+        msg = 'mine needs a signed-in person'
+        raise NotAPersonError(msg)
+    return actor.user_key
+
+
 async def list_operations(
-    session: AsyncSession, project: uuid.UUID, *, cursor: str | None, limit: int
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    cursor: str | None,
+    limit: int,
+    kinds: Sequence[str] | None = None,
+    mine: bool = False,
 ) -> LibraryOperations:
-    """One page of the library's operations; ``total`` is exact (the retention caps bound it).
+    """One page of the library's operations, narrowed to ``kinds`` and, with ``mine``, to the
+    caller's; ``total`` is exact for that narrowing (the retention caps bound it).
 
     Raises:
         CursorError: the cursor is garbage or belongs to another list (400).
+        NotAPersonError: ``mine`` from a caller that is no signed-in person (400).
     """
     after = None if cursor is None else _cursor_point(cursor)
+    user_key = _caller_key() if mine else None
     async with project_tx(session, project):
-        rows = await list_library_operations(session, project, after=after, limit=limit + 1)
-        total = await count_library_operations(session, project)
+        rows = await list_library_operations(
+            session, project, after=after, limit=limit + 1, kinds=kinds, user_key=user_key
+        )
+        total = await count_library_operations(session, project, kinds=kinds, user_key=user_key)
     page = rows[:limit]
     last = page[-1] if len(rows) > limit else None
     return LibraryOperations(
-        operations=[
-            OperationRow(
-                op_id=str(r.id),
-                kind=r.kind,
-                label=OPERATION_SENTENCES[r.kind](r.params),
-                created_at=r.created_at.isoformat(),
-                n_media=photo_count(r.params),
-                undone=r.undone_at is not None,
-            )
-            for r in page
-        ],
+        operations=[_operation_row(r) for r in page],
         next_cursor=(
             None
             if last is None
             else encode_cursor(_SORT_ID, [last.created_at.isoformat(), str(last.id)])
         ),
         total=total,
+        undo_note=UNDO_NOTE,
+        kind_options=[
+            LabelledChoice(value=k, label=KIND_LABELS[k]) for k in LISTED_OPERATION_KINDS
+        ],
+    )
+
+
+def _photos_after(cursor: str | None, sort_id: str) -> int:
+    if cursor is None:
+        return 0
+    values = decode_cursor(cursor, sort_id=sort_id)
+    if len(values) != 1 or not isinstance(values[0], int) or isinstance(values[0], bool):
+        msg = 'cursor is not one the operation detail served'
+        raise CursorError(msg)
+    return values[0]
+
+
+async def operation_detail(
+    session: AsyncSession, project: uuid.UUID, op_id: str, *, cursor: str | None, limit: int
+) -> OperationDetail:
+    """One listed operation of the project with a page of the photos it touched, by photo key.
+
+    The photos are the subjects of the operation's claims (the walk of
+    :func:`~src.services.record.human.undo_gallery_operation`), so an undone operation still names
+    them. Only tiles are served: no face, score or position beyond the tile's own badges. The photos
+    pass the library's list rules (``query.build``): a hide rule or the locked folder leaves a photo
+    out, a trashed photo stays in.
+
+    Raises:
+        OperationNotFoundError: no such listed operation of this project (404).
+        CursorError: the cursor is garbage or belongs to another operation (400).
+    """
+    key = parse_dashed(op_id)
+    if key is None:
+        raise OperationNotFoundError(op_id)
+    sort_id = f'{_PHOTOS_SORT}{key}'
+    after = _photos_after(cursor, sort_id)
+    async with project_tx(session, project):
+        scope = await query.library_scope(session, project)
+        # the list rules of every photo list: the project, the hide rules and the locked folder. An operation's
+        # photos may be trashed, hidden or archived by it, so the views are not applied; a locked photo is
+        # never listed here, whoever asks.
+        view = query.build(scope, query.ListSpec(LibraryFilterSpec(visibility='unlocked')))
+        row = await get_label_operation(session, project, key)
+        if row is None or row.kind not in LISTED_OPERATION_KINDS:
+            raise OperationNotFoundError(op_id)
+        keys = await operation_photo_keys(
+            session, key, after=after, limit=limit + 1, view=view.where, view_params=view.params
+        )
+        page = keys[:limit]
+        tiles = await keyed_tiles_for(session, scope, page)
+    return OperationDetail(
+        op_id=str(key),
+        kind=row.kind,
+        label=OPERATION_SENTENCES[row.kind](row.params),
+        created_at=row.created_at.isoformat(),
+        n_media=photo_count(row.params),
+        undone=row.undone_at is not None,
+        photos=[tile for _photo, tile in tiles],
+        next_cursor=encode_cursor(sort_id, [page[-1]]) if len(keys) > limit else None,
     )
 
 
@@ -146,6 +247,9 @@ async def _undo_by_kind(project: uuid.UUID, key: Any, kind: str, params: Any) ->
     if kind in MEDIA_OPERATION_KINDS:
         async with async_session_factory()() as session:
             return await media_trash.undo_media_operation(session, project, key, kind, params)
+    if kind == CAMERA_CLOCK:
+        async with async_session_factory()() as session:
+            return await camera_clocks.undo_clock(session, project, key, params)
     if kind == EXCLUSION_RULE_DELETE:
         async with async_session_factory()() as session:
             return await exclusions.undo_rule_delete(session, project, key, params)

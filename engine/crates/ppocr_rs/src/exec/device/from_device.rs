@@ -28,9 +28,8 @@ impl DeviceSession {
         Ok(self.run_from_device_at(shape, batch, parts)?.rows)
     }
 
-    /// [`Self::run_from_device`] with what the pass came to: the precision the rows were computed
-    /// in, whether an FP16 pass overflowed and how many images were rerun in FP32, so the engine
-    /// can count them. An FP32 session never falls back.
+    /// [`Self::run_from_device`] with the precision the rows were computed in; a batch whose FP16
+    /// pass is not finite fails naming its images, so the engine fails and counts them.
     ///
     /// # Errors
     ///
@@ -81,17 +80,13 @@ impl DeviceSession {
     }
 }
 
-/// The best class of each time step and its probability, with what the pass came to.
+/// The best class of each time step and its probability.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BestOutcome {
     /// The arg-max class of each step, `[batch][steps]`.
     pub classes: Vec<u32>,
     /// Its probability, `[batch][steps]`.
     pub scores: Vec<f32>,
-    /// Whether an FP16 pass overflowed and its images were rerun in FP32.
-    pub fell_back: bool,
-    /// How many images were rerun.
-    pub reran: usize,
 }
 
 impl ShapeSessions {
@@ -122,25 +117,10 @@ impl ShapeSessions {
             let (classes, scores) = self
                 .sessions(shape)?
                 .best_from_device_at(batch, parts, columns.1)?;
-            return Ok(BestOutcome {
-                classes,
-                scores,
-                fell_back: false,
-                reran: 0,
-            });
+            return Ok(BestOutcome { classes, scores });
         }
-        let Outcome {
-            rows,
-            fell_back,
-            reran,
-            ..
-        } = self.run_from_device(shape, batch, parts)?;
+        let Outcome { rows, .. } = self.run_from_device(shape, batch, parts)?;
         let (classes, scores) = best_classes(&rows, columns);
-        Ok(BestOutcome {
-            classes,
-            scores,
-            fell_back,
-            reran,
-        })
+        Ok(BestOutcome { classes, scores })
     }
 }

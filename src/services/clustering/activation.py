@@ -15,8 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
+from src.db.repos import cluster_activations
 from src.services.events.publish import apublish
 
 
@@ -71,15 +70,7 @@ def auto_activation_allowed(
 async def _ready_partition(
     session: AsyncSession, project: uuid.UUID, partition_id: uuid.UUID
 ) -> tuple[str, str, str]:
-    row = (
-        await session.execute(
-            text(
-                'SELECT target, level, embedding_field, status, project_id = :p '
-                'FROM cluster_partitions WHERE id = :id'
-            ),
-            {'id': partition_id, 'p': project},
-        )
-    ).first()
+    row = await cluster_activations.partition_key_row(session, project, partition_id)
     if row is None or row[3] != 'ready' or not row[4]:
         raise PartitionNotReadyError(f'partition {partition_id} is not a ready partition')
     return row[0], row[1], row[2]
@@ -93,16 +84,9 @@ async def get_activation(
     level: str,
     embedding_field: str,
 ) -> Activation | None:
-    row = (
-        await session.execute(
-            text(
-                'SELECT serving_partition_id, pending_partition_id, revision FROM '
-                'cluster_activations WHERE project_id = :p AND target = :t '
-                'AND level = :l AND embedding_field = :f'
-            ),
-            {'p': project, 't': target, 'l': level, 'f': embedding_field},
-        )
-    ).first()
+    row = await cluster_activations.get_row(
+        session, project=project, target=target, level=level, embedding_field=embedding_field
+    )
     if row is None:
         return None
     return Activation(project, target, level, embedding_field, row[0], row[1], int(row[2]))
@@ -127,54 +111,31 @@ async def activate(
     if current is None:
         if expected_serving is not None:
             raise PartitionConflictError('nothing is serving for this key yet')
-        inserted = await session.execute(
-            text(
-                'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
-                'serving_partition_id, pending_partition_id, updated_by) VALUES (:p, :t, :l, :f, '
-                ':new, :new, :by) ON CONFLICT ON CONSTRAINT uq_cluster_activations_served_key '
-                'DO NOTHING RETURNING 1'
-            ),
-            {**key, 'new': partition_id, 'by': by},
-        )
-        if inserted.first() is None:
+        inserted = await cluster_activations.insert_first(session, key, partition_id, by)
+        if not inserted:
             raise PartitionConflictError('another activation won the first write')
         revision = 1
     else:
         if current.serving_partition_id == partition_id:
             raise PartitionConflictError('the partition is already serving')
-        updated = await session.execute(
-            text(
-                'UPDATE cluster_activations SET pending_partition_id = :new, '
-                'revision = revision + 1, updated_at = now(), updated_by = :by '
-                'WHERE project_id = :p AND target = :t AND level = :l '
-                'AND embedding_field = :f AND serving_partition_id = :serving '
-                'AND revision = :rev RETURNING revision'
-            ),
-            {
-                **key,
-                'new': partition_id,
-                'by': by,
-                'serving': expected_serving,
-                'rev': expected_revision,
-            },
+        found = await cluster_activations.set_pending(
+            session,
+            key,
+            new=partition_id,
+            by=by,
+            serving=expected_serving,
+            revision=expected_revision,
         )
-        found = updated.scalar_one_or_none()
         if found is None:
             raise PartitionConflictError('the serving partition or its revision moved')
         revision = int(found)
-    await session.execute(
-        text(
-            'INSERT INTO cluster_activation_events (project_id, target, level, embedding_field, '
-            'from_partition_id, to_partition_id, reason, by) VALUES (:p, :t, :l, :f, :old, :new, '
-            ':reason, :by)'
-        ),
-        {
-            **key,
-            'old': current.serving_partition_id if current else None,
-            'new': partition_id,
-            'reason': reason,
-            'by': by,
-        },
+    await cluster_activations.insert_event(
+        session,
+        key,
+        old=current.serving_partition_id if current else None,
+        new=partition_id,
+        reason=reason,
+        by=by,
     )
     await apublish(
         EVENT_ACTIVATION,
@@ -208,16 +169,14 @@ async def flip_serving(
     """Flip serving to ``partition_id`` if it is still the pending one; ``False`` means a newer
     activation replaced it (its summaries stay filled and unused)."""
     target, level, field = await _ready_partition(session, project, partition_id)
-    flipped = await session.execute(
-        text(
-            'UPDATE cluster_activations SET serving_partition_id = pending_partition_id, '
-            'pending_partition_id = NULL, updated_at = now() '
-            'WHERE project_id = :p AND target = :t AND level = :l '
-            'AND embedding_field = :f AND pending_partition_id = :id RETURNING 1'
-        ),
-        {'p': project, 't': target, 'l': level, 'f': field, 'id': partition_id},
+    return await cluster_activations.flip_pending(
+        session,
+        project=project,
+        target=target,
+        level=level,
+        embedding_field=field,
+        partition_id=partition_id,
     )
-    return flipped.first() is not None
 
 
 __all__ = [

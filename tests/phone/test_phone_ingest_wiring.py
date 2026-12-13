@@ -11,7 +11,7 @@ from __future__ import annotations
 from src.config.job_kinds import KINDS
 from src.config.queue import QUEUE_PROFILE, TaskQueues
 from src.config.task_routes import ROUTES
-from src.db.migrations.schema_0084 import changes
+from src.db.migrations.schema_0091 import changes
 
 
 KIND = KINDS['phone_upload_process']
@@ -43,4 +43,4 @@ def test_the_route_names_the_kinds_task_and_its_queue() -> None:
 def test_the_queue_runs_with_the_core_services_and_the_database_list_names_it() -> None:
     assert QUEUE_PROFILE[TaskQueues.PHONE_INGEST] == 'core'
     assert TaskQueues.ALL[-1] == 'phone_ingest'
-    assert changes.QUEUE_NAMES_0084 == TaskQueues.ALL
+    assert changes.QUEUE_NAMES_0091 == TaskQueues.ALL

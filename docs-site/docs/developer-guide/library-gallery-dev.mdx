@@ -22,7 +22,7 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
 
 | Area | Routes |
 |---|---|
-| Photos | `GET {L}` (list), `GET {L}/photos/{image_id}`, `GET {L}/photos/{image_id}/preview`, `GET {L}/photos/{image_id}/files/{role}`, `GET {L}/photos/{image_id}/neighbours`, `GET {L}/photos/by_content/{image_id}` |
+| Photos | `GET {L}` (list), `GET {L}/compare?image_ids=` (2 to 4 photos), `GET {L}/photos/{image_id}`, `GET {L}/photos/{image_id}/preview`, `GET {L}/photos/{image_id}/files/{role}`, `GET {L}/photos/{image_id}/neighbours`, `GET {L}/photos/by_content/{image_id}` |
 | Timeline | `GET {L}/timeline/buckets`, `GET {L}/timeline/photos`, `GET {L}/timeline/locate` |
 | Search | `GET {L}/search`, `GET {L}/search/suggest`, `GET {L}/facets`. A video hit carries `moment` (`t_s`, `time_words`, `why_words`, `frame`): the viewer opens at `?t=<t_s>`; `frame` is the storyboard tile of that second (`sheet_url`, the rectangle `x`, `y`, `w`, `h` and the sheet's size `sheet_w`, `sheet_h`, in pixels), null while the video has no previews |
 | Video moments | `GET {L}/videos/{image_id}/moments?q=` (every matching span). A video is addressed by its 32-digit `image_id` |
@@ -46,4 +46,35 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
   above; see [Curate your library](./library-curate-dev.mdx).
 - A RAW with no JPEG beside it is its own photo; the picture the library shows is the JPEG the camera
   stored inside the RAW, made once and kept in the project's derived files.
+- **Deep zoom.** `PhotoDetail.levels` is the picture pyramid (the 1,600 px preview, then the editor's whole-frame
+  cuts 2,560, 4,096 and 8,192 px up to the first at or above the long side; `src/domain/picture_levels.py`, the urls
+  come from `image_facts.level_url`, so no derived file is made that the editor does not already ask for) and
+  `PhotoDetail.focus` the places to zoom to (`src/domain/focus_targets.py`: faces by sharpness, then side, then key,
+  at least 32 px; then the detection with the largest area times confidence). Faces are read only while
+  `faces_on` and the in-app action of faces is `show` (`viewer_facts.faces_are_shown`, which takes the answer of
+  `surface_styles`); a covered face is never read for a target. The viewer draws the pyramid with OpenSeadragon
+  6.1.1 (`legacy-image-pyramid`; BSD-3-Clause, notice in `ATTRIBUTION.md`) in `DeepZoomStage.svelte`, whose
+  `overlay` snippet receives the photo's rectangle on screen: the face, text, plate and privacy layers are mounted
+  there in photo coordinates. The maths (fit, 100% as one photo pixel per device pixel, clamping, sync) is
+  `$lib/library/zoomPan.ts`; the editor's level choice reads `EDITOR_LEVELS` from there. Keymap actions
+  `library.viewer_focus` (`e`) and `library.viewer_fit` (`0`).
+- **Focus overlay.** `GET {L}/photos/{image_id}/focus` (`src/services/library/focus.py`) answers `cols`, `rows`,
+  `cells` (the stored bytes), `regions` (the boxes `blur_cause.judged_boxes` judged, with served labels), `cause`
+  and `legend`; 404 `grid_absent` for a photo with no stored grid, nothing computed on demand. The faces are read
+  only while `faces_are_shown`; otherwise the subject rule and no face region. `FocusOverlay.svelte` draws the
+  cells on a canvas in the stage's overlay slot with the `--color-danger` and `--color-success` tokens
+  (`$lib/library/focusOverlay.ts`), `FocusReadout.svelte` prints the cause and legend; key `o`
+  (`library.viewer_focus_overlay`). There is no eyes surface: the eyes rows missed their bars (plan 17 section 3.3).
+  `PhotoDetail.quality_facts` and the extra `CompareMember.facts` (`Why it is soft`, `Smiles`) come from
+  `viewer_quality.quality_of`: the counts of `photo_face_traits` (read only while faces are shown) and the cause of
+  `blur_causes`, for all the photos of a request in one read each. `library.undo_last` (`ctrl+z`, `meta+z`) is
+  registered by the library shell and calls `undoLast`; the History drawer opens from `libraryHistory` (the shell's
+  toolbar, the viewer's More menu, the culling screen).
+- **Compare.** `GET {L}/compare` answers a `CompareMember` per id in the order asked: levels, focus, capture time,
+  `facts` (served sentences: sharpness, why it is soft, sharpest shown face, smiling faces, clipped pixels) and the in-app `redact` boxes with
+  `redact_pending`, so each pane can mount the viewer's privacy layer. Two to four different photos (422
+  otherwise, and for a video); an unknown id and a locked photo while the folder is shut are one 404. One read for
+  all photos (`photo_reads.PHOTO_SOURCES_SQL`, `library_compare_reads.COMPARE_STATE_SQL`, the focus reads).
+  `CompareView.svelte` is 2 to 4 `DeepZoomStage` panes; synced mode follows one normalized viewport, subject mode
+  zooms each pane to its own first target.
 - Frontend screens: `frontend/src/routes/p/[project]/library/`.

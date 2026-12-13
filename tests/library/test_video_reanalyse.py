@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_frames
@@ -89,6 +90,7 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
         'DELETE',
         'DELETE',
         'DELETE',
+        'DELETE',
         'UPDATE',
     ]
     assert log[-1].startswith('UPDATE library_videos')
@@ -144,9 +146,9 @@ def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
             video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
         )
     )
-    assert not [
-        entry for entry in log if 'video_face_tracks' in entry or 'analysis_ledger' in entry
-    ]
+    assert not [entry for entry in log if 'video_face_tracks' in entry]
+    # the one ledger statement forgets the follow-up pass's kinds only (``test_video_reanalysis_ledger``)
+    assert [entry for entry in log if 'analysis_ledger' in entry] == ['DELETE analysis_ledger']
 
 
 def test_a_reset_of_nothing_writes_nothing() -> None:
@@ -257,7 +259,9 @@ FACTS = VideoFacts(
     segmenter_configured=False,
 )
 INPUTS = ChoiceInputs(
-    stored_video_choice(None, library_faces=False, faces_allowed=False), False, FACTS
+    stored_video_choice(None, allowed=faces_switch(False), on=faces_switch(False)),
+    faces_switch(False),
+    FACTS,
 )
 
 
@@ -387,6 +391,7 @@ async def test_a_choice_on_the_route_is_stored_as_each_videos_own_choice(
                 'faces': False,
                 'embed_frame': False,
                 'ocr': True,
+                'plates': False,
                 'pose': False,
                 'open_vocab': False,
             }
@@ -451,6 +456,7 @@ async def test_ocr_asked_after_a_full_analysis_runs_the_union_so_nothing_is_lost
             'faces': False,
             'embed_frame': False,
             'ocr': True,
+            'plates': False,
             'pose': False,
             'open_vocab': False,
         }
@@ -482,9 +488,13 @@ async def test_a_backfill_opens_the_videos_without_a_loss_and_records_the_others
     started: dict[str, Any],
 ) -> None:
     library = resolve_video_choice(
-        preset='full', detector='plate_det', classes=['plate'], faces_allowed=False, facts=FACTS
+        preset='full',
+        detector='plate_det',
+        classes=['plate'],
+        allowed=faces_switch(False),
+        facts=FACTS,
     )
-    started['inputs'] = ChoiceInputs(library, False, FACTS)
+    started['inputs'] = ChoiceInputs(library, faces_switch(False), FACTS)
     started['rows'] = [
         _row(
             3, analysed_stages=['embed_frame', 'ocr'], analysed_to_s=90.0
@@ -504,9 +514,9 @@ async def test_a_backfill_where_every_video_would_lose_something_records_them_an
     started: dict[str, Any],
 ) -> None:
     library = resolve_video_choice(
-        preset='full', detector='plate_det', faces_allowed=False, facts=FACTS
+        preset='full', detector='plate_det', allowed=faces_switch(False), facts=FACTS
     )
-    started['inputs'] = ChoiceInputs(library, False, FACTS)
+    started['inputs'] = ChoiceInputs(library, faces_switch(False), FACTS)
     started['rows'] = [_analysed(4)]
     answer = await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='detect'))
     assert isinstance(answer, VideoAnalyseSkipped)

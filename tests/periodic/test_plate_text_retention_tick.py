@@ -26,9 +26,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'projects': [],
         'days': {},
         'old': set(),
+        'video_old': set(),
         'unmarked': set(),
         'busy': set(),
         'started': [],
+        'video_asked': [],
     }
 
     @asynccontextmanager
@@ -47,6 +49,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def has_old(_session: Any, project_id: uuid.UUID, days: int) -> bool:
         assert days == state['days'][project_id]
         return project_id in state['old']
+
+    async def has_old_video(_session: Any, project_id: uuid.UUID, days: int) -> bool:
+        assert days == state['days'][project_id]
+        state['video_asked'].append(project_id)
+        return project_id in state['video_old']
 
     async def scope_of(_session: Any, project_id: uuid.UUID) -> tuple[str, ...]:
         if project_id in state['unmarked']:
@@ -69,6 +76,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(tick, 'project_tx', scope)
     monkeypatch.setattr(tick.policies, 'read_policy', policy)
     monkeypatch.setattr(tick.rows, 'has_run_before', has_old)
+    monkeypatch.setattr(tick.rows, 'video_before', has_old_video)
     monkeypatch.setattr(tick, 'purge_scope', scope_of)
     monkeypatch.setattr(tick, 'start_job_or_busy', start)
     monkeypatch.setattr(tick, 'for_each_project', each)
@@ -139,3 +147,52 @@ async def test_at_most_four_start_per_tick(world: dict[str, Any]) -> None:
     await tick.tick(now=0.0)
 
     assert len(world['started']) == tick.MAX_STARTS_PER_TICK
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_only_an_old_video_reading_or_text_alert_gets_the_bounded_purge(
+    world: dict[str, Any],
+) -> None:
+    one = project(1)
+    keep(world, one, 30, old=False)
+    world['video_old'].add(one.id)
+
+    await tick.tick(now=86400.0 * 5 + 10)
+
+    assert world['started'] == [
+        (one.id, 'plate_text_purge', 'plate_text_purge:p1:retention:5', {'retention_days': 30})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_nothing_old_anywhere_starts_nothing(world: dict[str, Any]) -> None:
+    keep(world, project(1), 30, old=False)
+
+    await tick.tick(now=0.0)
+
+    assert world['started'] == []
+    assert world['video_asked'] == [uuid.UUID(int=1)]
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_holds_no_video_so_it_asks_nothing_of_the_video_stores(
+    world: dict[str, Any],
+) -> None:
+    keep(world, project(1, kind='workspace'), 30, old=False)
+
+    await tick.tick(now=0.0)
+
+    assert world['video_asked'] == []
+    assert world['started'] == []
+
+
+@pytest.mark.asyncio
+async def test_the_video_stores_are_not_asked_when_a_photo_run_is_already_old(
+    world: dict[str, Any],
+) -> None:
+    keep(world, project(1), 30)
+
+    await tick.tick(now=0.0)
+
+    assert world['video_asked'] == []
+    assert len(world['started']) == 1

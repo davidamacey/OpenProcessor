@@ -682,8 +682,8 @@ def test_a_vlm_answer_without_a_class_never_replaces_one_with_a_class() -> None:
 
 def test_the_result_tables_are_all_planned_tables_with_a_conflict_key_that_exists() -> None:
     for name, spec in results.RESULT_SPECS.items():
-        assert name in plan.TABLES
-        assert set(spec.key) <= set(plan.COLUMNS[name])
+        assert name in plan.TABLES_NOW
+        assert set(spec.key) <= set(plan.COLUMNS_NOW[name])
 
 
 # --- state -------------------------------------------------------------------------------------

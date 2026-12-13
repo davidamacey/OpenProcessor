@@ -7,8 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A Live Photo that cannot play says why in the server's own words (not "could not be played"), and pressing Live again asks
+  the server again. A contract test now sends the first playback request through the real request builder and checks it
+  against the served route, which fails while the route requires a `supported` list the empty first call cannot send.
+
+- On a person's page, **Back** always goes to People, and switching between Photos and Faces replaces the history entry
+  instead of adding one, so Back no longer walks through the tabs and the photos opened from them. Route tabs take a
+  `replace` setting for this, and a back target an `exact` one.
+
+- After sign-in, `/` opens the person's photo library instead of the workspace the server lists as the default: the served
+  default when it is a library, else the only library, else the one this tab used last, else the project list. A person with
+  no library on an install that serves the library alone is led to **Create your library** (`/projects?create=library`).
+
+- The built-in library offers no phone pairing: its Phones page and the empty library's **Connect a phone** show the server's
+  `project_reserved` refusal (no Retry, no Connect button) instead of a QR code that cannot work. A read that failed for another
+  reason keeps its Retry.
+
 ### Added
 
+- A phone on the Phones page shows **Backing up N of M** while a pass runs and **Waiting for the phone** when the pass is
+  deferred, from the served pass fields; an idle phone shows nothing extra.
+- **Build memories now** on the Memories page makes the library look for memories at once, shows the job's progress while it
+  runs and how it ended ("Made 3 memories", or the server's refusal such as memories being switched off), and reads the lists
+  again when it finishes. When a build makes nothing new (up to date, too few photos, paused, memories off) the page shows
+  the sentence the server serves for that outcome.
+- The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
+  photos were added (`library.changed` on the project's event stream), so a phone's backup shows with no reload. The scroll
+  position and the selection stay. One stream serves every screen; a burst of changes is answered by one read.
+- The Phones page keeps its numbers true while it is open: it reads the phones again when the library changes and every 15 seconds
+  while the tab is visible, shows **Last seen** beside the last backup, and says when a read failed so the numbers may be behind.
+  The counts, the state words and the last error are the server's; nothing is added up in the page.
 - The Processing page of a library has a Videos section: presets, a task list, a detector and
   class picker and a still interval picker, all read from the served video choice.
 - The Videos section has a **Keep stills for labeling** switch, a note under a task no video engine here runs, the

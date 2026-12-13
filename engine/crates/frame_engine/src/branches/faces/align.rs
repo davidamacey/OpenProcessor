@@ -9,6 +9,39 @@
 //! two small matrix products go through BLAS, whose order is the library's, so the forward matrix
 //! matches the reference to its last bits, not always to the bit (the golden test states the
 //! bound).
+//!
+//! [`landmark_crop`] is the other crop of a face: MediaPipe's Face Landmarker crop for the 256 x 256
+//! landmarker (`FaceMesh` V2), from the detector's box and its two eye points. The rule is read from
+//! MediaPipe's own sources at tag `v1.3.0` (the graph of the bundle pinned in `ATTRIBUTION.md`):
+//!
+//! - `face_detector_graph.cc` lines 239-252: the rect is rotated by the vector from keypoint 0 to
+//!   keypoint 1 (the eye on the observer's left to the one on the right; SCRFD's points 0 and 1 are
+//!   the same two eyes) to a target angle of 0, then scaled by 1.5 on each axis, with no square rule
+//!   and no shift.
+//! - `detections_to_rects_calculator.cc` lines 66-76 (the rect is the box's centre and size) and
+//!   309-328 (`rotation = NormalizeRadians(0 - atan2(-(y1 - y0), x1 - x0))` in image pixels);
+//!   `rect_transformation_calculator.cc` lines 35-37 (`NormalizeRadians`) and 205-245 (width and
+//!   height times the scale; a zero shift moves nothing).
+//! - `image_to_tensor_utils.cc` lines 38-52 (`GetRoi`: the rect in pixels) and 54-60 (`PadRoi`
+//!   pads nothing: `keep_aspect_ratio` is unset in `image_preprocessing_graph.cc` lines 76-116);
+//!   `image_to_tensor_converter_opencv.cc` lines 135-158: the rect's corners (`cv::boxPoints`) go
+//!   to the output's corners `(0, S)`, `(0, 0)`, `(S, 0)`, `(S, S)` and `cv::warpPerspective` reads
+//!   one bilinear sample per output pixel (`cv::INTER_LINEAR`, the default of
+//!   `image_to_tensor_converter_opencv.h` line 32) at the output index mapped back, so output index
+//!   `(u, v)` reads `centre + R(rotation) ((u / S - 1/2) width, (v / S - 1/2) height)`. The warp
+//!   kernel reads its map the same way (one tap at the output index).
+//! - `landmark_projection_calculator.cc` lines 102-125 with `image_to_tensor_utils.cc` lines 116-199
+//!   (`GetRotatedSubRectToRectTransformMatrix`): a landmark `(x, y)` of the crop, divided by `S`
+//!   (`face_landmarks_detector_graph.cc` lines 134-138), goes back to the image by that same map;
+//!   `landmarks_to_tensor_calculator.cc` lines 36-50 and 120-135 scale it to image pixels, which is
+//!   what the blendshape model reads (`face_blendshapes_graph.cc` lines 136-148).
+//!
+//! The landmarker reads the crop turned 180 degrees (`faces_rs::facemesh::TURNED`), so the warp's map
+//! is the straight one composed with the turn `u -> S - 1 - u` on both axes; the landmarks it answers
+//! are in the straight crop. One difference stays: MediaPipe's converter replicates the border
+//! (`BORDER_REPLICATE`, the default of `image_to_tensor_utils.cc` lines 242-251) and the warp kernel
+//! reads 0 outside the frame, so a crop that passes the frame's edge differs there (kernel sources are
+//! not edited by this lane).
 
 use nalgebra::{Matrix2, Matrix3, SVD, Vector2};
 
@@ -188,4 +221,213 @@ pub fn warp_params(landmarks: &[f32; 10]) -> Result<FaceWarp, String> {
         taps: samples(&m),
         ok: true,
     })
+}
+
+/// The landmarker's crop side: `FaceMesh` V2 reads `[1, 256, 256, 3]`.
+pub const LANDMARK_SIZE: u32 = 256;
+
+/// MediaPipe's scale of the detector's rect on each axis (`face_detector_graph.cc` line 250).
+pub const LANDMARK_SCALE: f64 = 1.5;
+
+/// MediaPipe's landmarker crop of one face: a rect of the frame, rotated so the eyes are level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LandmarkCrop {
+    /// The rect's centre, frame pixels.
+    pub centre: [f64; 2],
+    /// The rect's width and height, frame pixels: the box's, times [`LANDMARK_SCALE`].
+    pub size: [f64; 2],
+    /// The rect's rotation, radians in `[-pi, pi)`.
+    pub rotation: f64,
+}
+
+/// `NormalizeRadians` of `rect_transformation_calculator.cc` lines 35-37.
+fn normalize_radians(angle: f64) -> f64 {
+    use std::f64::consts::PI;
+    angle - 2.0 * PI * ((angle + PI) / (2.0 * PI)).floor()
+}
+
+/// The landmarker crop of a face with box `[x1, y1, x2, y2]` and the detector's five points (`x, y`
+/// each, the two eyes first), all in frame pixels; `None` when the box is empty or a value is not
+/// finite (such a face is not judged).
+#[must_use]
+pub fn landmark_crop(bbox: [f32; 4], landmarks: &[f32; 10]) -> Option<LandmarkCrop> {
+    let [x1, y1, x2, y2] = bbox.map(f64::from);
+    let eyes = landmarks[..4].iter().map(|v| f64::from(*v));
+    let (w, h) = (x2 - x1, y2 - y1);
+    if !(w > 0.0 && h > 0.0) || bbox.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let [ex0, ey0, ex1, ey1]: [f64; 4] = eyes.collect::<Vec<_>>().try_into().ok()?;
+    if ![ex0, ey0, ex1, ey1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    Some(LandmarkCrop {
+        centre: [x1 + w / 2.0, y1 + h / 2.0],
+        size: [w * LANDMARK_SCALE, h * LANDMARK_SCALE],
+        rotation: normalize_radians(0.0 - (-(ey1 - ey0)).atan2(ex1 - ex0)),
+    })
+}
+
+impl LandmarkCrop {
+    /// The map from an index (or a landmark) of the straight crop to frame pixels: `centre +
+    /// R(rotation) ((u / S - 1/2) width, (v / S - 1/2) height)`.
+    #[must_use]
+    pub fn straight(&self) -> Affine {
+        let side = f64::from(LANDMARK_SIZE);
+        let (sin, cos) = self.rotation.sin_cos();
+        let [w, h] = self.size;
+        let [cx, cy] = self.centre;
+        let (a, b) = (cos * w / side, -sin * h / side);
+        let (c, d) = (sin * w / side, cos * h / side);
+        [
+            [a, b, cx - cos * w / 2.0 + sin * h / 2.0],
+            [c, d, cy - sin * w / 2.0 - cos * h / 2.0],
+        ]
+    }
+
+    /// The map the warp kernel reads: output index `u` of the crop turned 180 degrees is index
+    /// `S - 1 - u` of the straight crop, on both axes.
+    #[must_use]
+    pub fn turned(&self) -> Affine {
+        let last = f64::from(LANDMARK_SIZE - 1);
+        let [[a, b, tx], [c, d, ty]] = self.straight();
+        [
+            [-a, -b, a * last + b * last + tx],
+            [-c, -d, c * last + d * last + ty],
+        ]
+    }
+
+    /// The warp kernel's parameters: the turned map and one tap (MediaPipe's one bilinear sample).
+    #[must_use]
+    pub fn warp(&self) -> FaceWarp {
+        let [[a, b, tx], [c, d, ty]] = self.turned();
+        FaceWarp {
+            inv: [a, b, tx, c, d, ty].map(|v| v as f32),
+            taps: 1,
+            ok: true,
+        }
+    }
+
+    /// A landmark `(x, y)` of the straight crop (crop pixels) in frame pixels.
+    #[must_use]
+    pub fn project(&self, x: f32, y: f32) -> [f32; 2] {
+        let [[a, b, tx], [c, d, ty]] = self.straight();
+        let (x, y) = (f64::from(x), f64::from(y));
+        [(a * x + b * y + tx) as f32, (c * x + d * y + ty) as f32]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A box of 64 x 80 at `(100, 200)` with its eyes `(x0, y0)` and `(x1, y1)`.
+    fn crop(eyes: [f32; 4]) -> LandmarkCrop {
+        let mut points = [0.0_f32; 10];
+        points[..4].copy_from_slice(&eyes);
+        landmark_crop([100.0, 200.0, 164.0, 280.0], &points).expect("a crop")
+    }
+
+    fn close(got: &Affine, want: &Affine) {
+        for (g, w) in got.iter().flatten().zip(want.iter().flatten()) {
+            assert!((g - w).abs() < 1e-9, "{got:?} != {want:?}");
+        }
+    }
+
+    #[test]
+    fn level_eyes_give_the_box_grown_by_half_with_no_turn() {
+        // DetectionsToRects: centre (132, 240), size 64 x 80; RectTransformation: 96 x 120;
+        // atan2(-0, 24) = 0
+        let c = crop([120.0, 230.0, 144.0, 230.0]);
+        assert_eq!(
+            (c.centre, c.size, c.rotation),
+            ([132.0, 240.0], [96.0, 120.0], 0.0)
+        );
+        // boxPoints at 0 degrees: top-left corner (84, 180) is output (0, 0), bottom-right
+        // (180, 300) is (256, 256)
+        close(
+            &c.straight(),
+            &[[96.0 / 256.0, 0.0, 84.0], [0.0, 120.0 / 256.0, 180.0]],
+        );
+        // the turn: output index u reads straight index 255 - u
+        close(
+            &c.turned(),
+            &[
+                [-96.0 / 256.0, 0.0, 84.0 + 255.0 * 96.0 / 256.0],
+                [0.0, -120.0 / 256.0, 180.0 + 255.0 * 120.0 / 256.0],
+            ],
+        );
+    }
+
+    #[test]
+    fn eyes_one_above_the_other_turn_the_rect_a_quarter() {
+        // the right eye 40 px below the left: rotation = -atan2(-40, 0) = pi / 2
+        let c = crop([130.0, 200.0, 130.0, 240.0]);
+        assert!((c.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        let m = c.straight();
+        // boxPoints at 90 degrees: the crop's top-left corner is the rect's corner
+        // (cx + h / 2, cy - w / 2) = (192, 192), its x axis runs down the frame
+        let at = |u: f64, v: f64| {
+            [
+                m[0][0] * u + m[0][1] * v + m[0][2],
+                m[1][0] * u + m[1][1] * v + m[1][2],
+            ]
+        };
+        let near =
+            |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9;
+        assert!(near(at(0.0, 0.0), [192.0, 192.0]), "{:?}", at(0.0, 0.0));
+        assert!(near(at(256.0, 0.0), [192.0, 288.0]), "{:?}", at(256.0, 0.0));
+        assert!(near(at(0.0, 256.0), [72.0, 192.0]), "{:?}", at(0.0, 256.0));
+        assert!(near(at(128.0, 128.0), [132.0, 240.0]));
+    }
+
+    #[test]
+    fn eyes_swapped_turn_the_rect_upside_down() {
+        // atan2(-0, -24) = -pi, so 0 - (-pi) = pi, normalised to -pi
+        let c = crop([144.0, 230.0, 120.0, 230.0]);
+        assert!(
+            (c.rotation + std::f64::consts::PI).abs() < 1e-12,
+            "{}",
+            c.rotation
+        );
+        let m = c.straight();
+        assert!((m[0][0] + 96.0 / 256.0).abs() < 1e-9 && (m[1][1] + 120.0 / 256.0).abs() < 1e-9);
+        assert!((m[0][2] - 180.0).abs() < 1e-9 && (m[1][2] - 300.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_landmark_goes_back_by_the_straight_map_and_the_warp_reads_the_turned_one() {
+        let c = crop([118.0, 228.0, 146.0, 236.0]);
+        let m = c.straight();
+        let [px, py] = c.project(40.0, 200.0);
+        assert!((f64::from(px) - (m[0][0] * 40.0 + m[0][1] * 200.0 + m[0][2])).abs() < 1e-4);
+        assert!((f64::from(py) - (m[1][0] * 40.0 + m[1][1] * 200.0 + m[1][2])).abs() < 1e-4);
+        // the crop's centre goes to the rect's centre
+        let [cx, cy] = c.project(128.0, 128.0);
+        assert!((cx - 132.0).abs() < 1e-4 && (cy - 240.0).abs() < 1e-4);
+        let w = c.warp();
+        assert_eq!(w.taps, 1);
+        // turned output (0, 0) is straight index (255, 255)
+        let t = c.turned();
+        let (sx, sy) = (
+            m[0][0] * 255.0 + m[0][1] * 255.0 + m[0][2],
+            m[1][0] * 255.0 + m[1][1] * 255.0 + m[1][2],
+        );
+        assert!((t[0][2] - sx).abs() < 1e-9 && (t[1][2] - sy).abs() < 1e-9);
+        assert!((f64::from(w.inv[2]) - sx).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_empty_box_or_a_point_that_is_not_finite_has_no_crop() {
+        let points = [120.0, 230.0, 144.0, 230.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert!(landmark_crop([100.0, 200.0, 100.0, 280.0], &points).is_none());
+        assert!(landmark_crop([100.0, 200.0, 164.0, f32::NAN], &points).is_none());
+        let mut bad = points;
+        bad[1] = f32::INFINITY;
+        assert!(landmark_crop([100.0, 200.0, 164.0, 280.0], &bad).is_none());
+        // the nose and mouth points are not read
+        let mut rest = points;
+        rest[6] = f32::NAN;
+        assert!(landmark_crop([100.0, 200.0, 164.0, 280.0], &rest).is_some());
+    }
 }

@@ -240,7 +240,7 @@ path, no period with both index types, no compatibility code.
 
 `src/db/vector_ddl.py` keeps the table as it is (`halfvec(dim)`, `SET STORAGE PLAIN`, row security
 forced, the project policy); it makes no index. The index statement lives in
-`src/services/vector_index/statements.py` and its settings in `VectorIndexSpec`
+`src/db/queries/vector_index.py` and its settings in `VectorIndexSpec`
 (`src/domain/embedding_spaces.py`):
 
 ```sql

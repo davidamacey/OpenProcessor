@@ -24,7 +24,9 @@ import CircleCheck from '@lucide/svelte/icons/circle-check';
 import CircleHelp from '@lucide/svelte/icons/circle-question-mark';
 import CircleDot from '@lucide/svelte/icons/circle-dot';
 import CircleX from '@lucide/svelte/icons/circle-x';
+import Columns2 from '@lucide/svelte/icons/columns-2';
 import Copy from '@lucide/svelte/icons/copy';
+import Focus from '@lucide/svelte/icons/focus';
 import CornerDownRight from '@lucide/svelte/icons/corner-down-right';
 import Download from '@lucide/svelte/icons/download';
 import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -57,6 +59,7 @@ import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 import Scan from '@lucide/svelte/icons/scan';
 import Search from '@lucide/svelte/icons/search';
 import Settings from '@lucide/svelte/icons/settings';
+import History from '@lucide/svelte/icons/history';
 import Square from '@lucide/svelte/icons/square';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 import Trash from '@lucide/svelte/icons/trash';
@@ -96,6 +99,7 @@ import UserRound from '@lucide/svelte/icons/user-round';
 import UserRoundX from '@lucide/svelte/icons/user-round-x';
 import CirclePlay from '@lucide/svelte/icons/circle-play';
 import FileImage from '@lucide/svelte/icons/file-image';
+import Smile from '@lucide/svelte/icons/smile';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import LocateFixed from '@lucide/svelte/icons/locate-fixed';
 import Play from '@lucide/svelte/icons/play';
@@ -167,6 +171,7 @@ export const ICONS = {
   eye: Eye,
   'eye-off': EyeOff,
   'folder-open': FolderOpen,
+  smile: Smile,
   funnel: Funnel,
   group: Group,
   hand: Hand,
@@ -192,6 +197,7 @@ export const ICONS = {
   'refresh-cw': RefreshCw,
   'rotate-ccw': RotateCcw,
   scan: Scan,
+  history: History,
   search: Search,
   settings: Settings,
   square: Square,
@@ -226,6 +232,11 @@ export const ICONS = {
   // The viewer: the pick mark, and the faces drawn over a photo.
   pick: Flag,
   faces: ScanFace,
+  // Photos side by side (the compare view), and zoom to the sharpest face or the subject (the viewer's focus key).
+  compare: Columns2,
+  'focus-face': Focus,
+  // The sharpness grid drawn over a photo (the viewer's focus overlay).
+  'focus-overlay': Grid3x3,
   // Editing a photo's metadata, and sending a selection to a training project.
   'capture-time': CalendarClock,
   track: Route,

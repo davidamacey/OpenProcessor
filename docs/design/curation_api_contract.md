@@ -1564,7 +1564,7 @@ no longer exist.
 | GET | `/clusters/{cluster_uid}` | the served card of one cluster (the item shape of `/clusters` with its `representatives`; query `per_cluster`); `404 cluster_not_found` when the serving partition has no such cluster or none of its members is workable; `409 partition_filling` while the serving partition's summaries are being written |
 | GET | `/clusters` | cluster cards, typed (`ClusterListResponse`). Query: `per_cluster`, `max_clusters`, `max_rank`, `min_blur_ratio`, `class_source`, `offset`, `limit`, and the server-side order and filters `sort`, `dominant_class` (repeatable), `detector_class`, `min_size`, `max_size`, `validation_state`, `flag` (repeatable) and `needs_review`, plus the shared item filter |
 | GET | `/clusters/{cluster_uid}/facets` | counts of one cluster's members for filter chips, typed `ClusterFacets`: `detector_classes` (top 20), `class_sources`, `validation`, `review_tabs`, `detector_confidence` (ten bins of 0.1, the last open-ended) and `detector_confidence_missing`; a review tab the store cannot count yet has no entry in `review_tabs` |
-| GET | `/clusters/representatives` | `per_cluster`, `max_clusters` (max 1000), `class_id`, `offset` (max 64535; above it `422`); the clusters of the serving partition by live size, largest first, empty while the partition is being filled |
+| GET | `/clusters/representatives` | `per_cluster`, `max_clusters` (max 1000), `class_id`, `cursor` (the previous page's `next_cursor`; `400 cursor_invalid` for one this route did not serve); the clusters of the serving partition by live size, largest first, empty while the partition is being filled |
 | POST | `/clusters/runs` | `ClusterRunRequest` (`target`, optional `level`); `202` `{job_id}`. Writes a new partition with the active `cluster_profile`; the serving partition keeps serving |
 | PUT | `/clusters/activation` | `ClusterActivationRequest` (`target`, `partition_id`, optional `level`, `expected_serving_partition_id`, `expected_revision`); `202` `{job_id, pending_partition_id, revision}`. `409 partition_conflict` when the caller did not see the current serving partition |
 | GET | `/clusters/partitions` | `ClusterPartitionList`; query `target`, `limit`. Method, backend, counts, metrics and stage durations of each run; `serving` and, for the serving partition, `serving_revision`: the `expected_revision` the next activation sends (a first activation sends none) |
@@ -2000,7 +2000,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
 | GET | `/ingest/bulk/config` | | `BulkIngestConfig` (includes `preview`: the caps and the measured figures the estimate uses) |
 | POST | `/ingest/bulk/preview` | `BulkPreviewRequest`: exactly one of `folder`, `manifest`, `s3`, `source_id`; `extensions` (`extra='forbid'`) | `BulkPreview` (200): read-only; counts, bytes, extensions, size sample, estimate; `partial` with `stop_reason` when a cap or a client disconnect ended the walk |
 | GET | `/ingest/bulk/{run_id}` | | `BulkIngestRun` |
-| GET | `/ingest/bulk/{run_id}/failures` | query `offset`, `limit` | `BulkIngestFailurePage` |
+| GET | `/ingest/bulk/{run_id}/failures` | query `cursor`, `limit` | `BulkIngestFailurePage` (`items`, `total`, `next_cursor`, `limit`); 400 `cursor_invalid` |
 | POST | `/ingest/bulk/{run_id}/cancel` | | `BulkIngestRun` |
 
 - `IngestImageResponse`: `status` (`success`, `duplicate`, `failed`),
@@ -2143,7 +2143,7 @@ planning and writing wins.
 | GET | `/datasets/imports` | `page`, `page_size`, `status` | `DatasetImportList` | |
 | GET | `/datasets/imports/{import_id}` | | `DatasetImportJob` | `404 import_not_found` |
 | GET | `/datasets/imports/{import_id}/issues` | `code`, `page`, `page_size` | `DatasetIssuePage` | |
-| GET | `/datasets/imports/{import_id}/entries` | `split`, `label_state`, `status`, `page`, `page_size` | `DatasetImportEntryPage` | |
+| GET | `/datasets/imports/{import_id}/entries` | `split`, `label_state`, `status`, `cursor`, `page_size` | `DatasetImportEntryPage` (`items` by file path, `total`, `next_cursor`, `page_size`); 400 `cursor_invalid` | |
 | POST | `/datasets/imports/{import_id}/cancel` | | `DatasetImportJob` | |
 | POST | `/datasets/imports/{import_id}/resume` | | `202 DatasetImportJob` | `409 import_not_resumable` (only `interrupted`, `failed` or `cancelled`), `409 import_busy`, `409 dataset_changed` |
 | POST | `/datasets/imports/{import_id}/undo` | `DatasetUndoRequest` | `200 DatasetUndoReportWire` for a dry run, else `202 DatasetImportJob` | `409 import_not_undoable`, `409 import_busy`, `409 protected_by_model` |
@@ -2434,7 +2434,7 @@ trained it.
 | POST | `/train/start_campaign` | `TrainCampaignSpec`, query `force` | `201 {campaign_id, job_ids[]}` |
 | GET | `/train/status` | | the newest run's `TrainJobStatus`, or `null` |
 | GET | `/train/status/{job_id}` | | `TrainJobStatus` |
-| GET | `/train/runs` | `limit`, `offset` | `{items[], total}` |
+| GET | `/train/runs` | `limit`, `cursor` | `{items[], total, next_cursor}`; 400 `cursor_invalid` |
 | GET | `/train/log/tail/{job_id}` | `lines` (1 to 5000, default 200) | `{job_id, lines[]}` |
 | POST | `/train/cancel/{job_id}` | | `{cancelled, job_id}` |
 | POST | `/train/cancel_campaign/{campaign_id}` | | `{cancelled, campaign_id}` |
@@ -2950,7 +2950,8 @@ operations).
 | POST | `{L}/photos/restore` | `TrashRequest` | `LibraryOpResponse` | `400` |
 | GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default) or `track`; a video is a photo and is listed with the photos) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`, and a photo tile its `media_kind`; `retention_days` 30; only the asked kind's list is filled; `n_tracks` counts the other tab) | `400` (a cursor this list did not serve) |
 | POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos (videos among them) plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos` (counted apart from `n_photos`), `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
-| GET | `{L}/operations` | `PageQuery` | `LibraryOperations` (newest first; each row's `label` is a served sentence) | `400` |
+| GET | `{L}/operations` | `OperationsQuery` (`PageQuery`, `kinds` repeated: only those kinds, each one of the listed library kinds, `422` for any other; `mine`: only the operations the caller wrote a claim for, by the claim's `actor_user_key`; an operation that wrote no claim has no author and is never "mine") | `LibraryOperations` (newest first; each row's `label` is a served sentence; `total` counts the narrowed list; `undo_note` is the served sentence the History panel shows under it) | `400` (a cursor this list did not serve; `mine` from a caller that is no signed-in person) |
+| GET | `{L}/operations/{op_id}` | `PageQuery` | `OperationDetail` (the row's `label`, `created_at`, `n_media`, `undone`, and a page of `photos` as grid tiles in photo-key order, `next_cursor`; the photos are the subjects of the operation's claims, so an undone operation still names them; a photo erased since is left out; no face, score or position beyond a tile's badges) | `400` (a cursor of another operation), `404` (an operation of another project, a labelling operation or a locked-folder move) |
 | POST | `{L}/operations/{op_id}/undo` | | `MetadataOpResponse` (`n_media` photos changed back; `0` for an operation already undone; `job_id` above 200 photos) | `404` (another kind or project), `409` (the operation is still being written) |
 
 Emptying the trash is the erasure runner's: job `library_trash_empty` erases the photos trashed up to
@@ -3273,15 +3274,15 @@ that are unknown or ineligible. The matched cuts and the blurred fill are encode
 
 ## Plate text: wire models and routes
 
-The models are in `src/schemas/curation/library_plate_text.py`; the routes are workspace routes under
+The models are in `src/schemas/curation/library_plate_text.py` (the privacy models are in `src/schemas/curation/privacy.py`); the routes are workspace routes under
 `/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET plate_text/groups` and `GET plate_text/words` are built, the others are not yet. The
 modes are `off` and `raw`. Nothing is read, stored, shown, searched or exported while the effective mode (the lower of the project's
-mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
+mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE`) is `off`; a project with no privacy row reads as `raw`.
 
 | Route | Request | Answer |
 |---|---|---|
-| `GET plate_text/policy` | none | `PlateTextPolicy`: `mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `revision` (0 while the project has no policy row) |
-| `PUT plate_text/policy` | `PlateTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `PlateTextPolicy`; `409 revision_conflict` and `422 plate_text_mode_above_ceiling` carry `PlateTextErrorDetail`; the first call of a project creates its row |
+| `GET privacy` | none | `PrivacySettings`: `plate_mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `faces` and `plates` (each `in_app`, `shares`, `exports`: `show`, `blur` or `hide`), `faces_enabled` (a library's own face switch, read only; null for a workspace), `revision` (0, plate mode `raw` and every action `show` while the project has no row) |
+| `PUT privacy` | `PrivacyUpdate`: `plate_mode`, `raw_retention_days`, `faces`, `plates` (all six actions named), `expected_revision` (required) | `PrivacySettings`; `409 revision_conflict` and `422 plate_text_mode_above_ceiling` carry `PrivacyErrorDetail`; the first call of a project creates its row |
 | `GET plate_text/groups` | `PageQuery` | `PlateTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
 | `GET plate_text/words` | none | `PlateTextWords`: `modes`, `matches` and `tiers`, each a map from an id (`off`, `raw`; `exact`, `fuzzy`, `fragment`; `confident`, `partial`, `none`) to `{label, help}`, and the two sentences of an empty screen, `off_sentence` and `no_photos_sentence`; a screen holds no word of its own |
 | `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
@@ -3448,6 +3449,23 @@ import's own or none. `GET {L}/imports` (`cursor`, `limit`) answers `Imports`: `
 `src/db/repos/library_imports.py`; plans: `tests/db/test_library9_plans.py` (I1, I2). Undo: `forget_batch` then the claim
 walk (`src/services/library/operations.py`).
 
+## Camera clocks (plan 17, lane CQ12)
+
+`GET {L}/cameras` (`cursor`, `limit` up to 200) answers `Cameras`: the camera bodies the library's photos name, each a
+`Camera` with its `camera_id` (a UUID: the digest of the body's key, so no serial is on the wire), a served `name`, the last
+four characters of the serial (`serial_suffix`), its `segments` with served `words`, and its `revision`. The list is a loose
+scan of `ix_photo_capture_camera_digest` with no photo count. `PUT {L}/cameras/{camera_id}/clock` takes `CameraClockEdit`
+(the whole clock as `segments`, `expected_revision`, `dry_run`) and answers `CameraClockResult`: a dry run counts the body's
+photos and those whose time a person set one by one (`own_time_photos`, which the clock never moves) and writes nothing;
+otherwise it writes the operation `camera_clock` and the job `library_camera_clock_apply` in one transaction. 404 for a body
+no photo names, 422 for an offset of zero or beyond a year and a day or ranges that overlap, 409 `revision_conflict` with
+`current_revision`. `POST {L}/cameras/clock_from_pair` (`ClockPairRequest`) answers `ClockFromPair`: the offset that makes the
+second photo agree with the first, written nowhere. The undo (`POST {L}/operations/{op_id}/undo`) writes the earlier segments
+back and starts the same job; it is refused with 409 `revision_conflict` once the clock changed again. The job refolds the
+body's photos in chunks of 500 by key, opens the events ledger of the photos whose time moved, runs the edited-copy and
+RAW-pair passes (`stack_chain.after_time_change`; a stack the move left false is not taken apart, the next full run regroups
+it) and starts the events job. The files are never written.
+
 ## Clean-up page, chapter 9 (lane L-CU)
 
 `GET {L}/cleanup` answers `Cleanup`: one `CleanupCategory` per kind (`duplicate_files`, `near_copies`, `utility`, `blurry`,
@@ -3504,12 +3522,12 @@ settings or exclusion place key.
 
 `POST {L}/exports/zip/estimate` (`ZipEstimateRequest` of `parts`) answers `ZipEstimate`: `choices` (`ZipChoice` with `allowed`
 and a served `reason`), the photo count (`n_photos_capped` when the walk stopped above 20,000), `size_bytes`, a served
-`refusal` and `sentence`. `POST {L}/exports/zip` (`ZipExportRequest`: `parts`, `location`, `sidecars`) answers 202 with a
+`refusal` and `sentence`. `POST {L}/exports/zip` (`ZipExportRequest`: `parts`, `location`, `sidecars`, `embed_tags`, `raw_sidecars`) answers 202 with a
 `JobRefWire` of the `library_zip` job (exclusive group `library_zip`); its id is the export id. 422 `zip_location_not_allowed`,
 `zip_too_large` and `zip_empty` carry served sentences. `GET {L}/exports/{export_id}` answers `ZipExport` read from the job row
 (the state becomes `expired` past 72 hours or when the file is gone); `GET {L}/exports/{export_id}/file` answers the zip through
-the store (404 before it is written, 410 `zip_expired` after). The front's internal call `location_copy` makes the rewritten
-copies (`coarse`, `drop` or `strip`; `allow_list` makes a share's allow-list copy) and its `sidecar` call keeps a sidecar under the exports folder; `op.periodic.library_zip_expire` (hourly at minute 45,
+the store (404 before it is written, 410 `zip_expired` after). `GET` and `PUT {L}/exports/template` read and save the library's export template (`ExportTemplate`, `ExportTemplatePut`: creator, rights, credit, usage terms and `expected_revision`; 409 `revision_conflict`, 422 `validation_failed`), the config kind `export_template`. The front's internal call `export_copy` makes the copies
+(`keep` with tags, `coarse`, `drop` or `strip`; the stored `position` and the `tags` of an entry; `allow_list` makes a share's allow-list copy, which takes no tag) and its `sidecar` call keeps a sidecar under the exports folder; `op.periodic.library_zip_expire` (hourly at minute 45,
 advisory class `LIBRARY_ZIP_EXPIRE` = 93) removes files older than 72 hours.
 
 ## Health report, chapter 9 (lane L-HR)

@@ -79,7 +79,7 @@ with `core_recipe(CoreFlags(...))`.
 | Whole-photo vector (`embed_frame`, search by meaning) | always on | always on | always on | `enable_clip` | core only. Policy `none` stops it being **stored** but the engine still **computes** it (finding F3) | policy `none` ("No vectors now") |
 | Faces (detect) and face vectors | `faces_on` = `OP_FACES_ENABLED` and library `faces_enabled` | not allowed (no face store) | follows the library switch | `enable_faces` | `PATCH .../library/settings` `faces_enabled` | yes: Library settings, "Find faces and group them into people" |
 | Whole-photo text (OCR) | always on, unless staged | not run (workspace engine plan has no `ocr`) | follows library | `enable_ocr` | core only. **No per-library switch** (finding F1) | no |
-| Plate reading (`library_plates` job, engine `region` branch) | runs after a run when the plate detector is installed and mode is not `off` | workspace: only for a profile that marks plate text | follows library | n/a | `PUT .../plate_text/policy` `mode` | yes: "Plate text" in Privacy |
+| Plate reading (`library_plates` job, engine `region` branch) | runs after a run when the plate detector is installed and mode is not `off` | workspace: only for a profile that marks plate text | follows library | n/a | `PUT .../privacy` `plate_mode` | yes: "Plate text" in Privacy |
 | Near-duplicates (pending marks, periodic run over frame vectors) | always queued (`enqueue_pending`) | always queued | always queued | `detect_near_duplicates` | core only | no ingest switch; runs on demand from "Duplicates" |
 | Signals (sharpness, exposure, colours) | always on | not run | follows library | not run | no | no |
 | Clustering (placement at ingest, scheduled refresh) | placement always; refresh unless `clustering.automatic=false` | same | same | n/a | policy `clustering.automatic` stops the refresh only (finding F4) | "Cluster automatically" checkbox |
@@ -142,10 +142,10 @@ with `core_recipe(CoreFlags(...))`.
 
 | Topic | Source read | What it decides here |
 |---|---|---|
-| Immich defaults at v3.4.2 | `server/src/dtos/config.dto.ts` (`export const defaults`), `server/src/utils/misc.ts` (each check is `machineLearning.enabled && <feature>.enabled`), `server/src/services/job.service.ts` (`AssetGenerateThumbnails` queues SmartSearch, AssetDetectFaces and Ocr), all at tag `v3.4.2`; release page `github.com/immich-app/immich/releases/tag/v3.4.2` (18 Nov 2026, Latest) | the "Like Immich" preset and the job and model table in section 4. **Verified 10 Dec** by reading those three files and `gh api repos/immich-app/immich/releases/latest` (`v3.4.2`, published 2026-11-18) |
+| Immich defaults at v3.4.2 | `server/src/dtos/config.dto.ts` (`export const defaults`), `server/src/utils/misc.ts` (each check is `machineLearning.enabled && <feature>.enabled`), `server/src/services/job.service.ts` (`AssetGenerateThumbnails` queues SmartSearch, AssetDetectFaces and Ocr), all at tag `v3.4.2`; release page `github.com/immich-app/immich/releases/tag/v3.4.2` (18 Nov 2026, Latest) | the "Photo library" preset and the job and model table in section 4. **Verified 10 Dec** by reading those three files and `gh api repos/immich-app/immich/releases/latest` (`v3.4.2`, published 2026-11-18) |
 | Prometheus naming and cardinality | prometheus.io "Metric and label naming" (`_total` counters, base units in seconds) and "Instrumentation" (bounded labels) | the per-plan series in section 5.2: label `plan` is bounded by the closed branch vocabulary |
-| Alembic data migrations | Alembic "Operation Reference" (`op.add_column`, `op.execute`) | migrations 0071 (column) and 0072 (data move), section 3.6 |
-| PostgreSQL JSONB | PostgreSQL 18 manual, "JSON Functions and Operators" (`jsonb_set`, `-` operator) | the in-SQL rewrite of stored policies in 0072 |
+| Alembic data migrations | Alembic "Operation Reference" (`op.add_column`, `op.execute`) | migrations 0073 (column) and 0074 (data move), section 3.6 |
+| PostgreSQL JSONB | PostgreSQL 18 manual, "JSON Functions and Operators" (`jsonb_set`, `-` operator) | the in-SQL rewrite of stored policies in 0074 |
 | Repo patterns reused | revisioned policy columns (`src/services/curation/policy_doc_store.py`); served next steps (`suggested_reprocess: ReprocessRequest`); served words (`src/domain/people_words.py`); the reprocess scopes (`src/services/curation/reprocess_models.py`) | sections 3.5 to 3.9 |
 
 No library replaces this logic. It is a closed vocabulary with a small dependency table, written as pure Python
@@ -163,7 +163,7 @@ ProcessingStage = Literal[
     'detect', 'region', 'embed_crops', 'embed_frame', 'faces', 'ocr',
     'near_duplicates', 'signals', 'clustering', 'previews',
 ]
-PresetName = Literal['detect_and_label', 'detect_cluster_label', 'full', 'like_immich', 'custom']
+PresetName = Literal['detect_and_label', 'detect_cluster_label', 'full', 'photo_library', 'custom']
 ChoiceKind = Literal['workspace', 'library']
 ```
 
@@ -179,7 +179,7 @@ importable next to it.
 - **Always run, never switchable:** decode with orientation, the `grid_360` thumbnail with thumbhash, and
   metadata (ExifTool). A photo cannot be stored or shown without them. Immich also always runs its equivalents.
 - **Linked switches, shown but stored elsewhere:**
-  - `plate_text` is the plate-text policy (`PUT .../plate_text/policy`). It is a privacy setting with
+  - `plate_text` is the plate mode of the privacy settings (`PUT .../privacy`). It is a privacy setting with
     retention and purge, so it keeps its own route.
   - `vlm` is `vlm_policy.scope`.
   - The processing view shows both with their state and the settings section that changes them. The processing
@@ -194,7 +194,7 @@ importable next to it.
 | `detect_and_label` | Detect and label | detect, region | detect, region |
 | `detect_cluster_label` | Detect, cluster and label | detect, region, embed_crops, clustering | detect, region, embed_crops, clustering |
 | `full` | Everything | detect, region, embed_crops, embed_frame, faces, ocr, near_duplicates, signals, clustering | detect, region, embed_crops, embed_frame, near_duplicates, clustering |
-| `like_immich` | Like Immich | embed_frame, faces, ocr, near_duplicates, previews | refused: `preset_not_supported` (no face or text store) |
+| `photo_library` | Photo library | embed_frame, faces, ocr, near_duplicates, previews | refused: `preset_not_supported` (no face or text store) |
 | `custom` | Custom | any allowed set | any allowed set |
 
 - **Defaults.** A project with no stored choice reads as `full`, which is today's behavior for both kinds.
@@ -235,7 +235,7 @@ Functions, each raising `ChoiceError(reason, stage)` (a `ValueError`, the shape 
   `preset` and `stages` is given. A stage the kind does not allow is refused with `stage_not_supported`. A stage
   whose need is off is refused with `missing_dependency`, naming the missing stage. A stage set that names `faces`
   while the deployment switch (`OP_FACES_ENABLED`) is off is refused with `faces_disabled`; a preset means its
-  stages this server can run (`preset_stages`), so it leaves `faces` out (section 9). `like_immich` on a workspace is refused with
+  stages this server can run (`preset_stages`), so it leaves `faces` out (section 9). `photo_library` on a workspace is refused with
   `preset_not_supported`. Nothing is added or dropped to make a set valid. The person fixes it, and the preview
   route shows why.
 - `stored_choice(kind, stored: Mapping | None, *, library_faces: bool | None, faces_enabled: bool) -> ProcessingChoice` reads the
@@ -338,7 +338,7 @@ still refused by its own route, as today. For example, the people routes answer 
   `selected` keeps its criteria.
 - `ClusteringPolicy` and `IngestPolicyBody.clustering` are deleted. The `clustering` stage replaces them and is now
   also honored by `place_created` (finding F4).
-- Migration `0072_processing_from_policy` (in `src/db/migrations/versions/`) rewrites stored rows in SQL:
+- Migration `0074_processing_from_policy` (in `src/db/migrations/versions/`) rewrites stored rows in SQL:
   - `mode='lazy'` becomes `processing.stages.embed_crops=false` and `mode='all'`;
   - `mode='none'` becomes `embed_crops=false`, `embed_frame=false` (and `near_duplicates=false`, its dependent) and
     `mode='all'`;
@@ -543,7 +543,7 @@ The backend serves every decision. The frontend renders `ProcessingView` and com
   `src/lib/types_*.ts` duplicates a generated one, it is replaced. The picker uses existing tokens, with no new
   colors.
 
-## 4. Immich parity: the "Like Immich" preset is Immich's backend processing on our engine
+## 4. The "Photo library" preset and the stage-matched comparison cell
 
 Immich v3.4.2 is the latest stable release (GitHub, checked 10 Dec 2026). v4.0.0-rc.1 (7 Dec) is a pre-release.
 After metadata extraction and thumbnails, Immich queues SmartSearch, face detection and OCR for every asset.
@@ -565,10 +565,10 @@ preview JPEG 1440 q80, fullsize off; `transcode` required) and that `AssetGenera
 | OCR (on) | `PP-OCRv5_mobile`; `minDetectionScore` 0.5, `minRecognitionScore` 0.8, `maxResolution` 736 | ocr | PP-OCRv6 medium det + rec (uint8), `ocr_spec()` in `src/services/engine_inference.py` | same vendor and family, different version and size; not matched |
 | Duplicate detection (on; needs CLIP) | CLIP vectors, `maxDistance` 0.01 | near_duplicates | frame vectors, the active near-dup profile | same idea; thresholds and algorithm differ |
 | Video transcoding (on when needed) | `ffmpeg.transcode=required`, H.264 | none (photo sets) | none | out of scope: the sets hold photos only |
-| Object detection, crop embeddings | none | detect, embed_crops | YOLO + crop vectors | off in "Like Immich" |
-| Quality signals | none | signals | `signals` branch | off in "Like Immich" |
+| Object detection, crop embeddings | none | detect, embed_crops | YOLO + crop vectors | off in "Photo library" |
+| Quality signals | none | signals | `signals` branch | off in "Photo library" |
 
-So `like_immich` = `embed_frame, faces, ocr, near_duplicates, previews`. People grouping still runs after ingest
+So `photo_library` = `embed_frame, faces, ocr, near_duplicates, previews`. People grouping still runs after ingest
 while faces are on, as Immich's facial-recognition clustering job does.
 
 ## 5. Measurement
@@ -649,9 +649,9 @@ The cells use the 500-photo public slice of S1 (COCO) as a manifest:
 - `full` with one stage off, for each of: detect (with embed_crops, region and clustering), embed_crops,
   embed_frame (with near_duplicates), faces, ocr, signals;
 - `full+previews`;
-- `detect_and_label`, `detect_cluster_label` and `like_immich`.
+- `detect_and_label`, `detect_cluster_label` and `photo_library`.
 
-Each cell runs once. `full` and `like_immich` run 3 times. Each cell is one exclusive hold of GPU 0 through the
+Each cell runs once. `full` and `photo_library` run 3 times. Each cell is one exclusive hold of GPU 0 through the
 host lock wrapper and stays under 10 minutes.
 
 ### 5.4 Immich comparison cells [P] (card P2 writes them, the measurement wave runs them)
@@ -668,7 +668,7 @@ Today's harness sends no stage choice, and its OP rows run the full pipeline aga
 
 | Cell | Our side | Immich side | Runs |
 |---|---|---|---|
-| `stage-matched` | fresh library; `PUT .../processing {"preset": "like_immich"}`; default encoder (`OP_CORE_ENCODER`, record it) | v3.4.2 defaults (reuse today's default rows only if image digests and host match; else rerun) | S1 ×3, S2 ×1, S6 ×1, S4 ×1 (faces) |
+| `stage-matched` | fresh library; `PUT .../processing {"preset": "photo_library"}`; default encoder (`OP_CORE_ENCODER`, record it) | v3.4.2 defaults (reuse today's default rows only if image digests and host match; else rerun) | S1 ×3, S2 ×1, S6 ×1, S4 ×1 (faces) |
 | `model-matched` | as `stage-matched`, plus `PUT .../library/encoder {"encoder": "mobileclip"}` before ingest: our side runs MobileCLIP2-S2, the cost class closest to Immich's ViT-B-32 (owner answer 10 Dec: no third encoder) | CLIP stays `ViT-B-32__openai`: Immich v3.4.2 ships no MobileCLIP, so the CLIP pair is recorded "not matched: MobileCLIP2-S2 against ViT-B-32, same cost class". `facialRecognition.minScore=0.5` (our `FACE_CONFIDENCE`). OCR stays `PP-OCRv5_mobile` and is recorded as unmatched | S1 ×3 |
 | `immich-rc` (optional, informational) | none (reuse `stage-matched`) | v4.0.0-rc.1 defaults | S1 ×1, labeled "pre-release, not a headline" |
 
@@ -739,9 +739,9 @@ pinned version's docs, and cite the pages in the commit body.
     `docs-site/docs/developer-guide/inference-path.mdx` (line 23 names the schema file);
   - `src/db/models/config.py` (`ProjectSettings.processing`), `src/db/repos/settings.py` (`SETTINGS_COLUMNS`,
     `SettingsRow` and the row builder in `get_settings`), `src/services/projects/clone_settings.py` (copy
-    `processing`), new migration `src/db/migrations/versions/0071_project_processing.py` (down revision
-    `0070_model_suppression_settings`, the repo's one head; written as `op.execute` SQL like `0017e`), and
-    `tests/db/_schema_head.py` (`HEAD` becomes `0071_project_processing`; it is the one place the tests pin the head);
+    `processing`), new migration `src/db/migrations/versions/0073_project_processing.py` (down revision
+    `0072_model_suppression_settings`, the repo's one head; written as `op.execute` SQL like `0017e`), and
+    `tests/db/_schema_head.py` (`HEAD` becomes `0073_project_processing`; it is the one place the tests pin the head);
   - `contracts/openapi/curation.json`, `contracts/ts/*` (regenerated);
   - `scripts/codegen/baselines/*` only if a ratchet entry shrinks.
 - **Not in P1 (moved to the lane that first uses it):** `narrow` and `StageOverride` (P5), `backfill` and
@@ -827,12 +827,12 @@ pinned version's docs, and cite the pages in the commit body.
     `src/services/periodic/cluster_refresh.py`,
     `src/services/library/meanings/build.py`, `src/services/library/plate_job.py`,
     `src/services/curation/workflow_steps.py`;
-  - new migration `src/db/migrations/versions/0072_processing_from_policy.py`;
+  - new migration `src/db/migrations/versions/0074_processing_from_policy.py`;
   - `scripts/codegen/frame_engine_plan_build_cases.py` (line 180 builds `curation_recipe()`),
     `scripts/bench/gpu_prep_parity.py` (line 102, same), `scripts/bench/run_baseline.py`,
     `scripts/bench/baseline_suite.py`, `scripts/bench/suite_ingest.py`;
   - `src/domain/processing_plan.py` (the `ingest_core` clean-up of section 3.3) and `tests/db/_schema_head.py`
-    (`HEAD` becomes `0072_processing_from_policy`);
+    (`HEAD` becomes `0074_processing_from_policy`);
   - frontend policy form only: `frontend/src/lib/components/detector/IngestPolicyForm.svelte`,
     `frontend/src/lib/detector/ingestPolicyController.svelte.ts`, `frontend/src/lib/types_detector.ts`,
     `frontend/src/routes/p/[project]/settings/ingest-policy/ingestPolicyPage.test.ts`;
@@ -863,7 +863,7 @@ pinned version's docs, and cite the pages in the commit body.
   - frontend: `npm run check` and the policy form tests;
   - DB tier, pending wave: `tests/db/test_processing_from_policy_migration.py` (`lazy`, `none` and
     `automatic=false` rows rewritten and reversed);
-  - e2e, pending wave: a `like_immich` library ingest of 20 COCO photos stores no item, no crop vector and no signals
+  - e2e, pending wave: a `photo_library` library ingest of 20 COCO photos stores no item, no crop vector and no signals
     row, and stores frame vectors, faces, text and a `preview_1600`.
 - **Done when:**
   - `rg "'lazy'|'none'\)|clustering\.automatic" src scripts` finds no reader of the retired values;
@@ -895,7 +895,7 @@ pinned version's docs, and cite the pages in the commit body.
     - Save disabled on a 422;
     - (the backfill buttons are P5's: the `backfill` field is added there);
   - `npm run check`, `npm run build`;
-  - e2e, pending wave (Playwright via pytest, `DISPLAY=:11` when headed): pick "Like Immich" on a library, see the
+  - e2e, pending wave (Playwright via pytest, `DISPLAY=:11` when headed): pick "Photo library" on a library, see the
     effects, save (the backfill steps are checked in P5's e2e). Full-page screenshots at desktop width and at 430 px.
 - **Done when:**
   - the unit tests, check and build are green;
@@ -987,7 +987,7 @@ pinned version's docs, and cite the pages in the commit body.
 
 ## 8. Verification: the plan is done when
 
-- A library set to "Like Immich" ingests a photo with the engine plan `embed_frame+faces+face_embed+ocr` plus the
+- A library set to "Photo library" ingests a photo with the engine plan `embed_frame+faces+face_embed+ocr` plus the
   `preview_1600` rendition and no detector call. Its ledger shows `detector` and `signals` as `skipped`/`stage_off`.
   The Processing page lists the effects "Objects", "Clusters" and "Colors, sharpness, culling" as off.
 - Choosing `clustering` without `embed_crops` is refused with 422 `processing_invalid` `missing_dependency`, in the
@@ -1016,11 +1016,11 @@ Answered here from the standards, not asked:
 - The faces switch stays one stored field.
 - Plate reading and VLM stay on their own privacy and policy routes.
 - `lazy`, `none` and `clustering.automatic` are retired with a migration and no shim.
-- `previews` is a new stage, so "Like Immich" does the same work Immich does at ingest.
+- `previews` is a new stage, so "Photo library" does the same work Immich does at ingest.
 - The harness code moves into the repo, and its private runbook and results stay local.
 - Video is out of this plan's scope, and the UI says so.
 - **Faces off for the server (`OP_FACES_ENABLED=false`): a preset means every stage this server can run**
-  (review lane `v8-proc-review`, 11 Dec). `full` and `like_immich` stay available and leave `faces` out
+  (review lane `v8-proc-review`, 11 Dec). `full` and `photo_library` stay available and leave `faces` out
   (`preset_stages`); a library with no stored choice reads as `full`; the faces row is served unavailable with
   "Face recognition is off for this server." A stage set that names `faces` is still refused with `faces_disabled`:
   nothing a person wrote is trimmed. Why: presets are already relative to the kind ("Everything" is "every stage
@@ -1037,7 +1037,7 @@ An independent check of every name, file list and claim against the tree at `84a
 findings, 8 minor. Everything below is already fixed in the sections above.
 
 **Verified as written.** F3 and F4 are both real (file and line in section 1.3). The next free migration is
-`0071` (`0070_model_suppression_settings` is the one head; no other worktree carries a `0071`). The engine's 25
+`0073` (`0072_model_suppression_settings` is the one head; no other worktree carries a `0073`). The engine's 25
 stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the reprocess scope names, the
 `analysis_ledger` kinds (`signals` exists), `READ_ONLY_POST` and the policy-column pattern exist as named.
 `library_ingest` is a new route key (`ALLOWED` has four today). Immich v3.4.2 facts: all verified (section 4).
@@ -1046,7 +1046,7 @@ stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the 
 
 1. The periodic near-duplicate tick is `src/services/periodic/near_dup_ticks.py`, not `src/tasks/near_dup.py`; the
    enqueue has nine callers, so the gate goes once inside `pending.py` (section 3.8, P3).
-2. P1 missed `tests/db/_schema_head.py` (the one pin of the migration head; P1 sets 0071, P3 sets 0072),
+2. P1 missed `tests/db/_schema_head.py` (the one pin of the migration head; P1 sets 0073, P3 sets 0074),
    `scripts/codegen/vulture_whitelist.py`, the dead-model tests in `tests/test_processing_plan.py`,
    `docs-site/docs/developer-guide/inference-path.mdx` and `src/services/projects/clone_settings.py`.
 3. P3 missed three paths that build the ingest service or recipe: `src/tasks/jobs_a_support.py`,

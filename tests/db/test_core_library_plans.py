@@ -19,8 +19,10 @@ from typing import Any, cast
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
+from _app_plan import APP_ROLE, app_explain, app_plan_with_bodies
+from _people_handle import people_from_handle, people_handle
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import core_reads, project_sizes, vector_search
 from src.domain.embedding_spaces import Target
@@ -154,26 +156,36 @@ def _sizes_world(conn: Any) -> None:
     conn.execute('ANALYZE project_data_sizes')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people = seed.seed_people(conn, app_role=APP_ROLE)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
+        'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
+        (people.project,),
+    )
+    _other_projects_world(conn)
+    conn.execute(
+        f'CREATE INDEX ix_face_plan_hnsw ON {people.face_table} '
+        'USING hnsw (embedding halfvec_cosine_ops)'
+    )
+    conn.execute(f'ANALYZE {people.face_table}')
+    seed.text_world(conn, people)
+    _sizes_world(conn)
+    return people_handle(people)
+
+
+PG_SEED = Seed(_seed)
+"""No ``defer_foreign_keys``: ``_other_projects_world`` writes the state rows of other projects past the foreign
+keys under ``session_replication_role = replica`` (they name no face or photo); re-added keys would refuse them."""
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    people = people_from_handle(seed_handle(pg, PG_SEED))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
-            'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
-            (people.project,),
-        )
-        _other_projects_world(conn)
-        conn.execute(
-            f'CREATE INDEX ix_face_plan_hnsw ON {people.face_table} '
-            'USING hnsw (embedding halfvec_cosine_ops)'
-        )
-        conn.execute(f'ANALYZE {people.face_table}')
-        seed.text_world(conn, people)
-        _sizes_world(conn)
         yield conn, people
 
 
@@ -290,17 +302,10 @@ CORE_CASE_IDS = [
 ]
 
 
-@pytest.mark.parametrize('plates', [True, False], ids=['plates', 'no-plates'])
 @pytest.mark.parametrize('case', CORE_CASE_IDS)
-def test_each_core_read_uses_its_index_and_never_scans_a_large_table(
-    planner, case: str, plates: bool
-) -> None:
-    """The word search reads both ways: with plate text matchable and with the query restricted to the other
-    weights (``op_search_query``); a read that takes no ``plates`` argument ignores the second run."""
+def test_each_core_read_uses_its_index_and_never_scans_a_large_table(planner, case: str) -> None:
     conn, people = planner
     name, index, tables, statement, values = next(c for c in _core_cases(people) if c[0] == case)
-    if ':plates' in statement:
-        values = {**values, 'plates': plates}
     sql, bound = _prepared(statement, values)
     if 'public.op_' in sql:
         # the word search's matches come from a definer function: its body's plan is read too

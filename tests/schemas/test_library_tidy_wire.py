@@ -46,6 +46,8 @@ EXPECTED = {
     'AutomationPreview',
     'AutomationRun',
     'AutomationRuns',
+    'ExportTemplate',
+    'ExportTemplatePut',
 }
 
 

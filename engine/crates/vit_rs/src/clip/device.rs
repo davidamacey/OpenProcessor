@@ -55,7 +55,7 @@ fn form(input: ProgramInput, precision: Precision) -> Result<Form, DeviceError> 
         (ProgramInput::Tokens { .. }, Precision::Fp16) => Err(DeviceError::Batch(
             "a tower fed token ids has no FP16 session".into(),
         )),
-        (ProgramInput::Maps(_), _) => Err(DeviceError::Batch(
+        (ProgramInput::Maps(_) | ProgramInput::Values { .. }, _) => Err(DeviceError::Batch(
             "only a tower fed pixels or token ids is served".into(),
         )),
     }
@@ -115,9 +115,9 @@ impl DeviceSession {
     }
 
     /// [`Self::new`] at `precision`. A tower fed pixels captures a graph per batch size at either
-    /// precision; at FP16 an image whose casts flagged a value FP16 cannot hold is rerun alone in
-    /// FP32 ([`Outcome::fell_back`]). Its products are FP32 (no TF32: the MobileCLIP image tower has
-    /// no setting that names it, and its FP32 forward is the exact one). Only a tower fed pixels has
+    /// precision; at FP16 a batch in which an image's casts flagged a value FP16 cannot hold fails
+    /// naming it (`fp16_non_finite`). Its products are FP32 (no TF32: the MobileCLIP image tower has
+    /// no setting that names it). Only a tower fed pixels has
     /// an FP16 session.
     ///
     /// # Errors
@@ -266,7 +266,7 @@ impl DeviceSession {
         Ok(self.run_image_at(batch, input)?.rows)
     }
 
-    /// [`Self::run_image`] with what the precision came to ([`Outcome::fell_back`]).
+    /// [`Self::run_image`] with the precision the rows were computed in ([`Outcome::precision`]).
     ///
     /// # Errors
     ///

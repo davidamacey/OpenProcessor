@@ -169,6 +169,12 @@ describe('the chips of the browse terms', () => {
     expect(t!.without.plate_text_to_check).toBeNull();
   });
 
+  it('names the smile term and takes it out', () => {
+    const smile = term({ smiling: false })[0]!;
+    expect(termText(smile)).toBe('Smile: Not smiling');
+    expect(smile.without.smiling).toBeNull();
+  });
+
   it('shows a grouped filter as one chip that takes it out', () => {
     const [t] = term({ rule: '{"match":"all","rules":[]}' });
     expect(termText(t!)).toBe('Grouped filter');

@@ -22,6 +22,7 @@ from src.core.exceptions import RequestRejectedError
 from src.core.job_start_key import JobStartKey
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._ingest_bulk_models import (
     BulkIngestConfig,
     BulkIngestFailure,
@@ -42,6 +43,7 @@ from src.services.curation.bulk_ingest.source import (
     validate_source,
 )
 from src.services.curation.bulk_ingest.sources import IngestSource, one_shot_source
+from src.services.curation.list_cursor import CursorError
 from src.services.jobs.service import cancel_job
 
 
@@ -119,15 +121,26 @@ async def get_bulk_ingest(run_id: str, session: DbSessionDep) -> BulkIngestRun:
 async def get_bulk_ingest_failures(
     run_id: str,
     session: DbSessionDep,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    cursor: CursorQ = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
 ) -> BulkIngestFailurePage:
-    """The failed images of the run's latest attempt, with the reason for each."""
+    """The failed images of the run's latest attempt, with the reason for each, by file path.
+
+    ``total`` counts every failed image of the run; ``next_cursor`` is the cursor of the next page
+    (``null`` on the last), and a cursor this route did not serve is 400 ``cursor_invalid``."""
     project = current_project_id()
     run = await open_run(session, project, run_id)
-    rows, total = await run_failures(session, project, run, offset=offset, limit=limit)
+    try:
+        rows, total, next_cursor = await run_failures(
+            session, project, run, cursor=cursor, limit=limit
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
     return BulkIngestFailurePage(
-        items=[BulkIngestFailure(**row) for row in rows], total=total, offset=offset, limit=limit
+        items=[BulkIngestFailure(**row) for row in rows],
+        total=total,
+        next_cursor=next_cursor,
+        limit=limit,
     )
 
 

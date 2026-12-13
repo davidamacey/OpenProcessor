@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from typing import Any
 
 import _library_query_seed as seed
@@ -22,6 +23,7 @@ from _app_plan import app_explain, as_app, binds_settings
 from _plan_seed import analyse
 from _research_seed import make_profile
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
@@ -41,6 +43,8 @@ LARGE = {
     'photos',
     'photo_state',
     'photo_signals',
+    'photo_face_traits',
+    'photo_focus_grids',
     'near_dup_members',
     'near_dup_groups',
     'claims',
@@ -83,30 +87,57 @@ def _run(conn: Any, project: Any, profile: tuple[Any, int], status: str) -> Any:
     return row[0]
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed.seed_library_query(conn)
+    seed.face_traits(conn, project)
+    profile = make_profile(conn, project, 'near_dup_profile')
+    runs = [
+        _run(conn, project, profile, status) for status in ('superseded', 'superseded', 'current')
+    ]
+    sizes = (OLDER_GROUPS, OLDER_GROUPS, CURRENT_GROUPS)
+    for run, groups in zip(runs, sizes, strict=True):
+        _groups(conn, project, run, groups, ranked=run == runs[-1])
+    det = analyser(conn, 'signals', 'signals', '1')
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, exposure) '
+            'SELECT photo_key, project_id, %s, (photo_key %% 1000) / 10.0, (photo_key %% 50) / 100.0 '
+            'FROM photos WHERE project_id = %s',
+            (det, project),
+        )
+        conn.execute(
+            'INSERT INTO photo_focus_grids (photo_key, project_id, analyser_id, cols, rows, grid) '
+            "SELECT photo_key, project_id, %s, 4, 4, decode(repeat('80', 16), 'hex') FROM photos "
+            'WHERE project_id = %s',
+            (analyser(conn, 'focus_grid', 'frame_engine_focus_grid', '1'), project),
+        )
+    analyse(
+        conn,
+        'near_dup_runs',
+        'near_dup_groups',
+        'near_dup_members',
+        'photo_signals',
+        'photo_focus_grids',
+    )
+    return {'project': str(project), 'run': str(runs[-1])}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state',
+        'membership_state', 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def library(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_query(conn)
-        profile = make_profile(conn, project, 'near_dup_profile')
-        runs = [
-            _run(conn, project, profile, status)
-            for status in ('superseded', 'superseded', 'current')
-        ]
-        sizes = (OLDER_GROUPS, OLDER_GROUPS, CURRENT_GROUPS)
-        for run, groups in zip(runs, sizes, strict=True):
-            _groups(conn, project, run, groups, ranked=run == runs[-1])
-        det = analyser(conn, 'signals', 'signals', '1')
-        with seed.seed.unchecked_loading(conn):
-            conn.execute(
-                'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, exposure) '
-                'SELECT photo_key, project_id, %s, (photo_key %% 1000) / 10.0, (photo_key %% 50) / 100.0 '
-                'FROM photos WHERE project_id = %s',
-                (det, project),
-            )
-        analyse(conn, 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals')
-        yield conn, project, runs[-1]
+        yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['run'])
 
 
 def _nodes(plan: dict[str, Any]):
@@ -238,6 +269,11 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 repo.member_facts(session, members, plain.where, plain.params),
             )
             await step(
+                'facts of the members with the expression counts',
+                'pk_photo_face_traits',
+                repo.member_facts(session, members, plain.where, plain.params, traits=True),
+            )
+            await step(
                 'groups needing a top',
                 'ix_near_dup_groups_run',
                 repo.groups_needing_a_top(session, run, None, 500),
@@ -289,6 +325,11 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 'culling: signals of photos',
                 'pk_photo_signals',
                 culling.signals_of(session, members),
+            )
+            await step(
+                'culling: focus grids of photos',
+                'pk_photo_focus_grids',
+                culling.focus_grids_of(session, members),
             )
             await step(
                 'culling: groups of photos',

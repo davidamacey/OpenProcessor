@@ -20,6 +20,9 @@ ZIP_KEEP_HOURS: Final = 72
 ZIP_PROGRESS_EVERY: Final = 100
 """Photos between two progress reports of the job (and the size of one slice of its work)."""
 
+ZIP_REDACTION_RETRY_AFTER_S: Final = 30
+"""Seconds a person waits before asking for a zip again while the covered copies of its videos are made."""
+
 KEEP: Final = 'keep'
 COARSE: Final = 'coarse'
 DROP: Final = 'drop'
@@ -108,6 +111,21 @@ def estimate_sentence(n_photos: int, size_bytes: int) -> str:
     )
 
 
+ZIP_REDACTION_PENDING_WORDS: Final = 'Some videos are still being prepared with faces and plates covered. Try again in a few minutes.'
+ZIP_ANALYSIS_PENDING_WORDS: Final = (
+    'Some photos are still being checked for faces and plates. Try again in a few minutes.'
+)
+
+
+def videos_left_out_sentence(n_videos: int) -> str:
+    """What a finished zip says of the videos it left out because their covered copy was not ready when it began."""
+    noun = 'video was' if n_videos == 1 else 'videos were'
+    return (
+        f'{n_videos:,} {noun} still being prepared with faces and plates covered and '
+        f'{"is" if n_videos == 1 else "are"} not in the zip. Make the zip again in a few minutes.'
+    )
+
+
 STATE_LABELS: Final = {
     'queued': 'Waiting to start',
     'running': 'Writing the zip',
@@ -122,6 +140,26 @@ STATE_LABELS: Final = {
 }
 
 
+def _finished_sentence(
+    left_out: int, size_bytes: int | None, *, share: bool, videos_pending: int
+) -> str:
+    kept = f' It is kept for {ZIP_KEEP_HOURS} hours.'
+    if videos_pending:
+        return f'{videos_left_out_sentence(videos_pending)}{kept}'
+    if left_out and share:
+        return (
+            f'{photos_words(left_out)} could not be prepared with fewer details and '
+            f'{"is" if left_out == 1 else "are"} not in the zip.{kept}'
+        )
+    if left_out:
+        return (
+            f'{photos_words(left_out)} could not be put in the zip and '
+            f'{"is" if left_out == 1 else "are"} listed in its manifest.{kept}'
+        )
+    size = '' if size_bytes is None else f' ({size_words(size_bytes)})'
+    return f'The zip is ready{size}.{kept}'
+
+
 def state_sentence(
     state: str,
     *,
@@ -130,25 +168,15 @@ def state_sentence(
     left_out: int,
     size_bytes: int | None = None,
     share: bool = False,
+    videos_pending: int = 0,
 ) -> str:
     """The sentence that goes with a zip's state; a finished zip names its size. A share's zip has a
-    manifest of counts, so its left-out photos are not listed there (``share``)."""
+    manifest of counts, so its left-out photos are not listed there (``share``). ``videos_pending`` of the left-out
+    ones were videos whose covered copy was not ready: the sentence says so and tells to ask again."""
     if state == 'expired':
         return f'The zip was kept for {ZIP_KEEP_HOURS} hours and is gone. Make it again to download it.'
     if state in {'completed', 'completed_with_errors'}:
-        kept = f' It is kept for {ZIP_KEEP_HOURS} hours.'
-        if left_out and share:
-            return (
-                f'{photos_words(left_out)} could not be prepared with fewer details and '
-                f'{"is" if left_out == 1 else "are"} not in the zip.{kept}'
-            )
-        if left_out:
-            return (
-                f'{photos_words(left_out)} could not be put in the zip and '
-                f'{"is" if left_out == 1 else "are"} listed in its manifest.{kept}'
-            )
-        size = '' if size_bytes is None else f' ({size_words(size_bytes)})'
-        return f'The zip is ready{size}.{kept}'
+        return _finished_sentence(left_out, size_bytes, share=share, videos_pending=videos_pending)
     if state in {'running', 'cancelling'}:
         return f'Writing {progress_photos} of {photos_words(n_photos)}.'
     if state == 'failed':
@@ -166,10 +194,13 @@ __all__ = [
     'NOT_ALLOWED_BY_POLICY',
     'STATE_LABELS',
     'STRIP',
+    'ZIP_ANALYSIS_PENDING_WORDS',
     'ZIP_KEEP_HOURS',
     'ZIP_MAX_BYTES',
     'ZIP_MAX_PHOTOS',
     'ZIP_PROGRESS_EVERY',
+    'ZIP_REDACTION_PENDING_WORDS',
+    'ZIP_REDACTION_RETRY_AFTER_S',
     'LocationWords',
     'allowed_values',
     'estimate_sentence',
@@ -177,4 +208,5 @@ __all__ = [
     'size_words',
     'state_sentence',
     'too_many_sentence',
+    'videos_left_out_sentence',
 ]

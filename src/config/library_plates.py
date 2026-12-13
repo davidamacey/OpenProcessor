@@ -32,6 +32,8 @@ PLATE_DETECTOR_FLOOR: Final = 0.5022
 
 VEHICLE_CLASSES: Final = ('car', 'truck', 'bus', 'motorcycle')
 """The names the primary detector stores for a vehicle (the COCO names), compared in lower case."""
+REGION_PLATE_CLASS: Final = 'plate'
+"""The class name of a plate box stored under a vehicle's box of a video's still (a ``region`` still box)."""
 PLATE_LOOKALIKES: Final = {
     'O': '0',
     'Q': '0',

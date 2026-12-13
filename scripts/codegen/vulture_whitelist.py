@@ -31,6 +31,12 @@ _.get_next  # onnxruntime CalibrationDataReader protocol, called by the quantize
 _.rewind  # onnxruntime CalibrationDataReader protocol, called by the quantizer
 _.TritonPythonModel  # Triton's Python backend instantiates the class of this name in a model's model.py
 
+_.on_start  # Locust calls a user class's hook by name (scripts/bench/sqlaudit/load/locustfile.py)
+_.pytest_addoption  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+_.pytest_configure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+_.pytest_unconfigure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+_.pytest_sessionfinish  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+
 # Looked up by string
 _.preset_none  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id
 _.preset_balanced_default  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id
@@ -169,3 +175,4 @@ _.device_summaries  # src/db/repos/phone_uploads.py: called by devices.list_devi
 _.live_original_ids  # src/db/repos/phone_uploads.py: called by backup.check (lane v8-phone-async-hooks)
 _.lock_original  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
 _.requeue_failed  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
+_.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)

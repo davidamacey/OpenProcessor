@@ -5,9 +5,10 @@
 //!
 //! A request line is the JSON object `{"model", "version", "family", "precision", "shapes",
 //! "max_batch", "opt_batch"}`, written as Python's `json.dumps` writes it (the accepted lines of
-//! `tests/golden/engines_needed_cases.json` are this writer's output, byte for byte). An FP16
-//! engine needs its FP32 engine too (the rerun of a flagged image); `auto` precision asks for
-//! both, so the engine of either resolution is built whatever card the build runs on. That holds
+//! `tests/golden/engines_needed_cases.json` are this writer's output, byte for byte). `auto`
+//! precision asks for an FP16 and an FP32 engine, so the engine of either resolution is built
+//! whatever card the build runs on; a named precision asks for its engine only (one precision per
+//! loaded model: no FP32 engine is kept to rerun a flagged image on). That holds
 //! for every family: the detectors (`OP_FRAME_ENGINE_YOLO_PRECISION`), the face networks
 //! (`..._FACES_PRECISION`), the image encoders (`..._ENCODER_PRECISION`) and the OCR networks
 //! with the plate reader (`..._OCR_PRECISION`).
@@ -73,13 +74,15 @@ impl Needed {
     }
 }
 
-/// The precisions a family's engines are built at for `choice`: a network that `auto` keeps FP32
+/// The precisions a family's engines are built at for `choice`: both under `auto` (either
+/// resolution), the named one otherwise; a network that `auto` keeps FP32
 /// ([`Rows::auto_stays_fp32`]) needs no FP16 engine unless `fp16` names it.
 fn precisions(choice: PrecisionChoice, kind: Option<Rows>) -> &'static [Precision] {
     match choice {
         PrecisionChoice::Fp32 => &[Precision::Fp32],
         PrecisionChoice::Auto if kind.is_some_and(Rows::auto_stays_fp32) => &[Precision::Fp32],
-        PrecisionChoice::Auto | PrecisionChoice::Fp16 => &[Precision::Fp16, Precision::Fp32],
+        PrecisionChoice::Auto => &[Precision::Fp16, Precision::Fp32],
+        PrecisionChoice::Fp16 => &[Precision::Fp16],
     }
 }
 
@@ -122,6 +125,8 @@ fn served_shapes(
                 None,
             )))
         }
+        // the landmark models have no TensorRT form: the engine serves them on the rust executor
+        Family::Faces if matches!(architecture, "facemesh_v2" | "blendshape_v2") => Ok(None),
         Family::Faces => {
             let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = manifest_hw(&m).map_err(|e| e.to_string())?;
@@ -132,6 +137,9 @@ fn served_shapes(
                 None,
             )))
         }
+        // no engine recipe builds a reid network's engine until the owner picks weights (plan 14
+        // TK6b); a repository model of it is served from an engine placed beside it, or refused
+        Family::Reid => Ok(None),
         Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
             let choice = settings
                 .rows_precisions()

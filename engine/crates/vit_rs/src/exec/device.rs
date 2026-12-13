@@ -93,7 +93,8 @@ struct Resident {
     bound: Vec<Bound>,
 }
 
-/// A program to load: its key (a bucket's side), the program and its weights by name and values.
+/// A program to load: its key (a PE bucket's position in its spec, 0 for a tower of one program), the
+/// program and its weights by name and values.
 pub(crate) struct Item {
     /// What `run` selects it by.
     pub key: usize,
@@ -239,9 +240,9 @@ fn launch(
     Ok(bound.read_output(runner)?)
 }
 
-/// The math the linear layers of a session at `precision` multiply at. FP16 names none: its rerun is
-/// the exact FP32 forward, so the engine's TF32 setting (the default on compute capability 8.0 and
-/// newer) must not reach it.
+/// The math the linear layers of a session at `precision` multiply at. FP16 names none: its head
+/// island keeps exact FP32 products, so the engine's TF32 setting (the default on compute
+/// capability 8.0 and newer) must not reach it.
 fn products(precision: Precision, named: Math) -> Math {
     match precision {
         Precision::Fp32 => named,
@@ -252,12 +253,14 @@ fn products(precision: Precision, named: Math) -> Math {
 /// The model on a card.
 pub struct DeviceSession {
     set: CapturedSet,
+    /// The `(height, width)` of every bucket; a bucket's position here is its key in `set`.
+    shapes: Vec<(usize, usize)>,
 }
 
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceSession")
-            .field("buckets", &self.set.keys())
+            .field("buckets", &self.shapes)
             .field("precision", &self.set.precision())
             .field("arena_bytes", &self.set.arena_bytes())
             .finish_non_exhaustive()
@@ -285,10 +288,11 @@ impl<S> Clone for ModelFiles<'_, S> {
 impl<S> Copy for ModelFiles<'_, S> {}
 
 /// A label for a program weight in errors and metrics; a bucket's tables carry the bucket.
-fn weight_name(source: &WeightSource, size: usize) -> String {
+fn weight_name(source: &WeightSource, (height, width): (usize, usize)) -> String {
     match source {
         WeightSource::Plain(name) => name.clone(),
-        other => format!("{other:?}@{size}"),
+        other if height == width => format!("{other:?}@{height}"),
+        other => format!("{other:?}@{height}x{width}"),
     }
 }
 
@@ -318,9 +322,9 @@ impl DeviceSession {
     /// [`Precision::Fp16`] the activations are FP16 (products on the tensor cores with FP32
     /// accumulation, layer norm and attention softmax with FP32 statistics, the final
     /// normalisation in FP32), the weights are uploaded as FP16, every bucket's graphs are captured
-    /// at FP16 only, and an image whose casts flagged a value FP16 cannot hold is rerun alone in
-    /// FP32, eagerly ([`Outcome::fell_back`]); `math` then names nothing (the rerun is the exact
-    /// FP32 forward). At [`Precision::Fp32`] it is [`Self::new`]'s forward at `math`.
+    /// at FP16 only, and a batch in which an image's casts flagged a value FP16 cannot hold fails
+    /// naming it (`fp16_non_finite`); `math` then names nothing (the head island keeps exact FP32
+    /// products). At [`Precision::Fp32`] it is [`Self::new`]'s forward at `math`.
     ///
     /// # Errors
     ///
@@ -336,17 +340,17 @@ impl DeviceSession {
         check_batch(max_batch)?;
         let ckpt = weights::read(model.folder, model.manifest, &expected_tensors(model.spec))?;
         let mut items = Vec::new();
-        for &size in &model.spec.buckets {
-            let one = lower(model.spec, size, Stop::Embedding)?;
+        for (key, &hw) in model.spec.buckets.iter().enumerate() {
+            let one = lower(model.spec, hw, Stop::Embedding)?;
             let host = weights::build(&one.weights, &ckpt, model.spec, one.bucket)?;
             items.push(Item {
-                key: size,
+                key,
                 program: one.program,
                 weights: one
                     .weights
                     .iter()
                     .zip(host)
-                    .map(|(plan, values)| (weight_name(&plan.source, size), values))
+                    .map(|(plan, values)| (weight_name(&plan.source, hw), values))
                     .collect(),
             });
         }
@@ -361,7 +365,21 @@ impl DeviceSession {
                 precision == Precision::Fp16,
             ),
         )?;
-        Ok(Self { set })
+        Ok(Self {
+            set,
+            shapes: model.spec.buckets.clone(),
+        })
+    }
+
+    /// The key of the bucket `hw` in the set.
+    pub(super) fn key_of(&self, hw: (usize, usize)) -> Result<usize, DeviceError> {
+        self.shapes.iter().position(|&s| s == hw).ok_or_else(|| {
+            SpecError::UnsupportedBucket {
+                hw,
+                buckets: self.shapes.clone(),
+            }
+            .into()
+        })
     }
 
     /// The precision [`Self::run`] serves.
@@ -370,16 +388,16 @@ impl DeviceSession {
         self.set.precision()
     }
 
-    /// The input sides this session serves.
+    /// The `(height, width)` of every input this session serves.
     #[must_use]
-    pub fn buckets(&self) -> Vec<usize> {
-        self.set.keys()
+    pub fn buckets(&self) -> Vec<(usize, usize)> {
+        self.shapes.clone()
     }
 
-    /// The program of the bucket of side `size`.
+    /// The program of the bucket `hw`, `(height, width)`.
     #[must_use]
-    pub fn program(&self, size: usize) -> Option<&Program> {
-        self.set.program(size)
+    pub fn program(&self, hw: (usize, usize)) -> Option<&Program> {
+        self.key_of(hw).ok().and_then(|key| self.set.program(key))
     }
 
     /// The bytes of the session's one arena allocation.
@@ -395,24 +413,23 @@ impl DeviceSession {
         self.set.load_counts()
     }
 
-    /// Runs `batch` images of planar `uint8` input (`[batch][3][size][size]`) at the bucket of
-    /// side `size` and returns the embeddings, `[batch][output_dim]`, L2-normalised.
+    /// Runs `batch` images of planar `uint8` input (`[batch][3][height][width]`) at the bucket `hw`,
+    /// `(height, width)`, and returns the embeddings, `[batch][output_dim]`, L2-normalised.
     ///
     /// # Errors
     ///
     /// As [`Self::run_at`].
     pub fn run(
         &mut self,
-        size: usize,
+        hw: (usize, usize),
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        Ok(self.run_at(size, batch, input)?.rows)
+        Ok(self.run_at(hw, batch, input)?.rows)
     }
 
-    /// [`Self::run`] with what the precision came to: at FP16 an image that overflowed was rerun
-    /// alone in FP32 and the outcome says so ([`Outcome::fell_back`], [`Outcome::reran`]), so the
-    /// engine can count it.
+    /// [`Self::run`] with the precision the rows were computed in; at FP16 a batch in which an image
+    /// overflowed fails naming it (`PrecisionError::NonFinite`), so the engine fails and counts it.
     ///
     /// # Errors
     ///
@@ -421,18 +438,12 @@ impl DeviceSession {
     /// [`DeviceError::Session`] when a launch or the copy fails.
     pub fn run_at(
         &mut self,
-        size: usize,
+        hw: (usize, usize),
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, DeviceError> {
-        if self.set.program(size).is_none() {
-            return Err(SpecError::UnsupportedBucket {
-                size,
-                buckets: self.set.keys(),
-            }
-            .into());
-        }
-        self.set.run(size, (batch, 3 * size * size), input)
+        let key = self.key_of(hw)?;
+        self.set.run(key, (batch, 3 * hw.0 * hw.1), input)
     }
 }
 
@@ -444,7 +455,7 @@ mod tests {
     fn the_engines_tf32_setting_reaches_an_fp32_session_and_never_an_fp16_one() {
         assert_eq!(products(Precision::Fp32, Math::Tf32), Math::Tf32);
         assert_eq!(products(Precision::Fp32, Math::Fp32), Math::Fp32);
-        // An FP16 session refuses TF32 products (its rerun is the exact forward), and the engine's
+        // An FP16 session refuses TF32 products (its head island is exact FP32), and the engine's
         // PE setting is TF32 on every card from 8.0 up, FP16 included.
         assert_eq!(products(Precision::Fp16, Math::Tf32), Math::Fp32);
     }

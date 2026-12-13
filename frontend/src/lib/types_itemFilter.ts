@@ -123,6 +123,8 @@ export interface ItemFilter {
   max_rank?: number | null;
   min_area?: number | null;
   min_blur_ratio?: number | null;
+  min_box_sharpness?: number | null;
+  max_box_exposure?: number | null;
   needs_new_class?: boolean | null;
   on_negative_frame?: boolean | null;
   open_vocab_set?: string | null;

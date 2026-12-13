@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use frame_engine::video::analyser::FrontCard;
 use frame_engine::video::card::{GpuPixels, GpuSlots};
-use frame_engine::video::ring::{HostContract, Lease, Release, Releaser, Ring};
+use frame_engine::video::ring::{Lease, Release, Releaser, Ring};
 use frame_engine::video::sampling::Geometry;
 use frame_engine::video::stage::{BASE_SLOTS, Halt};
 use gpu_video::session::DecodedFrame;
@@ -25,7 +25,8 @@ pub struct Shown {
 
 impl Shown {
     /// The shown frame of `frame` in a slot of the ring, which it holds until the next load; the
-    /// one held before goes back (its still and tracker reads were host-complete).
+    /// one held before goes back with the readers added to it ([`Shown::add_reader`]; its still
+    /// reads were host-complete).
     ///
     /// # Errors
     ///
@@ -36,8 +37,7 @@ impl Shown {
         frame: &DecodedFrame,
         geometry: &Geometry,
     ) -> Result<(), String> {
-        if let Some(mut held) = self.held.take() {
-            held.add_reader(Release::HostComplete(HostContract::TrackerStepReturned));
+        if let Some(held) = self.held.take() {
             held.release();
         }
         let ring = if let Some((ring, _)) = &self.ring {
@@ -65,6 +65,19 @@ impl Shown {
         }
         self.held = Some(writing.shown());
         Ok(())
+    }
+
+    /// Records how a reader's use of the held frame ends, as the track stage does after a step
+    /// (`TrackCard::release_of_step`); the next load's convert waits for it on the card.
+    ///
+    /// # Panics
+    ///
+    /// Before the first load.
+    pub fn add_reader(&mut self, release: Release<std::sync::Arc<gpu_frame::Event>>) {
+        self.held
+            .as_mut()
+            .expect("a frame was loaded")
+            .add_reader(release);
     }
 
     /// The frame held.

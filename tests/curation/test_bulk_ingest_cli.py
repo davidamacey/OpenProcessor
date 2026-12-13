@@ -116,7 +116,7 @@ def test_a_folder_run_prints_the_outcome_and_exits_zero(
     api.routes[('GET', f'/ingest/bulk/{RUN_ID}')] = (200, _run('completed'))
     api.routes[('GET', f'/ingest/bulk/{RUN_ID}/failures')] = (
         200,
-        {'items': [], 'total': 0, 'offset': 0, 'limit': 20},
+        {'items': [], 'total': 0, 'next_cursor': None, 'limit': 20},
     )
 
     code = cli.main(_args('--folder', '/imgs', '--source', 'cli_test'))

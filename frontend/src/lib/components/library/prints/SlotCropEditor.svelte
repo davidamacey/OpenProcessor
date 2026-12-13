@@ -9,6 +9,7 @@
   import { onDestroy } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import type { PrintSlot } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { moveCrop, photoAspectOf, roundCrop, zoomCrop, type Crop } from './cropMath';
@@ -161,6 +162,7 @@
       onload={loaded}
       data-testid="crop-photo"
     />
+    <RedactLayer boxes={slot.redact} pending={slot.redact_pending} />
     <div
       class="pointer-events-none absolute border-2 border-accent shadow-e2"
       style="left:{pct(crop[0])};top:{pct(crop[1])};width:{pct(

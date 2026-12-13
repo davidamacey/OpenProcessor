@@ -23,10 +23,20 @@ describe('the library layout', () => {
     expect(pane![0]).toContain('aria-label="Library screen"');
   });
 
+  it('opens the one live link of the library and closes it on leaving', () => {
+    expect(layout).toContain('return startLibraryLive();');
+  });
+
   it('positions the scrolling pane so hidden labels clip inside it', () => {
     const pane = layout.match(
       /<div[^>]*overflow-y-auto[^>]*data-testid="library-pane"[^>]*>/s,
     );
     expect(pane![0]).toMatch(/\brelative\b/);
+  });
+
+  it('has a History button in a toolbar above the pane, and opens the panel from it', () => {
+    expect(layout).toMatch(/data-testid="library-history-button"/);
+    expect(layout).toMatch(/icon="history"/);
+    expect(layout).toMatch(/\{#if libraryHistory.open\}\s*<HistoryPanel/);
   });
 });

@@ -1,7 +1,8 @@
 """Every worker whose jobs read a database role's password holds that role's password file.
 
 The password files a service needs are derived from the code, not listed by hand: a source file reads a
-role when it calls ``.password('<role>')``, ``database_url(..., '<role>')`` or the vector engine factory;
+role when it calls ``.password('<role>')``, a call into the connection layer as that role (``database_url(..., 'vector')``,
+``one_off_connection('vector', ...)``, ``server_connection(...)``, ``server_engine(...)``) or the vector engine factory;
 a job handler reaches it through the ``src`` modules it imports (the walk of ``test_vector_role_consumers``);
 the job kind's queue names the workers (by the ``-Q`` of their command) that run it. The restore's prepare
 runs the migrations in ``backup-worker`` (``dump_restore.restore_into`` -> ``roles.ensure_roles``), which
@@ -18,7 +19,11 @@ import pytest
 
 from src.config.job_kinds import KINDS
 from tests.compose._helpers import REPO_ROOT, _load_yaml
-from tests.compose.test_db_secret_mounts import _mounted_roles, _variable_roles
+from tests.compose.test_db_secret_mounts import (
+    _mounted_roles,
+    _variable_roles,
+    reads_through_the_connection_layer,
+)
 from tests.compose.test_vector_role_consumers import (
     ENGINE_FACTORY,
     FILES,
@@ -33,8 +38,8 @@ ROLES = ('owner', 'super', 'vector')
 
 
 def _reads(text: str, role: str) -> bool:
-    if re.search(rf"\.password\(\s*'{role}'", text) or re.search(
-        rf"database_url\([^)]*'{role}'", text
+    if re.search(rf"\.password\(\s*'{role}'", text) or reads_through_the_connection_layer(
+        text, role
     ):
         return True
     return role == 'vector' and re.search(rf'\b{ENGINE_FACTORY}\(', text) is not None

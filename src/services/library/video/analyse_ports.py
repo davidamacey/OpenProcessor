@@ -40,7 +40,7 @@ from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts
 from src.domain.wire_ids import to_wire
-from src.services import engine_inference
+from src.services import engine_faces, engine_inference
 from src.services.core_encoder import encoder_of
 from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.jobs.service import SYSTEM_REQUESTER
@@ -50,6 +50,7 @@ from src.services.library.video import (
     analyse_stills,
     job_common,
     lifecycle,
+    objects_job,
     prompts_job,
     storyboard_job,
 )
@@ -139,6 +140,7 @@ class _Db:
         self.text_analyser = 0
         self.face_analyser = 0
         self.box_analysers: BoxAnalysers | None = None
+        self.object_analyser: int | None = None
         self.values = library_settings.LibraryValues()
 
     async def open(self) -> None:
@@ -148,7 +150,7 @@ class _Db:
             track_model = await self._track_model(session, primary.get(Target.VIDEO_TRACK))
             self.values = await library_settings.read_values(session, self._project)
             self.face_analyser = await face_detector_analyser(
-                session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
+                session, engine_faces.face_spec(engine_faces.FACE_CONFIDENCE)
             )
             self.text_analyser = await photo_text_analyser(session, engine_inference.ocr_spec())
         video_space = primary.get(Target.VIDEO_FRAME)
@@ -173,18 +175,25 @@ class _Db:
 
     async def open_boxes(self, plan: RunChoice, pose: wire.PoseSpec | None) -> None:
         """The analyser of each source whose boxes this run writes: the objects of the detector the engine runs
-        and the people of the pose model, only while the choice keeps stills for labeling."""
-        if not plan.choice.keep_stills:
+        and the people of the pose model, only while the choice keeps stills for labeling. The object analyser alone
+        is also made while the choice runs ``plates`` without keeping stills: the best still of a vehicle track has
+        its ``object`` box written under it."""
+        keep = plan.choice.keep_stills
+        reads_plates = plan.choice.runs('plates')
+        if not keep and not reads_plates:
             return
         by_source: dict[str, int] = {}
         async with self._ctx.session() as session:
             if plan.tasks.object_model is not None:
-                by_source['object'] = await video_object_analyser(session, plan.tasks.object_model)
-            if pose is not None:
+                self.object_analyser = await video_object_analyser(session, plan.tasks.object_model)
+                if keep:
+                    by_source['object'] = self.object_analyser
+            if pose is not None and keep:
                 by_source['pose'] = await get_or_create_analyser(
                     session, kind='detector', name=pose.model, version='', params=pose.to_json()
                 )
-        self.box_analysers = BoxAnalysers(by_source)
+        if keep:
+            self.box_analysers = BoxAnalysers(by_source)
 
     async def facts(self) -> repo.VideoJobFacts | None:
         async with self._ctx.session() as session:
@@ -215,6 +224,7 @@ class _Db:
                 self.spaces,
                 text_analyser=self.text_analyser,
                 box_analysers=self.box_analysers,
+                object_analyser=self.object_analyser,
             )
             if write.start is not None and write.start.reset:
                 await record_ledger(
@@ -417,6 +427,15 @@ async def _follow_ups(
             parent_job_id=run,
         )
         (queued if started else busy).append(kind)
+    if analysed:
+        started = await start_job_or_busy(
+            project,
+            objects_job.JOB_KIND,
+            objects_job.START_KEY.format(run=run),
+            requested_by=SYSTEM_REQUESTER,
+            parent_job_id=run,
+        )
+        (queued if started else busy).append(objects_job.JOB_KIND)
     return {'queued': queued, 'busy': busy, 'not_registered': missing}
 
 
@@ -435,6 +454,15 @@ async def open_db(ctx: JobContext, project: uuid.UUID) -> tuple[_Db, repo.VideoJ
     return None if facts is None else (db, facts)
 
 
+def track_crop_encoder(
+    values: library_settings.LibraryValues, *, has_track_space: bool
+) -> str | None:
+    """The served model of the library's crop encoder (the one its photos' box vectors are made by), which the video
+    engine makes the object tracks' vectors with; ``None`` for a library with no video-track space, whose vectors
+    would be refused at the store."""
+    return encoder_of(chosen_key(values)).crop.model if has_track_space else None
+
+
 def open_ports(
     ctx: JobContext,
     project: uuid.UUID,
@@ -450,6 +478,7 @@ def open_ports(
     image_id = facts.image_id
     project_key = current_project_key()
     store = db.store
+    assert db.spaces is not None  # open() ran
     analyser = analyse_stills.StillAnalyser(
         db.values,
         plan.choice,
@@ -493,4 +522,5 @@ def open_ports(
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),
         plan=plan,
+        crop_encoder=track_crop_encoder(db.values, has_track_space=db.spaces.track is not None),
     )

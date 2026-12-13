@@ -43,13 +43,37 @@ _ACTIONS: dict[ProcessingStage, str] = {
 
 
 def _request(
-    filter_: BackfillFilter, scope: str, embed: BackfillEmbed | None = None
+    filter_: BackfillFilter, scope: str | list[str], embed: BackfillEmbed | None = None
 ) -> BackfillReprocess:
     return BackfillReprocess(
         targets=BackfillTargets(filter=filter_),
-        scopes=[scope],
+        scopes=[scope] if isinstance(scope, str) else scope,
         embed=embed or BackfillEmbed(),
     )
+
+
+def _analysis_reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
+    """The request of a stage that fills a store from the ledger rows of the photos stored without it."""
+    match stage:
+        case 'pose':
+            return _request(
+                BackfillFilter(analysis_pending=[stage], analysis_skipped=[stage]), stage
+            )
+        case 'faces' | 'ocr':
+            return _request(BackfillFilter(analysis_skipped=[stage]), stage)
+        case 'expressions':
+            # the photos stored while the stage was off, and every photo stored before the stage existed
+            return _request(
+                BackfillFilter(analysis_skipped=[stage], analysis_absent=[stage]), stage
+            )
+        case 'signals':
+            # the focus map of the photos measured before it existed rides the same request
+            return _request(
+                BackfillFilter(analysis_skipped=[stage], analysis_absent=['focus']),
+                [stage, 'focus'],
+            )
+        case _:
+            return None
 
 
 def _reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
@@ -63,16 +87,10 @@ def _reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
             return _request(everything, 'embed', BackfillEmbed(only_missing=True, parts=['crop']))
         case 'embed_frame':
             return _request(everything, 'embed', BackfillEmbed(parts=['frame']))
-        case 'pose':
-            return _request(
-                BackfillFilter(analysis_pending=[stage], analysis_skipped=[stage]), stage
-            )
-        case 'faces' | 'ocr' | 'signals':
-            return _request(BackfillFilter(analysis_skipped=[stage]), stage)
         case 'open_vocab':
             return _request(BackfillFilter(open_vocab_status=[NOT_RUN]), 'open_vocab')
         case _:
-            return None
+            return _analysis_reprocess_of(stage)
 
 
 def _near_duplicates_request(kind: ChoiceKind) -> NearDupRunRequest:

@@ -27,7 +27,9 @@ STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
     'embed_crops': 'Object vectors',
     'embed_frame': 'Whole-photo vectors',
     'faces': 'Faces',
+    'expressions': 'Blinks and smiles',
     'ocr': 'Text in photos',
+    'plates': 'Plates',
     'near_duplicates': 'Duplicate stacks',
     'signals': 'Colors and sharpness',
     'clustering': 'Clusters',
@@ -41,7 +43,12 @@ STAGE_DESCRIPTIONS: Final[Mapping[ProcessingStage, str]] = {
     'embed_crops': 'Each detected object gets a vector, which clusters and AI labeling use.',
     'embed_frame': 'Each new photo gets one vector, which search by meaning uses.',
     'faces': 'Faces are found in new photos and grouped into people.',
+    'expressions': (
+        'Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. '
+        'It needs faces.'
+    ),
     'ocr': 'Text in new photos is read so it can be searched.',
+    'plates': 'Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.',
     'near_duplicates': 'New photos are grouped with the photos that look almost the same.',
     'signals': 'Colors, sharpness and exposure are measured for culling.',
     'clustering': 'New objects are placed in clusters when they are added.',
@@ -54,16 +61,15 @@ PRESET_LABELS: Final[Mapping[PresetName, str]] = {
     'detect_and_label': 'Detect and label',
     'detect_cluster_label': 'Detect, cluster and label',
     'full': 'Everything',
-    'like_immich': 'Like Immich',
+    'photo_library': 'Photo library',
     'custom': 'Custom',
 }
 PRESET_DESCRIPTIONS: Final[Mapping[PresetName, str]] = {
     'detect_and_label': 'Find the objects and label them in your own classes. Nothing else is made.',
     'detect_cluster_label': 'Find the objects, group them in clusters and label them cluster by cluster.',
     'full': 'Every stage this project can run, except poses, prompts and large previews.',
-    'like_immich': (
-        'The work Immich does when a photo is added: whole-photo vectors, faces, text, '
-        'duplicates and large previews. No object detection.'
+    'photo_library': (
+        'Whole-photo vectors, faces, text, duplicates and large previews. No object detection.'
     ),
     'custom': 'Pick the stages one by one.',
 }
@@ -73,6 +79,7 @@ FEATURE_LABELS: Final[Mapping[str, str]] = {
     'things': 'Things in photos',
     'near_duplicate_stacks': 'Duplicate stacks',
     'people': 'People',
+    'eye_and_smile': 'Blinks and smiles',
     'text_search': 'Text in photos',
     'colours_culling': 'Colors, sharpness, culling',
     'objects': 'Objects and labels',
@@ -87,12 +94,13 @@ FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'things': 'Things in photos are not found in new photos: whole-photo vectors are off.',
     'near_duplicate_stacks': 'New photos are not grouped into duplicate stacks.',
     'people': 'Faces are not found in new photos, so People does not grow.',
+    'eye_and_smile': 'Closed eyes and smiles are not measured on the faces of new photos.',
     'text_search': 'Text in new photos is not read, so it cannot be searched.',
     'colours_culling': 'Colors and sharpness are not measured for new photos.',
     'objects': 'Objects are not detected in new photos.',
     'clusters': 'New objects are not placed in clusters.',
     'assist_loop': 'AI labeling by cluster has no clusters to work on.',
-    'plates': 'Plate reading finds nothing in new photos: object detection is off.',
+    'plates': 'Plates in new photos are not read, so they cannot be found in plate search.',
     'poses': 'Poses are not found in new photos.',
     'prompt_objects': 'Your prompt set is not run on new photos.',
 }
@@ -102,6 +110,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'missing_dependency': '{stage} must be on first.',
     'stage_not_supported': '{stage} is not available for this kind of project.',
     'faces_disabled': 'Face recognition is off for this server.',
+    'plates_disabled': 'Plate reading is turned off.',
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
     'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
@@ -110,6 +119,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'unknown_class': 'The detector has no class named {stage}.',
     'detector_not_detect': '{stage} is not an object detector.',
     'bad_interval': 'A still every {stage} seconds is not offered.',
+    'no_vehicle_class': 'Plates need a detector that finds cars, trucks, buses or motorcycles.',
 }
 
 AlwaysKey = Literal['decode', 'thumbnails', 'metadata']
@@ -130,9 +140,12 @@ BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'faces': 'Find faces in the photos stored while faces were off.',
     'ocr': 'Read the text of the photos stored while text reading was off.',
     'near_duplicates': 'Group the photos stored before into duplicate stacks.',
-    'signals': 'Measure colors and sharpness of the photos stored without them.',
+    'expressions': 'Measure closed eyes and smiles on the faces found before.',
+    'signals': 'Measure colors, sharpness and the focus map of the photos stored without them.',
     'clustering': 'Place the objects stored before into clusters.',
 }
+
+PLATES_SWITCH_NOTE: Final = 'Plate reading is switched in the privacy settings, not here.'
 
 LINKED_PLATE_TEXT: Final = 'Plate text is set in its own section.'
 LINKED_VLM: Final = 'AI labeling is set in its own section.'
@@ -148,6 +161,7 @@ VIDEO_STAGE_LABELS: Final[Mapping[VideoStage, str]] = {
     'faces': 'Faces',
     'embed_frame': 'Whole-frame vectors',
     'ocr': 'Text in frames',
+    'plates': 'Plates',
     'pose': 'Poses',
     'open_vocab': 'Prompts (SAM 3)',
 }
@@ -156,6 +170,10 @@ VIDEO_STAGE_DESCRIPTIONS: Final[Mapping[VideoStage, str]] = {
     'faces': 'Faces are found in the frames of new videos and grouped into people.',
     'embed_frame': 'Each sampled frame of a new video gets one vector, which search by meaning uses.',
     'ocr': 'Text in the frames of new videos is read so it can be searched.',
+    'plates': (
+        'Plates on the vehicles in new videos are read from the best still of each vehicle, one of the stills '
+        'sampled while it is tracked, so a vehicle seen for less than one sampling interval may never be read.'
+    ),
     'pose': (
         'Key points of the people in sampled frames are found, on the stills kept for labeling.'
     ),
@@ -181,6 +199,8 @@ VIDEO_FEATURE_LABELS: Final[Mapping[str, str]] = {
     'video_people': 'People in videos',
     'video_meaning': 'Search by meaning in videos',
     'video_text': 'Text in videos',
+    'video_plates': 'Plates in videos',
+    'video_following': 'Following vehicles in videos',
     'video_poses': 'Poses in videos',
     'video_prompts': 'Prompts on videos',
 }
@@ -194,6 +214,12 @@ VIDEO_FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     ),
     'video_meaning': 'Newly analyzed videos cannot be found by meaning.',
     'video_text': 'Text in newly analyzed videos is not read, so it cannot be searched.',
+    'video_plates': (
+        'Plates in newly analyzed videos are not read, so they cannot be found in plate search or followed.'
+    ),
+    'video_following': (
+        'Vehicles in newly analyzed videos are not tracked, so following cannot be checked.'
+    ),
     'video_poses': 'Poses are not found in newly analyzed videos.',
     'video_prompts': 'Your prompt set is not run on newly analyzed videos.',
 }
@@ -202,6 +228,7 @@ VIDEO_BACKFILL_SENTENCES: Final[Mapping[VideoStage, str]] = {
     'faces': 'Find faces in the videos analyzed while faces were off.',
     'embed_frame': 'Make whole-frame vectors for the videos analyzed without them.',
     'ocr': 'Read the text of the videos analyzed while text reading was off.',
+    'plates': 'Read the plates of the videos analyzed without them.',
 }
 VIDEO_ENGINE_NOTE: Final = 'No video engine here can run this; videos will wait.'
 # What the Processing page says when a video task runs although the photo task of the same name is off.

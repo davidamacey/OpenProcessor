@@ -12,8 +12,6 @@
 //!   to and from the FP32 island of the heads, which the FP16 lowering needs around the convolution.
 //! - [`se_gate`]: `convmma_se_gate_f16`, a squeeze-excite block's global pool and its two 1 x 1
 //!   convolutions in one launch, the bytes of the three launches it replaces (plan 12 K2).
-//! - [`vtrans`]: `convmma_vtrans_f16`, the value transpose arm A of K7 needs, so the
-//!   attention's two products run on [`conv_mma`] through the stride trick.
 //!
 //! The kernels need `mma.sync` and `cp.async`, which cuda-oxide only emits for sm_80 and newer:
 //! the sm_75 variant of this area traps and the host never loads it (`gpu_nn::kernels::convmma`
@@ -40,7 +38,6 @@ pub mod attn_flash;
 pub mod conv_mma;
 pub mod layers;
 pub mod se_gate;
-pub mod vtrans;
 
 /// The `act` code of the convolution's per-channel `PReLU` epilogue (the codes 0 to 5 are
 /// `common::activate`'s and `epilogue`'s); the slope operand is read only with this code.

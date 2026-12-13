@@ -19,7 +19,8 @@ import numpy as np
 import psycopg
 import pytest
 from _app_plan import app_explain
-from _vector_world import fill_vectors, service_env
+from _vector_world import WORLD_TABLES, fill_vectors, search_world_seed, service_env
+from fixtures.seed_cache import Seed
 
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.vector_stream import (
@@ -45,6 +46,14 @@ if TYPE_CHECKING:
 
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    return search_world_seed(conn)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+
 
 FILTER = 's.class_id = 1'
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 import numpy as np
+from _switch_sets import faces_switch
 from PIL import Image
 
 from src.config import CurationConfig, DetectionProfile
@@ -154,10 +155,13 @@ def bound_recipe(
     ``stages_off`` is turned off, with the stages that need it (a request's override)."""
     kind = kind or current_project().record.kind
     choice = stored_choice(
-        kind, None, library_faces=None if kind == 'workspace' else True, faces_enabled=True
+        kind,
+        None,
+        allowed=faces_switch(True),
+        on=faces_switch(None if kind == 'workspace' else True),
     )
     if stages_off:
-        choice = narrow(choice, dict.fromkeys(stages_off, False), faces_enabled=True).choice
+        choice = narrow(choice, dict.fromkeys(stages_off, False)).choice
     return curation_recipe(install_encoder() if kind == 'library' else None, choice)
 
 
@@ -212,7 +216,7 @@ def project_has_no_stored_choice(monkeypatch: Any) -> None:
 
     async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
         faces = None if kind == 'workspace' else True
-        choice = stored_choice(kind, None, library_faces=faces, faces_enabled=True)
+        choice = stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces))
         return StoredProcessing(choice, 1, SimpleNamespace(library={}, processing=None))  # type: ignore[arg-type]
 
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)

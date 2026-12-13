@@ -1,6 +1,7 @@
 //! The face networks' TensorRT side without a card: the empty tails over the `rust` programs' own
-//! output buffers, the checks of an engine's record, the lease from a record, and the FP32 rerun of
-//! a flagged image on the full read and on the compact read.
+//! output buffers, the checks of an engine's record, the lease from a record, and the
+//! `fp16_non_finite` refusal of a call holding a flagged image, on the full read and on the compact
+//! read (no FP32 rerun: one precision per loaded model).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -9,7 +10,7 @@ use gpu_nn::net::cuda::{ImageRows, KeptRows, TrunkRead};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::models::trt::detect::{OpenRerun, Rerun, RerunCounts};
+use crate::models::non_finite::NonFinite;
 use crate::models::trt::engine_json::read_engine_json;
 
 const MAX_BATCH: usize = 4;
@@ -226,62 +227,39 @@ impl TrunkRun for Canned {
 struct Rig {
     faces: TrtFaces,
     asked: Asked,
-    reran: Asked,
-    opened: Arc<Mutex<usize>>,
     metrics: crate::models::ModelMetrics,
 }
 
 const BY: &str = "face";
 
-fn counts(metrics: &crate::models::ModelMetrics) -> RerunCounts {
+fn non_finite_of(metrics: &crate::models::ModelMetrics) -> u64 {
     let by = crate::models::metrics::ByModel {
         model: BY.to_owned(),
     };
-    RerunCounts {
-        batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
-        images: metrics.fp16_reruns.get_or_create(&by).clone(),
-    }
+    metrics.fp16_non_finite.get_or_create(&by).get()
 }
 
-fn reruns_of(metrics: &crate::models::ModelMetrics) -> u64 {
-    let by = crate::models::metrics::ByModel {
-        model: BY.to_owned(),
-    };
-    metrics.fp16_reruns.get_or_create(&by).get()
-}
-
-/// A detector over `primary`, whose FP32 engine answers `fp32` for the one image it is asked.
-fn rig(tails: FaceTails, primary: Canned, fp32: Vec<f32>) -> Rig {
-    let reran = Arc::<Mutex<Vec<_>>>::default();
-    let opened = Arc::new(Mutex::new(0));
-    let (r, o) = (Arc::clone(&reran), Arc::clone(&opened));
-    let open: OpenRerun = Box::new(move || {
-        *o.lock().expect("lock") += 1;
-        Ok(Box::new(Canned {
-            rows: fp32.clone(),
-            flagged: Vec::new(),
-            compact: Vec::new(),
-            asked: Arc::clone(&r),
-        }) as Box<dyn TrunkRun>)
-    });
+/// A face network over `primary`, counting its non-finite images.
+fn rig(tails: FaceTails, primary: Canned) -> Rig {
     let metrics = crate::models::ModelMetrics::default();
-    let reruns = Reruns::new(Some(Rerun::new(open)), counts(&metrics));
+    let counted = NonFinite::of(&metrics, &gpu_runtime::ModelId::new(BY));
     let asked = Arc::clone(&primary.asked);
     Rig {
-        faces: TrtFaces::new(Box::new(primary), reruns, tails),
+        faces: TrtFaces::new(Box::new(primary), counted, tails),
         asked,
-        reran,
-        opened,
         metrics,
     }
 }
 
+/// Values of one image's answer at the first shape.
 fn per_image(tails: &FaceTails) -> usize {
-    tails.values_per_image(0)
+    let tail = &tails.tails[0];
+    let desc = tail.buffers[tail.output.0 as usize];
+    desc.rows * desc.c
 }
 
 #[test]
-fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
+fn a_flagged_image_fails_its_call_with_fp16_non_finite_and_is_counted() {
     let tails = scrfd_tails();
     let each = per_image(&tails);
     let image = |v: f32| vec![v; each];
@@ -291,44 +269,28 @@ fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
         compact: Vec::new(),
         asked: Arc::default(),
     };
-    let mut rig = rig(tails, primary, image(9.0));
+    let mut rig = rig(tails, primary);
     let bytes = 3 * HW.0 * HW.1;
-    // two calls: one of two images, one of one image
+    // two calls: one of two images, one of one image; image 2 is the second call's
     let parts = [
         DeviceSource::new(0x1000_0000, 2 * bytes),
         DeviceSource::new(0x2000_0000, bytes),
     ];
-    for _ in 0..2 {
-        let rows = rig
-            .faces
-            .rows(&[3, 64, 64], 3, &parts)
-            .expect("the settled rows");
-        assert_eq!(rows.len(), 3 * each);
-        assert_eq!(
-            [rows[0], rows[each], rows[2 * each]],
-            [1.0, 2.0, 9.0],
-            "the flagged image's rows are the rerun's"
-        );
-    }
-    assert_eq!(
-        *rig.opened.lock().expect("lock"),
-        1,
-        "the engine opens once"
-    );
-    let reran = rig.reran.lock().expect("lock").clone();
-    assert_eq!(reran.len(), 2);
+    let refused = rig.faces.rows(&[3, 64, 64], 3, &parts);
     assert!(
-        reran
-            .iter()
-            .all(|r| *r == ("full", 0, 1, vec![(0x2000_0000, bytes)])),
-        "only image 2, alone, from its own range: {reran:?}"
+        matches!(&refused, Err(Fault::Refused { job: 1, message }) if message.starts_with("fp16_non_finite")),
+        "{refused:?}"
     );
-    assert_eq!(reruns_of(&rig.metrics), 2);
-    assert_eq!(rig.asked.lock().expect("lock").len(), 2);
+    assert_eq!(non_finite_of(&rig.metrics), 1);
+    assert_eq!(
+        rig.asked.lock().expect("lock").len(),
+        1,
+        "one run, nothing run again"
+    );
 }
 
 #[test]
-fn a_flagged_image_of_a_compact_read_comes_back_as_the_whole_rerun_and_the_others_as_read() {
+fn a_flagged_image_of_a_compact_read_fails_its_call_and_is_never_answered() {
     let tails = scrfd_tails();
     let each = per_image(&tails);
     let kept = ImageRows::Kept(KeptRows {
@@ -338,33 +300,18 @@ fn a_flagged_image_of_a_compact_read_comes_back_as_the_whole_rerun_and_the_other
     let primary = Canned {
         rows: Vec::new(),
         flagged: vec![1],
-        compact: vec![
-            Some(kept.clone()),
-            None,
-            Some(ImageRows::Whole(vec![0.25; each])),
-        ],
+        compact: vec![Some(kept), None, Some(ImageRows::Whole(vec![0.25; each]))],
         asked: Arc::default(),
     };
-    let mut rig = rig(tails, primary, vec![9.0; each]);
+    let mut rig = rig(tails, primary);
     let bytes = 3 * HW.0 * HW.1;
     let parts = [DeviceSource::new(0x1000_0000, 3 * bytes)];
-    let (floor, images) = rig
-        .faces
-        .compact_rows(&[3, 64, 64], 3, &parts)
-        .expect("a compact read")
-        .expect("this detector has one");
-    assert_eq!(floor, FLOOR);
-    assert_eq!(images.len(), 3);
-    assert_eq!(images[0], kept);
-    assert_eq!(images[1], ImageRows::Whole(vec![9.0; each]));
-    assert_eq!(images[2], ImageRows::Whole(vec![0.25; each]));
-    let reran = rig.reran.lock().expect("lock").clone();
-    assert_eq!(
-        reran,
-        [("full", 0, 1, vec![(0x1000_0000 + bytes as u64, bytes)])],
-        "image 1 alone, from its own range"
+    let refused = rig.faces.compact_rows(&[3, 64, 64], 3, &parts);
+    assert!(
+        matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.contains("1 image(s)")),
+        "{refused:?}"
     );
-    assert_eq!(reruns_of(&rig.metrics), 1);
+    assert_eq!(non_finite_of(&rig.metrics), 1);
     let asked = rig.asked.lock().expect("lock").clone();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].0, "compact");
@@ -384,7 +331,7 @@ fn a_session_without_a_floor_answers_no_compact_read_and_runs_nothing() {
             compact: Vec::new(),
             asked: Arc::default(),
         };
-        let mut rig = rig(tails, primary, Vec::new());
+        let mut rig = rig(tails, primary);
         let parts = [DeviceSource::new(
             0x1000_0000,
             3 * trailing[1] as usize * trailing[2] as usize,
@@ -396,12 +343,12 @@ fn a_session_without_a_floor_answers_no_compact_read_and_runs_nothing() {
                 .is_none()
         );
         assert!(rig.asked.lock().expect("lock").is_empty(), "nothing ran");
-        // the full read still works, and a clean batch opens no FP32 engine
+        // the full read still works, and a clean batch counts nothing
         assert_eq!(
             rig.faces.rows(&trailing, 1, &parts).expect("rows").len(),
             each
         );
-        assert_eq!(*rig.opened.lock().expect("lock"), 0);
+        assert_eq!(non_finite_of(&rig.metrics), 0);
     }
 }
 
@@ -415,7 +362,7 @@ fn a_shape_the_engine_was_not_built_for_is_refused_and_an_unflagged_blank_image_
         compact: vec![None],
         asked: Arc::default(),
     };
-    let mut rig = rig(tails, primary, Vec::new());
+    let mut rig = rig(tails, primary);
     let parts = [DeviceSource::new(0x1000_0000, 3 * 64 * 64)];
     assert!(matches!(
         rig.faces.rows(&[3, 32, 32], 1, &parts),
@@ -425,28 +372,4 @@ fn a_shape_the_engine_was_not_built_for_is_refused_and_an_unflagged_blank_image_
         rig.faces.compact_rows(&[3, 64, 64], 1, &parts),
         Err(Fault::Failed(m)) if m.contains("no rows and no flag")
     ));
-}
-
-#[test]
-fn an_fp32_engine_with_no_rerun_path_never_answers_a_flagged_image() {
-    let tails = scrfd_tails();
-    let each = per_image(&tails);
-    let primary = Canned {
-        rows: vec![f32::NAN; each],
-        flagged: vec![0],
-        compact: Vec::new(),
-        asked: Arc::default(),
-    };
-    let metrics = crate::models::ModelMetrics::default();
-    let mut faces = TrtFaces::new(
-        Box::new(primary),
-        Reruns::new(None, counts(&metrics)),
-        tails,
-    );
-    let parts = [DeviceSource::new(0x1000_0000, 3 * 64 * 64)];
-    assert!(matches!(
-        faces.rows(&[3, 64, 64], 1, &parts),
-        Err(Fault::Failed(m)) if m.contains("no FP16 guard")
-    ));
-    assert_eq!(reruns_of(&metrics), 0);
 }

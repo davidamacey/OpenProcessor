@@ -3,35 +3,10 @@ import SwiftUI
 /// What the person sets for this iPhone, the way out, and what this app is.
 struct SettingsView: View {
   @Environment(AppModel.self) private var model
-  // periphery:ignore - read through its projected value (`$confirmingSignOut`), which the index does not count
-  @State private var confirmingSignOut = false
-  // periphery:ignore - read through its projected value (`$confirmingChange`), which the index does not count
-  @State private var confirmingChange = false
 
   var body: some View {
-    SettingsForm(model: model, confirmingSignOut: $confirmingSignOut, confirmingChange: $confirmingChange)
+    SettingsForm(model: model)
       .navigationTitle("Settings")
-      .confirmationDialog(
-        "Sign out of this library?", isPresented: $confirmingSignOut, titleVisibility: .visible
-      ) {
-        Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-        Button("Cancel", role: .cancel) {}
-      } message: {
-        Text("This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay.")
-      }
-      .confirmationDialog(
-        "Change library?", isPresented: $confirmingChange, titleVisibility: .visible
-      ) {
-        Button("Change library", role: .destructive) { Task { await model.changeLibrary() } }
-          .accessibilityIdentifier("settings.changelibrary.confirm")
-        Button("Cancel", role: .cancel) {}
-      } message: {
-        Text(
-          """
-          The new library gets its own backup. Photos already backed up stay in this library, \
-          and the waiting list for this library on this iPhone is cleared.
-          """)
-      }
       .alert(
         "Could not change library",
         isPresented: Binding(
@@ -56,8 +31,8 @@ struct SettingsView: View {
 /// The switches, each stored by `@AppStorage` in the app's defaults under its stable name.
 private struct SettingsForm: View {
   let model: AppModel
-  @Binding var confirmingSignOut: Bool
-  @Binding var confirmingChange: Bool
+  @State private var confirmingSignOut = false
+  @State private var confirmingChange = false
   @AppStorage private var wifiOnly: Bool
   @AppStorage private var cellular: Bool
   @AppStorage private var icloudOriginals: Bool
@@ -66,10 +41,8 @@ private struct SettingsForm: View {
   @AppStorage private var deleteSyncUp: Bool
   @AppStorage private var deleteSyncDown: Bool
 
-  init(model: AppModel, confirmingSignOut: Binding<Bool>, confirmingChange: Binding<Bool>) {
+  init(model: AppModel) {
     self.model = model
-    _confirmingSignOut = confirmingSignOut
-    _confirmingChange = confirmingChange
     let defaults = model.environment.defaults
     typealias Key = DeviceSettings.Key
     typealias Initial = DeviceSettings.Default
@@ -151,6 +124,27 @@ private struct SettingsForm: View {
       } header: {
         Text("About")
       }
+    }
+    .confirmationDialog(
+      "Sign out of this library?", isPresented: $confirmingSignOut, titleVisibility: .visible
+    ) {
+      Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay.")
+    }
+    .confirmationDialog(
+      "Change library?", isPresented: $confirmingChange, titleVisibility: .visible
+    ) {
+      Button("Change library", role: .destructive) { Task { await model.changeLibrary() } }
+        .accessibilityIdentifier("settings.changelibrary.confirm")
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text(
+        """
+        The new library gets its own backup. Photos already backed up stay in this library, \
+        and the waiting list for this library on this iPhone is cleared.
+        """)
     }
   }
 }

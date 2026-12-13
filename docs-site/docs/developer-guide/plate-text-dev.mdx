@@ -13,7 +13,7 @@ behavior in
 
 | Purpose | Route |
 |---|---|
-| Mode, ceiling, effective mode, revision | `GET {P}/plate_text/policy`; `PUT {P}/plate_text/policy` |
+| Plate mode, ceiling, effective mode, display actions, revision | `GET {P}/privacy`; `PUT {P}/privacy` |
 | One group per folded text | `GET {P}/plate_text/groups` (paged; none while the effective mode is `off`) |
 | Labels and help lines | `GET {P}/plate_text/words` |
 | Read the boxes again | `POST {P}/region_text/reread` (202, a job; reads accepted stored boxes, validated ones too, and writes only readings; run counts `boxes_read`, `typed_skipped`, `claim_only`, `changed_skipped`, `unreadable`) |
@@ -36,21 +36,93 @@ behavior in
   rows (`reader` `ocr` or `line_reader`, general like `box_texts`) and the folded reading sits on the box beside the
   generated keys (`text_fold`, `text`, `text_tier`, `text_choice`, `text_disagreement`, `text_reader`,
   `text_conf_char_min`). A video object track carries where and when it was seen (`start_utc`, `end_utc`, three
-  positions, `path_m`), its `sample_boxes` and its `best_still_box_key`. Revision 0080 creates all of it and the
+  positions, `path_m`), its `sample_boxes` and its `best_still_box_key`. Revision 0082 creates all of it and the
   analyzer kinds `video_track_places` and `video_object_reads`.
 - **Look-alike characters are a search key, not a merge.** `O Q D` read as `0`, `I` as `1`, `Z` as `2`, `S` as `5`, `G`
   as `6` and `B` as `8` (`PLATE_LOOKALIKES` in `src/config/library_plates.py`). The key of a fold is
-  `lookalike_key` in `src/domain/region_text.py`; its SQL twin is `txt.lookalike_key` (revision 0079), the same eight
+  `lookalike_key` in `src/domain/region_text.py`; its SQL twin is `txt.lookalike_key` (revision 0081), the same eight
   replacements over a string the fold already produced, so the two agree on every input. Stored folds, entries and
   the word-search document never change: two different real plates stay two entries (`ABD123` and `AB0123` are
   two vehicles) and only a search compares keys. The video rows carry the key and its two-edit deletion keys as
   generated columns (`text_key`, `text_del_keys`); the search copy `txt.item_box_text` holds keys instead of strict
-  folds (`_PUT_BOX_TEXT` in `src/db/repos/text_search.py` aggregates `txt.lookalike_key(text_fold)`, and 0079
+  folds (`_PUT_BOX_TEXT` in `src/db/repos/text_search.py` aggregates `txt.lookalike_key(text_fold)`, and 0081
   refreshed the existing copies in chunks); `box_state` has the expression index `ix_box_state_text_key`.
 - **Row-level security and the key.** `txt.lookalike_key` is not `LEAKPROOF` (only a superuser may set it), so a
   qual that calls it on a column is not an index condition for the application role; equality on the stored columns
   (`text_fold`, `text_key`) is. A read that must stay narrow at scale compares the plain columns or goes through a
   definer function, as the fragment and near searches do (`docs/performance/rls_and_query_plans.md`).
+
+### Video tracks: time and place (plan 15)
+
+- **Per-sample boxes.** While a video is analyzed, `Carry.track_samples` (`src/services/library/video/analyse_window.py`)
+  collects, for every open object track and whatever the choice keeps, the box the engine gave on each sampled still
+  as flat `t_s, x1, y1, x2, y2`. When the engine ends the track the window writes them to
+  `video_object_tracks.sample_boxes` (`TrackWrite.sample_boxes`). A track keeps at most `MAX_FRAMES_PER_VIDEO` samples
+  and the carry is cleared when a stream starts, so memory is bounded by the open tracks and a resumed stream never
+  hands an old stream's boxes to a track of the same number. The redaction track and the poster boxes read this column.
+- **Time and place.** The pure rules are in `src/domain/track_place.py`: `start_utc`/`end_utc` are the video's start on
+  the clock plus the track's seconds (no clock, no time), and the camera's position at the start, end and best moment
+  comes from the video's GPS segments on its own timeline (`src/domain/video_track_time.py`). A position is
+  interpolated only inside one segment; a moment in the gap between segments or outside them has none. A library that
+  stores coarse positions is never interpolated (the nearest stored point is the position), and a `drop` library has no
+  points and so no position. `path_m` is the distance the camera traveled while the track lasted, summed along each
+  segment; a gap is not traveled.
+- **The pass.** `library_video_objects` (`src/services/library/video/objects_job.py`, task `op.library_video.objects`
+  on the library queue) is one project-wide job in the exclusive group `region_text_write`, so no purge or re-read runs
+  beside it. Its work list is the analysis ledger: analyzed videos whose `video_track_places` row is missing, belongs to
+  another analyzer or is not `done`. The step (`track_places.place_video`) runs one transaction per video: it locks the
+  video's row `FOR SHARE` (a re-analysis rewinds that row in its first window, so either it waits for the step or the
+  step sees the video as not analyzed and writes nothing), writes the track columns and the ledger row together. The
+  job walks the keys in order, then asks the list again from the start and ends only when a whole walk settles
+  nothing, so a video analyzed again while it ran is not missed. The analysis job's follow-ups start it
+  (`analyse_ports._follow_ups`, the analysis job's id is the idempotency key); a start that finds the group busy is
+  not an error.
+- **Re-analysis keeps it honest.** `reset_for_analysis` forgets both follow-up ledger rows (`video_track_places`,
+  `video_object_reads`) of the videos it resets, and `replace_still_boxes` forgets `video_object_reads` when a window
+  rewrites the `object` boxes (their `region` rows go with them by cascade). The forget lives in the repository
+  functions, so no caller can skip it.
+
+### Video plates (plan 15)
+
+- **The best still of a vehicle track.** While the video's choice runs `plates`, `Carry.vehicle_picks`
+  (`analyse_window.py`) keeps for each open track whose class is a vehicle (`VEHICLE_CLASSES`, compared in lower case)
+  the sampled still where the track's box is tallest in native pixels (a tie: the higher score, then the earlier
+  still). The still is kept as a poster candidate is. A pick a taller one replaces is deleted after the commit unless
+  the poster, the fallback, a face, a box, another track's pick or the final pick of an ended track holds it, and
+  the same window's transaction sets `video_frames.still_key` back to `NULL` for every deleted still (the poster
+  candidates' superseded stills too, which closes the gap of a frame naming a deleted file). The picks are not in the
+  checkpoint and `Carry.start_stream` drops them when a stream starts (the engine numbers its tracks afresh), so at
+  worst one extra still stays kept per track. When the
+  engine ends a track its pick travels with it (`TrackWrite.best_still`); the window writes the `object` still box of
+  that frame (`uq_video_still_boxes_frame_source`, the ordinal of the engine's answer; left alone when `keep_stills`
+  already wrote it) and `video_object_tracks.best_still_box_key`. A run that keeps no stills for labeling still makes
+  the object analyzer for this.
+- **Step 2 of the pass.** After step 1, while the library's `plates` stage is on and the plate detector is
+  installed, `library_video_objects` takes the analyzed videos whose analysis ran `plates` and whose
+  `video_object_reads` ledger row is not `done` for the current analyzer (`video_plate_reads.videos_needing_reads`).
+  `video_plates.read_video` reads each vehicle track's best still from the store, groups the tracks that share a still
+  and calls the plate detector once per still, on the whole still and on a cut of each vehicle at least
+  `PLATE_VEHICLE_MIN_PX` long (`RegionDetector.detect_batch_multi`), with the pure steps the photo pass uses
+  (`src/domain/plate_finds.py`). The best `BOXES_PER_VEHICLE` plates of a vehicle become `region` still boxes under
+  its `object` box (their ordinals continue through the still, which the unique index needs); plates at least
+  `PLATE_READ_MIN_PX` high are read by both readers from cuts of the still (`read_item` on a `ReadableItem` named by
+  the video's id and the still's key, as a video face is cut) and stored in `still_box_texts`; the fold under
+  `fold_context` puts the winning reading on the box.
+- **One transaction per video, none across an engine call.** The stills are searched and read first. Then one
+  transaction locks the video's row, the privacy row (`plate_mode_for_share`) and the vehicle boxes `FOR SHARE`,
+  replaces the video's plates (`replace_region_boxes`: the old `region` rows go with their readings by the cascade)
+  and settles the ledger row with the photo pass's reasons (`no_vehicle`, `no_plate`, `below_read_floor`;
+  `file_missing` for a kept still that is gone). A rewound analysis, a plate mode that turned `off` or a vehicle box a
+  window rewrote while the engine worked writes nothing and leaves the row open. An engine that is down raises and
+  the job retries; it never records "nothing found" it did not look for. The analyzer of the ledger row is made from
+  both parameter sets of the photo pass (`video_plates.params_of`), so a changed detector, floor, reader or text rule
+  reads the videos again.
+- **The two passes hand over.** `library_plates` and `library_video_objects` are in one exclusive group, so a pass
+  cannot start the other while it runs (the start answers `job_busy`). The task wrapper calls the hook of
+  `register_job(..., after_end=...)` once the job's terminal state is written
+  (`region_chain.after_pass`): a pass that completed starts the other when its `wants_run` says work waits. A
+  start that finds the group busy again is not an error, because each pass's work list is the ledger and the next
+  trigger finds the same work. Turning plate reading back on starts both (`privacy_policy._start_plate_passes`).
 
 ## Privacy rules a change must keep
 
@@ -62,9 +134,11 @@ behavior in
   ceiling `OP_PLATE_TEXT_MAX_MODE` is 422 `plate_text_mode_above_ceiling`; a typed reading under
   `off` is 400 `plate_text_off`.
 - While the effective mode is `off`, a reading is not stored (readings, box state, search copy); the
-  crops list refuses `region_text` and `same_text_as`. In a workspace whose profile marks identity
-  text, a photo's text lines at least half inside a marked box are also dropped
-  (`lines_hidden` in `plate_text_mode.py`); a library never hides or scrubs its copy text.
+  crops list refuses `region_text` and `same_text_as`. Copy text is not plate text (plan 15b): the
+  whole-photo lines (`text_lines` with no item) are always stored, always served by the text route and the
+  info panel (`photo_text.py`), and always part of the photo's word-search document, a line that lies on a
+  plate box included, in a library and in a workspace. No plate setting removes, hides or filters a line, and
+  neither does the purge or the retention run.
 - In a library the folded text of a photo's boxes is part of the word-search document
   (`photo_search.doc`, `src/db/repos/search_copy.py`): `apply` rebuilds the document of a photo whose
   box text can change, and the purge rebuilds it after removing the readings. The purge's sink
@@ -72,25 +146,34 @@ behavior in
   without the text on the scoped boxes (`search_copy.HOLDING_OBJECT_TEXT`); the fragment copy
   `txt.item_box_text` is counted by the definer function `txt.box_text_count` (migration 0059; the
   application role reaches the copy through functions only), sink `txt`.
-- The word search leaves plate text out while the effective mode is `off` (policy row or ceiling), whatever an
-  earlier `raw` period left in the documents: the writer stores the text on boxes under the tsvector weight `C`
-  (`search_copy.PLATE_TEXT_WEIGHT`), and `public.op_photos_matching(query, plates)`, `op_search_query` and
-  `op_search_doc` (migration 0067) restrict the query and the rank to the other weights when `plates` is false.
-  The scope carries it as `FilterScope.plate_text_searchable`, set by `library_scope` from `plate_text_searchable`
-  (default false, so a scope that never read the mode hides plate text); the ranked words, the exclusion rules of
-  kind text and `/search/ocr` pass it too. No rebuild runs when the mode changes; the purge removes the text
-  from the documents afterwards. Whole-photo copy text is not weighted: it is ordinary text.
+- The general word search reads every text of the photo: title, caption, keywords, copy text and the text
+  read on its boxes, as one document under one weight (`search_copy.py`), through the one-argument
+  `public.op_photos_matching(query)`; the text filter, the exclusion rules of kind text, the ranked words and
+  `/search/ocr` call it with the words only and no plate argument. The plate mode does not narrow it. The plate
+  feature is separate: the plate mode (`raw` or `off`, with the ceiling `OP_PLATE_TEXT_MAX_MODE`) gates the
+  Vehicles analyst, the Plate text filter, the plate part of the typed search, the groups, the readings route
+  and the reading edits (`plate_text_filter.py`); the display actions decide only how plate pixels and the
+  reading overlay are drawn. Migration `0086_copy_text_searchable` undid the weight and the two-argument
+  function of 0067 and the line-on-a-box exclusion of 0068 and remade the affected documents.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
-- Off means purged. `PUT .../plate_text/policy` queues `plate_text_purge` for a library whose effective
+- Off means purged. `PUT .../privacy` queues `plate_text_purge` for a library whose effective
   mode turns to `off` and answers `purge_job_id` (the route takes an `Idempotency-Key`; the job is not run
   inline, and the field is null on `job_busy`). The beat tick `op.periodic.plate_text_purge`
   (`src/services/periodic/plate_text_purge.py`, every ten minutes, at most four starts per tick) covers a
-  ceiling flip and a busy start: for each library that is `off` it asks `readings_left` (two index-led
-  probes: `box_texts` and the `txt` copy, not the full count, which rebuilds every search document) and
-  starts the job when either holds a row. The command
+  ceiling flip and a busy start: for each library that is `off` it asks `readings_left` (index-led
+  probes: `box_texts`, the `txt` copy and the video stores, not the full count, which rebuilds every search
+  document) and starts the job when any holds a row. The command
   `./openprocessor plate-text purge --project SLUG [--dry-run | --yes]` runs the same job by hand, and is
   the way to purge a workspace; it refuses unless the project's own mode is `off` and, in a workspace,
   its active region profile marks plate text (`plate_text_not_marked`). A library is always
-  marked, so its purge covers every item.
+  marked, so its purge covers every item. The purge empties the sinks S1 to S4 (the readings, the box state,
+  the claims' text and crop lines, the fragment copy) and rebuilds the word-search documents without them; it
+  never deletes a copy-text line. In a library the job then walks the videos in chunks of 1000 rows: the
+  readings of still boxes go (`still_box_texts`) and the folded text of their `region` boxes is cleared (the boxes
+  stay), the alerts found by plate text go (`identity_kind = 'text'`, their sightings by cascade) and, in a purge,
+  the known vehicles (`following_known`). The daily retention run takes only boxes whose readings are all older than
+  `raw_retention_days` and the text alerts last touched before it; known vehicles are never aged out. The erasure
+  subject `plate_text` lists `still_box_texts` and `following_known`, then deletes the `region` boxes and the text
+  alerts; erasing photos ends each chunk with `delete_memberless_alerts`.
 - Nothing in this repository looks up a plate against a vehicle or a person.

@@ -10,6 +10,7 @@ mod rows_read;
 pub use best_read::BestRead;
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
+pub(super) use readback::{KeptLayout, ReadLayout};
 pub use readback::{Read, Readback};
 pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
@@ -28,6 +29,7 @@ use super::run16::{self, Fp16Kernels};
 use super::segpose;
 use super::seq16::{self, Ocr16Kernels};
 use super::transformer::{self, Transformer};
+use super::values_ops::load_values;
 use super::views::{Table, f16_weights, f32_weights, i32_ids};
 use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
@@ -162,7 +164,7 @@ impl Runner {
         check_areas(&AREAS)
     }
 
-    /// [`Self::check_built`] for the areas [`Self::with_transformer`] adds (`gelu` and `attn`).
+    /// [`Self::check_built`] for the areas [`Self::with_transformer`] adds (`gelu`, `attn` and `elementwise`).
     ///
     /// # Errors
     ///
@@ -350,7 +352,7 @@ impl Runner {
         Ok(self)
     }
 
-    /// Adds the launchers of the vision-transformer steps (the `gelu` and `attn` areas and the
+    /// Adds the launchers of the vision-transformer steps (the `gelu`, `attn` and `elementwise` areas and the
     /// cuBLASLt linear layers), so a program with those steps can be bound. cuBLASLt is prepared
     /// here, not during a launch.
     ///
@@ -556,8 +558,6 @@ pub struct Bound {
     arena: DeviceArena,
     /// One overflow word per image, set by the casts; zeroed at the start of every pass.
     flag: Option<CudaSlice<u32>>,
-    /// Zeros the two-product attention reads as its bias.
-    zeros: Option<CudaSlice<f32>>,
 }
 
 impl std::fmt::Debug for Bound {
@@ -643,15 +643,11 @@ impl Bound {
             .flags
             .then(|| runner.stream.alloc_zeros::<u32>(plan.batch))
             .transpose()?;
-        let zeros = (plan.zeros > 0)
-            .then(|| runner.stream.alloc_zeros::<f32>(plan.zeros))
-            .transpose()?;
         Ok(Self {
             plan,
             table,
             arena: arena.clone(),
             flag,
-            zeros,
         })
     }
 
@@ -729,6 +725,7 @@ impl Bound {
             })?),
             None => None,
         };
+        let device_input = input;
         let input = input.buffer.slice(0..input.len);
         let table = &mut self.table;
         if let Some(flag) = self.flag.as_mut() {
@@ -739,7 +736,6 @@ impl Bound {
             wide: &views,
             halves: &halves,
             input: &input,
-            zeros: self.zeros.as_ref(),
         };
         for op in &plan.ops {
             match op {
@@ -758,6 +754,8 @@ impl Bound {
                 Op::Sdpa(a) => transformer::sdpa(runner, table, a)?,
                 Op::Rows(r) => transformer::rows(runner, table, r, &views)?,
                 Op::L2Norm(n) => transformer::l2_norm(runner, table, n)?,
+                Op::Transpose(t) => transformer::transpose(runner, table, t)?,
+                Op::Load(l) => load_values(runner, table, l, &device_input.buffer)?,
                 Op::AvgPool(p) => avg_pool(runner, table, p)?,
                 Op::Softmax(x) => softmax(runner, table, x)?,
                 Op::Dfl(d) => distribution(runner, table, d)?,
@@ -783,7 +781,6 @@ impl Bound {
                 Op::MaxBlur16(m) => fp16.max_blur(table, m)?,
                 Op::Prelu16(p) => fp16.prelu(table, p)?,
                 Op::AttnFlash(a) => fp16.attn_flash(table, a)?,
-                Op::AttnGemm(a) => fp16.attn_gemm(table, a)?,
                 Op::Cast(c) => fp16.cast(table, c, self.flag.as_mut())?,
                 Op::Window16(w) => fp16.window(table, w)?,
                 Op::GlobalPool16(p) => fp16.global_pool(table, p)?,
@@ -796,6 +793,7 @@ impl Bound {
                 Op::Sdpa16(a) => fp16.sdpa(table, a, false)?,
                 Op::SdpaFlash16(a) => fp16.sdpa(table, a, true)?,
                 Op::Rows16(r) => fp16.rows(table, r)?,
+                Op::Transpose16(t) => fp16.transpose(table, t)?,
                 Op::Linear16(l) => fp16.linear(table, l, false)?,
                 Op::LinearGelu16(l) => fp16.linear(table, l, true)?,
             }
@@ -821,6 +819,22 @@ impl Bound {
     pub fn read(&self, runner: &Runner, readback: &mut Readback) -> Result<Read, CudaRunError> {
         let region = self.output_region()?;
         readback.download(&runner.stream, self.flag.as_ref(), &region)
+    }
+
+    /// [`Self::read`] without the wait: the copies of the overflow words and the output are queued
+    /// into `readback` behind the pass, and the block is read by [`Readback::take_read`] once a
+    /// wait behind them is over.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], less the wait's.
+    pub(super) fn queue_read(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+    ) -> Result<ReadLayout, CudaRunError> {
+        let region = self.output_region()?;
+        readback.queue_download(&runner.stream, self.flag.as_ref(), &region)
     }
 
     /// Waits for the queued pass and returns the output buffer, `batch * rows * c` values.

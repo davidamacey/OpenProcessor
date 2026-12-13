@@ -25,6 +25,11 @@ final class HubRig {
 }
 
 @MainActor
+private final class Counter {
+  var count = 0
+}
+
+@MainActor
 @Suite struct LibraryHubTests {
   @Test func aReadOfTheFeedFillsTheStoreAndTheTimelineShowsIt() async throws {
     let rig = try HubRig()
@@ -36,6 +41,28 @@ final class HubRig {
     #expect(model.sections.map(\.title) == ["June 2019"])
     #expect(model.orderedIds == [HubRig.photoId])
     #expect(rig.hub.state(isEmpty: model.isEmpty) == .full)
+  }
+
+  @Test func aReadAskedForWhileOneRunsReadsOnceMore() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let core = try Core.openStub(
+      dataDir: folder.appendingPathComponent("data").path, cacheDir: folder.appendingPathComponent("cache").path,
+      deviceId: "test-device", scenario: .full)
+    let reads = Counter()
+    var hub: LibraryHub?
+    hub = LibraryHub(
+      core: core,
+      pause: { @MainActor in
+        reads.count += 1
+        // The first read is under way when a backup pass ends and asks for another.
+        if reads.count == 1 { await hub?.refresh() }
+      })
+    await hub?.refresh()
+    #expect(reads.count == 2, "the asked read ran after the one under way")
+    #expect(hub?.syncState == .idle)
+    await hub?.refresh()
+    #expect(reads.count == 3, "nothing asked meanwhile: one read")
   }
 
   @Test func anEmptyLibraryIsEmptyOnceTheFeedWasRead() async throws {

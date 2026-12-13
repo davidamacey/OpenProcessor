@@ -210,7 +210,7 @@ B=http://localhost:4603/curation/projects/nas-photos/ingest/bulk
 curl -s $B                       # list runs
 curl -s $B/<run_id>              # one run
 curl -s -X POST $B/<run_id>/cancel
-curl -s "$B/<run_id>/failures?offset=0&limit=100"
+curl -s "$B/<run_id>/failures?limit=100"      # next page: &cursor=<next_cursor>
 ```
 
 - **Progress:** `status`, `progress.discovered`, `progress.discovery_complete`, seconds

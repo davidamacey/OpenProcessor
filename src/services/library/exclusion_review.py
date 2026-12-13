@@ -13,11 +13,9 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.config.project_context import project_api_base
-from src.db.queries.library_filter.exclusions import ENTITY_ID_SQL
 from src.db.repos import exclusion_review as review
+from src.db.repos.library_exclusions import entity_id
 from src.db.repos.photo_reads import pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
@@ -128,7 +126,7 @@ async def _person_of(
     if rule is None:
         return None
     key = chain_end(rule.person_key, (await read_decisions(session, project)).merged)
-    wire = (await session.execute(text(ENTITY_ID_SQL), {'project': project, 'key': key})).scalar()
+    wire = await entity_id(session, project, key)
     return None if wire is None else (key, wire)
 
 

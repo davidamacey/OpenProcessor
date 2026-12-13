@@ -13,13 +13,14 @@
 //! outputs it asked for in its order. The engine opens the real `Forward` (a device session);
 //! tests open one over the family's CPU reference.
 
+use std::any::Any;
 use std::sync::Arc;
 
 use gpu_frame::OutputTensor;
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::{
-    DeviceBackend, EvictingGovernor, Fault, Lease, LoadContext, LoadError, Model, ModelBuilder,
-    ModelId,
+    DeviceBackend, EvictingGovernor, Fault, Launched, Lease, LoadContext, LoadError, Model,
+    ModelBuilder, ModelId,
 };
 use gpu_sched::Batch;
 
@@ -35,6 +36,67 @@ pub trait Forward: Send + 'static {
     /// [`Fault::Refused`] naming one job (by its place in `jobs`) to have the runtime answer that
     /// job alone and run the others again; [`Fault::Failed`] otherwise.
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault>;
+
+    /// [`Self::forward`] split in two: queue the pass on the card and return before its outputs
+    /// are read, so the runtime can queue the next batch behind it ([`Launch::Queued`]);
+    /// [`Self::finish`] answers it. The default runs the pass to the end ([`Launch::Done`]); a
+    /// session that holds the card's work in flight overrides both and holds, until the pass is
+    /// finished, everything that work uses.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::forward`].
+    fn launch(&mut self, jobs: &[&InferJob]) -> Result<Launch, Fault> {
+        self.forward(jobs).map(Launch::Done)
+    }
+
+    /// Waits for the pass [`Self::launch`] queued for `jobs` and answers it as [`Self::forward`]
+    /// would have.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::forward`]; [`Fault::Failed`] for a pass this forward pass did not queue (the
+    /// default: a forward pass that queues nothing).
+    fn finish(&mut self, jobs: &[&InferJob], pending: Pending) -> Result<Vec<Outputs>, Fault> {
+        let _ = (jobs, pending);
+        Err(not_queued())
+    }
+}
+
+/// What a launch came to: the answer, or a pass queued on the card.
+pub enum Launch<T = Vec<Outputs>> {
+    /// The pass is finished.
+    Done(T),
+    /// The pass is queued on the card; the session that queued it finishes it.
+    Queued(Pending),
+}
+
+/// A pass a session queued and has not answered: its own record of it, handed back to the same
+/// session to finish. A session that is handed another's refuses it.
+pub struct Pending(Box<dyn Any + Send>);
+
+impl Pending {
+    /// A queued pass recorded as `pass`.
+    pub fn new<T: Any + Send>(pass: T) -> Self {
+        Self(Box::new(pass))
+    }
+
+    /// The record of the pass, when it is a `T`.
+    ///
+    /// # Errors
+    ///
+    /// [`Fault::Failed`] for a pass another kind of session queued.
+    pub fn take<T: Any>(self) -> Result<T, Fault> {
+        self.0.downcast::<T>().map(|pass| *pass).map_err(|_| {
+            Fault::Failed("a queued pass handed to a session that did not queue it".into())
+        })
+    }
+}
+
+/// The failure of a finish asked of a session that queues nothing.
+#[must_use]
+pub fn not_queued() -> Fault {
+    Fault::Failed("a pass finished on a session that queues none".into())
 }
 
 /// Opens a family's session on the card being loaded (weights through `ctx.weights`).
@@ -172,19 +234,62 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
             check_inputs(&self.id, job)?;
         }
         let full = forward_in_groups(self.forward.as_mut(), self.max_rows, &jobs)?;
-        if full.len() != jobs.len() {
-            return Err(Fault::Failed(format!(
-                "{}: the forward pass answered {} jobs of {}",
-                self.id,
-                full.len(),
-                jobs.len()
-            )));
-        }
-        jobs.iter()
-            .zip(full)
-            .map(|(job, all)| pick(&self.id, job, &all))
-            .collect()
+        pick_all(&self.id, &jobs, full)
     }
+
+    /// A batch that is one group of the session's rows is queued and waited for later; a batch of
+    /// several groups runs to its answers here, as each group's pass would otherwise meet the
+    /// buffers the one before still holds.
+    fn launch(
+        &mut self,
+        batch: &Batch<InferJob, ShapeKey>,
+    ) -> Result<Launched<Self, InferJob, ShapeKey>, Fault> {
+        let jobs: Vec<&InferJob> = batch.items.iter().map(|i| &i.item).collect();
+        if !is_one_group(self.max_rows, &jobs) {
+            return self.run(batch).map(Launched::Done);
+        }
+        for job in &jobs {
+            check_inputs(&self.id, job)?;
+        }
+        match self.forward.launch(&jobs)? {
+            Launch::Done(full) => pick_all(&self.id, &jobs, full).map(Launched::Done),
+            Launch::Queued(pending) => Ok(Launched::Queued(Box::new(move |model, batch| {
+                let jobs: Vec<&InferJob> = batch.items.iter().map(|i| &i.item).collect();
+                let full = model.forward.finish(&jobs, pending)?;
+                pick_all(&model.id, &jobs, full)
+            }))),
+        }
+    }
+}
+
+/// The outputs each job asked for, from the forward pass's answers for `jobs`.
+fn pick_all(
+    model: &ModelId,
+    jobs: &[&InferJob],
+    full: Vec<Outputs>,
+) -> Result<Vec<Outputs>, Fault> {
+    if full.len() != jobs.len() {
+        return Err(Fault::Failed(format!(
+            "{model}: the forward pass answered {} jobs of {}",
+            full.len(),
+            jobs.len()
+        )));
+    }
+    jobs.iter()
+        .zip(full)
+        .map(|(job, all)| pick(model, job, &all))
+        .collect()
+}
+
+/// Whether [`forward_in_groups`] runs `jobs` as one group: a single call, or calls that together
+/// fit `max_rows`.
+fn is_one_group(max_rows: usize, jobs: &[&InferJob]) -> bool {
+    jobs.len() <= 1
+        || jobs
+            .iter()
+            .map(|job| usize::try_from(call_rows(&job.inputs)).unwrap_or(1).max(1))
+            .sum::<usize>()
+            <= max_rows
 }
 
 /// Run `jobs` through `forward` in consecutive groups of at most `max_rows` rows, and answer each job
@@ -551,7 +656,12 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::job_of;
+    use std::sync::Mutex;
+
+    use gpu_runtime::fake::FakeDevice;
+    use gpu_sched::{BatchItem, Class};
+
+    use super::test_support::{governor, job_of};
     use super::*;
 
     /// A forward pass that records how many rows each run was given and refuses more than `limit`.
@@ -656,5 +766,180 @@ mod tests {
             (t.datatype.as_str(), &t.data[4..]),
             ("INT32", &(-1i32).to_le_bytes()[..])
         );
+    }
+
+    /// A forward pass over a fake stream: it answers each call with a tensor of the rows it ran
+    /// with, and says in `log` when a pass was queued and when it was waited for.
+    struct FakeStream {
+        log: Arc<Mutex<Vec<String>>>,
+        queues: bool,
+    }
+
+    impl FakeStream {
+        fn answer(rows: &[usize]) -> Vec<Outputs> {
+            let total = i32::try_from(rows.iter().sum::<usize>()).expect("rows");
+            rows.iter()
+                .map(|_| vec![int32("out", vec![1], &[total])])
+                .collect()
+        }
+    }
+
+    impl Forward for FakeStream {
+        fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+            let rows: Vec<usize> = jobs
+                .iter()
+                .map(|j| usize::try_from(call_rows(&j.inputs)).expect("rows"))
+                .collect();
+            self.log.lock().unwrap().push(format!("forward {rows:?}"));
+            Ok(Self::answer(&rows))
+        }
+
+        fn launch(&mut self, jobs: &[&InferJob]) -> Result<Launch, Fault> {
+            if !self.queues {
+                return self.forward(jobs).map(Launch::Done);
+            }
+            let rows: Vec<usize> = jobs
+                .iter()
+                .map(|j| usize::try_from(call_rows(&j.inputs)).expect("rows"))
+                .collect();
+            self.log.lock().unwrap().push(format!("launch {rows:?}"));
+            Ok(Launch::Queued(Pending::new(rows)))
+        }
+
+        fn finish(&mut self, _jobs: &[&InferJob], pending: Pending) -> Result<Vec<Outputs>, Fault> {
+            let rows: Vec<usize> = pending.take()?;
+            self.log.lock().unwrap().push(format!("wait {rows:?}"));
+            Ok(Self::answer(&rows))
+        }
+    }
+
+    fn model_over(forward: FakeStream, max_rows: usize) -> WiredModel<FakeDevice> {
+        let id = ModelId::new("m");
+        let lease = governor(1 << 20).lease_workspace(&id, 1).expect("a lease");
+        WiredModel {
+            forward: Box::new(forward),
+            max_rows,
+            id,
+            _lease: lease,
+            _device: std::marker::PhantomData,
+        }
+    }
+
+    /// A batch of calls of `rows` rows each, every one asking for `out`.
+    fn batch_of(rows: &[i64]) -> Batch<InferJob, ShapeKey> {
+        let items = rows
+            .iter()
+            .enumerate()
+            .map(|(i, &n)| {
+                let shape = [n, 1];
+                let bytes = usize::try_from(n).expect("rows");
+                let span = InputSpan {
+                    name: "images".into(),
+                    datatype: "UINT8".into(),
+                    shape: shape.to_vec(),
+                    addr: 0x1000 * (i as u64 + 1),
+                    len: bytes,
+                    host: None,
+                };
+                let job = InferJob::new(i as u64, vec![span], vec!["out".to_owned()], None).0;
+                BatchItem {
+                    item: job,
+                    rows: u32::try_from(n).expect("rows"),
+                    class: Class::Ingest,
+                    queued: std::time::Duration::ZERO,
+                }
+            })
+            .collect();
+        Batch {
+            key: ShapeKey::of(&[]),
+            items,
+        }
+    }
+
+    fn values(outputs: &[Outputs]) -> Vec<Vec<u8>> {
+        outputs.iter().map(|o| o[0].data.to_vec()).collect()
+    }
+
+    #[test]
+    fn a_single_group_batch_is_queued_and_its_outputs_are_cut_when_it_is_waited_for() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut model = model_over(
+            FakeStream {
+                log: Arc::clone(&log),
+                queues: true,
+            },
+            4,
+        );
+        let batch = batch_of(&[1, 2]);
+        let Launched::Queued(wait) = model.launch(&batch).expect("queued") else {
+            panic!("a session that queues passes is launched, not finished");
+        };
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["launch [1, 2]"],
+            "nothing waited for yet"
+        );
+        let outputs = wait(&mut model, &batch).expect("waited for");
+        assert_eq!(*log.lock().unwrap(), ["launch [1, 2]", "wait [1, 2]"]);
+        assert_eq!(
+            values(&outputs),
+            values(
+                &model
+                    .run(&batch)
+                    .expect("the same batch run to its answers")
+            ),
+            "the split pass answers what the one-step pass answers"
+        );
+    }
+
+    #[test]
+    fn a_batch_of_several_groups_runs_to_its_answers_at_launch() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut model = model_over(
+            FakeStream {
+                log: Arc::clone(&log),
+                queues: true,
+            },
+            4,
+        );
+        let batch = batch_of(&[3, 3]);
+        assert!(matches!(
+            model.launch(&batch).expect("run"),
+            Launched::Done(_)
+        ));
+        assert_eq!(*log.lock().unwrap(), ["forward [3]", "forward [3]"]);
+    }
+
+    #[test]
+    fn a_session_that_does_not_queue_is_finished_at_launch() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut model = model_over(
+            FakeStream {
+                log: Arc::clone(&log),
+                queues: false,
+            },
+            4,
+        );
+        assert!(matches!(
+            model.launch(&batch_of(&[2])).expect("run"),
+            Launched::Done(_)
+        ));
+        assert_eq!(*log.lock().unwrap(), ["forward [2]"]);
+    }
+
+    #[test]
+    fn a_call_with_a_wrong_input_size_is_refused_before_anything_is_queued() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut model = model_over(
+            FakeStream {
+                log: Arc::clone(&log),
+                queues: true,
+            },
+            4,
+        );
+        let mut batch = batch_of(&[2]);
+        batch.items[0].item.inputs[0].len += 1;
+        assert!(model.launch(&batch).is_err());
+        assert!(log.lock().unwrap().is_empty());
     }
 }

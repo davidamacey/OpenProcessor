@@ -40,6 +40,7 @@ pub mod canvases;
 pub mod card;
 pub mod convert;
 pub mod device;
+pub mod encoders;
 pub mod kernel;
 pub mod metrics;
 pub mod models;
@@ -53,4 +54,5 @@ pub mod stage;
 pub mod stills;
 #[cfg(test)]
 pub mod test_support;
+pub mod vectors;
 pub mod wiring;

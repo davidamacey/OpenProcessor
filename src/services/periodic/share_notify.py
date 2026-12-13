@@ -6,7 +6,7 @@ waiting to set up) with an address, the kind is still on, and the server's accou
 ``OP_PUBLIC_URL`` are set; otherwise it ends unsent with a code (``kind_off``, ``not_active``, ``no_address``) or,
 when the account is not set, waits. The photos added to one album are one email: the rows of one person and album
 that are due are merged, and the count is taken now, in one set statement under the library's share rule
-(``where_shared``): a photo that is hidden, kept out, unprocessed or a video is not counted, and none left means
+(``where_media``): a photo or video that is hidden, kept out or unprocessed is not counted, and none left means
 no email.
 
 Each send is outside any database transaction (the SMTP call blocks, so it runs in a thread); each row is marked
@@ -172,7 +172,7 @@ def _skip_code(unit: Unit, facts: Facts, now: dt.datetime) -> str | None:
 
 
 async def _count(unit: Unit, facts: Facts, records: dict[uuid.UUID, ProjectRecord]) -> int | None:
-    """The photos of a digest that are in the album now and shared; ``None`` when the share is gone."""
+    """The photos and videos of a digest that are in the album now and shared; ``None`` when the share is gone."""
     share = facts.shares.get(_uuid(unit.head.payload.get('share_id')) or uuid.UUID(int=0))
     record = None if share is None else records.get(share.project_id)
     if share is None or record is None:
@@ -194,7 +194,7 @@ async def _count(unit: Unit, facts: Facts, records: dict[uuid.UUID, ProjectRecor
                     project_id=share.project_id,
                     album_entity_key=share.album_entity_key,
                     image_ids=ids,
-                    where_shared=rule.where_shared,
+                    where_shared=rule.where_media,
                     params=rule.params,
                 )
 

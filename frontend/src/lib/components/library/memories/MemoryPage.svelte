@@ -424,6 +424,7 @@
           previewUrls={served.preview_urls}
           {aspects}
           {alts}
+          covers={photos}
           {musicLabel}
           onchoosemusic={() => (editing = true)}
         />

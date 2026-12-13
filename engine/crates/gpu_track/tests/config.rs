@@ -1,6 +1,8 @@
 //! The tracker configuration against the real `tracker_nvdcf_perf.yml` and the error cases.
 
-use gpu_track::config::{ConfigError, MatcherType, TrackerConfig, VisualTrackerType};
+use gpu_track::config::{
+    ColorFormat, ConfigError, InputOrder, MatcherType, ReidType, TrackerConfig, VisualTrackerType,
+};
 use gpu_track::kalman::EstimatorKind;
 use gpu_track::lifecycle::LifecycleError;
 
@@ -410,6 +412,392 @@ fn a_file_cannot_set_the_trackers_own_rules() {
         assert!(
             matches!(e, ConfigError::UnknownKey { ref section, .. } if section == "TargetManagement"),
             "{key}: {e}"
+        );
+    }
+}
+
+fn reid(body: &str) -> Result<TrackerConfig, ConfigError> {
+    TrackerConfig::parse(&format!("ReID:\n{body}"))
+}
+
+/// The key a refusal names, with its group, whichever variant carries it.
+fn refused(result: Result<TrackerConfig, ConfigError>) -> (String, String) {
+    match result {
+        Err(
+            ConfigError::Unsupported { section, key, .. }
+            | ConfigError::BadValue { section, key, .. }
+            | ConfigError::UnknownKey { section, key, .. },
+        ) => (section, key),
+        other => panic!("expected a refusal naming a key, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_reid_group_parses_with_the_documented_keys() {
+    let c = TrackerConfig::parse(
+        "TrajectoryManagement:\n  enableReAssoc: 1\nReID:\n  reidType: 3\n  reidFeatureSize: 512\n  reidHistorySize: 30\n  addFeatureNormalization: 1\n  keepAspc: 0\n  outputReidTensor: 1\n  inferDims: [256, 192, 3]\n  inputOrder: 0\n  colorFormat: 1\n  offsets: [123.675, 116.28, 103.53]\n  netScaleFactor: 0.01735\n  useVPICropScaler: 0\n",
+    )
+    .unwrap();
+    let r = &c.reid;
+    assert_eq!(r.reid_type, ReidType::Both);
+    assert!(r.reid_type.is_on() && r.reid_type.scores_association());
+    assert_eq!((r.feature_size, r.history_size), (512, 30));
+    assert!(r.add_feature_normalization && !r.keep_aspect && r.output_tensor);
+    assert_eq!(r.infer_dims, [256, 192, 3]);
+    assert_eq!(r.input_order, InputOrder::Nchw);
+    assert_eq!(r.color_format, ColorFormat::Bgr);
+    close32(r.offsets[0], 123.675);
+    close32(r.net_scale_factor, 0.01735);
+}
+
+#[test]
+fn without_a_reid_group_there_is_no_appearance_feature() {
+    let r = TrackerConfig::parse("").unwrap().reid;
+    assert_eq!(r.reid_type, ReidType::Dummy);
+    assert!(!r.reid_type.is_on());
+    // The key table's defaults.
+    assert_eq!((r.feature_size, r.history_size), (128, 100));
+    assert!(r.keep_aspect && !r.output_tensor && !r.add_feature_normalization);
+    assert_eq!(r.infer_dims, [128, 64, 3]);
+    assert_eq!(r.input_order, InputOrder::Nhwc);
+    assert_eq!(r.color_format, ColorFormat::Rgb);
+}
+
+#[test]
+fn reid_type_two_and_three_need_the_reassociation_switch() {
+    for reid_type in [2, 3] {
+        let alone = format!("ReID:\n  reidType: {reid_type}\n");
+        match TrackerConfig::parse(&alone) {
+            Err(ConfigError::Unsupported { key, reason, .. }) => {
+                assert_eq!(key, "reidType");
+                assert!(reason.contains("enableReAssoc"), "{reason}");
+            }
+            other => panic!("reidType {reid_type} alone: {other:?}"),
+        }
+        let on =
+            format!("ReID:\n  reidType: {reid_type}\nTrajectoryManagement:\n  enableReAssoc: 1\n");
+        TrackerConfig::parse(&on).expect("re-association on takes the ReID types that use it");
+    }
+    assert_eq!(refused(reid("  reidType: 4\n")).1, "reidType");
+}
+
+#[test]
+fn the_keys_of_a_served_model_are_refused_in_the_tracker_file() {
+    for body in [
+        "  onnxFile: encoder.onnx\n",
+        "  modelEngineFile: encoder.engine\n",
+        "  tltEncodedModel: encoder.etlt\n",
+        "  tltModelKey: key\n",
+        "  batchSize: 100\n",
+        "  workspaceSize: 1000\n",
+        "  networkMode: 0\n",
+        "  networkMode: 2\n",
+        "  useVPICropScaler: 1\n",
+    ] {
+        match reid(body) {
+            Err(ConfigError::Unsupported { reason, .. }) => {
+                assert!(reason.contains("served model"), "{body}: {reason}");
+            }
+            other => panic!("{body}: {other:?}"),
+        }
+    }
+    // Switched off, the crop scaler key is the documented default.
+    assert!(reid("  useVPICropScaler: 0\n").is_ok());
+}
+
+#[test]
+fn reid_values_outside_their_range_are_refused_naming_the_key() {
+    for (body, key) in [
+        ("  reidFeatureSize: 0\n", "reidFeatureSize"),
+        ("  reidHistorySize: 0\n", "reidHistorySize"),
+        ("  inferDims: [128, 64]\n", "inferDims"),
+        ("  inferDims: [128, 0, 3]\n", "inferDims"),
+        ("  inferDims: 128\n", "inferDims"),
+        ("  inputOrder: 2\n", "inputOrder"),
+        ("  colorFormat: 2\n", "colorFormat"),
+        ("  offsets: [0.0, nan, 0.0]\n", "offsets"),
+        ("  netScaleFactor: 0\n", "netScaleFactor"),
+        ("  keepAspc: 2\n", "keepAspc"),
+        ("  reidFiles: 2\n", "reidFiles"),
+    ] {
+        assert_eq!(
+            refused(reid(body)),
+            ("ReID".to_owned(), key.to_owned()),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn the_feature_output_needs_an_appearance_feature() {
+    assert_eq!(
+        refused(reid("  outputReidTensor: 1\n")),
+        ("ReID".to_owned(), "outputReidTensor".to_owned())
+    );
+    assert!(reid("  reidType: 1\n  outputReidTensor: 1\n").is_ok());
+}
+
+fn associator(reid_type: u32, body: &str) -> Result<TrackerConfig, ConfigError> {
+    TrackerConfig::parse(&format!(
+        "ReID:\n  reidType: {reid_type}\nDataAssociator:\n{body}"
+    ))
+}
+
+#[test]
+fn the_association_reid_keys_take_both_documented_spellings() {
+    for weight_key in [
+        "matchingScoreWeight4ReIDSimilarity",
+        "matchingScoreWeight4ReidSimilarity",
+    ] {
+        let c = associator(
+            1,
+            &format!("  {weight_key}: 0.4\n  minMatchingScore4ReidSimilarity: 0.25\n"),
+        )
+        .unwrap();
+        close32(c.association.weight_reid_similarity, 0.4);
+        close32(c.association.min_reid_similarity, 0.25);
+        close32(c.score_rule().weight_reid, 0.4);
+        close32(c.score_rule().min_reid, 0.25);
+    }
+    // Both spellings are one key: giving both is a repeated key.
+    assert!(matches!(
+        associator(
+            1,
+            "  matchingScoreWeight4ReIDSimilarity: 0.4\n  matchingScoreWeight4ReidSimilarity: 0.4\n"
+        ),
+        Err(ConfigError::DuplicateKey { .. })
+    ));
+    // A spelling NVIDIA does not use is an unknown key.
+    assert_eq!(
+        refused(associator(1, "  matchingScoreWeight4ReIdSimilarity: 0.4\n")).1,
+        "matchingScoreWeight4ReIdSimilarity"
+    );
+    let defaults = TrackerConfig::parse("").unwrap().association;
+    close32(defaults.weight_reid_similarity, 0.0);
+    close32(defaults.min_reid_similarity, 0.0);
+}
+
+#[test]
+fn a_reid_term_without_an_appearance_feature_is_refused() {
+    for body in [
+        "  matchingScoreWeight4ReidSimilarity: 0.4\n",
+        "  minMatchingScore4ReidSimilarity: 0.4\n",
+    ] {
+        assert!(
+            matches!(associator(0, body), Err(ConfigError::Unsupported { .. })),
+            "{body}"
+        );
+    }
+    assert!(associator(0, "  matchingScoreWeight4ReidSimilarity: 0\n").is_ok());
+}
+
+#[test]
+fn trajectory_management_reads_the_reassociation_keys() {
+    let c = TrackerConfig::parse(
+        "TrajectoryManagement:\n  useUniqueID: 1\n  reidExtractionInterval: -1\n",
+    )
+    .unwrap();
+    assert!(c.trajectory.use_unique_id);
+    assert_eq!(c.trajectory.reid_extraction_interval, -1);
+    assert_eq!(
+        TrackerConfig::parse("")
+            .unwrap()
+            .trajectory
+            .reid_extraction_interval,
+        0
+    );
+    for key in [
+        "enableReAssoc: 1",
+        "enableReAssoc: 0",
+        "minMatchingScore4Overall: 0.4",
+        "minTrackletMatchingScore: 0.4",
+        "minMatchingScore4ReidSimilarity: 0.8",
+        "matchingScoreWeight4TrackletSimilarity: 1.0",
+        "minTrajectoryLength4Projection: 20",
+        "prepLength4TrajectoryProjection: 10",
+        "trajectoryProjectionLength: 90",
+        "maxAngle4TrackletMatching: 40",
+        "minSpeedSimilarity4TrackletMatching: 0.3",
+        "minBboxSizeSimilarity4TrackletMatching: 0.6",
+        "maxTrackletMatchingTimeSearchRange: 20",
+        "trajectoryProjectionProcessNoiseScale: 1.0",
+        "trajectoryProjectionMeasurementNoiseScale: 1.0",
+        "trackletSpacialSearchRegionScale: 0.0",
+    ] {
+        TrackerConfig::parse(&format!("TrajectoryManagement:\n  {key}\n"))
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
+    }
+    assert_eq!(
+        refused(TrackerConfig::parse(
+            "TrajectoryManagement:\n  reidExtractionInterval: -2\n"
+        ))
+        .1,
+        "reidExtractionInterval"
+    );
+    assert_eq!(
+        refused(TrackerConfig::parse(
+            "TrajectoryManagement:\n  noSuchKey: 1\n"
+        ))
+        .1,
+        "noSuchKey"
+    );
+}
+
+const NVIDIA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/nvidia");
+
+#[test]
+fn nvidias_nvsort_sample_loads() {
+    let c = TrackerConfig::from_file(&std::path::Path::new(NVIDIA).join("nvsort.yml")).unwrap();
+    assert_eq!(c.targets.max_shadow_tracking_age, 42);
+    assert_eq!(c.noise_params().kind, EstimatorKind::RegularAspect);
+    assert_eq!(c.reid.reid_type, ReidType::Dummy);
+}
+
+#[test]
+fn nvidias_nvdeepsort_reid_block_loads_once_the_served_model_keys_are_gone() {
+    let path = std::path::Path::new(NVIDIA).join("nvdeepsort_reid.yml");
+    // As NVIDIA ships it the block names the tracker's own engine (batch size, workspace, precision).
+    match TrackerConfig::from_file(&path) {
+        Err(ConfigError::Unsupported { key, reason, .. }) => {
+            assert_eq!(key, "batchSize");
+            assert!(reason.contains("served model"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    let served: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            !["batchSize", "workspaceSize", "networkMode"]
+                .iter()
+                .any(|k| l.trim_start().starts_with(k))
+        })
+        .collect();
+    let c = TrackerConfig::parse(&served.join("\n")).unwrap();
+    assert_eq!(c.reid.reid_type, ReidType::NvDeepSort);
+    assert_eq!((c.reid.feature_size, c.reid.history_size), (128, 100));
+    assert_eq!(c.reid.infer_dims, [128, 64, 3]);
+    assert_eq!(c.reid.input_order, InputOrder::Nhwc);
+}
+
+#[test]
+fn nvidias_nvdcf_accuracy_reassociation_block_loads() {
+    let path = std::path::Path::new(NVIDIA).join("nvdcf_accuracy_reid.yml");
+    let c = TrackerConfig::from_file(&path).unwrap();
+    assert_eq!(c.reid.reid_type, ReidType::Reassociation);
+    assert!(c.reid.reid_type.reassociates() && !c.reid.reid_type.scores_association());
+    assert_eq!(c.reid.history_size, 148);
+    let t = &c.trajectory;
+    assert!(t.enable_reassoc && !t.use_unique_id);
+    assert_eq!(t.reid_extraction_interval, 2);
+    close32(t.min_overall, 0.0);
+    close32(t.min_tracklet_score, 0.5644);
+    close32(t.weight_tracklet, 1.0);
+    // Not in the sample: the key table's defaults.
+    close32(t.min_reid_similarity, 0.8);
+    close32(t.weight_reid, 0.0);
+    assert_eq!(
+        (
+            t.min_trajectory_length,
+            t.prep_length,
+            t.projection_length,
+            t.max_angle,
+            t.max_time_search_range
+        ),
+        (36, 50, 94, 106, 20)
+    );
+    close32(t.min_speed_similarity, 0.0967);
+    close32(t.min_bbox_size_similarity, 0.5577);
+    close64(t.process_noise_scale, 0.01);
+    close64(t.measurement_noise_scale, 100.0);
+    close32(t.spatial_search_region_scale, 0.2598);
+}
+
+#[test]
+fn the_reassociation_keys_have_the_documented_defaults_and_ranges() {
+    let t = TrackerConfig::parse("").unwrap().trajectory;
+    assert!(!t.enable_reassoc);
+    close32(t.min_overall, 0.4);
+    close32(t.min_tracklet_score, 0.4);
+    close32(t.min_reid_similarity, 0.8);
+    close32(t.weight_tracklet, 1.0);
+    close32(t.weight_reid, 0.0);
+    assert_eq!(
+        (
+            t.min_trajectory_length,
+            t.prep_length,
+            t.projection_length,
+            t.max_angle,
+            t.max_time_search_range
+        ),
+        (20, 10, 90, 40, 20)
+    );
+    close32(t.min_speed_similarity, 0.3);
+    close32(t.min_bbox_size_similarity, 0.6);
+    close64(t.process_noise_scale, 1.0);
+    close64(t.measurement_noise_scale, 1.0);
+    close32(t.spatial_search_region_scale, 0.0);
+    for key in [
+        "maxAngle4TrackletMatching: 181",
+        "minTrackletMatchingScore: 1.5",
+        "trajectoryProjectionLength: -1",
+        "trajectoryProjectionProcessNoiseScale: 0",
+        "trackletSpacialSearchRegionScale: -0.1",
+        "enableReAssoc: 2",
+    ] {
+        let name = key.split(':').next().unwrap();
+        assert_eq!(
+            refused(TrackerConfig::parse(&format!(
+                "TrajectoryManagement:\n  {key}\n"
+            )))
+            .1,
+            name,
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn reassociation_keys_that_could_never_act_are_refused() {
+    // A ReID weight with no ReID in re-association.
+    let weight =
+        "TrajectoryManagement:\n  enableReAssoc: 1\n  matchingScoreWeight4ReidSimilarity: 0.5\n";
+    assert_eq!(
+        refused(TrackerConfig::parse(weight)).1,
+        "matchingScoreWeight4ReidSimilarity"
+    );
+    assert!(TrackerConfig::parse(&format!("ReID:\n  reidType: 2\n{weight}")).is_ok());
+    // No weight on either term: no pair can score.
+    assert_eq!(
+        refused(TrackerConfig::parse(
+            "TrajectoryManagement:\n  enableReAssoc: 1\n  matchingScoreWeight4TrackletSimilarity: 0\n"
+        ))
+        .1,
+        "matchingScoreWeight4TrackletSimilarity"
+    );
+}
+
+#[test]
+fn threshold_mahalanobis_is_off_by_default_and_set_above_zero() {
+    assert_eq!(
+        TrackerConfig::parse("")
+            .unwrap()
+            .association
+            .threshold_mahalanobis,
+        None
+    );
+    let parse = |value: &str| {
+        TrackerConfig::parse(&format!(
+            "DataAssociator:\n  thresholdMahalanobis: {value}\n"
+        ))
+        .map(|c| c.association.threshold_mahalanobis)
+    };
+    assert_eq!(parse("9.4877").unwrap(), Some(9.4877));
+    assert_eq!(parse("-1").unwrap(), None);
+    for bad in ["0", "-2", "nan"] {
+        assert_eq!(
+            refused(parse(bad).map(|_| TrackerConfig::default())).1,
+            "thresholdMahalanobis"
         );
     }
 }

@@ -9,7 +9,7 @@ stable ``{"error": code, "message": ...}`` body.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 from fastapi import Depends, Query
 
@@ -59,9 +59,6 @@ from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 from src.services.jobs.service import rejection
 
 
-if TYPE_CHECKING:
-    from src.services.embedding_spaces.reindex_runs import LatestRun
-
 TargetQuery = Annotated[
     Target, Query(description='The target of the space (item, box, frame, face).')
 ]
@@ -85,7 +82,7 @@ IndexDep = Annotated[ReindexIndex, Depends(_index)]
 def _view(
     found: views.SpaceWithModel,
     docs: int | None = None,
-    run: LatestRun | None = None,
+    run: views.LatestRun | None = None,
     *,
     runs_read: bool = False,
 ) -> EmbeddingSpaceView:

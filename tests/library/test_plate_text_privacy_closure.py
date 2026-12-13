@@ -3,7 +3,8 @@ answer of 6 December 2026).
 
 The text is ordinary data of the person's own photos: the library shows, searches and filters it. The
 boundaries that remain are sharing (a share serves none unless its owner turned the share's switch on), the
-deployment ceiling ``OP_PLATE_TEXT_MAX_MODE=off`` (nothing is shown, searched or shared), erasure (a
+deployment ceiling ``OP_PLATE_TEXT_MAX_MODE=off`` (it closes the plate filter and the plate part of the typed
+search, the Vehicles analyst and sharing; copy text and the word search are not plate text), erasure (a
 photo's delete takes its readings) and the exports that never carried one (sidecars, the zip, prints,
 send to a project). These tests are offline; the ones that need the database stay in
 ``tests/db/test_plate_text_canary.py`` and ``tests/erasure/test_erasure_leaves_nothing.py`` (pending
@@ -91,7 +92,11 @@ async def test_a_share_with_its_switch_on_serves_nothing_once_the_ceiling_is_off
     async def texts(*_a: Any) -> list[str]:
         return ['AB 12 CD']
 
+    async def no_actions_row(*_a: Any) -> None:
+        return None  # no row: every display action reads as show
+
     monkeypatch.setattr(plate_text_mode, 'read_policy', row)
+    monkeypatch.setattr(views.privacy_policies, 'read_policy', no_actions_row)
     monkeypatch.setattr(views.share_reads, 'plate_texts', texts)
     scope = SimpleNamespace(include_plate_text=True, project_id=PROJECT)
 
@@ -134,11 +139,11 @@ async def test_the_ceiling_off_closes_the_typed_search_and_the_filter(
 def test_a_sidecar_is_written_from_values_none_of_which_is_text_on_an_object() -> None:
     assert list(SidecarRow.__dataclass_fields__) == [
         'photo_key', 'storage_key', 'taken_local', 'taken_utc', 'lat', 'lon', 'altitude_m',
-        'title', 'caption',
+        'title', 'caption', 'favourite', 'pick',
     ]  # fmt: skip
     assert set(inspect.signature(sidecar_tags).parameters) == {
         'taken_local', 'taken_utc', 'lat', 'lon', 'altitude_m', 'title', 'caption',
-        'keyword_paths', 'location_policy', 'origin', 'region_info',
+        'keyword_paths', 'location_policy', 'origin', 'region_info', 'rating', 'people', 'template',
     }  # fmt: skip
 
 

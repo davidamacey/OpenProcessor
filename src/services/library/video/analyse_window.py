@@ -16,6 +16,11 @@ the fallback is the poster.
 While the choice keeps stills for labeling (``keep_stills``) a still that holds a box is kept as well, and its boxes
 (the objects of the video engine, the people of the pose model) are written with its frame; a boxed pick that a
 better still replaces keeps its file. With ``keep_stills`` off no box is written and no still is kept for one.
+
+Whatever the choice keeps, the box of every tracked object on every sampled still is collected per open track
+(:attr:`Carry.track_samples`) and written with the track when the engine ends it (``video_object_tracks.sample_boxes``:
+what the redaction track and the poster boxes read, plan 15 section 4.4). A track keeps at most
+``MAX_FRAMES_PER_VIDEO`` samples, so the memory is bounded by the open tracks times that.
 """
 
 from __future__ import annotations
@@ -24,9 +29,10 @@ import hashlib
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from src.config.library_plates import VEHICLE_CLASSES
 from src.db.repos.video_frames import FaceWrite, FrameWrite, TrackWrite, WindowWrite
-from src.db.repos.video_still_boxes import StillBoxWrite
-from src.domain.video_analysis import StillShape, still_shapes
+from src.db.repos.video_still_boxes import BestStill, StillBoxWrite
+from src.domain.video_analysis import MAX_FRAMES_PER_VIDEO, StillShape, still_shapes
 from src.domain.video_track_join import TrackedFace, join_faces
 from src.services.library.video.analyse_stills import StillAnalysis, StillBox, StillFailure
 
@@ -37,6 +43,22 @@ if TYPE_CHECKING:
     from src.domain.video_track_join import Box
 
 FIRST_THIRD: float = 1 / 3
+SAMPLE_WIDTH: int = 5
+"""Numbers in one sample of ``video_object_tracks.sample_boxes``: ``t_s, x1, y1, x2, y2``."""
+
+
+@dataclass(frozen=True)
+class TrackBox:
+    """The box of one tracked object on a still: the engine's own track number and the box normalized to the displayed
+    frame."""
+
+    track_no: int
+    box: tuple[float, float, float, float]
+    class_name: str = ''
+    """The class as the engine's detector spells it (a vehicle is told by its lower case name)."""
+    ordinal: int = 0
+    """The object's place among the still's objects in the engine's answer: the ordinal of its ``object`` still box."""
+    score: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -50,6 +72,11 @@ class EngineStill:
     boxes: Sequence[StillBox] = ()
     """The still's objects and people with the class as the registry spells it (the job fills it only while the choice
     keeps stills)."""
+    tracked: Sequence[TrackBox] = ()
+    """The boxes of the still's tracked objects, whatever the choice keeps (the job fills it from the engine's answer)."""
+    width: int = 0
+    height: int = 0
+    """The still's size in pixels, as the engine sent it (``0``: not known, so every box is as tall as any other)."""
 
 
 @dataclass(frozen=True)
@@ -115,6 +142,32 @@ class Pick:
         )
 
 
+@dataclass(frozen=True)
+class VehiclePick:
+    """The still where one open vehicle track's box is tallest so far, kept on disk under ``key``."""
+
+    t_s: float
+    key: str
+    box: tuple[float, float, float, float]
+    ordinal: int
+    height_px: float
+    score: float
+    face: bool
+    """The still is also kept for a face, so it is never deleted when a better still replaces this pick."""
+    boxed: bool
+    """The still is also kept for its boxes (labeling), so it is never deleted either."""
+
+    def beaten_by(self, height_px: float, score: float) -> bool:
+        return (height_px, score) > (self.height_px, self.score)
+
+    def best(self) -> BestStill:
+        return BestStill(self.t_s, self.ordinal, self.box, self.score)
+
+    def lost(self) -> Pick:
+        """This pick as the still it kept, for :meth:`Carry.deletable`."""
+        return Pick(self.t_s, self.height_px, self.key, face=self.face, boxed=self.boxed)
+
+
 @dataclass
 class Carry:
     """What one window passes to the next: the last vector (for motion) and segment of the run, the poster
@@ -131,15 +184,52 @@ class Carry:
     """A would-be poster candidate whose next still has not arrived: kept on disk until it is known to have no cut after it."""
     fallback: Pick = field(default_factory=Pick)
     failed_stills: int = 0
+    vehicle_picks: dict[int, VehiclePick] = field(default_factory=dict)
+    """Per open vehicle track (its number already offset), its best still so far. Not part of the checkpoint, like the
+    samples: a resumed stream numbers its tracks afresh, so at worst one extra still stays kept per track."""
+    final_keys: set[str] = field(default_factory=set)
+    """The still keys of the final picks of the tracks the engine ended: those files are the tracks' best stills."""
+    track_samples: dict[int, list[float]] = field(default_factory=dict)
+    """Per open track (its number already offset), the flat ``t_s, x1, y1, x2, y2`` of each sampled still where it had
+    a box. Not part of the checkpoint: a stream that starts again numbers its tracks afresh, so the job clears it
+    when a stream starts."""
+
+    def start_stream(self) -> None:
+        """A stream starts (again): the engine numbers its tracks afresh, so what the open tracks of the stream before
+        it collected, their samples and their best stills, is dropped. The still files stay kept, each named by its
+        frame row: at worst one extra still per track."""
+        self.track_samples.clear()
+        self.vehicle_picks.clear()
+
+    def add_samples(self, t_s: float, tracked: Sequence[TrackBox], base: int) -> None:
+        """Append this still's box of each tracked object to its track, up to ``MAX_FRAMES_PER_VIDEO`` per track."""
+        for item in tracked:
+            samples = self.track_samples.setdefault(base + item.track_no, [])
+            if len(samples) < MAX_FRAMES_PER_VIDEO * SAMPLE_WIDTH:
+                samples.extend((t_s, *item.box))
+
+    def take_samples(self, track_no: int) -> list[float] | None:
+        """The samples of a track the engine ended, removed from the carry; ``None`` for a track that had none."""
+        return self.track_samples.pop(track_no, None) or None
 
     def poster_pick(self) -> Pick:
         """The poster: the best usable still of the first third with no cut next to it, else the best still
         anywhere. Call :meth:`settle` first at the end of the video."""
         return self.poster if self.poster.key is not None else self.fallback
 
+    def take_pick(self, track_no: int) -> BestStill | None:
+        """The final pick of a track the engine ended, removed from the open ones (its file stays held for good);
+        ``None`` for a track with none."""
+        pick = self.vehicle_picks.pop(track_no, None)
+        if pick is None:
+            return None
+        self.final_keys.add(pick.key)
+        return pick.best()
+
     def deletable(self, gone: Pick) -> list[str]:
         """The key of a pick that lost its place, unless a face or a box keeps it or another pick still holds it."""
-        held = {self.poster.key, self.fallback.key, self.pending.key}
+        held = {self.poster.key, self.fallback.key, self.pending.key, *self.final_keys}
+        held.update(p.key for p in self.vehicle_picks.values())
         if gone.key is None or gone.face or gone.boxed or gone.key in held:
             return []
         return [gone.key]
@@ -213,6 +303,7 @@ def assemble_window(
     still_key: Callable[[float], str],
     keep_stills: bool = False,
     keep_every_still: bool = False,
+    pick_vehicles: bool = False,
 ) -> Assembled:
     """The rows of a window and the stills it keeps; ``carry`` is updated for the next window.
 
@@ -220,6 +311,8 @@ def assemble_window(
     ``keep_stills``: the choice keeps stills for labeling, so every boxed still is kept and its boxes are written.
     ``keep_every_still``: the choice runs the prompt stage, which looks at every sampled still (the engine bounds them
     by ``MAX_FRAMES_PER_VIDEO``), so every analysed still is kept and none is deleted as a superseded pick.
+    ``pick_vehicles``: the choice runs ``plates``, so each open vehicle track keeps the still where its box is tallest
+    (:class:`VehiclePick`) and the ended track carries its final pick.
     """
     vectors = [
         s.analysis.vector
@@ -231,6 +324,7 @@ def assemble_window(
     to_write: dict[str, bytes] = {}
     to_delete: list[str] = []
     for still in stills:
+        carry.add_samples(still.t_s, still.tracked, base)
         analysis = still.analysis
         if not isinstance(analysis, StillAnalysis):
             carry.failed_stills += 1
@@ -247,6 +341,7 @@ def assemble_window(
             carry.last_vector = analysis.vector
         faces = _faces_with_tracks(still, base)
         boxes = _box_writes(still.boxes, base) if keep_stills else ()
+        taller = _taller_vehicles(still, carry, base) if pick_vehicles else {}
         key = _keep(
             still,
             analysis,
@@ -257,9 +352,19 @@ def assemble_window(
             still_key,
             to_delete,
             keep_every_still=keep_every_still,
+            vehicle=bool(taller),
         )
         if key is not None:
             to_write[key] = still.jpeg
+            _take_picks(
+                taller,
+                key,
+                carry,
+                to_delete,
+                face=bool(faces),
+                boxed=bool(boxes) or keep_every_still,
+                t_s=still.t_s,
+            )
         frames.append(
             FrameWrite(
                 still.t_s,
@@ -277,11 +382,52 @@ def assemble_window(
     tracks = [
         TrackWrite(
             base + t.track_no, t.class_name, t.start_s, t.end_s, t.best_t_s, t.best_box, t.score,
-            t.n_frames, t.appearance, t.appearance_model,
+            t.n_frames, t.appearance, t.appearance_model, carry.take_samples(base + t.track_no),
+            carry.take_pick(base + t.track_no),
         )
         for t in ended
     ]  # fmt: skip
-    return Assembled(WindowWrite(frames, tracks, end_s), to_write, to_delete)
+    return Assembled(
+        WindowWrite(frames, tracks, end_s, cleared_stills=tuple(to_delete)), to_write, to_delete
+    )
+
+
+def _taller_vehicles(
+    still: EngineStill, carry: Carry, base: int
+) -> dict[int, tuple[TrackBox, float]]:
+    """The open vehicle tracks whose box on this still is taller, in native pixels, than their pick so far (a tie:
+    the higher score), or that have none, with that height."""
+    taller: dict[int, tuple[TrackBox, float]] = {}
+    for item in still.tracked:
+        if item.class_name.lower() not in VEHICLE_CLASSES:
+            continue
+        height_px = (item.box[3] - item.box[1]) * still.height
+        current = carry.vehicle_picks.get(base + item.track_no)
+        if current is None or current.beaten_by(height_px, item.score):
+            taller[base + item.track_no] = (item, height_px)
+    return taller
+
+
+def _take_picks(
+    taller: Mapping[int, tuple[TrackBox, float]],
+    key: str,
+    carry: Carry,
+    to_delete: list[str],
+    *,
+    face: bool,
+    boxed: bool,
+    t_s: float,
+) -> None:
+    """This still is now the pick of each track that it beats; the picks they replace are deleted after the commit
+    unless another pick, the poster, a face or a box holds their still."""
+    replaced = [carry.vehicle_picks.get(no) for no in taller]
+    for no, (item, height_px) in taller.items():
+        carry.vehicle_picks[no] = VehiclePick(
+            t_s, key, item.box, item.ordinal, height_px, item.score, face, boxed
+        )
+    for old in replaced:
+        if old is not None:
+            to_delete.extend(k for k in carry.deletable(old.lost()) if k not in to_delete)
 
 
 def _keep(
@@ -295,6 +441,7 @@ def _keep(
     to_delete: list[str],
     *,
     keep_every_still: bool = False,
+    vehicle: bool = False,
 ) -> str | None:
     """The key to keep this still under, or ``None``.
 
@@ -304,7 +451,7 @@ def _keep(
     anywhere (the fallback: a dark or near-uniform still has a quality of zero or less, so it is only ever the
     fallback). A pick it replaces is deleted after the commit unless it was kept for a face or a box too or another
     pick still holds it. With ``keep_every_still`` every still is kept, as one that is held for labeling (a pick it
-    replaces keeps its file).
+    replaces keeps its file). ``vehicle``: the still is the best so far of a vehicle track (:class:`VehiclePick`).
     """
     faces, boxes = found
     labelled = bool(boxes) or keep_every_still
@@ -317,7 +464,7 @@ def _keep(
         and carry.poster.beats(quality)
     )
     fallback = quality is not None and carry.fallback.beats(quality)
-    if not faces and not labelled and not candidate and not fallback:
+    if not faces and not labelled and not candidate and not fallback and not vehicle:
         return None
     key = still_key(still.t_s)
     if quality is not None:

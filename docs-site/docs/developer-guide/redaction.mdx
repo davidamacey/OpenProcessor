@@ -1,0 +1,341 @@
+---
+sidebar_position: 17
+title: Redaction (developers)
+---
+
+# Redaction of faces and plates, for developers
+
+The privacy settings give each subject (`face`, `plate`) one action per surface: `show`, `blur` or `hide`
+(served as the style `cover`). This page is what the app serves for the surface `in_app`, and why. The
+decision core is `src/domain/privacy_display.py`; the settings route is described in
+[Privacy and location](../guides/privacy-and-location.mdx). `{L}` is `/curation/projects/{project}/library`.
+
+## What the app serves
+
+The backend decides and the frontend draws. Nothing is cut in the stored bytes: the owner's own screens draw a
+blur or a cover over a box the server names, so the owner keeps the original. Everything a person outside the
+account receives is a different path (a burned copy) and is not served here.
+
+| Where | What it carries |
+|---|---|
+| `PhotoTile` (every grid) | `redact` (a list of `RedactBox`), `redact_pending`; `motion_url` is `null` while any subject is covered |
+| `PhotoDetail` | the same two fields, and `faces_hidden`: `faces` and `people` are empty; `plate_text.hidden` |
+| `GET {L}/photos/{image_id}/plate_text` | `hidden: true` and no readings |
+| `GET {L}/videos/{image_id}/redaction` | `VideoRedaction`: `interval_s`, `spans`, `pending`, `next_from_s`; paged by `from_s` |
+| `GET {L}/videos/{image_id}/storyboard.vtt` and sheets | `404 playable_not_ready` while any subject is covered (the previews are pictures with no box of their own); `VideoDetail.storyboard_url` is null then too |
+
+A subject is covered only while its feature is on (faces on for the library, plate mode not `off`) and its action is
+not `show`. A project with no privacy row covers nothing, and a tile page reads one row to find that out.
+
+### Boxes of a page of photos
+
+`src/services/privacy/redact_boxes.py` takes the styles as a parameter (`surface_styles` reads them for a surface), so
+the share and export paths ask the same question with their own styles. It collects the boxes of a whole page with
+one batched read per kind (`src/db/repos/redact_box_reads.py`): a still photo's face boxes and its plate boxes (the
+live, not rejected, boxes of its vehicle items), and for a video its poster frame's face boxes and the place of each
+vehicle's plate at the poster's time. A box detected on the picture is grown by 10% on each side.
+
+A tile is `redact_pending` until the analysis that finds the boxes of every covered subject has settled (the ledger
+rows `face_detector`; `plate_boxes` and `plate_read` for a photo; `video_object_reads` for a video; `done` and
+`skipped` both count as settled). The frontend then draws a placeholder instead of the picture. It fails closed: no
+ledger row at all is pending.
+
+### Pictures that stand for a photo
+
+A cover, a filmstrip frame or a photo along a track is the thumbnail of one photo that its card names, so it is
+covered the same way as a tile. `src/services/privacy/cover_redaction.py` reads the in-app styles once for a page and
+the boxes of every photo the page names in one batched read (`covers_by_key` for cards that hold the photo key,
+`covers_by_image_id` for cards that hold its wire id; the second maps the ids to keys in one more read, and only while
+a subject is covered). A cover whose photo cannot be found is `redact_pending`. A model that carries one cover inherits
+`PictureRedaction` (`redact`, `redact_pending`); a list of pictures carries one `PictureRedaction` per picture.
+
+| Surface | Served by |
+|---|---|
+| Album, smart album, calendar album suggestion, event or trip, place, memory (list, detail, today), print, thing (meaning) and vehicle covers | `redact` and `redact_pending` on `Album`, `SmartAlbum`, `CalendarAlbumCard`, `EventCard` (and `Event`), `PlaceEntry`, `MemoryCard` (and `Memory`), `PrintCard`, `MeaningItem`, `Vehicle`, `CollectionHit` |
+| A photo slot of a print document | `redact`, `redact_pending` on `PrintSlot`; a stale slot has no picture and none |
+| The viewer filmstrip | `before_redactions` and `after_redactions` on `PhotoNeighbours`, one `PictureRedaction` per thumbnail, in the order of the ids; the open photo's own tile takes its `PhotoDetail` fields |
+| Photos along a track | `redact`, `redact_pending` on `PhotoAlong` |
+| Operations history | its photos are `PhotoTile`s, which already carry the fields |
+| A map pin | `thumbnail_url` is `null` on the library map while any subject is covered (a pin has no boxes of its own) |
+| A person's cover | `PersonCard.cover_url` is `null` while faces are blurred or covered: the cover is a face crop, the covered subject whole. `GET {L}/faces/{face_id}/thumbnail` answers 404 `not_found` then too, so no face crop of any list is served |
+| A plate crop | `RepresentativeBox.thumbnail_url` of the plate text groups is `null` while plates are blurred or covered in a library (`cover_redaction.plate_crops_covered`; a workspace is never covered); `GET {P}/crops/{crop_id}/region_thumbnail` answers 404 `crop_withheld` then too |
+
+A cropped cover (`object-cover`) is drawn by `CoveredPicture.svelte`, which places the boxes in the picture's own
+rectangle from the loaded size of the picture (`RedactLayer` with `aspect` and `fit`) and covers the whole box until
+that size is known. The memory preview plays a clip only once the video's spans are all read from
+`GET {L}/videos/{image_id}/redaction`; the spans are drawn over the clip at its own time, and the whole clip is covered
+until the frame asked for has been shown (`seeked`). A video whose spans are pending or failed to read keeps its still.
+Shares are different: a recipient gets burned copies and these fields are not on the share models. A share's words follow the `shares` action through `text_served`: its plate text is served only under `show` (and with the share's own switch), and a linked person's name only while the face action of shares is `show` (`src/services/sharing/views.py`). A share has no motion clip.
+
+### The redaction track of a video
+
+`src/domain/redaction_track.py` turns the stored samples into spans. The samples are the face boxes on each sampled
+frame (faces of one `video_face_tracks` number are one track) and each vehicle track's `sample_boxes`:
+
+- a face holds from its sample to the next sampled frame, as the union of its box on the two samples when the track has
+  both, so a face moving in a line stays inside; grown by 25% on each side;
+- a vehicle whose best still found a plate is covered by the plate's place inside the vehicle box, mapped onto each
+  sample's vehicle box and grown by 50%;
+- a vehicle whose best still was too small to look for a plate (its long side under `PLATE_VEHICLE_MIN_PX`), or that
+  has no best still, is covered by its whole box; a vehicle searched at full size that found no plate is not covered;
+- a vehicle track with no per-sample boxes (a video analyzed before they were kept) makes the answer pending until the
+  video is analyzed again.
+
+One answer reads at most 900 sampled frames and 20,000 face boxes; `next_from_s` is where the next page starts. The
+burn-in of the files that leave the app reads the same samples (`track_samples`).
+
+### Limits
+
+A face or plate that is in view for less than one sampling interval may have no box and is not covered. The owner's
+own screens draw over the stored bytes; everything that leaves the app is made with the cover in its pixels.
+
+## Burned copies
+
+**Parked in 0.8.0 (owner decision, 13 Dec 2026).** `OUTBOUND_COVERS_ENABLED` in `src/domain/redaction.py` is `False`:
+`styles()` answers `show` for every send, so no share, share video, zip or print export asks for, makes or serves a
+burned copy and each sends the plain picture; covering applies inside the app only. `GET .../privacy` serves the switch
+as `outbound_covers`, and the Privacy table offers the Shares and Exports columns only while it is `true`. The
+pipeline below stays in the tree and is tested with the switch turned on (the `outbound_covers_on` fixture). A reader of a
+stored `shares` or `exports` action outside `styles()` (the plate text and linked names a share serves, the names an export
+writes) calls `outbound_action()` in the same module, which is `show` while the switch is off, so a stored column the app
+does not show cannot change what is served.
+
+Everything a person outside the account receives, and every file that leaves, is a server-made copy with the blur or
+the cover in its pixels. The owner's own screens keep drawing over the stored bytes (above); a share never gets those
+bytes. This section is the picture half: the job that makes a copy, the key that says when it is out of date, and how a
+share picture route serves it. A video's copy uses the same table and the same serving rule (see
+[Video burn-in](#video-burn-in)); the zips and the print export use it as described in [Zips](#zips).
+
+### What a copy is
+
+| Piece | Where |
+|---|---|
+| The rules: the style of each subject for a send, the digest, the pixel rectangles | `src/domain/redaction.py` |
+| Where the files live | `src/domain/outbound_keys.py`: `store/projects/<key>/derived/exports/outbound/<image id>/<copy id>/` |
+| The table | `outbound_copies` (`src/db/repos/outbound_copies.py`) |
+| Is there a copy, is it ready, start it | `src/services/privacy/outbound.py` (`copy_for`) |
+| The pixels | `src/services/privacy/redaction_render.py` (Pillow), run by the job `privacy_redact` (`src/services/privacy/redact_job.py`) |
+| Removing what nothing will serve again | the job `outbound_sweep` (`src/services/privacy/outbound_sweep.py`) |
+
+A copy holds the whole frame (`full.jpg`) and one file per thumbnail a share serves (`grid_360.jpg`, `mid_720.jpg`,
+`preview_1600.jpg`), all cut from the burned frame and written with no EXIF, no GPS and no thumbnail of the unburned
+picture; only the color profile is kept.
+
+### Which action a send takes
+
+`styles(values, sends)` gives one action per subject for what is being sent:
+
+| Send | Action |
+|---|---|
+| A share's picture (`thumbnail`, `preview`, `full`) | `shares` |
+| A file that leaves through a share (the `download`, later a share zip) | the stricter of `shares` and `exports` |
+| A library zip or a print export | `exports` |
+
+A subject whose feature is off (faces off for the library, plate mode `off`) is not covered. The canonical text of the
+styles is `face=<action>;plate=<action>` (nine values; `hide` is drawn as an opaque cover). The workspace dataset export
+never goes through this: its modules import nothing of the privacy settings
+(`tests/privacy/test_dataset_export_ignores_privacy.py`).
+
+### The key
+
+A copy is found by `(photo, part, privacy revision, styles, box digest, recipe)`:
+
+- the **privacy revision** is `privacy_policies.revision` when the copy was asked for;
+- the **box digest** is the SHA-256 of the canonical JSON of the picture's content identity (its SHA-256, else the hash
+  and size the scan keeps), the styles' text, the recipe and the boxes the styles cover (kind, style, box rounded to four
+  decimals, sorted). The boxes are the ones the app draws (`redact_for_photos`), grown the same way, so a share covers
+  exactly what the owner's own screens cover;
+- the **recipe** (`REDACTION_VERSION`) is raised with any change of what a copy holds.
+
+A change of any of them is a new key, and an old copy is never served again; nothing is rewritten in place. Retention
+days and plate text settings are not part of the key.
+
+### Serving, fail closed
+
+`copy_for` answers in this order, and no path sends the original or an unburned thumbnail while a redaction applies:
+
+1. every style is `show`: the route sends as before;
+2. the analysis that finds the boxes has not settled (the ledger rows of `redact_boxes.ledger_kinds`): **pending**,
+   `waiting_for_analysis`, checked before the boxes because an unsettled photo may simply have no boxes yet; no copy is
+   started;
+3. a settled photo with no box of a styled subject: the route sends as before;
+4. the copy of the key: `ready` is served (its `used_at` moves at most once an hour); no row yet is inserted `pending`
+   and the job `privacy_redact` is started in the same transaction (idempotency key `outbound:<copy id>`), so a second
+   request joins it; `pending` stays pending; `failed` is reported with its reason. A copy that has been pending or
+   failed for more than an hour is started again with a new idempotency key.
+
+The share picture routes are `_pictures.send_picture` and `_pictures.send_download` (every link, album, partner and phone
+shared-album route calls one of them; a test walks the router sources). A copy that is not ready is
+**409 `redaction_pending`** with `Retry-After` and no picture; a copy that could not be made is **409
+`redaction_failed`**. Both are raised outside `_share_answer`, which turns a sender's 409 into the one 404. The
+`keep` download sends the burned `full.jpg` under the numbered name instead of the original.
+
+### The jobs
+
+`privacy_redact` (library queue, writes the store) takes up to 200 copy keys. Per copy it reads the row, the photo and the
+boxes again and recomputes the digest: a photo that is gone, an analysis that is no longer settled or a digest that moved
+**supersede** the copy (its row is deleted, nothing was written). Otherwise it asks the image engine for the photo's whole
+frame (never the original, so RAW and HEIC are the engine's), draws the boxes, writes the files and ends the row
+`ready`. A file that is gone or changed, or a frame that cannot be drawn on, ends the row `failed` with a closed reason
+(`source_missing`, `source_changed`, `render_failed`); an engine that is busy or a store that cannot be written raises,
+and the job is tried again. A row swept while its files were written has its folder removed again.
+
+`outbound_sweep` (one at a time per library) removes, files before rows, the copies of a privacy revision older than the
+current one, the copies not served for 30 days and the failed ones last tried more than a day ago. It starts when a
+privacy action changes and from a daily tick (`op.periodic.outbound_sweep`). The erasure entry `outbound:<image id>`
+removes every copy folder of an erased photo.
+
+### Drawing
+
+`blur` crops the rectangle, blurs it with Pillow's `ImageFilter.GaussianBlur` (the radius is the standard deviation;
+`max(8, 0.15 * the box's shorter side)` pixels) and pastes it back; `hide` fills it with `ImageDraw.rectangle`. A box is
+rounded outward to whole pixels and clipped to the frame, so a box never covers less than it names. The thumbnails are
+`Image.thumbnail` of the burned frame and every file is written with `Image.save` and no `exif` argument (Pillow 13:
+[ImageFilter](https://pillow.readthedocs.io/en/stable/reference/ImageFilter.html),
+[ImageDraw](https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html),
+[Image](https://pillow.readthedocs.io/en/stable/reference/Image.html)).
+The decode and the drawing happen in the worker job and never in a request handler. They sit outside the trees that
+`tests/library/test_no_python_pixels.py` guards (`src/services/library`, `src/domain`): the picture is the engine's own
+derived file, and the job only draws on it.
+
+## Video burn-in
+
+A video that leaves the account while a redaction applies is a burned copy too (`part = 'video'`, file `video.mp4`
+in the copy's folder), made by the job `privacy_video_burn` on the `media_transcode` worker, which owns NVDEC and
+NVENC. Only the GOPs that hold a covered box are decoded, drawn on and encoded again with the source's own codec
+parameters; every other GOP is copied as it is, and the parts are joined. When the source makes that impossible, the
+whole video is encoded once with the same boxes, and the copy records why.
+
+| Piece | Where |
+|---|---|
+| The rules: the boxes of each frame, the plan, the check of the joined file | `src/domain/video_burn.py` |
+| The H.264 sample walk (IDR, parameter sets, slices) | `src/domain/h264_nal.py` |
+| ffprobe of the streams and packets | `src/services/privacy/video_burn/probe.py` |
+| The ffmpeg runs and the `sendcmd` schedule | `src/services/privacy/video_burn/run.py` |
+| The job | `src/services/privacy/video_burn/job.py` |
+| The NVENC arguments (`burn_args`) | `src/services/library/video/gpu_media.py` |
+| The inputs (`input_args`, `concat_input_args`, the probe arguments) | `src/services/library/video/ffmpeg.py` |
+| The copy a send of a video uses, and the byte-range check | `src/services/privacy/outbound.py` (`video_copy_for`, `video_copy_current`) |
+
+### The boxes of each frame
+
+`frame_boxes` reads the same samples as the redaction track (`track_samples`). For each track and each frame: between
+two samples no more than two sampling intervals apart the box moves in a straight line; the frame's box is the union
+of the track's boxes from half a second before to half a second after it (`BURN_PAD_S`); before the first sample and
+after the last, the end box is held one more interval and grown to 1.5 times its size (`BURN_EDGE_GROW`), because the
+subject may have been in view that long without being sampled. The union is then grown by the margin of its kind
+(faces 25% and plate places 50% on each side, a whole vehicle 10%), rounded outward to whole pixels and clipped to the
+frame. A frame with a rectangle is **dirty**.
+
+### The segment path
+
+1. **Probe.** ffprobe reads the video stream (codec, profile, level, pixel format, field order, size, time base,
+   B-frames, rotation, the `avcC`) and every packet (`pts`, `dts`, duration, flags, position, size, payload SHA-256).
+   Each key packet's sample is read at its position and walked: is it an IDR, which SPS and PPS does it carry.
+2. **Plan.** A GOP runs from one keyframe to the next in decode order; a GOP with a dirty frame is burned, and
+   adjacent burned GOPs make one run.
+3. **Split.** The segment muxer copies the video stream into parts at each run boundary (`h264_mp4toannexb`, the
+   `avc3` tag), so every part starts with the source's SPS and PPS in band.
+4. **Burn.** Each run is decoded from its keyframe on NVDEC, drawn on, and encoded on NVENC with the source's profile,
+   level and B-frames, one IDR at its start and its own SPS and PPS in band. A blur is the region blur of FFmpeg's
+   filters (`crop`, `gblur` with `sigma = max(8, 0.15 * the shorter side)`, `overlay` back) and a cover is a filled
+   `drawbox`; one slot per track moves frame by frame by a `sendcmd` schedule.
+5. **Join.** The concat demuxer joins the job's own part files (the list may name nothing else, so no library file is
+   read through it), with the source's audio copied when every browser plays it, else encoded to AAC once for the
+   whole track. Metadata, chapters, subtitles and data streams are dropped: no GPS track leaves with a copy.
+6. **Check** (`check_join`), before anything is committed: the same frame count and every `pts` equal to the source's
+   after one constant shift; `dts` increasing; every copied packet's slices and SEI unchanged, with only the source's
+   own parameter sets in band; copied audio packets unchanged; both durations within a frame. A failure throws the
+   join away and runs the full path with `join_check_failed`.
+
+A video with nothing to cover (a share copy of a video with no redaction) is copied whole into a metadata-free MP4
+(`method = 'copy'`) when it passes the stream conditions below, else encoded whole with its reason.
+
+### When the whole video is encoded
+
+The first condition that fails names the copy's `fallback` (method `full`):
+
+| Reason | The condition that failed |
+|---|---|
+| `codec_not_h264` | the source is H.264 (`avc1`, `avc3`); the product encodes H.264 only |
+| `profile_unsupported` | 8-bit 4:2:0, Constrained Baseline, Main or High, NVDEC decodes it, at most 4096 pixels a side |
+| `interlaced` | the field order is progressive |
+| `variable_frame_rate` | every frame lasts as long as the first, and every frame shows that long after the one before, within one tick |
+| `rotated` | no rotation in the display matrix (the boxes are in display orientation, a copied GOP keeps the coded one) |
+| `edit_list` | the presentation starts at the start of the movie (no empty edit; no packet the edit list cuts) |
+| `parameter_change` | one sample description, and in-band parameter sets only equal to the `avcC` sets |
+| `open_gop` | each cut keyframe is an IDR, and no picture is reordered across it |
+| `dirty_majority` | at most 60% of the frames are dirty (`BURN_SEGMENT_MAX_DIRTY`): above that one encode is about as fast |
+| `join_check_failed` | the check of the joined file passed |
+
+The full path decodes every frame, draws the same boxes, tone-maps HDR to SDR like every transcode, scales a picture
+larger than 4096 pixels down to fit, and encodes once with NVENC.
+
+### The job
+
+`privacy_video_burn` takes one copy key. It reads the row, the video and its boxes again (every page of the redaction
+reads) and recomputes the box digest and the **ledger stamp** (the digest of the video's analysis ledger rows):
+either one moved, or an analysis that is no longer settled, supersedes the copy (its row is deleted). A worker that
+proved no NVENC ends the copy `failed` with `encoder_unavailable`; the job has no CPU encoder. Each burned part is
+staged in the store under the copy's `parts/` folder and listed in the job's checkpoint with its SHA-256, so a job
+delivered again reuses every part whose hash still matches. `video.mp4` is committed whole only after the check; the
+row ends `ready` with `method` (`copy`, `segments`, `full`), `fallback` and `bytes`, and the staged parts are removed.
+The job's result carries the encoder and decoder that ran and the seconds of each step. No database transaction is
+open across an ffmpeg run.
+
+The box digest of a video holds the samples of every covered track in time order and the sampling interval. A
+byte-range request of a video copy checks only that the row is ready, of the current privacy revision and of the
+video's current ledger stamp. That is enough because every writer that can add a box to a video is a pass that moves
+a ledger row (`tests/privacy/test_video_box_writers.py` fails on any other writer); a box that is only removed leaves
+a copy that covers more than is stored, never less.
+
+### Verification and the speed bar
+
+The checks run on the GPU against public clips of video set V (`scripts/datasets/video_set_v.py`: the phone-like
+H.264 and HEVC clips, the rotated and 60 fps ones, and four derives made for the burn-in: a 1-minute and a 10-minute
+dash-camera H.264 encode with closed 2 s GOPs and no B-frames, an open-GOP encode and a variable-frame-rate one), with
+synthetic boxes, in `tests/live/test_video_burn_*.py`:
+
+- pixels: a cover equals the fill, a blur keeps at most 20% of the source's detail (Laplacian variance), frames
+  encoded again are at least 35 dB PSNR from the source outside the boxes, copied frames decode bit-equal, and the
+  frame count is the source's;
+- packets: copied packets keep their payload hash, `pts` and `dts` after one shift; copied keyframes keep their
+  slices once the in-band parameter sets are set aside;
+- sync: both durations within a frame, the start offset between picture and sound kept, copied sound unchanged;
+- fallbacks: HEVC, rotated, variable-frame-rate and open-GOP clips take the full path with their reasons, the
+  dash-camera clip the segment path;
+- resume: a burn stopped after its first part and delivered again reuses it and writes the same bytes.
+
+The speed bar was set before any measurement: on the 1-minute dash-camera clip with one face in view for 5 s, the
+segment path from probe to commit takes at most 0.35 of the full path's time on the same clip and boxes (medians of
+3 runs, same card); on the 10-minute clip with the same 5 s, at most 0.10. Both outputs must pass the checks above.
+A miss is reported with the job's per-step timings; the bars are not moved.
+
+Whether Chromium, Firefox and WebKit play a joined `avc3` file through its junctions is checked in the end-to-end
+run. The rule is set now: if an engine refuses `avc3`, the join is made with the `avc1` tag and the parameter sets
+still in band; if that fails too, share playback takes the full path and the segment path stays for downloads and
+zips, and this page will say so.
+
+## Zips
+
+The share zip (`share_zip`, the `share_file` styles) and the library zip (`library_zip`, the `export` styles) share one
+writer (`zip_job._write_zip`); `src/services/library/zip_redaction.py` decides what each entry is.
+
+- **Start.** `POST /curation/s/{link_id}/zip` and `POST /curation/projects/{project}/library/exports/zip` read the copy
+  state in slices of 500 photos (`outbound.page_state`, the same reads as a share page) and ask the videos' send
+  by set (`outbound.video_sends_for`: the boxes of up to 100 videos per statement, the copies and the ledger stamps
+  of the slice in one statement each, so the statements do not grow with the number of videos; a video longer than
+  one page of boxes is read page by page). A burn is still one job per video. A video whose copy is not ready starts its burn once (the job's idempotency key is the
+  copy's) and the route answers 409 `zip_redaction_pending` with `Retry-After`; a photo whose analysis has not
+  settled answers the same with its own sentence. A missing picture copy never refuses: the zip job makes it.
+- **Job.** Per slice of 100 photos, a picture with a box to cover gets its copy made inside the job
+  (`redact_job.make_copies`, the picture job's own function; rows are written, so a later send reuses them) and the entry is
+  the burned `full.jpg` with a `.jpg` name. A video is its burned copy, its own file (choice `keep` and every style
+  `show`) or the share copy. What cannot be packed is left out and listed: `video_redaction_pending`,
+  `video_redaction_failed`, `photo_redaction_pending`, `photo_redaction_failed`; the manifest and the job result count
+  `video_redaction_pending`. No job waits on another. A covered photo gets no sidecar. Its entry is the burned `full.jpg`, to which the tags of the
+  entry (`zip_tags`, plan 17 section 9) are written with `export_copy`; the place comes only from the stored position under
+  `keep` and `coarse`, never from the burned file, and a share's zip adds no tag.
+- **Print export.** After the engine cuts a slot's crop, `export_job._burn_inputs` draws the export styles' boxes on that
+  crop (`redaction.in_crop`, `redaction_render.burn_crop`) as a new file, since the engine keeps the cut. A photo not yet
+  analyzed stops the export with `redaction_pending`.

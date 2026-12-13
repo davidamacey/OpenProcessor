@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -21,6 +22,7 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts
@@ -108,7 +110,6 @@ def _words(project: Any) -> Statement:
         **built.params,
         'search_words': 'word42',
         'search_limit': 400,
-        'search_plates': False,
     }
 
 
@@ -133,6 +134,13 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(seed.seed_library_query(conn))}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -145,7 +153,7 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             project = row[0]
         else:
-            project = seed.seed_library_query(conn)
+            project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         yield conn, project
 
 

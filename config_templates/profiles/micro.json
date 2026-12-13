@@ -9,6 +9,7 @@
   "frame_engine_budget_mib": 630,
   "frame_engine_lanes": 1,
   "frame_engine_workers": 1,
+  "vram_budget_mib": 3277,
   "models": [
     "yolov11_small_trt_end2end",
     "scrfd_10g_bnkps_uint8",

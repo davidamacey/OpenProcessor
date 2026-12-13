@@ -38,8 +38,8 @@ and readability.**
 - An order that moves each statement once: mechanical byte-identical moves first, then the fixes in their new home.
 
 It is an improvement to existing features, inside the 0.8.0 scope freeze. The tooling and database-layer lanes code
-now. The measurement runs after the current coding waves settle (lanes PV*, CQ* and TK* still add migrations 0078 to
-0084) and before the release benchmarks (the Immich and three-stack comparison, step #204 of the coordinator's list), so
+now. The measurement runs after the current coding waves settle (lanes PV*, CQ* and TK* still add migrations 0080 to
+0086) and before the release benchmarks (the Immich and three-stack comparison, step #204 of the coordinator's list), so
 those benchmarks run on the fixed queries.
 
 **Not in scope:** the speed of the test suite itself (a separate plan, `docs/design/db_test_speed_plan.md`, not yet
@@ -646,7 +646,7 @@ Every lane: its own worktree `.claude/worktrees/<lane>` on `lane/<lane>` from `i
 `node_modules`; one commit per concern, hooks on, never `--no-verify`; no push, no merge, no `git stash`. **No database,
 compose, GPU, e2e or full suite in a lane.** Database tests a lane writes are listed "pending wave". Red-then-green at unit
 level in the lane, the red output quoted in the commit body; for a plan test the red proof is the wave's red check (13, step
-8). **No lane adds a migration before M1;** fix-lane migrations take numbers only after 0084 merged, assigned by the
+8). **No lane adds a migration before M1;** fix-lane migrations take numbers only after 0086 merged, assigned by the
 coordinator when the lane starts (one Alembic head, `tests/db/test_migrations.py`). Every brief starts with: read the docs of
 each package touched at its pinned version and cite the pages in the commit body. **A fix lane receives exactly its finding
 rows of section 14 and the sections of this plan they cite, not the whole plan.**
@@ -951,7 +951,7 @@ Repository: [rls_and_query_plans.md](../../performance/rls_and_query_plans.md),
 | S10 | budgets structurally premature; closed-loop load; class J | 9.1 latency now, 9.3 structural after W0; `constant_throughput` pacing; class J states the commit setting |
 | S11 | lanes not executable after M1 | `inventory.json` schema (4.5); findings schema (14); fix-lane template; lanes get their rows only; coverage site naming and false-negative test (10.4) |
 | S12 | static scan scope | 4.1 exclusions (migrations except definer bodies; tooling scripts out) |
-| S13 | migrations before M1 | section 12 rule: no migration before M1; numbers after 0084 |
+| S13 | migrations before M1 | section 12 rule: no migration before M1; numbers after 0086 |
 | S14 | gap list additions | gap 11 (throttled touches, trusted-front resolve) |
 | Nit 1 | counts drift | counts re-taken and written "about" |
 | Nit 2 | other `force_custom_plan` users | row 8 names `txt_search.sql` |
@@ -965,7 +965,7 @@ Where this pass departs from the review, and why:
 - **B7, plan 15's Q1 budget:** the review proposes that plan 18's class win and plan 15's row be re-opened with the owner. This
   pass keeps the registered 1 s as a named exception and asks the owner (question 4): tightening another plan's registered bar
   after the fact would fail a merged lane for a bar it never had, and the tighter bar needs a migration under the scope freeze.
-- **B7, plan 14's migration:** migration 0078 is plan 15's PV0, not plan 14's; plan 14's TK11a adds the track-vector table at the
+- **B7, plan 14's migration:** migration 0080 is plan 15's PV0, not plan 14's; plan 14's TK11a adds the track-vector table at the
   next free revision. The plan cites TK11a.
 - **(d) and the order:** the review would move only the measured-path sites before M1 and the rest in a final lane; the owner's
   requirement is mechanical moves first, so every site moves before W0 (SQC2) and the baseline is empty before M1.

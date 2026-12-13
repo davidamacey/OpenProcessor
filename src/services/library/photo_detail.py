@@ -33,10 +33,14 @@ from src.domain.points_of_interest import near_label
 from src.domain.text_read_words import failed_sentence
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
-    AlbumRef,
     CaptureLocationWire,
     CaptureWire,
     ObjectCount,
+    PlaceRef,
+    PlaceWire,
+)
+from src.schemas.curation.library_photo_detail import (
+    AlbumRef,
     PhotoAnnotations,
     PhotoDetail,
     PhotoFaceWire,
@@ -45,15 +49,16 @@ from src.schemas.curation.library_organise import (
     PhotoPersonWire,
     PhotoSignalWire,
     PhotoText,
-    PlaceRef,
-    PlaceWire,
 )
 from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, preview_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
 from src.services.library.plate_readings import photo_summary
+from src.services.library.viewer_facts import faces_are_shown, focus_of, levels_of
+from src.services.library.viewer_quality import quality_of, wire_facts
 from src.services.phone.hints import served_hints
+from src.services.privacy.redact_boxes import redact_for_photos, surface_styles
 
 
 if TYPE_CHECKING:
@@ -106,7 +111,7 @@ def _offset_source(row: Mapping[str, Any], *, corrected: bool, offset: int | Non
 def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -> CaptureWire:
     """The wire capture: the file's reading overlaid by the photo's folded time and position."""
     local, utc = row['taken_local'], row['taken_utc']
-    corrected = local is not None and row['time_source'] != row['read_time_source']
+    corrected = local is not None and row['time_source'] == CORRECTED_TIME_SOURCE
     offset = None if local is None or utc is None else int((local - utc).total_seconds() // 60)
     serial = row['camera_serial']
     return CaptureWire(
@@ -314,10 +319,29 @@ async def read_photo_detail(
     groups = (await photo_groups(session, project, [photo_key])).get(photo_key, {})
     group = groups.get('dedup') or groups.get('leak')
     local = base['taken_local']
-    people, faces = await _people_and_faces(
-        session, project, photo_key, None if local is None else local.date()
+    styles = await surface_styles(session, project)
+    redaction = (await redact_for_photos(session, project, [photo_key], styles))[photo_key]
+    faces_hidden = 'face' in styles
+    people, faces = (
+        ([], [])
+        if faces_hidden
+        else await _people_and_faces(
+            session, project, photo_key, None if local is None else local.date()
+        )
     )
     prefix = project_api_base()
+    still = base['media_kind'] != 'video'
+    shown = await faces_are_shown(session, project, styles)
+    focus = (
+        (await focus_of(session, project, [photo_key], faces_shown=shown))[photo_key].targets
+        if still
+        else []
+    )
+    quality = (
+        (await quality_of(session, project, [photo_key], faces_shown=shown))[photo_key]
+        if still
+        else None
+    )
     ocr, has_text_lines = await info_text(session, project, photo_key)
     file_name = stored_file_name(
         base['source_identifier'],
@@ -342,7 +366,7 @@ async def read_photo_detail(
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
         text=photo_text(*await reads.text_read(session, photo_key), ocr, base['media_kind']),
-        plate_text=await photo_summary(session, project, photo_key),
+        plate_text=await photo_summary(session, project, photo_key, hidden='plate' in styles),
         title=base['title'],
         caption=base['caption'],
         keywords=[(c['path'] or c['name']) for c in collections if c['kind'] == 'keyword'],
@@ -364,9 +388,15 @@ async def read_photo_detail(
         has_text_lines=has_text_lines,
         panorama=base['projection'],
         motion=await motion_of(session, photo_key),
-        phone_hints=await served_hints(session, photo_key),
+        phone_hints=await served_hints(session, project, photo_key),
         hdr_kind=base['hdr_kind'],
         hdr_label=hdr_words(base['hdr_kind']),
+        redact=list(redaction.boxes),
+        redact_pending=redaction.pending,
+        faces_hidden=faces_hidden,
+        focus=focus,
+        levels=levels_of(prefix, image_id, key, base['width'], base['height']) if still else [],
+        quality_facts=[] if quality is None else wire_facts(quality.facts()),
     )
 
 

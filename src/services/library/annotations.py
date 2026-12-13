@@ -63,6 +63,9 @@ class PhotoAct:
     plan: Plan
     moves_lock: bool = False
     """The act moves photos into or out of the locked folder: the only kind that may name a locked photo."""
+    reasons: tuple[str, ...] = ()
+    """The labels of the culling reasons the person accepted, recorded in the operation's ``params['reasons']`` so
+    the operations list can say why ("Rejected 12 photos suggested as blurry")."""
     locked: query.LockedMode = 'with'
     """Which locked photos its selection reaches (:data:`~src.services.library.query.LockedMode`): ``with`` so
     an act on a locked photo is refused by name, ``list`` for a move out, which reads the folder."""
@@ -184,6 +187,7 @@ async def selection_scope(
         points=() if f is None else query.points_of(f),
         typed_text=None if f is None else query.typed_text_of(f),
         reading_check=f is not None and bool(f.plate_text_to_check),
+        expressions=f is not None and query.expressions_of(f),
     )
 
 
@@ -257,6 +261,7 @@ def _params(act: PhotoAct, selection: LibrarySelection, **more: Any) -> dict[str
         'selection': selection.model_dump(mode='json', exclude_none=True),
         'n_photos': 0,
         'changes': {},
+        **({'reasons': list(act.reasons)} if act.reasons else {}),
         **more,
     }
 

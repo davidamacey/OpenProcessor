@@ -14,7 +14,6 @@ from db._plate_text_world import set_mode
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_search_reads as reads
 from src.db.repos.photo_state import store_photo_states
-from src.db.repos.search_copy import PLATE_TEXT_WEIGHT
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
@@ -49,9 +48,7 @@ def _found(w: PeopleWorld, words: str) -> list[int]:
         LibraryScope(project_id=w.project, location_policy='store'),
         query.ListSpec(LibraryFilterSpec()),
     )
-    return w.run(
-        lambda s: reads.ranked_words(s, built.where, built.params, words, limit=10, plates=True)
-    )
+    return w.run(lambda s: reads.ranked_words(s, built.where, built.params, words, limit=10))
 
 
 def test_a_quoted_phrase_matches_in_sequence_and_plain_words_in_any_order(w: PeopleWorld) -> None:
@@ -67,46 +64,33 @@ PLATE = 'zz99qq88'
 
 
 def _with_plate_text(w: PeopleWorld, key: int) -> None:
-    """The document of ``key`` as the writer makes it for a photo with a reading on a box."""
+    """The document of ``key`` as the writer makes it for a photo with a reading on a box: one unweighted
+    document."""
     w.sql(
-        'UPDATE photo_search SET doc = doc || setweight(to_tsvector(%s, %s), %s) WHERE photo_key = %s',
-        'op_simple', PLATE, PLATE_TEXT_WEIGHT, key,
+        'UPDATE photo_search SET doc = doc || to_tsvector(%s, %s) WHERE photo_key = %s',
+        'op_simple', PLATE, key,
     )  # fmt: skip
 
 
-async def _scoped_found(session: object, project: object, words: str) -> list[int]:
-    """What the library's own word search finds: the scope reads the mode, the statement carries it."""
-    scope = await query.library_scope(session, project)  # type: ignore[arg-type]
-    built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
-    return await reads.ranked_words(
-        session,  # type: ignore[arg-type]
-        built.where,
-        built.params,
-        words,
-        limit=10,
-        plates=scope.plate_text_searchable,
-    )
-
-
-@pytest.mark.parametrize(('mode', 'finds'), [(None, True), ('raw', True), ('off', False)])
-def test_a_library_finds_a_plate_by_its_words_only_while_plate_reading_is_on(
-    w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, mode: str | None, finds: bool
+@pytest.mark.parametrize('mode', [None, 'raw', 'off'])
+def test_a_library_finds_a_plate_by_its_words_whatever_its_plate_row(
+    w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, mode: str | None
 ) -> None:
     monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
     key = _titled(w, 1, 'harbour at dawn')
     _with_plate_text(w, key)
     if mode is not None:
         asyncio.run(set_mode(w.project, mode))
-    assert w.run(lambda s: _scoped_found(s, w.project, PLATE)) == ([key] if finds else [])
-    assert w.run(lambda s: _scoped_found(s, w.project, 'harbour')) == [key]
+    assert _found(w, PLATE) == [key]
+    assert _found(w, 'harbour') == [key]
 
 
-def test_the_deployment_ceiling_off_hides_plate_text_whatever_the_library_asks(
+def test_the_deployment_ceiling_off_does_not_narrow_the_word_search(
     w: PeopleWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     key = _titled(w, 1, 'harbour at dawn')
     _with_plate_text(w, key)
     asyncio.run(set_mode(w.project, 'raw'))
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
-    assert w.run(lambda s: _scoped_found(s, w.project, PLATE)) == []
-    assert w.run(lambda s: _scoped_found(s, w.project, 'harbour')) == [key]
+    assert _found(w, PLATE) == [key]
+    assert _found(w, 'harbour') == [key]

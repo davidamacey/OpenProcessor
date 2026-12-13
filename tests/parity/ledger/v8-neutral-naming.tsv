@@ -1,0 +1,4 @@
+# Lane v8-neutral-naming: the preset like_immich is photo_library; the tests that named it are renamed.
+tests/test_processing_choice.py::TestEffects::test_like_immich_has_no_objects_and_no_clusters	gone: renamed to TestEffects::test_photo_library_has_no_objects_and_no_clusters when the preset became photo_library (same assertions)
+tests/test_processing_choice.py::TestPresets::test_like_immich_is_the_backend_work_of_immich	gone: renamed to TestPresets::test_photo_library_is_vectors_faces_text_duplicates_and_previews when the preset became photo_library (same assertions)
+tests/test_processing_choice.py::TestPresets::test_like_immich_on_a_workspace_is_refused	gone: renamed to TestPresets::test_photo_library_on_a_workspace_is_refused when the preset became photo_library (same assertions)

@@ -12,7 +12,7 @@
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { CalendarAlbumCard } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { getCalendarAlbums } from '$lib/api_libraryCalendar';
   import { dismissCalendarAlbum, saveCalendarAlbum } from '$lib/api_libraryToday';
@@ -124,11 +124,11 @@
           >
             <span class="size-14 shrink-0 overflow-hidden rounded-control bg-surface-1">
               {#if a.cover_url}
-                <img
-                  src={resolveApiUrl(a.cover_url)}
-                  alt=""
-                  loading="lazy"
-                  class="size-full object-cover"
+                <CoveredPicture
+                  src={a.cover_url}
+                  boxes={a.redact}
+                  pending={a.redact_pending}
+                  class="size-full"
                 />
               {/if}
             </span>

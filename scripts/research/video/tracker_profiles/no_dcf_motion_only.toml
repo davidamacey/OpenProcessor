@@ -1,0 +1,31 @@
+# Arm A5n (plan 14 section 7.4): arm A3n without the visual tracker (visualTrackerType 0), the twin of A5.
+# Groups and class names as arm A2 (groups_tuned.toml); the default group keeps A0's values.
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "cascade"
+tracker = "a5n_person_vehicle.yml"
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "cascade"
+tracker = "a5n_person_vehicle.yml"
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "cascade"
+tracker = "a5n_long_vehicle.yml"
+
+[[group]]
+name = "face"
+classes = ["face"]
+mode = "cascade"
+tracker = "a5n_face.yml"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

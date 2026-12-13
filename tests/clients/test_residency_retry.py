@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from src.clients import engine_control, frame_engine, model_residency as residency
-from src.domain import frame_engine_wire as wire
-from src.services import engine_inference
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
+from src.services import engine_faces, engine_inference
 
 
 class _Triton:
@@ -181,12 +181,12 @@ async def test_a_load_that_fails_raises_its_own_error_and_runs_the_call_no_more(
 
 
 def _plan() -> wire.EnginePlan:
-    return wire.EnginePlan(branches=('faces',), faces=engine_inference.face_spec(0.5), crops='none')
+    return wire.EnginePlan(branches=('faces',), faces=engine_faces.face_spec(0.5), crops='none')
 
 
 class _Answer:
     status = wire.STATUS_OK
-    outputs = {wire.SIZE: [4, 3]}
+    outputs = {engine_out.SIZE: [4, 3]}
     decode_route = 'cpu'
 
     def __init__(self, branches: dict[str, Any]) -> None:

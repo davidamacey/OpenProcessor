@@ -85,24 +85,19 @@ class _Reads:
 
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
-        self.asked: list[tuple[int, bool]] = []
+        self.asked: list[int] = []
 
     async def photo_text_lines(
-        self, _session: Any, _project: uuid.UUID, photo_key: int, *, hide_marked: bool, cap: int
+        self, _session: Any, _project: uuid.UUID, photo_key: int, *, cap: int
     ) -> list[dict[str, Any]]:
         assert cap == 128, 'the engine line cap'
-        self.asked.append((photo_key, hide_marked))
+        self.asked.append(photo_key)
         return self.rows
 
 
-def _fake(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, Any]], *, admitted: bool) -> _Reads:
+def _fake(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, Any]]) -> _Reads:
     fake = _Reads(rows)
     monkeypatch.setattr(photo_text.reads, 'photo_text_lines', fake.photo_text_lines)
-
-    async def lines_hidden(*_a: Any) -> bool:
-        return not admitted
-
-    monkeypatch.setattr(photo_text, 'lines_hidden', lines_hidden)
     return fake
 
 
@@ -110,27 +105,21 @@ def _fake(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, Any]], *, admitt
 async def test_lines_come_in_reading_order_as_the_repository_gives_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')], admitted=True)
+    fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')])
     served = await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]
     assert [ln.text for ln in served.lines] == ['A', 'B']
     assert served.image_id == IMAGE_ID
-    assert fake.asked == [(11, False)]
-
-
-@pytest.mark.asyncio
-async def test_while_text_on_objects_is_off_the_read_hides_lines_on_a_marked_box(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _fake(monkeypatch, [], admitted=False)
-    await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]
-    assert fake.asked == [(11, True)]
+    assert fake.asked == [11]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('row', [None, 'raw', 'off'])
-async def test_a_library_never_hides_lines_whatever_its_row_or_ceiling(
+async def test_every_line_is_served_whatever_the_plate_row_or_ceiling(
     monkeypatch: pytest.MonkeyPatch, row: str | None
 ) -> None:
+    """Copy text is whole-photo text (plan 15b): the read is asked with no hide flag, in a library
+    under every row and under an ``off`` ceiling, and no module of the service keeps a way to hold a
+    line back."""
     fake = _Reads([])
     monkeypatch.setattr(photo_text.reads, 'photo_text_lines', fake.photo_text_lines)
     library = uuid.uuid4()
@@ -139,17 +128,18 @@ async def test_a_library_never_hides_lines_whatever_its_row_or_ceiling(
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 11)  # type: ignore[arg-type]
         monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 12)  # type: ignore[arg-type]
-    assert fake.asked == [(11, False), (12, False)]
+    assert fake.asked == [11, 12]
     assert state['profile_reads'] == 0
+    assert not hasattr(photo_text, 'lines_hidden')
 
 
 @pytest.mark.asyncio
-async def test_the_info_panels_text_and_flag_apply_the_same_policy_as_the_route(
+async def test_the_info_panels_text_and_flag_read_the_same_rows_as_the_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')], admitted=False)
+    fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')])
     joined, has_lines = await photo_text.info_text(None, uuid.uuid4(), 11)  # type: ignore[arg-type]
-    assert fake.asked == [(11, True)]  # the hide is asked for, as the route asks
+    assert fake.asked == [11]  # the same one read as the route's
     assert (joined, has_lines) == ('A\nB', True)
 
 
@@ -157,15 +147,15 @@ async def test_the_info_panels_text_and_flag_apply_the_same_policy_as_the_route(
 async def test_a_line_with_no_area_is_text_but_not_a_line_to_pick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fake(monkeypatch, [_row(0, text='flat', box_norm=[0.3, 0.3, 0.3, 0.3])], admitted=True)
+    _fake(monkeypatch, [_row(0, text='flat', box_norm=[0.3, 0.3, 0.3, 0.3])])
     assert await photo_text.info_text(None, uuid.uuid4(), 11) == ('flat', False)  # type: ignore[arg-type]
-    _fake(monkeypatch, [], admitted=True)
+    _fake(monkeypatch, [])
     assert await photo_text.info_text(None, uuid.uuid4(), 11) == ('', False)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
 async def test_a_photo_with_no_text_answers_an_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake(monkeypatch, [], admitted=True)
+    _fake(monkeypatch, [])
     served = await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]
     assert served == PhotoTextLines(image_id=IMAGE_ID, lines=[])
 
@@ -262,23 +252,22 @@ def _db_world(pg_env: Any) -> tuple[uuid.UUID, int]:
     return project, int(photo)
 
 
-async def _lines(project: uuid.UUID, photo: int, *, hide: bool, cap: int = 128) -> list[str]:
+async def _lines(project: uuid.UUID, photo: int, *, cap: int = 128) -> list[str]:
     from src.db.session import async_session_factory, project_tx
 
     async with async_session_factory()() as session, project_tx(session, project):
-        rows = await reads.photo_text_lines(session, project, photo, hide_marked=hide, cap=cap)
+        rows = await reads.photo_text_lines(session, project, photo, cap=cap)
     return [r['text'] for r in rows]
 
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
-def test_a_plate_line_is_hidden_only_while_text_on_objects_is_off(pg_env: Any) -> None:
+def test_a_line_on_a_plate_box_is_served(pg_env: Any) -> None:
     import asyncio
 
     project, photo = _db_world(pg_env)
-    assert asyncio.run(_lines(project, photo, hide=False)) == ['OPEN', 'AB12 CDE', '555 0100']
-    assert asyncio.run(_lines(project, photo, hide=True)) == ['OPEN', '555 0100']
-    assert asyncio.run(_lines(project, photo, hide=False, cap=2)) == ['OPEN', 'AB12 CDE']
+    assert asyncio.run(_lines(project, photo)) == ['OPEN', 'AB12 CDE', '555 0100']
+    assert asyncio.run(_lines(project, photo, cap=2)) == ['OPEN', 'AB12 CDE']
 
 
 @pytest.mark.db

@@ -60,6 +60,7 @@ pub(super) struct Round2 {
     pub crop_calls: Vec<CallId>,
     pub picked: Vec<bool>,
     pub blur: Option<Tensor>,
+    pub exposure: Option<Tensor>,
     pub jpegs: Vec<JobHandle<Result<CropJpeg, GpuFault>>>,
 }
 
@@ -73,6 +74,8 @@ pub(super) struct Work<'a, D: Device> {
     pub cancel: CancelToken,
     /// The oriented frame size.
     pub size: (u32, u32),
+    /// The photo's upright size, the units of the answer's pixel outputs (`photo_pixels`).
+    pub photo: (u32, u32),
     /// The derived files this photo writes, when its request carries `derived`.
     pub derived: Option<DerivedWork>,
 }
@@ -339,6 +342,7 @@ impl<D: Device> Work<'_, D> {
             crop_calls: Vec::new(),
             picked: Vec::new(),
             blur: None,
+            exposure: None,
             jpegs: Vec::new(),
         };
         let mut chunks = Vec::new();
@@ -370,6 +374,7 @@ impl<D: Device> Work<'_, D> {
                 warps: Vec::new(),
                 blur: pending_blur.take().unwrap_or_default(),
                 blur_stage: BLUR,
+                exposure: first,
                 signals: None,
                 request: Arc::clone(&self.request),
             };
@@ -386,6 +391,8 @@ impl<D: Device> Work<'_, D> {
             settle_job_time(self.clock, started.elapsed().as_secs_f64(), launched.stages);
             if let (true, Some((_, clamped))) = (first, &cut.blur) {
                 out.blur = Some(detect::blur_sums(w, h, clamped, &launched.blur).map_err(engine)?);
+                out.exposure =
+                    Some(detect::box_exposure(w, h, clamped, &launched.exposure).map_err(engine)?);
             }
             for (chunk, slice) in batch.into_iter().zip(launched.inputs) {
                 out.crop_calls.push(self.calls.send(
@@ -470,6 +477,9 @@ impl<D: Device> Work<'_, D> {
     ) -> Result<(), Stop> {
         if let Some(sums) = round2.blur {
             self.answers.out.push(("blur_sums", sums));
+        }
+        if let Some(counts) = round2.exposure {
+            self.answers.out.push(("box_exposure", counts));
         }
         if let Some(id) = embed_frame {
             self.finish_embed_frame(id).await?;

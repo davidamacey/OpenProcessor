@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from tests._engine_fake import HEIGHT, WIDTH, FakeEngine, install
 
 
@@ -49,12 +49,12 @@ def _say(
         for x1, y1, x2, y2 in boxes
     ]
     engine.outputs = {
-        wire.OCR_QUADS: np.asarray(quads, np.float32).reshape(-1, 8),
-        wire.OCR_TEXTS: np.array([t.encode() for t in texts], dtype=object),
-        wire.OCR_SCORES: np.asarray(rec_scores, np.float32),
-        wire.OCR_CHAR_MIN: np.asarray(rec_scores, np.float32) - 0.1,
-        wire.OCR_DET_SCORES: np.asarray(det_scores, np.float32),
-        wire.OCR_OVERFLOW: np.zeros(1, np.int32),
+        engine_out.OCR_QUADS: np.asarray(quads, np.float32).reshape(-1, 8),
+        engine_out.OCR_TEXTS: np.array([t.encode() for t in texts], dtype=object),
+        engine_out.OCR_SCORES: np.asarray(rec_scores, np.float32),
+        engine_out.OCR_CHAR_MIN: np.asarray(rec_scores, np.float32) - 0.1,
+        engine_out.OCR_DET_SCORES: np.asarray(det_scores, np.float32),
+        engine_out.OCR_OVERFLOW: np.zeros(1, np.int32),
     }
 
 

@@ -10,12 +10,13 @@ enum BackupReason: Equatable {
   case cellularOff
   case waitingForSystem
 
-  /// `nil` while a pass runs, or when nothing waits.
-  static func of(paused: Bool, running: Bool, waiting: UInt64, path: PathSnapshot, policy: NetworkPolicy)
+  /// `nil` while `busy` (a pass runs or an upload is in flight: the status card says what is being sent then), or
+  /// when nothing waits. "Waiting for iOS" is for work the system has deferred and nothing is sending.
+  static func of(paused: Bool, busy: Bool, waiting: UInt64, path: PathSnapshot, policy: NetworkPolicy)
     -> BackupReason?
   {
     if paused { return .paused }
-    guard !running, waiting > 0 else { return nil }
+    guard !busy, waiting > 0 else { return nil }
     if !path.satisfied { return .noNetwork }
     if path.constrained { return .lowDataMode }
     if path.expensive && !policy.cellularAllowed { return policy.wifiOnly ? .waitingForWiFi : .cellularOff }

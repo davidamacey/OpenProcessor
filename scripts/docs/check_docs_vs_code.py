@@ -115,6 +115,8 @@ _CODE_ENV_FILES = (
 _TEST_ENV_FILES = (
     'tests/fixtures/postgres.py',
     'tests/fixtures/postgres_events.py',
+    'tests/fixtures/seed_cache.py',
+    'tests/fixtures/seed_server.py',
     'tests/gpu/test_gpu_decode_parity.py',
     # The Rust engine's GPU and numerics tiers: CUDAKIT_REQUIRE_GPU and OP_NUMERICS_MEASURE are read by
     # their test harnesses, which the engine READMEs name as the way to run them. The GPU tests of the

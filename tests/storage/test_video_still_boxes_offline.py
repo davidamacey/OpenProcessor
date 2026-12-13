@@ -1,4 +1,4 @@
-"""Revision 0077_video_still_boxes with no database: the table, its policy and indexes, the three columns, the
+"""Revision 0079_video_still_boxes with no database: the table, its policy and indexes, the three columns, the
 downgrade and the models they must match.
 
 The expectations are written in ``tests/db/_video_still_boxes_plan.py`` from the plan (``docs/design/v080_rust/
@@ -15,7 +15,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-import _privacy_reads_plan as later  # revision 0080 appends to the table
+import _privacy_reads_plan as later  # revision 0082 appends to the table
 import _video_still_boxes_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 from _schema_head import HEAD
 from _storage_render import create_table_columns, statements
@@ -29,7 +29,7 @@ from src.db.models.photos import PhotoProvenance
 from src.db.schema_check import code_head
 
 
-MODULE = 'src.db.migrations.versions.0077_video_still_boxes'
+MODULE = 'src.db.migrations.versions.0079_video_still_boxes'
 VERSIONS = Path('src/db/migrations/versions')
 
 
@@ -53,18 +53,18 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0076_and_is_followed_by_the_head() -> None:
+def test_the_revision_chains_on_0078_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0077_video_still_boxes'
+    assert module.revision == '0079_video_still_boxes'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert module.down_revision == '0076_pose_and_prompt_stages'
+    assert module.down_revision == '0078_pose_and_prompt_stages'
     named = {
         m.group(1)
         for f in VERSIONS.glob('*.py')
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    # later revisions chain on it: the head of the code reaches 0077 through their down_revisions
+    # later revisions chain on it: the head of the code reaches 0079 through their down_revisions
     assert code_head() == HEAD != module.revision
     revision = code_head()
     while revision != module.revision:
@@ -154,7 +154,7 @@ def test_the_models_match_the_plan() -> None:
     assert {
         c.name for c in table.constraints if c.name
     } >= plan.NAMED_CHECKS | plan.UNIQUE_CONSTRAINTS
-    assert (*plan.SOURCES, 'region') == STILL_BOX_SOURCES  # revision 0080 adds the region source
+    assert (*plan.SOURCES, 'region') == STILL_BOX_SOURCES  # revision 0082 adds the region source
     for model, added in (
         (VideoFrame, 'still_sha256'),
         (Detection, 'track_no'),

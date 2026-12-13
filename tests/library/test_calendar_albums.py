@@ -31,7 +31,7 @@ from _calendar_album_world import (
 from _exclusion_worlds import _sql, add_june_photo, create_person_rule
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import calendar_albums as repo
+from src.db.repos import calendar_albums as repo, library_smart_albums
 from src.db.session import async_session_factory
 from src.domain import calendar_words
 from src.domain.calendar_albums import MAX_SUGGESTED
@@ -622,7 +622,7 @@ def test_a_count_that_timed_out_is_served_unknown_and_never_as_zero(
     async def too_late(*a: Any, **k: Any) -> None:
         return None
 
-    monkeypatch.setattr(smart_albums, 'rows_in_budget', too_late)
+    monkeypatch.setattr(library_smart_albums, 'rows_in_budget', too_late)
     (unknown,) = _suggestions(world).albums
     assert unknown.count_unknown is True
 

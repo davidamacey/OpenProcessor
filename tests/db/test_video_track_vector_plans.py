@@ -8,8 +8,10 @@ scan; run with ``OP_CH2_SEED_DATABASE`` set. Pending the wave run (R9, R10).
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,17 +19,19 @@ from _app_plan import APP_ROLE
 from _library9_frame import (
     assert_plan,
     explain,
-    make_planner,
     named,
+    planner_frame,
     psycopg_style,
+    seed_planner,
     seeded_registry,
 )
+from fixtures.seed_cache import Seed
 
 from src.db import vector_ddl
+from src.db.queries.vector_index import create_index_statement
 from src.db.repos import video_track_vectors
 from src.domain.embedding_spaces import VectorIndexSpec
 from src.services.erasure import catalogue
-from src.services.vector_index.statements import create_index_statement
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -37,7 +41,6 @@ VIDEO_EVERY = 10
 VIDEOS = PHOTOS // VIDEO_EVERY
 TRACKS_PER_VIDEO = 3
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
 
 
 @seeded('photo_state')
@@ -84,7 +87,7 @@ def world(planner: tuple[Any, dict[str, Any]]) -> tuple[Any, dict[str, Any]]:
         conn.execute(statement)
     conn.execute(
         f'INSERT INTO {table} (subject_key, project_id, input_rev, embedding) '  # nosec B608  validated name
-        "SELECT track_key, project_id, 0, ('[' || array_to_string(ARRAY(SELECT ((track_key * k) % 97) / 97.0 "
+        "SELECT track_key, project_id, 0, ('[' || array_to_string(ARRAY(SELECT ((track_key * k) %% 97) / 97.0 "
         "FROM generate_series(1, 8) k), ',') || ']')::halfvec "
         'FROM video_object_tracks WHERE project_id = %s',
         (project,),
@@ -171,3 +174,69 @@ def test_the_nearest_tracks_are_an_ordered_scan_of_the_vchordrq_index_and_join_t
     assert re.search(r'Index Scan using r[qs]_\w+', found), found
     assert 'Seq Scan on video_object_tracks' not in found, found
     assert 'Seq Scan on photo_state' not in found, found
+
+
+class _NoRows:
+    def __iter__(self) -> Any:
+        return iter(())
+
+    def scalar_one_or_none(self) -> None:
+        return None
+
+
+class _Recorder:
+    """The session the repository functions run on in the two tests below: it keeps the statement and the binds the
+    function sends, so the plan is that of the statement the function runs and never a copy of its text."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.sent.append((psycopg_style(statement), params))
+        return _NoRows()
+
+    def only(self) -> tuple[str, dict[str, Any]]:
+        assert len(self.sent) == 1, self.sent
+        return self.sent[0]
+
+
+def test_read_vector_sends_the_statement_the_primary_key_plan_covers(world) -> None:
+    conn, params = world
+    session = _Recorder()
+    space: Any = SimpleNamespace(vector_table=params['table'])
+    asyncio.run(video_track_vectors.read_vector(session, space, params['video'], 1))  # type: ignore[arg-type]
+    sql, bound = session.only()
+    found = explain(conn, sql, bound, project=params['p'])
+    assert 'pk_video_object_tracks' in found, found
+    assert 'Seq Scan on video_object_tracks' not in found, found
+
+
+def test_nearest_tracks_sends_the_ordered_index_scan_of_its_page(world) -> None:
+    conn, params = world
+    session = _Recorder()
+    space: Any = SimpleNamespace(vector_table=params['table'])
+    asyncio.run(
+        video_track_vectors.nearest_tracks(
+            session,  # type: ignore[arg-type]
+            params['p'],
+            space,
+            '[0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5]',
+            k=50,
+        )
+    )
+    sql, bound = session.only()
+    found = explain(conn, sql, bound, project=params['p'])
+    assert re.search(r'Index Scan using r[qs]_\w+', found), found
+    assert 'Seq Scan on video_object_tracks' not in found, found
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed)
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)

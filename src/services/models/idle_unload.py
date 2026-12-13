@@ -37,7 +37,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
+from src.config.faces import (
+    FRAME_ENGINE_FACE_BLENDSHAPES,
+    FRAME_ENGINE_FACE_DETECTOR,
+    FRAME_ENGINE_FACE_LANDMARKER,
+    FRAME_ENGINE_FACE_RECOGNISER,
+)
 from src.config.settings import TritonModelConfig
 
 
@@ -61,6 +66,8 @@ BASE_MODELS: frozenset[str] = frozenset(
         TritonModelConfig.ARCFACE_MODEL,
         FRAME_ENGINE_FACE_DETECTOR,
         FRAME_ENGINE_FACE_RECOGNISER,
+        FRAME_ENGINE_FACE_LANDMARKER,
+        FRAME_ENGINE_FACE_BLENDSHAPES,
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
         TritonModelConfig.PE_IMAGE_MODEL,

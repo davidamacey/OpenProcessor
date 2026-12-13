@@ -6106,6 +6106,331 @@
       "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": null}}"
     },
     {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_with_faces",
+      "parsed": {
+        "branches": [
+          "faces",
+          "expressions"
+        ],
+        "crops": "none",
+        "expressions": {
+          "batch": 16,
+          "blendshapes": "blendshape_v2",
+          "landmarker": "facemesh_v2",
+          "min_side_px": 64
+        },
+        "faces": {
+          "batch": 32,
+          "coarse": 0,
+          "detector": "scrfd",
+          "input_size": 640,
+          "max_faces": 128,
+          "nms": 0.4,
+          "overlap": 0,
+          "recogniser": "arcface",
+          "score_min": 0.5,
+          "tile_side": 0
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\"}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_full",
+      "parsed": {
+        "branches": [
+          "faces",
+          "expressions"
+        ],
+        "crops": "none",
+        "expressions": {
+          "batch": 8,
+          "blendshapes": "blendshape_v2",
+          "landmarker": "facemesh_v2",
+          "min_side_px": 96
+        },
+        "faces": {
+          "batch": 32,
+          "coarse": 0,
+          "detector": "scrfd",
+          "input_size": 640,
+          "max_faces": 128,
+          "nms": 0.4,
+          "overlap": 0,
+          "recogniser": "arcface",
+          "score_min": 0.5,
+          "tile_side": 0
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"batch\": 8, \"min_side_px\": 96}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_judge_every_size",
+      "parsed": {
+        "branches": [
+          "faces",
+          "expressions"
+        ],
+        "crops": "none",
+        "expressions": {
+          "batch": 16,
+          "blendshapes": "blendshape_v2",
+          "landmarker": "facemesh_v2",
+          "min_side_px": 0
+        },
+        "faces": {
+          "batch": 32,
+          "coarse": 0,
+          "detector": "scrfd",
+          "input_size": 640,
+          "max_faces": 128,
+          "nms": 0.4,
+          "overlap": 0,
+          "recogniser": "arcface",
+          "score_min": 0.5,
+          "tile_side": 0
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"min_side_px\": 0}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_given",
+      "parsed": {
+        "branches": [
+          "expressions"
+        ],
+        "crops": "none",
+        "expressions": {
+          "batch": 16,
+          "blendshapes": "blendshape_v2",
+          "given": [
+            {
+              "box": [
+                100.0,
+                120.5,
+                300.0,
+                330.0
+              ],
+              "landmarks": [
+                150.0,
+                180.0,
+                250.0,
+                180.0,
+                200.0,
+                230.0,
+                160.0,
+                280.0,
+                240.0,
+                280.0
+              ]
+            },
+            {
+              "box": [
+                400.0,
+                100.0,
+                480.0,
+                190.0
+              ]
+            }
+          ],
+          "landmarker": "facemesh_v2",
+          "min_side_px": 64
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280, 240, 280]}, {\"box\": [400, 100, 480, 190]}]}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "expressions_given_empty",
+      "parsed": {
+        "branches": [
+          "expressions"
+        ],
+        "crops": "none",
+        "expressions": {
+          "batch": 16,
+          "blendshapes": "blendshape_v2",
+          "given": [],
+          "landmarker": "facemesh_v2",
+          "min_side_px": 64
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": []}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_dependency",
+      "has_boxes": false,
+      "id": "expressions_without_faces",
+      "message": "missing_dependency: faces",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\"}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "expressions_settings_missing",
+      "message": "missing_field: expressions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_settings_without_branch",
+      "message": "bad_field: expressions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\"}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_with_faces",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280, 240, 280]}, {\"box\": [400, 100, 480, 190]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "unknown_field",
+      "has_boxes": false,
+      "id": "expressions_unknown_field",
+      "message": "unknown_field: expressions.mesh",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"mesh\": true}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "expressions_landmarker_missing",
+      "message": "missing_field: expressions.landmarker",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"blendshapes\": \"blendshape_v2\"}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_blendshapes_empty",
+      "message": "bad_field: expressions.blendshapes",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"\"}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_batch_zero",
+      "message": "bad_field: expressions.batch",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"batch\": 0}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_batch_a_float",
+      "message": "bad_field: expressions.batch",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"batch\": 2.0}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_min_side_negative",
+      "message": "bad_field: expressions.min_side_px",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"expressions\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128}, \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"min_side_px\": -1}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_not_a_list",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": {\"box\": [100, 120.5, 300, 330], \"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280, 240, 280]}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_box_inverted",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [300, 120, 100, 330]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_box_short",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120, 300]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_box_negative",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [-1, 120, 300, 330]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_box_missing",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280, 240, 280]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_landmarks_short",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_landmarks_null",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": null}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_landmark_a_bool",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": [true, 180, 250, 180, 200, 230, 160, 280, 240, 280]}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_unknown_key",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [100, 120.5, 300, 330], \"landmarks\": [150, 180, 250, 180, 200, 230, 160, 280, 240, 280], \"score\": 0.9}]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "expressions_given_too_many",
+      "message": "bad_field: expressions.given",
+      "plan": "{\"version\": 1, \"branches\": [\"expressions\"], \"crops\": \"none\", \"expressions\": {\"landmarker\": \"facemesh_v2\", \"blendshapes\": \"blendshape_v2\", \"given\": [{\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}, {\"box\": [400, 100, 480, 190]}]}}"
+    },
+    {
       "derived_work": true,
       "has_boxes": false,
       "id": "no_branch_with_derived_work",
@@ -6320,6 +6645,7 @@
   "generated_by": "scripts/codegen/export_api_contracts.py",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/frame_engine_outputs.py",
     "src/domain/frame_engine_derived.py",
     "src/domain/frame_engine_detectors.py",
     "src/domain/frame_engine_suppression.py",

@@ -24,6 +24,8 @@ const slot = (over: Partial<PrintSlot> = {}): PrintSlot => ({
   ppi_words: 'Soft.',
   locked: false,
   stale: false,
+  redact: [],
+  redact_pending: false,
   ...over,
 });
 function open(props: Record<string, unknown> = {}) {

@@ -3,7 +3,7 @@ import XCTest
 /// The space, deleting and status screens in each state, at the default and the largest text size, in
 /// portrait and landscape. Run by `scripts/screens.sh`; the files go to `OP_SHOT_DIR`.
 @MainActor
-final class SpaceScreenshotTests: CropwrightUITestCase {
+final class SpaceScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
     let name: String
     let arguments: [String]
@@ -56,18 +56,6 @@ final class SpaceScreenshotTests: CropwrightUITestCase {
         _ = test.element(app, "deleting.empty").waitForExistence(timeout: 10)
       },
     ]
-  }
-
-  private func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
-    let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
   }
 
   func testEverySpaceScreenInEveryState() {

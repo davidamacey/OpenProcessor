@@ -19,7 +19,7 @@
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { Event } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import {
     acceptMatch,
@@ -192,11 +192,11 @@
       {/snippet}
     </PageHeader>
     {#if event.cover_url}
-      <img
-        src={resolveApiUrl(event.cover_url)}
-        alt=""
-        class="mb-4 aspect-[3/2] w-full max-w-sm rounded-card bg-surface-2 object-cover object-top"
-        data-testid="event-cover"
+      <CoveredPicture
+        src={event.cover_url}
+        boxes={event.redact}
+        pending={event.redact_pending}
+        class="mb-4 aspect-[3/2] w-full max-w-sm rounded-card bg-surface-2"
       />
     {/if}
     <Section

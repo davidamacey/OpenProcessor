@@ -1,32 +1,42 @@
 //! A model on a card at one precision: the captured graphs of every batch size in the precision the
-//! session serves and, for an FP16 session, the eager FP32 rerun of the images that overflowed
-//! (card P2.3, shared by every family that runs on the tensor cores; plan 06, lane B2).
+//! session serves (card P2.3, shared by every family that runs on the tensor cores; plan 06, lane B2;
+//! owner decision of 12 Dec: one precision per loaded model).
 //!
 //! The weights are the family's tensors laid out for the kernels, uploaded through the card's
 //! [`WeightStore`] (a tensor two models share is resident once; the store keys a tensor by the digest of
 //! the bytes it holds). The activations live in one arena allocation sized for the largest plan of the
 //! session's own precision ([`SessionShape`]); each batch size has its own plan and launches
 //! ([`Bound`]) and is captured as a CUDA graph when the session loads ([`CapturedSession`]), in that
-//! precision only: an FP16 session holds no FP32 graph and runs no FP32 warm-up pass. A pass whose
-//! casts flagged a value FP16 cannot hold names the images that overflowed; those images, and only
-//! those, are run again in FP32, eagerly, in chunks that fit the arena ([`Outcome::reran`]), so an
-//! image's rows never depend on its batch-mates. The kernel areas are checked before anything is
-//! allocated, and a binary without them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling
-//! back to the host path.
+//! precision only: an FP16 session holds the FP16 weights (and the FP32 ones of its head island)
+//! and nothing else, no FP32 copy, graph or warm-up pass.
+//!
+//! FP16 is overflow-safe by construction, the mixed-precision pattern of NVIDIA's guides (Mixed
+//! Precision Training guide, "Considering mixed precision": FP32 accumulation and FP32 for
+//! reductions, softmax and normalisation statistics; TensorRT 10.x Developer Guide, "Reduced
+//! Precision", per-layer precision constraints): every product accumulates in FP32, every softmax,
+//! layer norm, attention score and reduction computes in FP32 inside its kernel, and the heads are
+//! an FP32 island behind casts. A pass whose casts still flagged a value that is not finite or does
+//! not fit FP16 names the images; the run fails with [`PrecisionError::NonFinite`] naming them
+//! (`fp16_non_finite`), so the caller fails those images alone and counts them. No image is ever
+//! answered from infinities, and no second model or precision is kept for it. The kernel areas are
+//! checked before anything is allocated, and a binary without them refuses
+//! ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
 
 mod best;
 mod compact;
 mod plan;
-mod rerun;
+mod queued;
+mod weights;
 
 pub use plan::{SessionShape, session_arena_bytes, shared_arena_bytes};
+pub use weights::resident_weights;
 
 use std::sync::Arc;
 
 use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, WeightStore};
 
 pub use self::compact::CompactOutcome;
-use self::rerun::Rerun;
+pub use self::queued::{PendingRun, Started};
 use super::{
     Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, ReadMode, Readback, Runner,
     SuppressionSlot, TileChoice, launches_fp16,
@@ -34,7 +44,7 @@ use super::{
 use crate::kernels::NnRuntime;
 use crate::kernels::linear::Math;
 use crate::net::fp16::{Fp16Error, Fp16Program, Precision};
-use crate::net::half::{HalfError, Stored, for_program};
+use crate::net::half::HalfError;
 use crate::net::host::Arena;
 use crate::net::{Program, RowForm, Step};
 use crate::shape::SuppressParams;
@@ -58,53 +68,53 @@ pub enum PrecisionError {
     /// The device runner refused or failed.
     #[error(transparent)]
     Cuda(#[from] CudaRunError),
-    /// The batch is empty, larger than the session was built for, or FP16 was asked of a session not
-    /// built for it.
+    /// The batch is empty, larger than the session was built for, or asks for a precision the
+    /// session does not serve.
     #[error("{0}")]
     Batch(String),
+    /// An FP16 pass flagged a value that is not finite or that FP16 cannot hold in these images (by
+    /// position in the batch): their rows are not an answer. The other images of the batch are
+    /// unaffected (each image has its own overflow word), so the caller fails these alone.
+    #[error(
+        "{FP16_NON_FINITE}: images {images:?} of the batch reached a value that is not finite in FP16"
+    )]
+    NonFinite {
+        /// The images, by position in the batch, ascending.
+        images: Vec<usize>,
+    },
 }
 
-/// What the run of a batch at a requested precision came to.
+impl PrecisionError {
+    /// The images an FP16 pass flagged ([`Self::NonFinite`]), by position in the batch.
+    #[must_use]
+    pub fn non_finite(&self) -> Option<&[usize]> {
+        match self {
+            Self::NonFinite { images } => Some(images),
+            _ => None,
+        }
+    }
+}
+
+/// The reason a photo fails with when its FP16 pass reached a value that is not finite: the name
+/// the frame engine's answer, its log and its metric carry.
+pub const FP16_NON_FINITE: &str = "fp16_non_finite";
+
+/// The rows of a pass, or [`PrecisionError::NonFinite`] when it flagged any image.
+fn finite<T>(value: T, flagged: Vec<usize>) -> Result<T, PrecisionError> {
+    if flagged.is_empty() {
+        Ok(value)
+    } else {
+        Err(PrecisionError::NonFinite { images: flagged })
+    }
+}
+
+/// What the run of a batch came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     /// The output buffer, `[batch][rows][c]`.
     pub rows: Vec<f32>,
-    /// The precision the rows were computed in: FP32 when every image was (an FP32 request, or a
-    /// batch whose images all overflowed), otherwise the session's.
+    /// The precision the rows were computed in: the session's.
     pub precision: Precision,
-    /// Whether an FP16 pass overflowed for at least one image, which was rerun in FP32.
-    pub fell_back: bool,
-    /// How many images were rerun in FP32.
-    pub reran: usize,
-}
-
-/// What an FP16 attempt came to.
-pub enum Attempt<R> {
-    /// It produced a result.
-    Done(R),
-    /// An activation overflowed FP16: nothing is returned from it.
-    Overflow,
-}
-
-/// The control flow of a run at a requested precision, shared by the host and the device sessions: an
-/// FP32 request runs FP32; an FP16 request tries FP16 and, when an activation overflowed, reruns the
-/// same batch in FP32 and says so (`true`), so no answer is ever computed from infinities.
-///
-/// # Errors
-///
-/// Whatever `fp16` or `fp32` returns; an error is never a fallback.
-pub fn at_precision<R, E>(
-    requested: Precision,
-    fp16: impl FnOnce() -> Result<Attempt<R>, E>,
-    fp32: impl FnOnce() -> Result<R, E>,
-) -> Result<(R, Precision, bool), E> {
-    if requested == Precision::Fp16 {
-        if let Attempt::Done(result) = fp16()? {
-            return Ok((result, Precision::Fp16, false));
-        }
-        return Ok((fp32()?, Precision::Fp32, true));
-    }
-    Ok((fp32()?, Precision::Fp32, false))
 }
 
 /// What a session is built from: the program, the family's weights laid out for it and the sizes.
@@ -123,8 +133,8 @@ pub struct Model<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionOptions {
     /// The math of the linear layers of an FP32 session: `Math::Tf32` is the product forward of the
-    /// PE image encoder. An FP16 session keeps `Math::Fp32`, because its FP32 rerun is the exact
-    /// forward.
+    /// PE image encoder. An FP16 session keeps `Math::Fp32` for the FP32 products of its head
+    /// island.
     pub math: Math,
     /// How a pass's answer is copied back.
     pub read: ReadMode,
@@ -146,8 +156,8 @@ impl Default for SessionOptions {
 
 impl SessionOptions {
     /// Refuses the options an FP16 session cannot take, before anything is allocated: its answer
-    /// carries overflow words read through the pinned block, and the images it reruns are the exact
-    /// FP32 forward.
+    /// carries overflow words read through the pinned block, and its head island keeps exact FP32
+    /// products.
     ///
     /// # Errors
     ///
@@ -161,7 +171,7 @@ impl SessionOptions {
         }
         if fp16 && self.math != Math::Fp32 {
             return Err(PrecisionError::Batch(format!(
-                "an FP16 session reruns in exact FP32; {:?} products are an FP32 session's",
+                "an FP16 session's head island keeps exact FP32 products; {:?} products are an FP32 session's",
                 self.math
             )));
         }
@@ -184,10 +194,8 @@ pub struct LoadReport {
     pub counts: LoadCounts,
 }
 
-/// A model resident on a card at one precision, with the FP32 rerun of an FP16 session.
+/// A model resident on a card at one precision.
 pub struct PrecisionSessions {
-    // The rerun goes before the session: its launches use the session's runner.
-    rerun: Option<Rerun>,
     captured: CapturedSession,
     shape: SessionShape,
     arena_bytes: usize,
@@ -196,9 +204,8 @@ pub struct PrecisionSessions {
 
 impl Drop for PrecisionSessions {
     fn drop(&mut self) {
-        // Nothing queued on the stream may still use what the fields free next (the rerun's
-        // buffers go first), including after a run that failed half way. A failure here leaves
-        // nothing to do.
+        // Nothing queued on the stream may still use what the fields free next, including after a
+        // run that failed half way. A failure here leaves nothing to do.
         let _ = self.captured.stream().synchronize();
     }
 }
@@ -220,7 +227,8 @@ impl PrecisionSessions {
     /// uploaded as FP16; the graphs are captured at that precision only.
     ///
     /// `runtime` is the session's own: its stream is the only one the session's buffers, captures
-    /// and replays use, so another model's stream is never involved.
+    /// and replays use, so another model's stream is never involved. An FP16 session uploads the
+    /// FP16 weights and the FP32 ones of its head island only ([`resident_weights`]).
     ///
     /// # Errors
     ///
@@ -257,8 +265,7 @@ impl PrecisionSessions {
     }
 
     /// [`Self::load`] into `arena`, when given, instead of an arena of the session's own: the arena
-    /// of [`Self::shared_arena`], at least as large as this program's own plan. The FP32 rerun then
-    /// takes as many images at once as that arena holds ([`SessionShape::in_arena`]).
+    /// of [`Self::shared_arena`], at least as large as this program's own plan.
     ///
     /// # Errors
     ///
@@ -309,19 +316,19 @@ impl PrecisionSessions {
         let fp = fp16
             .then(|| Fp16Program::new(program).map(|f| f.with_gelu_epilogue(options.gelu_epilogue)))
             .transpose()?;
-        let (arenas32, arenas16) = plan::plans(program, fp.as_ref(), max_batch)?;
-        let (totals32, totals16) = (
-            plan::totals(&arenas32),
-            arenas16.as_deref().map(plan::totals),
-        );
-        let own = SessionShape::own_arena_bytes(&totals32, totals16.as_deref());
+        let arenas = plan::arenas(program, fp.as_ref(), max_batch)?;
+        let own = plan::largest(&arenas);
         let bytes = shared.map_or(own, |a| a.bytes() as u64);
         if bytes < own {
             return Err(PrecisionError::Batch(format!(
                 "a shared arena of {bytes} bytes for a plan of {own}"
             )));
         }
-        let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
+        let shape = SessionShape {
+            precision: fp.as_ref().map_or(Precision::Fp32, |_| Precision::Fp16),
+            arena_bytes: bytes,
+            captured: arenas.len(),
+        };
         let runner = runner_for(runtime, &[program], fp.as_ref(), options.math)?;
         let suppression = SuppressionSlot::of(program);
         suppression.prime(&runner)?;
@@ -329,69 +336,36 @@ impl PrecisionSessions {
             Some(arena) => arena.clone(),
             None => runner.alloc_arena(shape.arena_bytes)?,
         };
-        let wide = upload_f32(store, owner, &labels, &weights)?;
-        let bounds32 = |count: usize| -> Result<Vec<Bound>, PrecisionError> {
-            arenas32[..count]
-                .iter()
-                .enumerate()
-                .map(|(i, plan)| Ok(Bound::new(&runner, program, plan, i + 1, &arena)?))
-                .collect()
-        };
-        let (bounds, reruns) = match (&fp, &arenas16) {
-            (Some(fp), Some(arenas)) => {
-                let bounds = arenas[..shape.captured]
-                    .iter()
-                    .enumerate()
-                    .map(|(i, plan)| bound16(&runner, (fp, plan, i + 1), &arena, tiles))
-                    .collect::<Result<Vec<_>, _>>()?;
-                (bounds, bounds32(shape.rerun_max)?)
-            }
-            _ => (bounds32(shape.captured)?, Vec::new()),
-        };
-        // The rerun splices rows by image: refuse plans that disagree on what one image is.
+        let bounds = arenas
+            .iter()
+            .enumerate()
+            .map(|(i, plan)| match &fp {
+                Some(fp) => bound16(&runner, (fp, plan, i + 1), &arena, tiles),
+                None => Ok(Bound::new(&runner, program, plan, i + 1, &arena)?),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        // Callers split the rows by image: refuse plans that disagree on what one image is.
         plan::check_image_sizes(
             bounds
                 .iter()
-                .chain(&reruns)
                 .map(|b| (b.plan().batch, b.plan().input_bytes, b.plan().output.len)),
         )?;
         // A pageable session reads nothing through its block: the smallest one the pool gives.
         let pinned = match options.read {
-            ReadMode::Pinned => bounds
-                .iter()
-                .chain(&reruns)
-                .map(Bound::read_bytes)
-                .max()
-                .unwrap_or(0),
+            ReadMode::Pinned => bounds.iter().map(Bound::read_bytes).max().unwrap_or(0),
             ReadMode::Pageable => 0,
         };
         let readback = Readback::new(runner.stream(), pinned, Arc::clone(store.sink()))?;
         let arena_bytes = arena.bytes();
-        let (captured, rerun) = if let Some(fp) = &fp {
-            let resident = upload_fp16((store, owner), (fp, &labels), (weights, &wide))?;
-            let rerun = Rerun::new(&runner, reruns, wide)?;
-            let captured = capture(
-                runner,
-                bounds,
-                program,
-                (max_batch, resident),
-                (readback, options.read),
-            )?;
-            (captured, Some(rerun))
-        } else {
-            (
-                capture(
-                    runner,
-                    bounds,
-                    program,
-                    (max_batch, wide),
-                    (readback, options.read),
-                )?,
-                None,
-            )
-        };
+        let resident = resident_weights(store, owner, fp.as_ref(), &labels, weights)?;
+        let captured = capture(
+            runner,
+            bounds,
+            program,
+            (max_batch, resident),
+            (readback, options.read),
+        )?;
         Ok(Self {
-            rerun,
             captured,
             shape,
             arena_bytes,
@@ -477,7 +451,7 @@ impl PrecisionSessions {
         Ok(self.captured.stage(input)?)
     }
 
-    /// The stream the session's graphs and reruns are queued on.
+    /// The stream the session's graphs are queued on.
     #[must_use]
     pub fn stream(&self) -> &Arc<cudakit::cudarc::driver::CudaStream> {
         self.captured.stream()
@@ -490,23 +464,24 @@ impl PrecisionSessions {
                 self.max_batch()
             )));
         }
-        if precision == Precision::Fp16 && !self.has_fp16() {
-            return Err(PrecisionError::Batch(
-                "the session was not built for FP16".into(),
-            ));
+        if precision != self.shape.precision {
+            return Err(PrecisionError::Batch(format!(
+                "{} asked of a session that serves {} only",
+                precision.name(),
+                self.shape.precision.name()
+            )));
         }
         Ok(())
     }
 
-    /// Runs `batch` images of planar `uint8` input at `precision`; an image whose FP16 pass
-    /// overflowed is rerun alone in FP32 and counted in [`Outcome::reran`]. An FP32 request on an
-    /// FP16 session runs every image eagerly in FP32.
+    /// Runs `batch` images of planar `uint8` input at `precision`, which must be the session's.
     ///
     /// # Errors
     ///
-    /// [`PrecisionError::Batch`] for an empty or too large batch or FP16 asked of a session not
-    /// built for it; [`PrecisionError::Cuda`] for an input of the wrong size or a failed copy, replay
-    /// or read.
+    /// [`PrecisionError::Batch`] for an empty or too large batch or a precision the session does
+    /// not serve; [`PrecisionError::NonFinite`] naming the images whose FP16 pass reached a value
+    /// that is not finite; [`PrecisionError::Cuda`] for an input of the wrong size or a failed copy,
+    /// replay or read.
     pub fn run_at(
         &mut self,
         precision: Precision,
@@ -514,20 +489,9 @@ impl PrecisionSessions {
         input: &[u8],
     ) -> Result<Outcome, PrecisionError> {
         self.check(precision, batch)?;
-        let rows = self.write_suppression(batch)?;
-        if self.runs_fp32_eagerly(precision) {
-            let expected = self.captured.input_bytes(batch)?;
-            if input.len() != expected {
-                return Err(PrecisionError::Batch(format!(
-                    "{} input bytes for a batch of {batch}, {expected} expected",
-                    input.len()
-                )));
-            }
-            self.captured.stage(input)?;
-            return self.all_in_fp32(batch, rows.as_deref());
-        }
+        self.write_suppression(batch)?;
         let read = self.captured.run(batch, input)?;
-        self.settle(batch, read, rows.as_deref())
+        self.settle(read)
     }
 
     /// [`Self::run_at`] with the `batch` images read from `parts` (planar `uint8`) on the card
@@ -559,82 +523,21 @@ impl PrecisionSessions {
         parts: &[DeviceSource],
     ) -> Result<Outcome, PrecisionError> {
         self.check(precision, batch)?;
-        let rows = self.write_suppression(batch)?;
-        if self.runs_fp32_eagerly(precision) {
-            self.captured.stage_from_device(batch, parts)?;
-            return self.all_in_fp32(batch, rows.as_deref());
-        }
+        self.write_suppression(batch)?;
         let read = self.captured.run_from_device(batch, parts)?;
-        self.settle(batch, read, rows.as_deref())
+        self.settle(read)
     }
 
-    /// An FP32 request on a session whose graphs are FP16.
-    fn runs_fp32_eagerly(&self, precision: Precision) -> bool {
-        precision == Precision::Fp32 && self.has_fp16()
-    }
-
-    /// Reruns the flagged images of a replay in FP32 and splices their rows in.
-    fn settle(
-        &mut self,
-        batch: usize,
-        read: super::Read,
-        suppression: Option<&[SuppressParams]>,
-    ) -> Result<Outcome, PrecisionError> {
-        let super::Read { mut rows, flagged } = read;
-        if flagged.is_empty() {
-            return Ok(Outcome {
+    /// The rows of a replay, or the images it flagged.
+    fn settle(&self, read: super::Read) -> Result<Outcome, PrecisionError> {
+        let super::Read { rows, flagged } = read;
+        finite(
+            Outcome {
                 rows,
                 precision: self.shape.precision,
-                fell_back: false,
-                reran: 0,
-            });
-        }
-        let rerun = self.rerun.as_mut().ok_or_else(|| {
-            PrecisionError::Batch("an FP32 session reported an FP16 overflow".into())
-        })?;
-        let (runner, source, readback) = self.captured.rerun_parts();
-        rerun.fill(
-            (runner, source, readback),
-            (&flagged, suppression),
-            &mut rows,
-        )?;
-        Ok(Outcome {
-            rows,
-            precision: if flagged.len() == batch {
-                Precision::Fp32
-            } else {
-                self.shape.precision
             },
-            fell_back: true,
-            reran: flagged.len(),
-        })
-    }
-
-    /// Every image of the staged batch, in FP32.
-    fn all_in_fp32(
-        &mut self,
-        batch: usize,
-        suppression: Option<&[SuppressParams]>,
-    ) -> Result<Outcome, PrecisionError> {
-        let rerun = self
-            .rerun
-            .as_mut()
-            .ok_or_else(|| PrecisionError::Batch("the session has no FP32 path".into()))?;
-        let per_image = self.captured.output_len(batch)? / batch;
-        let mut rows = vec![0.0; per_image * batch];
-        let images: Vec<usize> = (0..batch).collect();
-        let (runner, source, readback) = self.captured.rerun_parts();
-        rerun.fill(
-            (runner, source, readback),
-            (&images, suppression),
-            &mut rows,
-        )?;
-        Ok(Outcome {
-            rows,
-            precision: Precision::Fp32,
-            fell_back: false,
-            reran: 0,
-        })
+            flagged,
+        )
     }
 }
 
@@ -646,39 +549,6 @@ fn bound16(
 ) -> Result<Bound, PrecisionError> {
     let launch = launches_fp16(fp, plan, batch, tiles).map_err(CudaRunError::from)?;
     Ok(Bound::from_plan(runner, launch, arena)?)
-}
-
-/// The FP32 weights, resident through the store (a tensor two models share is resident once).
-fn upload_f32(
-    store: &WeightStore<CudaDevice>,
-    owner: &ModelId,
-    labels: &[&str],
-    host: &[Vec<f32>],
-) -> Result<Resident, PrecisionError> {
-    labels
-        .iter()
-        .zip(host)
-        .map(|(label, values)| Ok(store.load_f32(owner, label, values)?))
-        .collect()
-}
-
-/// The weights of the FP16 program: the FP16 ones converted and uploaded as FP16, the others the FP32
-/// tensors already resident. A weight FP16 cannot hold is refused by name.
-fn upload_fp16(
-    (store, owner): (&WeightStore<CudaDevice>, &ModelId),
-    (fp, labels): (&Fp16Program, &[&str]),
-    (host, wide): (Vec<Vec<f32>>, &Resident),
-) -> Result<Resident, PrecisionError> {
-    let stored = for_program(fp, labels, host)?;
-    labels
-        .iter()
-        .zip(stored)
-        .zip(wide)
-        .map(|((label, stored), kept)| match stored {
-            Stored::F16(bits) => Ok(store.load_f16(owner, label, &bits)?),
-            Stored::F32(_) => Ok(Arc::clone(kept)),
-        })
-        .collect()
 }
 
 /// Runs every size of `bounds` once, captures its graph and keeps the weights alive with it.
@@ -701,8 +571,8 @@ fn capture(
 }
 
 /// A runner with the launchers the steps of `programs` need (a trunk session loads one runner for the
-/// tails of every shape it serves): cuBLASLt for a linear layer, multiplied at `math`, the `gelu` and `attn` areas for the
-/// transformer steps, the `clip` area for a gate product (the FP32 rerun's), the `obb` area for the
+/// tails of every shape it serves): cuBLASLt for a linear layer, multiplied at `math`, the `gelu`, `attn` and `elementwise` areas for the
+/// transformer steps, the `clip` area for a gate product of an FP32 session, the `obb` area for the
 /// oriented-box steps, the `convmma` area for an FP16 session (`fp`: the program's FP16 form) and the
 /// `ocr16` area when that form has a pooling window, a global pool or a gate product, the `vit16` area
 /// when it has attention of a head of 64 or 32 channels; the others stay
@@ -724,7 +594,12 @@ pub(super) fn runner_for(
     let transformer = steps.clone().any(|s| {
         matches!(
             s,
-            Step::Gelu(_) | Step::Rope(_) | Step::Sdpa(_) | Step::AddRows(_) | Step::SetRows(_)
+            Step::Gelu(_)
+                | Step::Rope(_)
+                | Step::Sdpa(_)
+                | Step::AddRows(_)
+                | Step::SetRows(_)
+                | Step::Transpose(_)
         )
     });
     let gated = steps.clone().any(|s| matches!(s, Step::ChannelScale(_)));
@@ -760,11 +635,6 @@ pub(super) fn runner_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
-
-    #[derive(Debug, PartialEq)]
-    struct Boom;
-
     #[test]
     fn an_fp32_session_takes_tf32_products_and_pageable_reads_and_an_fp16_one_takes_neither() {
         let tf32 = SessionOptions {
@@ -797,35 +667,16 @@ mod tests {
     }
 
     #[test]
-    fn an_fp16_pass_that_overflowed_is_rerun_in_fp32_and_says_so() {
-        let reruns = Cell::new(0);
-        let got = at_precision(
-            Precision::Fp16,
-            || Ok::<_, Boom>(Attempt::<u32>::Overflow),
-            || {
-                reruns.set(reruns.get() + 1);
-                Ok(7)
-            },
+    fn a_flagged_pass_is_not_an_answer_and_names_its_images() {
+        assert_eq!(finite(7, Vec::new()).ok(), Some(7));
+        let refused = finite(7, vec![1, 3]).expect_err("flagged images fail");
+        assert!(
+            matches!(&refused, PrecisionError::NonFinite { images } if images == &[1, 3]),
+            "{refused}"
         );
-        assert_eq!(got, Ok((7, Precision::Fp32, true)));
-        assert_eq!(reruns.get(), 1);
-    }
-
-    #[test]
-    fn an_fp16_pass_that_finished_is_not_rerun() {
-        let got = at_precision(
-            Precision::Fp16,
-            || Ok::<_, Boom>(Attempt::Done(3)),
-            || Err(Boom),
+        assert!(
+            refused.to_string().starts_with(FP16_NON_FINITE),
+            "{refused}"
         );
-        assert_eq!(got, Ok((3, Precision::Fp16, false)));
-    }
-
-    #[test]
-    fn an_fp32_request_never_tries_fp16_and_an_error_is_not_a_fallback() {
-        let got = at_precision(Precision::Fp32, || Err::<Attempt<u32>, _>(Boom), || Ok(5));
-        assert_eq!(got, Ok((5, Precision::Fp32, false)));
-        let failed = at_precision(Precision::Fp16, || Err::<Attempt<u32>, _>(Boom), || Ok(5));
-        assert_eq!(failed, Err(Boom));
     }
 }

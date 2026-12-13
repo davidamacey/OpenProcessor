@@ -70,7 +70,6 @@ def test_a_face_upsert_with_its_sharpness_arbitrates_on_the_face_id_index(conn) 
             'quality': 0.5,
             'sharpness': 12.5,
             'yaw_deg': 0.0,
-            'eyes_open': None,
             'side_px': 400,
             'person_item_key': None,
         }

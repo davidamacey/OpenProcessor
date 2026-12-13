@@ -13,10 +13,13 @@ use std::convert::Infallible;
 use std::path::Path;
 
 use gpu_track::BBox;
-use gpu_track::config::{RECOVERY_MAX_AGE, TrackerConfig};
+use gpu_track::appearance::Feature;
+use gpu_track::classes::ClassTrackers;
+use gpu_track::config::{RECOVERY_MAX_AGE, ReidType, TrackerConfig};
 use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
-use gpu_track::sort::{Detection, FrameResult, SortTracker};
+use gpu_track::profile::Profile;
+use gpu_track::sort::{Detection, FrameResult, SortTracker, StepError};
 use gpu_track::visual::{Localization, ResponseMap, Visual};
 use serde::Deserialize;
 
@@ -34,6 +37,8 @@ struct Object {
     class: i32,
     ltwh: [f32; 4],
     conf: f32,
+    /// The appearance vector of the objects of fixtures that carry one.
+    feat: Option<[f32; 4]>,
 }
 
 #[derive(Deserialize)]
@@ -54,11 +59,22 @@ fn fixture(name: &str) -> Vec<Record> {
 
 /// The object detector's boxes of a frame (a secondary detector's faces and the tracker's own
 /// boxes on skipped frames are not detections).
-fn detections(record: &Record) -> Vec<(Detection, Option<u64>)> {
+fn detector_objects(record: &Record) -> impl Iterator<Item = &Object> {
     record
         .objects
         .iter()
         .filter(|o| o.gie == 1 && o.parent.is_none() && o.conf >= 0.0)
+}
+
+/// The appearance feature of each detection of [`detections`], `None` where the fixture has none.
+fn features(record: &Record) -> Vec<Option<Feature>> {
+    detector_objects(record)
+        .map(|o| o.feat.and_then(|f| Feature::new(f.to_vec(), 4).ok()))
+        .collect()
+}
+
+fn detections(record: &Record) -> Vec<(Detection, Option<u64>)> {
+    detector_objects(record)
         .map(|o| {
             let [l, t, w, h] = o.ltwh;
             (
@@ -530,4 +546,175 @@ fn recovery_leaves_a_target_missed_longer_than_its_bound_to_the_cascade() {
     assert_eq!(unbounded.merges(), 1, "{:?}", unbounded.refs_of);
     let bounded = replay_doubting(&records, &rules(RECOVERY_MAX_AGE));
     assert_eq!(bounded.merges(), 0, "{:?}", bounded.refs_of);
+}
+
+/// The shipped configuration with the `NvDeepSORT` appearance term on, for the fixtures that carry
+/// four-value features.
+fn with_appearance() -> TrackerConfig {
+    with(|c| {
+        c.reid.reid_type = ReidType::NvDeepSort;
+        c.reid.feature_size = 4;
+        c.reid.history_size = 10;
+        c.association.weight_reid_similarity = 0.3;
+        c.association.min_reid_similarity = 0.5;
+    })
+}
+
+fn replay_features(records: &[Record], config: &TrackerConfig) -> Outcome {
+    let mut tracker = SortTracker::new(config.clone());
+    drive(records, |record, dets| {
+        if record.inferred {
+            let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
+            tracker
+                .step_features(&plain, &features(record))
+                .expect("the fixture's features fit the configuration")
+        } else {
+            tracker.step_predict_only()
+        }
+    })
+}
+
+#[test]
+fn with_appearance_the_crossing_scene_keeps_every_identity() {
+    let records = fixture("crossing.jsonl");
+    let out = replay_features(&records, &with_appearance());
+    assert_eq!(out.id_switches(), 0, "{:?}", out.ours_of);
+    assert_eq!(out.merges(), 0);
+    assert_eq!(
+        out.ours_of.keys().copied().collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
+    assert_eq!(out.reported[2].len(), 3);
+    assert_ne!(out.ours_of[&3][0], out.ours_of[&4][0]);
+}
+
+#[test]
+fn the_crossing_scene_without_features_gives_the_same_tracks_with_the_appearance_term_on() {
+    // A tracker whose targets have galleries but whose detections carry no feature scores every pair as
+    // the configuration without the term does (a guard: the term is only for pairs that have both sides).
+    let records = fixture("crossing.jsonl");
+    let plain = replay(&records, &shipped());
+    let blind = replay(&records, &with_appearance());
+    assert_eq!(plain, blind);
+}
+
+// ------------------------------------------------------------------------------------ class groups
+
+/// Every shipped profile has one group for every class, so the class groups step exactly as one
+/// tracker on that group's configuration does: the same frame, report for report, on every fixture.
+#[test]
+fn a_one_group_profile_replays_every_fixture_as_a_single_tracker_does() {
+    let shipped_profiles =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../frame_engine/configs/tracker");
+    let mut fixtures: Vec<_> = std::fs::read_dir(FIXTURES)
+        .expect("the fixture folder is readable")
+        .map(|entry| entry.expect("a fixture entry").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    fixtures.sort();
+    assert!(fixtures.len() >= 10, "{fixtures:?}");
+    for profile_name in ["default.toml", "previous.toml", "sort.toml"] {
+        let profile = Profile::from_file(&shipped_profiles.join(profile_name))
+            .expect("the shipped profile reads");
+        let config = profile.default_group().tracker.clone();
+        for path in &fixtures {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let records = fixture(&name);
+            let classes = records
+                .iter()
+                .flat_map(detector_objects)
+                .map(|o| o.class)
+                .max()
+                .map_or(1, |max| max as usize + 1);
+            let labels: Vec<String> = (0..classes).map(|i| format!("class{i}")).collect();
+            let mut groups =
+                ClassTrackers::new(&profile, &labels, classes as i32).expect("the labels resolve");
+            let mut single = SortTracker::new(config.clone());
+            for (frame, record) in records.iter().enumerate() {
+                let (grouped, alone) = if record.inferred {
+                    let plain: Vec<Detection> =
+                        detections(record).iter().map(|(d, _)| *d).collect();
+                    (
+                        groups
+                            .step_classes(&plain, |_| true)
+                            .expect("every class is a label"),
+                        single.step(&plain),
+                    )
+                } else {
+                    (groups.step_predict_only(), single.step_predict_only())
+                };
+                assert_eq!(grouped, alone, "{profile_name} {name} frame {frame}");
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- re-association
+
+/// The feature of an object of `recovery_other_person.jsonl` by its reference identity: face 1 and, when
+/// `same` is set, face 101 look alike; every other object has a feature of its own.
+fn identity_feature(id: Option<u64>, same: bool) -> Feature {
+    let values = match id {
+        Some(1) => [1.0, 0.0, 0.0, 0.0],
+        Some(101) if same => [1.0, 0.0, 0.0, 0.0],
+        Some(101) => [0.0, 1.0, 0.0, 0.0],
+        _ => [0.0, 0.0, 1.0, 0.0],
+    };
+    Feature::new(values.to_vec(), 4).expect("a test feature is valid")
+}
+
+fn replay_doubting_reassoc(records: &[Record], config: &TrackerConfig, same: bool) -> Outcome {
+    let mut tracker = SortTracker::new(config.clone());
+    let mut visual = Doubting::default();
+    drive(records, |record, dets| {
+        let result = if record.inferred {
+            let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
+            let features: Vec<Option<Feature>> = dets
+                .iter()
+                .map(|(_, id)| Some(identity_feature(*id, same)))
+                .collect();
+            tracker.step_features_with(&plain, &features, |_| true, &mut visual)
+        } else {
+            tracker
+                .step_predict_only_with(&mut visual)
+                .map_err(StepError::Visual)
+        };
+        result.unwrap_or_else(|error| match error {
+            StepError::Input(error) => panic!("the fixture's features are refused: {error}"),
+            StepError::Visual(never) => match never {},
+        })
+    })
+}
+
+fn with_reassociation() -> TrackerConfig {
+    with(|c| {
+        c.reid.reid_type = ReidType::Reassociation;
+        c.reid.feature_size = 4;
+        c.reid.history_size = 10;
+        c.trajectory.enable_reassoc = true;
+    })
+}
+
+#[test]
+fn reassociation_takes_a_different_person_back_only_when_they_look_alike() {
+    // The face of id 1 leaves at a cut and, about 30 detector frames later, a different face is where it was.
+    // By motion alone the second is the first's tracklet; the appearance floor is what keeps two people apart.
+    let records = fixture("recovery_other_person.jsonl");
+    let config = with_reassociation();
+    let alike = replay_doubting_reassoc(&records, &config, true);
+    assert_eq!(alike.merges(), 1, "{:?}", alike.refs_of);
+    let apart = replay_doubting_reassoc(&records, &config, false);
+    assert_eq!(apart.merges(), 0, "{:?}", apart.refs_of);
+}
+
+#[test]
+fn the_switch_off_leaves_the_other_person_fixture_as_it_was() {
+    let records = fixture("recovery_other_person.jsonl");
+    let mut off = with_reassociation();
+    off.trajectory.enable_reassoc = false;
+    off.reid.reid_type = ReidType::NvDeepSort;
+    let plain = replay_doubting(&records, &shipped());
+    let with_features = replay_doubting_reassoc(&records, &off, true);
+    assert_eq!(plain.refs_of.len(), with_features.refs_of.len());
+    assert_eq!(plain.merges(), with_features.merges());
 }

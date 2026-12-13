@@ -78,6 +78,7 @@ async def test_every_photo_goes_to_the_engine_whatever_its_size(
     [row] = [d for d in record_rows.detections if d['photo_key'] == record_rows.photo_keys[big_id]]
     assert row['blur_full_var'] == 5.0
     assert row['blur_lap_var'] == 2.0
+    assert (row['exposure_dark'], row['exposure_bright']) == (0.3, 0.1)
     assert row['class_name'] == 'widget'
     assert not (tmp_path / 'crops').exists()  # the engine writes the crops, Python none
     assert triton.calls == []  # the API called no detector: the engine ran it

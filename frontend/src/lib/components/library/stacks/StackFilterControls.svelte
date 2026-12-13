@@ -1,16 +1,19 @@
 <script lang="ts">
   /**
-   * The stack and quality terms of the Photos list (the `list.filterbar` mount point). The
+   * The stack, quality and smile terms of the Photos list (the `list.filterbar` mount point). The
    * terms live in the address (`filterOf`); a term left out is the server's own choice, so the
    * first choice of each switch takes the term out. Other lists do not read these terms, so
-   * nothing is drawn there.
+   * nothing is drawn there. The smile switch is drawn only while face recognition
+   * is on for the library; with it off the server refuses the term (409 `faces_off`).
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Segmented from '$components/ui/Segmented.svelte';
   import type { LibraryFilter } from '$contracts/ts/libraryWire';
+  import { getLibrarySettings } from '$lib/api_librarySettings';
   import { libraryPathOf, withStackTerms } from '$lib/library/libraryUrl';
+  import { onMount } from 'svelte';
 
   /** The stack term of the photo list (`LibraryFilter.collapse_stacks`): left out collapses. */
   const COLLAPSE_OPTIONS = [
@@ -28,7 +31,28 @@
     },
   ];
 
+  /** The smile term (`LibraryFilter.smiling`): left out keeps every photo. */
+  const SMILE_OPTIONS = [
+    { value: 'any', label: 'Any', title: 'Do not filter by smile' },
+    {
+      value: 'yes',
+      label: 'Smiling',
+      icon: 'smile',
+      title: 'Photos with a smiling main face',
+    },
+    { value: 'no', label: 'Not smiling', title: 'Photos without a smiling main face' },
+  ] as const;
+
   let { filter }: { filter: LibraryFilter } = $props();
+  let facesOn = $state(false);
+  onMount(() => {
+    const ctrl = new AbortController();
+    getLibrarySettings(ctrl.signal).then(
+      (s) => (facesOn = s.faces_enabled && s.faces_available),
+      () => (facesOn = false),
+    );
+    return () => ctrl.abort();
+  });
   const onPhotos = $derived(libraryPathOf(page.url.pathname) === '/library');
 
   function go(terms: Parameters<typeof withStackTerms>[1]): void {
@@ -53,4 +77,14 @@
     options={QUALITY_OPTIONS}
     onchange={(v) => go({ quality: v === 'default' ? null : v })}
   />
+  {#if facesOn}
+    <Segmented
+      label="Smile"
+      showLabel
+      size="sm"
+      value={filter.smiling === null ? 'any' : filter.smiling ? 'yes' : 'no'}
+      options={[...SMILE_OPTIONS]}
+      onchange={(v) => go({ smiling: v === 'any' ? null : v === 'yes' })}
+    />
+  {/if}
 {/if}

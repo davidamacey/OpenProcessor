@@ -15,6 +15,7 @@ import pytest
 from _app_plan import app_explain
 from _item_read_support import fill_item_summary
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterSql
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
 ROWS = 100_000
-PARTITION = uuid.uuid4()
+PARTITION = uuid.UUID('5d6b8f9e-3b1c-4c52-9d0e-7a1f2a3b4c5d')
 PAGE = 31
 
 
@@ -107,31 +108,41 @@ def _seed_project(conn: Any) -> uuid.UUID:
     return project
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    # foreign keys are off for this seeding connection only
+    conn.execute('SET session_replication_role = replica')
+    _seed_project(conn)
+    project = _seed_project(conn)
+    # a deployment of 400 more projects with a class registry each, so the project's tally is
+    # a small part of the summary table
+    conn.execute(
+        'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+        "class_validated, excluded, holdout, n) SELECT p, 'camera', c, '', '', "
+        'false, false, false, 10 FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 400)) q, '
+        'generate_series(0, 49) c'
+    )
+    conn.execute(
+        'INSERT INTO sum_review (project_id, tab, class_id, holdout, n) SELECT p, t, c, false, 10 '
+        'FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 400)) q, '
+        'unnest(%s::text[]) t, generate_series(0, 9) c',
+        (list(review_tabs.TALLIED_TABS),),
+    )
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        # foreign keys are off for this seeding connection only
+        # the tests write rows as the seeding did: foreign keys are off for this connection only
         conn.execute('SET session_replication_role = replica')
-        _seed_project(conn)
-        project = _seed_project(conn)
-        # a deployment of 400 more projects with a class registry each, so the project's tally is
-        # a small part of the summary table
-        conn.execute(
-            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
-            "class_validated, excluded, holdout, n) SELECT p, 'camera', c, '', '', "
-            'false, false, false, 10 FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 400)) q, '
-            'generate_series(0, 49) c'
-        )
-        conn.execute(
-            'INSERT INTO sum_review (project_id, tab, class_id, holdout, n) SELECT p, t, c, false, 10 '
-            'FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 400)) q, '
-            'unnest(%s::text[]) t, generate_series(0, 9) c',
-            (list(review_tabs.TALLIED_TABS),),
-        )
-        conn.execute('ANALYZE')
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _page_plan(conn: Any, project: uuid.UUID, tab: str, order: str) -> str:

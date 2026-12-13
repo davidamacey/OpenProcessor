@@ -69,7 +69,8 @@ import Testing
     let queue = rig.describeQueue
     let session = UploadSession(
       ledger: CoreLedger(backup: rig.backup), exporter: rig.exporter,
-      onAccepted: { key in
+      onEnded: { key, end in
+        guard end == .accepted else { return }
         accepted.withLock { $0.append(key) }
         queue.add(key.localRef)
       })

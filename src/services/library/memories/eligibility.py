@@ -16,9 +16,12 @@ two rules are combined; every read of a memory's members applies it.
 
 A share has a third rule (:func:`shared_where`, read through :func:`shared_eligibility`): what
 a person's rule keeps, without the capture-time test (an undated photo is still a photo of an album a
-person shared) and with one more, that it is a photo (a video is never shared). It is derived from the same
-``shown`` list, so a conjunct added to ``shown`` later reaches a share too; a share reads neither the
-meanings, the culling profile nor the stacks, so an unreadable culling profile stops a memory and no share.
+person shared). It is derived from the same ``shown`` list, so a conjunct added to ``shown`` later reaches a
+share too; a share reads neither the meanings, the culling profile nor the stacks, so an unreadable culling
+profile stops a memory and no share. The rule has two forms: :func:`media_where` for the surfaces that serve
+videos (the share lists, a share's pictures and its video routes, the share zip, the digest of new photos) and :func:`shared_where`, the same with one more
+conjunct, that it is a photo, for the ones that still serve photos only (uploads, copies, the phone's shared
+albums).
 
 ``eligibility`` opens its own transactions: call it with a session that is not inside ``project_tx``.
 """
@@ -51,7 +54,8 @@ PREFIX = 'xe'
 DATED = 's.taken_local IS NOT NULL'
 """The capture-time conjunct of ``shown``: a memory needs a date, a share does not."""
 PHOTO_ONLY = "s.media_kind = 'photo'"
-"""The conjunct a share adds: a video is a ``photos`` row since chapter 14, and no share serves one."""
+"""The conjunct that keeps a share surface to photos: a video is a ``photos`` row, and only the surfaces that serve
+videos leave it out (:func:`media_where`)."""
 
 
 class EligibilityError(RuntimeError):
@@ -105,9 +109,14 @@ def added_clause(e: Eligibility, member: str = 'm') -> str:
     return f"({member}.source = 'human' AND {_all(e.where_added)})"
 
 
+def media_where(shown: tuple[str, ...]) -> tuple[str, ...]:
+    """The share rule of a ``shown`` list for a surface that serves photos and videos."""
+    return tuple(c for c in shown if c != DATED)
+
+
 def shared_where(shown: tuple[str, ...]) -> tuple[str, ...]:
-    """The share rule of a ``shown`` list (the one place it is derived)."""
-    return (*(c for c in shown if c != DATED), PHOTO_ONLY)
+    """The share rule of a ``shown`` list for a surface that serves photos only (the one place it is derived)."""
+    return (*media_where(shown), PHOTO_ONLY)
 
 
 @dataclass(frozen=True)
@@ -116,6 +125,11 @@ class SharedEligibility:
 
     where_shared: tuple[str, ...]
     params: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def where_media(self) -> tuple[str, ...]:
+        """The same rule without the photo-only conjunct: what a surface that serves videos reads."""
+        return tuple(c for c in self.where_shared if c != PHOTO_ONLY)
 
 
 @dataclass(frozen=True)
@@ -134,8 +148,8 @@ class Shown:
 
     @property
     def shared(self) -> str:
-        """The share rule of these clauses as one test (what :func:`shared_eligibility` carries)."""
-        return _all(shared_where(self.clauses))
+        """The share rule of these clauses for photos and videos as one test (what a share list reads)."""
+        return _all(media_where(self.clauses))
 
 
 async def shown_clauses(session: AsyncSession, project: uuid.UUID) -> Shown:

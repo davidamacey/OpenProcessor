@@ -85,6 +85,14 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # The one password the gate kits give the people they make on a test stack (scripts/bench/_test_password.py);
     # a kit setting for closed test networks, documented in INSTALLATION.md, never a runtime setting.
     'OP_TEST_PASSWORD': 'the gate kits read it from the shell; it is documented in INSTALLATION.md',
+    # The SQL audit's load plan reads the target and the sign-in it logs in with from the caller's shell
+    # (scripts/bench/sqlaudit/load/locustfile.py, its docstring lists them); credentials and a test target, never a
+    # runtime setting.
+    'OP_LOAD_HOST': 'the load plan reads its target from the shell',
+    'OP_LOAD_PROJECT': 'the load plan reads its project slug from the shell',
+    'OP_LOAD_API_KEY': 'the load plan reads its API key from the shell, as a secret',
+    'OP_LOAD_EMAIL': 'the load plan reads its sign-in from the shell',
+    'OP_LOAD_PASSWORD': 'the load plan reads its password from the shell, as a secret',
     # Set by the combined `api` container itself, never by a person: compose derives the tier flag from the
     # installed profiles and each member's s6 run script (docker/app/s6-rc.d/*/run) names its own key file
     # and log source.

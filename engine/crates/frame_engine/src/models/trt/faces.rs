@@ -12,10 +12,9 @@
 //!   program agree on rows and width by construction and a record that disagrees is refused.
 //! - [`TrtFaces`]: the [`RowsRun`] of a loaded engine. The detector answers the compact rows-above
 //!   read of `compact_rows` when its manifest offers a floor, as the `rust` executor does. An FP16
-//!   engine's guard flags an image whose trunk output holds a NaN or an infinity; that image alone is
-//!   rerun on the FP32 engine (opened on the first flag, counted in
-//!   `op_frame_engine_model_fp16_fallbacks` and `op_frame_engine_model_fp16_reruns`), and a compact
-//!   read of it comes back as the whole rerun. A flagged image is never answered from its infinities.
+//!   engine's guard flags an image whose trunk output holds a NaN or an infinity; the call holding
+//!   it fails with `fp16_non_finite`, counted in `op_frame_engine_model_fp16_non_finite`, in the
+//!   full read and in the compact one. A flagged image is never answered from its infinities.
 
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::manifest::Manifest;
@@ -24,10 +23,11 @@ use gpu_nn::net::cuda::{DeviceSource, ImageRows, RowsReadSpec};
 use gpu_nn::net::{BufferId, Maps, Program, ProgramInput};
 use gpu_runtime::Fault;
 
-use super::detect::{Reruns, TrunkRun};
+use super::detect::{TrunkRun, finite_rows};
 use super::engine_json::EngineRecord;
-use super::trunk::{CHANNELS, RoleMaps, TrunkTails};
+use super::trunk::{RoleMaps, TrunkTails};
 use crate::models::device::{COMPACT_CELL_CAP, face_hw};
+use crate::models::non_finite::{NonFinite, images_per_call};
 use crate::models::rows::RowsRun;
 
 /// The role of SCRFD's one output: the rows of the `rust` program's buffer.
@@ -147,13 +147,6 @@ impl FaceTails {
         }
     }
 
-    /// Values of one image's answer at shape `index`.
-    fn values_per_image(&self, index: usize) -> usize {
-        let tail = &self.tails[index];
-        let desc = tail.buffers[tail.output.0 as usize];
-        desc.rows * desc.c
-    }
-
     /// Refuses a record whose outputs are not this network's: the one output its role names, with
     /// the levels the manifest implies.
     ///
@@ -212,16 +205,16 @@ pub fn face_lease(
 /// A face network's TensorRT session (module docs).
 pub struct TrtFaces {
     primary: Box<dyn TrunkRun>,
-    reruns: Reruns,
+    non_finite: NonFinite,
     tails: FaceTails,
 }
 
 impl TrtFaces {
-    /// `primary` serving `tails`; an FP16 engine's `reruns` have the FP32 engine.
-    pub fn new(primary: Box<dyn TrunkRun>, reruns: Reruns, tails: FaceTails) -> Self {
+    /// `primary` serving `tails`, counting its images that fail as not finite in `non_finite`.
+    pub fn new(primary: Box<dyn TrunkRun>, non_finite: NonFinite, tails: FaceTails) -> Self {
         Self {
             primary,
-            reruns,
+            non_finite,
             tails,
         }
     }
@@ -247,9 +240,7 @@ impl RowsRun for TrtFaces {
     ) -> Result<Vec<f32>, Fault> {
         let shape = self.shape_of(trailing)?;
         let read = self.primary.run(shape, batch, parts)?;
-        let (h, w) = self.tails.hw[shape];
-        self.reruns
-            .settle_rows((shape, batch, CHANNELS * h * w), parts, (read, None))
+        finite_rows(&self.non_finite, read, (batch, parts))
     }
 
     fn compact_rows(
@@ -264,35 +255,22 @@ impl RowsRun for TrtFaces {
         let floor = *floor;
         let shape = self.shape_of(trailing)?;
         let read = self.primary.run_compact(shape, batch, parts)?;
-        let again = if read.flagged.is_empty() {
-            Vec::new()
-        } else {
-            let (h, w) = self.tails.hw[shape];
-            let each = self.tails.values_per_image(shape);
-            self.reruns.rows(
-                (shape, CHANNELS * h * w),
-                parts,
-                (&read.flagged, None),
-                each,
-            )?
-        };
-        // the flagged images, in batch order, take the rerun rows in the same order
-        let mut again = again.into_iter();
+        if !read.flagged.is_empty() {
+            return Err(self.non_finite.refuse(
+                &read.flagged,
+                &images_per_call(parts, batch).unwrap_or_default(),
+            ));
+        }
         let images = read
             .images
             .into_iter()
             .enumerate()
-            .map(|(image, rows)| match rows {
-                Some(rows) => Ok(rows),
-                None if read.flagged.contains(&image) => again
-                    .next()
-                    .map(ImageRows::Whole)
-                    .ok_or_else(|| Fault::Failed("a rerun row is missing".to_owned())),
-                None => Err(Fault::Failed(format!(
-                    "image {image} came back with no rows and no flag"
-                ))),
+            .map(|(image, rows)| {
+                rows.ok_or_else(|| {
+                    Fault::Failed(format!("image {image} came back with no rows and no flag"))
+                })
             })
-            .collect::<Result<Vec<_>, Fault>>()?;
+            .collect::<Result<Vec<ImageRows>, Fault>>()?;
         Ok(Some((floor, images)))
     }
 }

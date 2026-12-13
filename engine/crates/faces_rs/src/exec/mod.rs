@@ -10,7 +10,6 @@ mod device;
 pub use device::{CompactRows, DeviceError, DeviceSession};
 
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{Attempt, at_precision};
 use gpu_nn::net::host::{self, HostError};
 use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
 
@@ -52,11 +51,8 @@ impl From<SessionError> for RunError {
 pub struct Outcome {
     /// The output buffer, `[batch][rows][c]`.
     pub rows: Vec<f32>,
-    /// The precision the rows were computed in.
+    /// The precision the rows were computed in: the one asked for.
     pub precision: Precision,
-    /// Whether an FP16 run overflowed and the whole batch was rerun in FP32 (then `precision` is
-    /// FP32); the card reruns only the overflowed images (`gpu_nn::net::cuda::Outcome::reran`).
-    pub fell_back: bool,
 }
 
 /// A lowered network with its weights, ready to run on the host.
@@ -97,32 +93,26 @@ impl HostSession {
     }
 
     /// [`Self::run`] at `precision`. An FP16 run whose activations overflow (a result that is not
-    /// finite) is rerun in FP32 and says so in [`Outcome::fell_back`]: a typed result, never an FP16
-    /// answer computed from infinities.
+    /// finite) has no answer ([`HostError::Fp16Overflow`], `fp16_non_finite`): a typed error, never
+    /// an FP16 answer computed from infinities and never a second run at another precision.
     ///
     /// # Errors
     ///
-    /// [`RunError`] for an empty batch, an input of the wrong size, or a program with no FP16 form.
+    /// [`RunError`] for an empty batch, an input of the wrong size, a program with no FP16 form or
+    /// an FP16 activation that is not finite.
     pub fn run_at(
         &self,
         precision: Precision,
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, RunError> {
-        let arena = arena_for_batch(&self.program, batch)?;
-        let (rows, precision, fell_back) = at_precision(
-            precision,
-            || match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {
-                Ok(rows) => Ok(Attempt::Done(rows)),
-                Err(HostError::Fp16Overflow) => Ok(Attempt::Overflow),
-                Err(other) => Err(other.into()),
-            },
-            || self.run(batch, input),
-        )?;
-        Ok(Outcome {
-            rows,
-            precision,
-            fell_back,
-        })
+        let rows = match precision {
+            Precision::Fp16 => {
+                let arena = arena_for_batch(&self.program, batch)?;
+                host::run_fp16(&self.program, &self.weights, &arena, batch, input)?
+            }
+            Precision::Fp32 => self.run(batch, input)?,
+        };
+        Ok(Outcome { rows, precision })
     }
 }

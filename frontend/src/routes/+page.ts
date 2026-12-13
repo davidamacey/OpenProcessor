@@ -4,12 +4,13 @@ import {
   signInReturnOf,
 } from '$components/library/calendar/signIn';
 import { legacyRedirectTarget } from '$lib/projectPaths';
+import { planSignInHome } from '$lib/projects/signInHome';
 import { projectsStore } from '$stores/projects.svelte';
 import type { PageLoad } from './$types';
 
-// `/` is not a page: it redirects to the served default project's
-// dashboard (`/p/<default_slug>/dashboard`), query string kept. With no
-// selectable project at all, the project list is the only useful place.
+// `/` is not a page: a person with a library lands on it, else it redirects to the served default
+// project's dashboard (`/p/<default_slug>/dashboard`), query string kept (`planSignInHome` chooses).
+// With no selectable project at all, the project list is the only useful place.
 // The one other visit: Google's sign-in return (`state` with a `code` or an `error`), which
 // finishes in the library the state names and opens its Calendars page. A return no library can
 // finish goes to the dashboard without its query, so the state and code never travel on in the
@@ -22,8 +23,13 @@ export const load: PageLoad = async ({ parent, url }) => {
   if (back) await projectsStore.ensure(back.slug);
   const signedIn = await calendarSignInTarget(url, projectsStore.list);
   if (signedIn) redirect(307, signedIn);
+  const returned = signInReturnOf(url) !== null;
+  if (!returned) {
+    const home = await planSignInHome();
+    if (home.to === 'path') redirect(307, `${home.href}${url.search}`);
+  }
   const target = projectsStore.defaultProject;
   if (!target) redirect(307, '/projects');
-  const search = signInReturnOf(url) ? '' : url.search;
+  const search = returned ? '' : url.search;
   redirect(307, legacyRedirectTarget('/', search, target.slug)!);
 };

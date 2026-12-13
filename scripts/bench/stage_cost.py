@@ -25,7 +25,7 @@ running this; the row records the pass named on the command line.
     $PY scripts/bench/stage_cost.py run $COMMON --pass throughput
     $PY scripts/bench/stage_cost.py table --out-dir <same folder>     # writes stage_cost.json and stage_cost.md
 
-``run --cells full,off-faces`` runs only the cells named; ``cells`` prints the cells and the choice each sends. ``--repeats N`` overrides the repeats (3 for ``full`` and ``like_immich``, else 1).
+``run --cells full,off-faces`` runs only the cells named; ``cells`` prints the cells and the choice each sends. ``--repeats N`` overrides the repeats (3 for ``full`` and ``photo_library``, else 1).
 """
 
 from __future__ import annotations
@@ -61,8 +61,8 @@ FULL_STAGES = (
 )  # fmt: skip
 #: The stages one cell turns off (each with what needs it), after the plan's section 5.3.
 OFF_STAGES = ('detect', 'embed_crops', 'embed_frame', 'faces', 'ocr', 'signals')
-PRESET_CELLS = ('detect_and_label', 'detect_cluster_label', 'like_immich')
-REPEATED = {'full': 3, 'like_immich': 3}
+PRESET_CELLS = ('detect_and_label', 'detect_cluster_label', 'photo_library')
+REPEATED = {'full': 3, 'photo_library': 3}
 PASSES = ('attribution', 'throughput')
 OK_STATUS = 'complete'
 
@@ -319,7 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument('--pass', dest='pass_name', required=True, choices=PASSES)
     r.add_argument('--cells', help='comma list of cells (default: all)')
     r.add_argument(
-        '--repeats', type=int, help='blocks per cell (default: 3 for full and like_immich, else 1)'
+        '--repeats',
+        type=int,
+        help='blocks per cell (default: 3 for full and photo_library, else 1)',
     )
     r.add_argument(
         '--out-dir', type=Path, required=True, help='folder of cells.jsonl and the table'

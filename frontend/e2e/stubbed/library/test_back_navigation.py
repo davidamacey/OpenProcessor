@@ -112,3 +112,23 @@ def test_the_back_link_of_a_person_steps_back_after_a_visit_and_goes_up_when_ope
     page.locator(f'a[href$="/people/{ana.id}"]').first.click()
     page.get_by_test_id('page-back').click()
     expect(page).to_have_url(f'{app_url}{PEOPLE}', timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_persons_tabs_add_no_history_and_back_goes_to_people(stub, page, app_url):
+    data = serve_people(stub)
+    ana = data.person('Ana')
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{PEOPLE}')
+    page.get_by_test_id('person-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.locator(f'a[href$="/people/{ana.id}"]').first.click()
+    expect(page).to_have_url(f'{app_url}{PEOPLE}/{ana.id}', timeout=ACTION_TIMEOUT_MS)
+    entries = page.evaluate('history.length')
+    page.locator('[data-tab="faces"]').click()
+    expect(page).to_have_url(re.compile(r'tab=faces$'), timeout=ACTION_TIMEOUT_MS)
+    page.locator('[data-tab="photos"]').click()
+    expect(page).to_have_url(f'{app_url}{PEOPLE}/{ana.id}', timeout=ACTION_TIMEOUT_MS)
+    page.locator('[data-tab="faces"]').click()
+    expect(page).to_have_url(re.compile(r'tab=faces$'), timeout=ACTION_TIMEOUT_MS)
+    assert page.evaluate('history.length') == entries
+    page.get_by_test_id('page-back').click()
+    expect(page).to_have_url(f'{app_url}{PEOPLE}', timeout=ACTION_TIMEOUT_MS)

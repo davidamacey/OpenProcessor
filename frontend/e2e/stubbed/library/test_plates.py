@@ -155,32 +155,43 @@ def test_a_photo_with_no_plate_has_no_toggle_and_off_says_so_in_the_servers_word
 def _settings(page, app_url, viewport=DESKTOP):
     page.set_viewport_size(viewport)
     page.goto(f'{app_url}{LIBRARY_URL}/settings')
-    expect(page.get_by_test_id('setting-plate-text')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('privacy-table')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
-def test_the_plate_switch_is_on_by_default_and_turning_it_off_asks_first(stub, page, app_url):
+def _pick_mode(page, label):
+    page.get_by_test_id('privacy-mode').get_by_role('radio', name=label).click()
+    page.get_by_test_id('save-bar').get_by_role('button', name='Save').click()
+
+
+def test_plates_are_on_by_default_and_turning_them_off_asks_first(stub, page, app_url):
     p, _ = _photo(stub)
     _settings(page, app_url)
-    switch = page.get_by_test_id('setting-plate-text')
-    expect(switch).to_be_checked()
-    switch.click()
-    assert p.policy_writes == []
+    modes = page.get_by_test_id('privacy-mode').get_by_role('radio')
+    expect(modes.nth(1)).to_have_attribute('aria-checked', 'true')
+    _pick_mode(page, 'Do not keep text')
+    assert p.privacy_writes == []
     page.get_by_role('dialog').get_by_role('button', name='Turn off and remove').click()
-    expect(switch).not_to_be_checked(timeout=ACTION_TIMEOUT_MS)
-    assert p.policy_writes[-1]['mode'] == 'off'
-    switch.click()
-    expect(switch).to_be_checked(timeout=ACTION_TIMEOUT_MS)
-    _until(page, lambda: len(p.policy_writes) == 2, 'the second policy write')
-    assert p.policy_writes[-1]['mode'] == 'raw'
+    _until(
+        page,
+        lambda: p.privacy_writes and p.privacy_writes[-1]['plate_mode'] == 'off',
+        'the off write',
+    )
+    expect(modes.nth(0)).to_have_attribute('aria-checked', 'true', timeout=ACTION_TIMEOUT_MS)
+    _pick_mode(page, 'Keep the text')
+    _until(
+        page,
+        lambda: len(p.privacy_writes) == 2 and p.privacy_writes[-1]['plate_mode'] == 'raw',
+        'the second privacy write',
+    )
 
 
-def test_the_switch_is_disabled_with_a_reason_when_the_detector_is_not_installed(
-    stub, page, app_url
-):
+def test_turning_plates_on_is_not_offered_when_the_detector_is_not_installed(stub, page, app_url):
     _photo(stub, mode='off', available=False, reason='model_not_built')
     _settings(page, app_url)
-    expect(page.get_by_test_id('setting-plate-text')).to_be_disabled()
-    expect(page.get_by_text(UNAVAILABLE_SENTENCE, exact=False)).to_be_visible()
+    expect(
+        page.get_by_test_id('privacy-mode').get_by_role('radio', name='Keep the text')
+    ).to_be_disabled()
+    expect(page.get_by_text(UNAVAILABLE_SENTENCE, exact=False).first).to_be_visible()
 
 
 def test_a_refused_turn_on_shows_the_servers_sentence(stub, page, app_url):
@@ -188,8 +199,8 @@ def test_a_refused_turn_on_shows_the_servers_sentence(stub, page, app_url):
     _settings(page, app_url)
     # The page was read while the detector was installed; the server now refuses with its own sentence.
     p.available = False
-    page.get_by_test_id('setting-plate-text').click()
-    expect(page.get_by_test_id('plate-setting-error')).to_have_text(UNAVAILABLE)
+    _pick_mode(page, 'Keep the text')
+    expect(page.get_by_test_id('privacy-error')).to_have_text(UNAVAILABLE)
 
 
 def test_a_plate_the_detector_missed_is_drawn_and_typed_without_naming_a_vehicle(

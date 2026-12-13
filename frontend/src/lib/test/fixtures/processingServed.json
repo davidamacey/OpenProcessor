@@ -10,7 +10,9 @@
       "embed_crops": true,
       "embed_frame": true,
       "faces": true,
+      "expressions": true,
       "ocr": true,
+      "plates": true,
       "near_duplicates": true,
       "signals": true,
       "clustering": true,
@@ -27,7 +29,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -99,6 +101,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -113,6 +127,18 @@
         "needs_any": [],
         "needed_by": [],
         "note": null
+      },
+      {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": "Plate reading is switched in the privacy settings, not here."
       },
       {
         "stage": "near_duplicates",
@@ -176,7 +202,9 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -197,7 +225,9 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -218,7 +248,9 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": true,
+          "expressions": true,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": true,
           "clustering": true,
@@ -228,9 +260,9 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "name": "photo_library",
+        "label": "Photo library",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
           "pose": false,
@@ -239,7 +271,9 @@
           "embed_crops": false,
           "embed_frame": true,
           "faces": true,
+          "expressions": false,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": false,
@@ -287,6 +321,13 @@
         "needs": ["faces"]
       },
       {
+        "feature": "eye_and_smile",
+        "label": "Blinks and smiles",
+        "available": true,
+        "sentence": null,
+        "needs": ["expressions"]
+      },
+      {
         "feature": "text_search",
         "label": "Text in photos",
         "available": true,
@@ -326,7 +367,7 @@
         "label": "Plate reading",
         "available": true,
         "sentence": null,
-        "needs": ["detect"]
+        "needs": ["plates"]
       },
       {
         "feature": "poses",
@@ -391,7 +432,9 @@
       "embed_crops": true,
       "embed_frame": true,
       "faces": false,
+      "expressions": false,
       "ocr": true,
+      "plates": true,
       "near_duplicates": true,
       "signals": true,
       "clustering": true,
@@ -408,7 +451,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -480,6 +523,18 @@
         "unavailable_reason": "Face recognition is off for this server.",
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Face recognition is off for this server.",
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -494,6 +549,18 @@
         "needs_any": [],
         "needed_by": [],
         "note": null
+      },
+      {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": "Plate reading is switched in the privacy settings, not here."
       },
       {
         "stage": "near_duplicates",
@@ -557,7 +624,9 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -578,7 +647,9 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -599,7 +670,9 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": false,
+          "expressions": false,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": true,
           "clustering": true,
@@ -609,9 +682,9 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "name": "photo_library",
+        "label": "Photo library",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
           "pose": false,
@@ -620,7 +693,9 @@
           "embed_crops": false,
           "embed_frame": true,
           "faces": false,
+          "expressions": false,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": false,
@@ -668,6 +743,13 @@
         "needs": ["faces"]
       },
       {
+        "feature": "eye_and_smile",
+        "label": "Blinks and smiles",
+        "available": false,
+        "sentence": "Closed eyes and smiles are not measured on the faces of new photos.",
+        "needs": ["expressions"]
+      },
+      {
         "feature": "text_search",
         "label": "Text in photos",
         "available": true,
@@ -707,7 +789,7 @@
         "label": "Plate reading",
         "available": true,
         "sentence": null,
-        "needs": ["detect"]
+        "needs": ["plates"]
       },
       {
         "feature": "poses",
@@ -772,7 +854,9 @@
       "embed_crops": true,
       "embed_frame": false,
       "faces": false,
+      "expressions": false,
       "ocr": false,
+      "plates": false,
       "near_duplicates": false,
       "signals": false,
       "clustering": true,
@@ -789,7 +873,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -861,6 +945,18 @@
         "unavailable_reason": "Faces is not available for this kind of project.",
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Blinks and smiles is not available for this kind of project.",
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -872,6 +968,18 @@
         "available": false,
         "unavailable_reason": "Text in photos is not available for this kind of project.",
         "needs": [],
+        "needs_any": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Plates is not available for this kind of project.",
+        "needs": ["detect"],
         "needs_any": [],
         "needed_by": [],
         "note": null
@@ -938,7 +1046,9 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -959,7 +1069,9 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -980,7 +1092,9 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": true,
@@ -990,9 +1104,9 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "name": "photo_library",
+        "label": "Photo library",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": null,
         "available": false,
         "unavailable_reason": "This kind of project cannot use this preset."
@@ -1048,13 +1162,6 @@
         "available": true,
         "sentence": null,
         "needs": ["embed_crops", "clustering"]
-      },
-      {
-        "feature": "plates",
-        "label": "Plate reading",
-        "available": true,
-        "sentence": null,
-        "needs": ["detect"]
       },
       {
         "feature": "poses",
@@ -1113,7 +1220,9 @@
       "embed_crops": true,
       "embed_frame": true,
       "faces": true,
+      "expressions": true,
       "ocr": true,
+      "plates": true,
       "near_duplicates": true,
       "signals": true,
       "clustering": true,
@@ -1130,7 +1239,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops"],
+        "needed_by": ["region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -1202,6 +1311,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": ["expressions"],
+        "note": null
+      },
+      {
+        "stage": "expressions",
+        "label": "Blinks and smiles",
+        "description": "Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. It needs faces.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["faces"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1216,6 +1337,18 @@
         "needs_any": [],
         "needed_by": [],
         "note": null
+      },
+      {
+        "stage": "plates",
+        "label": "Plates",
+        "description": "Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needs_any": [],
+        "needed_by": [],
+        "note": "Plate reading is switched in the privacy settings, not here."
       },
       {
         "stage": "near_duplicates",
@@ -1279,7 +1412,9 @@
           "embed_crops": false,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": false,
@@ -1300,7 +1435,9 @@
           "embed_crops": true,
           "embed_frame": false,
           "faces": false,
+          "expressions": false,
           "ocr": false,
+          "plates": false,
           "near_duplicates": false,
           "signals": false,
           "clustering": true,
@@ -1321,7 +1458,9 @@
           "embed_crops": true,
           "embed_frame": true,
           "faces": true,
+          "expressions": true,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": true,
           "clustering": true,
@@ -1331,9 +1470,9 @@
         "unavailable_reason": null
       },
       {
-        "name": "like_immich",
-        "label": "Like Immich",
-        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "name": "photo_library",
+        "label": "Photo library",
+        "description": "Whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
         "stages": {
           "detect": false,
           "pose": false,
@@ -1342,7 +1481,9 @@
           "embed_crops": false,
           "embed_frame": true,
           "faces": true,
+          "expressions": false,
           "ocr": true,
+          "plates": false,
           "near_duplicates": true,
           "signals": false,
           "clustering": false,
@@ -1390,6 +1531,13 @@
         "needs": ["faces"]
       },
       {
+        "feature": "eye_and_smile",
+        "label": "Blinks and smiles",
+        "available": true,
+        "sentence": null,
+        "needs": ["expressions"]
+      },
+      {
         "feature": "text_search",
         "label": "Text in photos",
         "available": true,
@@ -1429,7 +1577,7 @@
         "label": "Plate reading",
         "available": true,
         "sentence": null,
-        "needs": ["detect"]
+        "needs": ["plates"]
       },
       {
         "feature": "poses",
@@ -1492,6 +1640,7 @@
               "missing_status": false,
               "analysis_pending": [],
               "analysis_skipped": [],
+              "analysis_absent": [],
               "open_vocab_status": []
             }
           },
@@ -1517,10 +1666,37 @@
               "missing_status": false,
               "analysis_pending": [],
               "analysis_skipped": ["faces"],
+              "analysis_absent": [],
               "open_vocab_status": []
             }
           },
           "scopes": ["faces"],
+          "region_mode": "redetect",
+          "embed": {
+            "only_missing": false,
+            "parts": null
+          },
+          "dry_run": false
+        },
+        "action": null,
+        "near_duplicates_request": null,
+        "cluster_request": null
+      },
+      {
+        "stage": "expressions",
+        "sentence": "Measure closed eyes and smiles on the faces found before.",
+        "suggested_reprocess": {
+          "targets": {
+            "filter": {
+              "all_images": false,
+              "missing_status": false,
+              "analysis_pending": [],
+              "analysis_skipped": ["expressions"],
+              "analysis_absent": ["expressions"],
+              "open_vocab_status": []
+            }
+          },
+          "scopes": ["expressions"],
           "region_mode": "redetect",
           "embed": {
             "only_missing": false,

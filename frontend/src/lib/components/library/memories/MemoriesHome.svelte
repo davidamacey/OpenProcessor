@@ -21,6 +21,7 @@
   import type { FeaturedPhoto } from '$contracts/ts/libraryWire';
   import { getFeatured } from '$lib/api_libraryMemories';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import BuildMemories from './BuildMemories.svelte';
   import FeaturedStrip from './FeaturedStrip.svelte';
   import MemoryCard from './MemoryCard.svelte';
   import MemoryKinds from './MemoryKinds.svelte';
@@ -52,6 +53,12 @@
     void drafts.open({ state: shown, kind, stage: STAGE_DRAFT });
     return () => drafts.close();
   });
+
+  /** A build finished: the lists read again, so the memories it made show with no reload. */
+  function reload(): void {
+    void list.open({ state: shown, kind, stage: null });
+    void drafts.open({ state: shown, kind, stage: STAGE_DRAFT });
+  }
 
   async function loadFeatured(signal?: AbortSignal): Promise<void> {
     featuredFailed = null;
@@ -100,7 +107,11 @@
   <PageHeader
     title="Memories"
     description="Slideshows made from your photos: trips, events and days worth remembering."
-  />
+  >
+    {#snippet actions()}
+      <BuildMemories onmade={reload} />
+    {/snippet}
+  </PageHeader>
 
   {#if featuredFailed}
     <ErrorState

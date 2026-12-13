@@ -6,13 +6,17 @@
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
+  import type { RedactBox } from '$contracts/ts/libraryWire';
 
   interface Props {
     href: string;
     title: string;
     detail: string;
     coverUrl: string | null;
+    /** The served blur and cover of the cover photo. */
+    redact?: readonly RedactBox[];
+    redactPending?: boolean;
     icon: IconName;
     testid?: string;
   }
@@ -21,6 +25,8 @@
     title,
     detail,
     coverUrl,
+    redact = [],
+    redactPending = false,
     icon,
     testid = 'collection-card',
   }: Props = $props();
@@ -35,11 +41,11 @@
     class="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-card bg-surface-2"
   >
     {#if coverUrl}
-      <img
-        src={resolveApiUrl(coverUrl)}
-        alt=""
-        loading="lazy"
-        class="size-full object-cover transition duration-200 group-hover:scale-105"
+      <CoveredPicture
+        src={coverUrl}
+        boxes={redact}
+        pending={redactPending}
+        class="size-full transition duration-200 group-hover:scale-105"
       />
     {:else}
       <Icon name={icon} size={32} class="text-fg-3" />

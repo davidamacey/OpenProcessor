@@ -80,14 +80,14 @@ fn a_size_outside_the_buckets_is_refused() {
     for size in [0, 16, 28, 33, 64] {
         assert!(
             matches!(
-                lower(&spec, size, Stop::Embedding),
+                lower(&spec, (size, size), Stop::Embedding),
                 Err(SpecError::UnsupportedBucket { .. })
             ),
             "{size}"
         );
     }
     assert!(matches!(
-        lower(&spec, 32, Stop::Blocks(3)),
+        lower(&spec, (32, 32), Stop::Blocks(3)),
         Err(SpecError::Spec(_))
     ));
 }

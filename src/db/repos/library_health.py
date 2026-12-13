@@ -106,6 +106,7 @@ H2_DISMISS_SQL = text(
     'CASE WHEN :dismissed THEN COALESCE(dismissed_at, now()) END '
     'WHERE project_id = :project AND finding_key = :key RETURNING finding_key'
 )
+# upsert kept as written: found_at and the dismissal follow resolved_at, and the conflict target is an expression index
 H3_UPSERT_SQL = text(
     'INSERT INTO library_health_findings AS f (project_id, job_id, kind, photo_key, path, detail) '
     'SELECT CAST(:project AS uuid), CAST(:job AS uuid), u.kind, u.photo_key, u.path, CAST(u.detail AS jsonb) '
@@ -123,6 +124,7 @@ H3_UPSERT_SQL = text(
 # (READ COMMITTED re-checks a locked row), so the finding of the old bytes is never written over the refresh.
 # A photo stored without a hash (NULL) is compared with ``IS NOT DISTINCT FROM``; the rows are locked in key order,
 # the order a refresh locks them in.
+# upsert kept as written: found_at and the dismissal follow resolved_at, and the conflict target is an expression index
 H3_UPSERT_IF_CURRENT_SQL = text(
     'WITH held AS (SELECT p.photo_key FROM photos p '
     'JOIN unnest(CAST(:exp_keys AS bigint[]), CAST(:exp_hashes AS bytea[])) AS e(photo_key, sha) '

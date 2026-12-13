@@ -29,10 +29,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-import psycopg
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, pool
-from sqlalchemy.engine import URL
 
 from src.clients.restic import ResticError
 from src.clients.storage.scratch import ScratchSpaceError, require_free_space
@@ -40,6 +37,7 @@ from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE, Databas
 from src.config.env import env_str
 from src.core.logging import get_logger
 from src.db import roles
+from src.db.engine import server_connection, server_engine
 from src.db.repos import backup_databases as databases
 from src.db.schema_check import MIGRATIONS_DIR
 from src.db.schema_upgrade import ROLES_LOCK, upgrade
@@ -52,6 +50,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    import psycopg
     from sqlalchemy.engine import Connection
 
     from src.db.repos.backup_runs import RunRow
@@ -162,48 +161,15 @@ def _refuse_live(server: Server, database: str, *, allow_live: bool) -> None:
         raise LiveDatabaseError('refusing to touch the live server without allow_live')
 
 
-def _conninfo(server: Server, database: str) -> str:
-    settings = server.settings
-    return psycopg.conninfo.make_conninfo(
-        host=settings.direct_host,
-        port=settings.port,
-        dbname=database,
-        user=settings.user('super'),
-        password=settings.password('super'),
-        sslmode=settings.sslmode,
-        application_name=APPLICATION_NAME,
-        connect_timeout=CONNECT_TIMEOUT_S,
-    )
-
-
-def _connect(server: Server, database: str) -> psycopg.Connection[Any]:
-    return psycopg.connect(_conninfo(server, database), autocommit=True)
-
-
 def open_maintenance(server: Server) -> psycopg.Connection[Any]:
     """An autocommit superuser connection to the server's maintenance database (to make and drop databases)."""
-    return _connect(server, MAINTENANCE_DATABASE)
+    return server_connection(server.settings, MAINTENANCE_DATABASE, APPLICATION_NAME)
 
 
 @contextlib.contextmanager
 def open_database(server: Server, database: str) -> Iterator[Connection]:
     """A SQLAlchemy superuser connection to ``database`` that starts a ``REPEATABLE READ`` read-only transaction."""
-    settings = server.settings
-    url = URL.create(
-        'postgresql+psycopg',
-        username=settings.user('super'),
-        password=settings.password('super'),
-        host=settings.direct_host,
-        port=settings.port,
-        database=database,
-        query={'sslmode': settings.sslmode, 'application_name': APPLICATION_NAME},
-    )
-    engine = create_engine(
-        url,
-        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
-        hide_parameters=True,
-        poolclass=pool.NullPool,
-    )
+    engine = server_engine(server.settings, database, APPLICATION_NAME)
     try:
         with engine.connect() as conn:
             conn.execution_options(isolation_level='REPEATABLE READ', postgresql_readonly=True)
@@ -273,11 +239,11 @@ def restore_command(server: Server, database: str, dump: Path) -> list[str]:
 def _bootstrap_roles(server: Server) -> None:
     """Create or refresh the application's roles on the server, under the runner's own lock."""
     with open_maintenance(server) as conn:
-        conn.execute('SELECT pg_advisory_lock(%s, %s)', ROLES_LOCK)
+        databases.advisory_lock(conn, ROLES_LOCK)
         try:
             roles.ensure_roles(conn, server.settings)
         finally:
-            conn.execute('SELECT pg_advisory_unlock(%s, %s)', ROLES_LOCK)
+            databases.advisory_unlock(conn, ROLES_LOCK)
 
 
 def _run_pg_restore(server: Server, database: str, dump: Path, timeout_s: float) -> None:
@@ -342,7 +308,7 @@ def restore_into(
     with open_maintenance(server) as conn:
         databases.create_database(conn, database, spec)
     _run_pg_restore(server, database, dump, timeout_s)
-    with _connect(server, database) as conn:
+    with server_connection(server.settings, database, APPLICATION_NAME) as conn:
         databases.analyse(conn)
     upgrade(replace(server.settings, name=database))
 

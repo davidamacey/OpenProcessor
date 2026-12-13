@@ -187,6 +187,7 @@ NO_PERSON_KEY = {
     'scripts/bench/_accounts_rows_access.py': 'the accounts kit signs people in itself (EK13)',
     'scripts/bench/_accounts_rows_creds.py': 'the accounts kit signs people in itself (EK13)',
     'scripts/bench/phone_eval.py': 'sends the phone key of --key-file, the credential the phone rows act as',
+    'scripts/bench/sqlaudit/load/locustfile.py': 'sends the key of OP_LOAD_API_KEY, or signs in with OP_LOAD_EMAIL, as the persona it plays',
     'scripts/bench/suite_probes.py': 'takes the client its caller made with the key',
     'scripts/admin/users.py': 'reads the database; its curl lines for the public setup routes take no key',
     'scripts/lib/cli_core.sh': 'names the port only, in the address the setup link tells a person to open',

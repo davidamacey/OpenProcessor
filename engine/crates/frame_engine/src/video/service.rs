@@ -37,6 +37,7 @@ use super::stage::{
     Bounds, DecodeStage, EndOfStream, Halt, Next, POLL, StageError, StageGuard, StagePair,
     StopCause, TrackStage, cause_of,
 };
+use super::vectors::TrackVectors;
 
 /// What an analyser made of one frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -97,6 +98,13 @@ pub enum TaskRefusal {
     Internal(String),
 }
 
+impl std::fmt::Display for TaskRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Invalid(why) | Self::Precondition(why) | Self::Internal(why)) = self;
+        f.write_str(why)
+    }
+}
+
 impl From<TaskRefusal> for Status {
     fn from(refusal: TaskRefusal) -> Self {
         match refusal {
@@ -129,6 +137,13 @@ pub trait Analysers: Send + Sync {
     /// The tracker's `maxShadowTrackingAge` for the detectors `request` runs, which the track
     /// expiry must exceed.
     fn max_shadow_tracking_age(&self, request: &AnalyseRequest) -> u32;
+    /// Which classes of `request`'s detector have a track appearance vector, and from where
+    /// (plan 14 section 4.8).
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal when the tracker profile cannot be resolved against the labels.
+    fn track_vectors(&self, request: &AnalyseRequest) -> Result<TrackVectors, String>;
     /// Loads the detect model `name` for later requests; false when it was already loaded.
     ///
     /// # Errors
@@ -268,6 +283,10 @@ fn task_statement(request: &AnalyseRequest) -> Option<String> {
         (false, false) => {
             Some("object_model_without_objects: an object_model needs run_objects to be set".into())
         }
+        (false, true) if !request.crop_encoder.is_empty() => Some(
+            "crop_encoder_without_objects: a crop_encoder makes the vectors of object tracks and needs run_objects"
+                .into(),
+        ),
         _ => None,
     }
 }
@@ -555,13 +574,7 @@ fn analyse(
                 .or_else(|| halt.cause())
                 .unwrap_or_else(|| StopCause::Fault(e.to_string()))
         })?;
-    let mut builder = WindowBuilder::new(
-        request,
-        shared.deps.analysers.labels(request),
-        shared.deps.analysers.max_shadow_tracking_age(request),
-    )
-    .map_err(|e| StopCause::Fault(e.to_string()))?;
-    builder.set_decoder(decoder.name());
+    let builder = window_builder(shared, request, decoder.name())?;
     if request.start_s > 0.0 {
         source.seek(request.start_s);
     }
@@ -619,6 +632,25 @@ fn analyse(
         ));
     });
     halt.cause().map_or(Ok(()), Err)
+}
+
+/// The window builder of a request: its detector's labels, the tracker's shadow age and which
+/// classes' tracks carry an appearance vector.
+fn window_builder(
+    shared: &Shared,
+    request: &AnalyseRequest,
+    decoder: &str,
+) -> Result<WindowBuilder, StopCause> {
+    let analysers = &shared.deps.analysers;
+    let mut builder = WindowBuilder::new(
+        request,
+        analysers.labels(request),
+        analysers.max_shadow_tracking_age(request),
+    )
+    .map_err(|e| StopCause::Fault(e.to_string()))?;
+    builder.set_decoder(decoder);
+    builder.set_track_vectors(analysers.track_vectors(request).map_err(StopCause::Fault)?);
+    Ok(builder)
 }
 
 /// Numbers the runs of the process, for the track threads' names.

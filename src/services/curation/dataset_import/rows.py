@@ -15,37 +15,34 @@ with their ``box_id`` and ``bbox_norm``) and the per-image report.
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
-
-from sqlalchemy import Integer, cast, func, select, text, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import current_project_id
-from src.db.models.datasets import DatasetImport, DatasetImportImage
+from src.db.queries.keyset import sort_spec
+from src.db.repos import dataset_import_rows as repo
+from src.db.repos.dataset_import_rows import LEGACY_STATUS, EntryFilter
 from src.db.repos.photos import photo_keys_by_image_id
-from src.db.rowcount import rows_affected
 from src.services.curation.dataset_import.report import ImportReport
+from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import AsyncIterator, Sequence
     from contextlib import AbstractAsyncContextManager
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.models.datasets import DatasetImport
     from src.services.curation.dataset_import.scan import ScanEntry
 
 Sessions = Callable[[], 'AbstractAsyncContextManager[AsyncSession]']
 """Opens a session in the import's project scope; commits on a clean exit."""
 
-_ORD = cast(DatasetImportImage.detail['ord'].astext, Integer)  # a row's place in chunk order
-
 FINAL_STATUSES = ('written', 'skipped', 'failed')
-_LEGACY_STATUS = {'written': 'ok', 'pending': 'pending', 'skipped': 'skipped', 'failed': 'failed'}
 _COLUMN_STATUS = {'ok': 'written', 'skipped': 'skipped', 'failed': 'failed'}
 SEED_BATCH = 1000
 _ACTIVE_JOB_STATUSES = ('queued', 'running', 'cancelling', 'paused')
@@ -97,55 +94,18 @@ def _record(row: DatasetImport) -> ImportRecord:
     )
 
 
-async def insert_import(
-    session: AsyncSession,
-    *,
-    import_id: uuid.UUID,
-    project_id: uuid.UUID,
-    job_id: uuid.UUID,
-    source: str,
-    source_format: str,
-    mapping: dict[str, Any],
-    request: dict[str, Any],
-    scan: dict[str, Any],
-) -> None:
-    """The import row, in the transaction that inserts its job (``start_job`` ``with_rows``)."""
-    session.add(
-        DatasetImport(
-            id=import_id,
-            project_id=project_id,
-            job_id=job_id,
-            source_key=source,
-            format=source_format,
-            mapping=mapping,
-            options=request,
-            scan=scan,
-        )
-    )
-    await session.flush()
-
-
 async def get(session: AsyncSession, import_id: uuid.UUID) -> ImportRecord | None:
-    row = await session.get(DatasetImport, import_id)
+    row = await repo.get_import(session, import_id)
     return None if row is None else _record(row)
 
 
 async def list_newest_first(session: AsyncSession) -> list[ImportRecord]:
-    rows = (
-        await session.execute(select(DatasetImport).order_by(DatasetImport.created_at.desc()))
-    ).scalars()
-    return [_record(r) for r in rows]
+    return [_record(r) for r in await repo.list_newest_first(session)]
 
 
 async def of_job(session: AsyncSession, job_id: uuid.UUID) -> ImportRecord | None:
     """The import a job (its run or its undo) belongs to."""
-    row = (
-        await session.execute(
-            select(DatasetImport).where(
-                (DatasetImport.job_id == job_id) | (DatasetImport.undo_job_id == job_id)
-            )
-        )
-    ).scalar_one_or_none()
+    row = await repo.import_of_job(session, job_id)
     return None if row is None else _record(row)
 
 
@@ -153,66 +113,8 @@ async def latest_with_key(session: AsyncSession, keys: Sequence[str]) -> ImportR
     """The newest import whose ``import_key`` is one of ``keys``."""
     if not keys:
         return None
-    row = (
-        await session.execute(
-            select(DatasetImport)
-            .where(DatasetImport.scan['import_key'].astext.in_(list(keys)))
-            .order_by(DatasetImport.created_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
+    row = await repo.latest_with_key(session, keys)
     return None if row is None else _record(row)
-
-
-async def set_run_job(session: AsyncSession, import_id: uuid.UUID, job_id: uuid.UUID) -> None:
-    """Point the import at a new run (a failed or cancelled run resumes as a new job)."""
-    await session.execute(
-        update(DatasetImport).where(DatasetImport.id == import_id).values(job_id=job_id)
-    )
-
-
-async def set_undo_job(session: AsyncSession, import_id: uuid.UUID, job_id: uuid.UUID) -> None:
-    await session.execute(
-        update(DatasetImport).where(DatasetImport.id == import_id).values(undo_job_id=job_id)
-    )
-
-
-async def set_mapping(session: AsyncSession, import_id: uuid.UUID, mapping: dict[str, Any]) -> None:
-    await session.execute(
-        update(DatasetImport).where(DatasetImport.id == import_id).values(mapping=mapping)
-    )
-
-
-async def merge_scan(session: AsyncSession, import_id: uuid.UUID, facts: dict[str, Any]) -> None:
-    """Merge ``facts`` into the scan document (one atomic ``||``, no read-modify-write)."""
-    await session.execute(
-        update(DatasetImport)
-        .where(DatasetImport.id == import_id)
-        .values(scan=func.coalesce(DatasetImport.scan, text("'{}'::jsonb")).op('||')(facts))
-    )
-
-
-async def set_report(session: AsyncSession, import_id: uuid.UUID, report: dict[str, Any]) -> None:
-    await session.execute(
-        update(DatasetImport).where(DatasetImport.id == import_id).values(report=report)
-    )
-
-
-async def mark_undone(session: AsyncSession, import_id: uuid.UUID) -> None:
-    """The import is undone: its ledger rows and the import row say so."""
-    await session.execute(
-        update(DatasetImportImage)
-        .where(
-            DatasetImportImage.import_id == import_id,
-            DatasetImportImage.status.in_(('written', 'skipped')),
-        )
-        .values(status='undone')
-    )
-    await session.execute(
-        update(DatasetImport)
-        .where(DatasetImport.id == import_id)
-        .values(undone_at=dt.datetime.now(dt.UTC))
-    )
 
 
 async def holder_of_active_job(session: AsyncSession, job_id: uuid.UUID | None) -> uuid.UUID | None:
@@ -229,7 +131,7 @@ def legacy_row(
     """A ledger row in the shape the importer and the undo have always read."""
     out: dict[str, Any] = {
         'rel_path': key,
-        'status': _LEGACY_STATUS.get(status, status),
+        'status': LEGACY_STATUS.get(status, status),
         **{k: v for k, v in detail.items() if k != 'ord'},
     }
     if photo_key is not None:
@@ -248,6 +150,16 @@ async def _photo_key_of(session: AsyncSession, row: dict[str, Any]) -> int | Non
         return None
     found = await photo_keys_by_image_id(session, current_project_id(), [row['image_id']])
     return found.get(row['image_id'])
+
+
+ENTRY_SORT: Final = sort_spec(
+    'import_entries',
+    [],
+    tiebreak='image_key',
+    tiebreak_kind='text',
+    direction='asc',
+)
+"""A ledger's entries by image key: the order of the primary key ``(import_id, image_key)``."""
 
 
 @dataclass(frozen=True)
@@ -291,27 +203,13 @@ class Ledger:
                 for offset, e in enumerate(entries[start : start + SEED_BATCH])
             ]
             async with self.sessions() as session:
-                await session.execute(
-                    pg_insert(DatasetImportImage).values(values).on_conflict_do_nothing()
-                )
+                await repo.seed_pending(session, values)
 
     async def claim(self, limit: int, *, after: int) -> list[Claimed]:
         """The next ``limit`` pending images past order ``after``. ``FOR UPDATE SKIP LOCKED``: a
         second runner on the same import skips what another transaction holds."""
         async with self.sessions() as session:
-            rows = (
-                await session.execute(
-                    select(DatasetImportImage.image_key, DatasetImportImage.detail)
-                    .where(
-                        DatasetImportImage.import_id == self._id,
-                        DatasetImportImage.status == 'pending',
-                        after < _ORD,
-                    )
-                    .order_by(_ORD)
-                    .limit(limit)
-                    .with_for_update(skip_locked=True)
-                )
-            ).all()
+            rows = await repo.claim_pending(session, self._id, limit, after=after)
         return [Claimed(k, int(d['ord']), dict(d)) for k, d in rows]
 
     # ---------------------------------------------------------------------------- writes
@@ -328,22 +226,16 @@ class Ledger:
         detail = {k: v for k, v in row.items() if k not in ('status', 'rel_path', 'photo_key')}
         error = (row.get('error') or None) if status == 'failed' else None
         async with self.sessions() as session:
-            values: dict[str, Any] = {
-                'status': status,
-                'error': error,
-                'detail': DatasetImportImage.detail.op('||')(detail),
-            }
-            photo_key = await _photo_key_of(session, row)
-            if photo_key is not None:  # the write-ahead row names a photo not stored yet
-                values['photo_key'] = photo_key
-            written = await session.execute(
-                update(DatasetImportImage)
-                .where(
-                    DatasetImportImage.import_id == self._id, DatasetImportImage.image_key == key
-                )
-                .values(**values)
+            written = await repo.patch_row(
+                session,
+                self._id,
+                key,
+                status=status,
+                error=error,
+                detail=detail,
+                photo_key=await _photo_key_of(session, row),
             )
-        if rows_affected(written) != 1:
+        if written != 1:
             raise LookupError(f'import {self.import_id} has no ledger row for {key!r}')
 
     # ----------------------------------------------------------------------------- reads
@@ -352,22 +244,10 @@ class Ledger:
         """Every image's row in chunk order, a page at a time."""
         last = -1
         while True:
-            query = (
-                select(
-                    DatasetImportImage.image_key,
-                    DatasetImportImage.status,
-                    DatasetImportImage.photo_key,
-                    DatasetImportImage.error,
-                    DatasetImportImage.detail,
-                )
-                .where(DatasetImportImage.import_id == self._id, last < _ORD)
-                .order_by(_ORD)
-                .limit(SEED_BATCH)
-            )
-            if statuses is not None:
-                query = query.where(DatasetImportImage.status.in_(list(statuses)))
             async with self.sessions() as session:
-                page = (await session.execute(query)).all()
+                page = await repo.ledger_page(
+                    session, self._id, last=last, statuses=statuses, limit=SEED_BATCH
+                )
             if not page:
                 return
             for key, status, photo_key, error, detail in page:
@@ -377,43 +257,43 @@ class Ledger:
     async def page(
         self,
         *,
-        split: str | None,
-        label_state: str | None,
-        status: str | None,
-        offset: int,
+        split: str | None = None,
+        label_state: str | None = None,
+        status: str | None = None,
+        cursor: str | None,
         limit: int,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """One page of rows and the filtered total, for the entries route."""
-        where = [DatasetImportImage.import_id == self._id]
-        if split is not None:
-            where.append(DatasetImportImage.detail['split'].astext == split)
-        if label_state is not None:
-            where.append(DatasetImportImage.detail['label_state'].astext == label_state)
-        if status is not None:
-            wanted = [c for c, legacy in _LEGACY_STATUS.items() if legacy == status]
-            where.append(DatasetImportImage.status.in_(wanted or [status]))
+    ) -> tuple[list[dict[str, Any]], int, str | None]:
+        """``(rows, total, next_cursor)`` for the entries route: ``limit`` rows by image key after
+        ``cursor``, the filtered total (counted on the first page, carried by the cursor after it) and
+        the cursor of the next page (``None`` on the last). Raises :class:`CursorError` for a foreign
+        cursor."""
+        filters = EntryFilter(split=split, label_state=label_state, status=status)
+        state = None if cursor is None else decode_cursor_state(cursor, ENTRY_SORT)
+        carry = None if cursor is None else cursor_carry(cursor, sort_id=ENTRY_SORT.sort_id)
         async with self.sessions() as session:
+            found = await repo.entry_rows(
+                session,
+                self._id,
+                filters,
+                after=None if state is None else state.after,
+                limit=limit + 1,
+            )
             total = (
-                await session.execute(
-                    select(func.count()).select_from(DatasetImportImage).where(*where)
+                int(carry['total'])
+                if carry is not None
+                else await repo.entry_total(session, self._id, filters)
+            )
+        kept, next_cursor = split_rows(found, ENTRY_SORT, limit, {'total': total})
+        return (
+            [
+                legacy_row(
+                    r['image_key'], r['status'], r['photo_key'], r['error'], dict(r['detail'])
                 )
-            ).scalar_one()
-            found = (
-                await session.execute(
-                    select(
-                        DatasetImportImage.image_key,
-                        DatasetImportImage.status,
-                        DatasetImportImage.photo_key,
-                        DatasetImportImage.error,
-                        DatasetImportImage.detail,
-                    )
-                    .where(*where)
-                    .order_by(_ORD)
-                    .offset(offset)
-                    .limit(limit)
-                )
-            ).all()
-        return [legacy_row(k, s, i, e, dict(d)) for k, s, i, e, d in found], int(total)
+                for r in kept
+            ],
+            total,
+            next_cursor,
+        )
 
     async def finished_report(self) -> tuple[ImportReport, int]:
         """The sum of the per-image reports of the finished images, and how many there are."""
@@ -426,14 +306,15 @@ class Ledger:
 
     async def save_report(self, report: ImportReport, *, issues: list[dict[str, Any]]) -> None:
         async with self.sessions() as session:
-            await set_report(session, self._id, {**report.to_dict(), 'job_issues': issues})
+            await repo.set_report(session, self._id, {**report.to_dict(), 'job_issues': issues})
 
     async def mark_undone(self) -> None:
         async with self.sessions() as session:
-            await mark_undone(session, self._id)
+            await repo.mark_undone(session, self._id)
 
 
 __all__ = [
+    'ENTRY_SORT',
     'FINAL_STATUSES',
     'Claimed',
     'ImportRecord',
@@ -441,16 +322,9 @@ __all__ = [
     'Sessions',
     'get',
     'holder_of_active_job',
-    'insert_import',
     'latest_with_key',
     'legacy_row',
     'list_newest_first',
-    'mark_undone',
-    'merge_scan',
     'of_job',
     'project_sessions',
-    'set_mapping',
-    'set_report',
-    'set_run_job',
-    'set_undo_job',
 ]

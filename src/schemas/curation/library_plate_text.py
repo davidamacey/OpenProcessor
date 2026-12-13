@@ -1,4 +1,5 @@
-"""Wire models of plate text: the privacy policy, the one-text groups and the job routes.
+"""Wire models of plate text: the words, the one-text groups and the job routes (the privacy settings are in
+``privacy.py``).
 
 Spec: ``09h_research_plate_text.md`` section 5.6, with chapter 5's ``INTERFACE.md`` (section 4)
 winning where they differ: the modes are ``off`` and ``raw`` only (no keyed mode, so no
@@ -6,7 +7,7 @@ winning where they differ: the modes are ``off`` and ``raw`` only (no keyed mode
 the readings live in ``box_texts``. The routes are workspace routes under
 ``/curation/projects/{project}/...``, not ``{L}/...``: the readings belong to workspace projects.
 
-No answer carries a reading while the effective mode is ``off``: the policy answer says so, and the
+No answer carries a reading while the effective mode is ``off``: the privacy answer says so, and the
 groups answer refuses to hold a group then. ``POST .../region_text/reread`` and ``.../vote`` answer
 a ``JobRefWire`` (202), as the other job routes of the library do. Search adds no model: the crops
 list takes ``region_text``, ``region_text_match`` and ``same_text_as``.
@@ -14,9 +15,9 @@ list takes ``region_text``, ``region_text_match`` and ``same_text_as``.
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from src.domain.item_filter import ItemFilter
 from src.schemas.curation.library_organise import (
@@ -28,7 +29,6 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
-from src.schemas.curation.wire_base import examples
 
 
 PlateTextMode = Literal['off', 'raw']
@@ -37,98 +37,10 @@ OptionalItemFilter = ItemFilter | None
 
 #: The modes this build offers, weakest first: the effective mode is the lower of mode and ceiling.
 MODES_OFFERED: tuple[PlateTextMode, ...] = ('off', 'raw')
-MAX_RETENTION_DAYS = 36_500
 
 CROP_ID = '7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17'
 RUN_ID = 'a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
 JOB_ID = '0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b'
-
-
-class PlateTextPolicy(LibraryResponse):
-    """``GET`` and ``PUT {P}/plate_text/policy``: the project's privacy mode for plate text."""
-
-    model_config = examples(
-        {
-            'mode': 'raw',
-            'ceiling': 'raw',
-            'effective_mode': 'raw',
-            'modes_offered': ['off', 'raw'],
-            'raw_retention_days': 90,
-            'revision': 3,
-            'purge_job_id': None,
-        },
-        {
-            'mode': 'raw',
-            'ceiling': 'off',
-            'effective_mode': 'off',
-            'modes_offered': ['off', 'raw'],
-            'raw_retention_days': None,
-            'revision': 1,
-            'purge_job_id': JOB_ID,
-        },
-    )
-
-    mode: PlateTextMode = Field(
-        description='What the project asked for; `raw` while the project has no policy row (read by default).'
-    )
-    ceiling: PlateTextMode = Field(
-        description='The deployment ceiling (`OP_PLATE_TEXT_MAX_MODE`); no project goes above it.'
-    )
-    effective_mode: PlateTextMode = Field(
-        description='The lower of `mode` and `ceiling`: nothing is read, stored, shown, searched or exported while it is `off`.'
-    )
-    modes_offered: list[PlateTextMode] = Field(
-        description='The modes this build offers, for the mode picker.'
-    )
-    raw_retention_days: int | None = Field(
-        description='Days a stored reading is kept in `raw` mode; null keeps it until a purge.'
-    )
-    revision: int = Field(
-        description='Send it back as `expected_revision`; 0 while the project has no policy row.'
-    )
-    purge_job_id: str | None = Field(
-        default=None,
-        description='Set only by the `PUT` that turns a library to `off`: the `plate_text_purge` job '
-        'it started, which removes the readings stored before (`GET .../jobs/{job_id}` reports its '
-        'counts). Null otherwise, also when the job could not start at once (another text job was '
-        'running): the periodic check starts it.',
-    )
-
-    @model_validator(mode='after')
-    def _effective_is_the_lower(self) -> Self:
-        lower = min(self.mode, self.ceiling, key=MODES_OFFERED.index)
-        if self.effective_mode != lower:
-            raise ValueError('effective_mode is the lower of mode and ceiling')
-        return self
-
-
-class PlateTextPolicyUpdate(LibraryWire):
-    """``PUT {P}/plate_text/policy``; the first call of a project creates its row."""
-
-    model_config = example(mode='raw', raw_retention_days=90, expected_revision=3)
-
-    mode: PlateTextMode
-    raw_retention_days: int | None = Field(
-        default=None,
-        ge=1,
-        le=MAX_RETENTION_DAYS,
-        description='Days a stored reading is kept; null keeps it until a purge.',
-    )
-    expected_revision: int = Field(
-        ge=0, description='The `revision` last read; a stale one answers 409 `revision_conflict`.'
-    )
-
-
-class PlateTextErrorDetail(LibraryResponse):
-    """The ``detail`` of the policy route's refusals: 409 and 422."""
-
-    model_config = example(
-        error='plate_text_mode_above_ceiling',
-        message='The deployment ceiling is off; the mode cannot be raw.',
-    )
-
-    error: Literal['revision_conflict', 'plate_text_mode_above_ceiling', 'plate_text_unavailable']
-    message: str
 
 
 class RepresentativeBox(LibraryResponse):
@@ -149,7 +61,10 @@ class RepresentativeBox(LibraryResponse):
         max_length=4,
         description='[x1, y1, x2, y2], normalized 0..1 in the source image.',
     )
-    thumbnail_url: str
+    thumbnail_url: str | None = Field(
+        description='The crop of the box; null in a library while the in-app action of plates is `blur` or `hide`: the '
+        'crop is the covered subject whole. A workspace is training data and is never covered.'
+    )
     same_text_as: str = Field(
         description='`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.'
     )

@@ -6,7 +6,7 @@
 //! ```
 //!
 //! A JPEG that carries every group the zip export removes is made with `write_copy`, rewritten
-//! with `rewrite_copy`, and read back with ExifTool itself (family 1 groups, `-G1`).
+//! with `export_copy`, and read back with ExifTool itself (family 1 groups, `-G1`).
 
 use std::path::Path;
 
@@ -14,7 +14,8 @@ use base64::Engine;
 use op_config::Env;
 use op_media::exiftool::{ExifToolPool, ExifToolSettings};
 use op_media::sidecar::allow_list::{Served, leftovers};
-use op_media::sidecar::location::{LocationChoice, LocationError, rewrite_copy, share_copy};
+use op_media::sidecar::export::{ExportRequest, export_copy};
+use op_media::sidecar::location::{LocationChoice, LocationError};
 
 /// A 16 by 16 plain JPEG with no metadata.
 const BASE: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCOiiivmj7A/9k=";
@@ -87,9 +88,14 @@ async fn a_drop_copy_holds_no_tag_of_any_group_that_locates_a_photo() {
         "the source carries them"
     );
     let out = dir.path().join("drop.jpg");
-    rewrite_copy(&pool, &full, &out, LocationChoice::Drop)
-        .await
-        .unwrap();
+    export_copy(
+        &pool,
+        &full,
+        &out,
+        &ExportRequest::place_only(LocationChoice::Drop),
+    )
+    .await
+    .unwrap();
     let left: Vec<String> = tags_of(&pool, &out)
         .await
         .into_iter()
@@ -110,9 +116,14 @@ async fn a_coarse_copy_keeps_the_city_and_rounds_the_position() {
     let dir = tempfile::tempdir().unwrap();
     let full = full_file(&pool, dir.path()).await;
     let out = dir.path().join("coarse.jpg");
-    rewrite_copy(&pool, &full, &out, LocationChoice::Coarse)
-        .await
-        .unwrap();
+    export_copy(
+        &pool,
+        &full,
+        &out,
+        &ExportRequest::place_only(LocationChoice::Coarse),
+    )
+    .await
+    .unwrap();
     let tags = tags_of(&pool, &out).await;
     assert_eq!(tags["IPTC:City"], "Seattle");
     assert_eq!(tags["XMP-photoshop:City"], "Seattle");
@@ -144,9 +155,14 @@ async fn a_drop_copy_loses_a_location_tag_no_list_of_ours_names() {
     .await
     .unwrap();
     let out = dir.path().join("drop.jpg");
-    rewrite_copy(&pool, &more, &out, LocationChoice::Drop)
-        .await
-        .unwrap();
+    export_copy(
+        &pool,
+        &more,
+        &out,
+        &ExportRequest::place_only(LocationChoice::Drop),
+    )
+    .await
+    .unwrap();
     let left = pool.read(&out, &["Location:all"]).await.unwrap();
     assert!(
         left.keys().all(|k| k == "SourceFile"),
@@ -258,9 +274,14 @@ async fn a_strip_copy_of_each_format_holds_nothing_but_the_profile_and_the_orien
             "{name}: the source carries details"
         );
         let out = dir.path().join(format!("strip.{name}"));
-        rewrite_copy(&pool, &rich, &out, LocationChoice::Strip)
-            .await
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        export_copy(
+            &pool,
+            &rich,
+            &out,
+            &ExportRequest::place_only(LocationChoice::Strip),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
         let after = everything(&pool, &out).await;
         assert_eq!(
             leftovers(&after, Served::Nothing),
@@ -309,7 +330,7 @@ async fn a_share_copy_keeps_only_what_the_choice_serves() {
         (LocationChoice::Coarse, Served::TakenWithTown),
     ] {
         let out = dir.path().join(format!("share_{served:?}.jpg"));
-        share_copy(&pool, &rich, &out, choice)
+        export_copy(&pool, &rich, &out, &ExportRequest::allow_list(choice))
             .await
             .unwrap_or_else(|e| panic!("{choice:?}: {e}"));
         let after = everything(&pool, &out).await;
@@ -388,7 +409,14 @@ async fn a_strip_that_cannot_remove_a_detail_is_refused_with_the_tag_named() {
     .await
     .unwrap();
     let out = dir.path().join("strip.tif");
-    match rewrite_copy(&pool, &marked, &out, LocationChoice::Strip).await {
+    match export_copy(
+        &pool,
+        &marked,
+        &out,
+        &ExportRequest::place_only(LocationChoice::Strip),
+    )
+    .await
+    {
         Err(LocationError::DetailsRemain(tags)) => {
             assert_eq!(tags, ["IFD0:TargetPrinter"]);
         }
@@ -428,9 +456,14 @@ async fn a_strip_copy_of_a_jpeg_with_an_adobe_segment_is_made_and_still_opens() 
         "the source holds a position"
     );
     let out = dir.path().join("adobe-strip.jpg");
-    share_copy(&pool, &full, &out, LocationChoice::Strip)
-        .await
-        .expect("a strip copy of a file with an Adobe segment is not refused");
+    export_copy(
+        &pool,
+        &full,
+        &out,
+        &ExportRequest::allow_list(LocationChoice::Strip),
+    )
+    .await
+    .expect("a strip copy of a file with an Adobe segment is not refused");
     let after = everything(&pool, &out).await;
     assert_eq!(leftovers(&after, Served::Nothing), Vec::<String>::new());
     assert!(tags_of_every_gps_group(&pool, &out).await.is_empty());

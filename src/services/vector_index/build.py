@@ -13,13 +13,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
 from src.db import vector_ddl
 from src.db.engine import new_vector_async_engine
 from src.db.lock_retry import run_ddl_with_lock_retry
+from src.db.repos import vector_index_build as repo
 from src.db.vector_names import checked_table
-from src.services.vector_index import statements
 
 
 if TYPE_CHECKING:
@@ -39,11 +37,11 @@ async def build_index(vector_table: str, spec: VectorIndexSpec) -> None:
     engine = new_vector_async_engine(APPLICATION_NAME)
     try:
         async with engine.execution_options(isolation_level='AUTOCOMMIT').connect() as conn:
-            await conn.execute(text(statements.drop_index_statement(vector_table, staging=True)))
-            await conn.execute(text(statements.create_index_statement(vector_table, spec)))
+            await repo.drop_index(conn, vector_table, staging=True)
+            await repo.create_index(conn, vector_table, spec)
             await require_valid(conn, vector_table, staging=True)
-            await conn.execute(text(statements.drop_index_statement(vector_table)))
-            await conn.execute(text(statements.rename_staging_statement(vector_table)))
+            await repo.drop_index(conn, vector_table)
+            await repo.rename_staging(conn, vector_table)
             await require_valid(conn, vector_table)
     finally:
         await engine.dispose()
@@ -51,8 +49,7 @@ async def build_index(vector_table: str, spec: VectorIndexSpec) -> None:
 
 async def require_valid(conn: AsyncConnection, vector_table: str, *, staging: bool = False) -> None:
     """Refuse a table whose (staging) index is missing or not valid and ready."""
-    query = statements.index_state_query(vector_table, staging=staging)
-    row = (await conn.execute(text(query))).one_or_none()
+    row = await repo.index_state(conn, vector_table, staging=staging)
     if row is None or not (row.indisvalid and row.indisready):
         raise VectorIndexError(f'the index of {vector_table} is missing or invalid')
 
@@ -63,9 +60,9 @@ async def reset_table(vector_table: str) -> None:
     engine = new_vector_async_engine(APPLICATION_NAME)
     try:
         async with engine.execution_options(isolation_level='AUTOCOMMIT').connect() as conn:
-            await conn.execute(text(statements.drop_index_statement(table, staging=True)))
-            await conn.execute(text(statements.drop_index_statement(table)))
-            await conn.execute(text(f'TRUNCATE {table}'))  # nosec B608  validated name
+            await repo.drop_index(conn, table, staging=True)
+            await repo.drop_index(conn, table)
+            await repo.truncate_table(conn, table)
     finally:
         await engine.dispose()
 
@@ -77,7 +74,7 @@ async def retire_table(lock_key: int, target: str, space_key: str) -> None:
     statement = vector_ddl.drop_statement(lock_key, target, space_key)
 
     async def drop(conn: AsyncConnection) -> None:
-        await conn.execute(text(statement))
+        await repo.run_drop_table(conn, statement)
 
     engine = new_vector_async_engine(APPLICATION_NAME)
     try:

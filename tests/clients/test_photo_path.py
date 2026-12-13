@@ -14,6 +14,7 @@ from tenacity import wait_none
 
 from src.clients import photo_path, photo_path_answers
 from src.clients.photo_path import (
+    ExportCopyItem,
     KeptFile,
     MotionAnswer,
     MotionItem,
@@ -914,6 +915,69 @@ async def test_sidecar_sends_items_in_batches_and_turns_item_errors_into_values(
     bodies.clear()
     assert len(await _client(handler).sidecar(12, many)) == 600
     assert [len(b['items']) for _p, b in bodies] == [512, 88]
+
+
+@pytest.mark.asyncio
+async def test_export_copy_sends_rust_keys_the_position_and_the_tags_only_when_given() -> None:
+    bodies: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append((request.url.path, body))
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'error': {'kind': 'not_allowed', 'detail': 'a drop copy writes no position'}}
+                    if item['location'] == 'drop'
+                    else {'key': item['key'], 'destination': item['destination'], 'size': 90}
+                    for item in body['items']
+                ]
+            },
+        )
+
+    dest = 'store/projects/12/derived/exports/w/1.copy'
+    plain = ExportCopyItem('store/projects/12/originals/ab/cd', dest, 'strip')
+    rich = ExportCopyItem(
+        'source/photos/a.jpg',
+        'store/projects/12/derived/exports/w/2.copy',
+        'keep',
+        position={'latitude': 48.1, 'longitude': -122.9},
+        tags={'MWG:Keywords': ['a', 'b'], 'XMP-xmp:Rating': '5'},
+    )
+    refused = ExportCopyItem(
+        'source/photos/b.jpg', 'store/projects/12/derived/exports/w/3.copy', 'drop'
+    )
+    got = await _client(handler).export_copy(12, [plain, rich, refused])
+    assert bodies[0] == (
+        '/internal/photo-path/v1/export_copy',
+        {
+            'project_key': 12,
+            'items': [
+                {
+                    'key': 'projects/12/originals/ab/cd',
+                    'destination': 'projects/12/derived/exports/w/1.copy',
+                    'location': 'strip',
+                    'allow_list': False,
+                },
+                {
+                    'key': 'source/photos/a.jpg',
+                    'destination': 'projects/12/derived/exports/w/2.copy',
+                    'location': 'keep',
+                    'allow_list': False,
+                    'position': {'latitude': 48.1, 'longitude': -122.9},
+                    'tags': {'MWG:Keywords': ['a', 'b'], 'XMP-xmp:Rating': '5'},
+                },
+                {
+                    'key': 'source/photos/b.jpg',
+                    'destination': 'projects/12/derived/exports/w/3.copy',
+                    'location': 'drop',
+                    'allow_list': False,
+                },
+            ],
+        },
+    )
+    assert [type(g).__name__ for g in got] == ['ExportCopied', 'ExportCopied', 'PhotoPathError']
 
 
 @pytest.mark.asyncio

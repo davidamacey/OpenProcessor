@@ -21,6 +21,9 @@ const tile = (id: string) => ({
   image_id: id,
   alt: `alt ${id}`,
   thumbnail_url: `/t/${id}`,
+  aspect: 1.5,
+  redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
+  redact_pending: false,
 });
 
 describe('ownLibraryReader', () => {
@@ -41,6 +44,12 @@ describe('ownLibraryReader', () => {
     const first = await read(null, new AbortController().signal);
     expect(first.photos.map((p) => p.image_id)).toEqual(['a', 'b']);
     expect(first.photos[0]).toMatchObject({ alt: 'alt a', mark: null });
+    // The picker draws what the server served to cover, so the reader carries it through.
+    expect(first.photos[0]).toMatchObject({
+      aspect: 1.5,
+      redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
+      redact_pending: false,
+    });
     expect(first.next_cursor).not.toBeNull();
     const second = await read(first.next_cursor, new AbortController().signal);
     expect(second.photos.map((p) => p.image_id)).toEqual(['c']);

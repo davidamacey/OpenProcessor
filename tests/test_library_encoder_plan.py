@@ -16,12 +16,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 from _embedding_registry_fake import default_space
+from _switch_sets import faces_switch
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
 from src.config.settings import TritonModelConfig
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
 from src.domain.processing_choice import resolve_choice
 from src.services import core_encoder as ce
@@ -135,7 +136,8 @@ def test_a_mobileclip_librarys_ingest_plan_names_the_mobileclip_encoders(
         suppression={},
         policy=IngestPolicy(),
         recipe=curation_recipe(
-            ce.install_encoder(), resolve_choice('library', preset='full', faces_enabled=True)
+            ce.install_encoder(),
+            resolve_choice('library', preset='full', allowed=faces_switch(True)),
         ),
     )
     plan = ingest_gpu_decode.ingest_engine_plan(service, library=True)  # type: ignore[arg-type]
@@ -162,7 +164,7 @@ async def test_a_box_edit_embeds_with_the_mobileclip_crop_spec_and_passes_the_gu
 
     async def call_engine(_route: Any, _data: Any, plan: wire.EnginePlan, *_a: Any, **_k: Any):
         sent.append(plan)
-        return SimpleNamespace(outputs={wire.CROP_EMBEDDINGS: np.ones((1, 512), np.float32)})
+        return SimpleNamespace(outputs={engine_out.CROP_EMBEDDINGS: np.ones((1, 512), np.float32)})
 
     monkeypatch.setattr(reprocess_gpu_embed, 'call_engine', call_engine)
     await require_encoder_for(Target.ITEM)

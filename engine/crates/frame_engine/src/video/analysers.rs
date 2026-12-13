@@ -10,12 +10,16 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use gpu_track::classes::ClassTrackers;
+
 use super::analyser::{AnalyserConfig, FrontCard, ObjectModel, StageSetup, TrackCard, stages};
+use super::encoders::{GroupEncoder, TrackEncoders};
 use super::models::{DetectorFacts, ModelFactsError};
 use super::proto::AnalyseRequest;
 use super::service::{AnalyseError, Analysers, RunContext, TaskRefusal};
 use super::settings::OBJECT_THRESHOLD;
 use super::stage::{StageError, StagePair};
+use super::vectors::TrackVectors;
 
 /// The most object detectors one engine runs (the default and those loaded through `LoadModel`).
 pub const MAX_VIDEO_DETECTORS: usize = 8;
@@ -51,6 +55,14 @@ pub trait Detectors: Send + Sync {
     ///
     /// [`ModelFactsError`]: no manifest, not a detector, not a name.
     fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError>;
+
+    /// The library's crop encoder `name` planned against the repository: a PE or MobileCLIP tower
+    /// with a square input.
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal when the repository holds no such encoder.
+    fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String>;
 
     /// Loads `name` unless it already serves; true when this call loaded it.
     ///
@@ -152,9 +164,54 @@ impl DetectorBook {
         self.held().get(&request.object_model).cloned()
     }
 
+    /// The encoders of the video `request` asks for: the profile's groups' and, when it names one,
+    /// the library's crop encoder the track vectors are made in (the request's, never the
+    /// profile's). A request that names none makes no track vectors.
+    fn encoders_of(&self, request: &AnalyseRequest) -> Result<Arc<TrackEncoders>, TaskRefusal> {
+        let name = &request.crop_encoder;
+        if name.is_empty() {
+            return Ok(Arc::clone(&self.shared.encoders));
+        }
+        let crop = self
+            .detectors
+            .crop_encoder(name)
+            .map_err(|why| TaskRefusal::Invalid(format!("crop_encoder_unreadable: {why}")))?;
+        if !self.detectors.is_ready(name) {
+            return Err(TaskRefusal::Precondition(format!(
+                "model_not_loaded: {name}"
+            )));
+        }
+        Ok(Arc::new(
+            (*self.shared.encoders).clone().with_crop(Some(crop)),
+        ))
+    }
+
+    /// Which classes of the video `request` runs have a track vector, and from where.
+    fn track_vectors(&self, request: &AnalyseRequest) -> Result<TrackVectors, String> {
+        let encoders = self.encoders_of(request).map_err(|e| e.to_string())?;
+        encoders.track_vectors(&self.shared.profile, &self.labels_of(request))
+    }
+
+    /// The class names of the detector `request` runs, none without one.
+    fn labels_of(&self, request: &AnalyseRequest) -> Vec<String> {
+        self.objects_of(request)
+            .map_or_else(Vec::new, |known| known.labels.clone())
+    }
+
     fn check(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal> {
+        if request.run_objects || request.want_faces {
+            // the appearance encoders of the profile serve every video that tracks
+            for model in self.shared.encoders.models() {
+                if !self.detectors.is_ready(model) {
+                    return Err(TaskRefusal::Precondition(format!(
+                        "model_not_loaded: {model}"
+                    )));
+                }
+            }
+        }
         if !request.run_objects {
-            return Ok(());
+            // the labels `config_for` gives the run: the shared configuration's, none
+            return self.check_profile(&self.shared.labels);
         }
         let name = &request.object_model;
         if !self.detectors.is_ready(name) {
@@ -162,7 +219,17 @@ impl DetectorBook {
                 "model_not_loaded: {name}"
             )));
         }
-        self.known(name).map(drop)
+        self.encoders_of(request)?;
+        self.check_profile(&self.known(name)?.labels)
+    }
+
+    /// The tracker profile against the class names of the detector a video runs: a profile the
+    /// labels cannot be resolved against refuses the video, naming why.
+    fn check_profile(&self, labels: &[String]) -> Result<(), TaskRefusal> {
+        let face_class = i32::try_from(labels.len()).unwrap_or(i32::MAX);
+        ClassTrackers::new(&self.shared.profile, labels, face_class)
+            .map(drop)
+            .map_err(|e| TaskRefusal::Precondition(format!("tracker_profile_refused: {e}")))
     }
 
     /// The configuration of the video `request` asks for.
@@ -176,9 +243,15 @@ impl DetectorBook {
                 request.object_model
             ))
         })?;
+        let encoders = self.encoders_of(request).map_err(|e| {
+            StageError::Fault(format!(
+                "the crop encoder was not checked before the video started: {e}"
+            ))
+        })?;
         Ok(Arc::new(AnalyserConfig {
             objects: Some(known.model.clone()),
             labels: known.labels.clone(),
+            encoders,
             ..(*self.shared).clone()
         }))
     }
@@ -239,13 +312,15 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
     }
 
     fn labels(&self, request: &AnalyseRequest) -> Vec<String> {
-        self.book
-            .objects_of(request)
-            .map_or_else(Vec::new, |known| known.labels.clone())
+        self.book.labels_of(request)
     }
 
     fn max_shadow_tracking_age(&self, request: &AnalyseRequest) -> u32 {
         counted_shadow_age(&self.book.shared, request.run_objects, request.want_faces)
+    }
+
+    fn track_vectors(&self, request: &AnalyseRequest) -> Result<TrackVectors, String> {
+        self.book.track_vectors(request)
     }
 
     async fn load_model(&self, name: &str) -> Result<bool, TaskRefusal> {
@@ -253,22 +328,37 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
     }
 }
 
-/// The tracker's `maxShadowTrackingAge` in the frames the window builder counts (frames any
-/// detector ran on). A target ages only on its own detector's frames, so when one detector runs
-/// every `slow + 1`-th frame and the other every `fast + 1`-th, a target of the slower one is held
-/// for up to `(max_shadow + 1) * ceil((slow + 1) / (fast + 1))` counted frames. A video that runs
-/// one detector counts that detector's frames, which is the tracker's own age.
+/// The frames the window builder counts that a target of the profile may go unseen before the
+/// track expiry must end it: the largest over the groups of the group's `maxShadowTrackingAge`
+/// plus the frames it is held for re-association (`maxTrackletMatchingTimeSearchRange`), each in
+/// counted frames (frames any detector ran on). A target ages only on its own detector's frames,
+/// so when one detector runs every `slow + 1`-th frame and the other every `fast + 1`-th, a
+/// target of the slower one is held for up to `(held + 1) * ceil((slow + 1) / (fast + 1))` counted
+/// frames. A video that runs one detector counts that detector's frames, which is the tracker's
+/// own age.
 fn counted_shadow_age(config: &AnalyserConfig, objects: bool, faces: bool) -> u32 {
-    let shadow = config.tracker.targets.max_shadow_tracking_age;
+    let held = config
+        .profile
+        .groups()
+        .iter()
+        .map(|group| {
+            let tracker = &group.tracker;
+            tracker
+                .targets
+                .max_shadow_tracking_age
+                .saturating_add(tracker.trajectory.hold_frames())
+        })
+        .max()
+        .unwrap_or(0);
     if !(objects && faces) {
-        return shadow;
+        return held;
     }
     let (a, b) = (config.interval + 1, config.faces_interval + 1);
     let (slow, fast) = (a.max(b), a.min(b));
     if slow == fast {
-        return shadow;
+        return held;
     }
-    shadow.saturating_add(1).saturating_mul(slow.div_ceil(fast))
+    held.saturating_add(1).saturating_mul(slow.div_ceil(fast))
 }
 
 #[cfg(test)]
@@ -277,17 +367,14 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use gpu_track::config::TrackerConfig;
-
     use super::{DetectorBook, Detectors, MAX_VIDEO_DETECTORS, TaskRefusal, counted_shadow_age};
     use crate::video::analyser::{AnalyserConfig, FaceModel, ObjectModel};
+    use crate::video::encoders::{Cut, EncoderKind, GroupEncoder};
     use crate::video::models::{DetectorFacts, ModelFactsError};
     use crate::video::proto::AnalyseRequest;
     use crate::wire::plan::FaceSpec;
 
     fn config(interval: u32, faces_interval: u32) -> AnalyserConfig {
-        let mut tracker = TrackerConfig::default();
-        tracker.targets.max_shadow_tracking_age = 51;
         AnalyserConfig {
             objects: Some(ObjectModel {
                 name: "objects".into(),
@@ -313,8 +400,10 @@ mod tests {
             labels: vec!["person".into()],
             interval,
             faces_interval,
-            tracker,
-            dcf: None,
+            profile: crate::video::test_support::profile(
+                "TargetManagement:\n  maxShadowTrackingAge: 51\n",
+            ),
+            encoders: Arc::default(),
             inputs: crate::video::settings::DetectorInputs::default(),
         }
     }
@@ -354,6 +443,8 @@ mod tests {
         manifests: HashMap<String, Result<DetectorFacts, ModelFactsError>>,
         reads: AtomicUsize,
         loads: Mutex<Vec<String>>,
+        /// The crop encoders the repository can plan, by name.
+        crops: HashMap<String, GroupEncoder>,
     }
 
     #[tonic::async_trait]
@@ -372,6 +463,13 @@ mod tests {
                 .get(name)
                 .cloned()
                 .unwrap_or_else(|| Err(ModelFactsError::Missing(format!("{name}: no folder"))))
+        }
+
+        fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String> {
+            self.crops
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("crop_encoder `{name}`: no folder"))
         }
 
         async fn load(&self, name: &str) -> Result<bool, String> {
@@ -395,6 +493,26 @@ mod tests {
     fn book(repository: Arc<Repository>) -> DetectorBook {
         let mut default = config(0, 0);
         default.labels = vec!["person".into()];
+        DetectorBook::new(default, repository)
+    }
+
+    /// A book whose profile has one group, the default, with the encoder `pe_crop` cut by the box
+    /// rule and reporting its feature.
+    fn book_with_encoder_group(repository: Arc<Repository>) -> DetectorBook {
+        let mut default = config(0, 0);
+        default.labels = vec!["person".into()];
+        default.profile = crate::video::test_support::profile_of(
+            "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n\
+             reid = \"pe_crop\"\ncrop = \"box_rule\"\n",
+            &[(
+                "d.yml",
+                "TargetManagement:\n  probationAge: 1\nReID:\n  reidType: 1\n  reidFeatureSize: 4\n  \
+                 reidHistorySize: 4\n  outputReidTensor: 1\n  keepAspc: 0\n",
+            )],
+        );
+        default.encoders = Arc::new(crate::video::encoders::TrackEncoders::new(vec![Some(
+            crop_encoder("pe_crop"),
+        )]));
         DetectorBook::new(default, repository)
     }
 
@@ -427,6 +545,172 @@ mod tests {
         let default = book.config_for(&request("objects")).expect("the default");
         assert_eq!(default.labels, ["person"]);
         assert_eq!(default.objects.as_ref().map(|m| m.input_size), Some(640));
+    }
+
+    #[test]
+    fn the_largest_age_of_any_group_is_the_one_the_expiry_must_exceed() {
+        let mut cfg = config(0, 0);
+        cfg.profile = crate::video::test_support::profile_of(
+            "[[group]]\nname = \"person\"\nclasses = [\"person\"]\nmode = \"cascade\"\ntracker = \"p.yml\"\n\
+             [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"d.yml\"\n",
+            &[
+                ("p.yml", "TargetManagement:\n  maxShadowTrackingAge: 120\n"),
+                ("d.yml", "TargetManagement:\n  maxShadowTrackingAge: 30\n"),
+            ],
+        );
+        assert_eq!(counted_shadow_age(&cfg, true, false), 120);
+    }
+
+    #[test]
+    fn a_profile_the_detectors_labels_cannot_be_resolved_against_refuses_the_video() {
+        let repository = Arc::new(Repository {
+            manifests: HashMap::from([("odd".to_owned(), Ok(detector(&["face", "car"])))]),
+            serving: Mutex::new(vec!["odd".into()]),
+            ..Repository::default()
+        });
+        let refused = book(repository)
+            .check(&request("odd"))
+            .expect_err("a detector with a class named face");
+        assert!(
+            matches!(&refused, TaskRefusal::Precondition(why)
+                if why.starts_with("tracker_profile_refused") && why.contains("face")),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn an_encoder_the_profile_names_that_is_not_loaded_refuses_analysis_naming_it() {
+        use crate::video::encoders::TrackEncoders;
+        let repository = Arc::new(Repository::default());
+        repository
+            .serving
+            .lock()
+            .expect("serving")
+            .push("objects".into());
+        let mut default = config(0, 0);
+        default.encoders = Arc::new(TrackEncoders::new(vec![Some(GroupEncoder {
+            model: "stub_encoder".to_owned(),
+            kind: EncoderKind::Pe,
+            cut: Cut::BoxRule,
+            input: (224, 224),
+            feature_size: 2,
+            batch: 32,
+        })]));
+        let book = DetectorBook::new(default, Arc::clone(&repository) as Arc<dyn Detectors>);
+        assert_eq!(
+            book.check(&request("objects")),
+            Err(TaskRefusal::Precondition(
+                "model_not_loaded: stub_encoder".into()
+            ))
+        );
+        assert_eq!(
+            book.check(&request("")),
+            Ok(()),
+            "a video that runs no detector tracks nothing"
+        );
+        repository
+            .serving
+            .lock()
+            .expect("serving")
+            .push("stub_encoder".into());
+        assert_eq!(book.check(&request("objects")), Ok(()));
+    }
+
+    fn crop_encoder(model: &str) -> GroupEncoder {
+        GroupEncoder {
+            model: model.to_owned(),
+            kind: EncoderKind::Pe,
+            cut: Cut::BoxRule,
+            input: (224, 224),
+            feature_size: 4,
+            batch: 32,
+        }
+    }
+
+    /// A repository that serves the default detector and holds the crop encoder `pe_crop`
+    /// (served when `loaded`) and nothing else.
+    fn crop_repository(loaded: bool) -> Arc<Repository> {
+        let serving = if loaded {
+            vec!["objects", "pe_crop"]
+        } else {
+            vec!["objects"]
+        };
+        Arc::new(Repository {
+            serving: Mutex::new(serving.into_iter().map(str::to_owned).collect()),
+            crops: HashMap::from([("pe_crop".to_owned(), crop_encoder("pe_crop"))]),
+            ..Repository::default()
+        })
+    }
+
+    fn with_crop(model: &str) -> AnalyseRequest {
+        AnalyseRequest {
+            crop_encoder: model.into(),
+            ..request("objects")
+        }
+    }
+
+    #[test]
+    fn a_request_that_names_a_crop_encoder_runs_with_it_as_the_space_of_its_track_vectors() {
+        let book = book_with_encoder_group(crop_repository(true));
+        assert_eq!(book.check(&with_crop("pe_crop")), Ok(()));
+        let config = book.config_for(&with_crop("pe_crop")).expect("a config");
+        assert_eq!(
+            config.encoders.crop().map(|c| c.model.as_str()),
+            Some("pe_crop")
+        );
+        let vectors = book.track_vectors(&with_crop("pe_crop")).expect("a plan");
+        let rule = vectors
+            .of("person")
+            .expect("the group's tracks have a vector");
+        assert_eq!(rule.model, "pe_crop");
+        assert_eq!(
+            rule.source,
+            crate::video::vectors::VectorSource::Gallery,
+            "the group's encoder is the crop encoder by the box rule"
+        );
+    }
+
+    #[test]
+    fn a_request_that_names_no_crop_encoder_makes_no_track_vectors() {
+        let repository = crop_repository(false);
+        repository
+            .serving
+            .lock()
+            .expect("serving")
+            .push("pe_crop".into());
+        let book = book_with_encoder_group(repository);
+        assert_eq!(book.check(&request("objects")), Ok(()));
+        let config = book.config_for(&request("objects")).expect("a config");
+        assert!(config.encoders.crop().is_none());
+        assert_eq!(
+            book.track_vectors(&request("objects")).expect("a plan"),
+            crate::video::vectors::TrackVectors::default()
+        );
+    }
+
+    #[test]
+    fn a_crop_encoder_that_is_not_loaded_refuses_the_video_naming_it() {
+        let book = book(crop_repository(false));
+        assert_eq!(
+            book.check(&with_crop("pe_crop")),
+            Err(TaskRefusal::Precondition(
+                "model_not_loaded: pe_crop".into()
+            )),
+            "never a video with no vectors in silence"
+        );
+    }
+
+    #[test]
+    fn a_crop_encoder_the_repository_cannot_plan_is_refused_as_unreadable() {
+        let book = book(crop_repository(true));
+        let refused = book
+            .check(&with_crop("absent"))
+            .expect_err("not in the repository");
+        assert!(
+            matches!(&refused, TaskRefusal::Invalid(why)
+                if why.starts_with("crop_encoder_unreadable") && why.contains("absent")),
+            "{refused:?}"
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@
 use super::conv::BlockedSum;
 use super::emulate::{block_sum, strided_sums};
 use super::real::Real;
+use super::select::NONE;
 use crate::shape::{AttnShape, Layout, Levels, MapShape};
 
 /// A 5x5 max pool, stride 1, padding 2, `-inf` padding, a NaN kept (`yolo_maxpool5_f32`); dense
@@ -181,11 +182,16 @@ fn attention<R: Real>(
 }
 
 /// The candidates of the second selection: `cand[i][r * nc + c] = cls[i][ids[i][r]][c]`
-/// (`yolo_gather_scores_f32`). `ids` holds the first selection's anchor index per image and rank.
+/// (`yolo_gather_scores_f32`). `ids` holds the first selection's anchor index per image and rank; a
+/// rank with nothing selected ([`NONE`]) gathers NaN, which the second selection never picks.
 pub fn gather_scores(cls: &[f32], anchors: usize, nc: usize, ids: &[Vec<u32>]) -> Vec<f32> {
     let mut out = Vec::new();
     for (image, rows) in ids.iter().enumerate() {
         for anchor in rows {
+            if *anchor == NONE.0 {
+                out.extend(std::iter::repeat_n(f32::NAN, nc));
+                continue;
+            }
             let base = (image * anchors + *anchor as usize) * nc;
             out.extend_from_slice(&cls[base..base + nc]);
         }
@@ -198,7 +204,7 @@ pub type Ranked = Vec<(u32, f32)>;
 
 /// Output rows `[x1, y1, x2, y2, score, class]` per image and rank (`yolo_decode_rows_f32`):
 /// `first` is the anchor selection, `second` the candidate selection, `boxes` the flat
-/// `[image][anchor][4]` distances.
+/// `[image][anchor][4]` distances. A rank with no candidate ([`NONE`]) is a zero row.
 pub fn decode_rows(
     boxes: &[f32],
     anchors: usize,
@@ -209,6 +215,10 @@ pub fn decode_rows(
     let mut out = Vec::new();
     for (image, (anchor_rank, picks)) in first.iter().zip(second).enumerate() {
         for (candidate, score) in picks {
+            if *candidate == NONE.0 {
+                out.extend([0.0; 6]);
+                continue;
+            }
             let anchor = anchor_rank[*candidate as usize / nc].0 as usize;
             let level = (0..3)
                 .rev()

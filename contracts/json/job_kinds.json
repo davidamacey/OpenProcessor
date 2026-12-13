@@ -12,6 +12,7 @@
     "LIBRARY_AUTOMATION_TICK": 92,
     "LIBRARY_CALENDAR_ALBUMS": 82,
     "LIBRARY_CALENDAR_SYNC": 61,
+    "LIBRARY_CAMERA_CLOCKS": 113,
     "LIBRARY_CORE_ENSURE": 36,
     "LIBRARY_EVENTS": 64,
     "LIBRARY_EXCLUSION_NIGHTLY": 66,
@@ -41,9 +42,10 @@
     "MODEL_IDLE_UNLOAD": 109,
     "NEAR_DUP_RESCORE": 17,
     "OPEN_VOCAB_SWEEP": 11,
+    "OUTBOUND_SWEEP": 114,
     "PHONE_MARKS_RECONCILE": 102,
     "PHONE_SYNC_PRUNE": 101,
-    "PHONE_UPLOAD_DRAIN": 113,
+    "PHONE_UPLOAD_DRAIN": 115,
     "PLATE_TEXT_PURGE_SWEEP": 108,
     "PLATE_TEXT_RETENTION": 112,
     "PROJECT_SIZE_RECONCILE": 21,
@@ -732,6 +734,26 @@
     {
       "api_scopes": [],
       "auto_resume": true,
+      "exclusive_group": "library_camera_clock_apply",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 3900,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "library_camera_clock_apply",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 3600,
+      "task_name": "op.library_metadata.camera_clock_apply",
+      "writes_store": false
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": true,
       "exclusive_group": "library_cleanup_merge",
       "exclusive_scope": "",
       "gpu_affinity": "none",
@@ -767,7 +789,7 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.library_erasure.run",
-      "writes_store": false
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1189,7 +1211,7 @@
       "slice_s": null,
       "soft_limit_s": 7200,
       "task_name": "op.library_path_repair.run",
-      "writes_store": false
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1549,7 +1571,7 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.library_organise.trash_empty",
-      "writes_store": false
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1569,7 +1591,7 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.library_organise.trash_expire",
-      "writes_store": false
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1669,6 +1691,26 @@
       "slice_s": null,
       "soft_limit_s": 600,
       "task_name": "op.library_video.highlight",
+      "writes_store": false
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": true,
+      "exclusive_group": "region_text_write",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 8100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "library_video_objects",
+      "pausable": true,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": 600,
+      "soft_limit_s": 7200,
+      "task_name": "op.library_video.objects",
       "writes_store": false
     },
     {
@@ -1974,6 +2016,26 @@
     {
       "api_scopes": [],
       "auto_resume": true,
+      "exclusive_group": "outbound_sweep",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 3900,
+      "maintenance": true,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "outbound_sweep",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 3600,
+      "task_name": "op.outbound_sweep.run",
+      "writes_store": true
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": true,
       "exclusive_group": null,
       "exclusive_scope": "",
       "gpu_affinity": "none",
@@ -2030,6 +2092,46 @@
       "soft_limit_s": 21600,
       "task_name": "op.region_text.purge",
       "writes_store": false
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": true,
+      "exclusive_group": null,
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 1920,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "privacy_redact",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.privacy_redact.run",
+      "writes_store": true
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": true,
+      "exclusive_group": "privacy_video_burn",
+      "exclusive_scope": "image_id",
+      "gpu_affinity": "none",
+      "hard_limit_s": 7500,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 7800,
+      "name": "privacy_video_burn",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "media_transcode",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 7200,
+      "task_name": "op.privacy_video_burn.run",
+      "writes_store": true
     },
     {
       "api_scopes": [],

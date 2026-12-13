@@ -14,6 +14,9 @@ front, ingests them there as any upload is, and adds them to the album, so nothi
   SHA-256 against the photo's record) and committed by the upload commit of the shares (:func:`~src.services.sharing.uploads.commit`),
   in slices, so no session is held across a call to the front.
 
+A video of the selection is copied as a photo is: its original file is landed and committed, and the album's library
+registers it as a video through the ordinary upload ingest (the file's extension says it is one).
+
 The result says how many photos were added and how many were not. It never says why a photo was not added, so a
 contributor cannot learn what the owner's library holds, hid, trashed or erased; the photos the contributor's own rules
 keep out are counted apart (``left_out_by_rules``), as the contributor's own library is no secret to them.
@@ -230,8 +233,9 @@ def _identifier(image_id: str, identifier: str | None, storage_key: str) -> str:
 
 
 async def _own_photos(person: int, slug: str, image_ids: list[str]) -> OwnPhotos:
-    """The named photos of the person's own library that their own rules let leave it, as the person: the created
-    clauses (the send's eligibility) and the share rule of that library (one eligibility function), in set reads."""
+    """The named photos and videos of the person's own library that their own rules let leave it, as the person: the
+    created clauses (the send's eligibility) and the share rule of that library (one eligibility function, the form
+    that serves videos too: a video is copied as its original file, as a photo is), in set reads."""
     record = await _own_library(person, slug, album_library=None)
     await _require_keep(record, person)
     assert record.id is not None
@@ -241,7 +245,11 @@ async def _own_photos(person: int, slug: str, image_ids: list[str]) -> OwnPhotos
             rule = await shared_eligibility(session, record.id)
         async with async_session_factory()() as session, project_tx(session, record.id):
             shown = await share_repo.passing(
-                session, record.id, resolved.keys, rule.where_shared, rule.params
+                session,
+                record.id,
+                [*resolved.keys, *resolved.video_keys],
+                rule.where_media,
+                rule.params,
             )
             rows = [r for r in await load_photos(session, record.id, shown) if r.content_sha256]
             names = await photo_names(session, record.id, [r.photo_key for r in rows])

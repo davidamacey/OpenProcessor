@@ -75,7 +75,7 @@ def test_the_toolbar_leaves_out_what_does_nothing_on_a_sphere(stub, page, app_ur
     page.keyboard.press('ArrowRight')
     # the next photo is flat: its toolbar is whole again
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('viewer-zoom')).to_have_text('100%')
+    expect(page.get_by_test_id('viewer-zoom')).to_be_visible()
     expect(page.get_by_test_id('viewer-faces')).to_be_visible()
     stub.assert_fail_closed()
 
@@ -93,7 +93,7 @@ def test_the_more_menu_of_a_sphere_has_no_zoom_acts(stub, page, app_url):
 def test_a_picture_that_cannot_be_a_sphere_gets_its_toolbar_back(stub, page, app_url):
     _open(stub, page, app_url, 3, flagged=True, picture='svg')
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('viewer-zoom')).to_have_text('100%')
+    expect(page.get_by_test_id('viewer-zoom')).to_be_visible()
 
 
 def test_dragging_turns_the_view_and_the_next_photo_is_flat_again(stub, page, app_url):

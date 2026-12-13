@@ -102,6 +102,8 @@
             title={a.title}
             detail={plural(a.member_count, 'photo')}
             coverUrl={a.cover_url}
+            redact={a.redact}
+            redactPending={a.redact_pending}
             icon={a.kind === 'favourites' ? 'favourite' : 'album'}
             testid={a.kind === 'favourites' ? 'favourites-card' : 'album-card'}
           />

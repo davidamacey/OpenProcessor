@@ -210,6 +210,7 @@
         group={open}
         onclose={() => showGroup(null)}
         ondecided={() => void ctl.showGroups('image', 'dedup')}
+        compare
         keep={{
           onkept: () => void groupKept(groupId),
         }}

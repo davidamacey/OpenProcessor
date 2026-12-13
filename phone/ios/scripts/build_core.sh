@@ -47,6 +47,7 @@ GENERATED=$ROOT/phone/ios/Generated
 FRAMEWORK=$GENERATED/OPPhoneCore.xcframework
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$NATIVE/target}
 export IPHONEOS_DEPLOYMENT_TARGET=${IPHONEOS_DEPLOYMENT_TARGET:-18.0}
+# Empty in a debug build; the `+` form keeps `set -u` from failing on it in the macOS system bash 3.2.
 CARGO_PROFILE_FLAG=()
 [[ $PROFILE == release ]] && CARGO_PROFILE_FLAG=(--release)
 
@@ -77,13 +78,13 @@ fi
 
 cd "$NATIVE"
 for target in "$DEVICE_TARGET" "${SIM_TARGETS[@]}"; do
-    run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}" --target "$target"
+    run cargo build -p op_phone_ffi --lib --locked ${CARGO_PROFILE_FLAG[@]+"${CARGO_PROFILE_FLAG[@]}"} --target "$target"
 done
 
 run rm -rf "$GENERATED"
 run mkdir -p "$GENERATED/Swift" "$GENERATED/Headers" "$GENERATED/slices"
 BUILT=$CARGO_TARGET_DIR/$DEVICE_TARGET/$PROFILE/$LIB
-BINDGEN=(cargo run -q -p op_phone_ffi --locked --features bindgen "${CARGO_PROFILE_FLAG[@]}"
+BINDGEN=(cargo run -q -p op_phone_ffi --locked --features bindgen ${CARGO_PROFILE_FLAG[@]+"${CARGO_PROFILE_FLAG[@]}"}
     --bin uniffi-bindgen-swift --)
 run "${BINDGEN[@]}" "$BUILT" "$GENERATED/Swift" --swift-sources
 # A library xcframework (`-library`, not a framework bundle) wants a plain `module` map named

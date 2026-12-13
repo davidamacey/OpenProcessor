@@ -8,7 +8,7 @@ use crate::reference::linear::{LinearOperands, linear};
 use crate::shape::{Layout, RopeShape, RowsShape, SdpaShape};
 
 use super::super::Step;
-use super::super::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
+use super::super::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa, Transpose};
 
 /// Runs a vision-transformer step; any other step is not this module's.
 pub(super) fn run(mem: &mut Memory<'_>, weights: &[Vec<f32>], step: &Step) {
@@ -21,6 +21,7 @@ pub(super) fn run(mem: &mut Memory<'_>, weights: &[Vec<f32>], step: &Step) {
         Step::AddRows(r) => table(mem, weights, r, true),
         Step::SetRows(r) => table(mem, weights, r, false),
         Step::L2Norm(n) => l2_norm(mem, n),
+        Step::Transpose(t) => transpose(mem, t),
         _ => {}
     }
 }
@@ -69,6 +70,18 @@ fn layer_norm(mem: &mut Memory<'_>, weights: &[Vec<f32>], n: &LayerNorm) {
 fn gelu(mem: &mut Memory<'_>, g: &InPlace) {
     let out = emulate::gelu_erf(&dense(mem, g.x, g.rows));
     mem.write(g.x, g.rows, &out);
+}
+
+fn transpose(mem: &mut Memory<'_>, t: &Transpose) {
+    let x = dense(mem, t.src, t.rows);
+    let c = t.src.c;
+    let mut out = Vec::with_capacity(x.len());
+    for image in x.chunks_exact(t.rows * c) {
+        for channel in 0..c {
+            out.extend((0..t.rows).map(|token| image[token * c + channel]));
+        }
+    }
+    mem.write(t.dst, c, &out);
 }
 
 fn rotary(mem: &mut Memory<'_>, weights: &[Vec<f32>], r: &Rope) {

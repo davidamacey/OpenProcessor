@@ -2,8 +2,7 @@
 
 A video is one ``photos`` row (``media_kind = 'video'``). A statement that reads ``photos`` or ``photo_state``
 therefore sees videos unless it says otherwise, and a work list that hands a video's file to the photo engine
-records failures for ever. So each statement of ``src/db/repos``, ``src/db/queries`` and
-``src/services/library/tiles.py`` is classified here, with a one-line reason:
+records failures for ever. So each statement of ``src/db/repos`` and ``src/db/queries`` is classified here, with a one-line reason:
 
 * ``photo_only``: the statement is a work list or a read of the still-picture path and keeps
   ``media_kind = 'photo'`` (this test reads the statement's own text for it);
@@ -25,7 +24,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCANNED = ('src/db/repos', 'src/db/queries', 'src/services/library/tiles.py')
+SCANNED = ('src/db/repos', 'src/db/queries')
 
 #: A statement reads ``photos`` or ``photo_state``: SQL text, or an ORM ``select``/``join`` over their classes.
 _SQL = re.compile(
@@ -146,6 +145,14 @@ _put(
     'CANDIDATES_SQL',
 )
 _put(
+    _repo('library_raw_pairs'),
+    'photo_only',
+    'a RAW and its JPEG are two stills of one shot; a video of the same second is neither',
+    'RAW_KEYS_SQL',
+    'CANDIDATES_SQL',
+    'FACTS_SQL',
+)
+_put(
     _repo('library_culling'),
     'photo_only',
     'the blur cull is a pick-and-reject pass over stills; a video poster sharpness is not a still blur',
@@ -161,6 +168,27 @@ _put(
 
 # --- both, the statements of chapters 11 and 16 (classified at the line join) -------------------------------------
 
+_put(
+    _repo('library_view_reads'),
+    'both',
+    'whether the library holds a locked, hidden or trashed photo: a video is one of them as much as a still (SQC2a, moved from exclusion_filters)',
+    '_ANY_LOCKED',
+    '_ANY_UNLISTED',
+)
+_put(
+    _repo('library_timeline_reads'),
+    'both',
+    'the largest photo key of the library is the watermark of a selection: a video is a key like a still (SQC2a, moved from query.py)',
+    '_MAX_PHOTO_KEY',
+)
+_put(
+    _repo('camera_clocks'),
+    'both',
+    "a camera body's clock is off for the videos it took as much as for its stills (plan 17 card CQ12)",
+    '_OWN_TIME',
+    '_PHOTO',
+    '_TIMES',
+)
 _put(
     _repo('backup_databases'),
     'both',
@@ -181,6 +209,7 @@ _put(
     'a phone backs up its videos as well as its photos: the presence and verify reads take either (chapter 16)',
     'PRESENT_SQL',
     'VERIFY_SQL',
+    'VERIFY_MEMBERS_SQL',
 )
 _put(
     _repo('phone_sync'),
@@ -221,11 +250,53 @@ _put(
     "the columns of a photo read by key, with its locked flag (chapter 13): a video's row answers too",
     '_PHOTO_COLUMNS',
 )
+_put(
+    _repo('photo_reads'),
+    'both',
+    'a few photos by public id for the compare view (plan 17 section 5): the row carries `media_kind`, and the '
+    'service refuses a video',
+    'PHOTO_SOURCES_SQL',
+)
+_put(
+    _repo('photo_reads'),
+    'both',
+    "the photos of a batch of burned copies by key (plan 15 card PV8): a video's poster is copied as a photo is",
+    'PHOTO_SOURCES_BY_KEY_SQL',
+)
+_put(
+    _repo('outbound_copies'),
+    'both',
+    'the sweep of burned copies made under an older privacy revision or left unused (plan 15 card PV8): a '
+    "video's poster copy is swept as a photo's is",
+    'OLDER_REVISION_SQL',
+    'IDLE_SQL',
+)
+_put(
+    _repo('absent_analysis'),
+    'photo_only',
+    'the photos an analysis never ran on, for the expressions and focus backfills (plan 17 card CQ7): a video '
+    'has its own analysis job, never the photo engine',
+    '_page',
+)
+_put(
+    _repo('face_scores'),
+    'both',
+    'the stored still faces of a backfill chunk (plan 17 card CQ7): the keys come from the photo-only page and a '
+    "video frame's face is left out by `video_frame_key IS NULL`",
+    'STORED_FACES',
+)
+_put(
+    _repo('library_compare_reads'),
+    'both',
+    "the folded time and the signals of the compare view's photos, read by their keys after the photo read "
+    'has refused a video',
+    'COMPARE_STATE_SQL',
+)
 
 # --- video_aware: another lane owns what the statement says about videos ------------------------------------------
 
 _put(
-    'src/services/library/tiles.py',
+    _repo('library_tiles'),
     'video_aware',
     'L-VI1a: the tile carries media_kind, the duration and the preview (W14b names)',
     'TILES_SQL',
@@ -252,6 +323,14 @@ _put(
     'OUTDATED_SQL',
     'COUNTS_SQL',
     'ANALYSIS_SQL',
+)
+_put(
+    _repo('video_plate_reads'),
+    'video_aware',
+    "the video follow-up pass reads one video's vehicle tracks by the tracks' photo key (a key the pass took from "
+    'the analyzed videos of library_videos); the photos row gives the video public id the plate cuts are filed under '
+    '(L-PV4B)',
+    '_VEHICLES',
 )
 _put(
     _repo('video_prepare_reads'),
@@ -301,8 +380,9 @@ _put(
 _put(
     _repo('share_reads'),
     'video_aware',
-    'ch15: the caller binds the share rule (eligibility.shared_where), whose last conjunct is PHOTO_ONLY, '
-    "s.media_kind = 'photo': a share serves no video, whatever the list, the count or the month says",
+    'ch15, lane L-PV13: the caller binds the share rule: eligibility.media_where (photos and videos) for the '
+    "share lists and video routes, eligibility.shared_where (last conjunct PHOTO_ONLY, s.media_kind = 'photo') for "
+    'the surfaces that serve photos only',
     '_LINK_PAGE',
     '_LINK_COUNT',
     '_NOT_SHARED',
@@ -349,24 +429,18 @@ _put(
     '_STILL_SHARED',
 )
 _put(
-    _repo('share_links'),
-    'photo_only',
-    "the photos among a link's picks: a link carries stills only, so a video key is dropped (the statement "
-    "keeps s.media_kind = 'photo' itself)",
-    'media_photos',
-)
-_put(
     _query('library_filter/exclusions'),
     'video_aware',
     'ch15: the candidates of the months a partner share leaves out are the rule-covered photos, the open face '
-    'work and every video, on purpose: the caller keeps the ones the share rule (PHOTO_ONLY) fails, so a video '
-    'is counted as left out',
+    'work and every video, on purpose: the caller keeps the ones the share rule fails (media_where for a partner '
+    'share, which serves videos: a video passes it and is not left out)',
     'shared_left_out_keys_sql',
 )
 _put(
     _repo('notifications'),
     'video_aware',
-    "ch15: the count of an album's photos that pass the share rule (shared_where, PHOTO_ONLY included)",
+    "ch15: the count of an album's photos and videos that pass the share rule: the caller passes where_media (no "
+    'PHOTO_ONLY), so a video in the digest counts',
     'count_shared',
 )
 _put(
@@ -796,6 +870,7 @@ _put(
     'both',
     'the search document of every photo row (its writer and the purge count): title, caption, keywords and text',
     '_DOC_SQL',
+    '_RELEASED_REBUILD_SQL',
 )
 _put(
     _repo('sum_compact'),

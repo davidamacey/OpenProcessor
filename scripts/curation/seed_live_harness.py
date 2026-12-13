@@ -46,8 +46,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select, text
-
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -58,9 +56,10 @@ from src.clients.photo_path_keys import file_key
 from src.config.project_context import current_project_key
 from src.config.region_state import RegionStatus
 from src.db.engine import run_with_engine
-from src.db.models.items import Item
+from src.db.repos import server_info
 from src.db.repos.analysers import get_or_create_analyser, renditions_analyser
 from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.items import count_project_items
 from src.db.repos.photos import (
     NewPhoto,
     insert_photos,
@@ -189,7 +188,7 @@ HARNESS_CLUSTER_NAME = 'op-live-harness'
 
 async def require_harness_database(session: Any) -> None:
     """Refuse unless the server this session is connected to is the live harness's."""
-    found = await session.scalar(text("SELECT current_setting('cluster_name')"))
+    found = await server_info.cluster_name(session)
     if found != HARNESS_CLUSTER_NAME:
         _fail(
             f'this database is not the live harness (cluster_name {found!r}, expected '
@@ -621,12 +620,7 @@ async def _items_in_record() -> int:
     """How many items the bound project's record holds (what the harness fixture counts too)."""
     project = await bound_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
-        return int(
-            await session.scalar(
-                select(func.count()).select_from(Item).where(Item.project_id == project)
-            )
-            or 0
-        )
+        return await count_project_items(session, project)
 
 
 async def _serve_partition(docs: list[dict[str, Any]]) -> int:

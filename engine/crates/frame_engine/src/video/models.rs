@@ -33,7 +33,7 @@ const DETECT: &str = "detect";
 
 /// The newest numeric version folder of `<root>/<name>`; `name` is one folder of the repository,
 /// so a request cannot name a path outside it.
-fn latest_version(root: &Path, name: &str) -> Result<PathBuf, ModelFactsError> {
+pub(super) fn latest_version(root: &Path, name: &str) -> Result<PathBuf, ModelFactsError> {
     if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err(ModelFactsError::Invalid(format!(
             "{name:?} is not a model name"

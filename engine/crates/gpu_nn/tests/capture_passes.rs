@@ -36,7 +36,7 @@ use gpu_nn::net::tune::{Tiles, TuneTable};
 use gpu_nn::net::{
     BufferId, Conv, FirstConv, Program, ProgramInput, Step, WeightId, heads::Softmax,
 };
-use gpu_nn::shape::{Activation, AttnShape};
+use gpu_nn::shape::Activation;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -96,10 +96,6 @@ impl TileChoice for ByBucket {
             _ => Tile::T128x128,
         }
     }
-
-    fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-        (Tile::T64x32, Tile::T32x32)
-    }
 }
 
 fn plans32(program: &Program, sizes: usize) -> Vec<LaunchPlan> {
@@ -151,9 +147,6 @@ fn a_kernel_first_launched_at_a_later_size_gets_its_own_pass() {
             } else {
                 Tile::T128x128
             }
-        }
-        fn attention(&self, _: &AttnShape) -> (Tile, Tile) {
-            (Tile::T64x32, Tile::T32x32)
         }
     }
     assert_eq!(passes(&plans16(&convolutions_only(), 6, &FromFive)), [1, 5]);
@@ -359,8 +352,9 @@ fn replays_equal_eager(card: &Card, program: &Program, name: &str, fp16: bool) {
     for batch in [1, 2, 5, MAX_BATCH] {
         let part = &input[..batch * one];
         let want = eager(card, program, name, fp16, batch, part);
-        let got = session.run_at(precision, batch, part).expect("a replay");
-        assert!(!got.fell_back, "{name}: batch {batch} overflowed");
+        let got = session
+            .run_at(precision, batch, part)
+            .expect("a replay, no value left FP16's range");
         assert_eq!(
             bits(&got.rows),
             bits(&want),

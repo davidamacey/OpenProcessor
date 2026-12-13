@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import re
 
+from fixtures.contract import job
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import scroll_to_end
-from memories_stub import MEMORY_URL, default_memories, serve_memories
+from memories_stub import MEMORY_URL, default_memories, make_memory, serve_memories
 from playwright.sync_api import expect
 from stub_places_search import hold
 
@@ -183,3 +184,52 @@ def test_memories_still_collecting_are_their_own_group_with_their_marks(stub, pa
         ('ready',),
         ('draft',),
     }
+
+
+def test_build_memories_now_shows_the_jobs_progress_and_outcome_and_reads_the_list_again(
+    stub, page, app_url
+):
+    data = serve_memories(stub)
+    ref = {
+        'kind': 'library_memories_build',
+        'kind_label': 'Make memories',
+        'id': 'job-build',
+        'label': 'Make memories',
+        'started_at': None,
+    }
+    stub.on('POST', r'/library/memories/build$', ref)
+    finished = {'yes': False}
+
+    def read_job(_r, _m):
+        if not finished['yes']:
+            return job(
+                'job-build', 'running', progress={'done': 2, 'total': 5, 'stage': 'memories'}
+            )
+        # The build made a memory: the next list read has it.
+        card, _detail = make_memory(len(data.cards))
+        card.update(state='suggested', stage='ready')
+        data.cards.append(card)
+        return job(
+            'job-build',
+            'completed',
+            result={
+                'created': 1,
+                'rebuilt': 0,
+                'kinds': ['trip'],
+                'outcome': 'made',
+                'sentence': 'Made 1 memory.',
+            },
+        )
+
+    stub.on('GET', r'/jobs/job-build$', read_job)
+    _open(page, app_url)
+    before = page.get_by_test_id('memory-card').count()
+    page.get_by_test_id('build-memories-run').click()
+    status = page.get_by_test_id('build-memories-status')
+    expect(status).to_contain_text('Make memories: 2 of 5', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('build-memories-run')).to_be_disabled()
+    finished['yes'] = True
+    expect(status).to_contain_text('Made 1 memory', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('build-memories-run')).to_be_enabled()
+    expect(page.get_by_test_id('memory-card')).to_have_count(before + 1, timeout=ACTION_TIMEOUT_MS)
+    stub.assert_fail_closed()

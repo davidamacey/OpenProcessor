@@ -38,6 +38,7 @@ from _sharing_rows import (
     link_session,
     partner,
 )  # fmt: skip
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text, update
 from sqlalchemy.dialects import postgresql
 
@@ -79,113 +80,131 @@ _TABLES = (
 )  # fmt: skip
 
 
-@pytest.fixture(scope='module')
-def world(pg):
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     """The library under test (a share, a link and a session, a partner share, a person in a granted group)
     among neighbours that hold the table sizes above."""
+    lib = library(conn, 'plan-share')
+    neighbour = library(conn, 'plan-neighbour')
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        "INSERT INTO users (role, state) SELECT 'user', 'active' FROM generate_series(1, %s)",
+        (USERS,),
+    )
+    people = [r[0] for r in conn.execute('SELECT user_key FROM users ORDER BY user_key').fetchall()]
+    low, high = people[-USERS], people[-1]
+    conn.execute(
+        'WITH e AS (INSERT INTO entities (project_id, kind) SELECT %s, %s FROM generate_series(1, %s) '
+        'RETURNING entity_key) INSERT INTO album_shares (project_id, album_entity_key, details) '
+        "SELECT %s, entity_key, 'keep' FROM e",
+        (neighbour.project, 'album', NEIGHBOUR_SHARES, neighbour.project),
+    )
+    conn.execute(
+        'INSERT INTO share_links (project_id, target, key_hash, expires_at, details, allow_download) '
+        "SELECT %s, 'photos', sha256(convert_to('k' || n, 'UTF8')), now() + interval '7 days', 'keep', true "
+        'FROM generate_series(1, %s) n',
+        (neighbour.project, NEIGHBOUR_LINKS),
+    )
+    conn.execute(
+        'INSERT INTO share_links (project_id, target, slug, password_hash, expires_at, details, '
+        "allow_download) SELECT %s, 'photos', 'slug-' || lpad(n::text, 8, '0'), 'h', "
+        "now() + interval '7 days', 'keep', true FROM generate_series(1, %s) n",
+        (neighbour.project, NEIGHBOUR_LINKS // 2),
+    )
+    conn.execute(
+        'INSERT INTO share_link_sessions (project_id, link_key, token_hash, state, expires_at) '
+        "SELECT project_id, link_key, sha256(convert_to('s' || link_key, 'UTF8')), 'open', "
+        "now() + (CASE WHEN mod(link_key, 5) = 0 THEN -1 ELSE 1 END) * interval '1 hour' "
+        'FROM share_links WHERE project_id = %s',
+        (neighbour.project,),
+    )
+    conn.execute(
+        'INSERT INTO partner_shares (project_id, owner_user_key, partner_user_key, details, '
+        "allow_download) SELECT md5('partner-library-' || g)::uuid, %s, %s + mod(g * 7 + k, %s), 'keep', true "
+        'FROM generate_series(1, %s) g CROSS JOIN generate_series(1, %s) k '
+        'WHERE %s + mod(g * 7 + k, %s) <> %s',
+        (
+            neighbour.owner,
+            low,
+            USERS,
+            PARTNER_LIBRARIES,
+            PARTNERS_PER_LIBRARY,
+            low,
+            USERS,
+            neighbour.owner,
+        ),
+    )
+    conn.execute(
+        'INSERT INTO notification_prefs (user_key, kind, unsubscribe_hash) '
+        "SELECT user_key, 'album_shared', sha256(convert_to('u' || user_key, 'UTF8')) FROM users "
+        'WHERE user_key BETWEEN %s AND %s',
+        (low, high),
+    )
+    conn.execute(
+        "INSERT INTO user_groups (owner_user_key, name) SELECT %s, 'g' || n FROM generate_series(1, %s) n",
+        (neighbour.owner, GROUPS),
+    )
+    conn.execute(
+        "INSERT INTO user_groups (owner_user_key, name) SELECT user_key, 'mine' FROM users "
+        'WHERE user_key BETWEEN %s AND %s',
+        (low, low + GROUPS * 4),
+    )
+    conn.execute(
+        'INSERT INTO user_group_members (group_key, user_key) SELECT g.group_key, %s + mod(g.group_key * %s + k, %s) '
+        'FROM user_groups g CROSS JOIN generate_series(1, %s) k WHERE g.owner_user_key = %s',
+        (low, GROUP_SIZE, USERS, GROUP_SIZE, neighbour.owner),
+    )
+    conn.execute(
+        'INSERT INTO share_grants (project_id, share_key, grantee_user_key, role) '
+        "SELECT s.project_id, s.share_key, %s + mod(s.share_key * 5 + k, %s), 'viewer' "
+        'FROM album_shares s CROSS JOIN generate_series(1, 5) k WHERE s.project_id = %s',
+        (low, USERS, neighbour.project),
+    )
+    conn.execute(
+        'INSERT INTO share_activity (project_id, share_key, kind, body) '
+        "SELECT project_id, share_key, 'comment', 'keep' FROM album_shares WHERE project_id = %s",
+        (neighbour.project,),
+    )
+    conn.execute(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id) '
+        'SELECT share_key, share_key, project_id FROM album_shares WHERE project_id = %s',
+        (neighbour.project,),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, *_TABLES)
+    alice = person(conn)
+    team = group(conn, lib.owner)
+    group_member(conn, team, alice)
+    grant(conn, lib, group_key=team, role='contributor')
+    grant(conn, lib, user=person(conn))
+    mine = link(conn, lib, target='album')
+    friend = person(conn)
+    return {
+        'project': str(lib.project),
+        'owner': lib.owner,
+        'album': lib.album,
+        'share': lib.share,
+        'alice': alice,
+        'link': mine,
+        'session': link_session(conn, lib, mine),
+        'friend': friend,
+        'partner': partner(conn, lib, friend),
+    }
+
+
+PG_SEED = Seed(_seed)
+
+
+@pytest.fixture(scope='module')
+def world(pg):
+    """The seeded library under test and its connection."""
+    handle = seed_handle(pg, PG_SEED)
+    lib = Library(uuid.UUID(handle['project']), handle['owner'], handle['album'], handle['share'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        lib = library(conn, 'plan-share')
-        neighbour = library(conn, 'plan-neighbour')
-        conn.execute('SET session_replication_role = replica')
-        conn.execute(
-            "INSERT INTO users (role, state) SELECT 'user', 'active' FROM generate_series(1, %s)",
-            (USERS,),
-        )
-        people = [
-            r[0] for r in conn.execute('SELECT user_key FROM users ORDER BY user_key').fetchall()
-        ]
-        low, high = people[-USERS], people[-1]
-        conn.execute(
-            'WITH e AS (INSERT INTO entities (project_id, kind) SELECT %s, %s FROM generate_series(1, %s) '
-            'RETURNING entity_key) INSERT INTO album_shares (project_id, album_entity_key, details) '
-            "SELECT %s, entity_key, 'keep' FROM e",
-            (neighbour.project, 'album', NEIGHBOUR_SHARES, neighbour.project),
-        )
-        conn.execute(
-            'INSERT INTO share_links (project_id, target, key_hash, expires_at, details, allow_download) '
-            "SELECT %s, 'photos', sha256(convert_to('k' || n, 'UTF8')), now() + interval '7 days', 'keep', true "
-            'FROM generate_series(1, %s) n',
-            (neighbour.project, NEIGHBOUR_LINKS),
-        )
-        conn.execute(
-            'INSERT INTO share_links (project_id, target, slug, password_hash, expires_at, details, '
-            "allow_download) SELECT %s, 'photos', 'slug-' || lpad(n::text, 8, '0'), 'h', "
-            "now() + interval '7 days', 'keep', true FROM generate_series(1, %s) n",
-            (neighbour.project, NEIGHBOUR_LINKS // 2),
-        )
-        conn.execute(
-            'INSERT INTO share_link_sessions (project_id, link_key, token_hash, state, expires_at) '
-            "SELECT project_id, link_key, sha256(convert_to('s' || link_key, 'UTF8')), 'open', "
-            "now() + (CASE WHEN mod(link_key, 5) = 0 THEN -1 ELSE 1 END) * interval '1 hour' "
-            'FROM share_links WHERE project_id = %s',
-            (neighbour.project,),
-        )
-        conn.execute(
-            'INSERT INTO partner_shares (project_id, owner_user_key, partner_user_key, details, '
-            "allow_download) SELECT md5('partner-library-' || g)::uuid, %s, %s + mod(g * 7 + k, %s), 'keep', true "
-            'FROM generate_series(1, %s) g CROSS JOIN generate_series(1, %s) k '
-            'WHERE %s + mod(g * 7 + k, %s) <> %s',
-            (
-                neighbour.owner,
-                low,
-                USERS,
-                PARTNER_LIBRARIES,
-                PARTNERS_PER_LIBRARY,
-                low,
-                USERS,
-                neighbour.owner,
-            ),
-        )
-        conn.execute(
-            'INSERT INTO notification_prefs (user_key, kind, unsubscribe_hash) '
-            "SELECT user_key, 'album_shared', sha256(convert_to('u' || user_key, 'UTF8')) FROM users "
-            'WHERE user_key BETWEEN %s AND %s',
-            (low, high),
-        )
-        conn.execute(
-            "INSERT INTO user_groups (owner_user_key, name) SELECT %s, 'g' || n FROM generate_series(1, %s) n",
-            (neighbour.owner, GROUPS),
-        )
-        conn.execute(
-            "INSERT INTO user_groups (owner_user_key, name) SELECT user_key, 'mine' FROM users "
-            'WHERE user_key BETWEEN %s AND %s',
-            (low, low + GROUPS * 4),
-        )
-        conn.execute(
-            'INSERT INTO user_group_members (group_key, user_key) SELECT g.group_key, %s + mod(g.group_key * %s + k, %s) '
-            'FROM user_groups g CROSS JOIN generate_series(1, %s) k WHERE g.owner_user_key = %s',
-            (low, GROUP_SIZE, USERS, GROUP_SIZE, neighbour.owner),
-        )
-        conn.execute(
-            'INSERT INTO share_grants (project_id, share_key, grantee_user_key, role) '
-            "SELECT s.project_id, s.share_key, %s + mod(s.share_key * 5 + k, %s), 'viewer' "
-            'FROM album_shares s CROSS JOIN generate_series(1, 5) k WHERE s.project_id = %s',
-            (low, USERS, neighbour.project),
-        )
-        conn.execute(
-            'INSERT INTO share_activity (project_id, share_key, kind, body) '
-            "SELECT project_id, share_key, 'comment', 'keep' FROM album_shares WHERE project_id = %s",
-            (neighbour.project,),
-        )
-        conn.execute(
-            'INSERT INTO share_contributions (share_key, photo_key, project_id) '
-            'SELECT share_key, share_key, project_id FROM album_shares WHERE project_id = %s',
-            (neighbour.project,),
-        )
-        conn.execute('RESET session_replication_role')
-        analyse(conn, *_TABLES)
-        alice = person(conn)
-        team = group(conn, lib.owner)
-        group_member(conn, team, alice)
-        grant(conn, lib, group_key=team, role='contributor')
-        grant(conn, lib, user=person(conn))
-        mine = link(conn, lib, target='album')
         yield {
-            'conn': conn, 'lib': lib, 'alice': alice, 'link': mine,
-            'session': link_session(conn, lib, mine), 'friend': (friend := person(conn)),
-            'partner': partner(conn, lib, friend),
+            'conn': conn, 'lib': lib, 'alice': handle['alice'], 'link': handle['link'],
+            'session': handle['session'], 'friend': handle['friend'], 'partner': handle['partner'],
         }  # fmt: skip
 
 
@@ -642,6 +661,8 @@ def test_s17_a_photo_of_the_whole_library_that_shows_a_person_is_found_by_the_pe
 
 # --- the share read path: S6 to S10 ---------------------------------------------------------------------------
 SHARE_RULE = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
+SHARE_MEDIA_RULE = SHARE_RULE[:-1]
+"""The rule of the share lists once they serve videos (plan 15 Q19): the same without the photo-only test."""
 LINK_PHOTOS = 500
 
 
@@ -747,6 +768,46 @@ def test_s7_a_page_of_a_links_photos_by_position_reads_the_position_index(read_w
     found = _scoped_plan(read_world, count, owner.project)
     assert 'pk_share_link_photos' in found or 'ix_share_link_photos_position' in found, found
     _no_scan(found, 'share_link_photos', 'photo_state')
+
+
+def test_q19_the_share_lists_with_videos_read_the_same_indexes_as_the_photo_lists(
+    read_world,
+) -> None:
+    """The list, count and is-it-in-the-share statements under the media rule: the photo-only conjunct left out
+    changes no index (it was a filter on ``photo_state``)."""
+    owner: Library = read_world['owner']
+    spec = query.ListSpec(
+        LibraryFilterSpec(),
+        'album_position',
+        order_key=read_world['album'],
+        also=query.Also(SHARE_MEDIA_RULE),
+    )
+    found = _page_plan(read_world, spec, 'v', None)
+    assert 'ix_membership_state_position' in found, found
+    _no_scan(found, 'membership_state', 'photo_state')
+    page = share_reads.link_page_stmt(SHARE_MEDIA_RULE, after=False).bindparams(
+        p=owner.project, link=read_world['link_key'], limit=51
+    )
+    found = _scoped_plan(read_world, page, owner.project)
+    assert 'ix_share_link_photos_position' in found, found
+    _no_scan(found, 'share_link_photos', 'photo_state')
+    count = share_reads.link_count_stmt(SHARE_MEDIA_RULE).bindparams(
+        p=owner.project, link=read_world['link_key'], cap=2001
+    )
+    _no_scan(_scoped_plan(read_world, count, owner.project), 'share_link_photos', 'photo_state')
+    one = (
+        read_world['conn']
+        .execute(
+            'SELECT p.image_id FROM photos p JOIN share_link_photos l ON l.photo_key = p.photo_key LIMIT 1'
+        )
+        .fetchone()[0]
+    )
+    inside = share_reads.photo_in_share_stmt('link', SHARE_MEDIA_RULE).bindparams(
+        p=owner.project, image_id=one, link=read_world['link_key']
+    )
+    found = _scoped_plan(read_world, inside, owner.project)
+    assert 'uq_photos_image_id' in found, found
+    _no_scan(found, 'photos', 'photo_state', 'share_link_photos')
 
 
 @pytest.fixture(scope='module')
@@ -862,7 +923,9 @@ def test_s10_the_tiles_of_a_page_and_the_names_read_primary_keys(read_world) -> 
         owner.project,
     )
     assert 'ix_photo_state_added' in found or 'pk_photo_state' in found, found
-    _no_scan(found, 'photo_state', 'photos', 'photo_places', 'share_contributions')
+    _no_scan(
+        found, 'photo_state', 'photos', 'photo_places', 'share_contributions', 'library_videos'
+    )
     users = [
         r[0] for r in read_world['conn'].execute('SELECT user_key FROM users LIMIT 20').fetchall()
     ]

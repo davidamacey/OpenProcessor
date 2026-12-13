@@ -7,6 +7,7 @@ The plan tests read the two statements of ``src/db/repos/audit_reads.py``. Run b
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Any
 
 import psycopg
@@ -14,6 +15,7 @@ import pytest
 from _app_plan import app_explain
 from _item_read_support import seed_plan_world
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 from test_label_writes import CARS, TRUCKS, Seeded, _label
 
 from src.db.repos import audit_reads
@@ -93,43 +95,52 @@ def test_a_crop_a_person_decided_or_the_holdout_froze_is_not_a_candidate(seeded:
     assert _start(min_per_class=1, sample_size=10)['sampled'] == 2
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    """100,000 objects beside another project's, nearly all human labelled, a fiftieth drawn for the
+    audit and judged (a claim each)."""
+    project = seed_plan_world(conn)
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "SELECT %s, g, 'c' || g, 'c' || g FROM generate_series(0, 4) g",
+        (project,),
+    )
+    # an audited corpus: a person decided almost every object (the audit draws from the ones
+    # only a machine labelled, a two-hundredth of them), and a fiftieth was drawn and judged
+    # (the other project is an audited corpus too: the planner reads one table's statistics)
+    conn.execute('UPDATE item_state SET class_validated = item_key % 200 <> 1')
+    conn.execute(
+        "UPDATE item_state SET detector_class_name = 'car', "
+        'audit_sample = item_key %% 50 = 0, '
+        "audit_outcome = CASE WHEN item_key %% 50 = 0 THEN 'agree' END WHERE project_id = %s",
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
+        "'test', 'audit_sampled', 'item', photo_key, crop_id, '{0,0,1,1}', 1, "
+        "jsonb_build_object('label_name', 'car', 'label_source', 'vlm') "
+        'FROM item_state WHERE project_id = %s AND audit_sample',
+        (project,),
+    )
+    conn.execute('VACUUM ANALYZE item_state')
+    conn.execute('ANALYZE claims')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items', 'claims'))
+
+
 @pytest.fixture(scope='module')
 def audit_world(pg: Any) -> Any:
-    """``(connection, project)``: 100,000 objects beside another project's, nearly all human
-    labelled, a fiftieth drawn for the audit and judged (a claim each)."""
+    """``(connection, project)`` of the seeded world."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed_plan_world(conn)
-        conn.execute(
-            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
-        )
-        conn.execute(
-            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
-            "SELECT %s, g, 'c' || g, 'c' || g FROM generate_series(0, 4) g",
-            (project,),
-        )
-        # an audited corpus: a person decided almost every object (the audit draws from the ones
-        # only a machine labelled, a two-hundredth of them), and a fiftieth was drawn and judged
-        # (the other project is an audited corpus too: the planner reads one table's statistics)
-        conn.execute('UPDATE item_state SET class_validated = item_key % 200 <> 1')
-        conn.execute(
-            "UPDATE item_state SET detector_class_name = 'car', "
-            'audit_sample = item_key %% 50 = 0, '
-            "audit_outcome = CASE WHEN item_key %% 50 = 0 THEN 'agree' END WHERE project_id = %s",
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
-            "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
-            "'test', 'audit_sampled', 'item', photo_key, crop_id, '{0,0,1,1}', 1, "
-            "jsonb_build_object('label_name', 'car', 'label_source', 'vlm') "
-            'FROM item_state WHERE project_id = %s AND audit_sample',
-            (project,),
-        )
-        conn.execute('VACUUM ANALYZE item_state')
-        conn.execute('ANALYZE claims')
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 def test_the_two_reads_are_one_statement_each_and_use_the_project_scoped_indexes(

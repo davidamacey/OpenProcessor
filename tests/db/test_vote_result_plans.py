@@ -22,6 +22,7 @@ from _app_plan import app_explain
 from _plan_seed import analyse, boxes, library, neighbour
 from _research_seed import make_profile, make_project
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import region_text as runs, vote_results as repo
 
@@ -39,81 +40,103 @@ BIG = (
 )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'voteplan-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = analyser(conn, 'region_stage', 'region', '1')
+    boxes(conn, project, det)
+    reader = analyser(conn, 'text_reader', 'reader', '1')
+    profile = make_profile(conn, project, 'near_dup_profile')
+    run_row = conn.execute(
+        'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+        'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
+        "'item', 'full', 'current', '{}'::jsonb, 'crop', 'v1', %s, %s, now()) RETURNING id",
+        (project, *profile),
+    ).fetchone()
+    assert run_row is not None
+    run = run_row[0]
+    conn.execute(
+        'WITH ks AS (SELECT item_key, row_number() OVER (ORDER BY item_key) AS r FROM items '
+        'WHERE project_id = %(project)s ORDER BY item_key LIMIT %(n)s), '
+        'g AS (INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+        'member_count, min_edge_cosine, min_cosine_to_rep) '
+        "SELECT %(run)s, 'dedup', gen_random_uuid(), a.item_key, 2, 0.99, 0.99 FROM ks a "
+        'WHERE a.r %% 2 = 1 RETURNING id, representative_id) '
+        'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
+        "cosine_to_rep) SELECT %(run)s, 'dedup', g.representative_id, g.id, true, 1.0 FROM g "
+        "UNION ALL SELECT %(run)s, 'dedup', b.item_key, g.id, false, 0.99 FROM g "
+        'JOIN ks a ON a.item_key = g.representative_id JOIN ks b ON b.r = a.r + 1',
+        {'project': project, 'n': 2 * PAIRS, 'run': run},
+    )
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_utc, revision, updated_at) '
+        "SELECT photo_key, project_id, now() - photo_key * interval '1 second', 1, now() "
+        'FROM photos WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
+        "conf_char_min) SELECT box_key, project_id, 'ocr', %s, 'CANARY' || box_key, 0.9, 0.8 "
+        'FROM region_boxes WHERE project_id = %s',
+        (reader, project),
+    )
+    conn.execute(
+        'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
+        "conf_char_min, tier, vote_id, n_frames, n_agree) SELECT box_key, project_id, 'vote', "
+        "%s, 'CANARY', 0.9, 0.8, 'partial', gen_random_uuid(), 2, 2 FROM region_boxes "
+        'WHERE project_id = %s AND box_key %% 10 = 0',
+        (reader, project),
+    )
+    # another project whose readings are newer (higher keys): the watermark of ours must not read them
+    other = neighbour(conn)
+    boxes(conn, other, det)
+    conn.execute(
+        'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
+        "conf_char_min) SELECT box_key, project_id, 'ocr', %s, 'OTHER' || box_key, 0.9, 0.8 "
+        'FROM region_boxes WHERE project_id = %s',
+        (reader, other),
+    )
+    conn.execute(
+        'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, '
+        "created_by, started_at) SELECT p, 'vote', 'reader', '1', 'job', "
+        "now() - n * interval '1 minute' FROM unnest(%s::uuid[]) AS p "
+        'CROSS JOIN generate_series(1, 20000) AS n',
+        ([project, make_project(conn, f'voteplan-other-{uuid.uuid4().hex[:8]}')],),
+    )
+    # VACUUM ANALYZE, not ANALYZE: the rows are new, so without the visibility map the planner
+    # cannot read the count's 10,001 project keys from ix_region_text_runs_project alone (an
+    # index-only scan) and prices the heap reads above a scan of half the table
+    conn.execute('VACUUM (ANALYZE) region_text_runs')
+    analyse(
+        conn,
+        'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'region_boxes',
+        'box_state', 'box_texts', 'photo_state',
+    )  # fmt: skip
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'region_boxes',
+        'box_state',
+        'box_texts',
+        'photo_state',
+        'near_dup_groups',
+        'near_dup_members',
+        'region_text_runs',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any):
     """``(connection, project, a sample of 200 items, a sample of 200 vote ids)``."""
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'voteplan-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        det = analyser(conn, 'region_stage', 'region', '1')
-        boxes(conn, project, det)
-        reader = analyser(conn, 'text_reader', 'reader', '1')
-        profile = make_profile(conn, project, 'near_dup_profile')
-        run_row = conn.execute(
-            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-            'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
-            "'item', 'full', 'current', '{}'::jsonb, 'crop', 'v1', %s, %s, now()) RETURNING id",
-            (project, *profile),
-        ).fetchone()
-        assert run_row is not None
-        run = run_row[0]
-        conn.execute(
-            'WITH ks AS (SELECT item_key, row_number() OVER (ORDER BY item_key) AS r FROM items '
-            'WHERE project_id = %(project)s ORDER BY item_key LIMIT %(n)s), '
-            'g AS (INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-            'member_count, min_edge_cosine, min_cosine_to_rep) '
-            "SELECT %(run)s, 'dedup', gen_random_uuid(), a.item_key, 2, 0.99, 0.99 FROM ks a "
-            'WHERE a.r %% 2 = 1 RETURNING id, representative_id) '
-            'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
-            "cosine_to_rep) SELECT %(run)s, 'dedup', g.representative_id, g.id, true, 1.0 FROM g "
-            "UNION ALL SELECT %(run)s, 'dedup', b.item_key, g.id, false, 0.99 FROM g "
-            'JOIN ks a ON a.item_key = g.representative_id JOIN ks b ON b.r = a.r + 1',
-            {'project': project, 'n': 2 * PAIRS, 'run': run},
-        )
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, taken_utc, revision, updated_at) '
-            "SELECT photo_key, project_id, now() - photo_key * interval '1 second', 1, now() "
-            'FROM photos WHERE project_id = %s',
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
-            "conf_char_min) SELECT box_key, project_id, 'ocr', %s, 'CANARY' || box_key, 0.9, 0.8 "
-            'FROM region_boxes WHERE project_id = %s',
-            (reader, project),
-        )
-        conn.execute(
-            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
-            "conf_char_min, tier, vote_id, n_frames, n_agree) SELECT box_key, project_id, 'vote', "
-            "%s, 'CANARY', 0.9, 0.8, 'partial', gen_random_uuid(), 2, 2 FROM region_boxes "
-            'WHERE project_id = %s AND box_key %% 10 = 0',
-            (reader, project),
-        )
-        # another project whose readings are newer (higher keys): the watermark of ours must not read them
-        other = neighbour(conn)
-        boxes(conn, other, det)
-        conn.execute(
-            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
-            "conf_char_min) SELECT box_key, project_id, 'ocr', %s, 'OTHER' || box_key, 0.9, 0.8 "
-            'FROM region_boxes WHERE project_id = %s',
-            (reader, other),
-        )
-        conn.execute(
-            'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, '
-            "created_by, started_at) SELECT p, 'vote', 'reader', '1', 'job', "
-            "now() - n * interval '1 minute' FROM unnest(%s::uuid[]) AS p "
-            'CROSS JOIN generate_series(1, 20000) AS n',
-            ([project, make_project(conn, f'voteplan-other-{uuid.uuid4().hex[:8]}')],),
-        )
-        # VACUUM ANALYZE, not ANALYZE: the rows are new, so without the visibility map the planner
-        # cannot read the count's 10,001 project keys from ix_region_text_runs_project alone (an
-        # index-only scan) and prices the heap reads above a scan of half the table
-        conn.execute('VACUUM (ANALYZE) region_text_runs')
-        analyse(
-            conn,
-            'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'region_boxes',
-            'box_state', 'box_texts', 'photo_state',
-        )  # fmt: skip
         items = [
             r[0]
             for r in conn.execute(

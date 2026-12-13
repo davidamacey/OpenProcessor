@@ -10,6 +10,7 @@ import type {
   Featured,
   JobRefWire,
   Memories,
+  MemoriesBuildRequest,
   Memory,
   MemoryCandidates,
   MemoryPatch,
@@ -51,6 +52,18 @@ export function listMemories(
     {},
     signal,
   );
+}
+
+/** `POST {L}/memories/build`: queues the memories build for `kinds` (all kinds when `null`); follow the
+ *  returned job. 409 `memories_disabled` while the library's memories are off, 409 `job_busy` while a
+ *  build runs. */
+export function buildMemories(kinds: string[] | null): Promise<JobRefWire> {
+  const body: MemoriesBuildRequest = { kinds };
+  return apiFetch<JobRefWire>(`${scoped()}/library/memories/build`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `GET {L}/memories/{memory_id}` */

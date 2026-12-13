@@ -1,4 +1,4 @@
-"""Revision 0076_pose_and_prompt_stages with no database: the frozen lists, the body rewrites, the order of the
+"""Revision 0078_pose_and_prompt_stages with no database: the frozen lists, the body rewrites, the order of the
 statements and the model the column must match.
 
 The expectations are written here from the plan (``docs/design/v080_rust/13_video_stage_choice_plan.md`` sections
@@ -14,10 +14,11 @@ import uuid
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from _switch_sets import faces_switch
 from sqlalchemy import CheckConstraint
 
 from src.db.base import Base
-from src.db.migrations.schema_0076 import apply, changes
+from src.db.migrations.schema_0078 import apply, changes
 from src.db.models.items import Detection
 from src.db.repos.config_base import body_sha256
 from src.domain.processing_choice import resolve_choice, stored_form
@@ -106,8 +107,10 @@ def test_the_frozen_full_documents_are_what_the_live_full_preset_stores() -> Non
     writes its own literal and changes this expectation with it)."""
     kinds: tuple[ChoiceKind, ...] = ('library', 'workspace')
     for kind in kinds:
-        live = resolve_choice(kind, preset='full', faces_enabled=False)
-        assert json.loads(changes.FULL_STAGES[kind]) == stored_form(live)['stages'], kind
+        live = resolve_choice(kind, preset='full', allowed=faces_switch(False))
+        # ``expressions`` (plan 17) came after this revision: its own revision adds the key
+        stored = {k: v for k, v in stored_form(live)['stages'].items() if k != 'expressions'}
+        assert json.loads(changes.FULL_STAGES[kind]) == stored, kind
 
 
 def test_the_column_and_the_check_are_the_ones_of_the_model() -> None:

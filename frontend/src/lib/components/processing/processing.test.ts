@@ -29,24 +29,26 @@ const q = (el: HTMLElement, id: string) =>
 describe('PresetCard', () => {
   it('lists the stages of the served set in plain words and picks on press', () => {
     const onpick = vi.fn();
-    const preset = processingView().presets.find((p) => p.name === 'like_immich')!;
+    const preset = processingView().presets.find((p) => p.name === 'photo_library')!;
     const el = mountUi(PresetCard, { preset, labels, selected: false, onpick });
-    expect(q(el, 'preset-stages-like_immich')!.textContent).toContain('Faces');
-    expect(q(el, 'preset-stages-like_immich')!.textContent).not.toContain('Find objects');
-    q(el, 'preset-pick-like_immich')!.click();
+    expect(q(el, 'preset-stages-photo_library')!.textContent).toContain('Faces');
+    expect(q(el, 'preset-stages-photo_library')!.textContent).not.toContain(
+      'Find objects',
+    );
+    q(el, 'preset-pick-photo_library')!.click();
     expect(onpick).toHaveBeenCalledOnce();
   });
 
   it('shows the served reason and cannot be picked when unavailable', () => {
     const onpick = vi.fn();
     const preset = servedView('workspace_detect_cluster_label').presets.find(
-      (x) => x.name === 'like_immich',
+      (x) => x.name === 'photo_library',
     )!;
     const el = mountUi(PresetCard, { preset, labels, selected: false, onpick });
-    expect(q(el, 'preset-unavailable-like_immich')!.textContent).toContain(
+    expect(q(el, 'preset-unavailable-photo_library')!.textContent).toContain(
       'cannot use this preset',
     );
-    q(el, 'preset-pick-like_immich')!.click();
+    q(el, 'preset-pick-photo_library')!.click();
     expect(onpick).not.toHaveBeenCalled();
   });
 });

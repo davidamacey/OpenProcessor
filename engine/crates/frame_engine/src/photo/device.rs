@@ -1,6 +1,7 @@
 //! The seam between one photo's flow and the card: what the flow hands to the pools (a decode
 //! with its round-1 writes, a launch of round-2 writes and blur sums, a crop JPEG), the region
-//! slices model inputs live in, and the model call. The GPU pipeline (`engine.rs`) fills it with
+//! slices model inputs live in, the upload of values the host made into a slice (the second model
+//! of a branch reading what the host made of the first's answer), and the model call. The GPU pipeline (`engine.rs`) fills it with
 //! `gpu_frame`; the photo tests fill it with host threads and a host slab, so the flow (stages,
 //! bounds, cancellation, failures) runs without a card.
 //!
@@ -103,6 +104,8 @@ pub struct LaunchJob<F, I> {
     pub blur: Vec<[i64; 4]>,
     /// Stage the blur sums' seconds are counted under (`blur`, `face_blur`).
     pub blur_stage: &'static str,
+    /// Also count the dark and bright grey values of the `blur` rectangles (`box_exposure`).
+    pub exposure: bool,
     /// The picture whose `quality_sums` the job also answers (the `signals` branch), or `None`.
     pub signals: Option<Picture>,
     /// The request the job belongs to, for its stage and cancel state.
@@ -117,6 +120,9 @@ pub struct Launched<I> {
     pub warped: Vec<I>,
     /// `(sum, sum of squares)` of the Laplacian for each blur rectangle, in the order sent.
     pub blur: Vec<[i64; 2]>,
+    /// `(dark, bright)` grey counts for each blur rectangle, in the order sent; empty unless the
+    /// job asked for them.
+    pub exposure: Vec<[i64; 2]>,
     /// The sums and colour counts of the job's `signals` picture, when it had one.
     pub signals: Option<Signals>,
     /// Seconds per stage measured inside the job.
@@ -157,12 +163,75 @@ pub struct CutSpec {
     pub max_side: u32,
 }
 
+/// The input of a call that reads values the host made: `[batch, bytes per item]` uint8, the
+/// little-endian words of the model's `f32` values (`models/blendshape_v2/config.pbtxt`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValuesSpec {
+    /// The model's input tensor name.
+    pub name: &'static str,
+    /// `[batch, bytes per item]`.
+    pub shape: [i64; 2],
+}
+
+impl ValuesSpec {
+    /// Its bytes (uint8, so the element count).
+    pub fn bytes(&self) -> usize {
+        self.shape
+            .iter()
+            .map(|d| usize::try_from(*d).unwrap_or(0))
+            .product()
+    }
+}
+
+/// What a model call reads: pixels the kernels wrote from the frame, or values the host made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallInput {
+    /// A uint8 CHW batch written from the frame.
+    Pixels(InputSpec),
+    /// Bytes the host made, written by [`Device::upload`].
+    Values(ValuesSpec),
+}
+
+impl CallInput {
+    /// The model's input tensor name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Pixels(s) => s.name,
+            Self::Values(s) => s.name,
+        }
+    }
+
+    /// The input's dimensions, batch first.
+    pub fn dims(&self) -> &[i64] {
+        match self {
+            Self::Pixels(s) => &s.shape,
+            Self::Values(s) => &s.shape,
+        }
+    }
+
+    /// Its bytes.
+    pub fn bytes(&self) -> usize {
+        match self {
+            Self::Pixels(s) => s.bytes(),
+            Self::Values(s) => s.bytes(),
+        }
+    }
+}
+
+/// Host bytes written into one region slice (the whole of it), on the finish pool, one wait.
+pub struct Upload<I> {
+    /// The slice the bytes go into; exactly their length.
+    pub slice: I,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
 /// One model call reading one slice; the slice comes back with the answer.
 pub struct ModelCall<I> {
     /// Name of the model on the server.
     pub model: String,
     /// The input tensor's name and shape.
-    pub input: InputSpec,
+    pub input: CallInput,
     /// The region slice holding the input; the call owns it until the answer returns it.
     pub slice: I,
     /// Names of the output tensors to read back.
@@ -288,6 +357,15 @@ pub trait Device: Send + Sync + 'static {
     ///
     /// The allocation is refused (`gpu_memory`) or the copy fails.
     fn colour_table(&self, host: &[u8]) -> Result<crate::colour::Table, GpuFault>;
+
+    /// Writes `job.bytes` into `job.slice` on the finish pool and waits for the copy (one wait), so
+    /// the slice holds a model input the host made; the slice comes back.
+    ///
+    /// # Errors
+    ///
+    /// The pool is shut down, or the job is cancelled, panics or, inside the handle, the bytes do not
+    /// fill the slice or the copy fails.
+    fn upload(&self, job: Upload<Self::Input>, cancel: &CancelToken) -> JobResult<Self::Input>;
 
     /// Send one call; dropping the future cancels it and gives the slice back.
     fn infer(

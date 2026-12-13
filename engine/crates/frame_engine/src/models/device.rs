@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
-use gpu_nn::net::cuda::{ImageRows, PrecisionError};
+use gpu_nn::net::cuda::{ImageRows, PendingRun, PrecisionError, Started};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
@@ -25,9 +25,10 @@ use yolors::{Answer, exec::Outcome};
 use super::clip::TextRun;
 use super::families::{Folder, Sessions};
 use super::metrics::{ByModel, ModelMetrics};
-use super::rows::RowsRun;
+use super::non_finite::{NonFinite, images_per_call};
+use super::rows::{CompactRows, RowsRun};
 use super::rows_precision::RowsNet;
-use super::wired::fault;
+use super::wired::{Launch, Pending};
 use super::yolo::DetectRun;
 
 mod counted;
@@ -63,7 +64,8 @@ pub struct CudaSessions {
 
 impl CudaSessions {
     /// Sessions on `runtime`'s card; the YOLO detectors run at `precision` (FP32 until the gate
-    /// proves FP16) and count their FP32 reruns in `metrics`.
+    /// proves FP16), and every session counts its images that fail as not finite in FP16 in
+    /// `metrics`.
     pub fn new(runtime: Arc<NnRuntime>, precision: Precision, metrics: ModelMetrics) -> Self {
         Self {
             runtime,
@@ -179,30 +181,63 @@ fn failed(error: impl std::fmt::Display) -> LoadError {
     LoadError::Failed(error.to_string())
 }
 
-/// The FP32 reruns of one model: the batches that had one and the images rerun, the series a
-/// silent rerun (slower, other bytes) shows up in.
-struct Reruns {
-    batches: Counter,
-    images: Counter,
+/// The images a family's failed run names as not finite in FP16.
+trait Flagged: std::error::Error {
+    /// The session's error inside the family's, when there is one.
+    fn session(&self) -> Option<&PrecisionError>;
 }
 
-impl Reruns {
-    fn of(metrics: &ModelMetrics, model: &ModelId) -> Self {
-        let by = ByModel {
-            model: model.as_str().to_owned(),
-        };
-        Self {
-            batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
-            images: metrics.fp16_reruns.get_or_create(&by).clone(),
+impl Flagged for yolors::exec::DeviceError {
+    fn session(&self) -> Option<&PrecisionError> {
+        match self {
+            Self::Session(e) => Some(e),
+            _ => None,
         }
     }
+}
 
-    fn record(&self, fell_back: bool, reran: usize) {
-        if fell_back {
-            self.batches.inc();
-            self.images.inc_by(reran as u64);
+impl Flagged for faces_rs::exec::DeviceError {
+    fn session(&self) -> Option<&PrecisionError> {
+        match self {
+            Self::Session(e) => Some(e),
+            _ => None,
         }
     }
+}
+
+impl Flagged for vit_rs::exec::DeviceError {
+    fn session(&self) -> Option<&PrecisionError> {
+        match self {
+            Self::Session(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl Flagged for ppocr_rs::exec::DeviceError {
+    fn session(&self) -> Option<&PrecisionError> {
+        match self {
+            Self::Session(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+/// The fault of a family's failed run of a batch of calls of `images` each: the call holding an
+/// image whose FP16 pass is not finite is refused with `fp16_non_finite` and counted
+/// ([`NonFinite::fault`]); anything else is the run's fault.
+fn fault_of<E: Flagged>(counted: &NonFinite, error: &E, images: &[usize]) -> Fault {
+    counted.fault(
+        error,
+        error.session().and_then(PrecisionError::non_finite),
+        images,
+    )
+}
+
+/// The images of each call of a batch of `batch` read from `parts` (empty when they are not whole
+/// images: a flagged image then fails the batch).
+fn calls(parts: &[gpu_nn::net::cuda::DeviceSource], batch: usize) -> Vec<usize> {
+    images_per_call(parts, batch).unwrap_or_default()
 }
 
 /// The counters of the input shapes a session lowers on their first call (the OCR networks'
@@ -251,11 +286,11 @@ impl<S> ShapeSet<S> {
     }
 }
 
-/// A YOLO device session at one precision per shape, counting the batches that fell back to FP32.
+/// A YOLO device session at one precision per shape, counting the images that fail as not finite.
 struct YoloDevice {
     set: ShapeSet<yolors::exec::DeviceSession>,
     precision: Precision,
-    reruns: Reruns,
+    non_finite: NonFinite,
 }
 
 impl DetectRun for YoloDevice {
@@ -274,37 +309,81 @@ impl DetectRun for YoloDevice {
         suppression: Option<&[gpu_nn::shape::SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
         let precision = self.precision;
+        let counted = &self.non_finite;
         let session = self.set.at(hw)?;
         if let Some(rows) = suppression {
             session
                 .set_suppression(rows.to_vec())
-                .map_err(|e| fault(&e))?;
+                .map_err(|e| fault_of(counted, &e, &[]))?;
         }
-        let Outcome {
-            answers,
-            fell_back,
-            reran,
-            ..
-        } = session
+        let Outcome { answers, .. } = session
             .run_from_device_at(precision, batch, parts)
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(fell_back, reran);
+            .map_err(|e| fault_of(counted, &e, &calls(parts, batch)))?;
         Ok(answers)
+    }
+
+    fn launch(
+        &mut self,
+        hw: (usize, usize),
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+        suppression: Option<&[gpu_nn::shape::SuppressParams]>,
+    ) -> Result<Launch<Vec<Answer>>, Fault> {
+        let precision = self.precision;
+        let counted = &self.non_finite;
+        let session = self.set.at(hw)?;
+        if let Some(rows) = suppression {
+            session
+                .set_suppression(rows.to_vec())
+                .map_err(|e| fault_of(counted, &e, &[]))?;
+        }
+        let images = calls(parts, batch);
+        match session
+            .launch_from_device_at(precision, batch, parts)
+            .map_err(|e| fault_of(counted, &e, &images))?
+        {
+            Started::Done(outcome) => Ok(Launch::Done(outcome.answers)),
+            Started::Queued(run) => Ok(Launch::Queued(Pending::new(AtShape { hw, run, images }))),
+        }
+    }
+
+    fn finish(&mut self, pending: Pending) -> Result<Vec<Answer>, Fault> {
+        let AtShape { hw, run, images } = pending.take()?;
+        let counted = &self.non_finite;
+        let outcome = self
+            .set
+            .at(hw)?
+            .finish(run)
+            .map_err(|e| fault_of(counted, &e, &images))?;
+        Ok(outcome.answers)
     }
 }
 
-/// A face network's device session at one precision per shape, counting the batches that fell back
-/// to FP32.
+/// A batch a session of a shape set launched: the shape whose session finishes it, and the images
+/// of each of its calls.
+struct AtShape {
+    hw: (usize, usize),
+    run: PendingRun,
+    images: Vec<usize>,
+}
+
+/// A face network's device session at one precision per shape, counting the images that fail as
+/// not finite.
 struct FacesDevice {
     set: ShapeSet<faces_rs::exec::DeviceSession>,
     precision: Precision,
-    reruns: Reruns,
+    non_finite: NonFinite,
 }
 
-/// The `(height, width)` of a face call's trailing input shape `[c, h, w]`.
+/// The `(height, width)` of a face call's trailing input shape `[c, h, w]`; the blendshape model's
+/// `[bytes]` (its `values`, `models/blendshape_v2/config.pbtxt`) is its program's rows and channels.
 pub(crate) fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
+    use faces_rs::blendshape::points::{INPUT_CHANNELS, INPUT_ROWS};
     match trailing {
         [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
+        [bytes] if *bytes == crate::models::rows::INPUT_BYTES as i64 => {
+            Some((INPUT_ROWS, INPUT_CHANNELS))
+        }
         _ => None,
     }
     .ok_or_else(|| Fault::Failed(format!("input shape {trailing:?} is not [c, h, w]")))
@@ -318,14 +397,14 @@ impl RowsRun for FacesDevice {
         parts: &[gpu_nn::net::cuda::DeviceSource],
     ) -> Result<Option<(f32, Vec<ImageRows>)>, Fault> {
         let precision = self.precision;
+        let counted = &self.non_finite;
         let session = self.set.at(face_hw(trailing)?)?;
         let Some(floor) = session.compact_floor() else {
             return Ok(None);
         };
         let out = session
             .run_compact_from_device_at(precision, batch, parts)
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(counted, &e, &calls(parts, batch)))?;
         Ok(Some((floor, out.images)))
     }
 
@@ -337,13 +416,83 @@ impl RowsRun for FacesDevice {
     ) -> Result<Vec<f32>, Fault> {
         let hw = face_hw(trailing)?;
         let precision = self.precision;
+        let counted = &self.non_finite;
         let out = self
             .set
             .at(hw)?
             .run_from_device_at(precision, batch, parts)
-            .map_err(|e| fault(&e))?;
-        self.reruns.record(out.fell_back, out.reran);
+            .map_err(|e| fault_of(counted, &e, &calls(parts, batch)))?;
         Ok(out.rows)
+    }
+
+    fn launch_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Launch<Vec<f32>>, Fault> {
+        let hw = face_hw(trailing)?;
+        let precision = self.precision;
+        let counted = &self.non_finite;
+        let images = calls(parts, batch);
+        match self
+            .set
+            .at(hw)?
+            .launch_from_device_at(precision, batch, parts)
+            .map_err(|e| fault_of(counted, &e, &images))?
+        {
+            Started::Done(out) => Ok(Launch::Done(out.rows)),
+            Started::Queued(run) => Ok(Launch::Queued(Pending::new(AtShape { hw, run, images }))),
+        }
+    }
+
+    fn finish_rows(&mut self, pending: Pending) -> Result<Vec<f32>, Fault> {
+        let AtShape { hw, run, images } = pending.take()?;
+        let counted = &self.non_finite;
+        let out = self
+            .set
+            .at(hw)?
+            .finish(run)
+            .map_err(|e| fault_of(counted, &e, &images))?;
+        Ok(out.rows)
+    }
+
+    fn launch_compact(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Option<Launch<CompactRows>>, Fault> {
+        let hw = face_hw(trailing)?;
+        let precision = self.precision;
+        let counted = &self.non_finite;
+        let session = self.set.at(hw)?;
+        let Some(floor) = session.compact_floor() else {
+            return Ok(None);
+        };
+        let images = calls(parts, batch);
+        Ok(Some(
+            match session
+                .launch_compact_from_device_at(precision, batch, parts)
+                .map_err(|e| fault_of(counted, &e, &images))?
+            {
+                Started::Done(out) => Launch::Done((floor, out.images)),
+                Started::Queued(run) => Launch::Queued(Pending::new(AtShape { hw, run, images })),
+            },
+        ))
+    }
+
+    fn finish_compact(&mut self, pending: Pending) -> Result<CompactRows, Fault> {
+        let AtShape { hw, run, images } = pending.take()?;
+        let counted = &self.non_finite;
+        let session = self.set.at(hw)?;
+        let floor = session.compact_floor().ok_or_else(|| {
+            Fault::Failed("a compact batch on a session with no compact read".into())
+        })?;
+        let out = session
+            .finish_compact(run)
+            .map_err(|e| fault_of(counted, &e, &images))?;
+        Ok((floor, out.images))
     }
 }
 
@@ -396,11 +545,10 @@ impl Sessions<CudaDevice> for CudaSessions {
                 Ok((hw, session))
             })
             .collect::<Result<Vec<_>, LoadError>>()?;
-        let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(YoloDevice {
             set: ShapeSet { sessions },
             precision: self.precision,
-            reruns,
+            non_finite: NonFinite::of(&self.metrics, ctx.id),
         }))
     }
 
@@ -427,7 +575,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         .map_err(vit_failed)?;
         Ok(Box::new(Counted {
             session,
-            reruns: Reruns::of(&self.metrics, ctx.id),
+            non_finite: NonFinite::of(&self.metrics, ctx.id),
             loads: None,
         }))
     }
@@ -454,7 +602,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         .map_err(vit_failed)?;
         Ok(Box::new(Counted {
             session,
-            reruns: Reruns::of(&self.metrics, ctx.id),
+            non_finite: NonFinite::of(&self.metrics, ctx.id),
             loads: None,
         }))
     }
@@ -505,7 +653,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         .map_err(vit_failed)?;
         Ok(Box::new(Counted {
             session,
-            reruns: Reruns::of(&self.metrics, ctx.id),
+            non_finite: NonFinite::of(&self.metrics, ctx.id),
             loads: None,
         }))
     }
@@ -518,21 +666,13 @@ impl Sessions<CudaDevice> for CudaSessions {
         shapes: &[(usize, usize)],
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let lower = |hw: (usize, usize)| -> Result<(faces_rs::Lowered, faces_rs::weights::Checkpoint), LoadError> {
-            let (lowered, plan) = if manifest.architecture == "scrfd" {
-                let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
-                (
-                    faces_rs::scrfd::lower(&spec, hw).map_err(failed)?,
-                    spec.tensors(),
-                )
-            } else {
-                let spec =
-                    faces_rs::arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
-                (
-                    faces_rs::arcface::lower(&spec, hw).map_err(failed)?,
-                    spec.tensors(),
-                )
-            };
+            let (lowered, plan) = lower_faces(manifest, hw)?;
             let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
+            if manifest.architecture == "blendshape_v2" {
+                faces_rs::blendshape::BlendshapeSpec::from_manifest(manifest)
+                    .and_then(|spec| spec.check_constants(&ckpt))
+                    .map_err(failed)?;
+            }
             Ok((lowered, ckpt))
         };
         let precision = Sessions::<CudaDevice>::faces_precision(self);
@@ -584,11 +724,10 @@ impl Sessions<CudaDevice> for CudaSessions {
                 Ok((hw, session))
             })
             .collect::<Result<Vec<_>, LoadError>>()?;
-        let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(FacesDevice {
             set: ShapeSet { sessions },
             precision,
-            reruns,
+            non_finite: NonFinite::of(&self.metrics, ctx.id),
         }))
     }
 
@@ -649,7 +788,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         })?;
         Ok(Box::new(Counted {
             session,
-            reruns: Reruns::of(&self.metrics, ctx.id),
+            non_finite: NonFinite::of(&self.metrics, ctx.id),
             loads: Some(ShapeLoads::of(&self.metrics, ctx.id)),
         }))
     }
@@ -663,23 +802,42 @@ fn vit_failed(error: vit_rs::exec::DeviceError) -> LoadError {
     }
 }
 
+/// The program of the face network `manifest` describes at `hw`, and the tensors of its file.
+fn lower_faces(
+    manifest: &faces_rs::manifest::Manifest,
+    hw: (usize, usize),
+) -> Result<(faces_rs::Lowered, Vec<faces_rs::weights::TensorPlan>), LoadError> {
+    use faces_rs::{arcface, blendshape, facemesh, scrfd};
+    Ok(match manifest.architecture.as_str() {
+        "scrfd" => {
+            let spec = scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
+            (scrfd::lower(&spec, hw).map_err(failed)?, spec.tensors())
+        }
+        "facemesh_v2" => {
+            let spec = facemesh::FacemeshSpec::from_manifest(manifest).map_err(failed)?;
+            (facemesh::lower(&spec).map_err(failed)?, spec.tensors())
+        }
+        "blendshape_v2" => {
+            let spec = blendshape::BlendshapeSpec::from_manifest(manifest).map_err(failed)?;
+            (blendshape::lower(&spec).map_err(failed)?, spec.tensors())
+        }
+        _ => {
+            let spec = arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
+            (arcface::lower(&spec, hw).map_err(failed)?, spec.tensors())
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_rerun_is_counted_by_batch_and_by_image_and_a_clean_batch_by_neither() {
-        let metrics = ModelMetrics::default();
-        let model = ModelId::new("det");
-        let reruns = Reruns::of(&metrics, &model);
-        reruns.record(false, 0);
-        reruns.record(true, 3);
-        reruns.record(true, 1);
-        let by = ByModel {
-            model: "det".to_owned(),
-        };
-        assert_eq!(metrics.fp16_fallbacks.get_or_create(&by).get(), 2);
-        assert_eq!(metrics.fp16_reruns.get_or_create(&by).get(), 4);
+    fn a_blendshape_call_is_served_at_the_programs_rows_and_channels() {
+        // `models/blendshape_v2/config.pbtxt`: `values` [B, 4864], the bytes of 8 x 152 f32
+        assert_eq!(face_hw(&[4864]).expect("the values"), (8, 152));
+        assert_eq!(face_hw(&[3, 256, 256]).expect("a crop"), (256, 256));
+        assert!(face_hw(&[4863]).is_err());
     }
 
     #[test]

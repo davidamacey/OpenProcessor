@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING
 
 import _accounts_plan as accounts
 import _backup_plan as backup
+import _camera_clock_plan as camera_clock
 import _colour_plan as colour
+import _culling_plan as culling
 import _db_audit_plan as db_audit
 import _graph_schema_plan as graph
 import _library9_plan as library9
@@ -306,7 +308,7 @@ NAMED_CHECKS |= video14.NAMED_CHECKS
 POLICIES |= video14.POLICIES
 UNPROTECTED |= video14.UNPROTECTED
 FOREIGN_KEYS |= video14.FOREIGN_KEYS
-# 0077: the boxes of a video's kept stills
+# 0079: the boxes of a video's kept stills
 TABLES |= still_boxes.TABLES
 UNIQUE_CONSTRAINTS |= still_boxes.UNIQUE_CONSTRAINTS
 PLAIN_INDEXES |= still_boxes.PLAIN_INDEXES
@@ -314,9 +316,9 @@ NAMED_CHECKS |= still_boxes.NAMED_CHECKS
 POLICIES |= still_boxes.POLICIES
 UNPROTECTED |= still_boxes.UNPROTECTED
 FOREIGN_KEYS |= still_boxes.FOREIGN_KEYS
-# 0078: the key of an object track (its column is in the whole-schema column plan) and its unique index
+# 0080: the key of an object track (its column is in the whole-schema column plan) and its unique index
 PLAIN_INDEXES |= track_vectors.PLAIN_INDEXES
-# 0079, 0080: the privacy row, the plate readings and places of a video, "is a vehicle following me", the burned copies
+# 0081, 0082: the privacy row, the plate readings and places of a video, "is a vehicle following me", the burned copies
 TABLES |= privacy_reads.TABLES
 UNIQUE_CONSTRAINTS |= privacy_reads.UNIQUE_CONSTRAINTS
 PARTIAL_INDEXES |= privacy_reads.PARTIAL_INDEXES
@@ -325,6 +327,23 @@ NAMED_CHECKS |= privacy_reads.NAMED_CHECKS
 POLICIES |= privacy_reads.POLICIES
 UNPROTECTED |= privacy_reads.UNPROTECTED
 FOREIGN_KEYS |= privacy_reads.FOREIGN_KEYS
+# 0085: the face scores' checks, the face counts and the focus grid
+TABLES |= culling.TABLES
+PARTIAL_INDEXES |= culling.PARTIAL_INDEXES
+PLAIN_INDEXES |= culling.PLAIN_INDEXES
+NAMED_CHECKS |= culling.NAMED_CHECKS
+POLICIES |= culling.POLICIES
+UNPROTECTED |= culling.UNPROTECTED
+FOREIGN_KEYS |= culling.FOREIGN_KEYS
+# 0087: the camera clocks and the digest index of the photos' cameras
+TABLES |= camera_clock.TABLES
+PARTIAL_INDEXES |= camera_clock.PARTIAL_INDEXES
+PLAIN_INDEXES |= camera_clock.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= camera_clock.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= camera_clock.NAMED_CHECKS
+POLICIES |= camera_clock.POLICIES
+UNPROTECTED |= camera_clock.UNPROTECTED
+FOREIGN_KEYS |= camera_clock.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}
@@ -435,7 +454,7 @@ FOREIGN_KEYS |= phone2.FOREIGN_KEYS
 UNIQUE_CONSTRAINTS |= phone_pairing.UNIQUE_CONSTRAINTS
 NAMED_CHECKS |= phone_pairing.NAMED_CHECKS
 NAMED_CHECKS |= phone_pass.NAMED_CHECKS
-# 0084: the uploads a phone handed over and the server has not finished
+# 0091: the uploads a phone handed over and the server has not finished
 TABLES |= phone_uploads.TABLES
 UNIQUE_CONSTRAINTS |= phone_uploads.UNIQUE_CONSTRAINTS
 PARTIAL_INDEXES |= phone_uploads.PARTIAL_INDEXES

@@ -4,6 +4,7 @@
 //! program that computes the network.
 
 mod ops;
+pub mod tflite;
 
 pub use ops::{
     Map, add, affine, avg_pool2, centred, conv, fc, max_pool2, prelu, relu, sigmoid, upsample_to,

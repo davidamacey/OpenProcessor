@@ -84,6 +84,27 @@ fn hits(h: &Arc<Hits>) -> usize {
 }
 
 #[tokio::test]
+async fn covered_faces_name_no_one_even_when_the_server_sent_people() {
+    async fn detail() -> Json<serde_json::Value> {
+        let mut example = contract_example("PhotoDetail");
+        example["faces_hidden"] = true.into();
+        example["redact_pending"] = true.into();
+        example["redact"] =
+            serde_json::json!([{"kind": "face", "style": "blur", "box": [0.1, 0.1, 0.3, 0.4]}]);
+        Json(example)
+    }
+    let server = serve(Router::new().route(&route("photos/{id}"), get(detail))).await;
+    let f = fixture(&server.url);
+
+    let detail = f.calls.detail("p1", &CancelToken::new()).await.unwrap();
+
+    assert!(!detail.people.is_empty(), "the example carries a person");
+    assert!(detail.faces_hidden && detail.redact_pending);
+    assert_eq!(detail.redact[0].r#box, vec![0.1, 0.1, 0.3, 0.4]);
+    assert!(detail.visible_people().is_empty());
+}
+
+#[tokio::test]
 async fn the_detail_is_decoded_from_the_contract_example() {
     async fn detail(State(hits): State<Arc<Hits>>) -> Json<serde_json::Value> {
         hits.0.fetch_add(1, Ordering::SeqCst);

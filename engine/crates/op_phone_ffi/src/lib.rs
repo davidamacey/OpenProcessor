@@ -26,6 +26,7 @@ mod android;
 mod backup;
 mod browse;
 mod browse_records;
+mod device_records;
 mod error;
 mod hints;
 mod records;
@@ -56,6 +57,7 @@ pub use browse_records::{
     ObjectCount, OriginalFile, Photo, PhotoFile, PhotoHdr, PhotoHint, PhotoInfo, PhotoMedia,
     PhotoPage, PhotoPerson, Placeholder, StoreChange, StoreObserver, TransferListener,
 };
+pub use device_records::{DeviceInfo, DevicePlatform, DeviceStatus, PassState, SettingValue};
 pub use error::PhoneError;
 pub use hints::{
     HintFlush, HintKind, HintPayload, HintReading, Hints, LabelScore, TextLine, TitleDraft,
@@ -64,11 +66,10 @@ pub use hints::{
 };
 pub use records::{
     AssetDescription, AuthMethod, AuthStatus, BackupFailure, BackupStatus, CheckSummary,
-    CoreConfig, DeletedAsset, DeletedPage, DeletionVerdict, DescribeSummary, DeviceInfo,
-    DevicePlatform, DeviceStatus, FailurePage, FailureStage, FileHashes, HeldAsset, HeldPage,
-    Library, ListSummary, LocalResource, PairingPreview, PictureKind, ResourceKind, ServerConfig,
-    SettingValue, StubScenario, SyncSummary, UploadAnswer, UploadKey, UploadPlan, UploadRequest,
-    UploadResult, UploadRole, VerifySummary,
+    CoreConfig, DeletedAsset, DeletedPage, DeletionVerdict, DescribeSummary, FailurePage,
+    FailureStage, FileHashes, HeldAsset, HeldPage, Library, ListSummary, LocalResource,
+    PairingPreview, PictureKind, ResourceKind, ServerConfig, StubScenario, SyncSummary,
+    UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult, UploadRole, VerifySummary,
 };
 pub use shared::{
     ShareDetails, SharedAlbum, SharedAlbumPage, SharedAlbums, SharedPhoto, SharedPhotoPage,

@@ -7,6 +7,7 @@ existed, so the choice machinery changes nothing for it."""
 from __future__ import annotations
 
 import pytest
+from _switch_sets import faces_switch
 from _video_analyse_fakes import facts
 
 from src.domain.video_analysis import SAMPLE_EVERY_S
@@ -36,7 +37,9 @@ def _faces_on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _plan(faces: bool) -> RunChoice:
     inputs = ChoiceInputs(
-        stored_video_choice(None, library_faces=faces, faces_allowed=faces), faces, FACTS
+        stored_video_choice(None, allowed=faces_switch(faces), on=faces_switch(faces)),
+        faces_switch(faces),
+        FACTS,
     )
     plan = plan_for(inputs, facts())
     assert isinstance(plan, RunChoice)
@@ -47,7 +50,13 @@ def _plan(faces: bool) -> RunChoice:
 def test_the_default_choice_states_the_request_the_job_builds_today(faces: bool) -> None:
     """Today's request (plan 13 VC3): the deployment's detector on every class, faces by the switch, 2 s."""
     request = build_request(
-        facts(), State(), path='a.mp4', priority='fresh', plan=_plan(faces), tasks_version=2
+        facts(),
+        State(),
+        path='a.mp4',
+        priority='fresh',
+        plan=_plan(faces),
+        tasks_version=2,
+        crop_encoder=None,
     )
     assert request.want_faces is faces
     assert request.sample_every_s == SAMPLE_EVERY_S
@@ -67,5 +76,5 @@ def test_the_default_choice_runs_the_branches_a_still_runs_today(faces: bool) ->
 
 
 def test_the_preset_full_resolved_by_a_write_is_the_same_choice_as_no_document() -> None:
-    written = resolve_video_choice(preset='full', faces_allowed=True, facts=FACTS)
-    assert written == stored_video_choice(None, library_faces=True, faces_allowed=True)
+    written = resolve_video_choice(preset='full', allowed=faces_switch(True), facts=FACTS)
+    assert written == stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True))

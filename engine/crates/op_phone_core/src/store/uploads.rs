@@ -74,6 +74,8 @@ pub struct DueUpload {
     pub of_image_id: Option<String>,
     /// How many times it failed before.
     pub attempts: u32,
+    /// The name the platform gave the resource (`OP-Name`).
+    pub original_name: Option<String>,
 }
 
 /// Put a resource in the queue (again): queued, no failures, due now.
@@ -203,7 +205,7 @@ pub fn reset_stale_in_flight(conn: &Connection, live: &[String]) -> Result<u64, 
 /// its query plan.
 pub const DUE_SQL: &str =
     "SELECT a.local_ref, a.resource_kind, a.size, a.image_id, a.sha256, u.attempts,
-                o.image_id
+                o.image_id, a.original_name
          FROM uploads u
          JOIN local_assets a ON a.local_ref = u.local_ref AND a.resource_kind = u.resource_kind
          LEFT JOIN local_assets o ON o.local_ref = a.local_ref
@@ -211,14 +213,18 @@ pub const DUE_SQL: &str =
          WHERE u.state = 'queued' AND u.next_attempt_at <= ?1 AND a.state = 'absent'
            AND a.local_deleted_ms IS NULL
            AND (a.resource_kind IN ('photo', 'video', 'alternate_photo')
-                OR (o.image_id IS NOT NULL AND o.state <> 'server_deleted'))
+                OR o.state IN ('present', 'uploaded', 'verified'))
          ORDER BY a.resource_kind NOT IN ('photo', 'video', 'alternate_photo'),
-                  a.created_ms, a.local_ref, a.resource_kind
+                  a.created_ms DESC, a.local_ref DESC, a.resource_kind DESC
          LIMIT ?2";
 
-/// The queued uploads that are due at `now`, originals before members, oldest asset first. A
-/// member is listed only once its original has an image id (it is sent with `OP-Of`), and never
-/// when its asset was erased on the server.
+/// The queued uploads that are due at `now`, originals before members, newest capture first (as Google Photos and
+/// Immich do: what was just taken is backed up first). A
+/// member (a Live Photo's clip, an edit) is listed only once the server holds its original: the
+/// original's upload finished with a 201 (`uploaded`, `verified`), or the library already had it
+/// (`present`). A hashed original has an image id too, but a member sent before the server
+/// accepted it is refused with `upload_original_unknown`. A member is never listed when its asset
+/// was erased on the server.
 ///
 /// # Errors
 ///
@@ -235,11 +241,12 @@ pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, 
             row.get::<_, Option<String>>(4)?,
             row.get::<_, u32>(5)?,
             row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
         ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (local_ref, kind, size, image_id, sha256, attempts, original) = row?;
+        let (local_ref, kind, size, image_id, sha256, attempts, original, original_name) = row?;
         let kind = ResourceKind::parse(&kind).ok_or(StoreError::Unknown {
             what: "resource kind",
             value: kind,
@@ -256,6 +263,7 @@ pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, 
             sha256,
             of_image_id: (role != UploadRole::Original).then_some(original).flatten(),
             attempts,
+            original_name,
         });
     }
     Ok(out)

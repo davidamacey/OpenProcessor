@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from src.domain.processing_choice import ChoiceKind, PresetName, ProcessingStage
 from src.domain.processing_words import AlwaysKey
-from src.domain.staged_analysis import AnalysisScope
+from src.domain.staged_analysis import AbsentScope, AnalysisScope
 from src.domain.video_choice import DEFAULT_SAMPLE_EVERY_S, VideoPresetName, VideoStage
 from src.schemas.curation.cluster_partitions import ClusterRunRequest
 from src.schemas.curation.near_duplicates import NearDupRunRequest
@@ -34,7 +34,9 @@ class ProcessingStages(_Wire):
     embed_crops: bool
     embed_frame: bool
     faces: bool
+    expressions: bool
     ocr: bool
+    plates: bool
     near_duplicates: bool
     signals: bool
     clustering: bool
@@ -53,7 +55,9 @@ class StageOverride(_Wire):
     embed_crops: bool | None = None
     embed_frame: bool | None = None
     faces: bool | None = None
+    expressions: bool | None = None
     ocr: bool | None = None
+    plates: bool | None = None
     near_duplicates: bool | None = None
     signals: bool | None = None
     clustering: bool | None = None
@@ -80,7 +84,8 @@ class ProcessingProposal(_Wire):
         description=(
             'The whole stage set. A set equal to a preset is stored under that preset name, '
             'any other under `custom`. For a library, `faces` is the library setting of the '
-            'same name and is written with it.'
+            'same name and is written with it; `plates` is the plate mode of the privacy settings, '
+            'which this route never writes, so a read answers with the setting as it stands.'
         ),
     )
 
@@ -177,6 +182,7 @@ class BackfillFilter(_Wire):
     missing_status: bool = False
     analysis_pending: list[AnalysisScope] = Field(default_factory=list)
     analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
+    analysis_absent: list[AbsentScope] = Field(default_factory=list)
     open_vocab_status: list[Literal['not_run']] = Field(default_factory=list)
 
 
@@ -194,7 +200,18 @@ class BackfillReprocess(_Wire):
 
     targets: BackfillTargets
     scopes: list[
-        Literal['detect', 'pose', 'open_vocab', 'region', 'embed', 'faces', 'ocr', 'signals']
+        Literal[
+            'detect',
+            'pose',
+            'open_vocab',
+            'region',
+            'embed',
+            'faces',
+            'expressions',
+            'ocr',
+            'signals',
+            'focus',
+        ]
     ]
     region_mode: Literal['redetect', 'reverify'] = 'redetect'
     embed: BackfillEmbed = Field(default_factory=BackfillEmbed)
@@ -275,6 +292,7 @@ class VideoStages(_Wire):
     faces: bool
     embed_frame: bool
     ocr: bool
+    plates: bool
     pose: bool
     open_vocab: bool
 
@@ -291,8 +309,8 @@ class VideoChoiceBody(_Wire):
         default=None,
         description=(
             'The whole stage set. A set equal to a preset is stored under that preset name, any other '
-            'under `custom`. `faces` is on only while the library and the server both allow faces; '
-            'it is never stored here.'
+            'under `custom`. `faces` and `plates` are on only while the library and the server both '
+            'allow them (and `plates` while the detector finds a vehicle); neither is ever stored here.'
         ),
     )
     detector: str | None = Field(

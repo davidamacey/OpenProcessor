@@ -278,10 +278,19 @@ fn a_header_that_claims_too_many_pixels_is_huge_before_any_decoder_allocates() {
 }
 
 #[test]
-fn an_avif_claiming_more_than_the_ceiling_is_refused_by_libheifs_own_limit_first() {
-    // libheif's default `max_image_size_pixels` is the engine's ceiling (2^30): it refuses the
-    // file when the container is read, before the size gates of `admit` are reached
-    assert_eq!(admitted(&avif_claiming(40_000)).err(), Some("decoder"));
+fn an_avif_claiming_more_than_the_ceiling_is_refused_before_any_pixel_is_decoded() {
+    // libheif 1.17 refuses a side over 32768 when it opens the container (`decoder`). From 1.18
+    // libheif enforces its pixel limit (2^30, the engine's ceiling too) only when it decodes
+    // (`ImageItem::decode_image`), so opening succeeds and the engine's own gate answers `huge`
+    // first; the engine image ships libheif 1.23.6 (`heif-info` on this file there opens it and
+    // reports 40000x40000). Either way no decoder runs.
+    let [major, minor, _] = libheif_rs::LibHeif::new().version();
+    let expected = if (major, minor) < (1, 18) {
+        "decoder"
+    } else {
+        "huge"
+    };
+    assert_eq!(admitted(&avif_claiming(40_000)).err(), Some(expected));
 }
 
 #[test]

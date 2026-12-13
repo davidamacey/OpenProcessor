@@ -13,21 +13,20 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-import psycopg
 import pytest
-from _vector_world import _no_scan_of, _plan_run
+from _vector_world import WORLD_TABLES, _no_scan_of, _plan_run, search_world_seed
+from fixtures.seed_cache import Seed, seed_handle
 from test_near_dup_filter import _keys, _pair_groups, _run
 
 from src.db.repos import library_hidden, near_dup_visibility
 
 
 if TYPE_CHECKING:
-    from _vector_world import World
+    import psycopg
     from fixtures.postgres import PgDatabase
 
-pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 PAGE = 100
@@ -55,43 +54,73 @@ def _lineages(conn: psycopg.Connection, run: uuid.UUID) -> list[uuid.UUID]:
     return [r[0] for r in rows]
 
 
-@pytest.fixture(scope='module')
-def sized(pg: PgDatabase, search_world: World) -> Sized:
-    project = search_world.project
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        image_run = _run(conn, project, 'image', 'current')
-        _pair_groups(conn, image_run, 'photos', 'photo_key', project)
-        item_run = _run(conn, project, 'item', 'current')
-        _pair_groups(conn, item_run, 'item_state', 'item_key', project)
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, trashed_at, hidden, revision, updated_at) '
-            'SELECT photo_key, project_id, CASE WHEN photo_key %% 50 = 0 THEN now() END, '
-            'photo_key %% 50 = 1, 1, now() FROM photos WHERE project_id = %s '
-            'ON CONFLICT (photo_key) DO NOTHING',
-            (project,),
-        )
-        for table in ('near_dup_groups', 'near_dup_members', 'photo_state'):
-            conn.execute(f'ANALYZE {table}')
-        photos = _keys(conn, 'photos', 'photo_key', project)[:PAGE]
-        items = _keys(conn, 'items', 'item_key', project)[:PAGE]
-        image_ids = [
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    handle = search_world_seed(conn)
+    project = uuid.UUID(handle['project'])
+    image_run = _run(conn, project, 'image', 'current')
+    _pair_groups(conn, image_run, 'photos', 'photo_key', project)
+    item_run = _run(conn, project, 'item', 'current')
+    _pair_groups(conn, item_run, 'item_state', 'item_key', project)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, trashed_at, hidden, revision, updated_at) '
+        'SELECT photo_key, project_id, CASE WHEN photo_key %% 50 = 0 THEN now() END, '
+        'photo_key %% 50 = 1, 1, now() FROM photos WHERE project_id = %s '
+        'ON CONFLICT (photo_key) DO NOTHING',
+        (project,),
+    )
+    for table in ('near_dup_groups', 'near_dup_members', 'photo_state'):
+        conn.execute(f'ANALYZE {table}')
+    return {
+        **handle,
+        'image_run': str(image_run),
+        'item_run': str(item_run),
+        'image_lineages': [str(x) for x in _lineages(conn, image_run)],
+        'item_lineages': [str(x) for x in _lineages(conn, item_run)],
+        'photos': _keys(conn, 'photos', 'photo_key', project)[:PAGE],
+        'items': _keys(conn, 'items', 'item_key', project)[:PAGE],
+        'image_ids': [
             r[0].hex
             for r in conn.execute(
                 'SELECT image_id FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s',
                 (project, PAGE),
             )
-        ]
-        crop_ids = [
+        ],
+        'crop_ids': [
             r[0].hex
             for r in conn.execute(
                 'SELECT crop_id FROM items WHERE project_id = %s ORDER BY item_key LIMIT %s',
                 (project, PAGE),
             )
-        ]
-        return Sized(
-            project, image_run, item_run, _lineages(conn, image_run), _lineages(conn, item_run),
-            photos, items, image_ids, crop_ids,
-        )  # fmt: skip
+        ],
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        *WORLD_TABLES,
+        'near_dup_runs',
+        'near_dup_groups',
+        'near_dup_members',
+        'photo_state',
+    ),
+)
+
+
+@pytest.fixture(scope='module')
+def sized(pg: PgDatabase) -> Sized:
+    handle = seed_handle(pg, PG_SEED)
+    return Sized(
+        uuid.UUID(handle['project']),
+        uuid.UUID(handle['image_run']),
+        uuid.UUID(handle['item_run']),
+        [uuid.UUID(x) for x in handle['image_lineages']],
+        [uuid.UUID(x) for x in handle['item_lineages']],
+        handle['photos'],
+        handle['items'],
+        handle['image_ids'],
+        handle['crop_ids'],
+    )
 
 
 @pytest.mark.parametrize('level', ['image', 'item'])

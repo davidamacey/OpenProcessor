@@ -15,7 +15,7 @@ import pytest
 from src.db.repos.library_sidecars import SidecarRow
 from src.domain import export_words as words
 from src.schemas.curation.library_tidy import ZipChoice, ZipExportRequest
-from src.services.library import zip_export, zip_job
+from src.services.library import zip_export, zip_job, zip_tags
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -78,13 +78,13 @@ def test_the_zip_offers_four_choices_and_removing_more_is_always_allowed(
     assert 'color profile' in strip.help
 
 
-def test_a_strip_request_is_valid_and_its_sidecar_policy_is_drop() -> None:
+def test_a_strip_request_is_valid_and_has_no_sidecar_policy_because_it_writes_none() -> None:
     body = ZipExportRequest.model_validate(
         {'parts': [{'image_ids': [str(uuid.uuid4())]}], 'location': 'strip'}
     )
     assert body.location == 'strip'
     assert ZipChoice(value='strip', label='x', help='y', allowed=True, reason=None).value == 'strip'
-    assert zip_job.POLICY_OF_CHOICE['strip'] == 'drop'
+    assert 'strip' not in zip_tags.POLICY_OF_CHOICE
 
 
 @pytest.mark.asyncio
@@ -151,8 +151,8 @@ async def test_a_share_zip_has_no_sidecar_numbered_names_and_a_manifest_of_count
     async def paths(*_a: Any) -> dict[int, list[str]]:
         return {}
 
-    monkeypatch.setattr(zip_job.sidecar_repo, 'sidecar_rows', rows)
-    monkeypatch.setattr(zip_job.metadata_repo, 'keyword_paths', paths)
+    monkeypatch.setattr(zip_tags.sidecar_repo, 'sidecar_rows', rows)
+    monkeypatch.setattr(zip_tags.metadata_repo, 'keyword_paths', paths)
     result, _ctx = await _share(world, {'location': choice, 'sidecars': True})
     z = read_zip(world, result)
     assert sorted(z.namelist()) == [
@@ -231,8 +231,8 @@ async def test_the_owners_own_zip_keeps_its_names_and_its_sidecars(
     async def paths(*_a: Any) -> dict[int, list[str]]:
         return {}
 
-    monkeypatch.setattr(zip_job.sidecar_repo, 'sidecar_rows', rows)
-    monkeypatch.setattr(zip_job.metadata_repo, 'keyword_paths', paths)
+    monkeypatch.setattr(zip_tags.sidecar_repo, 'sidecar_rows', rows)
+    monkeypatch.setattr(zip_tags.metadata_repo, 'keyword_paths', paths)
     ctx = Ctx({'location': 'keep', 'sidecars': True})
     result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
     z = read_zip(world, result)

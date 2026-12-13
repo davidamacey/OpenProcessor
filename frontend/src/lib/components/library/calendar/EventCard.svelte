@@ -7,7 +7,7 @@
   import Badge from '$components/ui/Badge.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { EventCard } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
+  import CoveredPicture from '$components/privacy/CoveredPicture.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import {
@@ -35,11 +35,11 @@
     class="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-card bg-surface-2"
   >
     {#if event.cover_url}
-      <img
-        src={resolveApiUrl(event.cover_url)}
-        alt=""
-        loading="lazy"
-        class="size-full object-cover transition duration-200 group-hover:scale-105"
+      <CoveredPicture
+        src={event.cover_url}
+        boxes={event.redact}
+        pending={event.redact_pending}
+        class="size-full transition duration-200 group-hover:scale-105"
       />
     {:else}
       <Icon

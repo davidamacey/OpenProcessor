@@ -72,7 +72,7 @@ def test_the_revision_follows_the_ingest_source_errors_index_and_is_the_head() -
     assert module.revision == '0051_knowledge_graph'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0050_ingest_source_errors_index'
-    # later revisions chain after it; 0068_plate_line_search is the head now
+    # later revisions chain after it; 0070_transcript_link_key is the head now
     assert code_head() == HEAD
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
@@ -209,8 +209,8 @@ def test_the_models_hold_the_widened_lists() -> None:
     for (table, name), added in plan.WIDENED.items():
         in_models = {
             'entities': ENTITY_KINDS,
-            # 0058 appends the two analysers of the library's plate reading
-            'analysers': ANALYSER_KINDS[:-4],
+            # 0058 appends the two analysers of the library's plate reading, 0082 two and 0085 two more
+            'analysers': ANALYSER_KINDS[:-6],
             'memory_details': MEMORY_KINDS,
         }[table]
         assert _list(upgrade_sql(), table, name) == in_models

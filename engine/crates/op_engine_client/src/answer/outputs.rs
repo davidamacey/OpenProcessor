@@ -1,5 +1,5 @@
 //! The tensor groups of the branches: names, datatypes and shapes are
-//! `frame_engine_wire.OUTPUT_DATATYPES`, `BRANCH_OUTPUTS` and the contract's shapes.
+//! `frame_engine_outputs.OUTPUT_DATATYPES`, `BRANCH_OUTPUTS` and the contract's shapes.
 
 use serde::Deserialize;
 
@@ -48,6 +48,9 @@ pub struct Detections {
     pub errors: Vec<DetectorError>,
     /// `[pixels, sum, sum of squares]` of the Laplacian: row 0 the whole frame, then one per box.
     pub blur_sums: Vec<[i64; 3]>,
+    /// `[pixels, dark, bright]`, the grey values at or below 5 and at or above 250: the rows of
+    /// `blur_sums`.
+    pub box_exposure: Vec<[i64; 3]>,
 }
 
 /// A later detector that failed (`detector_errors`); the boxes of the others are still answered.
@@ -133,6 +136,15 @@ pub struct FaceEmbeddings {
     pub embedded: Vec<bool>,
 }
 
+/// `expressions`: per face, in face order, its eyes-closed and smile scores and whether it was judged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceExpressions {
+    /// `[eyes_closed, smile]` per face; NaN for a face that was not judged.
+    pub scores: Vec<[f32; 2]>,
+    /// Per face, whether it was judged.
+    pub expressed: Vec<bool>,
+}
+
 /// `ocr`: one row per text line, in reading order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLines {
@@ -151,12 +163,13 @@ pub struct TextLines {
     pub overflow: i32,
 }
 
-const DETECT: [&str; 8] = [
+const DETECT: [&str; 9] = [
     "det_boxes",
     "det_scores",
     "det_classes",
     "letterbox",
     "blur_sums",
+    "box_exposure",
     "det_source",
     "det_letterbox",
     "detector_errors",
@@ -175,7 +188,7 @@ const REGION: [&str; 4] = [
 ];
 const EMBED_FRAME: [&str; 1] = ["whole_embedding"];
 const EMBED_CROPS: [&str; 2] = ["crop_embeddings", "crop_embedded"];
-const BOXES_CROPS: [&str; 1] = ["blur_sums"];
+const BOXES_CROPS: [&str; 2] = ["blur_sums", "box_exposure"];
 const CROPS: [&str; 1] = ["crop_jpegs"];
 const FACES: [&str; 5] = [
     "face_boxes",
@@ -185,6 +198,7 @@ const FACES: [&str; 5] = [
     "face_overflow",
 ];
 const FACE_EMBED: [&str; 2] = ["face_embeddings", "face_embedded"];
+const EXPRESSIONS: [&str; 2] = ["face_expressions", "face_expressed"];
 const OCR: [&str; 6] = [
     "ocr_quads",
     "ocr_texts",
@@ -193,7 +207,7 @@ const OCR: [&str; 6] = [
     "ocr_det_scores",
     "ocr_overflow",
 ];
-const SIGNALS: [&str; 2] = ["quality_sums", "colour_counts"];
+const SIGNALS: [&str; 3] = ["quality_sums", "colour_counts", "sharpness_grid"];
 const DERIVATIVES: [&str; 1] = ["derivative_jpegs"];
 
 /// Whether `plan` cuts its crops from the request's `boxes` (it runs `embed_crops` or has `crops:
@@ -216,6 +230,7 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
             Branch::EmbedCrops => EMBED_CROPS.as_slice(),
             Branch::Faces => FACES.as_slice(),
             Branch::FaceEmbed => FACE_EMBED.as_slice(),
+            Branch::Expressions => EXPRESSIONS.as_slice(),
             Branch::Ocr => OCR.as_slice(),
             Branch::Region => REGION.as_slice(),
             Branch::Signals => SIGNALS.as_slice(),
@@ -292,6 +307,9 @@ fn read_detections(t: &Outputs<'_>) -> Result<Detections, AnswerError> {
             name: "detector_errors",
             detail: e.to_string(),
         })?;
+    let blur_sums = t.rows::<i64, 3>("blur_sums")?;
+    let box_exposure = t.rows::<i64, 3>("box_exposure")?;
+    same_length("box_exposure", &[blur_sums.len(), box_exposure.len()])?;
     Ok(Detections {
         boxes,
         scores,
@@ -300,7 +318,8 @@ fn read_detections(t: &Outputs<'_>) -> Result<Detections, AnswerError> {
         letterbox,
         letterboxes,
         errors,
-        blur_sums: t.rows::<i64, 3>("blur_sums")?,
+        blur_sums,
+        box_exposure,
     })
 }
 
@@ -450,7 +469,13 @@ pub(super) fn read_into(
         })?;
     }
     if cuts_given_boxes(plan) {
-        answer.box_blur_sums = group(t, &BOXES_CROPS, || t.rows::<i64, 3>("blur_sums"))?;
+        let rows = group(t, &BOXES_CROPS, || {
+            let blur = t.rows::<i64, 3>("blur_sums")?;
+            let exposure = t.rows::<i64, 3>("box_exposure")?;
+            same_length("box_exposure", &[blur.len(), exposure.len()])?;
+            Ok((blur, exposure))
+        })?;
+        (answer.box_blur_sums, answer.box_exposure) = rows.unzip();
     }
     if plan.crops == CropsMode::Inline {
         answer.crop_jpegs = group(t, &CROPS, || t.byte_items("crop_jpegs"))?;
@@ -464,6 +489,14 @@ pub(super) fn read_into(
                 vectors: t.matrix("face_embeddings")?,
                 embedded: t.list::<bool>("face_embedded")?,
             })
+        })?;
+    }
+    if plan.runs(Branch::Expressions) {
+        answer.face_expressions = group(t, &EXPRESSIONS, || {
+            let scores = t.rows::<f32, 2>("face_expressions")?;
+            let expressed = t.list::<bool>("face_expressed")?;
+            same_length("face_expressed", &[scores.len(), expressed.len()])?;
+            Ok(FaceExpressions { scores, expressed })
         })?;
     }
     if plan.runs(Branch::Ocr) {
@@ -516,6 +549,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             plan.runs(Branch::FaceEmbed),
             answer.face_embeddings.is_some(),
             FACE_EMBED[0],
+        ),
+        (
+            plan.runs(Branch::Expressions),
+            answer.face_expressions.is_some(),
+            EXPRESSIONS[0],
         ),
         (plan.runs(Branch::Ocr), answer.text.is_some(), OCR[0]),
         (

@@ -1,6 +1,6 @@
-"""``0071_project_processing``: the column of the processing choice, up and down.
+"""``0073_project_processing``: the column of the processing choice, up and down.
 
-The installed state is the fresh head with ``0071`` taken away by Alembic's downgrade. Upgraded, a row that
+The installed state is the fresh head with ``0073`` taken away by Alembic's downgrade. Upgraded, a row that
 never stored a choice has NULL in the column (which reads as ``full``), no row changes, the catalogue equals a
 fresh head's, and the downgrade drops only the column. The store on a real row is
 ``tests/db/test_processing_store.py``.
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0070_model_suppression_settings'
+PREVIOUS = '0072_model_suppression_settings'
 
 
 def _downgrade_to(pg: PgDatabase, revision: str) -> None:

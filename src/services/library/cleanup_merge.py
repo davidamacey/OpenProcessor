@@ -41,12 +41,13 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import (
     library_cleanup as repo,
     library_edited_copies as edits_repo,
+    library_raw_pairs as raw_repo,
     library_stacks as stacks_repo,
 )
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.records import save_label_operation
 from src.db.session import async_session_factory, project_tx
-from src.domain import cleanup as rules, edited_copies as edit_rule
+from src.domain import cleanup as rules, edited_copies as edit_rule, raw_pairs as raw_rule
 from src.domain.claim_builders_entity import member_added
 from src.domain.claim_builders_library_meta import place_corrected, text_set
 from src.domain.claim_builders_library_photo import favourite_set, trashed
@@ -79,7 +80,7 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -162,6 +163,16 @@ def _groups_with_edits(
     }
 
 
+def _groups_with_raw_pairs(
+    groups: Sequence[repo.MergeGroup], facts: Mapping[int, raw_rule.Facts]
+) -> set[uuid.UUID]:
+    """The groups holding a camera RAW and its still of one shot (the RAW-pair rule's first three tests):
+    one photo's two files, whatever the group's reason says."""
+    return {
+        g.group_id for g in groups if raw_rule.holds_pair(facts[k] for k in g.members if k in facts)
+    }
+
+
 async def _plans(
     session: AsyncSession, project: uuid.UUID, lists: _Lists, groups: Sequence[repo.MergeGroup]
 ) -> list[_Plan]:
@@ -183,6 +194,7 @@ async def _plans(
     edited = _groups_with_edits(
         candidates, await edits_repo.candidate_pairs(session, project, members)
     )
+    paired = _groups_with_raw_pairs(candidates, await raw_repo.facts(session, project, members))
     plans = []
     for g in candidates:
         top = tops.get(g.group_id)
@@ -197,7 +209,11 @@ async def _plans(
             continue
         view = rules.StackView(g.has_holdout, _member(marks[top.photo_key], collections), spares)
         skip = rules.skip_reason(
-            view, locked=False, protected=protected, holds_edit=g.group_id in edited
+            view,
+            locked=False,
+            protected=protected,
+            holds_edit=g.group_id in edited,
+            holds_raw_pair=g.group_id in paired,
         )
         plans.append(_Plan(g, view, rules.gains(view.keeper, spares), skip))
     return plans

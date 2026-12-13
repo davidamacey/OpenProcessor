@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _switch_sets import faces_switch
 
 from src.config import DetectionProfile
 from src.config.settings import TritonModelConfig
@@ -44,9 +45,9 @@ def _service(recipe: IngestRecipe, *, fill: int = 114) -> Any:
 
 
 def _library(*off: ProcessingStage, preset: Any = 'full') -> IngestRecipe:
-    choice = resolve_choice('library', preset=preset, faces_enabled=True)
+    choice = resolve_choice('library', preset=preset, allowed=faces_switch(True))
     if off:
-        choice = narrow(choice, dict.fromkeys(off, False), faces_enabled=True).choice
+        choice = narrow(choice, dict.fromkeys(off, False)).choice
     return curation_recipe(install_encoder(), choice, LibraryValues())
 
 
@@ -60,6 +61,7 @@ EVERYTHING = (
     'embed_crops',
     'faces',
     'face_embed',
+    'expressions',
     'ocr',
     'signals',
 )
@@ -74,7 +76,7 @@ def test_full_runs_every_library_branch() -> None:
     [
         ('detect_and_label', ('detect',)),
         ('detect_cluster_label', ('detect', 'embed_crops')),
-        ('like_immich', ('embed_frame', 'faces', 'face_embed', 'ocr')),
+        ('photo_library', ('embed_frame', 'faces', 'face_embed', 'ocr')),
     ],
 )
 def test_each_preset_gives_its_exact_engine_plan(preset: Any, expected: tuple[str, ...]) -> None:
@@ -82,7 +84,7 @@ def test_each_preset_gives_its_exact_engine_plan(preset: Any, expected: tuple[st
 
 
 def test_a_workspace_plan_is_detection_and_vectors_only() -> None:
-    choice = resolve_choice('workspace', preset='full', faces_enabled=True)
+    choice = resolve_choice('workspace', preset='full', allowed=faces_switch(True))
     recipe = curation_recipe(None, choice)
     assert _branches(recipe, library=False) == ('detect', 'embed_frame', 'embed_crops')
 
@@ -190,7 +192,7 @@ def test_a_pe_library_and_a_workspace_plan_their_own_encoders(
 ) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
     library = ingest_engine_plan(_service(_library()), library=True)
-    workspace_choice = resolve_choice('workspace', preset='full', faces_enabled=True)
+    workspace_choice = resolve_choice('workspace', preset='full', allowed=faces_switch(True))
     workspace = ingest_engine_plan(_service(curation_recipe(None, workspace_choice)), library=False)
     assert library.embed is not None
     assert library.embed.model == TritonModelConfig.PE_IMAGE_MODEL
@@ -202,7 +204,7 @@ def test_a_pe_library_and_a_workspace_plan_their_own_encoders(
 def test_the_recipe_route_follows_the_kind() -> None:
     assert _library().route == 'library_ingest'
     workspace = curation_recipe(
-        None, resolve_choice('workspace', preset='full', faces_enabled=True)
+        None, resolve_choice('workspace', preset='full', allowed=faces_switch(True))
     )
     assert workspace.route == 'curation_ingest'
 
@@ -216,7 +218,7 @@ def test_every_preset_of_a_kind_is_a_plan_the_route_accepts(kind: ChoiceKind) ->
         chosen = stages[kind]
         if chosen is None:
             continue
-        choice = resolve_choice(kind, stages=chosen, faces_enabled=True)
+        choice = resolve_choice(kind, stages=chosen, allowed=faces_switch(True))
         recipe = curation_recipe(install_encoder() if kind == 'library' else None, choice)
         assert set(recipe.plan.branches) <= ALLOWED[recipe.route]
 

@@ -237,6 +237,9 @@ _SHARE_RECIPIENT = {
         f'{_SHARED_PHOTO}/preview',
         f'{_SHARED_PHOTO}/full',
         f'{_SHARED_PHOTO}/download',
+        f'{_SHARED_ALBUM}/videos/{{image_id}}/playback',
+        f'{_SHARED_ALBUM}/videos/{{image_id}}/file',
+        f'{_SHARED_ALBUM}/videos/{{image_id}}/download',
     ),
     # chapter 17's phone: an album shared with the person, read from their own library's phone routes
     **_routes(
@@ -322,6 +325,9 @@ _SHARED = {
         '/curation/shared/partners/{partner_id}/photos/{image_id}/preview',
         '/curation/shared/partners/{partner_id}/photos/{image_id}/full',
         '/curation/shared/partners/{partner_id}/photos/{image_id}/download',
+        '/curation/shared/partners/{partner_id}/videos/{image_id}/playback',
+        '/curation/shared/partners/{partner_id}/videos/{image_id}/file',
+        '/curation/shared/partners/{partner_id}/videos/{image_id}/download',
     ),
 }
 
@@ -337,6 +343,9 @@ _LINK = {
         '/curation/s/{link_id}/photos/{image_id}/preview',
         '/curation/s/{link_id}/photos/{image_id}/full',
         '/curation/s/{link_id}/photos/{image_id}/download',
+        '/curation/s/{link_id}/videos/{image_id}/playback',
+        '/curation/s/{link_id}/videos/{image_id}/file',
+        '/curation/s/{link_id}/videos/{image_id}/download',
     ),
     **_routes('link', 'PUT', '/curation/s/{link_id}/me'),
     **_routes('link', 'POST', '/curation/s/{link_id}/zip'),

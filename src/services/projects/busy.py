@@ -16,12 +16,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.config.job_kinds import KINDS
 from src.config.project_context import ProjectHasNoIdError
 from src.db.engine import get_poll_engine
+from src.db.repos import project_busy
 from src.db.session import sync_deployment_tx
 from src.domain import job_states
 
@@ -45,23 +45,12 @@ class JobRef:
     label: str | None = None
 
 
-_ACTIVE_JOBS = text(
-    'SELECT j.id, j.kind, j.started_at FROM jobs j WHERE j.status = ANY(:active) AND '
-    '(j.project_id = :project OR EXISTS (SELECT 1 FROM combine_sources s '
-    'WHERE s.job_id = j.id AND s.source_project_id = :project) OR EXISTS (SELECT 1 FROM '
-    'combine_runs r WHERE r.job_id = j.id AND r.target_project_id = :project)) '
-    'ORDER BY j.created_at, j.id'
-)
-
-
 def _active_job_rows(record: ProjectRecord) -> list[JobRef]:
     """The project's active jobs, including combine runs that read it as a source or write it as the target."""
     if record.id is None:
         raise ProjectHasNoIdError(f"project '{record.slug}' has no database id")
     with Session(get_poll_engine()) as session, sync_deployment_tx(session, 'project busy check'):
-        found = session.execute(
-            _ACTIVE_JOBS, {'active': sorted(job_states.ACTIVE), 'project': record.id}
-        )
+        found = project_busy.active_jobs(session, record.id, job_states.ACTIVE)
         return [
             JobRef(
                 kind=row.kind,

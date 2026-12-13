@@ -5,7 +5,8 @@
     "branch_status"
   ],
   "boxes_crops_outputs": [
-    "blur_sums"
+    "blur_sums",
+    "box_exposure"
   ],
   "boxes_zero_rows_allowed": true,
   "branch_error_reasons": [
@@ -21,6 +22,7 @@
       "det_classes",
       "letterbox",
       "blur_sums",
+      "box_exposure",
       "det_source",
       "det_letterbox",
       "detector_errors"
@@ -31,6 +33,10 @@
     ],
     "embed_frame": [
       "whole_embedding"
+    ],
+    "expressions": [
+      "face_expressions",
+      "face_expressed"
     ],
     "face_embed": [
       "face_embeddings",
@@ -65,7 +71,8 @@
     ],
     "signals": [
       "quality_sums",
-      "colour_counts"
+      "colour_counts",
+      "sharpness_grid"
     ]
   },
   "branch_states": [
@@ -80,6 +87,7 @@
     "embed_crops",
     "faces",
     "face_embed",
+    "expressions",
     "ocr",
     "region",
     "signals"
@@ -89,6 +97,7 @@
     "detect",
     "embed_crops",
     "embed_frame",
+    "expressions",
     "face_embed",
     "faces",
     "ocr",
@@ -562,6 +571,14 @@
       ]
     },
     {
+      "datatype": "INT64",
+      "name": "box_exposure",
+      "shape": [
+        -1,
+        3
+      ]
+    },
+    {
       "datatype": "BYTES",
       "name": "crop_jpegs",
       "shape": [
@@ -617,6 +634,21 @@
     {
       "datatype": "BOOL",
       "name": "face_embedded",
+      "shape": [
+        -1
+      ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "face_expressions",
+      "shape": [
+        -1,
+        2
+      ]
+    },
+    {
+      "datatype": "BOOL",
+      "name": "face_expressed",
       "shape": [
         -1
       ]
@@ -731,6 +763,15 @@
       ]
     },
     {
+      "datatype": "INT64",
+      "name": "sharpness_grid",
+      "shape": [
+        -1,
+        -1,
+        3
+      ]
+    },
+    {
       "datatype": "FP32",
       "name": "pose_boxes",
       "shape": [
@@ -795,6 +836,10 @@
       "inline",
       "none"
     ],
+    "expression_columns": [
+      "eyes_closed",
+      "smile"
+    ],
     "faults": [
       "bad_json",
       "bad_version",
@@ -822,6 +867,7 @@
       "version_other_than_the_integer": "bad_version"
     },
     "max_detectors": 8,
+    "max_given_faces": 512,
     "ocr_det_limits": [
       "min",
       "max"
@@ -948,6 +994,7 @@
   "size_output": "size",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/frame_engine_outputs.py",
     "src/domain/frame_engine_derived.py",
     "src/domain/frame_engine_detectors.py",
     "src/domain/frame_engine_suppression.py",
@@ -974,6 +1021,9 @@
     "embed_frame": "embed_frame",
     "embed_pe_crops": "embed_crops",
     "embed_pe_frame": "embed_frame",
+    "expression_crop": "expressions",
+    "expression_landmarks": "expressions",
+    "expression_scores": "expressions",
     "face_align": "face_embed",
     "face_blur": "faces",
     "face_detect": "faces",
@@ -1009,6 +1059,9 @@
     "face_align",
     "face_embed",
     "face_blur",
+    "expression_crop",
+    "expression_landmarks",
+    "expression_scores",
     "ocr_prep",
     "ocr_detect",
     "ocr_boxes",
@@ -1072,7 +1125,7 @@
           ]
         }
       ],
-      "max_batch_size": 128,
+      "max_batch_size": 32,
       "name": "arcface_w600k_r50_uint8",
       "outputs": [
         {
@@ -1080,6 +1133,59 @@
           "name": "output",
           "shape": [
             512
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "values",
+          "shape": [
+            4864
+          ]
+        }
+      ],
+      "max_batch_size": 64,
+      "name": "blendshape_v2",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "expressions",
+          "shape": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            256,
+            256
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "facemesh_v2",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "landmarks",
+          "shape": [
+            1434
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "presence",
+          "shape": [
+            1
           ]
         }
       ]
@@ -1118,7 +1224,7 @@
           ]
         }
       ],
-      "max_batch_size": 64,
+      "max_batch_size": 8,
       "name": "mobileclip2_s2_text_encoder",
       "outputs": [
         {
@@ -1221,7 +1327,7 @@
           ]
         }
       ],
-      "max_batch_size": 32,
+      "max_batch_size": 8,
       "name": "pe_b16_text_encoder",
       "outputs": [
         {
@@ -1387,7 +1493,7 @@
           ]
         }
       ],
-      "max_batch_size": 32,
+      "max_batch_size": 8,
       "name": "pe_text_encoder",
       "outputs": [
         {
@@ -1467,7 +1573,7 @@
           ]
         }
       ],
-      "max_batch_size": 64,
+      "max_batch_size": 16,
       "name": "scrfd_10g_bnkps",
       "outputs": [
         {
@@ -1556,7 +1662,7 @@
           ]
         }
       ],
-      "max_batch_size": 64,
+      "max_batch_size": 16,
       "name": "scrfd_10g_bnkps_uint8",
       "outputs": [
         {
@@ -1670,7 +1776,7 @@
           ]
         }
       ],
-      "max_batch_size": 32,
+      "max_batch_size": 16,
       "name": "yolo26_small_trt",
       "outputs": [
         {

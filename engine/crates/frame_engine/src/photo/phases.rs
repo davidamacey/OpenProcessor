@@ -3,9 +3,10 @@
 //! late round 1, round 2 of the early branches (the renditions start after it), the settle and
 //! round 2 of the late ones, then the finish of every branch.
 //!
-//! The detector's branches are always early; `faces` (with `face_embed`) and `ocr` are early or
-//! late as the plan's `if_detected` makes them (`late.rs`). A branch is one or the other, so each
-//! of their phases runs once, in its place.
+//! The detector's branches are always early; `faces` (with `face_embed` and `expressions`) and `ocr`
+//! are early or late as the plan's `if_detected` makes them (`late.rs`). A branch is one or the
+//! other, so each of their phases runs once, in its place. `expressions` with `given` faces needs no
+//! settle: its round 2 follows the early branches'.
 
 use std::sync::Arc;
 
@@ -13,11 +14,13 @@ use super::calls::CallId;
 use super::cut::Cut;
 use super::derived_flow::{CutsInFlight, rendition_specs};
 use super::device::Device;
+use super::expressions::ExpressionRound2;
 use super::faces::FaceRound2;
 use super::renditions::RenditionsInFlight;
 use super::rounds::{Round1, Round2, Work};
 use super::text::TextRound2;
 use super::{Runs, Stop};
+use crate::branches::expressions::{faces_of, given_faces};
 use crate::branches::faces::DetCall;
 use crate::branches::faces::scrfd::Faces;
 use crate::branches::ocr::Settled;
@@ -50,6 +53,7 @@ struct Settles {
 #[derive(Default)]
 struct Rounds2 {
     faces: Option<FaceRound2>,
+    expressions: Option<ExpressionRound2>,
     text: Option<TextRound2>,
 }
 
@@ -59,6 +63,7 @@ pub(super) struct Later {
     cut: bool,
     round2: Round2,
     faces: Option<FaceRound2>,
+    expressions: Option<ExpressionRound2>,
     text: Option<TextRound2>,
     renditions: Option<RenditionsInFlight>,
     cuts: CutsInFlight,
@@ -105,10 +110,12 @@ impl<D: Device> Work<'_, D> {
                 crop_calls: Vec::new(),
                 picked: Vec::new(),
                 blur: None,
+                exposure: None,
                 jpegs: Vec::new(),
             },
         };
         let first = self.round2_conditional(plan, runs, settled, &frame).await?;
+        let given = self.round2_given(plan, runs, &frame).await?;
         let renditions = self.start_renditions(&rendition_specs(photo), &frame)?;
         let cuts = self.start_cuts(&frame)?;
         let settled = self
@@ -123,6 +130,7 @@ impl<D: Device> Work<'_, D> {
             cut: cut.is_some(),
             round2,
             faces: first.faces.or(then.faces),
+            expressions: first.expressions.or(then.expressions).or(given),
             text: first.text.or(then.text),
             renditions,
             cuts,
@@ -196,11 +204,41 @@ impl<D: Device> Work<'_, D> {
         let mut out = Rounds2::default();
         if let Some(f) = &settled.faces {
             out.faces = Some(self.round2_faces(plan, runs, f, frame).await?);
+            if let (true, true, Some(spec)) = (
+                runs.expressions,
+                self.answers.running("expressions"),
+                &plan.expressions,
+            ) {
+                let faces = faces_of(f);
+                out.expressions = Some(self.round2_expressions(spec, &faces, frame).await?);
+            }
         }
         if let Some(t) = settled.text {
             out.text = Some(self.round2_ocr(plan, t, frame).await?);
         }
         Ok(out)
+    }
+}
+
+impl<D: Device> Work<'_, D> {
+    /// Round 2 of `expressions` in `given` mode: the plan's stored faces, mapped from the photo's
+    /// pixels to the frame's. `None` in ingest mode or when the branch does not run.
+    async fn round2_given(
+        &mut self,
+        plan: &EnginePlan,
+        runs: &Runs,
+        frame: &Arc<D::Frame>,
+    ) -> Result<Option<ExpressionRound2>, Stop> {
+        let Some((spec, given)) = plan
+            .expressions
+            .as_ref()
+            .and_then(|e| e.given.as_ref().map(|g| (e, g)))
+            .filter(|_| runs.expressions)
+        else {
+            return Ok(None);
+        };
+        let faces = given_faces(given, self.photo, self.size);
+        Ok(Some(self.round2_expressions(spec, &faces, frame).await?))
     }
 }
 
@@ -218,6 +256,9 @@ impl Later {
     ) -> Result<(), Stop> {
         if let Some(r) = self.faces {
             work.finish_faces(runs, r).await?;
+        }
+        if let Some(r) = self.expressions {
+            work.finish_expressions(r).await?;
         }
         if let Some(t) = self.text {
             work.finish_ocr(t, dictionary).await?;

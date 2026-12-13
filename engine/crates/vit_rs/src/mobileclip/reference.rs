@@ -249,7 +249,7 @@ pub fn forward(
     let size = spec.size();
     if image.len() != 3 * size * size {
         return Err(ReferenceError::Image {
-            size,
+            hw: (size, size),
             want: 3 * size * size,
             got: image.len(),
         });

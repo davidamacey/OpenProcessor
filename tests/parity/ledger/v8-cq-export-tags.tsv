@@ -1,0 +1,3 @@
+# Lane v8-cq-export-tags (plan 17 CQ4): two tests renamed with the change of the front call location_copy to export_copy and of the strip sidecar rule.
+tests/library/test_zip_redaction.py::test_a_covered_photo_gets_no_location_copy_and_no_sidecar_whatever_the_choice	python: tests/library/test_zip_redaction.py::test_a_covered_photo_gets_no_rewritten_copy_under_strip_and_no_sidecar_whatever_the_choice
+tests/library/test_zip_strip.py::test_a_strip_request_is_valid_and_its_sidecar_policy_is_drop	python: tests/library/test_zip_strip.py::test_a_strip_request_is_valid_and_has_no_sidecar_policy_because_it_writes_none

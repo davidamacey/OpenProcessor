@@ -14,7 +14,7 @@ use op_phone_core::store::{Store, albums, checkpoints, photos, shared};
 use op_phone_core::stub::{Scenario, StubTransport};
 use op_phone_core::wire::{
     APP_KINDS, CheckItem, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportItem,
-    Platform, VerifyItem,
+    PassState, Platform, VerifyItem,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -104,6 +104,10 @@ async fn every_route_the_app_calls_answers_with_its_contract_example() {
         last_backup_at: None,
         last_error: None,
         settings: BTreeMap::default(),
+        in_flight: 0,
+        pass_total: 0,
+        pass_state: PassState::Idle,
+        pass_started_at: None,
     };
     let device = client.put_device(&report, &none).await.unwrap();
     assert_eq!(

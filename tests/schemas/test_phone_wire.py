@@ -572,7 +572,7 @@ def test_the_hint_answer_counts_what_it_dropped_with_a_served_sentence() -> None
 
 
 def test_the_photo_detail_serves_the_hdr_kind_with_its_word_and_the_phone_hints() -> None:
-    from src.schemas.curation.library_organise import PhotoDetail
+    from src.schemas.curation.library_photo_detail import PhotoDetail
 
     body = sample(PhotoDetail)
     assert {'hdr_kind', 'hdr_label', 'phone_hints'} <= set(body)
@@ -706,7 +706,7 @@ def test_the_feature_sentences_are_served_words() -> None:
         'title_drafts_off',
         'title_facts_changed',
     }
-    assert set(phone_words.HINT_WORDS) == {'hint_photo_not_in_view'}
+    assert set(phone_words.HINT_WORDS) == {'hint_photo_not_in_view', 'hint_kind_not_kept'}
     for sentence in [*phone_words.FEATURE_REFUSAL_WORDS.values(), *phone_words.HINT_WORDS.values()]:
         assert sentence.strip().endswith('.')
 

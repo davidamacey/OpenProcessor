@@ -173,14 +173,14 @@ def test_text_all_removes_every_line_and_the_words_in_the_search_copy(
     first = _run(purges.erase_all_text(job, world.project))
     again = _run(purges.erase_all_text(job, world.project))
 
-    assert first == again == {'text_lines': lines}
+    assert first == again == {'text_lines': lines, 'phone_hints': 0}
     ((left,),) = _rows(pg, 'SELECT count(*) FROM text_lines WHERE project_id = %s', world.project)
     assert left == 0
     assert _word_hits(pg, world.project) == 0
     ((kept,),) = _rows(pg, 'SELECT count(*) FROM text_lines WHERE project_id = %s', other.project)
     assert kept == lines
     assert _word_hits(pg, other.project) == 3
-    assert _audit(pg, 'ocr')[-1] == {'text_lines': lines}
+    assert _audit(pg, 'ocr')[-1] == {'text_lines': lines, 'phone_hints': 0}
     assert _counts(pg, world.project)['photos'] == 3
 
 
@@ -214,3 +214,136 @@ def test_text_all_marks_the_text_read_row_skipped_so_the_keep_out_band_fails_clo
     )
     assert _rows(pg, states, world.project) == [('skipped', 'text_erased', len(world.photos))]
     assert _rows(pg, states, other.project) == [('done', None, len(other.photos))]
+
+
+_HINT_PAYLOADS = {
+    'labels': '{"labels": []}',
+    'aesthetics': '{"name": "overallScore", "value": 0.2}',
+    'quality': '{"name": "faceCaptureQuality", "value": 0.5}',
+    'text': '{"lines": []}',
+}
+
+
+def _seed_hints(pg: Any, world: World) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for photo in world.photos:
+            for kind, payload in _HINT_PAYLOADS.items():
+                conn.execute(
+                    'INSERT INTO phone_hints (photo_key, kind, project_id, model, payload) '
+                    "VALUES (%s, %s, %s, 'Vision, iOS 26.1', %s::jsonb)",
+                    (photo, kind, world.project, payload),
+                )
+
+
+def _hint_kinds(pg: Any, project: uuid.UUID) -> list[tuple[str, int]]:
+    return _rows(
+        pg,
+        'SELECT kind, count(*) FROM phone_hints WHERE project_id = %s GROUP BY kind ORDER BY kind',
+        project,
+    )
+
+
+@pytest.mark.parametrize('chunk', [1000, 2])
+def test_faces_all_removes_the_face_quality_hints_a_phone_read_and_no_other_kind(
+    pg: Any, monkeypatch: pytest.MonkeyPatch, chunk: int
+) -> None:
+    monkeypatch.setattr(runner, 'CHUNK', chunk)
+    world: World = _world(pg, f'purge-faces-hints-{chunk}')
+    other: World = _world(pg, f'purge-faces-hints-other-{chunk}')
+    for w in (world, other):
+        _seed_hints(pg, w)
+    n = len(world.photos)
+
+    done = _run(purges.erase_all_faces(_job(pg, world.project), world.project))
+
+    assert done['phone_hints'] == n
+    assert _hint_kinds(pg, world.project) == [('aesthetics', n), ('labels', n), ('text', n)]
+    assert [k for k, _ in _hint_kinds(pg, other.project)] == [
+        'aesthetics', 'labels', 'quality', 'text'
+    ]  # fmt: skip
+    assert _audit(pg, 'faces')[-1]['phone_hints'] == n
+
+
+def test_text_all_removes_the_text_hints_a_phone_read_and_no_other_kind(pg: Any) -> None:
+    world: World = _world(pg, 'purge-text-hints')
+    other: World = _world(pg, 'purge-text-hints-other')
+    for w in (world, other):
+        _seed_hints(pg, w)
+    n = len(world.photos)
+
+    done = _run(purges.erase_all_text(_job(pg, world.project), world.project))
+
+    assert done == {'text_lines': 0, 'phone_hints': n}
+    assert _hint_kinds(pg, world.project) == [('aesthetics', n), ('labels', n), ('quality', n)]
+    assert len(_hint_kinds(pg, other.project)) == 4
+
+
+def test_the_purges_find_a_project_that_holds_only_a_hint(pg: Any) -> None:
+    from src.db.repos import erasure_purges
+    from src.db.session import async_session_factory, deployment_tx
+
+    world: World = _world(pg, 'purge-hint-only')
+    _seed_hints(pg, world)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM text_lines WHERE project_id = %s', (world.project,))
+
+    async def listed() -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+        async with (
+            async_session_factory()() as session,
+            deployment_tx(session, 'test: the projects a purge must visit'),
+        ):
+            return (
+                await erasure_purges.projects_with_faces(session),
+                await erasure_purges.projects_with_text(session),
+            )
+
+    faces, text = _run(listed())
+    assert world.project in faces
+    assert world.project in text
+
+
+def _seed_expressions(pg: Any, world: World) -> None:
+    """Scores on the faces, a counts row and a ``face_expressions`` ledger row for each photo (plan 17 section 3.7)."""
+    from _storage_seed import analyser
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        judge = analyser(conn, 'face_expressions', 'purge-test')
+        conn.execute(
+            'UPDATE faces SET eyes_closed = 0.9, smile = 0.1 WHERE project_id = %s',
+            (world.project,),
+        )
+        for photo in world.photos:
+            conn.execute(
+                'INSERT INTO photo_face_traits (photo_key, project_id, analyser_id, judged_faces, '
+                'closed_faces, smiling_faces) VALUES (%s, %s, %s, 1, 1, 0)',
+                (photo, world.project, judge),
+            )
+            conn.execute(
+                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+                "VALUES (%s, %s, 'face_expressions', %s, 'done')",
+                (photo, world.project, judge),
+            )
+
+
+@pytest.mark.parametrize('chunk', [1000, 1])
+def test_faces_all_removes_the_scores_the_counts_and_the_ledger_rows_of_the_expressions(
+    pg: Any, monkeypatch: pytest.MonkeyPatch, chunk: int
+) -> None:
+    monkeypatch.setattr(runner, 'CHUNK', chunk)
+    world: World = _world(pg, f'purge-faces-expr-{chunk}')
+    other: World = _world(pg, f'purge-faces-expr-other-{chunk}')
+    _seed_expressions(pg, world)
+    _seed_expressions(pg, other)
+    job = _job(pg, world.project)
+
+    done = _run(purges.erase_all_faces(job, world.project))
+
+    assert done['face_traits'] == len(world.photos)
+    for table, kind in (('photo_face_traits', None), ('analysis_ledger', 'face_expressions')):
+        where = 'project_id = %s' + ('' if kind is None else f" AND kind = '{kind}'")
+        ((left,),) = _rows(pg, f'SELECT count(*) FROM {table} WHERE {where}', world.project)
+        assert left == 0, table
+        ((kept,),) = _rows(pg, f'SELECT count(*) FROM {table} WHERE {where}', other.project)
+        assert kept == len(other.photos), table
+    assert _audit(pg, 'faces')[-1]['face_traits'] == len(world.photos)
+    assert _counts(pg, world.project)['photos'] == 3

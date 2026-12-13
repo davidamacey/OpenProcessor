@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.db.queries.keyset import SortKey, keyset_clause, order_terms, sort_spec
 from src.db.repos.sum_cluster_sql import CLUSTER_TABS
 from src.domain import review_tabs
 from src.domain.derived_keys import cache_key
@@ -29,7 +30,7 @@ from src.domain.item_geometry import crop_revision
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -135,9 +136,17 @@ CROSS JOIN LATERAL (
   ORDER BY m.score DESC NULLS LAST, m.subject_key DESC LIMIT :per) r
 ORDER BY u.ord, r.score DESC NULLS LAST, r.subject_key DESC"""
 )
+CLUSTER_PAGE_SORT: Final = sort_spec(
+    'cluster_representatives',
+    [SortKey('c.n_live', 'bigint', 'desc')],
+    tiebreak='c.cluster_uid',
+    tiebreak_kind='uuid',
+    opposite=True,
+)
+"""Live size, largest first, then the cluster: the page order and its keyset (``k0``, ``k1``)."""
 _CLUSTER_PAGE = (
-    'SELECT c.cluster_uid FROM sum_cluster_card c WHERE c.partition_id = :part AND c.n_live > 0 {class_test}'
-    'ORDER BY c.n_live DESC, c.cluster_uid OFFSET :off LIMIT :lim'
+    'SELECT {select} FROM sum_cluster_card c WHERE c.partition_id = :part AND c.n_live > 0 {class_test}'
+    '{after}ORDER BY {order} LIMIT :lim'
 )
 _HAS_CLASS = (
     'AND EXISTS (SELECT 1 FROM sum_cluster_class_now k WHERE k.partition_id = c.partition_id '
@@ -357,16 +366,23 @@ async def cluster_page(
     part: uuid.UUID,
     *,
     class_id: int | None,
-    offset: int,
+    after: Sequence[Any] | None,
     limit: int,
-) -> list[uuid.UUID]:
-    """The clusters of ``part`` by live size, largest first, one page; with ``class_id`` only the
-    clusters holding a live member of that class (15b row 11)."""
-    sql = _CLUSTER_PAGE.format(class_test='' if class_id is None else _HAS_CLASS)  # nosec B608  constants
-    params: dict[str, Any] = {'part': part, 'off': offset, 'lim': limit}
+) -> list[Mapping[str, Any]]:
+    """The clusters of ``part`` by live size, largest first, ``limit`` rows after the keyset values
+    ``after`` (the first page when ``None``), as rows of ``k0`` (live size) and ``k1`` (cluster); with
+    ``class_id`` only the clusters holding a live member of that class (15b row 11)."""
+    keyset = keyset_clause(CLUSTER_PAGE_SORT, after)
+    sql = _CLUSTER_PAGE.format(
+        select=CLUSTER_PAGE_SORT.select_list(),
+        class_test='' if class_id is None else _HAS_CLASS,
+        after=f'AND {keyset.sql} ' if keyset.sql else '',
+        order=order_terms(CLUSTER_PAGE_SORT),
+    )  # nosec B608  constants and the keyset's own bound text
+    params: dict[str, Any] = {'part': part, 'lim': limit, **keyset.params}
     if class_id is not None:
         params['cid'] = class_id
-    return [row[0] for row in await session.execute(text(sql), params)]
+    return [dict(row._mapping) for row in await session.execute(text(sql), params)]
 
 
 @dataclass(frozen=True)

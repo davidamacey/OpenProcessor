@@ -4,7 +4,7 @@
 # Owner decision (the installer design
 # §11.1 item 2): no CI image builds. This script, run by hand on this host
 # (or via `make release`), builds every published image with the Docker
-# build cache, gates on a Trivy CRITICAL scan, and -- only with --push --
+# build cache, gates on a Trivy CRITICAL,HIGH scan, and -- only with --push --
 # pushes digest-pinned tags and writes images.lock (plus images.lock.sha256)
 # for the installer to verify against. images.lock pins every image an
 # install can pull: the five built here and the third-party ones (vLLM,
@@ -22,6 +22,7 @@
 #   scripts/release/build_and_publish.sh --dry-run
 #   scripts/release/build_and_publish.sh --push
 #   scripts/release/build_and_publish.sh --push --only api,frame_engine
+#   scripts/release/build_and_publish.sh --third-party-only   (add the third-party keys images.lock lacks)
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
 #   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
 #
@@ -98,26 +99,29 @@ VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
-SCAN_SEVERITY="CRITICAL" # the gate
-NO_SCAN=false            # --no-scan: dry-run only, the acceptance wave builds once and scans once at the end
+SCAN_SEVERITY="CRITICAL,HIGH" # the gate: the same severity as the CI image scan (security-scan.yml)
+NO_SCAN=false                 # --no-scan: dry-run only, the acceptance wave builds once and scans once at the end
 REPORT_DIR=""
 OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
-Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.Y.Z]
+Usage: build_and_publish.sh (--dry-run|--push|--third-party-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
                              [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
+  --third-party-only  add the third-party keys images.lock lacks (pull, resolve the digest) and rewrite
+                      images.lock.sha256; every existing line stays as released; builds, scans and pushes
+                      nothing. Use it when a key was added to scripts/lib/image_keys.sh after the release push
   --only LIST         comma-separated subset of: api,server,export,ml,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
   --allow-dirty       skip the clean-worktree / VERSION-tag gate (local testing only)
   --rev REV           committed revision to build from (default HEAD); never the working tree
   --local-tag-suffix  append -SUF to every local tag, for a throwaway proof build
-  --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL; --push needs CRITICAL)
+  --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL,HIGH, as CI; --push needs CRITICAL)
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
   --no-scan           skip the Trivy gate and reports (only with --dry-run: a push always scans)
@@ -139,6 +143,9 @@ while (($# > 0)); do
             ;;
         --push)
             MODE="push"; shift
+            ;;
+        --third-party-only)
+            MODE="third-party"; shift
             ;;
         --only)
             ONLY="$2"; shift 2
@@ -184,7 +191,10 @@ while (($# > 0)); do
 done
 
 [[ -n "$MODE" ]] || {
-    err "one of --dry-run or --push is required"; exit "$EXIT_MISUSE"
+    err "one of --dry-run, --push or --third-party-only is required"; exit "$EXIT_MISUSE"
+}
+[[ "$MODE" == third-party && -n "$ONLY" ]] && {
+    err "--third-party-only takes no --only: it touches no image of ours"; exit "$EXIT_MISUSE"
 }
 OS_REFRESH="${OS_REFRESH:-$(date -u +%Y-%m-%d)}"
 # --scan-severity may widen the gate for a push, never drop CRITICAL from it.
@@ -521,6 +531,49 @@ write_lock_sums() {
     printf '%s  %s\n' "$sha" "$(basename "$LOCK_FILE")" > "$LOCK_SUMS_FILE"
     ok "wrote $LOCK_SUMS_FILE"
 }
+
+# repin_third_party -- complete the third-party lines of the existing lock. A line that is already
+# there is kept as released (its digest is what the release was tested with; a mutable upstream tag
+# may have moved since); a key the lock lacks is pulled and resolved. Every line of our own images is
+# kept exactly (they are already pushed; rebuilding would change their digests).
+repin_third_party() {
+    local key line tmp digest
+    [[ -f "$LOCK_FILE" ]] || {
+        err "no $LOCK_FILE to update; --third-party-only completes an existing lock"; return 1
+    }
+    tmp="$(mktemp)"
+    for key in $ALL_SERVICES; do
+        grep "^${key}=" "$LOCK_FILE" >> "$tmp" || {
+            err "$LOCK_FILE has no '${key}' line; run the full release (make release) instead"
+            rm -f "$tmp"; return 1
+        }
+    done
+    for key in $THIRD_PARTY_KEYS; do
+        line="$(grep "^${key}=" "$LOCK_FILE" || true)"
+        if [[ -n "$line" ]]; then
+            echo "$line" >> "$tmp"
+            log "kept the existing $key line"
+            continue
+        fi
+        digest="$(resolve_third_party "$key")" || {
+            rm -f "$tmp"; return 1
+        }
+        echo "${key}=$(image_key_field "$key" source)@${digest}" >> "$tmp"
+    done
+    sort -o "$tmp" "$tmp"
+    cat "$tmp" > "$LOCK_FILE"
+    rm -f "$tmp"
+    ok "completed the third-party lines of $LOCK_FILE"
+    write_lock_sums
+}
+
+if [[ "$MODE" == third-party ]]; then
+    command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
+        err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"
+    }
+    repin_third_party || exit "$EXIT_GATE"
+    exit 0
+fi
 
 # ── main ─────────────────────────────────────────────────────────────────────
 

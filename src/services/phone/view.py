@@ -13,9 +13,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import text
-
 from src.db.queries.library_filter.exclusions import subset_sql
+from src.db.repos.phone_view import keys_in_view
 from src.domain.library_visibility import ARCHIVED, SHOWN, VISIBILITY_SQL
 from src.services.library.exclusion_filters import view_filter_of
 
@@ -51,8 +50,7 @@ async def phone_view_keys(
     if not wanted:
         return set()
     where, params = phone_where(scope)
-    found = await session.execute(text(subset_sql(where)), {**params, 'keys': wanted})
-    return {int(k) for k in found.scalars()}
+    return await keys_in_view(session, subset_sql(where), params, wanted)
 
 
 __all__ = ['IN_VIEW', 'PHONE_VIEW_PREFIX', 'phone_view_keys', 'phone_where']

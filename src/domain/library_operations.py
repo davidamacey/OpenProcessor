@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain import camera_clock as clock_words
 from src.domain.automation_words import operation_sentence as automation_sentence
 from src.domain.claim_builders_library_import import ACTOR_PREFIX as IMPORT_ACTOR_PREFIX
 from src.domain.cleanup_words import operation_sentence
+from src.domain.culling import suggested_as
 
 
 if TYPE_CHECKING:
@@ -54,6 +56,7 @@ LIBRARY_OPERATION_KINDS = (
     'library_import',
     'automation_run',
     'video_trim',
+    'camera_clock',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -65,6 +68,48 @@ photos (chapter 13, INTERFACE section 10)."""
 
 LISTED_OPERATION_KINDS = tuple(k for k in LIBRARY_OPERATION_KINDS if k != LOCKED_MOVE)
 """The kinds the Activity list and its count serve."""
+
+KIND_LABELS: dict[str, str] = {
+    'capture_edit': 'Date corrections',
+    'location_edit': 'Place changes',
+    'text_edit': 'Title and caption edits',
+    'keyword_edit': 'Keyword edits',
+    'keyword_tag': 'Keyword changes on photos',
+    'gpx_geotag': 'GPS track placements',
+    'sidecar_import': 'XMP sidecar imports',
+    'annotate': 'Favorites, picks and hiding',
+    'trash': 'Moved to the trash',
+    'restore': 'Restored from the trash',
+    'album_edit': 'Album edits',
+    'album_add': 'Added to albums',
+    'album_remove': 'Removed from albums',
+    'person_edit': 'Person edits',
+    'person_merge': 'Merged people',
+    'person_split': 'Split people',
+    'face_confirm': 'Confirmed faces',
+    'media_trash': 'Videos and tracks moved to the trash',
+    'media_restore': 'Videos and tracks restored',
+    'exclusion_rule_delete': 'Deleted exclusion rules',
+    'exclusion_decide': 'Exclusion decisions',
+    'memory_timeline_edit': 'Slideshow edits',
+    'stack_edit': 'Stack edits',
+    'memory_edit': 'Memory edits',
+    'memory_photos_remove': 'Photos removed from memories',
+    'memory_photos_add': 'Photos added to memories',
+    'entity_note': 'Notes',
+    'smart_album_take_out': 'Photos taken out of smart albums',
+    'quarantine_restore': 'Restored moved-aside files',
+    'cleanup_merge': 'Clean-up merges',
+    'face_draw': 'Faces added by hand',
+    'library_import': 'Imports',
+    'automation_run': 'Automation runs',
+    'video_trim': 'Video trims',
+    'camera_clock': 'Camera clock changes',
+}
+"""The words that name each listed kind in the History filter, one entry per listed kind."""
+
+UNDO_NOTE = 'Undoing an older step keeps later changes to the same photos.'
+"""What the History panel says under its list: an undo withdraws only the operation's own claims."""
 
 LIBRARY_IMPORT = 'library_import'
 """One batch of an import (``POST {L}/imports/{kind}/batch``): the claims of the import actor, written in
@@ -116,6 +161,12 @@ VIDEO_TRIM = 'video_trim'
 """A person's trim of a video (``PUT {L}/videos/{image_id}/trim``): one ``video_trim`` claim carrying the
 operation's id, undone by the gallery's claim walk, which brings the earlier trim back. Taking the trim off is
 not an operation: it withdraws the live claims and says so in the claim log only."""
+
+CAMERA_CLOCK = 'camera_clock'
+"""A change of a camera body's clock (``PUT {L}/cameras/{camera_id}/clock``): undone by writing the segments from before
+back (:func:`src.services.library.camera_clocks.undo_clock`), never by a claim walk (a clock is not a claim). ``params``
+hold ``camera`` (the make and model), ``serial_suffix``, ``camera_key`` (read by the apply job and the undo, never served),
+``before`` and ``after`` (the segments), ``revision`` (the clock's revision it wrote) and ``n_photos``."""
 
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
@@ -188,7 +239,31 @@ _ANNOTATE_WORDS: dict[tuple[str, object], str] = {
 }
 
 
+_CULL_VERBS: dict[object, str] = {
+    'reject': 'Rejected',
+    'pick': 'Picked',
+    'mixed': 'Applied the culling suggestions to',
+}
+
+
+def _culled(params: Mapping[str, Any]) -> str | None:
+    """The line of an apply of culling suggestions (``params['reasons']`` holds the labels of the reasons the person
+    accepted), or ``None`` for any other change of marks."""
+    reasons = params.get('reasons')
+    asked = params.get('set')
+    if not isinstance(reasons, list) or not isinstance(asked, dict):
+        return None
+    why = suggested_as(r for r in reasons if isinstance(r, str))
+    verb = _CULL_VERBS.get(asked.get('pick'))
+    if why is None or verb is None:
+        return None
+    return f'{verb} {_photos(params)} suggested as {why}'
+
+
 def _annotate(params: Mapping[str, Any]) -> str:
+    culled = _culled(params)
+    if culled is not None:
+        return culled
     asked = params.get('set')
     if isinstance(asked, dict) and len(asked) == 1:
         ((field, value),) = asked.items()
@@ -259,6 +334,20 @@ def _cleanup_merge(params: Mapping[str, Any]) -> str:
     return operation_sentence(int(params.get('n_stacks', 0)), int(params.get('n_trashed', 0)))
 
 
+def _camera_clock(params: Mapping[str, Any]) -> str:
+    """What the change did to the body's clock: set it, or took it off; ``params`` never hold the serial."""
+    name = clock_words.body_name(
+        str(params.get('camera') or clock_words.UNKNOWN_CAMERA), params.get('serial_suffix')
+    )
+    after = params.get('after') or []
+    if not after:
+        return f'Took off the clock change of {name}'
+    segments = [clock_words.Segment.from_json(s) for s in after]
+    if len(segments) == 1 and segments[0].raw_from is None and segments[0].raw_to is None:
+        return f'Set the clock of {name} {clock_words.offset_words(segments[0].offset_seconds)}'
+    return f'Set the clock of {name} for {len(segments)} time ranges'
+
+
 OPERATION_SENTENCES: dict[str, Sentence] = {
     'capture_edit': _fixed('Corrected the date of {photos}'),
     'location_edit': _fixed('Changed the place of {photos}'),
@@ -294,6 +383,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'cleanup_merge': _cleanup_merge,
     AUTOMATION_RUN: automation_sentence,
     VIDEO_TRIM: _fixed('Trimmed a video'),
+    CAMERA_CLOCK: _camera_clock,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

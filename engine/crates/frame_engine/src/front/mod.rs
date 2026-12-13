@@ -121,11 +121,16 @@ impl<P: Pipeline> Front<P> {
         config: FrontConfig,
         repository: Option<Arc<dyn ModelRepository>>,
     ) -> (Self, FrontHandle<P>) {
+        let cap = InFlightCap::new(config.max_in_flight);
+        metrics.set_in_flight_source({
+            let cap = Arc::clone(&cap);
+            move || cap.current()
+        });
         let state = Arc::new(State {
             pipeline,
             repository,
             metrics,
-            cap: InFlightCap::new(config.max_in_flight),
+            cap,
             draining: std::sync::atomic::AtomicBool::new(false),
             request_deadline_seconds: config.request_deadline_seconds,
         });
@@ -344,7 +349,6 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
                 state.cap.cap()
             ))
         })?;
-        state.metrics.in_flight.set(i64::from(state.cap.current()));
         let clock = RequestClock::start(arrived, state.request_deadline_seconds);
         let shared = Arc::new(RequestState::new(clock));
         let mut guard = CancelUnlessDone {
@@ -366,7 +370,6 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
         // the slot is free before the status is sent, so a client that sees the answer and asks
         // again is not refused for the request it just finished
         drop(permit);
-        state.metrics.in_flight.set(i64::from(state.cap.current()));
         match outcome {
             Err(_elapsed) => {
                 let stage = shared.stage();

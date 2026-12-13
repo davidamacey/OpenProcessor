@@ -66,7 +66,7 @@ async def test_region_detector_plan_carries_the_profile_model_size_fill_and_floo
     """``RegionDetector`` sources its model, input size, fill and floor from the profile, and
     stamps its candidates with the profile's own model name."""
     import src.services.detection.cascade_detect.region_detector as module
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
     seen: list[wire.EnginePlan] = []
 
@@ -75,10 +75,10 @@ async def test_region_detector_plan_carries_the_profile_model_size_fill_and_floo
     ) -> Any:
         seen.append(plan)
         outputs = {
-            wire.REGION_BOXES: np.array([[0.4, 0.4, 0.6, 0.6]], np.float64),
-            wire.REGION_SCORES: np.array([0.65], np.float64),
-            wire.REGION_CLASSES: np.zeros(1, np.int32),
-            wire.REGION_COUNTS: np.array([1], np.int32),
+            engine_out.REGION_BOXES: np.array([[0.4, 0.4, 0.6, 0.6]], np.float64),
+            engine_out.REGION_SCORES: np.array([0.65], np.float64),
+            engine_out.REGION_CLASSES: np.zeros(1, np.int32),
+            engine_out.REGION_COUNTS: np.array([1], np.int32),
         }
         return type('Answer', (), {'outputs': outputs})()
 

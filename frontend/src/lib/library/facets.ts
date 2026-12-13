@@ -133,6 +133,21 @@ function plateLabel(filter: LibraryFilter): string {
     : (filter.plate_text ?? '');
 }
 
+/** The chips of the smile term. */
+function expressionTerms(filter: LibraryFilter): FilterTerm[] {
+  const out: FilterTerm[] = [];
+  if (filter.smiling !== null) {
+    out.push({
+      id: 'smiling',
+      kind: 'other',
+      kindLabel: 'Smile',
+      label: filter.smiling ? 'Smiling' : 'Not smiling',
+      without: { ...filter, smiling: null },
+    });
+  }
+  return out;
+}
+
 /** The chips of the folder, the colours, the file size, a plate text and a grouped filter. */
 function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
   const out: FilterTerm[] = [];
@@ -182,6 +197,7 @@ function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
       without: { ...filter, plate_text_to_check: null },
     });
   }
+  out.push(...expressionTerms(filter));
   if (filter.rule) {
     out.push({
       id: 'rule',

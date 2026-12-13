@@ -306,7 +306,7 @@ _REDERIVE: Final = (
     'photo_capture', 'photo_derivatives', 'photo_signals', 'photo_search', 'analysis_ledger',
     'photo_places', 'meaning_keep_out', 'exclusion_candidates', 'entity_edges',
     'near_dup_members', 'near_dup_edges', 'near_dup_pending', 'near_dup_groups', 'vector_gaps',
-    'text_lines', 'photo_colours',
+    'text_lines', 'photo_colours', 'photo_face_traits', 'photo_focus_grids',
 )  # fmt: skip
 _FOLLOW: Final = (
     # re-folded from the new capture, claims win
@@ -382,6 +382,9 @@ CLEAR_CONDITION: Final = {
     'meaning_keep_out': 'ledger',
     'exclusion_candidates': 'ledger',
     'entity_edges': 'ledger',
+    # Written again by the expressions and signals stages of the refresh; a refresh with faces off leaves no old row.
+    'photo_face_traits': 'ledger',
+    'photo_focus_grids': 'ledger',
     'analysis_ledger': 'ledger',
 }
 """When each cleared table is cleared for a photo: ``ledger`` always (the table is rebuilt from the ledger, and the

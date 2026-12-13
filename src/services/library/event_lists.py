@@ -42,6 +42,7 @@ from src.services.library import event_standout, list_pages, notes, query, setti
 from src.services.library.graph.exclusion import persons_of
 from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.profile import load_profile
+from src.services.privacy.cover_redaction import cover_of, covers_by_key, served
 from src.services.rejections import rejection
 
 
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
 
     from src.db.repos.photo_reads import PictureRef
     from src.schemas.curation.library_organise import TimelinePhotos
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 SORT_ID = 'events'
 
@@ -87,6 +89,7 @@ def _card(
     row: reads.EventRow,
     summary: reads.MemberSummary,
     covers: Mapping[int, PictureRef],
+    redactions: Mapping[int, PhotoRedaction],
     language: str,
     ref: match_reads.MatchRef | None = None,
 ) -> EventCard:
@@ -101,6 +104,7 @@ def _card(
         cover_url=None if cover is None else picture_thumbnail_url(project_api_base(), cover),
         place_label=row.place_label,
         calendar_match=_match_ref(ref),
+        **served(cover_of(redactions, summary.cover_photo_key)),
     )
 
 
@@ -117,10 +121,13 @@ async def cards_of(
     covers = await photo_reads.pin_pictures(
         session, [s.cover_photo_key for s in summaries.values()]
     )
+    redactions = await covers_by_key(
+        session, project, [s.cover_photo_key for s in summaries.values()]
+    )
     refs = await match_reads.refs_of(session, list(rows))
     language = (await settings.read_values(session, project)).language
     return {
-        key: _card(rows[key], summary, covers, language, refs.get(key))
+        key: _card(rows[key], summary, covers, redactions, language, refs.get(key))
         for key, summary in summaries.items()
     }
 
@@ -172,9 +179,12 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
         covers = await photo_reads.pin_pictures(
             session, [s.cover_photo_key for s in summaries.values()]
         )
+        redactions = await covers_by_key(
+            session, project, [s.cover_photo_key for s in summaries.values()]
+        )
         refs = await match_reads.refs_of(session, [r.entity_key for r in page])
     cards = [
-        _card(r, summaries[r.entity_key], covers, language, refs.get(r.entity_key))
+        _card(r, summaries[r.entity_key], covers, redactions, language, refs.get(r.entity_key))
         for r in page
         if r.entity_key in summaries
     ]
@@ -243,13 +253,14 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
             raise _not_found(event_id)
         days = await reads.day_counts(session, row.entity_key, built.where, built.params)
         covers = await photo_reads.pin_pictures(session, [summary.cover_photo_key])
+        redactions = await covers_by_key(session, project, [summary.cover_photo_key])
         values = await settings.read_values(session, project)
         ref = (await match_reads.refs_of(session, [row.entity_key])).get(row.entity_key)
         state = (await words.notes_of(session, [row.entity_key]))[row.entity_key]
         suggestion = await _note_suggestion(
             session, row.entity_key, state.note, values.calendar_store_descriptions
         )
-    card = _card(row, summary, covers, values.language, ref)
+    card = _card(row, summary, covers, redactions, values.language, ref)
     meanings = await meaning_answers.of_event(session, project, row.entity_key)
     return Event(
         **card.model_dump(),

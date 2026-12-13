@@ -73,6 +73,7 @@ ADDED_DAYS_SQL = text(
     'GROUP BY day ORDER BY day'
 )
 SNAPSHOT_SQL = text('SELECT computed_at, body FROM library_statistics WHERE project_id = :project')
+# upsert kept as written: computed_at moves on every write and the statement returns it
 UPSERT_SQL = text(
     'INSERT INTO library_statistics (project_id, computed_at, body) VALUES (:project, now(), :body) '
     'ON CONFLICT (project_id) DO UPDATE SET computed_at = EXCLUDED.computed_at, body = EXCLUDED.body '

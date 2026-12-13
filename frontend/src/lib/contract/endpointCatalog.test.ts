@@ -89,14 +89,18 @@ const SCANNED_FILES = [
   'lib/api_libraryPoints.ts',
   'lib/api_libraryVideo.ts',
   'lib/api_plateText.ts',
+  'lib/api_privacy.ts',
   'lib/api_libraryExclusions.ts',
   'lib/api_libraryThings.ts',
   'lib/api_librarySettings.ts',
   'lib/api_libraryEncoder.ts',
   'lib/api_libraryCalendar.ts',
+  'lib/api_libraryCameras.ts',
   'lib/api_libraryMemories.ts',
   'lib/api_libraryPrints.ts',
   'lib/api_libraryStacks.ts',
+  'lib/api_libraryCompare.ts',
+  'lib/api_libraryFocus.ts',
   'lib/api_libraryRanking.ts',
   'lib/api_libraryToday.ts',
   'lib/api_libraryRunning.ts',
@@ -180,6 +184,7 @@ const LIBRARY_FILTER_KEYS = [
   'visibility',
   'collapse_stacks',
   'quality',
+  'smiling',
   'event',
   'trip',
   'folder',
@@ -200,6 +205,7 @@ const PLAYBACK_KEYS = ['supported', 'failed'];
 /** The query keys `getSearch` sends: the library filter and the search terms; the generated
  *  `SearchQuery` also holds `example_image_id`, which the screens do not send. A test pins this
  *  list to the generated type. */
+const OPERATIONS_KEYS = ['cursor', 'limit', 'kinds', 'mine'];
 const LIBRARY_SEARCH_KEYS = [...LIBRARY_FILTER_KEYS, 'q', 'language', 'cursor', 'limit'];
 
 /**
@@ -364,6 +370,12 @@ const MANUAL_OVERRIDES: Array<{
     file: 'lib/api_libraryPeople.ts',
     marker: 'export function getPeople(',
     queryParams: ['cursor', 'limit', 'include_hidden', 'named', 'sort'],
+  },
+  {
+    // `qs({ ...query })` of a Pick of the generated OperationsQuery; the keys are its members.
+    file: 'lib/api_library.ts',
+    marker: 'export function getLibraryOperations(',
+    queryParams: OPERATIONS_KEYS,
   },
 ];
 
@@ -854,5 +866,11 @@ describe('endpoint catalog: the library filter keys', () => {
         .filter((k) => k !== 'example_image_id')
         .sort(),
     ).toEqual([...LIBRARY_SEARCH_KEYS].sort());
+  });
+});
+
+describe('endpoint catalog: the operations list keys', () => {
+  it('are exactly the members of the generated OperationsQuery', () => {
+    expect(members('OperationsQuery')).toEqual(OPERATIONS_KEYS);
   });
 });

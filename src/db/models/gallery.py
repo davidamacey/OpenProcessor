@@ -390,6 +390,54 @@ class PhotoSignal(Base):
     rows (none when no colour is prominent). ``false`` for a failed branch and for a photo ingested before."""
 
 
+class PhotoFaceTrait(Base):
+    """What a photo's main faces show, counted: one row exactly when the expressions stage ran on the photo (a photo
+    with no face has a row of zeros, so "no face" and "not judged" differ). Its own table, not ``photo_signals``: that
+    row belongs to the signals writer and exists with faces off."""
+
+    __tablename__ = 'photo_face_traits'
+    __table_args__ = (
+        fk_index('photo_face_traits', 'project_id'),
+        check('judged', 'judged_faces >= 0'),
+        check('closed', 'closed_faces BETWEEN 0 AND judged_faces'),
+        check('smiling', 'smiling_faces BETWEEN 0 AND judged_faces'),
+        # the library's ``smiling`` filter: a range of one partial index
+        Index(
+            'ix_photo_face_traits_smiling',
+            'project_id',
+            'photo_key',
+            postgresql_where=text('smiling_faces > 0'),
+        ),
+    )
+
+    photo_key: Mapped[int] = _photo_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    judged_faces: Mapped[int] = mapped_column(SmallInteger)
+    closed_faces: Mapped[int] = mapped_column(SmallInteger)
+    smiling_faces: Mapped[int] = mapped_column(SmallInteger)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+class PhotoFocusGrid(Base):
+    """The sharpness of a photo's cells, one byte each, row by row: a 768-byte value that would make ``photo_signals``
+    about 30 times wider, so it has its own table."""
+
+    __tablename__ = 'photo_focus_grids'
+    __table_args__ = (
+        fk_index('photo_focus_grids', 'project_id'),
+        check('size', 'cols BETWEEN 1 AND 32 AND rows BETWEEN 1 AND 32'),
+        check('grid', 'octet_length(grid) = cols * rows'),
+    )
+
+    photo_key: Mapped[int] = _photo_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    cols: Mapped[int] = mapped_column(SmallInteger)
+    rows: Mapped[int] = mapped_column(SmallInteger)
+    grid: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class PhotoColour(Base):
     """A colour a photo clearly shows and how strongly (``pick_colours``): up to three rows per photo, the
     strongest colours only. The primary key leads with the photo, so deleting a photo finds its rows;

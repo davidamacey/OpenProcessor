@@ -6,15 +6,16 @@ paused or sliced job resumes where it was and a run after new photos reads only 
 re-searches, a changed reader set re-reads the stored boxes (:func:`~src.services.library.plate_pass.make_plan`).
 Counts and codes only: no reading is logged or put in a job row.
 
-It does nothing while the library's text-on-objects mode is ``off`` (the person turned plate reading off, or the
-deployment ceiling did), while the library's processing choice has ``detect`` off (a plate is found on a vehicle,
-and no vehicle is detected) and while the plate detector is not installed: it never stores a "nothing found" it
-did not look for. A photo stored while ``detect`` was off (its ``detector`` ledger row says ``stage_off``) is not on
+It does nothing while the library's ``plates`` stage is off (:func:`~src.services.curation.processing_store.runs_stage`:
+the person turned plate reading off, the deployment ceiling did, or the processing choice has ``detect`` off, since a
+plate is found on a vehicle and no vehicle is detected) and while the plate detector is not installed: it never
+stores a "nothing found" it did not look for. A photo stored while ``detect`` was off (its ``detector`` ledger row says ``stage_off``) is not on
 its work list for the same reason. An engine that is down raises and the job retries. It shares the exclusive group of the other
 writers of readings (``region_text_write``), so it never runs beside a re-read, a vote or a purge.
 
-It is started when a photo run of the library ends and when a reprocess ends (:func:`start_after_run`), and by the
-queues page's stage run; the idempotency key is the finished job's id, so a redelivery starts one.
+It is started when a photo run of the library ends and when a reprocess ends (:func:`start_after_run`), when the
+library turns plates back on (:func:`start_for_mode_on`), and by the queues page's stage run; the idempotency key is
+the finished job's id (or the settings revision), so a redelivery starts one.
 """
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ from src.db.repos.analysers import photos_needing
 from src.db.repos.region_text import finish_run, open_run
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import processing_store
-from src.services.curation.plate_text_mode import project_mode
 from src.services.curation.region_text_reread import COUNT_NAMES, ENGINE_CLIENT
 from src.services.detection.cascade_detect.ocr_recognizer import (
     OcrUnavailableError,
@@ -131,10 +131,8 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
     module doc)."""
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
-            if await project_mode(session, project) == 'off':
-                return {'skipped': 1, 'off': 1}
-            if not await processing_store.runs_stage(session, project, 'library', 'detect'):
-                return {'skipped': 1, 'detect_off': 1}
+            if not await processing_store.runs_stage(session, project, 'library', 'plates'):
+                return {'skipped': 1, 'stage_off': 1}
         if not await model_installed(PLATE_DETECTOR_MODEL):
             return {'skipped': 1, 'detector_missing': 1}
         async with ctx.session() as session:
@@ -158,13 +156,11 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
 
 
 async def wants_run(project: uuid.UUID) -> bool:
-    """Whether a start is worth a job: the library reads plates (mode not ``off``), the detector is installed and a
+    """Whether a start is worth a job: the library's ``plates`` stage is on, the detector is installed and a
     photo waits on either ledger. An unreachable Triton is "not now": the work list is the ledger, so the next
     start (the next photo run, the stages page) finds it again."""
     async with async_session_factory()() as session, project_tx(session, project):
-        if await project_mode(session, project) == 'off':
-            return False
-        if not await processing_store.runs_stage(session, project, 'library', 'detect'):
+        if not await processing_store.runs_stage(session, project, 'library', 'plates'):
             return False
         try:
             if not await model_installed(PLATE_DETECTOR_MODEL):
@@ -173,6 +169,17 @@ async def wants_run(project: uuid.UUID) -> bool:
         except OcrUnavailableError:
             return False
         return await passes.waiting(session, project, plan)
+
+
+async def start_for_mode_on(project_id: uuid.UUID, revision: int) -> bool:
+    """Start the job after a library's plate mode went from ``off`` back to ``raw`` (privacy settings ``revision``);
+    ``True`` when one was started. The photos that arrived while plates were off are on the ledger's work list, so the
+    pass reads only those. ``job_busy`` is not an error: the job in the group walks the same ledger."""
+    if not await wants_run(project_id):
+        return False
+    return await start_job_or_busy(
+        project_id, JOB_KIND, f'{JOB_KIND}:mode_on:{revision}', requested_by=REQUESTER
+    )
 
 
 async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:

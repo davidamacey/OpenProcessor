@@ -10,8 +10,11 @@
 
 use cuda_device::{DisjointSlice, kernel, thread};
 
+use crate::common::NO_INDEX;
+
 /// `out[n][r][0..6] = rows6[n][r]`, `out[n][r][6 + j] = extra[n][anchor][j]` with `anchor` the rank's
 /// anchor (`sel1[sel2[r] / nc]`). One thread per `(image, rank, column)`, `batch * k * (6 + e)` threads.
+/// A rank with no candidate ([`NO_INDEX`], a zero row in `rows6`) has zero extras.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -41,9 +44,13 @@ pub fn yolo_rows_extra_f32(
     let value = if col < 6 {
         rows6[(image * k + rank) * 6 + col]
     } else {
-        let candidate = sel2[2 * (image * k + rank)] as usize;
-        let anchor = sel1[2 * (image * k + candidate / nc)] as usize;
-        extra[(image * anchors + anchor) * e + col - 6]
+        let picked = sel2[2 * (image * k + rank)];
+        if picked == NO_INDEX {
+            0.0
+        } else {
+            let anchor = sel1[2 * (image * k + picked as usize / nc)] as usize;
+            extra[(image * anchors + anchor) * e + col - 6]
+        }
     };
     // SAFETY: `i` is below the `batch * k * (6 + e)` values the launcher sized `out` for (its rows are
     // `out_stride >= 6 + e` wide); this thread owns element `(image, rank, col)`.

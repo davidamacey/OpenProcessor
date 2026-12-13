@@ -22,6 +22,7 @@ from src.schemas.curation.library_browse import PlaceEntry, Places, PlacesQuery
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, timeline
+from src.services.privacy.cover_redaction import cover_of, covers_by_key, served
 
 
 if TYPE_CHECKING:
@@ -93,6 +94,7 @@ async def places(session: AsyncSession, project_id: uuid.UUID, q: PlacesQuery) -
         )
         page = groups[: q.limit]
         covers = await photo_reads.pin_pictures(session, [g.cover_key for g in page])
+        redactions = await covers_by_key(session, project_id, [g.cover_key for g in page])
         names = (
             await reads.admin1_names(session, _admin1_pairs(page)) if q.level == 'admin1' else {}
         )
@@ -110,6 +112,7 @@ async def places(session: AsyncSession, project_id: uuid.UUID, q: PlacesQuery) -
             cover_url=picture_thumbnail_url(prefix, covers[g.cover_key])
             if g.cover_key in covers
             else None,
+            **served(cover_of(redactions, g.cover_key)),
         )
         for g in page
     ]

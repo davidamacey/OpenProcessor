@@ -52,10 +52,17 @@ mod ocr16;
 #[path = "../common/scaled.rs"]
 mod scaled;
 mod segpose;
+mod selection_none;
 mod track;
 mod track_fft;
 mod track_speed;
+mod transpose;
+#[path = "../transpose_programs/mod.rs"]
+mod transpose_programs;
 mod trunk;
+mod values;
+#[path = "../values_programs/mod.rs"]
+mod values_programs;
 mod vit16;
 mod vprep;
 #[path = "../common/vprep_cases.rs"]

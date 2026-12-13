@@ -41,7 +41,7 @@
   <div class="min-w-0">
     {#if back}
       <div class="mb-2 flex">
-        <BackButton label={back.label} href={back.href} />
+        <BackButton label={back.label} href={back.href} exact={back.exact} />
       </div>
     {/if}
     <div class="flex flex-wrap items-center gap-2">

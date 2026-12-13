@@ -94,6 +94,41 @@ impl FramePool {
         self.pool.context()
     }
 
+    /// Device bytes the pool holds from the driver now (live buffers and cached freed memory;
+    /// `CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT`, CUDA 13.x driver API, stream-ordered memory
+    /// allocator group).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError`] when the driver refuses the attribute read.
+    pub fn reserved(&self) -> Result<u64, CudaError> {
+        self.pool.reserved_bytes()
+    }
+
+    /// The most device bytes the pool held at once (`CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH`).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError`] when the driver refuses the attribute read.
+    pub fn reserved_peak(&self) -> Result<u64, CudaError> {
+        self.pool.reserved_peak_bytes()
+    }
+
+    /// Give the pool's cached, unused memory back to the driver. The context is synchronised
+    /// first so every queued stream-ordered free has run (the Programming Guide's pattern:
+    /// `cuMemPoolTrimTo` releases only memory the pool already holds free), then the pool is
+    /// trimmed to zero; live buffers stay. Returns the bytes the pool held before and after.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError`] when the synchronisation, the attribute reads or the trim fail.
+    pub fn trim_idle(&self) -> Result<(u64, u64), CudaError> {
+        self.context().synchronize()?;
+        let before = self.reserved()?;
+        self.pool.trim_to(0)?;
+        Ok((before, self.reserved()?))
+    }
+
     /// `bytes` of uninitialised device memory (at least one byte is allocated), usable in order
     /// on `stream`, charged to the cap until dropped.
     ///

@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+# Ids per read: a lookup size for an expanding ``IN`` list (one parameter per id, far under the
+# 65,535 limit of ``src.db.params``), not a size derived from the limit.
 MEMBER_CHUNK = 4000
 
 

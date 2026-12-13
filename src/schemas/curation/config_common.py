@@ -127,6 +127,7 @@ ErrorCode = Literal[
     'import_not_found',
     'upload_not_found',
     'image_not_found',
+    'grid_absent',
     'import_busy',
     'bulk_ingest_not_found',
     'bulk_ingest_busy',
@@ -311,6 +312,10 @@ ErrorCode = Literal[
     'share_zip_too_big',
     'share_zip_limit',
     'share_picture_busy',
+    # a picture that leaves the account with a face or plate covered (plan 15 section 4.10)
+    'redaction_pending',
+    'redaction_failed',
+    'zip_redaction_pending',
     'share_upload_limit',
     'share_comment_refused',
     'share_role_missing',

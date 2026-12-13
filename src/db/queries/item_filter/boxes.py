@@ -88,6 +88,10 @@ class BoxPageFilter:
     cluster_uid: uuid.UUID | None = None
     """The box sits in this cluster of the serving region-box partition (``cluster_memberships`` by
     its primary key ``(partition_id, subject_key)``)."""
+    min_sharpness: float | None = None
+    """Hide a measured box blurrier than this (``region_boxes.sharpness``); an unmeasured box stays."""
+    max_exposure: float | None = None
+    """Hide a measured box whose larger dark or bright share is above this; an unmeasured box stays."""
 
     def has_box_filter(self) -> bool:
         return bool(
@@ -97,6 +101,8 @@ class BoxPageFilter:
             or self.min_score is not None
             or self.max_score is not None
             or self.below_score is not None
+            or self.min_sharpness is not None
+            or self.max_exposure is not None
             or self.text is not None
         )
 
@@ -121,6 +127,16 @@ def box_conjuncts(bf: BoxPageFilter, b: Binder, *, bounded: bool) -> list[str]:
         out.append(f'b.score <= {b.bind(bf.max_score)}')
     if bf.below_score is not None:
         out.append(f'b.score < {b.bind(bf.below_score)}')
+    if bf.min_sharpness is not None:
+        out.append(
+            'NOT EXISTS (SELECT 1 FROM region_boxes q WHERE q.box_key = b.box_key '  # nosec B608  constant fragments; values are bound
+            f'AND q.sharpness < {b.bind(bf.min_sharpness)})'
+        )
+    if bf.max_exposure is not None:
+        out.append(
+            'NOT EXISTS (SELECT 1 FROM region_boxes x WHERE x.box_key = b.box_key '  # nosec B608  constant fragments; values are bound
+            f'AND greatest(x.exposure_dark, x.exposure_bright) > {b.bind(bf.max_exposure)})'
+        )
     q = bf.text
     if q is None:
         return out

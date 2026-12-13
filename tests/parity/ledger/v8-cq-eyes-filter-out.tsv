@@ -1,0 +1,5 @@
+# Lane v8-cq-eyes-filter-out: the eyes filter is cut (plan 17 section 3.3, its gate missed); the tests of the smiling filter are renamed.
+tests/library/test_expressions_filter.py::test_the_family_is_served_and_both_fields_are_filter_fields	python: tests/library/test_expressions_filter.py::test_the_family_serves_smiling_alone
+tests/library/test_expressions_filter.py::test_each_term_is_one_exists_over_the_photo_face_traits_of_the_project	python: tests/library/test_expressions_filter.py::test_the_smiling_term_is_one_exists_over_the_photo_face_traits_of_the_project
+tests/library/test_expressions_filter.py::test_the_wire_filter_takes_the_two_terms_and_turns_them_into_the_spec	python: tests/library/test_expressions_filter.py::test_the_wire_filter_takes_smiling_and_turns_it_into_the_spec
+tests/library/test_expressions_filter.py::test_a_filter_naming_eyes_with_faces_off_is_refused_409_before_any_read	python: tests/library/test_expressions_filter.py::test_a_filter_naming_smiling_with_faces_off_is_refused_409_before_any_read

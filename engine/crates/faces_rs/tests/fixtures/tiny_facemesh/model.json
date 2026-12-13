@@ -1,0 +1,845 @@
+{
+  "architecture": "facemesh_v2",
+  "class_names": [],
+  "converter": {
+    "name": "face_landmarker",
+    "tools": {
+      "ai-edge-litert": "2.4.1",
+      "flatbuffers": "25.12.19",
+      "numpy": "2.5.5",
+      "opencv-python": "5.1.0.95",
+      "safetensors": "0.8.0"
+    },
+    "version": "1"
+  },
+  "decode_score_floor": null,
+  "file": {
+    "bytes": 382372,
+    "name": "model.safetensors",
+    "sha256": "a4877c9050f32d9063d6b54b2ee1e9fa21a90e30d28884b8f300578a2f031c30"
+  },
+  "input_shape": [
+    16,
+    16,
+    3
+  ],
+  "name": "facemesh_v2",
+  "num_classes": 0,
+  "scale": "float16-1",
+  "schema_version": 1,
+  "source": {
+    "name": "face_landmarker.task",
+    "sha256": "37681c95910e0fa3cda642383fec8f8186c89804b2b1816a3c4e70ce1a6536f7",
+    "url": "https://example.test/face_landmarker.task"
+  },
+  "spec": {
+    "filter_layout": {
+      "CONV_2D": "OHWI",
+      "DEPTHWISE_CONV_2D": "1HWO"
+    },
+    "graph": "tflite",
+    "input": {
+      "name": "image",
+      "ref": "x0",
+      "shape": [
+        1,
+        16,
+        16,
+        3
+      ]
+    },
+    "layout": "NHWC",
+    "member": "face_landmarks_detector.tflite",
+    "member_sha256": "216e9791bcc53b61991dc40ae717e03c192ec56c6c3b5b2f3485f3105c6a2077",
+    "normalize": {
+      "folded_into": "op000.filter",
+      "input_range": [
+        0,
+        255
+      ],
+      "scale": 0.00392156862745098
+    },
+    "ops": [
+      {
+        "inputs": [
+          "x0",
+          "w:op000.filter",
+          "w:op000.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            2,
+            2
+          ]
+        },
+        "outputs": [
+          "x1"
+        ]
+      },
+      {
+        "inputs": [
+          "x1",
+          "w:op001.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x6"
+        ]
+      },
+      {
+        "inputs": [
+          "x6",
+          "w:op002.filter",
+          "w:op002.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x9"
+        ]
+      },
+      {
+        "inputs": [
+          "x9",
+          "w:op003.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x14"
+        ]
+      },
+      {
+        "inputs": [
+          "x14",
+          "w:op004.filter",
+          "w:op004.bias"
+        ],
+        "op": "DEPTHWISE_CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "depth_multiplier": 1,
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x17"
+        ]
+      },
+      {
+        "inputs": [
+          "x17",
+          "w:op005.filter",
+          "w:op005.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x22"
+        ]
+      },
+      {
+        "inputs": [
+          "x6",
+          "x22"
+        ],
+        "op": "ADD",
+        "options": {
+          "activation": "NONE"
+        },
+        "outputs": [
+          "x27"
+        ]
+      },
+      {
+        "inputs": [
+          "x27",
+          "w:op007.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x28"
+        ]
+      },
+      {
+        "inputs": [
+          "x28",
+          "w:op008.filter",
+          "w:op008.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "VALID",
+          "stride": [
+            2,
+            2
+          ]
+        },
+        "outputs": [
+          "x31"
+        ]
+      },
+      {
+        "inputs": [
+          "x28"
+        ],
+        "op": "MAX_POOL_2D",
+        "options": {
+          "activation": "NONE",
+          "filter": [
+            2,
+            2
+          ],
+          "padding": "VALID",
+          "stride": [
+            2,
+            2
+          ]
+        },
+        "outputs": [
+          "x36"
+        ]
+      },
+      {
+        "inputs": [
+          "x36"
+        ],
+        "op": "PAD",
+        "options": {
+          "paddings": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              8
+            ]
+          ]
+        },
+        "outputs": [
+          "x37"
+        ]
+      },
+      {
+        "inputs": [
+          "x31",
+          "w:op011.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x39"
+        ]
+      },
+      {
+        "inputs": [
+          "x39",
+          "w:op012.filter",
+          "w:op012.bias"
+        ],
+        "op": "DEPTHWISE_CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "depth_multiplier": 1,
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x42"
+        ]
+      },
+      {
+        "inputs": [
+          "x42",
+          "w:op013.filter",
+          "w:op013.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x47"
+        ]
+      },
+      {
+        "inputs": [
+          "x37",
+          "x47"
+        ],
+        "op": "ADD",
+        "options": {
+          "activation": "NONE"
+        },
+        "outputs": [
+          "x52"
+        ]
+      },
+      {
+        "inputs": [
+          "x52",
+          "w:op015.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x53"
+        ]
+      },
+      {
+        "inputs": [
+          "x53",
+          "w:op016.filter",
+          "w:op016.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "VALID",
+          "stride": [
+            2,
+            2
+          ]
+        },
+        "outputs": [
+          "x56"
+        ]
+      },
+      {
+        "inputs": [
+          "x53"
+        ],
+        "op": "MAX_POOL_2D",
+        "options": {
+          "activation": "NONE",
+          "filter": [
+            2,
+            2
+          ],
+          "padding": "VALID",
+          "stride": [
+            2,
+            2
+          ]
+        },
+        "outputs": [
+          "x61"
+        ]
+      },
+      {
+        "inputs": [
+          "x56",
+          "w:op018.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x62"
+        ]
+      },
+      {
+        "inputs": [
+          "x62",
+          "w:op019.filter",
+          "w:op019.bias"
+        ],
+        "op": "DEPTHWISE_CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "depth_multiplier": 1,
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x65"
+        ]
+      },
+      {
+        "inputs": [
+          "x65",
+          "w:op020.filter",
+          "w:op020.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "SAME",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x70"
+        ]
+      },
+      {
+        "inputs": [
+          "x61",
+          "x70"
+        ],
+        "op": "ADD",
+        "options": {
+          "activation": "NONE"
+        },
+        "outputs": [
+          "x75"
+        ]
+      },
+      {
+        "inputs": [
+          "x75",
+          "w:op022.alpha"
+        ],
+        "op": "PRELU",
+        "options": {},
+        "outputs": [
+          "x76"
+        ]
+      },
+      {
+        "inputs": [
+          "x76",
+          "w:op023.filter",
+          "w:op023.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "VALID",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x79"
+        ]
+      },
+      {
+        "inputs": [
+          "x76",
+          "w:op024.filter",
+          "w:op024.bias"
+        ],
+        "op": "CONV_2D",
+        "options": {
+          "activation": "NONE",
+          "dilation": [
+            1,
+            1
+          ],
+          "padding": "VALID",
+          "stride": [
+            1,
+            1
+          ]
+        },
+        "outputs": [
+          "x84"
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "face_landmarks",
+        "points": 478,
+        "ref": "x79",
+        "shape": [
+          1,
+          1,
+          1,
+          1434
+        ]
+      },
+      {
+        "apply": "sigmoid",
+        "name": "presence",
+        "ref": "x84",
+        "shape": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    ]
+  },
+  "task": null,
+  "tensors": {
+    "op000.bias": {
+      "precision": "fp32",
+      "sha256": "e70aa0d5d75fa129c19f2cffb3adce9e0276ca99b6efc94d07ced18d3f618075",
+      "shape": [
+        8
+      ]
+    },
+    "op000.filter": {
+      "precision": "fp32",
+      "sha256": "6395397b2e7f6bb172dc5fd354fbf813c26353e68b1227244317aef11c572e80",
+      "shape": [
+        8,
+        3,
+        3,
+        3
+      ]
+    },
+    "op001.alpha": {
+      "precision": "fp32",
+      "sha256": "8fee9dc921660ab7e5effb8b836cc4778bf2225f5addce734430365b6ed26b99",
+      "shape": [
+        1,
+        1,
+        8
+      ]
+    },
+    "op002.bias": {
+      "precision": "fp32",
+      "sha256": "541412a68b84a77685c28ac8a3e4a5770c47c82dff883ec16c8bfe1047419f45",
+      "shape": [
+        8
+      ]
+    },
+    "op002.filter": {
+      "precision": "fp32",
+      "sha256": "283072e89a7f91589558e2eb9fecd54639857daefba98190f5071d67cf56a5b2",
+      "shape": [
+        8,
+        1,
+        1,
+        8
+      ]
+    },
+    "op003.alpha": {
+      "precision": "fp32",
+      "sha256": "bc4731b4a6588bf27192c9d42cfcb4c7e07f914d14c7e3707da523204cbc3796",
+      "shape": [
+        1,
+        1,
+        8
+      ]
+    },
+    "op004.bias": {
+      "precision": "fp32",
+      "sha256": "988ef03ad3492e5470d0877449bd563ac4d5cdf61aad69f605467567c95a2ec9",
+      "shape": [
+        8
+      ]
+    },
+    "op004.filter": {
+      "precision": "fp32",
+      "sha256": "fc4aebeb68bf8203710f1341ce8750f7540ffa2970a052ea69bb8303a0655741",
+      "shape": [
+        1,
+        3,
+        3,
+        8
+      ]
+    },
+    "op005.bias": {
+      "precision": "fp32",
+      "sha256": "4c1408440354221c00777c93c66f219c29b446f1f579cc95678714d49750c381",
+      "shape": [
+        8
+      ]
+    },
+    "op005.filter": {
+      "precision": "fp32",
+      "sha256": "ef4be64d5a167b380524c68a6e231fb571abebc633d554f0f4a66b5dd6bcf9db",
+      "shape": [
+        8,
+        1,
+        1,
+        8
+      ]
+    },
+    "op007.alpha": {
+      "precision": "fp32",
+      "sha256": "a6b3824aee6f9136f7a5ac2aedfcd4ee12c8e12888a40763f3f043cfcb717a98",
+      "shape": [
+        1,
+        1,
+        8
+      ]
+    },
+    "op008.bias": {
+      "precision": "fp32",
+      "sha256": "a8565343b13b088cca4a8f9ef4c54de0184b695b1a4257bd4826a8e022c79373",
+      "shape": [
+        8
+      ]
+    },
+    "op008.filter": {
+      "precision": "fp32",
+      "sha256": "fb2091f9e2f6a2467738225bfb40f4e167dce9437265f8b8682d5c4233b809db",
+      "shape": [
+        8,
+        2,
+        2,
+        8
+      ]
+    },
+    "op011.alpha": {
+      "precision": "fp32",
+      "sha256": "d06632deee7294c51fa4c8801920ced3ddd3176ee950c85ee3113d47bc5aa095",
+      "shape": [
+        1,
+        1,
+        8
+      ]
+    },
+    "op012.bias": {
+      "precision": "fp32",
+      "sha256": "625dc52ce07f77664f94ad596e51c083ee3ef93dc396c85654b4e0631d931eac",
+      "shape": [
+        8
+      ]
+    },
+    "op012.filter": {
+      "precision": "fp32",
+      "sha256": "a2c04ec73701ca5408ddf0f1923b144b7f487084a7b9e5777d2dec7d3289739c",
+      "shape": [
+        1,
+        3,
+        3,
+        8
+      ]
+    },
+    "op013.bias": {
+      "precision": "fp32",
+      "sha256": "1cd35030037917b4798054146e19442d48159b6df79a9be15d300e00c2b1e52b",
+      "shape": [
+        16
+      ]
+    },
+    "op013.filter": {
+      "precision": "fp32",
+      "sha256": "a4bcf557bb5c3a0c267ea074824c96196de3f957d23e6fd95371241ba3f96e5e",
+      "shape": [
+        16,
+        1,
+        1,
+        8
+      ]
+    },
+    "op015.alpha": {
+      "precision": "fp32",
+      "sha256": "bc56ac53716d56335627e053ee79eaeacd83785097d8115bc9167316362b878e",
+      "shape": [
+        1,
+        1,
+        16
+      ]
+    },
+    "op016.bias": {
+      "precision": "fp32",
+      "sha256": "40ae51e73e0274e9587e962c4544aa35f62f4c55b730a1f810dc324cc1677567",
+      "shape": [
+        8
+      ]
+    },
+    "op016.filter": {
+      "precision": "fp32",
+      "sha256": "7371a1416f00c31ddb1d783c9ef756565b594d83da5d29a76c30f3f7f20e860c",
+      "shape": [
+        8,
+        2,
+        2,
+        16
+      ]
+    },
+    "op018.alpha": {
+      "precision": "fp32",
+      "sha256": "9239dd8f31a89432d6cd7231f69bb4706d85f073112901b5287aa0acc52b858c",
+      "shape": [
+        1,
+        1,
+        8
+      ]
+    },
+    "op019.bias": {
+      "precision": "fp32",
+      "sha256": "fe52180443008d44be8b5b900d0d5dcc539d5420baeb603eb5f2cbe832abb3b9",
+      "shape": [
+        8
+      ]
+    },
+    "op019.filter": {
+      "precision": "fp32",
+      "sha256": "7b3752f5d4de7329d6e1effaf7f22286aea434c696e77a722eae95f4e40c38fc",
+      "shape": [
+        1,
+        3,
+        3,
+        8
+      ]
+    },
+    "op020.bias": {
+      "precision": "fp32",
+      "sha256": "03dbb8d51570924267f7c85aa4af7604bbed56d004342ae1819d4c59b2b4c73a",
+      "shape": [
+        16
+      ]
+    },
+    "op020.filter": {
+      "precision": "fp32",
+      "sha256": "fb07f7545406744b1f9d3b5fb6f3f614e1f438985b1476d43e8b245401d91012",
+      "shape": [
+        16,
+        1,
+        1,
+        8
+      ]
+    },
+    "op022.alpha": {
+      "precision": "fp32",
+      "sha256": "931fe20409a3dc90a442cd2d79261fae4dc6d25be8de48b4431455ba82d08ae6",
+      "shape": [
+        1,
+        1,
+        16
+      ]
+    },
+    "op023.bias": {
+      "precision": "fp32",
+      "sha256": "346d0d25761b01e9447a8d90e459bf1c52161121fe8d74e09b7a62010beab650",
+      "shape": [
+        1434
+      ]
+    },
+    "op023.filter": {
+      "precision": "fp32",
+      "sha256": "951678fc6991806a434358c98b0ca7682d44add47b2a9f2f5e08221bcab28161",
+      "shape": [
+        1434,
+        2,
+        2,
+        16
+      ]
+    },
+    "op024.bias": {
+      "precision": "fp32",
+      "sha256": "064a01552f1328a86a6a7de3eb2fe8ef4f17baab7f704ed41bba1e57ad3aa867",
+      "shape": [
+        1
+      ]
+    },
+    "op024.filter": {
+      "precision": "fp32",
+      "sha256": "572661a740063fb36f257f990150bade388869c931a703979def98d9121d560e",
+      "shape": [
+        1,
+        2,
+        2,
+        16
+      ]
+    }
+  },
+  "verification": {
+    "modules": {
+      "ADD": 1.8674011962364103e-07,
+      "CONV_2D": 2.03488641716258e-06,
+      "DEPTHWISE_CONV_2D": 2.5790485419537644e-07,
+      "MAX_POOL_2D": 1.8674011962364103e-07,
+      "PAD": 1.5326625203692768e-07,
+      "PRELU": 2.845561201586755e-07
+    },
+    "outputs": {
+      "left.face_landmarks": 1.2005312280625463e-07,
+      "left.presence": 2.03488641716258e-06,
+      "right.face_landmarks": 1.5979461308706772e-07,
+      "right.presence": 2.0054638158253291e-07
+    },
+    "passed": true,
+    "rtol": 0.0001,
+    "structure": true
+  },
+  "version": 1
+}

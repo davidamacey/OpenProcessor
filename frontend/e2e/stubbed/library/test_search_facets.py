@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
@@ -23,6 +24,11 @@ DESKTOP = {'width': 1440, 'height': 900}
 NARROW = {'width': 430, 'height': 900}
 SEARCH = f'{LIBRARY_URL}/search'
 AXE_JS = Path(__file__).resolve().parents[3] / 'node_modules' / 'axe-core' / 'axe.min.js'
+
+
+def _is_search(request, needle):
+    # `/library/search/suggest?q=...` also carries the words: only the search itself is waited on.
+    return urlparse(request.url).path.endswith('/library/search') and needle in request.url
 
 
 def _open(stub, page, app_url, query='', viewport=DESKTOP, **serve):
@@ -103,7 +109,7 @@ def test_scrolling_to_the_foot_reads_the_next_page_with_the_served_cursor(stub, 
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 100 of 250 photos')
     expect(page.get_by_role('button', name=re.compile('more', re.I))).to_have_count(0)
-    with expect_handled(page, lambda r: '/library/search' in r.url and 'cursor=100' in r.url):
+    with expect_handled(page, lambda r: _is_search(r, 'cursor=100')):
         page.get_by_test_id('search-more').scroll_into_view_if_needed()
     expect(page.get_by_test_id('show-more-count')).to_have_text('Showing 200 of 250 photos')
     assert seen['search'][-1]['cursor'] == ['100']
@@ -164,7 +170,7 @@ def test_escape_closes_the_suggestions_and_enter_searches_the_words(stub, page, 
     expect(_options(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     box.press('Escape')
     expect(_options(page)).to_have_count(0)
-    with expect_handled(page, lambda r: '/library/search' in r.url and 'q=por' in r.url):
+    with expect_handled(page, lambda r: _is_search(r, 'q=por')):
         box.press('Enter')
     expect(page).to_have_url(re.compile(r'q=por$'))
     assert seen['search'][-1]['q'] == ['por']
@@ -214,7 +220,7 @@ def test_facets_narrow_the_search_and_a_second_press_takes_them_out(stub, page, 
 
 def test_a_year_is_the_first_and_last_day_of_that_year(stub, page, app_url):
     _, seen = _open(stub, page, app_url, '?q=beach')
-    with expect_handled(page, lambda r: '/library/search' in r.url and 'taken_from=2019' in r.url):
+    with expect_handled(page, lambda r: _is_search(r, 'taken_from=2019')):
         page.get_by_test_id('facet-value').filter(has_text='2019').click()
     expect(page).to_have_url(re.compile(r'from=2019-01-01&to=2019-12-31'))
     expect(page.get_by_test_id('library-filter-bar').get_by_text('2019')).to_be_visible()

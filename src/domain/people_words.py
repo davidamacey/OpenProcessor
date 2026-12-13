@@ -40,3 +40,6 @@ def no_vector(name: str | None) -> str:
     match data to find more of the person by."""
     who = 'this person' if name is None else name
     return f'Saved. This face has no match data, so it is not used to find more of {who}.'
+
+
+EXPRESSIONS_COVERED = 'Faces are covered in the app, so smiles are not offered.'

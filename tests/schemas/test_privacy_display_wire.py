@@ -17,7 +17,13 @@ MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 
 
 def test_the_file_holds_the_models_of_the_plan() -> None:
-    assert {m.__name__ for m in WIRE_MODELS} == {'RedactBox', 'RedactSpan', 'VideoRedaction'}
+    assert {m.__name__ for m in WIRE_MODELS} == {
+        'RedactBox',
+        'PictureRedaction',
+        'RedactSpan',
+        'VideoRedactionQuery',
+        'VideoRedaction',
+    }
 
 
 @MODELS

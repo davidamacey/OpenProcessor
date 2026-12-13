@@ -9,7 +9,8 @@ all in ``tests/db/test_photo_refresh_plans.py``:
 * ``reread_for_refresh`` and ``update_photo_contents``: ``pk_photos``, one probe per photo of the group.
 * ``CLEAR_DETECTIONS_SQL``: ``ix_detections_photo_key``; ``CLEAR_PHOTO_TEXT_SQL``: ``ix_text_lines_photo_key``;
   ``CLEAR_PLACES_SQL``: ``pk_photo_places``; ``CLEAR_KEEP_OUT_SQL``: ``pk_meaning_keep_out`` (the photo leads);
-  ``CLEAR_CANDIDATES_SQL``: ``ix_exclusion_candidates_photo``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
+  ``CLEAR_CANDIDATES_SQL``: ``ix_exclusion_candidates_photo``; ``CLEAR_FACE_TRAITS_SQL`` and ``CLEAR_FOCUS_GRIDS_SQL``:
+  ``pk_photo_face_traits`` and ``pk_photo_focus_grids``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
   ``CLEAR_LEDGER_SQL``: ``pk_analysis_ledger`` (the photo leads).
 * ``FACES_OF_PHOTOS_SQL``: ``ix_faces_photo_key``, each face's analyser by its primary key; ``DELETE_FACES_SQL``:
   ``pk_faces``; ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads); ``FORGET_BOX_GAPS_SQL``: ``uq_region_boxes_item_box``
@@ -33,6 +34,7 @@ from sqlalchemy import BigInteger, Text, bindparam, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.models.photos import Photo
+from src.db.queries.keyset import range_after
 from src.db.repos.erasure import FACE_ENTRIES, ChunkRows, delete_explicit
 from src.db.repos.faces import lock_faces
 from src.db.repos.gallery_state import recount_persons
@@ -205,6 +207,12 @@ CLEAR_EDGES_SQL = text(
     'AND e.subject_key = ANY(:keys) AND e.analyser_id IN '
     '(SELECT a.analyser_id FROM analysers a WHERE a.kind = ANY(:kinds))'
 ).bindparams(_KEYS, bindparam('kinds', type_=ARRAY(Text())))
+CLEAR_FACE_TRAITS_SQL = text(
+    'DELETE FROM photo_face_traits WHERE photo_key = ANY(:keys)'
+).bindparams(_KEYS)
+CLEAR_FOCUS_GRIDS_SQL = text(
+    'DELETE FROM photo_focus_grids WHERE photo_key = ANY(:keys)'
+).bindparams(_KEYS)
 CLEAR_LEDGER_SQL = text('DELETE FROM analysis_ledger WHERE photo_key = ANY(:keys)').bindparams(
     _KEYS
 )
@@ -216,6 +224,8 @@ CLEAR_STATEMENTS: dict[str, TextClause] = {
     'meaning_keep_out': CLEAR_KEEP_OUT_SQL,
     'exclusion_candidates': CLEAR_CANDIDATES_SQL,
     'entity_edges': CLEAR_EDGES_SQL,
+    'photo_face_traits': CLEAR_FACE_TRAITS_SQL,
+    'photo_focus_grids': CLEAR_FOCUS_GRIDS_SQL,
     'analysis_ledger': CLEAR_LEDGER_SQL,
 }
 """The delete of each table a refresh clears, by table name. The ledger goes last: it says what ran, so it is only
@@ -407,12 +417,12 @@ async def held_item_counts(
 
 
 FOLDER_FILES_SQL: TextClause = text(
-    'SELECT f.source_id, f.file_key, f.image_id, f.updated_at FROM ingest_sources s '
+    'SELECT f.source_id, f.file_key, f.image_id, f.updated_at FROM ingest_sources s '  # nosec B608  constant fragments; every value is bound
     'JOIN ingest_source_files f ON f.source_id = s.id '
     "WHERE s.project_id = :project AND s.kind = 'folder' AND f.status = 'done' "
-    'AND f.image_id IS NOT NULL AND f.source_id >= :after_source '
-    'AND (f.source_id > :after_source OR f.file_key > :after_file) '
-    'ORDER BY f.source_id, f.file_key LIMIT :n'
+    'AND f.image_id IS NOT NULL AND '
+    + range_after([('f.source_id', ':after_source')], ('f.file_key', ':after_file'))
+    + ' ORDER BY f.source_id, f.file_key LIMIT :n'
 )
 
 
@@ -423,9 +433,8 @@ async def folder_files_page(
     limit: int,
 ) -> list[IngestedFile]:
     """The next ``done`` files of the project's folder sources after ``after`` (``(source_id, file_key)``, the
-    primary key of ``ingest_source_files``), in key order: a keyset page, never ``OFFSET`` (written as
-    ``a >= :a AND (a > :a OR b > :b)``: the first condition is the index's range, the row comparison is not an index
-    condition under row-level security)."""
+    primary key of ``ingest_source_files``), in key order: a keyset page, never ``OFFSET``
+    (:func:`~src.db.queries.keyset.range_after`)."""
     rows = await session.execute(
         FOLDER_FILES_SQL,
         {'project': project_id, 'after_source': after[0], 'after_file': after[1], 'n': limit},

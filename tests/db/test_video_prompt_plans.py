@@ -12,6 +12,7 @@ import pytest
 import test_video_plans as video_plans
 from _library9_frame import explain, named
 from _library_seed import vacuum
+from fixtures.seed_cache import Seed
 
 from src.db.repos import video_prompt_reads as reads
 from src.services.library.video import prompts_job
@@ -21,6 +22,13 @@ pytestmark = pytest.mark.db
 
 planner = video_plans.planner
 world = video_plans.world
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return video_plans.seed_video_world(conn)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed)
 
 
 @pytest.fixture(scope='module')

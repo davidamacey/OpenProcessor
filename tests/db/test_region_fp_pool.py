@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _vector_world import WORLD_TABLES, search_world_seed
+from fixtures.seed_cache import Seed
 
 from src.db.repos.region_fp_rows import CANDIDATE_PARAMS, CANDIDATE_WHERE
 from src.db.repos.vector_stream import box_stream_sql, client_side, stream_box_vectors
@@ -30,6 +32,13 @@ if TYPE_CHECKING:
 
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+
+def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    return search_world_seed(conn)
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
 
 
 def _pool(project: uuid.UUID, world: World, *, candidates: bool) -> list[int]:

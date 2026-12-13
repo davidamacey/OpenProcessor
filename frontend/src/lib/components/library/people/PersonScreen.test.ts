@@ -1,6 +1,8 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Person } from '$contracts/ts/libraryWire';
+import { goto } from '$app/navigation';
+import { noteNavigation } from '$lib/navigation/historyBack';
 import { laidOut } from '$lib/test/layout';
 import { mountUi } from '$lib/test/mountUi';
 import { stubSentinels } from '$lib/test/sentinel';
@@ -90,6 +92,37 @@ function escape(): void {
     .querySelector('[role=dialog]')!
     .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 }
+
+describe('PersonScreen navigation', () => {
+  it('switches Photos and Faces by replacing the history entry, not adding one', async () => {
+    mountUi(PersonScreen, { personId: 'p1' });
+    await settle();
+    vi.mocked(goto).mockClear();
+    const photosTab = document.querySelector<HTMLElement>('[data-tab="photos"]')!;
+    photosTab.click();
+    expect(goto).toHaveBeenCalledWith(expect.stringContaining('/library/people/p1'), {
+      replaceState: true,
+    });
+    document.querySelector<HTMLElement>('[data-tab="faces"]')!.click();
+    expect(goto).toHaveBeenLastCalledWith(expect.stringContaining('?tab=faces'), {
+      replaceState: true,
+    });
+  });
+
+  it('goes to the People list from any tab, whatever the history holds', async () => {
+    noteNavigation({ url: new URL('http://localhost/p/default/library/photo/i1') });
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    mountUi(PersonScreen, { personId: 'p1' });
+    await settle();
+    const link = q('page-back') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toContain('/library/people');
+    expect(link.getAttribute('href')).not.toContain('/people/p1');
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(click);
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+  });
+});
 
 describe('PersonScreen', () => {
   it('shows who the person is often with above the photos', async () => {

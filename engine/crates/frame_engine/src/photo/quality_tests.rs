@@ -42,7 +42,29 @@ async fn the_colour_counts_follow_the_sums_as_a_whole_row_and_a_centre_row_of_tw
     // the centre box of a 1000 x 750 picture: x 200..800, y 150..600
     assert_eq!(counts[12..].iter().sum::<i64>(), 600 * 450);
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(&names[names.len() - 2..], ["quality_sums", "colour_counts"]);
+    assert_eq!(
+        &names[names.len() - 3..],
+        ["quality_sums", "colour_counts", "sharpness_grid"]
+    );
+}
+
+#[tokio::test]
+async fn the_sharpness_grid_covers_the_measured_picture_in_32_columns() {
+    let b = bed();
+    let answer = b.flow.process(photo(SIGNALS)).await.expect("answer");
+    let (shape, cells) = int64(output(&answer, "sharpness_grid"));
+    assert_eq!(shape, [24, 32, 3]);
+    let pixels: i64 = cells.chunks(3).map(|c| c[0]).sum();
+    assert_eq!(pixels, 750_000);
+    let b = bed();
+    let answer = b
+        .flow
+        .process(photo_of(jpeg(4000, 3000, 1), SIGNALS))
+        .await
+        .expect("answer");
+    let (shape, cells) = int64(output(&answer, "sharpness_grid"));
+    assert_eq!(shape, [24, 32, 3]);
+    assert_eq!(&cells[..3], [32 * 32, 7, 49]);
 }
 
 #[tokio::test]
@@ -52,6 +74,7 @@ async fn a_failed_signals_branch_answers_no_colours_either() {
         .set(|s| s.signals_fault = Some(GpuFault::Failed("exposure kernel".into())));
     let answer = b.flow.process(photo(SIGNALS)).await.expect("answer");
     assert!(output(&answer, "colour_counts").is_none());
+    assert!(output(&answer, "sharpness_grid").is_none());
 }
 
 #[tokio::test]

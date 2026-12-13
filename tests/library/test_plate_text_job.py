@@ -61,9 +61,8 @@ class _Ctx:
 
 @dataclass
 class _World:
-    mode: str = 'raw'
+    plates: bool = True
     installed: bool = True
-    detect: bool = True
     detected_only: list[bool] = field(default_factory=list)
     lists: dict[str, list[list[int]]] = field(
         default_factory=lambda: {'plate_boxes': [], 'plate_read': []}
@@ -86,17 +85,15 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     def no_pool(_pool: object):
         yield
 
-    async def mode(*_a: Any) -> str:
-        return w.mode
-
     async def installed(_model: str) -> bool:
         return w.installed
 
     async def make_plan(_s: Any) -> passes.Plan:
         return passes.Plan(passes.LIBRARY_PLATE_PROFILE, object(), 1, 2)  # type: ignore[arg-type]
 
-    async def detect_on(*_a: Any) -> bool:
-        return w.detect
+    async def stage_on(_s: Any, _p: Any, kind: str, stage: str) -> bool:
+        assert (kind, stage) == ('library', 'plates')
+        return w.plates
 
     async def needing(
         _s: Any,
@@ -133,7 +130,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         'bound_job_project': bound,
         'job_frame_engine_pool': no_pool,
         'job_triton_pool': no_pool,
-        'project_mode': mode,
         'model_installed': installed,
         'photos_needing': needing,
         'open_run': open_run,
@@ -141,7 +137,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         'triton_pool_for_job': no_triton,
     }.items():
         monkeypatch.setattr(job, name, fake)
-    monkeypatch.setattr(job.processing_store, 'runs_stage', detect_on)
+    monkeypatch.setattr(job.processing_store, 'runs_stage', stage_on)
     monkeypatch.setattr(job.passes, 'make_plan', make_plan)
     monkeypatch.setattr(job.passes, 'find_plates', find)
     monkeypatch.setattr(job.passes, 'read_plates', read)
@@ -149,22 +145,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
 
 @pytest.mark.asyncio
-async def test_a_library_that_reads_no_plates_does_nothing(world: _World) -> None:
-    world.mode = 'off'
+async def test_with_the_plates_stage_off_the_job_does_nothing(world: _World) -> None:
+    """The stage is off when the person turned plate reading off, the deployment did, or detection is off (a plate
+    is found on a vehicle, and no vehicle is detected: the job must not settle a photo as "no vehicle", a nothing it
+    never looked for)."""
+    world.plates = False
     world.lists['plate_boxes'] = [[1, 2]]
 
-    assert await job.run_job(_Ctx()) == {'skipped': 1, 'off': 1}  # type: ignore[arg-type]
-    assert world.found == []
-
-
-@pytest.mark.asyncio
-async def test_a_library_with_detection_off_does_nothing(world: _World) -> None:
-    """A plate is found on a vehicle and no vehicle is detected: the job must not settle a photo as
-    "no vehicle" (a nothing it never looked for)."""
-    world.detect = False
-    world.lists['plate_boxes'] = [[1, 2]]
-
-    assert await job.run_job(_Ctx()) == {'skipped': 1, 'detect_off': 1}  # type: ignore[arg-type]
+    assert await job.run_job(_Ctx()) == {'skipped': 1, 'stage_off': 1}  # type: ignore[arg-type]
     assert world.found == []
     assert world.opened == []
 
@@ -269,12 +257,12 @@ class _Scope:
 
 
 @pytest.mark.asyncio
-async def test_a_library_with_detection_off_wants_no_run(
+async def test_a_library_with_the_plates_stage_off_wants_no_run(
     world: _World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(job, 'async_session_factory', lambda: _Scope)
     monkeypatch.setattr(job, 'project_tx', _Scope)
-    world.detect = False
+    world.plates = False
     assert await job.wants_run(PROJECT) is False
 
 

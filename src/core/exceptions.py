@@ -4,6 +4,7 @@ Custom exceptions for the YOLO inference service.
 Provides domain-specific exceptions for better error handling.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -49,11 +50,12 @@ class ClientConnectionError(InferenceError):
 class RequestRejectedError(Exception):
     """A service refused the request. The app answers ``status_code`` with
     ``{"detail": detail}``, the body an ``HTTPException`` carries, so services
-    stay free of HTTP types."""
+    stay free of HTTP types. ``headers`` are sent with the answer (``Retry-After``)."""
 
-    def __init__(self, status_code: int, detail: Any):
+    def __init__(self, status_code: int, detail: Any, headers: Mapping[str, str] | None = None):
         self.status_code = status_code
         self.detail = detail
+        self.headers = headers
         super().__init__(f'{status_code}: {detail}')
 
 

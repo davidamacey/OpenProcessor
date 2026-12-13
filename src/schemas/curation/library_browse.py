@@ -26,6 +26,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.privacy_display import PictureRedaction
 
 
 AlbumKind = Literal['manual', 'favourites']
@@ -36,7 +37,7 @@ FacetField = Literal[
 ]
 
 
-class Album(LibraryResponse):
+class Album(PictureRedaction):
     model_config = example(
         album_id=ALBUM_ID,
         kind='manual',
@@ -46,6 +47,8 @@ class Album(LibraryResponse):
         sort='position',
         member_count=120,
         revision=3,
+        redact=[],
+        redact_pending=False,
     )
 
     album_id: str
@@ -97,12 +100,14 @@ class PlacesQuery(LibraryFilter, PageQuery):
     parent: str | None = Field(default=None, description='The `key` of the place to drill into.')
 
 
-class PlaceEntry(LibraryResponse):
+class PlaceEntry(PictureRedaction):
     model_config = example(
         key='country:PT',
         name='Portugal',
         photo_count=1200,
         cover_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
+        redact=[],
+        redact_pending=False,
     )
 
     key: str

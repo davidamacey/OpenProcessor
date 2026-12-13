@@ -33,12 +33,12 @@ from __future__ import annotations
 
 import ast
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 import _baseline
 
 
@@ -70,40 +70,6 @@ _NOT_COLUMNS = frozenset(
     {'AS', 'CAST', 'timestamp', 'timestamptz', 'date', 'double', 'precision', 'text', 'interval'}
     | _KEYWORDS
 )
-
-
-def tracked_files(repo_root: Path) -> list[str]:
-    out = subprocess.run(  # nosec B603 B607  fixed argv, git from PATH
-        ['git', 'ls-files', '-z'], cwd=repo_root, capture_output=True, text=True, check=True
-    ).stdout
-    return [p for p in out.split('\0') if p]
-
-
-def _docstrings(tree: ast.AST) -> set[int]:
-    found: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-            body = node.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)
-            ):
-                found.add(id(body[0].value))
-    return found
-
-
-def _text(node: ast.expr) -> str | None:
-    """The text of a string constant or an f-string (``{}`` for each formatted value)."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.JoinedStr):
-        return ''.join(
-            part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else '{}'
-            for part in node.values
-        )
-    return None
 
 
 def _column_inside(text: str, close: int) -> bool:
@@ -175,7 +141,7 @@ def _tuple_compare(node: ast.Compare) -> bool:
 def count_shapes(source: str, filename: str = '<src>') -> dict[str, int]:
     """``{shape: uses}`` of one module's source."""
     tree = ast.parse(source, filename=filename)
-    skip = _docstrings(tree)
+    skip = _ast_scan.docstring_ids(tree)
     # an f-string's constant parts are strings of their own inside the JoinedStr: read the whole
     inside_joined = {
         id(part) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for part in n.values
@@ -188,7 +154,7 @@ def count_shapes(source: str, filename: str = '<src>') -> dict[str, int]:
             continue
         if id(node) in skip or id(node) in inside_joined:
             continue
-        text = _text(node)
+        text = _ast_scan.string_text(node)
         if text is None:
             continue
         rows += len(_ROW_COMPARE.findall(text))
@@ -200,7 +166,7 @@ def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int
     """Return ``({"path (shape)": uses}, unreadable files)``."""
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in files if files is not None else tracked_files(repo_root):
+    for rel in files if files is not None else _ast_scan.tracked_files(repo_root):
         if not (rel.endswith('.py') and rel.startswith(SCOPE)) or rel.startswith(OUT_OF_SCOPE):
             continue
         try:

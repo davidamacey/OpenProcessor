@@ -11,7 +11,7 @@ import pytest
 
 from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.erasure import JobRow
-from src.services.erasure import files
+from src.services.erasure import files, pending as pending_step
 
 
 PROJECT_KEY = 7
@@ -56,8 +56,9 @@ def log(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     async def count(_s: Any, _p: Any, hexes: list[str]) -> dict[str, int]:
         return dict.fromkeys(hexes, 0)
 
-    monkeypatch.setattr(files, 'async_session_factory', lambda: session)
-    monkeypatch.setattr(files, 'project_tx', tx)
+    for module in (files, pending_step):
+        monkeypatch.setattr(module, 'async_session_factory', lambda: session)
+        monkeypatch.setattr(module, 'project_tx', tx)
     monkeypatch.setattr(files, 'lock_original_hashes', lock)
     monkeypatch.setattr(files.repo, 'clear_pending', clear)
     monkeypatch.setattr(files.repo, 'count_rows_naming_original', count)

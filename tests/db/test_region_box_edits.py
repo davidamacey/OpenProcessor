@@ -23,6 +23,7 @@ from _app_plan import APP_ROLE, app_explain
 from _plan_seed import boxes, claims, detections_and_results, library, neighbour
 from _records_world import project_lock_key
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.core.exceptions import RequestRejectedError
 from src.db import vector_ddl
@@ -254,44 +255,75 @@ def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
 PLAN_SCRATCH = 'public.zz_plan_box_vectors'
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = make_project(conn, f'edp-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = detections_and_results(conn, project)
+    boxes(conn, project, det)
+    claims(conn, project)
+    other = neighbour(conn, results=True)
+    boxes(conn, other, det)
+    claims(conn, other)
+    conn.execute(
+        f'CREATE TABLE {PLAN_SCRATCH} (subject_key bigint PRIMARY KEY, '
+        'project_id uuid NOT NULL, input_rev integer NOT NULL, embedding real[])'
+    )
+    # secured and granted as ``vector_ddl.create_statements`` makes a space's table
+    conn.execute(f'ALTER TABLE {PLAN_SCRATCH} ENABLE ROW LEVEL SECURITY')
+    conn.execute(f'ALTER TABLE {PLAN_SCRATCH} FORCE ROW LEVEL SECURITY')
+    conn.execute(
+        f'CREATE POLICY p_vec_project ON {PLAN_SCRATCH} FOR ALL '
+        f'USING ({vector_ddl._POLICY}) WITH CHECK ({vector_ddl._POLICY})'
+    )
+    conn.execute(f'GRANT SELECT, INSERT, DELETE ON {PLAN_SCRATCH} TO {APP_ROLE}')
+    conn.execute(
+        f"INSERT INTO {PLAN_SCRATCH} SELECT box_key, project_id, 0, '{{1,2}}'::real[] "
+        'FROM box_state WHERE box_key % 5 <> 0'
+    )
+    conn.execute('ANALYZE')
+    found = conn.execute(
+        'SELECT item_key, photo_key, crop_id FROM items WHERE project_id = %s '
+        'ORDER BY item_key OFFSET 50000 LIMIT 1',
+        (project,),
+    ).fetchone()
+    assert found is not None
+    return {
+        'project': str(project),
+        'item_key': found[0],
+        'photo_key': found[1],
+        'crop_id': str(found[2]),
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'item_region_results',
+        'region_boxes',
+        'box_state',
+        'claims',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
     """``(connection, project, item key, photo key)`` of a project at the size a library holds: a box
     on every item with a vector row for four boxes in five, a claim on every photo, another project's
     rows beside it; analysed, no planner option set."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'edp-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        det = detections_and_results(conn, project)
-        boxes(conn, project, det)
-        claims(conn, project)
-        other = neighbour(conn, results=True)
-        boxes(conn, other, det)
-        claims(conn, other)
-        conn.execute(
-            f'CREATE TABLE {PLAN_SCRATCH} (subject_key bigint PRIMARY KEY, '
-            'project_id uuid NOT NULL, input_rev integer NOT NULL, embedding real[])'
+        yield (
+            conn,
+            uuid.UUID(handle['project']),
+            handle['item_key'],
+            handle['photo_key'],
+            uuid.UUID(handle['crop_id']),
         )
-        # secured and granted as ``vector_ddl.create_statements`` makes a space's table
-        conn.execute(f'ALTER TABLE {PLAN_SCRATCH} ENABLE ROW LEVEL SECURITY')
-        conn.execute(f'ALTER TABLE {PLAN_SCRATCH} FORCE ROW LEVEL SECURITY')
-        conn.execute(
-            f'CREATE POLICY p_vec_project ON {PLAN_SCRATCH} FOR ALL '
-            f'USING ({vector_ddl._POLICY}) WITH CHECK ({vector_ddl._POLICY})'
-        )
-        conn.execute(f'GRANT SELECT, INSERT, DELETE ON {PLAN_SCRATCH} TO {APP_ROLE}')
-        conn.execute(
-            f"INSERT INTO {PLAN_SCRATCH} SELECT box_key, project_id, 0, '{{1,2}}'::real[] "
-            'FROM box_state WHERE box_key % 5 <> 0'
-        )
-        conn.execute('ANALYZE')
-        found = conn.execute(
-            'SELECT item_key, photo_key, crop_id FROM items WHERE project_id = %s '
-            'ORDER BY item_key OFFSET 50000 LIMIT 1',
-            (project,),
-        ).fetchone()
-        assert found is not None
-        yield conn, project, *found
 
 
 def test_the_missing_vector_read_uses_the_item_and_primary_key_indexes(planner) -> None:

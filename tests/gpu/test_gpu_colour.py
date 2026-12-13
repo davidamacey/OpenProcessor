@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageCms
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
 pytestmark = pytest.mark.gpu
@@ -65,7 +65,7 @@ def _ask(engine: Any, data: bytes) -> list[np.ndarray]:
     assert bytes(r.as_numpy('status')[0]).decode() == 'ok'
     assert json.loads(r.as_numpy('branch_status')[0])['derivatives'] == {'status': 'ok'}
     return [np.asarray(Image.open(io.BytesIO(bytes(j))).convert('RGB'))
-            for j in r.as_numpy(wire.DERIVATIVE_JPEGS)]  # fmt: skip
+            for j in r.as_numpy(engine_out.DERIVATIVE_JPEGS)]  # fmt: skip
 
 
 def _jpeg(img: Image.Image, icc: bytes | None) -> bytes:

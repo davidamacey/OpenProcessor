@@ -267,6 +267,11 @@ debug = "line-tables-only"
 [profile.dev.package.frame_engine]
 opt-level = 2
 
+# The host reference of the PE tower at 3073 tokens (`vit_rs/tests/rect_buckets.rs`) takes minutes
+# unoptimised.
+[profile.dev.package.vit_rs]
+opt-level = 2
+
 [profile.dev.package.sha2]
 opt-level = 3
 

@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.config.settings import TritonModelConfig
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services.curation.item_doc import DetectedItem
 from src.utils.class_names import normalize_class_name, resolve_class_name
 
@@ -83,10 +83,10 @@ class PoseRow:
 def pose_rows(outputs: Mapping[str, Any], spec: wire.PoseSpec) -> list[PoseRow]:
     """The rows of the pose answer, in the answer's order. The one reader of the answer: a photo's items
     (:func:`pose_items`) and the boxes of a video's still are made from it."""
-    boxes = np.asarray(outputs[wire.POSE_BOXES], np.float64).reshape(-1, 4)
-    scores = np.asarray(outputs[wire.POSE_SCORES]).reshape(-1)
-    classes = np.asarray(outputs[wire.POSE_CLASSES]).reshape(-1)
-    points = np.asarray(outputs[wire.POSE_KEYPOINTS], np.float32).reshape(len(boxes), -1)
+    boxes = np.asarray(outputs[engine_out.POSE_BOXES], np.float64).reshape(-1, 4)
+    scores = np.asarray(outputs[engine_out.POSE_SCORES]).reshape(-1)
+    classes = np.asarray(outputs[engine_out.POSE_CLASSES]).reshape(-1)
+    points = np.asarray(outputs[engine_out.POSE_KEYPOINTS], np.float32).reshape(len(boxes), -1)
     return [
         PoseRow(
             resolve_class_name(spec.model, int(class_id)),

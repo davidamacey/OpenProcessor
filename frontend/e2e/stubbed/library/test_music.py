@@ -4,6 +4,7 @@ licence and a mood, deleting after asking once, and the empty, loading and faile
 from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from memories_stub import MUSIC_URL, serve_memories
 from playwright.sync_api import expect
 from stub_places_search import hold
@@ -81,7 +82,7 @@ def test_adding_a_track_sends_the_file_the_licence_and_the_mood(stub, page, app_
     add.click()
     expect(dialog).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_role('row').filter(has_text='Evening walk')).to_contain_text('Warm')
-    fields = data.writes[-1][2]
+    fields = wait_for_write(page, data.writes, lambda w: w[2]['title'] == 'Evening walk')[2]
     assert (fields['title'], fields['artist'], fields['licence'], fields['mood']) == (
         'Evening walk',
         'F. Folk',
@@ -124,7 +125,7 @@ def test_deleting_a_track_asks_once_and_names_what_follows(stub, page, app_url):
     page.get_by_role('button', name='Delete Dawn').click()
     confirm.get_by_role('button', name='Delete track').click()
     expect(page.get_by_test_id('track-title')).to_have_count(first - 1, timeout=ACTION_TIMEOUT_MS)
-    assert data.writes[-1] == ('DELETE', 'trk-1', None)
+    wait_for_write(page, data.writes, lambda w: w == ('DELETE', 'trk-1', None))
 
 
 def test_no_tracks_says_why_and_offers_adding_one(stub, page, app_url):

@@ -7,8 +7,8 @@
 
 use std::convert::Infallible;
 use std::future::Future;
-use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
 use http_body_util::Full;
@@ -67,6 +67,13 @@ pub struct ByContainer {
     pub container: String,
 }
 
+/// Label set of a series split by the kind of a memory lease.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByKind {
+    /// `weights` or `workspace`.
+    pub kind: String,
+}
+
 /// Label set of a series split by CUDA error code.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByCode {
@@ -97,7 +104,7 @@ pub struct ByImage {
 type Seconds = Counter<f64, AtomicU64>;
 
 /// Every series of one engine process. The fields are public: the front writes the ones it owns
-/// (`in_flight`, `overloads`, `deadlines`), the pipeline the rest.
+/// (`overloads`, `deadlines`), the pipeline the rest.
 pub struct Metrics {
     registry: Registry,
     /// Wall seconds spent per stage, summed over images (`op_frame_engine_stage_seconds`).
@@ -108,8 +115,8 @@ pub struct Metrics {
     pub plan_photos: Family<ByPlan, Counter>,
     /// Wall seconds from arrival to the answer of those photos (`op_frame_engine_plan_seconds`).
     pub plan_seconds: Family<ByPlan, Seconds>,
-    /// Requests admitted and not yet answered.
-    pub in_flight: Gauge,
+    /// Where a scrape reads the requests admitted and not yet answered (`op_frame_engine_in_flight`).
+    in_flight: Arc<OnceLock<InFlightCount>>,
     /// Bytes of the input region handed out.
     pub slab_in_use: Gauge,
     /// Most bytes of the region handed out so far.
@@ -142,6 +149,14 @@ pub struct Metrics {
     pub nvjpeg_in_use: Gauge,
     /// The most device bytes nvJPEG's lane buffers held since start.
     pub nvjpeg_peak: Gauge,
+    /// Device bytes the frame pool holds from the driver, in use or cached.
+    pub pool_reserved: Gauge,
+    /// The most device bytes the frame pool held at once.
+    pub pool_reserved_peak: Gauge,
+    /// Bytes on the memory ledger by lease kind (`weights`, `workspace`).
+    pub ledger_bytes: Family<ByKind, Gauge>,
+    /// Times the idle frame pool was trimmed.
+    pub pool_trims: Counter,
     /// The in-process models' series (v0.8.0 plan 6.5); empty while no model runs in process.
     pub models: ModelMetrics,
     /// The video service's series (`op_frame_engine_video_*`), fed when a video run ends.
@@ -188,12 +203,6 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
         "Wall seconds from a photo's arrival to its ok answer, by the plan it ran (the \
              seconds of the photos counted in op_frame_engine_plan_photos).",
         m.plan_seconds.clone(),
-    );
-    register(
-        registry,
-        "op_frame_engine_in_flight",
-        "Requests admitted and not yet answered.",
-        m.in_flight.clone(),
     );
     register(
         registry,
@@ -301,6 +310,30 @@ fn register_request_series(registry: &mut Registry, m: &Metrics) {
         "Most device bytes the decode lanes' nvJPEG buffers held.",
         m.nvjpeg_peak.clone(),
     );
+    register(
+        registry,
+        "op_frame_engine_frame_pool_reserved_bytes",
+        "Device bytes the frame pool holds from the driver now, in use or cached.",
+        m.pool_reserved.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_frame_pool_reserved_peak_bytes",
+        "Most device bytes the frame pool held at once.",
+        m.pool_reserved_peak.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_frame_pool_trims",
+        "Times the idle frame pool was trimmed, giving its cached memory back to the driver.",
+        m.pool_trims.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_ledger_bytes",
+        "Bytes on the device memory ledger, by lease kind (weights or workspace).",
+        m.ledger_bytes.clone(),
+    );
 }
 
 impl Metrics {
@@ -312,7 +345,7 @@ impl Metrics {
             stage_observations: Family::default(),
             plan_photos: Family::default(),
             plan_seconds: Family::default(),
-            in_flight: Gauge::default(),
+            in_flight: Arc::default(),
             slab_in_use: Gauge::default(),
             slab_peak: Gauge::default(),
             slab_waits: Gauge::default(),
@@ -329,6 +362,10 @@ impl Metrics {
             colour_table_bytes: Gauge::default(),
             nvjpeg_in_use: Gauge::default(),
             nvjpeg_peak: Gauge::default(),
+            pool_reserved: Gauge::default(),
+            pool_reserved_peak: Gauge::default(),
+            ledger_bytes: Family::default(),
+            pool_trims: Counter::default(),
             models: ModelMetrics::default(),
             video: VideoMetrics::default(),
             registry: Registry::default(),
@@ -337,8 +374,15 @@ impl Metrics {
         register_request_series(&mut registry, &m);
         m.models.register(&mut registry);
         m.video.register(&mut registry);
+        registry.register_collector(Box::new(LiveInFlight(Arc::clone(&m.in_flight))));
         registry.register_collector(Box::new(ProcessSeries));
         Arc::new(Self { registry, ..m })
+    }
+
+    /// Gives the scrape the count of the requests in flight (`op_frame_engine_in_flight`). Set once, by the front
+    /// that owns the cap; a later call changes nothing. Until then the series reads 0.
+    pub fn set_in_flight_source(&self, count: impl Fn() -> u32 + Send + Sync + 'static) {
+        let _ = self.in_flight.set(Box::new(count));
     }
 
     /// The exposition text of every series.
@@ -399,6 +443,30 @@ pub fn plan_key(branches: &[String]) -> String {
         "none".to_owned()
     } else {
         branches.join("+")
+    }
+}
+
+type InFlightCount = Box<dyn Fn() -> u32 + Send + Sync>;
+
+/// The requests admitted and not yet answered, read at each scrape from the cap itself: a value set when a
+/// request enters and leaves would keep a stale count whenever a request's future is dropped between the two.
+struct LiveInFlight(Arc<OnceLock<InFlightCount>>);
+
+impl std::fmt::Debug for LiveInFlight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LiveInFlight")
+    }
+}
+
+impl Collector for LiveInFlight {
+    fn encode(&self, mut encoder: DescriptorEncoder) -> Result<(), std::fmt::Error> {
+        let gauge = ConstGauge::new(i64::from(self.0.get().map_or(0, |count| count())));
+        gauge.encode(encoder.encode_descriptor(
+            "op_frame_engine_in_flight",
+            "Requests admitted and not yet answered.",
+            None,
+            gauge.metric_type(),
+        )?)
     }
 }
 
@@ -543,7 +611,7 @@ mod tests {
         let m = Metrics::new();
         m.publish_stages([("detect", 0.25), ("decode", 1.5)]);
         m.publish_stages([("detect", 0.25)]);
-        m.in_flight.set(3);
+        m.set_in_flight_source(|| 3);
         m.count_deadline("embed_pe_frame");
         m.count_overload("in_flight");
         let text = m.render();
@@ -599,6 +667,29 @@ mod tests {
                 "{} ({kind}) is missing:\n{text}",
                 family.name
             );
+        }
+    }
+
+    #[test]
+    fn the_pool_and_ledger_gauges_are_exposed() {
+        let m = Metrics::new();
+        m.pool_reserved.set(11);
+        m.pool_reserved_peak.set(13);
+        m.pool_trims.inc();
+        for (kind, v) in [("weights", 17), ("workspace", 19)] {
+            m.ledger_bytes
+                .get_or_create(&ByKind { kind: kind.into() })
+                .set(v);
+        }
+        let text = m.render();
+        for line in [
+            "op_frame_engine_frame_pool_reserved_bytes 11\n",
+            "op_frame_engine_frame_pool_reserved_peak_bytes 13\n",
+            "op_frame_engine_frame_pool_trims_total 1\n",
+            "op_frame_engine_ledger_bytes{kind=\"weights\"} 17\n",
+            "op_frame_engine_ledger_bytes{kind=\"workspace\"} 19\n",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
         }
     }
 
@@ -740,7 +831,7 @@ mod tests {
         let m = Metrics::new();
         m.publish_stages(contract().stages.iter().map(|stage| (stage.as_str(), 0.5)));
         let text = m.render();
-        assert_eq!(contract().stages.len(), 28);
+        assert_eq!(contract().stages.len(), 31);
         for stage in &contract().stages {
             assert!(
                 text.contains(&format!(
@@ -757,7 +848,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let m = Metrics::new();
-        m.in_flight.set(7);
+        m.set_in_flight_source(|| 7);
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(serve(listener, m, async {
             let _ = stopped.await;

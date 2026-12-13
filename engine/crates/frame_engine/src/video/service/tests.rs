@@ -274,6 +274,7 @@ impl FrameSink for StubDecode {
             }],
             terminated: Vec::new(),
             decode_errors: std::mem::take(&mut self.pending),
+            ..FrameObs::default()
         };
         self.tx
             .send(Next::Frame { obs, still, jpeg })
@@ -429,6 +430,10 @@ impl Analysers for StubAnalysers {
 
     fn max_shadow_tracking_age(&self, _request: &AnalyseRequest) -> u32 {
         51
+    }
+
+    fn track_vectors(&self, _request: &AnalyseRequest) -> Result<TrackVectors, String> {
+        Ok(TrackVectors::default())
     }
 }
 

@@ -142,7 +142,7 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
         (Precision::Fp16, &tiles),
     )
     .expect("an FP16 detector");
-    let (mut images, mut reran, mut falls) = (0usize, 0usize, 0usize);
+    let mut images = 0usize;
     for d in &listing.det {
         let shape = Shape::det(d.h, d.w).expect("a bucket");
         let bytes = std::fs::read(set.join(&d.file)).expect("a det file");
@@ -154,10 +154,8 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
             let want = f32_det.run(shape, n, chunk).expect("an FP32 batch");
             let got = f16_det
                 .run_at(shape, Precision::Fp16, n, chunk)
-                .expect("an FP16 batch");
+                .expect("an FP16 batch, every value finite");
             images += n;
-            reran += got.reran;
-            falls += usize::from(got.fell_back);
             let cells = d.h / 4 * (d.w / 4) * 16;
             for (w, g) in want.chunks(cells).zip(got.rows.chunks(cells)) {
                 a.extend(unshuffle_map(w, (d.h, d.w)));
@@ -168,7 +166,7 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
         write_f32(&out.join(format!("{stem}.fp32.f32")), &a);
         write_f32(&out.join(format!("{stem}.fp16.f32")), &b);
     }
-    eprintln!("detector: {images} images, {falls} batches fell back, {reran} images rerun in FP32");
+    eprintln!("detector: {images} images, every value finite");
     drop((f32_det, f16_det));
 
     // The recogniser.
@@ -191,7 +189,7 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
         (Precision::Fp16, &tiles),
     )
     .expect("an FP16 recogniser");
-    let (mut lines, mut reran, mut falls) = (0usize, 0usize, 0usize);
+    let mut lines = 0usize;
     let columns = (spec.classes, spec.padded_classes());
     for r in &listing.rec {
         let shape = Shape::rec(r.w).expect("a bucket");
@@ -204,10 +202,8 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
             let want = f32_rec.run(shape, n, chunk).expect("an FP32 batch");
             let got = f16_rec
                 .run_at(shape, Precision::Fp16, n, chunk)
-                .expect("an FP16 batch");
+                .expect("an FP16 batch, every value finite");
             lines += n;
-            reran += got.reran;
-            falls += usize::from(got.fell_back);
             let (c, p) = best_classes(&want, columns);
             a.0.extend(c);
             a.1.extend(p);
@@ -218,5 +214,5 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
         write_best(&out.join(format!("rec_{}.fp32.best", r.w)), (&a.0, &a.1));
         write_best(&out.join(format!("rec_{}.fp16.best", r.w)), (&b.0, &b.1));
     }
-    eprintln!("recogniser: {lines} lines, {falls} batches fell back, {reran} lines rerun in FP32");
+    eprintln!("recogniser: {lines} lines, every value finite");
 }

@@ -22,7 +22,7 @@ from src.db.session import project_tx
 from src.domain.text_consensus import TEXT_CHOICE_AGREE
 from src.domain.typed_plate_text import checked_text
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_organise import PhotoPlateText
+from src.schemas.curation.library_photo_detail import PhotoPlateText
 from src.schemas.curation.library_photo_plate_text import PhotoPlateTextReadings, PlateTextReading
 from src.services.curation.plate_text_mode import PlateTextOffError, project_mode
 from src.services.curation.region_box_edits import add_box_builder, patch_builder
@@ -89,14 +89,22 @@ def reading_wire(row: Mapping[str, Any]) -> PlateTextReading:
 
 
 async def read_readings(
-    session: AsyncSession, project: uuid.UUID, image_id: str, photo_key: int
+    session: AsyncSession,
+    project: uuid.UUID,
+    image_id: str,
+    photo_key: int,
+    *,
+    hidden: bool = False,
 ) -> PhotoPlateTextReadings:
-    """The photo's readings. Inside ``project_tx``.
+    """The photo's readings; none while ``hidden`` (the in-app display action of plates is not ``show``). Inside
+    ``project_tx``.
 
     Raises:
         PlateTextOffError: plate reading is off.
     """
     await require_on(session, project)
+    if hidden:
+        return PhotoPlateTextReadings(image_id=image_id, readings=[], hidden=True)
     rows = await reads.readings(session, project, photo_key)
     return PhotoPlateTextReadings(image_id=image_id, readings=[reading_wire(r) for r in rows])
 
@@ -105,18 +113,26 @@ _FINISHED = frozenset({'done', 'skipped'})
 
 
 async def photo_summary(
-    session: AsyncSession, project: uuid.UUID, photo_key: int
+    session: AsyncSession, project: uuid.UUID, photo_key: int, *, hidden: bool = False
 ) -> PhotoPlateText:
     """The one line of the info panel: the state of the photo's plate reading and its counts, never a
-    text. Inside ``project_tx``; ``off`` while the library's effective mode is ``off``."""
+    text. Inside ``project_tx``; ``off`` while the library's effective mode is ``off``. While ``hidden`` (the
+    in-app display action of plates is not ``show``) the state is the same but the counts are 0."""
     if await project_mode(session, project) == 'off':
         return PhotoPlateText(state='off', count=0, to_check=0)
     count, to_check = await reads.summary(session, project, photo_key)
     if count:
-        return PhotoPlateText(state='done', count=count, to_check=to_check)
+        return PhotoPlateText(
+            state='done',
+            count=0 if hidden else count,
+            to_check=0 if hidden else to_check,
+            hidden=hidden,
+        )
     ledger = await reads.ledger_states(session, photo_key)
     finished = all(ledger.get(k) in _FINISHED for k in ('plate_boxes', 'plate_read'))
-    return PhotoPlateText(state='none_found' if finished else 'pending', count=0, to_check=0)
+    return PhotoPlateText(
+        state='none_found' if finished else 'pending', count=0, to_check=0, hidden=hidden
+    )
 
 
 def _crop(vehicle_item: str) -> uuid.UUID:

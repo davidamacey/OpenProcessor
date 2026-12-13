@@ -46,6 +46,7 @@ SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
 MODELS_DIR = Path(__file__).resolve().parents[2] / 'models'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
+    'src/domain/frame_engine_outputs.py',
     'src/domain/frame_engine_derived.py',
     'src/domain/frame_engine_detectors.py',
     'src/domain/frame_engine_suppression.py',
@@ -84,6 +85,7 @@ SHAPES: dict[str, list[int]] = {
     'crop_embeddings': [-1, -1],
     'crop_embedded': [-1],
     'blur_sums': [-1, 3],
+    'box_exposure': [-1, 3],
     'crop_jpegs': [-1],
     'face_boxes': [-1, 4],
     'face_scores': [-1],
@@ -92,6 +94,8 @@ SHAPES: dict[str, list[int]] = {
     'face_overflow': [1],
     'face_embeddings': [-1, -1],
     'face_embedded': [-1],
+    'face_expressions': [-1, 2],
+    'face_expressed': [-1],
     'ocr_quads': [-1, 8],
     'ocr_texts': [-1],
     'ocr_scores': [-1],
@@ -107,6 +111,7 @@ SHAPES: dict[str, list[int]] = {
     'thumbhash': [-1],
     'quality_sums': [1, 5],
     'colour_counts': [2, 12],
+    'sharpness_grid': [-1, -1, 3],
     'pose_boxes': [-1, 4],
     'pose_keypoints': [-1, -1],
     'pose_scores': [-1],
@@ -266,8 +271,9 @@ SERVER_MIN_PING_INTERVAL_MS = 10000
 STAGES: list[str] = [
     'queue', 'budget', 'decode', 'letterbox', 'detect', 'embed_frame', 'embed_crops',
     'embed_pe_frame', 'embed_pe_crops', 'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
-    'face_blur', 'ocr_prep', 'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode',
-    'derivative_render', 'derivative_jpeg', 'signals', 'region', 'pose',
+    'face_blur', 'expression_crop', 'expression_landmarks', 'expression_scores', 'ocr_prep',
+    'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode', 'derivative_render',
+    'derivative_jpeg', 'signals', 'region', 'pose',
 ]  # fmt: skip
 
 #: What each stage belongs to in a cost table: the plan branch whose work it is, ``always`` for the
@@ -288,6 +294,8 @@ STAGE_BRANCH: dict[str, str] = {
     'ocr_rec': 'ocr', 'ocr_decode': 'ocr',
     'derivative_render': 'derivatives', 'derivative_jpeg': 'derivatives',
     'signals': 'signals', 'region': 'region', 'pose': 'pose',
+    'expression_crop': 'expressions', 'expression_landmarks': 'expressions',
+    'expression_scores': 'expressions',
 }  # fmt: skip
 
 #: Every series of the engine's metrics endpoint (``engine/crates/frame_engine/src/metrics.rs``):
@@ -349,7 +357,12 @@ def _tensors(datatypes: Mapping[str, str]) -> list[dict[str, Any]]:
 
 def render_protocol() -> dict[str, Any]:
     from src.clients import frame_engine as client
-    from src.domain import decode_route, derived_keys, frame_engine_wire as wire
+    from src.domain import (
+        decode_route,
+        derived_keys,
+        frame_engine_outputs as engine_out,
+        frame_engine_wire as wire,
+    )
     from src.domain.image_geometry import CROP_FILL
     from src.domain.processing_plan import CONDITIONAL
     from src.domain.suppression import MAX_DET
@@ -369,9 +382,13 @@ def render_protocol() -> dict[str, Any]:
             'engine_error_prefix': wire.ENGINE_ERROR_PREFIX,
         },
         'inputs': input_tensors,
-        'outputs': _tensors(wire.OUTPUT_DATATYPES),
-        'always_present_outputs': [wire.STATUS, wire.DECODE_ROUTE, wire.BRANCH_STATUS],
-        'size_output': wire.SIZE,
+        'outputs': _tensors(engine_out.OUTPUT_DATATYPES),
+        'always_present_outputs': [
+            engine_out.STATUS,
+            engine_out.DECODE_ROUTE,
+            engine_out.BRANCH_STATUS,
+        ],
+        'size_output': engine_out.SIZE,
         'outputs_filter': {'applies_to_every_output': True, 'empty_request_means_all': True},
         'implemented_calls': sorted(
             ['ServerLive', 'ServerReady', 'ModelReady', 'ModelMetadata', 'ModelInfer']
@@ -412,12 +429,12 @@ def render_protocol() -> dict[str, Any]:
         ],
         'branches': list(wire.ENGINE_BRANCHES),
         'built_branches': sorted(wire.BUILT_BRANCHES),
-        'branch_outputs': {name: list(names) for name, names in wire.BRANCH_OUTPUTS.items()},
-        'boxes_crops_outputs': list(wire.BOXES_CROPS_OUTPUTS),
-        'crops_inline_outputs': list(wire.CROPS_OUTPUTS),
+        'branch_outputs': {name: list(names) for name, names in engine_out.BRANCH_OUTPUTS.items()},
+        'boxes_crops_outputs': list(engine_out.BOXES_CROPS_OUTPUTS),
+        'crops_inline_outputs': list(engine_out.CROPS_OUTPUTS),
         'derivatives': {
             'field': wire.DERIVATIVES,
-            'output': wire.DERIVATIVE_JPEGS,
+            'output': engine_out.DERIVATIVE_JPEGS,
             'formats': list(wire.RENDITION_FORMATS),
             'side_range': list(wire.RENDITION_SIDE_RANGE),
             'default_quality': wire.DEFAULT_RENDITION_QUALITY,
@@ -441,6 +458,8 @@ def render_protocol() -> dict[str, Any]:
             'max_detectors': wire.MAX_DETECTORS,
             'suppression_max_det': MAX_DET,
             'conditional_branches': sorted(CONDITIONAL),
+            'expression_columns': list(engine_out.FACE_EXPRESSION_COLUMNS),
+            'max_given_faces': wire.MAX_GIVEN_FACES,
             'json_rules': {
                 'version_is_the_integer': wire.PROTOCOL_VERSION,
                 'nan_and_infinity_literals': 'bad_json',

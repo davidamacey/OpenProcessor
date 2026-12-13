@@ -36,16 +36,19 @@ use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, ReadsDone};
 use tokio::runtime::Handle;
 
-use super::analyser::{DeviceCall, FrontCard, TrackCard};
+use super::analyser::{DeviceCall, EmbedCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
+use super::encoders::CallCut;
 use super::kernel::{InputWrite, VideoKernels};
-use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
+use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
 use super::stage::{Answer, BUSY_BOUND, Halt, OwnedCall, POLL, StageError, VideoCalls, retry_busy};
 use super::stills::STILL_QUALITY;
+use crate::branches::InputSpec;
+use crate::branches::faces::warp::{FaceWarpKernel, FaceWarps};
 use crate::fault::GpuFault;
-use crate::kernels::{FrameRef, PrepKernels, WEIGHT_CACHE_BYTES, WeightCache};
+use crate::kernels::{FrameRef, PrepKernels, Resample, WEIGHT_CACHE_BYTES, WeightCache};
 use gpu_frame::Kernels;
 
 /// How long an input slot is waited for when the region is full.
@@ -111,7 +114,7 @@ pub struct GpuSlots {
 
 impl SlotMemory for GpuSlots {
     type Buf = ShownFrame;
-    type Fence = Event;
+    type Fence = Arc<Event>;
     type Charge = Charge;
 
     fn alloc(&self, size: FrameSize) -> Result<ShownFrame, RingError> {
@@ -145,7 +148,7 @@ impl SlotMemory for GpuSlots {
             .map_err(|e| RingError::Busy(e.to_string()))
     }
 
-    fn order_writer_after(&self, fences: &[Event]) -> Result<(), RingError> {
+    fn order_writer_after(&self, fences: &[Arc<Event>]) -> Result<(), RingError> {
         fences
             .iter()
             .filter(|e| !e.is_complete())
@@ -170,9 +173,14 @@ impl ReadsDone for ConvertDone {
     }
 }
 
-impl Fence for Event {
+impl Fence for Arc<Event> {
     fn is_complete(&self) -> bool {
-        Self::is_complete(self)
+        Event::is_complete(self)
+    }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        self.synchronize()
+            .map_err(|e| RingError::Device(e.to_string()))
     }
 }
 
@@ -301,6 +309,9 @@ pub struct Card<C: VideoCalls> {
     stills: Stills,
     prep: PrepKernels,
     video: VideoKernels,
+    /// The warp of a face into the recogniser's input (the photo path's kernel), for a face group's
+    /// appearance crops.
+    face_warp: FaceWarpKernel,
     runtime: Handle,
     visual: Option<Arc<DcfKernels>>,
     /// Videos opened so far: each gets its own round-robin key in the models' queues.
@@ -323,11 +334,13 @@ impl<C: VideoCalls> Card<C> {
         let loader = Kernels::new(&parts.ctx)?;
         let prep = PrepKernels::load(&loader)?;
         let video = VideoKernels::load(parts.ctx.ordinal())?;
+        let face_warp = FaceWarpKernel::load(&loader)?;
         Ok(Self {
             parts,
             stills: Stills::new(STILL_ENCODERS, SLOT_WAIT),
             prep,
             video,
+            face_warp,
             runtime,
             visual,
             opened: AtomicU64::new(0),
@@ -342,14 +355,34 @@ impl<C: VideoCalls> Card<C> {
     }
 }
 
+/// What writes the inputs of calls from a shown frame: a stream, the weight sets its resamples
+/// need, and the round-robin key its calls queue under.
+struct Writer {
+    weights: WeightCache<DeviceBuf>,
+    stream: Arc<Stream>,
+    owner: [u8; 16],
+}
+
+/// One call to write and submit: its input, and how the input is written from the frame.
+struct Job<'a> {
+    model: &'a str,
+    input: &'a InputSpec,
+    fill: u8,
+    outputs: &'static [&'static str],
+    cut: JobCut<'a>,
+}
+
+enum JobCut<'a> {
+    Resamples(&'a [Resample]),
+    Warps(&'a FaceWarps),
+}
+
 /// One video's card side.
 pub struct GpuPixels<C: VideoCalls> {
-    weights: WeightCache<DeviceBuf>,
+    writer: Writer,
     slots: Arc<GpuSlots>,
-    stream: Arc<Stream>,
     card: Arc<Card<C>>,
     rotation_deg: i32,
-    owner: [u8; 16],
 }
 
 fn fault(e: impl std::fmt::Display) -> AnalyseError {
@@ -371,15 +404,17 @@ impl<C: VideoCalls> GpuPixels<C> {
         ctx.bind().map_err(fault)?;
         let stream = Stream::new(ctx).map_err(fault)?;
         Ok(Self {
-            weights: WeightCache::new(WEIGHT_CACHE_BYTES),
+            writer: Writer {
+                weights: WeightCache::new(WEIGHT_CACHE_BYTES),
+                stream: Arc::clone(&stream),
+                owner: card.next_owner(),
+            },
             slots: Arc::new(GpuSlots {
                 frames: card.parts.frames.clone(),
-                prep: Arc::clone(&stream),
+                prep: stream,
             }),
-            stream,
             card: Arc::clone(card),
             rotation_deg,
-            owner: card.next_owner(),
         })
     }
 
@@ -397,13 +432,19 @@ impl<C: VideoCalls> GpuPixels<C> {
             let event = usize::try_from(frame.ready_event).map_err(fault)?;
             // SAFETY: the decoder's event, live for the length of the sink call that handed `frame`
             // over, made in the device's primary context, which is this stream's
-            unsafe { self.stream.wait_raw_event(event) }.map_err(fault)?;
+            unsafe { self.writer.stream.wait_raw_event(event) }.map_err(fault)?;
         }
         self.card
             .video
-            .convert(&self.stream, frame, geometry, self.rotation_deg, into)
+            .convert(
+                &self.writer.stream,
+                frame,
+                geometry,
+                self.rotation_deg,
+                into,
+            )
             .map_err(fault)?;
-        let done = Arc::new(self.stream.record().map_err(fault)?);
+        let done = Arc::new(self.writer.stream.record().map_err(fault)?);
         into.ready = Some(Arc::clone(&done));
         Ok(Some(Box::new(ConvertDone(done))))
     }
@@ -426,7 +467,7 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
         let queued = self.queue_convert(frame, geometry, into);
         if queued.is_err() {
             // what was queued before the failure reads the surface the decoder unmaps next
-            let _ = self.stream.synchronize();
+            let _ = self.writer.stream.synchronize();
         }
         queued
     }
@@ -491,68 +532,121 @@ impl<C: VideoCalls> GpuPixels<C> {
         calls: &[DeviceCall<'_>],
         halt: &Halt,
     ) -> Result<Vec<Answer>, StageError> {
-        // a full region is busy, not broken: waited for in `POLL` steps that look at the halt
-        let slots = calls
+        let jobs: Vec<Job<'_>> = calls
             .iter()
-            .map(|call| {
-                retry_busy(BUSY_BOUND, halt, || {
-                    card.parts
-                        .region
-                        .slice_blocking(call.input.bytes(), POLL)
-                        .map_err(|e| match e {
-                            SliceError::Overload { .. } => RingError::Busy(e.to_string()),
-                            SliceError::TooLarge { .. } => RingError::Device(e.to_string()),
-                        })
-                })
+            .map(|call| Job {
+                model: call.model,
+                input: call.input,
+                fill: call.fill,
+                outputs: call.outputs,
+                cut: JobCut::Resamples(call.resamples),
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        // declared after the slots, so dropped before them: a failed launch leaves the earlier
-        // ones writing the slots, which go back to the region only once the stream is waited for
-        let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
-        let writes: Vec<_> = calls
-            .iter()
-            .zip(&slots)
-            .map(|(call, input)| InputWrite { call, input })
             .collect();
-        card.video
-            .write_inputs(
-                &card.prep,
-                &mut self.weights,
-                &card.parts.frames,
-                &self.stream,
-                frame,
-                &writes,
-            )
-            .map_err(stage_fault)?;
-        let ready = Arc::new(self.stream.record().map_err(stage_fault)?);
-        wait.disarm();
-        Ok(calls
-            .iter()
-            .zip(slots)
-            .map(|(call, slot)| {
-                Arc::clone(&card.parts.calls).submit(
-                    OwnedCall {
-                        model: call.model.to_owned(),
-                        input: call.input.clone(),
-                        slot,
-                        outputs: call.outputs,
-                        turn: CallTurn {
-                            owner: Some(self.owner),
-                            delay: Some(VIDEO_CALL_DELAY),
-                        },
-                        ready: Arc::clone(&ready),
-                    },
-                    &card.runtime,
-                )
-            })
-            .collect())
+        submit_jobs(card, &mut self.writer, frame, &jobs, halt).map(|(answers, _)| answers)
     }
+}
+
+/// Every job's input slot written from `frame` on the writer's stream (the resamples of all the
+/// jobs in one letterbox launch, each face warp in its own), one event recorded after the writes,
+/// and each call submitted owning its slot. Returns the answers and that event, which is also what
+/// ends the writes' reads of `frame`.
+fn submit_jobs<C: VideoCalls>(
+    card: &Card<C>,
+    writer: &mut Writer,
+    frame: &ShownFrame,
+    jobs: &[Job<'_>],
+    halt: &Halt,
+) -> Result<(Vec<Answer>, Arc<Event>), StageError> {
+    // a full region is busy, not broken: waited for in `POLL` steps that look at the halt
+    let slots = jobs
+        .iter()
+        .map(|job| {
+            retry_busy(BUSY_BOUND, halt, || {
+                card.parts
+                    .region
+                    .slice_blocking(job.input.bytes(), POLL)
+                    .map_err(|e| match e {
+                        SliceError::Overload { .. } => RingError::Busy(e.to_string()),
+                        SliceError::TooLarge { .. } => RingError::Device(e.to_string()),
+                    })
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // declared after the slots, so dropped before them: a failed launch leaves the earlier
+    // ones writing the slots, which go back to the region only once the stream is waited for
+    let mut wait = WaitOnDrop::new(Arc::clone(&writer.stream));
+    let resampled: Vec<(usize, DeviceCall<'_>)> = jobs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, job)| match job.cut {
+            JobCut::Resamples(resamples) => Some((
+                i,
+                DeviceCall {
+                    model: job.model,
+                    input: job.input,
+                    fill: job.fill,
+                    resamples,
+                    outputs: job.outputs,
+                },
+            )),
+            JobCut::Warps(_) => None,
+        })
+        .collect();
+    let writes: Vec<_> = resampled
+        .iter()
+        .map(|(i, call)| InputWrite {
+            call,
+            input: &slots[*i],
+        })
+        .collect();
+    card.video
+        .write_inputs(
+            &card.prep,
+            &mut writer.weights,
+            &card.parts.frames,
+            &writer.stream,
+            frame,
+            &writes,
+        )
+        .map_err(stage_fault)?;
+    for (job, slot) in jobs.iter().zip(&slots) {
+        if let JobCut::Warps(warps) = job.cut {
+            card.face_warp
+                .launch(&card.parts.frames, &writer.stream, frame, slot, warps)
+                .map_err(stage_fault)?;
+        }
+    }
+    let ready = Arc::new(writer.stream.record().map_err(stage_fault)?);
+    wait.disarm();
+    let answers = jobs
+        .iter()
+        .zip(slots)
+        .map(|(job, slot)| {
+            Arc::clone(&card.parts.calls).submit(
+                OwnedCall {
+                    model: job.model.to_owned(),
+                    input: job.input.clone(),
+                    slot,
+                    outputs: job.outputs,
+                    turn: CallTurn {
+                        owner: Some(writer.owner),
+                        delay: Some(VIDEO_CALL_DELAY),
+                    },
+                    ready: Arc::clone(&ready),
+                },
+                &card.runtime,
+            )
+        })
+        .collect();
+    Ok((answers, ready))
 }
 
 /// One video's card side on the track side: the visual tracker's backend and its view of a held
 /// slot.
 pub struct GpuTrack<C: VideoCalls> {
     card: Arc<Card<C>>,
+    /// The stream the appearance crops are written on, made at the first embed.
+    writer: Option<Writer>,
 }
 
 impl<C: VideoCalls> TrackCard for GpuTrack<C> {
@@ -568,6 +662,49 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         };
         self.card.parts.ctx.bind().map_err(fault)?;
         GpuBackend::new(kernels, params).map_err(fault)
+    }
+
+    fn embed(
+        &mut self,
+        from: &mut Lease<GpuSlots>,
+        calls: &[EmbedCall<'_>],
+        halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
+        let card = Arc::clone(&self.card);
+        card.parts.ctx.bind().map_err(stage_fault)?;
+        if self.writer.is_none() {
+            self.writer = Some(Writer {
+                weights: WeightCache::new(WEIGHT_CACHE_BYTES),
+                stream: Stream::new(&card.parts.ctx).map_err(stage_fault)?,
+                owner: card.next_owner(),
+            });
+        }
+        let Some(writer) = self.writer.as_mut() else {
+            return Err(StageError::Fault("the encoder stream was not made".into()));
+        };
+        // this stream reads the slot the prep stream converted into: it waits, on the card, for
+        // the convert's event (CUDA Programming Guide 13, `cudaStreamWaitEvent`)
+        if let Some(ready) = &from.buf().ready {
+            writer.stream.wait_event(ready).map_err(stage_fault)?;
+        }
+        let jobs: Vec<Job<'_>> = calls
+            .iter()
+            .map(|call| Job {
+                model: call.model,
+                input: &call.call.input,
+                fill: call.call.fill,
+                outputs: call.outputs,
+                cut: match &call.call.cut {
+                    CallCut::Resamples(resamples) => JobCut::Resamples(resamples),
+                    CallCut::Warps(warps) => JobCut::Warps(warps),
+                },
+            })
+            .collect();
+        let (answers, written) = submit_jobs(&card, writer, from.buf(), &jobs, halt)?;
+        // recorded after the writes, which are the only reads of the slot: its next writer waits
+        // for them on the card
+        from.add_reader(Release::After(written));
+        Ok(answers)
     }
 
     fn await_convert(&self, slot: &Lease<GpuSlots>) -> Result<(), AnalyseError> {
@@ -595,8 +732,24 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         step(&view)
     }
 
-    fn release_of_step(&self) -> Release<Event> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
+    fn release_of_step(&self, backend: &GpuBackend) -> Result<Release<Arc<Event>>, AnalyseError> {
+        // Recorded after the step returned, so it covers everything the step queued on the
+        // backend's stream, in order (CUDA Programming Guide 13.x, "Streams" and "Events"): the
+        // slot's next writer waits for it on the card (`order_writer_after`).
+        Event::record_on(&self.card.parts.ctx, backend.stream())
+            .map(|event| Release::After(Arc::new(event)))
+            .map_err(|e| {
+                // no fence: wait for the stream, so no queued read of the slot outlives its
+                // release. When that wait fails too the context is lost (the driver answers every
+                // later call, a free included, with the sticky error), so nothing runs ahead of
+                // a read.
+                match backend.stream().synchronize() {
+                    Ok(()) => fault(e),
+                    Err(waited) => fault(format!(
+                        "{e}; the stream could not be waited for either: {waited}"
+                    )),
+                }
+            })
     }
 }
 
@@ -621,6 +774,7 @@ impl<C: VideoCalls> GpuTrack<C> {
     pub fn new(card: &Arc<Card<C>>) -> Self {
         Self {
             card: Arc::clone(card),
+            writer: None,
         }
     }
 }

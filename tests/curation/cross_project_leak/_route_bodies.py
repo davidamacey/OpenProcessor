@@ -97,6 +97,7 @@ def route_params(slug: str) -> dict[str, str]:
                 'partner_id',
                 'link_id',
                 'share_id',
+                'camera_id',
             )
         },
     }
@@ -299,8 +300,15 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/keymap/reset'): {
             'json': {'expected_revision': 2, 'action_ids': ['cluster.ignore']}
         },
-        # a created project has no text policy row: revision 0 creates it
-        ('PUT', '/plate_text/policy'): {'json': {'mode': 'off', 'expected_revision': 0}},
+        # a created project has no privacy row: revision 0 creates it
+        ('PUT', '/privacy'): {
+            'json': {
+                'plate_mode': 'off',
+                'faces': {'in_app': 'show', 'shares': 'show', 'exports': 'show'},
+                'plates': {'in_app': 'show', 'shares': 'show', 'exports': 'show'},
+                'expected_revision': 0,
+            }
+        },
         ('POST', '/train/preflight'): {'json': {}},
         # force: the preflight's class-balance/disk gates are not what
         # this test is about; the job files written are.

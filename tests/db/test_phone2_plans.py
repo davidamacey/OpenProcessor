@@ -22,28 +22,18 @@ pytestmark = pytest.mark.db
 
 # --- lane B17: H1, H2, H4 over the tables of revision 0048 -----------------------------------------------
 #
-# The statements are written here as the lane that stores hints and drafts (L-HN) must run them; its repository
-# keeps the same shape, and a change to one is a change to the other in the same commit.
+# H1 is written here and H1 of the repository is checked against it below; H2, H4 and the device names are the
+# repository's own constants, so a change to a statement is a change of its plan.
 
 PHOTO_ROWS = 100_000
 HINT_KINDS = ('labels', 'text')
 MEMORY_ROWS = 20_000
 PAGE = 200
+DEVICE_ROWS = 2_000
 
 H1_PAGE = (
     'SELECT photo_key, kind, device_key, model, payload, at FROM phone_hints '
     'WHERE photo_key = ANY(%(photos)s) ORDER BY photo_key, kind'
-)
-H2_UPSERT = (
-    'INSERT INTO phone_hints (photo_key, kind, project_id, device_key, model, payload, at) '
-    'SELECT r.photo_key, r.kind, %(project)s, NULL, r.model, r.payload, now() '
-    'FROM jsonb_to_recordset(%(rows)s::jsonb) AS r(photo_key bigint, kind text, model text, payload jsonb) '
-    'ON CONFLICT (photo_key, kind) DO UPDATE SET device_key = EXCLUDED.device_key, '
-    'model = EXCLUDED.model, payload = EXCLUDED.payload, at = EXCLUDED.at'
-)
-H4_DRAFT = (
-    'SELECT memory_entity_key, draft, facts_revision, state, device_key, at FROM memory_title_drafts '
-    'WHERE memory_entity_key = %(memory)s'
 )
 
 
@@ -75,6 +65,12 @@ def hint_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[int], int]]:
                 {'p': owner, 'kinds': list(HINT_KINDS)},
             )
             conn.execute(
+                'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, '
+                'os_version, app_version) SELECT %(p)s, gen_random_uuid(), gen_random_uuid(), '
+                "'phone ' || g, 'ios', '26.1', '1.0' FROM generate_series(1, %(n)s) g",
+                {'p': owner, 'n': DEVICE_ROWS},
+            )
+            conn.execute(
                 "INSERT INTO entities (project_id, kind) SELECT %(p)s, 'memory' "
                 'FROM generate_series(1, %(n)s)',
                 {'p': owner, 'n': MEMORY_ROWS},
@@ -102,6 +98,7 @@ def hint_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[int], int]]:
             conn,
             'photos',
             'phone_hints',
+            'phone_devices',
             'entities',
             'entity_state',
             'memory_details',
@@ -137,20 +134,56 @@ def test_h1_the_hints_of_a_page_of_photos_walk_the_primary_key(hint_seed) -> Non
 def test_h2_the_upsert_of_a_batch_of_hints_names_the_primary_key_as_its_arbiter(hint_seed) -> None:
     import json
 
+    from src.db.repos import phone_hints
+
     conn, project, photos, _memory = hint_seed
     rows = [
         {'photo_key': p, 'kind': 'labels', 'model': 'Vision, iOS 26.1', 'payload': {'labels': []}}
         for p in photos
     ]
-    found = _plan(conn, project, H2_UPSERT, {'rows': json.dumps(rows), 'project': project})
+    statement = (
+        phone_hints.UPSERT_HINTS.replace(':project', '%(project)s')
+        .replace(':device', '%(device)s')
+        .replace('CAST(:rows AS jsonb)', '%(rows)s::jsonb')
+    )
+    found = _plan(
+        conn,
+        project,
+        statement,
+        {'rows': json.dumps(rows), 'project': project, 'device': None},
+    )
     assert 'Conflict Arbiter Indexes: pk_phone_hints' in found, found
 
 
 def test_h4_the_draft_of_a_memory_is_read_by_the_primary_key(hint_seed) -> None:
+    from src.db.repos import phone_hints
+
     conn, project, _photos, memory = hint_seed
-    found = _plan(conn, project, H4_DRAFT, {'memory': memory})
+    found = _plan(
+        conn,
+        project,
+        phone_hints.DRAFT_OF_MEMORY.replace(':memory', '%(memory)s'),
+        {'memory': memory},
+    )
     assert 'pk_memory_title_drafts' in found, found
     assert 'Seq Scan on memory_title_drafts' not in found, found
+
+
+def test_the_names_of_the_phones_that_sent_hints_are_read_by_the_primary_key(hint_seed) -> None:
+    from src.db.repos import phone_hints
+
+    conn, project, _photos, _memory = hint_seed
+    statement = phone_hints.DEVICE_NAMES.replace('CAST(:keys AS bigint[])', '%(keys)s')
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT device_key FROM phone_devices WHERE project_id = %s ORDER BY device_key LIMIT 5',
+            (project,),
+        )
+    ]
+    found = _plan(conn, project, statement, {'keys': keys})
+    assert 'pk_phone_devices' in found, found
+    assert 'Seq Scan on phone_devices' not in found, found
 
 
 def test_h1_in_the_repository_is_the_statement_this_file_explains(hint_seed) -> None:
@@ -205,3 +238,22 @@ def test_the_draft_statements_of_the_service_use_the_keys(hint_seed) -> None:
     )
     found = _plan(conn, project, state, {'state': 'used', 'memory': memory})
     assert 'pk_memory_title_drafts' in found, found
+
+
+def test_the_purge_statements_of_hints_use_the_project_index_and_the_primary_key(hint_seed) -> None:
+    from src.db.repos import phone_hints
+
+    conn, project, _photos, _memory = hint_seed
+    conn.execute(
+        'SET enable_seqscan = off'
+    )  # the project is half the table: show the index the plan can use
+    chunk = (
+        phone_hints.DELETE_KINDS_CHUNK.replace(':project', '%(project)s')
+        .replace('CAST(:kinds AS text[])', '%(kinds)s')
+        .replace(':limit', '%(limit)s')
+    )
+    found = _plan(conn, project, chunk, {'project': project, 'kinds': ['quality'], 'limit': 100})
+    assert 'ix_phone_hints_project_id' in found, found
+    holding = phone_hints.PROJECTS_HOLDING_KINDS.replace('CAST(:kinds AS text[])', '%(kinds)s')
+    found = _plan(conn, project, holding, {'kinds': ['quality']})
+    assert 'ix_phone_hints_project_id' in found, found

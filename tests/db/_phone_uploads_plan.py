@@ -1,8 +1,8 @@
-"""The objects of revision 0084_phone_uploads (lane v8-phone-async-store; plan ``docs/design/phone_async_ingest_plan.md``
+"""The objects of revision 0091_phone_uploads (lane v8-phone-async-store; plan ``docs/design/phone_async_ingest_plan.md``
 section 5.1), written by hand.
 
 Written out, not read from the models or the migration, so a model and a migration that drift together still fail.
-``tests/storage/test_migration_0084_phone_uploads_offline.py`` compares the revision and the model with these facts;
+``tests/storage/test_migration_0091_phone_uploads_offline.py`` compares the revision and the model with these facts;
 ``_storage_plan.py`` and ``test_schema_matches_plan.py`` merge them into the whole-schema comparisons of the migrated
 database (pending the wave run).
 """

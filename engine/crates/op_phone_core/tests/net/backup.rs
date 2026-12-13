@@ -15,7 +15,7 @@ use op_phone_core::content_key::FileHashes;
 use op_phone_core::planner::{item_ref, list_assets, plan_uploads, record_hashes, record_uploaded};
 use op_phone_core::store::Store;
 use op_phone_core::store::assets::{self, AssetKey, AssetState, LocalAsset, ResourceKind};
-use op_phone_core::wire::{DeviceReport, PhoneConfig, Platform};
+use op_phone_core::wire::{DeviceReport, PassState, PhoneConfig, Platform};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -52,6 +52,7 @@ fn hashed(store: &Arc<Mutex<Store>>, n: usize) {
             modified_ms: 1,
             size: Some(10),
             created_ms: i64::try_from(i).unwrap(),
+            original_name: None,
         })
         .collect();
     list_assets(&mut store, &listed).unwrap();
@@ -224,7 +225,8 @@ async fn the_device_report_carries_the_counts_of_the_store() {
         axum::Json(json!({
             "device_id": DEVICE, "name": "n", "platform": "ios", "os_version": "18", "app_version": "1",
             "created_at": "c", "last_seen_at": "s", "last_backup_at": null, "backed_up": 1, "waiting": 2,
-            "failed": 0, "last_error": null, "settings": {}, "state": "waiting", "state_label": "Waiting"
+            "failed": 0, "last_error": null, "settings": {}, "state": "waiting", "state_label": "Waiting",
+            "pass_state": "running", "in_flight": 3, "pass_total": 10, "pass_started_at": "2026-12-12T20:00:00Z"
         }))
     }
     let server = serve(
@@ -245,6 +247,10 @@ async fn the_device_report_carries_the_counts_of_the_store() {
         last_backup_at: None,
         last_error: None,
         settings: BTreeMap::new(),
+        in_flight: 3,
+        pass_total: 10,
+        pass_state: PassState::Running,
+        pass_started_at: Some("2026-12-12T20:00:00Z".into()),
     };
 
     backup.report(report, &CancelToken::new()).await.unwrap();
@@ -254,6 +260,11 @@ async fn the_device_report_carries_the_counts_of_the_store() {
     assert_eq!(sent["waiting"], 2);
     assert_eq!(sent["failed"], 0);
     assert_eq!(sent["name"], "Anna's iPhone");
+    // The live state of the pass goes up with the counts, so the Phones page can say "Backing up 7 of 10".
+    assert_eq!(sent["in_flight"], 3);
+    assert_eq!(sent["pass_total"], 10);
+    assert_eq!(sent["pass_state"], "running");
+    assert_eq!(sent["pass_started_at"], "2026-12-12T20:00:00Z");
 }
 
 #[tokio::test]
@@ -302,12 +313,18 @@ async fn the_import_batch_names_each_photo_by_device_and_ref_and_skips_unknown_o
 
     assert_eq!((summary.written, summary.skipped), (1, 1));
     let bodies = calls.bodies.lock().unwrap();
-    let item = &bodies[0]["items"][0];
+    // The album record opens the batch; the photo that names it follows.
+    let album = &bodies[0]["items"][0];
+    assert_eq!(album["subject_kind"], "album");
+    assert_eq!(album["source_ref"], "Trip");
+    assert_eq!(album["title"], "Trip");
+    let item = &bodies[0]["items"][1];
+    assert_eq!(item["albums"], json!(["Trip"]));
     assert_eq!(item["source_ref"], format!("{DEVICE}/L0000"));
     assert_eq!(item["image_id"], format!("{:0>32}", "L0000"));
     assert_eq!(item["subject_kind"], "photo");
     assert_eq!(item["favourite"], true);
-    assert_eq!(bodies[0]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(bodies[0]["items"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -323,6 +340,7 @@ async fn an_exported_file_is_hashed_once_and_recorded() {
             modified_ms: 1,
             size: Some(5000),
             created_ms: 1,
+            original_name: None,
         }])
         .unwrap();
     assert_eq!(backup.to_hash(0, 10).unwrap().len(), 1);

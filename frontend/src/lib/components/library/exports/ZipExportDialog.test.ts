@@ -97,6 +97,8 @@ describe('ZipExportDialog', () => {
       parts,
       location: 'coarse',
       sidecars: true,
+      embed_tags: true,
+      raw_sidecars: true,
     });
     release({
       kind: 'library_zip',
@@ -181,5 +183,57 @@ describe('ZipExportDialog', () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="zip-start"]')!
         .disabled,
     ).toBe(true);
+  });
+
+  it('sends both tag options on by default and turns them off, with the reason, for the strip choice', async () => {
+    const choice = (value: string, label: string) => ({
+      value,
+      label,
+      help: value,
+      allowed: true,
+      reason: null,
+    });
+    getZipEstimate.mockResolvedValue({
+      choices: [choice('keep', 'Keep the place'), choice('strip', 'Only the picture')],
+      n_photos: 2,
+      n_photos_capped: false,
+      size_bytes: 10,
+      refusal: null,
+      sentence: 'The zip will hold 2 photos.',
+    });
+    postZipExport.mockReturnValue(new Promise(() => {}));
+    mountUi(ZipExportDialog, { parts, onclose: vi.fn() });
+    await settle();
+    const embed = document.body.querySelector<HTMLInputElement>(
+      '[data-testid="zip-embed-tags"]',
+    )!;
+    const raw = document.body.querySelector<HTMLInputElement>(
+      '[data-testid="zip-raw-sidecars"]',
+    )!;
+    expect([embed.checked, embed.disabled, raw.checked, raw.disabled]).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    embed.click();
+    flushSync();
+    const radios = [...document.body.querySelectorAll<HTMLButtonElement>('[role=radio]')];
+    radios[1]!.click();
+    flushSync();
+    expect(embed.disabled).toBe(true);
+    expect(raw.disabled).toBe(true);
+    expect(
+      document.body.querySelector('[data-testid="zip-embed-help"]')!.textContent,
+    ).toContain('writes no tag');
+    document.body.querySelector<HTMLButtonElement>('[data-testid="zip-start"]')!.click();
+    flushSync();
+    expect(postZipExport).toHaveBeenCalledWith({
+      parts,
+      location: 'strip',
+      sidecars: false,
+      embed_tags: false,
+      raw_sidecars: true,
+    });
   });
 });

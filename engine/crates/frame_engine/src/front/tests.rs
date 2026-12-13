@@ -140,6 +140,14 @@ async fn an_overload_is_counted_and_the_slot_comes_back() {
     });
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(handle.in_flight(), 1);
+    assert!(
+        front
+            .state
+            .metrics
+            .render()
+            .contains("op_frame_engine_in_flight 1\n"),
+        "a photo in flight shows on the scrape"
+    );
     assert_eq!(
         refused(infer(&front, request(b"x", FRAME)).await).code(),
         Code::ResourceExhausted
@@ -187,6 +195,7 @@ async fn a_plain_photo_is_answered_with_its_id_the_version_and_the_four_always_o
             "det_classes",
             "letterbox",
             "blur_sums",
+            "box_exposure",
             "det_source",
             "det_letterbox",
             "detector_errors",
@@ -363,10 +372,12 @@ async fn a_caller_that_goes_away_cancels_its_photo() {
         max_in_flight: 4,
         request_deadline_seconds: 30.0,
     };
-    let (front, handle) = Front::new(Arc::new(pipeline), Metrics::new(), config);
+    let metrics = Metrics::new();
+    let (front, handle) = Front::new(Arc::new(pipeline), Arc::clone(&metrics), config);
     let call = tokio::spawn(async move { infer(&front, request(b"x", FRAME)).await });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(handle.in_flight(), 1);
+    assert!(metrics.render().contains("op_frame_engine_in_flight 1\n"));
     call.abort();
     let _ = call.await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
@@ -378,6 +389,10 @@ async fn a_caller_that_goes_away_cancels_its_photo() {
         "the photo saw its request cancelled"
     );
     assert_eq!(handle.in_flight(), 0, "and its slot is free");
+    assert!(
+        metrics.render().contains("op_frame_engine_in_flight 0\n"),
+        "and the scrape says so"
+    );
 }
 
 #[tokio::test]
@@ -527,7 +542,7 @@ async fn metadata_is_the_contracts_tensors_and_an_unknown_model_is_not_found() {
                 .collect()
         )
     );
-    assert_eq!(answer.outputs.len(), 43);
+    assert_eq!(answer.outputs.len(), 47);
     let status = front
         .model_metadata(Request::new(ModelMetadataRequest {
             name: "x".into(),

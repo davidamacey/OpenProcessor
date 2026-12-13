@@ -286,8 +286,11 @@ def test_onnx_with_another_task_or_no_task_is_refused(
 
 
 def test_onnx_that_matches_no_architecture_is_refused(
-    onnx_path: tuple[Path, Path], tmp_path: Path
+    onnx_path: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The refusal comes after every family has been built at every scale; the x scales alone take 25 of the
+    # 29 seconds, and an extra tensor matches no scale. The families and the scales n and s stay.
+    monkeypatch.setattr(yolo, '_SCALES', 'ns')
     model = onnx.load(str(onnx_path[1]))
     model.graph.initializer.append(
         helper.make_tensor('model.0.conv.extra', TensorProto.FLOAT, [1], [0.0])

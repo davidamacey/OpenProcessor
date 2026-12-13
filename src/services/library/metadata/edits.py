@@ -14,6 +14,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from src.db.params import chunked
 from src.db.repos.library_metadata import locked_effective_times
 from src.domain.claim_builders_library_meta import place_corrected, time_corrected
 from src.domain.location_policy import COARSE_DECIMALS
@@ -111,7 +112,7 @@ def paged_builder_for[T](
     calls the builder once per chunk, in ascending key order, inside the chunk's transaction, and a
     resumed act builds a fresh one: each call here takes the next chunk of ``keys``, loads for it
     (``load`` may lock the chunk's photos first) and makes the claims of the photos the act saw."""
-    pages = iter(list(human.chunks(keys)))
+    pages = iter(list(chunked(sorted(set(keys)), 1, cap=human.CHUNK)))
 
     async def make(session: AsyncSession, op_id: str) -> human.GalleryBuilder:
         loaded = await load(session, next(pages, []))

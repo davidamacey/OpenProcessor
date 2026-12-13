@@ -6,6 +6,7 @@ import { createRawSnippet, flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PhotoDetail } from '$contracts/ts/libraryWire';
 import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
+import { emit, viewers } from '$lib/test/fakeOpenSeadragon';
 import { mountUi } from '$lib/test/mountUi';
 import { librarySettings } from '$lib/test/fixtures/libraryWire';
 
@@ -35,6 +36,13 @@ vi.mock('@photo-sphere-viewer/core', () => ({
   },
 }));
 vi.mock('@photo-sphere-viewer/core/index.css', () => ({}));
+// OpenSeadragon draws on a canvas, which the test window does not have.
+vi.mock(
+  'openseadragon',
+  async () => (await import('$lib/test/fakeOpenSeadragon')).default,
+);
+const focusApi = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('$lib/api_libraryFocus', () => ({ getPhotoFocus: focusApi.get }));
 import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
 
 const detail = (over: Partial<PhotoDetail> = {}) =>
@@ -46,6 +54,8 @@ const detail = (over: Partial<PhotoDetail> = {}) =>
     height: 2000,
     preview_url: '/p/preview',
     file_url: '/p/file',
+    levels: [{ url: '/p/preview', width: 1600, height: 800 }],
+    focus: [],
     files: [],
     faces: [{ face_id: 'f1', box: [0, 0, 1, 1], person_id: null, name: null }],
     annotations: { favourite: false },
@@ -93,6 +103,33 @@ const toolbarOffered = () => ({
   faces: document.querySelector('[data-testid=viewer-faces]') !== null,
   draw: document.querySelector('[data-testid=viewer-draw-face]') !== null,
   text: document.querySelector('[data-testid=viewer-text]') !== null,
+});
+
+describe('the viewer title', () => {
+  const heading = () => document.querySelector('h1')!.textContent?.trim();
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+
+  it('is the served title, else the served file name, and nothing the page builds', () => {
+    mount(detail({ title: 'Anna at the lake', file_name: 'IMG_1.JPG' }));
+    expect(heading()).toBe('Anna at the lake');
+    document.body.textContent = '';
+    mount(detail({ title: null, file_name: 'Photo 2026-12-06 13.15' }));
+    expect(heading()).toBe('Photo 2026-12-06 13.15');
+  });
 });
 
 describe('the viewer toolbar', () => {
@@ -318,6 +355,7 @@ describe('the viewer picture and the photos beside it', () => {
   const requested: string[] = [];
   beforeEach(() => {
     requested.length = 0;
+    viewers.length = 0;
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -343,21 +381,199 @@ describe('the viewer picture and the photos beside it', () => {
     );
   });
 
-  it('fetches the open picture first and decodes it off the main thread', () => {
+  it('opens the served pyramid of the photo, the preview first', async () => {
     mount(detail());
-    const img = document.querySelector('[data-testid=viewer-image]')!;
-    expect(img.getAttribute('fetchpriority')).toBe('high');
-    expect(img.getAttribute('decoding')).toBe('async');
+    await vi.waitFor(() => expect(viewers).toHaveLength(1));
+    expect(viewers[0]!.options.tileSources).toEqual({
+      type: 'legacy-image-pyramid',
+      levels: [{ url: '/p/preview', width: 1600, height: 800 }],
+    });
   });
 
-  it('loads the previews beside the open photo once the open picture has loaded, not before', () => {
+  it('loads the previews beside the open photo once the open picture has loaded, not before', async () => {
     mount(detail(), vi.fn(), ['/p/before?c=1', '/p/after?c=2']);
+    await vi.waitFor(() => expect(viewers).toHaveLength(1));
     flushSync();
     expect(requested).toEqual([]);
-    document
-      .querySelector('[data-testid=viewer-image]')!
-      .dispatchEvent(new Event('load'));
+    emit(viewers[0]!, 'tile-loaded');
     flushSync();
     expect(requested).toEqual(['/p/before?c=1', '/p/after?c=2']);
+  });
+});
+
+describe('the deep-zoom viewer', () => {
+  const TARGETS = [
+    { kind: 'face', box: [0.4, 0.4, 0.6, 0.5], label: 'Sharpest face' },
+    { kind: 'subject', box: [0.1, 0.1, 0.9, 0.9], label: 'Main subject: dog' },
+  ];
+  const click = (testid: string) =>
+    document.querySelector<HTMLElement>(`[data-testid=${testid}]`)!.click();
+  const opened = async (over: Partial<PhotoDetail> = {}) => {
+    const view = mount(detail(over));
+    await vi.waitFor(() => expect(viewers).toHaveLength(1));
+    flushSync();
+    return view;
+  };
+
+  beforeEach(() => {
+    viewers.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('devicePixelRatio', 1);
+    // The test window has no layout: the stage is 1000 by 750 px; the photo is 4000 by 2000.
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      value: 1000,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      value: 750,
+    });
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+  });
+
+  it('reads the zoom as a percent of true size once the stage reports it', async () => {
+    await opened();
+    expect(document.querySelector('[data-testid=viewer-zoom]')!.textContent!.trim()).toBe(
+      '',
+    );
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    // fit is a quarter of the 4000 px photo
+    expect(document.querySelector('[data-testid=viewer-zoom]')!.textContent!.trim()).toBe(
+      '25%',
+    );
+  });
+
+  it('offers Fit and 100%, and 100% is one photo pixel per screen pixel', async () => {
+    await opened();
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    click('viewer-true-size');
+    expect(viewers[0]!.calls).toContainEqual(['zoomTo', 4, false]);
+    viewers[0]!.zoom = 4;
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    expect(document.querySelector('[data-testid=viewer-zoom]')!.textContent!.trim()).toBe(
+      '100%',
+    );
+    expect(document.querySelector('[aria-label="Fit"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Fit to screen (100%)"]')).toBeNull();
+  });
+
+  it('draws the served focus grid and its cause on the first press and hides them on the second', async () => {
+    focusApi.get.mockResolvedValue({
+      cols: 2,
+      rows: 1,
+      cells: [10, 200],
+      regions: [{ kind: 'face', box: [0, 0, 0.5, 1], label: 'Face 1' }],
+      cause: { code: 'faces_soft', sentence: 'The faces are soft' },
+      legend: { soft: 'Soft', sharp: 'Sharp' },
+    });
+    await opened();
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    expect(document.querySelector('[data-testid=focus-overlay]')).toBeNull();
+    click('viewer-focus-overlay');
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid=focus-overlay]')).not.toBeNull(),
+    );
+    expect(focusApi.get).toHaveBeenCalledWith('p1', expect.anything());
+    expect(document.querySelector('[data-testid=focus-cause]')!.textContent!.trim()).toBe(
+      'The faces are soft',
+    );
+    expect(
+      document.querySelector('[data-testid=focus-region-label]')!.textContent!.trim(),
+    ).toBe('Face 1');
+    click('viewer-focus-overlay');
+    flushSync();
+    expect(document.querySelector('[data-testid=focus-overlay]')).toBeNull();
+    expect(document.querySelector('[data-testid=focus-readout]')).toBeNull();
+  });
+
+  it('has no focus button for a photo with no served target', async () => {
+    await opened({ focus: [] });
+    expect(document.querySelector('[data-testid=viewer-focus]')).toBeNull();
+  });
+
+  it('zooms to the next served target on each press, names it, and Fit forgets it', async () => {
+    await opened({ focus: TARGETS } as Partial<PhotoDetail>);
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    click('viewer-focus');
+    flushSync();
+    // true size on a 4000 px photo in a 1000 px stage is an OpenSeadragon zoom of 4
+    expect(viewers[0]!.calls).toContainEqual(['zoomTo', 4, false]);
+    expect(
+      document.querySelector('[data-testid=viewer-focus-label]')!.textContent!.trim(),
+    ).toBe('Sharpest face');
+    click('viewer-focus');
+    flushSync();
+    expect(
+      document.querySelector('[data-testid=viewer-focus-label]')!.textContent!.trim(),
+    ).toBe('Main subject: dog');
+    click('viewer-focus');
+    flushSync();
+    expect(
+      document.querySelector('[data-testid=viewer-focus-label]')!.textContent!.trim(),
+    ).toBe('Sharpest face');
+    emit(viewers[0]!, 'canvas-drag');
+    flushSync();
+    expect(document.querySelector('[data-testid=viewer-focus-label]')).toBeNull();
+  });
+
+  it('mounts the photo layers in the stage overlay, which follows the zoom', async () => {
+    await opened();
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    const overlay = document.querySelector<HTMLElement>('[data-testid=stage-overlay]')!;
+    expect(overlay.style.width).toBe('1000px');
+    click('viewer-faces');
+    flushSync();
+    expect(overlay.querySelector('[data-testid=face-boxes]')).not.toBeNull();
+    viewers[0]!.zoom = 2;
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    expect(overlay.style.width).toBe('2000px');
+  });
+  it('draws the served blur and cover in the stage overlay, so they follow the zoom', async () => {
+    await opened({
+      redact: [
+        { kind: 'face', style: 'blur', box: [0.1, 0.1, 0.2, 0.3] },
+        { kind: 'plate', style: 'cover', box: [0.5, 0.5, 0.7, 0.6] },
+      ],
+      redact_pending: false,
+    });
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    const overlay = document.querySelector<HTMLElement>('[data-testid=stage-overlay]')!;
+    expect(
+      [...overlay.querySelectorAll<HTMLElement>('[data-testid=redact-box]')].map(
+        (e) => e.dataset.style,
+      ),
+    ).toEqual(['blur', 'cover']);
+    expect(overlay.querySelector('[data-testid=redact-pending]')).toBeNull();
+  });
+
+  it('covers the whole photo while the server says its boxes are pending', async () => {
+    await opened({ redact: [], redact_pending: true });
+    emit(viewers[0]!, 'animation');
+    flushSync();
+    const overlay = document.querySelector<HTMLElement>('[data-testid=stage-overlay]')!;
+    expect(overlay.querySelector('[data-testid=redact-pending]')).not.toBeNull();
   });
 });

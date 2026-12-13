@@ -17,9 +17,9 @@ import _library_photos_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_photo_reads as reads
-from src.db.repos.line_on_box import LINE_OVERLAP
 from src.domain.tallies import UNDATED_BUCKET
 
 
@@ -58,45 +58,54 @@ def _psycopg(statement: Any) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = seed.seed_library_photos(conn)
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 4 = 0 '
+            'ORDER BY photo_key DESC LIMIT 1',
+            (project,),
+        )
+    ]
+    image = conn.execute('SELECT image_id FROM photos WHERE photo_key = %s', (keys[0],)).fetchone()
+    entities = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_key FROM entities WHERE project_id = %s ORDER BY entity_key LIMIT 3',
+            (project,),
+        )
+    ]
+    return {
+        'project': str(project),
+        'key': keys[0],
+        'image_id': str(image[0]) if image else None,
+        'entities': entities,
+    }
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seed.seed_library_photos(conn)
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 4 = 0 '
-                'ORDER BY photo_key DESC LIMIT 1',
-                (project,),
-            )
-        ]
-        image = conn.execute(
-            'SELECT image_id FROM photos WHERE photo_key = %s', (keys[0],)
-        ).fetchone()
-        entities = [
-            r[0]
-            for r in conn.execute(
-                'SELECT entity_key FROM entities WHERE project_id = %s ORDER BY entity_key LIMIT 3',
-                (project,),
-            )
-        ]
         yield (
             conn,
             {
-                'project': project,
-                'key': keys[0],
-                'image_id': image[0] if image else uuid.uuid4(),
-                'keys': entities,
+                'project': uuid.UUID(handle['project']),
+                'key': handle['key'],
+                'image_id': uuid.UUID(handle['image_id']) if handle['image_id'] else uuid.uuid4(),
+                'keys': handle['entities'],
                 'kinds': ['face_detector', 'face_grouping'],
                 'role': 'sidecar',
                 'undated': UNDATED_BUCKET,
                 'shown': 0,
                 't': '2020-06-01T00:30:00',
                 'max_depth': reads.MERGE_CHAIN_MAX,
-                'hide': True,
-                'share': LINE_OVERLAP,
                 'cap': 200,
             },
         )

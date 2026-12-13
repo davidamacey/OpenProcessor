@@ -41,7 +41,7 @@ from tenacity import (
 
 from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.storage_keys import rust_key
 from src.utils.retry import TRITON_CALL_ERRORS
@@ -297,20 +297,25 @@ def _text(result: Any, name: str) -> str:
 
 
 def _answer(result: Any, plan: wire.EnginePlan, *, derived: bool) -> EngineAnswer:
-    branches = wire.decode_branch_status(_text(result, wire.BRANCH_STATUS))
+    branches = wire.decode_branch_status(_text(result, engine_out.BRANCH_STATUS))
     outputs: dict[str, Any] = {}
-    status = _text(result, wire.STATUS)
+    status = _text(result, engine_out.STATUS)
     if status == wire.STATUS_OK:
-        for name in (wire.SIZE, wire.FRAME, *wire.expected_outputs(plan, derived=derived)):
+        for name in (
+            engine_out.SIZE,
+            engine_out.FRAME,
+            *wire.expected_outputs(plan, derived=derived),
+        ):
             value = result.as_numpy(name)
             if value is None:
                 continue  # the branch that makes it failed; its branch_status says so
             outputs[name] = (
                 [bytes(v) for v in value.reshape(-1)]
-                if name in (wire.CROP_JPEGS, wire.DERIVATIVE_JPEGS, wire.DERIVED_NAMES)
+                if name
+                in (engine_out.CROP_JPEGS, engine_out.DERIVATIVE_JPEGS, engine_out.DERIVED_NAMES)
                 else value
             )
-    return EngineAnswer(status, _text(result, wire.DECODE_ROUTE), branches, outputs)
+    return EngineAnswer(status, _text(result, engine_out.DECODE_ROUTE), branches, outputs)
 
 
 def _status(exc: BaseException | None) -> str | None:

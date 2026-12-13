@@ -4,7 +4,8 @@
    * from, a filmstrip and the acts of the photo. The arrows, `[` and `]` step through the
    * served context (the address keeps it, so Back and a shared link do too) and Escape returns
    * to the grid with focus on the photo's tile. The keys act on the photo: Favourite, pick,
-   * reject, clear the mark, trash; each applies at once and offers Undo.
+   * reject, clear the mark, trash; each applies at once and offers Undo. `e` zooms to the next
+   * served target (the sharpest face, then the subject) and `0` goes back to fit.
    */
   import { onMount, untrack } from 'svelte';
   import { afterNavigate, goto } from '$app/navigation';
@@ -32,6 +33,7 @@
   const imageId = $derived(page.params.photoId ?? '');
   const ctx = $derived(contextOf(page.url));
   const viewer = new PhotoViewerState();
+  let viewerView = $state<ReturnType<typeof PhotoViewer> | undefined>();
   let busy = $state<string | null>(null);
   /** The edit dialog that is open; while one is, the keys leave the photo alone. */
   let dialog = $state<EditKind | null>(null);
@@ -130,6 +132,21 @@
         whenFree(() => stepToward('after')),
         'library',
       ),
+      keyboardStore.registerAction(
+        'library.viewer_focus',
+        whenFree(() => viewerView?.focusNext()),
+        'library',
+      ),
+      keyboardStore.registerAction(
+        'library.viewer_focus_overlay',
+        whenFree(() => void viewerView?.toggleFocusOverlay()),
+        'library',
+      ),
+      keyboardStore.registerAction(
+        'library.viewer_fit',
+        whenFree(() => viewerView?.fit()),
+        'library',
+      ),
       ...(['favourite', 'trash', 'pick', 'reject', 'unflag'] as const).map((id) =>
         keyboardStore.registerAction(
           `library.${id}`,
@@ -143,6 +160,7 @@
 </script>
 
 <PhotoViewer
+  bind:this={viewerView}
   {viewer}
   {busy}
   onclose={close}

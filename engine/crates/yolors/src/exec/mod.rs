@@ -11,7 +11,6 @@ mod device;
 pub use device::{DeviceError, DeviceSession, ModelFiles};
 
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{Attempt, at_precision};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::{self, HostError};
 use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
@@ -62,14 +61,8 @@ impl From<SessionError> for RunError {
 pub struct Outcome {
     /// Each image's answer.
     pub answers: Vec<Answer>,
-    /// The precision the answers were computed in.
+    /// The precision the answers were computed in: the one asked for.
     pub precision: Precision,
-    /// Whether an FP16 run overflowed. On the host the whole batch is rerun in FP32 (then
-    /// `precision` is FP32); on a card only the overflowed images are (`reran` says how many) and
-    /// `precision` stays FP16 unless every image was.
-    pub fell_back: bool,
-    /// Images computed again in FP32 after their FP16 pass overflowed.
-    pub reran: usize,
 }
 
 impl HostSession {
@@ -135,35 +128,29 @@ impl HostSession {
         Ok(Answer::split(&self.shape, &rows, batch))
     }
 
-    /// [`Self::run`] at `precision`. An FP16 run whose activations overflow (a result that is not finite)
-    /// is rerun in FP32 and says so in [`Outcome::fell_back`]: a typed result, never an FP16 answer
-    /// computed from infinities.
+    /// [`Self::run`] at `precision`. An FP16 run whose activations overflow (a result that is not
+    /// finite) has no answer ([`HostError::Fp16Overflow`], `fp16_non_finite`): a typed error, never
+    /// an FP16 answer computed from infinities and never a second run at another precision.
     ///
     /// # Errors
     ///
-    /// [`RunError`] for an empty batch, an input of the wrong size, or a program with no FP16 form
-    /// (a convolution input that is not a multiple of 8 channels, the max-blur pool).
+    /// [`RunError`] for an empty batch, an input of the wrong size, a program with no FP16 form
+    /// (a convolution input that is not a multiple of 8 channels, the max-blur pool) or an FP16
+    /// activation that is not finite.
     pub fn run_at(
         &self,
         precision: Precision,
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, RunError> {
-        let arena = arena_for_batch(&self.program, batch)?;
-        let (answers, precision, fell_back) = at_precision(
-            precision,
-            || match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {
-                Ok(rows) => Ok(Attempt::Done(Answer::split(&self.shape, &rows, batch))),
-                Err(HostError::Fp16Overflow) => Ok(Attempt::Overflow),
-                Err(other) => Err(other.into()),
-            },
-            || self.run(batch, input),
-        )?;
-        Ok(Outcome {
-            answers,
-            precision,
-            fell_back,
-            reran: if fell_back { batch } else { 0 },
-        })
+        let answers = match precision {
+            Precision::Fp16 => {
+                let arena = arena_for_batch(&self.program, batch)?;
+                let rows = host::run_fp16(&self.program, &self.weights, &arena, batch, input)?;
+                Answer::split(&self.shape, &rows, batch)
+            }
+            Precision::Fp32 => self.run(batch, input)?,
+        };
+        Ok(Outcome { answers, precision })
     }
 }

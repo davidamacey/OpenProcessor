@@ -15,6 +15,7 @@
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
   import HomeSuggestion from '$components/library/settings/HomeSuggestion.svelte';
   import PlateTextSettings from '$components/library/settings/PlateTextSettings.svelte';
+  import ExportTemplateSettings from '$components/library/settings/ExportTemplateSettings.svelte';
   import PeopleSettings from '$components/library/settings/PeopleSettings.svelte';
   import PointsSettings from '$components/library/settings/PointsSettings.svelte';
   import TidySettings from '$components/library/settings/TidySettings.svelte';
@@ -541,6 +542,7 @@
     <PlateTextSettings {settings} onchanged={refresh} />
     <PointsSettings {settings} {apply} {busy} />
     <TidySettings {settings} {apply} {busy} />
+    <ExportTemplateSettings />
 
     <Section
       title="Search model"

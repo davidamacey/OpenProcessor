@@ -26,34 +26,20 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import text
-
 from src.config.faces import faces_enabled
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
-    ALBUM_KEY_SQL,
-    AUDIT_SQL,
-    DECIDED_PHOTOS_SQL,
-    DELETE_ALL_RULES_SQL,
-    DELETE_PERSON_RULES_SQL,
-    DELETE_RULE_SQL,
-    ENABLED_RULES_SQL,
-    ENTITY_ID_SQL,
-    ENTITY_NAMES_SQL,
-    INSERT_RULE_SQL,
-    RULE_COUNT_SQL,
-    RULE_SQL,
-    RULE_TALLIES_SQL,
-    RULES_SQL,
-    UPDATE_RULE_SQL,
     ExclusionSql,
     active_rule,
     rule_counts_sql,
     tests_sql,
 )
-from src.db.queries.totals import rows_in_budget
-from src.db.repos import library_people_reads, settings as settings_repo
+from src.db.repos import (
+    library_exclusions as exclusions_repo,
+    library_people_reads,
+    settings as settings_repo,
+)
 from src.db.repos.exclusion_rules import live_decision_photos, lock_rules
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states
@@ -80,7 +66,8 @@ from src.schemas.curation.library_curate import (
     ExclusionRules,
     ExclusionSubject,
 )
-from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
+from src.schemas.curation.library_organise import LibraryOpResponse
+from src.schemas.curation.library_photo_detail import ExcludedBy
 from src.services.curation.image_facts import face_thumbnail_url
 from src.services.library import query
 from src.services.library.exclusion_holiday import holiday_subject
@@ -129,10 +116,6 @@ class _Rules:
     covers: dict[int, str]
 
 
-async def _rows(session: AsyncSession, sql: str, params: Mapping[str, Any]) -> list[dict[str, Any]]:
-    return [dict(r) for r in (await session.execute(text(sql), params)).mappings()]
-
-
 async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, Any]]) -> _Rules:
     """The scope the tests of ``rows`` run in (every class they name, every person resolved to the
     live end of its merge chain, the location policy when a rule names a box) and each rule's wire
@@ -151,12 +134,7 @@ async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, 
         session, project, sorted({uuid.UUID(p) for p in persons})
     )
     albums = [int(r['subject']['entity_key']) for r in rows if _entity_of(r, 'album')]
-    names = {
-        int(k): n
-        for k, n in (
-            await session.execute(text(ENTITY_NAMES_SQL), {'keys': sorted(set(albums))})
-        ).all()
-    }
+    names = {int(k): n for k, n in await exclusions_repo.album_names(session, sorted(set(albums)))}
     subjects = {}
     covers = {}
     for r in rows:
@@ -243,8 +221,9 @@ async def _counts(
     Raises:
         ValueError: a rule whose subject no longer reads (422 at the route)."""
     b = Binder(prefix='xr')
-    statement = text(rule_counts_sql(rules, scope, b))
-    found = await rows_in_budget(session, statement, b.params, RULE_COUNT_BUDGET_MS)
+    found = await exclusions_repo.rule_counts(
+        session, rule_counts_sql(rules, scope, b), b.params, RULE_COUNT_BUDGET_MS
+    )
     if found is None:
         return [None] * len(rules), None
     values = [int(v) for v in found[0]]
@@ -258,7 +237,7 @@ async def _wire(session: AsyncSession, project: uuid.UUID, rules: _Rules) -> lis
     covered, waiting = await _counts(session, rules.scope, [rules.active[k] for k in keys])
     tallies = {
         int(t.rule_key): (int(t.n_reviewed), int(t.n_candidates))
-        for t in await session.execute(text(RULE_TALLIES_SQL), {'project': project, 'keys': keys})
+        for t in await exclusions_repo.rule_tallies(session, project, keys)
     }
     out = []
     for r, n_covered in zip(rules.rows, covered, strict=True):
@@ -304,7 +283,7 @@ async def _one(session: AsyncSession, project: uuid.UUID, rule_id: str) -> dict[
     wanted = parse_dashed(rule_id)
     if wanted is None:
         raise RuleNotFoundError(rule_id)
-    rows = await _rows(session, RULE_SQL, {'project': project, 'rule_id': wanted})
+    rows = await exclusions_repo.rules_named(session, project, wanted)
     if not rows:
         raise RuleNotFoundError(rule_id)
     return rows[0]
@@ -325,7 +304,7 @@ async def _answer(
 async def list_rules(session: AsyncSession, project: uuid.UUID) -> ExclusionRules:
     """``GET {L}/exclusions``: every rule, oldest first, with its counts."""
     async with project_tx(session, project):
-        rows = await _rows(session, RULES_SQL, {'project': project})
+        rows = await exclusions_repo.all_rules(session, project)
         return ExclusionRules(
             rules=await _answer(session, project, rows), options=EXCLUSION_OPTIONS
         )
@@ -367,9 +346,7 @@ async def _stored_subject(
         found = None
         album = parse_dashed(given['album_id'])
         if album is not None:
-            found = (
-                await session.execute(text(ALBUM_KEY_SQL), {'project': project, 'album_id': album})
-            ).scalar_one_or_none()
+            found = await exclusions_repo.album_key(session, project, album)
         if found is None:
             raise rejection(
                 422, 'validation_failed', f'no album {given["album_id"]} in this library'
@@ -398,10 +375,7 @@ async def _entity_id(
 ) -> Any:
     if kind not in (PERSON_RULE, 'album'):
         return None
-    found = await session.execute(
-        text(ENTITY_ID_SQL), {'project': project, 'key': int(stored['entity_key'])}
-    )
-    return found.scalar_one_or_none()
+    return await exclusions_repo.entity_id(session, project, int(stored['entity_key']))
 
 
 async def create_rule(
@@ -420,8 +394,8 @@ async def create_rule(
         if request.subject_kind == PLACE_RULE:
             await _check_place_policy(session, project)
         await _check_room(session, project)
-        found = await session.execute(
-            text(INSERT_RULE_SQL),
+        rule_id = await exclusions_repo.insert_rule(
+            session,
             {
                 'project': project,
                 'rule_id': None,
@@ -433,7 +407,6 @@ async def create_rule(
                 'revision': _FIRST_REVISION,
             },
         )
-        rule_id = found.scalar_one()
     async with project_tx(session, project):
         (rule,) = await _answer(session, project, [await _one(session, project, str(rule_id))])
     await marks_job.start_rule_marks(session, project, [marks_job.change(rule_id, None)])
@@ -458,7 +431,7 @@ async def _check_room(session: AsyncSession, project: uuid.UUID) -> None:
     """Refuse a rule past :data:`RULES_MAX`, counted under the rule lock (a create and an undo of a
     delete both come here, so two of them cannot both see room for one rule; audit L8)."""
     await lock_rules(session, project)
-    n = (await session.execute(text(RULE_COUNT_SQL), {'project': project})).scalar_one()
+    n = await exclusions_repo.rule_count(session, project)
     if int(n) >= RULES_MAX:
         raise rejection(
             422, 'validation_failed', f'a library holds at most {RULES_MAX} exclusion rules'
@@ -478,8 +451,8 @@ async def patch_rule(
         row = await _one(session, project, rule_id)
         if patch.enabled and not row['enabled'] and row['subject_kind'] == PLACE_RULE:
             await _check_place_policy(session, project)
-        changed = await session.execute(
-            text(UPDATE_RULE_SQL),
+        changed = await exclusions_repo.update_rule(
+            session,
             {
                 'project': project,
                 'rule_key': row['rule_key'],
@@ -489,7 +462,7 @@ async def patch_rule(
                 'note': patch.note if 'note' in patch.model_fields_set else row['note'],
             },
         )
-        if changed.scalar_one_or_none() is None:
+        if changed is None:
             raise rejection(
                 409,
                 'revision_conflict',
@@ -506,8 +479,7 @@ async def _lock_decided(session: AsyncSession, rule_keys: Iterable[int]) -> list
     wanted = sorted(set(rule_keys))
     if not wanted:
         return []
-    found = await session.execute(text(DECIDED_PHOTOS_SQL), {'keys': wanted})
-    return await lock_photos(session, [int(k) for k in found.scalars()])
+    return await lock_photos(session, await exclusions_repo.decided_photos(session, wanted))
 
 
 async def delete_rule(session: AsyncSession, project: uuid.UUID, rule_id: str) -> LibraryOpResponse:
@@ -535,9 +507,7 @@ async def delete_rule(session: AsyncSession, project: uuid.UUID, rule_id: str) -
         op_id = await open_operation(
             session, project, kind=EXCLUSION_RULE_DELETE, created_by=LIBRARY_WRITER, params=params
         )
-        await session.execute(
-            text(DELETE_RULE_SQL), {'project': project, 'rule_key': row['rule_key']}
-        )
+        await exclusions_repo.delete_rule(session, project, row['rule_key'])
         await save_label_operation(session, project, op_id, status='written', params=params)
     await marks_job.start_rule_marks(session, project, [marks_job.change(row['rule_id'], row)])
     return LibraryOpResponse(
@@ -567,8 +537,8 @@ async def undo_rule_delete(
         decided = await live_decision_photos(session, rule['rule_id'])
         photos = await lock_photos(session, decided)
         await _check_room(session, project)
-        await session.execute(
-            text(INSERT_RULE_SQL),
+        await exclusions_repo.restore_rule(
+            session,
             {
                 'project': project,
                 'rule_id': rule['rule_id'],
@@ -640,14 +610,8 @@ async def coverage(session: AsyncSession, project: uuid.UUID, rule_id: str) -> E
         row = await _one(session, project, rule_id)
         key = int(row['rule_key'])
         (rule,) = await _answer(session, project, [row])
-        tallies = (
-            await session.execute(text(RULE_TALLIES_SQL), {'project': project, 'keys': [key]})
-        ).one()
-        audit = (
-            (await session.execute(text(AUDIT_SQL), {'rule_key': key, 'limit': AUDIT_ROWS}))
-            .mappings()
-            .all()
-        )
+        tallies = await exclusions_repo.rule_tally(session, project, key)
+        audit = await exclusions_repo.audit_rows(session, key, AUDIT_ROWS)
     rows = [
         AuditRow(
             run_at=a['run_at'].isoformat(),
@@ -692,7 +656,7 @@ async def reset_rules(
     Raises:
         RequestRejectedError: 409 ``confirm_mismatch`` when the rules are not the number confirmed."""
     async with project_tx(session, project):
-        n = int((await session.execute(text(RULE_COUNT_SQL), {'project': project})).scalar_one())
+        n = int(await exclusions_repo.rule_count(session, project))
         if request.dry_run:
             return ExclusionResetResponse(dry_run=True, n_rules_deleted=n)
         if request.confirm_count != n:
@@ -701,9 +665,9 @@ async def reset_rules(
                 'confirm_mismatch',
                 f'the library has {n} rules now, not {request.confirm_count}',
             )
-        rows = await _rows(session, RULES_SQL, {'project': project})
+        rows = await exclusions_repo.all_rules(session, project)
         await _lock_decided(session, [int(r['rule_key']) for r in rows])
-        await session.execute(text(DELETE_ALL_RULES_SQL), {'project': project})
+        await exclusions_repo.delete_all_rules(session, project)
     await marks_job.start_rule_marks(
         session, project, [marks_job.change(r['rule_id'], r) for r in rows]
     )
@@ -718,7 +682,7 @@ async def reasons_for_photo(
 ) -> list[ExcludedBy]:
     """The enabled rules that cover one photo, by rule; a person rule also names a photo not yet
     checked for faces, since it fails closed on it."""
-    rows = await _rows(session, ENABLED_RULES_SQL, {'project': project})
+    rows = await exclusions_repo.enabled_rules(session, project)
     if not rows:
         return []
     read = await _read(session, project, rows)
@@ -727,9 +691,9 @@ async def reasons_for_photo(
     keys = [int(r['rule_key']) for r in rows]
     tests = [sql.excluded([read.active[k]]) for k in keys]
     tests.append(sql.unprocessed())
-    found = (
-        await session.execute(text(tests_sql(tests)), {**b.params, 'photo_key': photo_key})
-    ).one()
+    found = await exclusions_repo.tests_row(
+        session, tests_sql(tests), {**b.params, 'photo_key': photo_key}
+    )
     out = []
     for r, covered in zip(rows, found[:-1], strict=True):
         key = int(r['rule_key'])
@@ -752,7 +716,7 @@ async def _person_rules(
 ) -> list[dict[str, Any]]:
     """Delete the rules of a person being forgotten, locking the photos decided under them first; the
     rows deleted."""
-    rows = await _rows(session, RULES_SQL, {'project': project})
+    rows = await exclusions_repo.all_rules(session, project)
     wanted = set(person_entity_keys)
     doomed = [
         r
@@ -762,9 +726,7 @@ async def _person_rules(
     if not doomed:
         return []
     await _lock_decided(session, [int(r['rule_key']) for r in doomed])
-    await session.execute(
-        text(DELETE_PERSON_RULES_SQL), {'project': project, 'keys': sorted(wanted)}
-    )
+    await exclusions_repo.delete_person_rules(session, project, sorted(wanted))
     return doomed
 
 

@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import uuid
 from typing import Any
 
 import _graph_plan as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, rows_read
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import graph_reads
@@ -31,17 +33,25 @@ CHUNK = 200
 WINDOW = dt.timedelta(hours=36)
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project, events = seed.places_library(conn, LOCATED_ONE_IN, PER_EVENT)
+    row = conn.execute(
+        'SELECT count(*) FROM photo_state WHERE project_id = %s AND lat IS NOT NULL', (project,)
+    ).fetchone()
+    assert row is not None
+    return {'project': str(project), 'events': events, 'located': int(row[0])}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project, events = seed.places_library(conn, LOCATED_ONE_IN, PER_EVENT)
-        row = conn.execute(
-            'SELECT count(*) FROM photo_state WHERE project_id = %s AND lat IS NOT NULL', (project,)
-        ).fetchone()
-        assert row is not None
-        yield conn, project, events, int(row[0])
+        yield conn, uuid.UUID(handle['project']), handle['events'], handle['located']
 
 
 def _plan(conn: Any, project: Any, statement: Any, **params: Any) -> dict[str, Any]:

@@ -242,6 +242,41 @@ def test_q8_the_rows_of_a_dead_drain_are_found_by_the_processing_index(uploads_s
     assert 'pk_phone_uploads' in finish, finish
 
 
+def test_the_statements_that_settle_one_claimed_row_find_it_by_its_primary_key(
+    uploads_seed,
+) -> None:
+    conn, project, _devices, _shas, _ids = uploads_seed
+    requeue = _plan(conn, project, repo.REQUEUE_FAILED_SQL, {'project': project, 'key': 1})
+    assert 'pk_phone_uploads' in requeue, requeue
+    defer = _plan(
+        conn,
+        project,
+        repo.DEFER_SQL,
+        {
+            'project': project,
+            'job': DRAIN,
+            'keys': [1, 2, 3],
+            'pause': 30,
+            'code': 'c',
+            'message': 'm',
+        },
+    )
+    assert 'pk_phone_uploads' in defer, defer
+    fail = _plan(
+        conn,
+        project,
+        repo.FAIL_SQL,
+        {
+            'project': project,
+            'job': DRAIN,
+            'keys': [1, 2, 3],
+            'codes': ['c', 'c', 'c'],
+            'messages': ['m', 'm', 'm'],
+        },
+    )
+    assert 'pk_phone_uploads' in fail, fail
+
+
 def test_the_erasure_statement_that_names_a_refused_upload_uses_the_partial_unique_index(
     uploads_seed,
 ) -> None:

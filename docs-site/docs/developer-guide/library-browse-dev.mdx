@@ -21,10 +21,24 @@ Routers in `src/routers/curation/`: `library_folders.py`, `library_cleanup.py`, 
 | Quarantine | `GET {L}/quarantine`, `POST {L}/quarantine/restore`; setting `quarantine`, `quarantine_days` |
 | Rules | `GET {L}/automations`; `PUT`/`DELETE {L}/automations/{rule_id}`; `POST .../preview`, `.../run`; `GET .../runs` |
 | Imports | `GET {L}/imports`; `POST {L}/imports/{kind}/batch` (`takeout`, `immich`, `apple_photos`; at most 500 items) |
-| Export | `POST {L}/exports/zip/estimate`, `POST {L}/exports/zip`, `GET {L}/exports/{export_id}`, `GET .../file`; `POST {L}/sidecars/export` |
+| Export | `POST {L}/exports/zip/estimate`, `POST {L}/exports/zip`, `GET {L}/exports/{export_id}`, `GET .../file`; `GET`/`PUT {L}/exports/template`; `POST {L}/sidecars/export` |
 | Health | `GET {L}/health_report`, `POST {L}/health_report/run`, `POST {L}/health_report/{finding_id}/dismiss` |
 | Running | `GET {L}/statistics`, `POST {L}/statistics/refresh`; `GET {L}/queues`, `POST {L}/queues/{queue}/pause`, `.../resume`, `.../clear_failed`; `GET {L}/outbound` |
+| Camera clocks | `GET {L}/cameras`; `PUT {L}/cameras/{camera_id}/clock`; `POST {L}/cameras/clock_from_pair` |
 | People | `GET {L}/people/review_counts`, `POST {L}/photos/{image_id}/faces`, `POST {L}/people/import_regions`, `POST {L}/people/purge`; `pinned` on `PATCH {L}/people/{person_id}` |
+
+## Tags in exported copies
+
+One builder, `src/domain/sidecar_tags.py` (`copy_tags`, `sidecar_tags`), makes the tags of a copy and of an `.xmp`
+sidecar; the privacy rule for names is `people_may_be_written` and the reads are `src/services/library/export_tags.py`
+(one context per job, two set reads per chunk). `src/services/library/zip_tags.py` decides per entry: tags inside the
+copy (formats in `EMBED_SUFFIXES`, and burned pictures), a sidecar (a camera RAW other than DNG; any photo with
+`sidecars`), or nothing (a share, `strip`, no row). The front call `export_copy` (`engine/crates/op_api/src/photo_path/sidecar.rs`,
+`op_media::sidecar::export`) takes the source key (a source photo, a kept original or the project's burned `full.jpg`),
+the location choice, the stored `position` and the `tags`, and writes them in one ExifTool run with `-o`; `strip`, a share's
+allow-list copy and `drop` refuse a tag or a position, a tag outside `COPY_TAGS` is refused, and a `-MWG:` write retires
+its ExifTool process (the module it loads changes later reads). The export template is the config kind
+`export_template` (document `default`, revision 0090).
 
 ## Rules a change must keep
 
@@ -42,5 +56,17 @@ Routers in `src/routers/curation/`: `library_folders.py`, `library_cleanup.py`, 
   decided, and write through the same code as a person; one operation per action per run.
 - **Outbound registry**: `src/domain/outbound.py`; a test fails for any module that builds an outside
   client and is not named there.
+- **Camera clocks** (`src/services/library/camera_clocks.py`, `src/db/repos/camera_clocks.py`,
+  `src/domain/camera_clock.py`): a body is the serial, else the make and model; the wire names it by the MD5 digest of
+  that key (`camera_id`), which the partial index `ix_photo_capture_camera_digest` holds with the photo key, so the list
+  is a loose scan, a body's photos are counted and walked from the index alone, and a serial never leaves the
+  database. A clock is rows of `camera_clocks` (segments of the raw capture time, an offset in seconds); `fold_photo`
+  applies the one that holds the file's time (`time_source` `camera_clock`) and a per-photo `capture_corrected` claim,
+  holding an absolute time, wins. An edit writes the operation `camera_clock` (the segments before and after, the key
+  in `params`, never served) and the job `library_camera_clock_apply` in one transaction under the advisory lock
+  `LIBRARY_CAMERA_CLOCKS`; the undo writes the segments back and starts the same idempotent job, which refolds by key in
+  chunks of 500, opens the `events` ledger of the photos whose time moved (`forget_ledger`), runs
+  `stack_chain.after_time_change` and starts the events job. A stack a move made false is not taken apart there: the next
+  full run regroups it. The files are never written.
 - Frontend: `frontend/src/routes/p/[project]/library/` (`folders`, `cleanup`, `duplicates`,
   `stacks`, `rules`, `imports`, `health`, `statistics`, `jobs`, `outbound`, `locked`).

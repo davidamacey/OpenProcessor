@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MotionPlayback } from '$contracts/ts/libraryWire';
 import { flushSync } from 'svelte';
 import { livePlayback } from '$lib/library/livePlayback.svelte';
+import { ApiError } from '$lib/api_errors';
 import { mountUi } from '$lib/test/mountUi';
 import { getMotionPlayback, postMotionPlayback } from '$lib/api_libraryVideo';
 import MotionPlayer from './MotionPlayer.svelte';
@@ -150,6 +151,48 @@ describe('MotionPlayer', () => {
     off(el).click();
     flushSync();
     expect(video(el)).toBeNull();
+  });
+
+  describe('a plan the server refuses', () => {
+    const refusal = () =>
+      new ApiError(
+        409,
+        'motion/playback',
+        {
+          detail: {
+            error: 'clip_missing',
+            message: 'The motion clip is not stored yet.',
+          },
+        },
+        'refused',
+      );
+
+    it('says the served sentence, not a generic line', async () => {
+      vi.mocked(getMotionPlayback).mockRejectedValue(refusal());
+      const el = mountUi(MotionPlayer, { photo: photo() });
+      pointer(el, 'pointerenter', 'mouse');
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="motion-failed"]')).not.toBeNull(),
+      );
+      expect(el.querySelector('[data-testid="motion-failed"]')?.textContent).toContain(
+        'The motion clip is not stored yet.',
+      );
+    });
+
+    it('asks again with a fresh request when Live is pressed, and plays once it is served', async () => {
+      vi.mocked(getMotionPlayback).mockRejectedValueOnce(refusal());
+      const el = mountUi(MotionPlayer, { photo: photo() });
+      pointer(el, 'pointerenter', 'mouse');
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="motion-failed"]')).not.toBeNull(),
+      );
+      const asked = vi.mocked(getMotionPlayback).mock.calls.length;
+      toggle(el).click();
+      flushSync();
+      await clipShown(el);
+      expect(vi.mocked(getMotionPlayback).mock.calls.length).toBeGreaterThan(asked);
+      expect(el.querySelector('[data-testid="motion-failed"]')).toBeNull();
+    });
   });
 
   describe('an HEVC clip in a browser that plays it only as mp4', () => {

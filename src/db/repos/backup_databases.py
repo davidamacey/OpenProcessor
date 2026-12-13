@@ -145,3 +145,12 @@ def originals_after(conn: Connection, after: str, limit: int) -> list[str]:
     """The next ``limit`` uploaded originals' storage keys after ``after`` (``''`` for the first page)."""
     rows = conn.execute(ORIGINALS_AFTER_SQL, {'after': after, 'n': limit})
     return [str(r.storage_key) for r in rows]
+
+
+def advisory_lock(conn: psycopg.Connection[Any], key: tuple[int, int]) -> None:
+    """Take the session advisory lock ``key`` (waits); it lasts until :func:`advisory_unlock` or the session ends."""
+    conn.execute('SELECT pg_advisory_lock(%s, %s)', key)
+
+
+def advisory_unlock(conn: psycopg.Connection[Any], key: tuple[int, int]) -> None:
+    conn.execute('SELECT pg_advisory_unlock(%s, %s)', key)

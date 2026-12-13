@@ -1,0 +1,2 @@
+# Lane v8-sqf3b (plan 18 SQF3b): lists page by keyset, never OFFSET
+tests/scripts/test_library_parity_api.py::test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_total	python: tests/scripts/test_library_parity_api.py::test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_last_cursor

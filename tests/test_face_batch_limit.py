@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.clients import frame_engine
-from src.domain import frame_engine_wire as wire
-from src.services import engine_inference
+from src.config.faces import FRAME_ENGINE_FACE_RECOGNISER
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
+from src.services import engine_faces, engine_inference
 from src.services.curation import ingest_gpu_decode
 from src.services.models import model_control
 from src.utils.upstream_errors import UpstreamError
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 class _Answer:
     status = wire.STATUS_OK
     branches: dict[str, Any] = {}
-    outputs = {wire.SIZE: [4, 3]}
+    outputs = {engine_out.SIZE: [4, 3]}
     decode_route = 'cpu'
 
 
@@ -84,7 +85,8 @@ def _batch(plan: wire.EnginePlan) -> int:
     [
         ({'max_batch_size': 16}, 16),
         ({'max_batch_size': 8}, 8),
-        ({'max_batch_size': 128}, engine_inference.FACE_BATCH),
+        ({'max_batch_size': 32}, 32),
+        ({'max_batch_size': 128}, engine_faces.FACE_BATCH),
         ({}, 1),
     ],
 )
@@ -97,7 +99,7 @@ async def test_the_plans_face_batch_never_exceeds_the_loaded_models_max_batch_si
     fitted = await engine_inference.fit_batches(_faces_plan())
 
     assert _batch(fitted) == expected
-    assert served['asked'] == [engine_inference.FRAME_ENGINE_FACE_RECOGNISER]
+    assert served['asked'] == [FRAME_ENGINE_FACE_RECOGNISER]
 
 
 @pytest.mark.asyncio
@@ -217,9 +219,7 @@ async def test_a_plan_with_faces_and_crops_fits_both_from_their_own_models(
     fitted = await engine_inference.fit_batches(both)
 
     assert (_batch(fitted), _crop_batch(fitted)) == (16, 16)
-    assert sorted(served['asked']) == sorted(
-        [CROP_MODEL, engine_inference.FRAME_ENGINE_FACE_RECOGNISER]
-    )
+    assert sorted(served['asked']) == sorted([CROP_MODEL, FRAME_ENGINE_FACE_RECOGNISER])
 
 
 @pytest.mark.asyncio

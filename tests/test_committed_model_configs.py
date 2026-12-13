@@ -38,7 +38,7 @@ def committed(model: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     ('model', 'max_batch'),
-    [('yolov11_small_trt_end2end', 64), ('yolo26_small_trt', 32), ('plate_detector', 8)],
+    [('yolov11_small_trt_end2end', 64), ('yolo26_small_trt', 16), ('plate_detector', 8)],
 )
 def test_the_detector_configs_match_the_exporter(model: str, max_batch: int) -> None:
     """Both head kinds are served as the same fused tensor, so one renderer writes both."""
@@ -117,3 +117,23 @@ def test_the_b16_text_config_is_the_l14_text_contract_under_its_own_name() -> No
         'name: "pe_b16_text_encoder"'
         in (ROOT / 'models/pe_b16_text_encoder/config.pbtxt').read_text()
     )
+
+
+@pytest.mark.parametrize(
+    ('model', 'max_batch', 'preferred'),
+    [
+        ('arcface_w600k_r50_uint8', 32, [8, 16, 32]),
+        ('pe_text_encoder', 8, [1, 4, 8]),
+        ('mobileclip2_s2_text_encoder', 8, [1, 4, 8]),
+    ],
+)
+def test_the_committed_batch_caps_are_the_memory_sized_ones(
+    model: str, max_batch: int, preferred: list[int]
+) -> None:
+    """Triton's arena is linear in the max batch: ArcFace takes 32 faces a call, and the text towers
+    embed one query (or a handful of memory themes) a call, so the cap is 8 and the profile keeps it."""
+    text = (ROOT / 'models' / model / 'config.pbtxt').read_text()
+    assert int(re.search(r'^max_batch_size:\s*(\d+)', text, re.MULTILINE).group(1)) == max_batch  # type: ignore[union-attr]
+    sizes = re.search(r'preferred_batch_size:\s*\[([^\]]*)\]', text)
+    assert sizes is not None
+    assert [int(s) for s in sizes.group(1).split(',')] == preferred

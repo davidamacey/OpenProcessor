@@ -34,17 +34,14 @@ SUGGEST_LIMIT = 8
 
 def ranked_words_sql(where: Sequence[str]) -> str:
     """The keys of the photos ``where`` keeps that match ``:search_words``, best first, at most
-    ``:search_limit``; ties newest first. ``:search_plates`` says whether text read on objects (a plate)
-    may match and weigh in the rank: while it is false the rank reads the document without it
-    (``op_search_doc``)."""
+    ``:search_limit``; ties newest first; the rank reads the whole document."""
     return (
         'SELECT s.photo_key FROM public.op_photos_matching('  # nosec B608  constant fragments; values are bound
-        f"websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text)), "
-        'CAST(:search_plates AS boolean)) AS m(photo_key) '
+        f"websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text))) AS m(photo_key) "
         'JOIN photo_state s ON s.photo_key = m.photo_key '
         'JOIN photo_search ps ON ps.photo_key = s.photo_key '
         f'WHERE {" AND ".join(where)} '
-        'ORDER BY ts_rank_cd(public.op_search_doc(ps.doc, CAST(:search_plates AS boolean)), '
+        'ORDER BY ts_rank_cd(ps.doc, '
         f"websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text))) "
         'DESC, s.photo_key DESC LIMIT :search_limit'
     )
@@ -57,13 +54,11 @@ async def ranked_words(
     words: str,
     *,
     limit: int,
-    plates: bool,
 ) -> list[int]:
-    """The photo keys matching ``words`` inside the filter, best first; ``plates``: whether text read on
-    objects (a plate) may match, which is whether the library's plate reading is on."""
+    """The photo keys matching ``words`` inside the filter, best first."""
     rows = await session.execute(
         text(ranked_words_sql(where)),
-        {**params, 'search_words': words, 'search_limit': limit, 'search_plates': plates},
+        {**params, 'search_words': words, 'search_limit': limit},
     )
     return [int(r[0]) for r in rows]
 

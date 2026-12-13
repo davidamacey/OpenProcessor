@@ -51,13 +51,14 @@ from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.fold_gallery_state import FaceRef
 from src.domain.library_operations import FACE_DRAW
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_organise import PhotoFaceWire
 from src.schemas.curation.library_people import PhotoFaceDrawn, PhotoFaceDrawRequest
+from src.schemas.curation.library_photo_detail import PhotoFaceWire
 from src.services import engine_inference
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.image_serving import find_photo
 from src.services.erasure.catalogue import vector_delete_statement
 from src.services.library.people import edits, listing
+from src.services.privacy.cover_redaction import faces_covered
 from src.services.record import human
 from src.services.record.apply import apply_gallery, gallery_scope
 from src.services.rejections import rejection
@@ -286,7 +287,8 @@ async def draw_face(
         live = await listing.require_person(
             session, project, listing.person_wire(written.person_id)
         )
-    card = listing.card_of(live)
+        covered = await faces_covered(session, project)
+    card = listing.card_of(live, faces_covered=covered)
     return PhotoFaceDrawn(
         face=PhotoFaceWire(
             face_id=to_wire(written.face_id),

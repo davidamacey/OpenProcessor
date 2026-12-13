@@ -1,8 +1,8 @@
 """Stub data for plate text: a photo's plate readings (read, corrected, "not a plate"), the
-library's plate switch through the text policy, the served words, the plate filter of the photo
+library's plate switch and display choices through the privacy settings, the served words, the plate filter of the photo
 lists, the Vehicles page and one vehicle's photos. Shaped like the wire models' examples
 (`contracts/ts/libraryWire.ts`: `PlateTextReading`, `PhotoPlateTextReadings`,
-`PlateTextPolicy`, `PlateTextWords`).
+`PrivacySettings`, `PlateTextWords`).
 
 `serve_plates(stub)` serves the viewer (`viewer_stub.serve_viewer`) and this module's routes on top
 of it, and returns the `Plates` a test reads and changes. The vehicles routes answer the
@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from calendar_stub import things_status
 from encoder_stub import serve_encoder
-from fixtures.wire import library_model, plate_text_words
+from fixtures.wire import library_model, plate_text_words, privacy_settings
 from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX, tile
 from viewer_stub import Viewer, serve_viewer
@@ -93,7 +93,7 @@ class Plates:
     # What the tests assert on.
     corrections: list[tuple[str, str, str]] = field(default_factory=list)
     rejections: list[tuple[str, str]] = field(default_factory=list)
-    policy_writes: list[dict[str, Any]] = field(default_factory=list)
+    privacy_writes: list[dict[str, Any]] = field(default_factory=list)
     draws: list[tuple[str, list[float], str]] = field(default_factory=list)
     purges: list[str] = field(default_factory=list)
     estimate_photos: int = 1204
@@ -114,13 +114,14 @@ class Plates:
             }
         self.viewer.plate_text[image_id] = line
 
-    def policy(self) -> dict[str, Any]:
-        return library_model(
-            'PlateTextPolicy',
-            mode=self.mode,
+    def privacy(self) -> dict[str, Any]:
+        return privacy_settings(
+            plate_mode=self.mode,
             ceiling='raw',
             effective_mode=self.mode,
             raw_retention_days=None,
+            faces=dict.fromkeys(('in_app', 'shares', 'exports'), 'show'),
+            plates=dict.fromkeys(('in_app', 'shares', 'exports'), 'show'),
             revision=self.revision,
             purge_job_id=None,
         )
@@ -217,22 +218,22 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
     stub.on('GET', r'/library/plate_text/estimate$', estimate)
     stub.on('POST', r'/library/plate_text/purge$', purge)
 
-    def policy_read(_r: Any, _m: Any) -> Any:
-        return p.policy()
+    def privacy_read(_r: Any, _m: Any) -> Any:
+        return p.privacy()
 
-    def policy_write(request: Any, _m: Any) -> Any:
+    def privacy_write(request: Any, _m: Any) -> Any:
         body = request.post_data_json
         if body['expected_revision'] != p.revision:
             return _refusal(409, 'revision_conflict', 'The setting changed; reload and try again.')
-        if body['mode'] == 'raw' and not p.available:
+        if body['plate_mode'] == 'raw' and not p.available:
             return _refusal(409, 'plate_text_unavailable', UNAVAILABLE)
-        p.policy_writes.append(body)
-        p.mode = body['mode']
+        p.privacy_writes.append(body)
+        p.mode = body['plate_mode']
         p.revision += 1
-        return p.policy()
+        return p.privacy()
 
-    stub.on('GET', r'/plate_text/policy$', policy_read)
-    stub.on('PUT', r'/plate_text/policy$', policy_write)
+    stub.on('GET', r'/privacy$', privacy_read)
+    stub.on('PUT', r'/privacy$', privacy_write)
     stub.on(
         'GET',
         r'/plate_text/words$',

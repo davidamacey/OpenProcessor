@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * One phone: its name, the served state word, when it last backed up, how many items are
-   * backed up, waiting or failed and the last error, all as the server counted them.
+   * One phone: its name, the served state word, when it was last seen and last backed up, how many
+   * items are backed up, waiting or failed and the last error, all as the server counted them
+   * (nothing is added up here).
    */
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -25,6 +26,14 @@
     not_seen: 'warn',
   };
   const tone = $derived(TONE[device.state] ?? 'neutral');
+  /** The live pass, in the app's own words; an idle phone says nothing extra. The numbers are the served ones. */
+  const pass = $derived(
+    device.pass_state === 'running'
+      ? `Backing up ${formatCount(device.in_flight)} of ${formatCount(device.pass_total)}`
+      : device.pass_state === 'deferred'
+        ? 'Waiting for the phone'
+        : null,
+  );
 </script>
 
 <li
@@ -49,7 +58,13 @@
       Forget
     </Button>
   </div>
-  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-body sm:grid-cols-4">
+  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-body sm:grid-cols-5">
+    <div>
+      <dt class="text-meta text-fg-3">Last seen</dt>
+      <dd class="text-fg-1" data-testid="phone-last-seen">
+        {formatInstant(device.last_seen_at)}
+      </dd>
+    </div>
     <div>
       <dt class="text-meta text-fg-3">Last backup</dt>
       <dd class="text-fg-1" data-testid="phone-last-backup">
@@ -69,6 +84,9 @@
       <dd class="tabular-nums text-fg-1">{formatCount(device.failed)}</dd>
     </div>
   </dl>
+  {#if pass}
+    <p class="text-body text-info-text" role="status" data-testid="phone-pass">{pass}</p>
+  {/if}
   {#if device.last_error}
     <p class="text-body text-danger-text" data-testid="phone-last-error">
       {device.last_error}

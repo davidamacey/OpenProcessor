@@ -3,12 +3,15 @@
    * One stack: every photo of it, best first, each with the server's reasons for its place and
    * its score. A person can make another photo the top (kept through every later run), keep
    * only the top and trash the rest, break the stack apart, or change what is in it with the
-   * duplicate screen's own dialog (its decisions apply from the next run of near copies).
+   * duplicate screen's own dialog (its decisions apply from the next run of near copies). Two to
+   * four photos, the ones ticked or else the four best, open side by side in the compare view.
    */
+  import RedactLayer from '$components/privacy/RedactLayer.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import CompareView from '$components/library/compare/CompareView.svelte';
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -32,6 +35,10 @@
   let adjusting = $state(false);
   let decided = $state(false);
   let busy = $state<'keep' | 'break' | null>(null);
+  // The photos ticked for the compare, and the compare while it is open.
+  const MOST_COMPARED = 4;
+  let ticked = $state<string[]>([]);
+  let comparing = $state<string[] | null>(null);
 
   onMount(() => {
     void store.load();
@@ -39,6 +46,21 @@
   });
 
   const members = $derived(store.stack?.members ?? []);
+  // A compare is of pictures: a video is not offered. With none ticked, the best four are compared.
+  const photos = $derived(members.filter((m) => m.media_kind === 'photo'));
+  const compareIds = $derived(
+    ticked.length >= 2
+      ? ticked
+      : ticked.length === 0
+        ? photos.slice(0, MOST_COMPARED).map((m) => m.image_id)
+        : [],
+  );
+  const reasonsOf = $derived(
+    Object.fromEntries(members.map((m) => [m.image_id, m.reasons])),
+  );
+  function tick(id: string, on: boolean): void {
+    ticked = on ? [...ticked, id] : ticked.filter((t) => t !== id);
+  }
   const toStacks = () => void goto(resolve(libraryHref('/library/stacks') as '/'));
 
   /** The two acts name the stack's own photos as their selection; the route acts on the stack. */
@@ -96,6 +118,18 @@
             )}
         >
           Keep the top, trash {plural(members.length - 1, 'other photo')}
+        </Button>
+        <Button
+          icon="compare"
+          disabled={compareIds.length < 2}
+          disabledReason="Tick at least two photos of the stack to compare, or none to compare the best four."
+          title={ticked.length >= 2
+            ? 'Compare the ticked photos side by side'
+            : 'Compare the best four photos side by side'}
+          data-testid="compare-stack"
+          onclick={() => (comparing = compareIds)}
+        >
+          Compare
         </Button>
         <Button
           icon="pencil"
@@ -171,7 +205,7 @@
             href={resolve(
               libraryHref(`/library/photo/${encodeURIComponent(m.image_id)}`) as '/',
             )}
-            class="block overflow-hidden rounded-card bg-surface-2"
+            class="relative block overflow-hidden rounded-card bg-surface-2"
             aria-label="Open {m.alt}"
             data-testid="stack-member-photo"
             data-image-id={m.image_id}
@@ -183,6 +217,7 @@
               loading="lazy"
               class="aspect-[4/3] w-full object-cover"
             />
+            <RedactLayer boxes={m.redact} pending={m.redact_pending} aspect={m.aspect} />
           </a>
           <div class="flex flex-wrap items-center gap-2">
             {#if top}<Chip tone="accent">Top</Chip>{/if}
@@ -196,6 +231,18 @@
                 <li>{reason}</li>
               {/each}
             </ul>
+          {/if}
+          {#if m.media_kind === 'photo'}
+            <label class="flex items-center gap-2 text-meta text-fg-2 touch:min-h-11">
+              <input
+                type="checkbox"
+                checked={ticked.includes(m.image_id)}
+                disabled={!ticked.includes(m.image_id) && ticked.length >= MOST_COMPARED}
+                data-testid="compare-tick"
+                onchange={(e) => tick(m.image_id, e.currentTarget.checked)}
+              />
+              Compare this photo
+            </label>
           {/if}
           {#if !top}
             <div class="mt-auto">
@@ -218,11 +265,21 @@
   {/if}
 </PageShell>
 
+{#if comparing}
+  <CompareView
+    imageIds={comparing}
+    notes={reasonsOf}
+    onclose={() => (comparing = null)}
+    onchanged={() => void store.load(true)}
+  />
+{/if}
+
 {#if adjusting && store.stack}
   <NearDupGroupModal
     level="image"
     group={{ group_id: store.stack.group_id, purpose: 'dedup', size: members.length }}
     onclose={() => (adjusting = false)}
     ondecided={() => (decided = true)}
+    compare
   />
 {/if}

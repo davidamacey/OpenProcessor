@@ -235,6 +235,30 @@ FOOTPRINT_ENV_KEYS=(
     OP_MODEL_ON_DEMAND OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
 )
 
+# The residency of an install without the curation tier (docs/design/v080_rust/19_library_gpu_memory_plan.md,
+# mechanism 1). It runs the photo-library stages only, so the stages it leaves off never load their models: every
+# model loads on first use and unloads after this many idle seconds (the cells `tiny` and `small` already have), and
+# only the active encoder's text tower stays preloaded (compose_model_preload). With the curation tier, which
+# clusters and labels with the whole model set, the footprint's cells decide as before.
+# src/config/footprint.py (LIBRARY_RESIDENCY, residency_for) is the Python twin; tests keep them equal.
+LIBRARY_ON_DEMAND=true
+LIBRARY_IDLE_UNLOAD_S=300
+
+# tiers_lack_curation TIERS -> 0 when TIERS (comma or space separated) is a recorded list without `curation`.
+# An empty list is an install that records no tiers: it keeps today's behaviour.
+tiers_lack_curation() {
+    local list="${1//[[:space:]]/,}"
+    [[ -n "${list//,/}" && ",${list}," != *,curation,* ]]
+}
+
+# residency_lines TIERS -> the KEY=VALUE lines the residency of an install without the curation tier sets, and
+# nothing for an install with it (or with no recorded tiers).
+residency_lines() {
+    tiers_lack_curation "$1" || return 0
+    echo "OP_MODEL_ON_DEMAND=${LIBRARY_ON_DEMAND}"
+    echo "OP_MODEL_IDLE_UNLOAD_S=${LIBRARY_IDLE_UNLOAD_S}"
+}
+
 # footprint_env_lines FOOTPRINT FREE_GB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
 # and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table
 # and OP_MODEL_PRELOAD for the card (footprint_preload); on the home layout the OP_HOME_* cells too, which for

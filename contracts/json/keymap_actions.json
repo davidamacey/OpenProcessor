@@ -1363,6 +1363,51 @@
       "id": "library.viewer_next",
       "label": "Next photo in the viewer",
       "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "e"
+      ],
+      "description": "Zoom the open photo to one image pixel per screen pixel on its sharpest face or its main subject; press again for the next one.",
+      "group": null,
+      "id": "library.viewer_focus",
+      "label": "Zoom to the sharpest face or the subject",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "o"
+      ],
+      "description": "Draw the sharpness of each part of the open photo over it, with the faces or the subject the cause of a soft photo was judged on.",
+      "group": null,
+      "id": "library.viewer_focus_overlay",
+      "label": "Show where the photo is sharp",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "0"
+      ],
+      "description": "Zoom the open photo out until the whole of it shows.",
+      "group": null,
+      "id": "library.viewer_fit",
+      "label": "Fit the photo to the screen",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "ctrl+z",
+        "meta+z"
+      ],
+      "description": "Undo the newest change you made to the library that is not undone yet; History lists it.",
+      "group": null,
+      "id": "library.undo_last",
+      "label": "Undo the last library change",
+      "modifiable": true
     }
   ],
   "contexts": [

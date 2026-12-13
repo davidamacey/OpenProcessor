@@ -1,7 +1,7 @@
 """The photo's sharpness and exposure, reduced from the engine's integer sums.
 
 The engine's ``signals`` branch answers five sums of one picture (``quality_sums``, see
-:data:`src.domain.frame_engine_wire.QUALITY_SUMS`); its ``faces`` branch answers three sums per
+:data:`src.domain.frame_engine_outputs.QUALITY_SUMS`); its ``faces`` branch answers three sums per
 face box (``face_blur_sums``: pixels, Laplacian sum, Laplacian sum of squares). The definitions are
 run R5's (``docs/research/photo_quality_eval.md``, ``scripts/research/photo_quality/signals.py``):
 sharpness is the variance of the 4-neighbour Laplacian, ``(n * squares - sum^2) / n^2``, and a
@@ -49,6 +49,14 @@ class QualityValues:
     colours: tuple[ColourHit, ...] | None = None
     """Up to three colours (an index into :data:`src.domain.colours.PALETTE` and its strength), the
     strongest first; empty when no colour is prominent, ``None`` when the engine did not count colours."""
+
+
+def exposure_shares(pixels: int, dark: int, bright: int) -> tuple[float, float] | None:
+    """The dark and bright shares of a box from its ``box_exposure`` row (pixels, dark, bright); ``None``
+    when the row counts no pixel (a box the engine cut nothing for), so no share is invented."""
+    if pixels <= 0:
+        return None
+    return dark / pixels, bright / pixels
 
 
 def sharpness_from_sums(pixels: int, total: int, squares: int, width: int, height: int) -> float:

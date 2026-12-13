@@ -30,12 +30,12 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library_advanced import CalendarEvent, CalendarMatch, CalendarSource
 from src.db.repos.entities import lock_entities
 from src.db.repos.library_event_reads import EventRow
 from src.db.repos.library_memory_reads import OWNING
+from src.db.repos.upserts import upsert_distinct
 from src.db.rowcount import rows_affected
 from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
 
@@ -434,9 +434,9 @@ async def upsert_suggestions(
 ) -> int:
     """Store each suggestion as ``suggested``; a pair a person already accepted or rejected is left exactly
     as it is, and a suggested one takes the new score and reasons."""
-    if not rows:
-        return 0
-    insert = pg_insert(CalendarMatch).values(
+    return await upsert_distinct(
+        session,
+        CalendarMatch,
         [
             {
                 'project_id': project,
@@ -447,16 +447,10 @@ async def upsert_suggestions(
                 'state': 'suggested',
             }
             for r in rows
-        ]
+        ],
+        key=('calendar_event_key', 'event_entity_key'),
+        guard=lambda table, _excluded: table.c.state == 'suggested',
     )
-    result = await session.execute(
-        insert.on_conflict_do_update(
-            index_elements=['calendar_event_key', 'event_entity_key'],
-            set_={'score': insert.excluded.score, 'reasons': insert.excluded.reasons},
-            where=CalendarMatch.state == 'suggested',
-        ).execution_options(preserve_rowcount=True)
-    )
-    return rows_affected(result)
 
 
 async def drop_stale(

@@ -22,8 +22,6 @@ import json
 from dataclasses import replace as with_fields
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.config.project_context import project_api_base
 from src.db.queries.keyset import before_clause, before_segments, column_label
 from src.db.queries.library_filter import (
@@ -35,7 +33,7 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.exclusions import hidden_months_sql
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
-from src.db.queries.totals import scalar_in_budget
+from src.db.repos.library_timeline_reads import all_rows, capped_count, first_mapping, one_value
 from src.db.repos.photo_reads import pin_media_kinds, pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
@@ -53,6 +51,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.image_facts import picture_preview_url, picture_thumbnail_url
 from src.services.library import list_pages, query
+from src.services.privacy.cover_redaction import covers_by_key, picture_of
 
 
 if TYPE_CHECKING:
@@ -74,6 +73,7 @@ if TYPE_CHECKING:
         TimelineLocateQuery,
         TimelinePhotosQuery,
     )
+    from src.services.privacy.redact_boxes import PhotoRedaction
 
 
 class PhotoNotInLibraryError(LookupError):
@@ -100,6 +100,7 @@ async def scope_for(
         points=query.points_of(f),
         typed_text=query.typed_text_of(f),
         reading_check=bool(f.plate_text_to_check),
+        expressions=query.expressions_of(f),
     )
 
 
@@ -216,9 +217,7 @@ async def _own_row(
     session: AsyncSession, built: query.BuiltList, photo_key: int
 ) -> Mapping[str, Any] | None:
     sql = row_sql([*built.where, 's.photo_key = :own'], built.sort, reverse=False, ordered=False)
-    found = await session.execute(text(sql), {**built.params, 'own': photo_key})
-    row = found.mappings().first()
-    return None if row is None else dict(row)
+    return await first_mapping(session, sql, {**built.params, 'own': photo_key})
 
 
 async def photo_key(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> int:
@@ -284,7 +283,7 @@ async def locate(
         bucket = query.build(scope, query.ListSpec(listed, buckets=(parse_bucket(key),)))
         before = before_clause(bucket.sort, values)
         sql = exact_count_sql([*bucket.where, before.sql])
-        index = (await session.execute(text(sql), {**bucket.params, **before.params})).scalar_one()
+        index = await one_value(session, sql, {**bucket.params, **before.params})
     return TimelineLocate(bucket=key, index=int(index))
 
 
@@ -299,7 +298,7 @@ async def _before(
             continue
         sql = row_sql([*built.where, keyset.sql], built.sort, reverse=True, limit_param='reach')
         params = {**built.params, **keyset.params, 'reach': reach - len(keys)}
-        keys.extend(int(r[0]) for r in (await session.execute(text(sql), params)).all())
+        keys.extend(int(r[0]) for r in await all_rows(session, sql, params))
         if len(keys) >= reach:
             break
     return keys
@@ -310,9 +309,9 @@ async def _position(
 ) -> int | None:
     before = before_clause(built.sort, values)
     counted = capped_count_sql([*built.where, before.sql], cap_param='cap_plus')
-    n = await scalar_in_budget(
+    n = await capped_count(
         session,
-        text(counted),
+        counted,
         {**built.params, **before.params, 'cap_plus': TOTAL_CAP + 1},
         COUNT_BUDGET_MS,
     )
@@ -352,7 +351,8 @@ async def neighbours(
         position = await _position(session, built, values)
         pictures = await pin_pictures(session, [*before_keys, *after_keys])
         kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
-    return neighbours_answer(before_keys, after_keys, pictures, kinds, position, total)
+        redactions = await covers_by_key(session, project_id, [*before_keys, *after_keys])
+    return neighbours_answer(before_keys, after_keys, pictures, kinds, redactions, position, total)
 
 
 def neighbours_answer(
@@ -360,11 +360,12 @@ def neighbours_answer(
     after_keys: Sequence[int],
     pictures: Mapping[int, PictureRef],
     kinds: Mapping[int, str],
+    redactions: Mapping[int, PhotoRedaction],
     position: int | None,
     total: Total,
 ) -> PhotoNeighbours:
-    """The neighbours answer of two lists of photo keys: each side's ids, kinds and thumbnail urls
-    and preview urls (with the content cache key), nearest first."""
+    """The neighbours answer of two lists of photo keys: each side's ids, kinds, thumbnail urls
+    and preview urls (with the content cache key) and what is drawn over each thumbnail, nearest first."""
     prefix = project_api_base()
 
     def urls(keys: Sequence[int]) -> list[str]:
@@ -382,6 +383,8 @@ def neighbours_answer(
         after_thumbnail_urls=urls(after_keys),
         before_preview_urls=previews(before_keys),
         after_preview_urls=previews(after_keys),
+        before_redactions=[picture_of(redactions[k]) for k in before_keys],
+        after_redactions=[picture_of(redactions[k]) for k in after_keys],
         position=position,
         **total.as_wire(),
     )
@@ -445,12 +448,12 @@ async def _summary_rows(
     takes out of each month (``left_out``, by the month's first day; ``UNDATED_BUCKET`` for the
     photos with no date); the first and last time of each non-empty bucket by two index probes in
     one statement."""
-    found = await session.execute(
-        text(summary_buckets_sql('sum_vis')), {'sum_project': project_id, 'sum_vis': list(vis)}
+    found = await all_rows(
+        session, summary_buckets_sql('sum_vis'), {'sum_project': project_id, 'sum_vis': list(vis)}
     )
     counts: dict[dt.datetime, int] = {}
     undated = 0
-    for bucket, n in found.all():
+    for bucket, n in found:
         left = int(n) - left_out.get(bucket, 0)
         if bucket == UNDATED_BUCKET:
             undated = max(left, 0)
@@ -463,11 +466,12 @@ async def _summary_rows(
         counts[start] = counts.get(start, 0) + left
     if not counts:
         return [], undated
-    bounds = await session.execute(
-        text(bucket_bounds_sql(built.where, granularity, starts_param='starts')),
+    bounds = await all_rows(
+        session,
+        bucket_bounds_sql(built.where, granularity, starts_param='starts'),
         {**built.params, 'starts': sorted(counts)},
     )
-    by_start = {r[0]: (r[1], r[2]) for r in bounds.all()}
+    by_start = {r[0]: (r[1], r[2]) for r in bounds}
     rows = [(start, n, *by_start.get(start, (None, None))) for start, n in counts.items()]
     return rows, undated
 
@@ -475,12 +479,12 @@ async def _summary_rows(
 async def _grouped_rows(
     session: AsyncSession, built: query.BuiltList, granularity: str
 ) -> tuple[list[_Row], int]:
-    found = await session.execute(
-        text(grouped_buckets_sql(built.where, granularity)), dict(built.params)
+    found = await all_rows(
+        session, grouped_buckets_sql(built.where, granularity), dict(built.params)
     )
     rows: list[_Row] = []
     undated = 0
-    for bucket, n, first, last in found.all():
+    for bucket, n, first, last in found:
         if bucket is None:
             undated = int(n)
         else:
@@ -512,10 +516,10 @@ async def timeline_buckets(
         left_out: dict[dt.date, int] = {}
         if hidden is not None:
             vis = hidden.vis
-            found = await session.execute(
-                text(hidden_months_sql(hidden.candidates, hidden.where)), dict(hidden.params)
+            found = await all_rows(
+                session, hidden_months_sql(hidden.candidates, hidden.where), dict(hidden.params)
             )
-            left_out = {bucket: int(n) for bucket, n in found.all()}
+            left_out = {bucket: int(n) for bucket, n in found}
         if vis is not None and not day:
             rows, undated = await _summary_rows(
                 session, project_id, built, vis, q.granularity, left_out

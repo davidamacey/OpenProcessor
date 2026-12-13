@@ -42,7 +42,8 @@
 #   OP_GPU_PLAN / --gpu-plan         engine=1,segmenter=0,vlm=2,trainer=0,video=0 (engine=0+2: PE encoder on both)
 #   --executor                       auto|rust|tensorrt: the executor of the models' networks (OP_FRAME_ENGINE_EXECUTOR);
 #                                    rust skips the TensorRT engine build
-#   GPU_PROFILE / --profile          minimal|small|standard|full
+#   GPU_PROFILE / --profile          minimal|small|standard|library|full (library: chosen by the installer for an
+#                                    install without the curation tier)
 #   OP_FOOTPRINT / --footprint       auto|tiny|small|standard: how much of the host the install may use
 #                                    (default auto on a fresh install: the largest the RAM and the free VRAM
 #                                    of the engine's card hold; a re-run keeps the installed one)
@@ -535,6 +536,16 @@ __op_define() {
         fi
     }
 
+    # _op_on_error RC LINE FUNC SOURCE COMMAND -- the ERR trap: a command that ends the run under `set -e` says which
+    # one (exit status, file:line, function, the command text, secrets masked). Only the main shell reports: a failure
+    # inside $(...) or a pipeline stage reaches here again as the failure of the statement that ran it.
+    _op_on_error() {
+        local rc="$1" line="$2" fn="$3" src="$4" failed="$5"
+        [[ "$BASHPID" == "${_OP_MAIN_PID:-}" ]] || return 0
+        failed="$(printf '%s' "$failed" | _op_redact)" || failed="(command text unavailable)"
+        log_error "unexpected failure (exit ${rc}) at ${src##*/}:${line} in ${fn:-main}: ${failed}"
+    }
+
     # _op_on_signal NAME NUMBER -- Ctrl-C or SIGTERM: say so and how to continue,
     # then exit with the shell convention 128+N (the EXIT trap still cleans up).
     # Nothing is rolled back: every step is re-run safe and a run resumes.
@@ -1025,6 +1036,7 @@ __op_define() {
             micro) echo 3 ;;
             minimal) echo 8 ;;
             small) echo 10 ;;
+            library) echo 5 ;;
             full) echo 17 ;;
             *) echo 12 ;;
         esac
@@ -1035,7 +1047,9 @@ __op_define() {
     _profile_min_free_gb() { case "$1" in full) echo 40 ;; *) echo 12 ;; esac; }
     _profile_for_free_gb() { if (($1 >= $(_profile_min_free_gb full))); then echo full; elif (($1 >= 16)); then echo standard; elif (($1 >= 12)); then echo small; else echo minimal; fi; }
 
-    # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; mirrors
+    # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; the `library` profile (an install
+    # without the curation tier) is lean: its 512 MiB region gives each of its 8 workers the 64 MiB window the largest
+    # first round of model inputs needs. Mirrors
     # "frame_engine_*" in config_templates/profiles/*.json. A profile without room for the working
     # sizes runs the engine at its smallest sizes with one decode lane and one worker; those sizes
     # hold one photo of the engine's largest frame (OP_FRAME_ENGINE_MAX_MEGAPIXELS, 100; a larger photo
@@ -1044,6 +1058,7 @@ __op_define() {
     _frame_engine_sizes_for_profile() {
         case "$1" in
             full) echo "1024 4096 2048 16 16" ;;
+            library) echo "512 1536 1024 8 8" ;;
             *) echo "64 727 630 1 1" ;;
         esac
     }
@@ -1462,6 +1477,13 @@ __op_define() {
         # installer never picks it silently.
         local curation_on=0 pe_in=0 mc_in=0 mc_need enc_need
         [[ ",$final," == *",curation,"* ]] && curation_on=1
+        # An install without the curation tier runs the photo-library stages only, so the card does not size it: the
+        # lean `library` profile replaces the standard and full profiles (a smaller card's profile and the footprint's
+        # cap stay, and --profile wins). Its models then load on demand (residency_lines).
+        if ((curation_on == 0)) && [[ -z "$profile_ovr" && ("$profile" == standard || "$profile" == full) ]]; then
+            profile=library
+            tn=$(_engine_need_gb "$profile")
+        fi
         mc_need="$(mobileclip_need_gb)"
         if [[ -z "$enc_sets" ]]; then
             if ((curation_on == 1 || free[tri] >= tn + pe_need)); then
@@ -2178,6 +2200,11 @@ __op_define() {
             key="${line%%=*}"
             [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
         done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))" "$LAYOUT")
+        # An install without the curation tier loads its models on demand whatever the footprint says; with the
+        # tier the footprint's cells above stand (which also resets a library install that gained the tier).
+        while IFS= read -r line; do
+            env_set_default "${line%%=*}" "${line#*=}"
+        done < <(residency_lines "$SELECTED_TIERS")
         if [[ "$LAYOUT" == home ]]; then
             # Compose renders one device id for the combined container (a list takes one variable), so the app side
             # shares one card: faiss and the media workers' NVDEC and NVENC follow API_GPU_ID.
@@ -2949,7 +2976,9 @@ WORDS
         # published host IP must be the chosen one, and the image the pinned one.
         local json hosts
         json="$(dc config --format json)" || die "compose config failed for Cropwright"
-        hosts="$(printf '%s\n' "$json" | awk '/"cropwright": \{/ {on=1} on && /"host_ip":/ {gsub(/.*"host_ip": *"|".*/, ""); print; exit}')"
+        # awk reads all of it (no `exit` at the first match): the JSON of a full install is far past the pipe buffer,
+        # and an awk that quits early kills printf with SIGPIPE, which pipefail turns into exit 141.
+        hosts="$(printf '%s\n' "$json" | awk '/"cropwright": \{/ {on=1} on && !seen && /"host_ip":/ {gsub(/.*"host_ip": *"|".*/, ""); print; seen=1}')"
         # A port without a host IP is published on every interface.
         [[ -z "$hosts" ]] && hosts="0.0.0.0"
         if [[ "$hosts" != "$OP_CROPWRIGHT_BIND" ]]; then
@@ -3066,7 +3095,8 @@ sys.exit(1)
         fi
         if [[ "$OP_WITH_MONITORING" == 1 ]]; then
             local unreadable
-            unreadable="$(find "${OP_DIR}/monitoring" \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) 2> /dev/null | head -n 3)"
+            # awk, not head: head quits after three lines and kills find with SIGPIPE under pipefail
+            unreadable="$(find "${OP_DIR}/monitoring" \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) 2> /dev/null | awk 'NR <= 3')"
             [[ -z "$unreadable" ]] || fails+=("monitoring config not readable by the container users: ${unreadable//$'\n'/ }")
             p="$(read_env_var "$ENV_FILE" PROMETHEUS_PORT)"
             wait_http "http://${h}:${p}/api/v1/status/config" 120 'job_name:frame-engine' \
@@ -3378,7 +3408,8 @@ Usage: setup-openprocessor.sh [options]
                           unattended run without it leaves the tier off
   --gpu-plan K=V,...      override placement: engine=1,segmenter=0,vlm=2,trainer=0,video=0
                           (engine=0+2 also runs the PE image encoder on GPU 2)
-  --profile NAME          minimal|small|standard|full (the engine's model profile)
+  --profile NAME          minimal|small|standard|library|full (the engine's model profile; the installer picks
+                          library for an install without the curation tier)
   --footprint auto|tiny|small|standard
                           how much of the host the install uses: tiny is a laptop (7 GiB RAM for Docker,
                           3.2 GiB free VRAM), small a homelab (14 GiB, 7 GiB), standard a workstation
@@ -3802,8 +3833,8 @@ EOF
         if [[ -n "$OP_PORT_BASE" ]] && { [[ ! "$OP_PORT_BASE" =~ ^[0-9]+$ ]] || ((OP_PORT_BASE < 1024 || OP_PORT_BASE > 64951)); }; then
             die "--port-base must be a number in 1024..64951 (Cropwright sits at N+584)" "$EXIT_USAGE"
         fi
-        if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|full)$ ]]; then
-            die "--profile must be minimal, small, standard or full" "$EXIT_USAGE"
+        if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|library|full)$ ]]; then
+            die "--profile must be minimal, small, standard, library or full" "$EXIT_USAGE"
         fi
         if [[ -n "$FOOTPRINT_FLAG" && ! "$FOOTPRINT_FLAG" =~ ^(auto|tiny|small|standard)$ ]]; then
             die "--footprint must be auto, tiny, small or standard" "$EXIT_USAGE"
@@ -4710,14 +4741,21 @@ EOF
         SELECTED_TIERS="$(tiers_close_dependencies "$(plan_get "$plan" tiers)")"
         video_licence_gate
         VLM_PICK="$(plan_get "$plan" VLM_CATALOG_ID)"
-        local key val
+        local key val profile_flip=0 installed_profile installed_lib=0 planned_lib=0
+        # Adding or dropping the curation tier moves the install between the `library` profile and the card's own
+        # standard or full: the installed profile and its engine sizes are not kept across that change, like across a
+        # footprint change. A smaller profile (a small card's, or one asked for with --profile) is kept as ever.
+        installed_profile="$(read_env_var "$ENV_FILE" GPU_PROFILE || true)"
+        [[ "$installed_profile" == library ]] && installed_lib=1
+        [[ "$(plan_get "$plan" GPU_PROFILE)" == library ]] && planned_lib=1
+        [[ "$installed_profile" =~ ^(standard|library|full)$ ]] && ((installed_lib != planned_lib)) && profile_flip=1
         for key in FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
             OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE VIDEO_ENGINE_0_GPU_ID \
             OP_FRAME_ENGINE_INPUT_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
             val="$(plan_get "$plan" "$key")"
             # a re-run keeps installed values: free VRAM now includes this install's own services (#411)
-            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! ("$FOOTPRINT_CHANGED" == 1 && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
+            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! (("$FOOTPRINT_CHANGED" == 1 || "$profile_flip" == 1) && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
                 || [[ "$key" == SEGMENTER_* && "$OP_GPU_PLAN" != *segmenter=* && " $(tiers_close_dependencies "$(plan_get "$plan" tiers)") " != *" segmenter "* ]]; }; then
                 continue
             fi
@@ -5080,7 +5118,7 @@ EOF
     main() {
         # Nothing below may ever be traced: the HF token passes through here.
         { set +x; } 2> /dev/null
-        set -euo pipefail
+        set -Eeuo pipefail
         shopt -s inherit_errexit
         unset BASH_XTRACEFD
         # Secrets get explicit 600/700 modes; release files and data dirs stay
@@ -5092,6 +5130,8 @@ EOF
         _OP_SERVICES_STOPPED=0
         bootstrap_child_setup
         trap _op_cleanup EXIT
+        _OP_MAIN_PID=$BASHPID
+        trap '_op_on_error "$?" "$LINENO" "${FUNCNAME[0]:-}" "${BASH_SOURCE[0]}" "$BASH_COMMAND"' ERR
         trap '_op_on_signal INT 2' INT
         trap '_op_on_signal TERM 15' TERM
 

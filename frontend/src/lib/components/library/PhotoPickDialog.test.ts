@@ -9,11 +9,15 @@ const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
 };
-const candidate = (id: string, mark: string | null = null) => ({
+const candidate = (id: string, mark: string | null = null, over = {}) => ({
   image_id: id,
   alt: `Photo ${id}`,
   thumbnail_url: `/t/${id}`,
+  aspect: 1.5,
+  redact: [],
+  redact_pending: false,
   mark,
+  ...over,
 });
 const ids = () =>
   [...document.querySelectorAll<HTMLInputElement>('[data-testid="add-photo-check"]')].map(
@@ -37,6 +41,26 @@ function render(
   });
   return { add, onclose };
 }
+
+describe('PhotoPickDialog redaction', () => {
+  it('draws the served blur on a candidate and covers one whose boxes are pending', async () => {
+    const read = vi.fn().mockResolvedValue({
+      photos: [
+        candidate('p1', null, {
+          redact: [{ kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.4] }],
+        }),
+        candidate('p2', null, { redact_pending: true }),
+      ],
+      next_cursor: null,
+    });
+    render(read);
+    await settle();
+    const rows = [...document.querySelectorAll('[data-testid="add-photos-grid"] li')];
+    expect(rows[0]!.querySelector('[data-testid="redact-box"]')).not.toBeNull();
+    expect(rows[0]!.querySelector('[data-testid="redact-pending"]')).toBeNull();
+    expect(rows[1]!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+  });
+});
 
 describe('PhotoPickDialog', () => {
   it('shows the served lead, pages the candidates by the served cursor and shows each mark', async () => {

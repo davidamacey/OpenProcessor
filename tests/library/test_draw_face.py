@@ -32,7 +32,7 @@ from src.domain.library_operations import (
 from src.domain.person_identity import passes_gate
 from src.main import app
 from src.schemas.curation.library_people import PhotoFaceDrawn, PhotoFaceDrawRequest
-from src.services import engine_inference
+from src.services import engine_faces, engine_inference
 from src.services.library.people import faces_drawn as service
 
 
@@ -125,7 +125,7 @@ def test_the_detection_that_overlaps_the_box_is_the_face_and_the_floor_is_low(
     asked = _engine(monkeypatch, _faces([0.0, 0.0, 0.1, 0.1], [0.42, 0.40, 0.62, 0.60]))
     found = asyncio.run(service._look_for_face(PHOTO, BOX))  # type: ignore[arg-type]
     assert asked == [face_draw.DRAWN_FACE_CONFIDENCE]
-    assert asked[0] < engine_inference.FACE_CONFIDENCE
+    assert asked[0] < engine_faces.FACE_CONFIDENCE
     assert found is not None
     assert (found.box, found.vector) == ([0.42, 0.40, 0.62, 0.60], [1.0] * 4)
 

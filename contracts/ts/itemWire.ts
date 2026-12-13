@@ -116,6 +116,7 @@ export interface ItemWire {
   crop_area_norm: number | null;
   blur_lap_ratio: number | null;
   clarity_label: string | null;
+  exposure_label: string | null;
   rank_label: string | null;
   proposal_name: string | null;
   detector_class_name: string | null;
@@ -248,6 +249,7 @@ export const ITEM_WIRE_KEYS = [
   'crop_area_norm',
   'blur_lap_ratio',
   'clarity_label',
+  'exposure_label',
   'rank_label',
   'proposal_name',
   'detector_class_name',

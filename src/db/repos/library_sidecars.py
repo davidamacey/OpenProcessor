@@ -79,7 +79,7 @@ ORDER BY photo_key LIMIT :n"""
 _ROWS = text(
     """SELECT p.photo_key, p.storage_key, ps.taken_local, ps.taken_utc, ps.lat, ps.lon,
        CASE WHEN pc.lat = ps.lat AND pc.lon = ps.lon THEN pc.altitude_m END AS altitude_m,
-       ps.title, ps.caption
+       ps.title, ps.caption, ps.favourite, ps.pick
 FROM photos p
 JOIN photo_state ps ON ps.photo_key = p.photo_key
 LEFT JOIN photo_capture pc ON pc.photo_key = p.photo_key
@@ -101,6 +101,9 @@ class SidecarRow:
     altitude_m: float | None
     title: str | None
     caption: str | None
+    favourite: bool = False
+    pick: str = 'none'
+    """``pick``, ``reject`` or ``none``: with ``favourite`` the XMP rating of the photo."""
 
 
 async def edited_photo_keys(

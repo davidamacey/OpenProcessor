@@ -43,6 +43,8 @@ FIELDS = frozenset(
         'review_dismissed',
         'audit_outcome',
         'min_blur_ratio',
+        'min_box_sharpness',
+        'max_box_exposure',
         'classifier_conf_lt',
         'detector_class_names',
         'detector_conf_min',
@@ -143,6 +145,15 @@ def _detector_clauses(f: ItemFilter, b: Binder) -> list[str]:
         # An item with no blur score is not hidden by the clarity slider.
         out.append(
             f'NOT EXISTS ({_ON_DETECTION} AND d.blur_lap_ratio < {b.bind(f.min_blur_ratio)})'
+        )
+    if f.min_box_sharpness is not None:
+        out.append(
+            f'NOT EXISTS ({_ON_DETECTION} AND d.blur_lap_var < {b.bind(f.min_box_sharpness)})'
+        )
+    if f.max_box_exposure is not None:
+        out.append(
+            f'NOT EXISTS ({_ON_DETECTION} AND '
+            f'greatest(d.exposure_dark, d.exposure_bright) > {b.bind(f.max_box_exposure)})'
         )
     if f.proposed_by_import is not None:
         # The machine items a ``propose`` import added: a detector's box that names the import.

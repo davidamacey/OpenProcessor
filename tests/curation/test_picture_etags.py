@@ -3,6 +3,7 @@ photo's content, so the edited photo is a new body and an unchanged one a 304.""
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -40,6 +41,13 @@ def scene(monkeypatch: pytest.MonkeyPatch) -> Scene:
     async def region_box(*_a: Any) -> list[float]:
         return list(BOX)
 
+    @contextlib.asynccontextmanager
+    async def transaction(*_a: Any) -> Any:
+        yield
+
+    async def plates_shown(*_a: Any) -> bool:
+        return False
+
     async def send_derived(
         key: Any, _path: Any, headers: dict[str, str], *_a: Any, **_k: Any
     ) -> Any:
@@ -47,6 +55,8 @@ def scene(monkeypatch: pytest.MonkeyPatch) -> Scene:
         state.etags.append(headers['ETag'])
         return SimpleNamespace()
 
+    monkeypatch.setattr(images, 'project_tx', transaction)
+    monkeypatch.setattr(images, 'plate_crops_covered', plates_shown)
     monkeypatch.setattr(images, '_crop', crop)
     monkeypatch.setattr(images, 'find_region_box', region_box)
     monkeypatch.setattr(images, 'current_project_id', lambda: None)

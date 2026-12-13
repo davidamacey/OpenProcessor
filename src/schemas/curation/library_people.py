@@ -28,12 +28,12 @@ from src.schemas.curation.library_organise import (
     LibraryWire,
     ObjectCount,
     PageQuery,
-    PhotoFaceWire,
     collect_wire_models,
     example,
     page_example,
     sample,
 )
+from src.schemas.curation.library_photo_detail import PhotoFaceWire
 from src.schemas.curation.library_today import BirthDate
 from src.schemas.curation.library_trash import KeptForModels
 
@@ -78,7 +78,10 @@ class PersonCard(LibraryResponse):
     name: str | None = Field(description='Null while the person is unnamed.')
     hidden: bool
     photo_count: int
-    cover_url: str | None
+    cover_url: str | None = Field(
+        description="The person's cover face crop; null for a person with no face picture, and while the in-app "
+        'display action of faces is `blur` or `hide` (the crop is the covered subject whole).'
+    )
     pinned: bool = Field(default=False, description='Pinned people are listed first.')
 
 

@@ -40,8 +40,8 @@ from that decode: no second decode and no CPU model.
 
 - **Scope is frozen.** No new features. The extras of section 12 are in no lane: each is **after 0.8.0, filed as a
   GitHub issue**. A fix that makes an in-scope feature work correctly is in scope.
-- **Migration numbers are reserved:** plan 14's TK11a has `0078` (`0078_video_track_vectors`, coding now), plan 15's
-  PV0 has `0079` and `0080`, plan 17 has `0081` and up (section 13). The coordinator relinks `down_revision` at merge
+- **Migration numbers are reserved:** plan 14's TK11a has `0080` (`0080_video_track_vectors`, coding now), plan 15's
+  PV0 has `0081` and `0082`, plan 17 has `0083` and up (section 13). The coordinator relinks `down_revision` at merge
   time when the merge order differs.
 - **Datasets:** only openly downloadable sets, never one that needs an emailed request. HUST-LEBW and mEBAL are out.
   Chinese sets are fine (CEW stays). The blink burst check uses Eyeblink8 (step QB, section 3.3).
@@ -74,11 +74,11 @@ from that decode: no second decode and no CPU model.
 | Lock rule: a person's decision is never overwritten | Culling stays a suggestion (`cull_act` skips a set mark). A per-photo time claim beats a camera clock. A person's stack top and unstack beat `raw_pair`. A machine never writes a box state | Red-first tests per lane (cards) |
 | Suggestions never auto-applied | Eyes closed and blur cause are reasons on a suggestion. `POST /library/culling/apply` still needs the person's `accept` | Service tests: no claim is written without apply |
 | Fail closed | An unknown camera key, an overlapping clock range, an ambiguous RAW pair, a faces-off library, an unjudged face or an absent grid are each refused or treated as unknown, never guessed | Refusal tests per card |
-| No dead code, no shims | `faces.eyes_open` is dropped and replaced by scores in the same change, with every reader switched. `location_copy` is replaced by `export_copy`, not kept beside it. `TIERS` changes once. A pure module or constant lands with its first production caller (vulture scans `src scripts export docker`, not tests): `face_expressions.py` starts in CQ1 with `EYES_CLOSED_CUT` only (the video readers use it), the rest and `focus_grid.py` land in CQ7. Each migration lands with the lane that uses it (section 13), so no schema is dormant | `rg eyes_open src tests --glob '!src/db/migrations/schema_0010/**' --glob '!src/db/migrations/schema_0081/**'` is empty after CQ1. `scripts/codegen/check_vulture.py` |
+| No dead code, no shims | `faces.eyes_open` is dropped and replaced by scores in the same change, with every reader switched. `location_copy` is replaced by `export_copy`, not kept beside it. `TIERS` changes once. A pure module or constant lands with its first production caller (vulture scans `src scripts export docker`, not tests): `face_expressions.py` starts in CQ1 with `EYES_CLOSED_CUT` only (the video readers use it), the rest and `focus_grid.py` land in CQ7. Each migration lands with the lane that uses it (section 13), so no schema is dormant | `rg eyes_open src tests --glob '!src/db/migrations/schema_0010/**' --glob '!src/db/migrations/schema_0083/**'` is empty after CQ1. `scripts/codegen/check_vulture.py` |
 | Class identity by name | Blendshape outputs are read by name from `model.json` (`eyeBlinkLeft`, `eyeBlinkRight`, `mouthSmileLeft`, `mouthSmileRight`), never by index. Box filters keep class names | Converter structure test. Engine host test with the names reordered |
 | Privacy closure (plan 15 is the rule) | With faces off (`faces_on`, `src/services/library/people/face_switch.py`, ceiling `OP_FACES_ENABLED`) no expression is computed, written or served; what was stored before stays unserved until Purge faces removes it (plan 15 §4.2). The faces purge and a photo's erase remove the new columns and both new tables. A face whose in-app action is not `show` is no focus target and no overlay region. Exported copies follow plan 15 §4.10: names and face regions only under the `exports` faces action `show`, the burned copy when a redaction applies, and share zips get no tags | Canary tests per reader in CQ7, CQ8, CQ9, CQ13 and CQ4; the erasure catalogue test |
 | Database: integer keys inside, public ids outside; SQL in repositories; no query per row; cursor paging; an index and a query-plan test as `op_app` for every new query; one session per request | Each new read has a named index and a plan test written with `tests/db/_app_plan.py` (pattern `tests/db/test_media_trash_plans.py`); the list is in section 15. New tables are registered in `src/db/table_use.py`, `tests/db/_storage_plan.py`, `tests/db/test_schema_matches_plan.py`, `tests/curation/cross_project_leak/_pg_rows.py` and the erasure `CATALOGUE`; new routes in `tests/curation/cross_project_leak/_route_bodies.py` | Wave DB tier; the schema and leak-sweep tests |
-| Migrations: one head, RLS, safe on a live table | Revisions `0081` to `0084`, each with the lane that uses it (section 13). The 0077 pattern: `SET LOCAL lock_timeout`, idempotent steps (`ADD COLUMN IF NOT EXISTS`, `DROP COLUMN IF EXISTS`), a downgrade that mirrors each step; indexes on filled tables through `src/db/migrations/concurrent.py` (`CREATE INDEX CONCURRENTLY`). RLS on new tables as `schema_0010/security.py`; new statements use only leakproof operators so `scripts/codegen/check_rls_leakproof.py` passes with no new entry in its baseline (baselines only shrink). Every project query inside `project_tx` | `tests/db/test_migrations.py`, offline statement tests |
+| Migrations: one head, RLS, safe on a live table | Revisions `0083` to `0086`, each with the lane that uses it (section 13). The 0079 pattern: `SET LOCAL lock_timeout`, idempotent steps (`ADD COLUMN IF NOT EXISTS`, `DROP COLUMN IF EXISTS`), a downgrade that mirrors each step; indexes on filled tables through `src/db/migrations/concurrent.py` (`CREATE INDEX CONCURRENTLY`). RLS on new tables as `schema_0010/security.py`; new statements use only leakproof operators so `scripts/codegen/check_rls_leakproof.py` passes with no new entry in its baseline (baselines only shrink). Every project query inside `project_tx` | `tests/db/test_migrations.py`, offline statement tests |
 | File size (`scripts/codegen/check_file_size.py`: warn at 700, hard cap 1000 for app code) | Files at or near the cap are split by concern before anything is added: `src/schemas/curation/library_organise.py` (989), `src/domain/frame_engine_wire.py` (967), `src/services/engine_inference.py` (936), `engine/crates/frame_engine/src/kernels.rs` (930), `engine/crates/frame_engine/src/wire/plan.rs` (836). Over the warning and edited here: `PhotoViewer.svelte` (765), `src/services/curation/ingest_gpu_decode.py` (752), `src/db/table_use.py` (748) and `models/{families,device}.rs` (793, 710). A card that adds code to a file above the cap's reach names the split; a registry (`table_use.py`) gains one entry per table and stays whole (a warning never fails) | The file-size hook on touched files |
 | API: thin handlers, long work to jobs, bounds, contract from code | Camera clock apply, raw-pair passes and expression backfill are jobs. Compare takes at most 4 ids, and the grid is at most 32 x 32 | Route tests, `make contracts-check` |
 | Frontend: Svelte 5, `$lib` aliases, Lucide icons, no emoji, served words | Every sentence comes from the server (reasons, tiers, causes, operation labels, camera names). The frontend holds only wire-enum wording, as `stackLabels.ts` does | `npm run check`, `npm run build`, vitest. Opened in a browser in the wave |
@@ -295,7 +295,7 @@ editing. Then **one** re-run of every row; a miss after that takes Q0's fail bra
 no user-visible eyes surface (CQ8's reason and profile switch, CQ9's `eyes` filter) is built or merged before the
 results are in.
 
-### 3.4 Storage (in migration 0081, lane CQ1)
+### 3.4 Storage (in migration 0083, lane CQ1)
 
 - `faces`: **drop** `eyes_open`. Add `eyes_closed real NULL` and `smile real NULL`, each with a check of 0 to 1.
   `NULL` means not judged. The scores are stored, not a boolean, so a re-registered cut needs no recompute of the
@@ -318,7 +318,7 @@ results are in.
   `ix_photo_face_traits_smiling (project_id, photo_key) WHERE smiling_faces > 0`. The final form is set by the plan
   tests.
 - **Analyser, ledger and scope** (review B6). `ANALYSER_KINDS` (`src/db/models/analysis.py`, a CHECK) gains
-  `face_expressions`, and 0081 widens the check. The analysis ledger kind is `face_expressions` (the ledger has no kind
+  `face_expressions`, and 0083 widens the check. The analysis ledger kind is `face_expressions` (the ledger has no kind
   check). The reprocess scope `expressions` joins `AnalysisScope` and `LEDGER_KIND` (`src/domain/staged_analysis.py`).
   The analyser's `params` are the two cuts, `MAIN_FACE_SHARE`, `min_side_px`, the presence threshold and the model
   sha256s, so a re-registered cut is a new analyser row.
@@ -342,7 +342,7 @@ results are in.
   that API and adds one rule to it, a **stage that needs a switch**: `StageFamily.switch_needs: Mapping[S, Switch]`,
   photo family `{'expressions': 'faces'}`.
   - `expressions` is stored like an ordinary stage, so presets can differ on it: it is in `full` and **not** in
-    `like_immich`, so plan 10's stage-matched Immich cell stays matched (Immich has no blink or smile; plan 10 §4).
+    `photo_library`, so plan 10's stage-matched Immich cell stays matched (Immich has no blink or smile; plan 10 §4).
   - On read it is kept only while its switch is in `on`; with faces off it is dropped from the run set (never a
     refusal of a stored document), and the stored value comes back when faces is turned on again.
   - A write naming it is refused `faces_disabled` when `faces` is not in `allowed` (the deployment ceiling), as a
@@ -557,7 +557,7 @@ computed, written or served**, and Purge faces and a photo's erase remove every 
     wasteful. If `lap_launch` lets the host pass fewer blocks per rectangle, use 1. If not, the grid stays on
     today's launch and its cost is measured (bar in section 15). A `lap_grid` kernel is a card for the next kernel
     writer only if the bar fails.
-- **Storage** (0081, CQ1; review B7). Not on `photo_signals` (a 768-byte value inline would make that hot table,
+- **Storage** (0083, CQ1; review B7). Not on `photo_signals` (a 768-byte value inline would make that hot table,
   which the blur index, culling, stacks and memories read for two numbers, about 30 times wider per row: about 770 MB
   of heap at 1M photos). A new table `photo_focus_grids`: `photo_key bigint PRIMARY KEY REFERENCES photos ON DELETE
   CASCADE`, `project_id` (`project_column()`, forced row security), `analyser_id integer NOT NULL REFERENCES
@@ -573,7 +573,7 @@ computed, written or served**, and Purge faces and a photo's erase remove every 
 - **Analyser and backfill of the grid** (review B6). The `signals` analyser (`signals_analyser` in
   `src/db/repos/analysers.py`, whose rule is "a changed constant is a new row") is also used for video stills
   (`src/services/library/video/analyse_ports.py`), which get no grid, so the grid does **not** join its `params`. It has
-  its own analyser kind `focus_grid` (0081 widens `ANALYSER_KINDS`), `params` = `GRID_COLS`, `GRID_VMAX`, the long
+  its own analyser kind `focus_grid` (0083 widens `ANALYSER_KINDS`), `params` = `GRID_COLS`, `GRID_VMAX`, the long
   edge and the cell rule, a ledger kind `focus_grid` and a reprocess scope `focus` (in `AnalysisScope`, `LEDGER_KIND`,
   `BackfillReprocess.scopes`). Ingest with `signals` on writes the grid row and its ledger row beside `photo_signals`
   in the same transaction (CQ7, `ingest_library.py` `_signals`); `photo_signals` is written exactly as today. Existing
@@ -669,7 +669,7 @@ computed, written or served**, and Purge faces and a photo's erase remove every 
   proves it.
 - **Words and wire:** `REASON_LABELS['raw_pair'] = 'RAW and JPEG'` (`src/domain/stack_words.py`) and
   `StackReason` gains `'raw_pair'` (`src/schemas/curation/library_curate.py`). `STACK_REASONS` and the check on
-  `near_dup_groups.reason` change in 0081 (CQ1; the value is data, read by CQ10's code in wave 2).
+  `near_dup_groups.reason` change in 0083 (CQ1; the value is data, read by CQ10's code in wave 2).
 - **Download and export:** the stack does not hide the RAW. Its photo stays downloadable, and the zip exports both
   members when both are selected.
 - **Tests:** `tests/library/test_raw_pairs.py` (pure: serial match, make and model fallback, subsecond ambiguity, the
@@ -679,7 +679,7 @@ computed, written or served**, and Purge faces and a photo's erase remove every 
 
 ## 8. F. Per-camera clock offset
 
-- **Table** `camera_clocks` (revision 0082, written by CQ12 itself, so no table is dormant):
+- **Table** `camera_clocks` (revision 0084, written by CQ12 itself, so no table is dormant):
   - Columns: `camera_clock_key bigint identity`, `camera_clock_id uuid` (public), `project_id` (`project_column()`:
     `ON DELETE CASCADE` from `projects`, so a project delete removes it; forced row security,
     `p_camera_clocks_project`), `camera_key text NOT NULL`, `raw_from timestamp NULL`, `raw_to timestamp NULL`, `offset_seconds integer
@@ -749,7 +749,7 @@ computed, written or served**, and Purge faces and a photo's erase remove every 
   claim wins). A fold test that a clock does not move a photo with a per-photo `set_taken_local`. A job test that
   events are re-opened through `forget_ledger` and a stack re-check runs. Route tests (409, 422, dry run writes
   nothing, the serial never in an answer beyond its last four characters, another project's `camera_id` is 404). An
-  undo test. The three routes join the leak sweep. An offline statement test of revision 0082. `tests/db/` plan tests
+  undo test. The three routes join the leak sweep. An offline statement test of revision 0084. `tests/db/` plan tests
   for the cameras list, the dry-run count and the re-fold read (pending wave).
 
 ## 9. G. Tags into exported copies
@@ -788,7 +788,7 @@ after plan 15's PV12 has merged: PV12 owns `src/services/library/zip_job.py`, `z
   | Favourite, reject | `XMP-xmp:Rating`: 5 for a favourite, -1 for a reject (the XMP spec: -1 means rejected) | not with `strip`; owner question 2 |
   | GPS | `GPS*` and `XMP-exif:GPS*` | only under the location choice, never more than the library's location policy allows: `keep` the stored position, `coarse` rounded as today, `drop` and `strip` none |
   | Capture time | `DateTimeOriginal` with `OffsetTimeOriginal`, `XMP-photoshop:DateCreated` | not with `strip`; the effective time (after camera clocks and edits) |
-  | Export template (C9) | `XMP-dc:Creator`, `XMP-dc:Rights`, `XMP-photoshop:Credit`, `XMP-xmpRights:UsageTerms` | not with `strip`; a new config kind `export_template` (revisioned document; `CONFIG_KINDS` in `src/db/models/config.py` is a CHECK, widened by revision 0084, CQ4's own), edited in Settings |
+  | Export template (C9) | `XMP-dc:Creator`, `XMP-dc:Rights`, `XMP-photoshop:Credit`, `XMP-xmpRights:UsageTerms` | not with `strip`; a new config kind `export_template` (revisioned document; `CONFIG_KINDS` in `src/db/models/config.py` is a CHECK, widened by revision 0086, CQ4's own), edited in Settings |
 
   Plate text is never written into a copy (a burned copy holds none, plan 15 §4.7, and the builder sends no plate
   field). With a redaction applied, no name or region of a covered subject is written, by the rule above.
@@ -862,7 +862,7 @@ after plan 15's PV12 has merged: PV12 owns `src/services/library/zip_job.py`, `z
   - Engine outputs: `box_exposure` INT64 `[1 + n, 3]` (pixels, dark, bright), frame row first like `blur_sums`, for
     detections (`branches/detect.rs` `blur_rects`) and for given boxes (`blur_rects_given`). Python constant
     `BOX_EXPOSURE` in `frame_engine_wire.py`.
-- **Storage** (revision 0083, written by CQ14 itself, so no column is dormant): `detections.exposure_dark`,
+- **Storage** (revision 0085, written by CQ14 itself, so no column is dormant): `detections.exposure_dark`,
   `exposure_bright real NULL` with an index `ix_detections_exposure (project_id, analyser_id,
   greatest(exposure_dark, exposure_bright), item_key)`, and `ix_detections_sharpness (project_id, analyser_id,
   blur_lap_var, item_key)` for the absolute filter. `detections` is a multi-million-row workspace table, so both
@@ -908,19 +908,19 @@ coordinator (titles and bodies from this table, no private names); the others ar
 | Delivery export presets (resized per set, renamed) | Picturesque, Sift | After 0.8.0, filed as a GitHub issue: zip presets for size and file naming on top of G |
 | Verified card import with a backup copy | Photo Mechanic, Cullimingo | After 0.8.0, filed as a GitHub issue: outside culling. Listed so it is not lost |
 
-## 13. Migrations 0081 to 0084 and the contract, in one place
+## 13. Migrations 0083 to 0086 and the contract, in one place
 
-**Reserved numbers (coordinator and owner, 12 Dec 2026).** `0078` is plan 14's TK11a (`0078_video_track_vectors`,
-`down_revision = '0077_video_still_boxes'`, coding now). `0079` and `0080` are plan 15's PV0 (its plan text still says
-0078 and 0079; the coordinator renumbers it when PV0 merges). Plan 17 has `0081` and up, one revision per lane that
+**Reserved numbers (coordinator and owner, 12 Dec 2026).** `0080` is plan 14's TK11a (`0080_video_track_vectors`,
+`down_revision = '0079_video_still_boxes'`, coding now). `0081` and `0082` are plan 15's PV0 (its plan text still says
+0080 and 0081; the coordinator renumbers it when PV0 merges). Plan 17 has `0083` and up, one revision per lane that
 uses it, so no schema is dormant between waves:
 
 | Revision | Lane (wave) | `down_revision` when the lane starts |
 |---|---|---|
-| `0081_culling_faces_and_focus` | CQ1 (wave 1; starts after PV0 and TK11a merged) | PV0's second revision (`0080_...`) |
-| `0082_camera_clocks` | CQ12 (wave 3) | the head on `int/v080` when the lane starts |
-| `0083_box_quality` | CQ14 (wave 3) | the head on `int/v080` when the lane starts |
-| `0084_export_template_kind` | CQ4 (after plan 15's PV12) | the head on `int/v080` when the lane starts |
+| `0083_culling_faces_and_focus` | CQ1 (wave 1; starts after PV0 and TK11a merged) | PV0's second revision (`0082_...`) |
+| `0084_camera_clocks` | CQ12 (wave 3) | the head on `int/v080` when the lane starts |
+| `0085_box_quality` | CQ14 (wave 3) | the head on `int/v080` when the lane starts |
+| `0086_export_template_kind` | CQ4 (after plan 15's PV12) | the head on `int/v080` when the lane starts |
 
 Each revision carries its number in four places: `versions/00NN_*.py`, the folder
 `src/db/migrations/schema_00NN/{__init__,apply,changes}.py`, its docstring and `tests/db/_schema_head.py` `HEAD`.
@@ -932,24 +932,24 @@ When two lanes run in parallel (CQ12 and CQ14) or merge out of the reserved orde
 (`contracts/json/fold_oracle/0010_storage_record.sql`, sha256 in `contracts/json/fold_oracle/manifest.json`, checked by
 `tests/domain/test_fold_recorded.py`) is **frozen**: no lane edits it, and its `eyes_open` line stays.
 
-Every revision follows 0077: `SET LOCAL lock_timeout`, idempotent steps (`ADD COLUMN IF NOT EXISTS`,
+Every revision follows 0079: `SET LOCAL lock_timeout`, idempotent steps (`ADD COLUMN IF NOT EXISTS`,
 `DROP COLUMN IF EXISTS`, `CREATE TABLE IF NOT EXISTS`; the installed-database catch-up replays them), a downgrade that
-mirrors each step (0081's downgrade re-adds `faces.eyes_open boolean NULL`), and indexes on filled tables through
+mirrors each step (0083's downgrade re-adds `faces.eyes_open boolean NULL`), and indexes on filled tables through
 `src/db/migrations/concurrent.py`. New tables get row security as `schema_0010/security.py` does; new statements pass
 `scripts/codegen/check_rls_leakproof.py` without a new baseline entry. A new direct pin is named in `ATTRIBUTION.md`
 (`tests/release/test_attribution_covers_pins.py`; `scripts/codegen/baselines/attribution_unlisted.txt` only shrinks).
 
 | Revision | Table | Change |
 |---|---|---|
-| 0081 | `faces` | drop `eyes_open`; add `eyes_closed`, `smile` (real, 0 to 1) |
-| 0081 | `photo_face_traits` | new (section 3.4); three partial indexes; row security; `CATALOGUE` row |
-| 0081 | `photo_focus_grids` | new (section 6); row security; `CATALOGUE` row |
-| 0081 | `analysers` | the `kind` check gains `face_expressions` and `focus_grid` (`ANALYSER_KINDS`) |
-| 0081 | `near_dup_groups` | the `reason` check gains `raw_pair` (`STACK_REASONS` in `src/db/models/near_dup.py`) |
-| 0082 | `camera_clocks` | new; forced row security (`p_camera_clocks_project`), indexes as section 8 |
-| 0083 | `detections` | add `exposure_dark`, `exposure_bright` (real); `ix_detections_exposure`, `ix_detections_sharpness` built concurrently |
-| 0083 | `region_boxes` | add `sharpness`, `exposure_dark`, `exposure_bright` (real) |
-| 0084 | config documents | the `kind` check (`CONFIG_KINDS`, `src/db/models/config.py`) gains `export_template` |
+| 0083 | `faces` | drop `eyes_open`; add `eyes_closed`, `smile` (real, 0 to 1) |
+| 0083 | `photo_face_traits` | new (section 3.4); three partial indexes; row security; `CATALOGUE` row |
+| 0083 | `photo_focus_grids` | new (section 6); row security; `CATALOGUE` row |
+| 0083 | `analysers` | the `kind` check gains `face_expressions` and `focus_grid` (`ANALYSER_KINDS`) |
+| 0083 | `near_dup_groups` | the `reason` check gains `raw_pair` (`STACK_REASONS` in `src/db/models/near_dup.py`) |
+| 0084 | `camera_clocks` | new; forced row security (`p_camera_clocks_project`), indexes as section 8 |
+| 0085 | `detections` | add `exposure_dark`, `exposure_bright` (real); `ix_detections_exposure`, `ix_detections_sharpness` built concurrently |
+| 0085 | `region_boxes` | add `sharpness`, `exposure_dark`, `exposure_bright` (real) |
+| 0086 | config documents | the `kind` check (`CONFIG_KINDS`, `src/db/models/config.py`) gains `export_template` |
 
 New routes, all under `/curation/projects/{project}` (contract regenerated with `make contracts` in the lane that adds
 each; `docs/design/curation_api_contract.md` updated in the same commit; each route joins
@@ -994,14 +994,14 @@ version and cite the pages in the commit body.
 Plan 17's lanes start on conditions, not on dates: each starts from `int/v080` when every lane it names has merged.
 The waves group lanes that may run at once with disjoint files. **The lanes of other plans named below are running or
 planned now** (12 Dec 2026): plan 12's K2 (`v8-fuse-k2`, the current kernel writer) and F5 (`v8-fuse-siblings`); plan
-14's TK6a (`v8-trk-pe-variants`), TK11a (`v8-trk-track-store`, migration 0078) and later TK6b; plan 15's PV0
+14's TK6a (`v8-trk-pe-variants`), TK11a (`v8-trk-track-store`, migration 0080) and later TK6b; plan 15's PV0
 (`v8-pv-schema`, wave A) and then its waves B to E (plan 15 §8).
 
 ```text
 now:     Q0 (coordinator, CPU) · QB data fetch (coordinator) · CQ6 history
 wave 1:  CQ3 weights      after TK6a
          CQ2 engine       after K2, F5 and TK6a
-         CQ1 schema 0081  after Q0, PV0 and TK11a
+         CQ1 schema 0083  after Q0, PV0 and TK11a
          CQ5 viewer       after PV2 (plan 15 wave B); merges before PV10 starts
   sweep: A-R3, A-R4, A-C1, Q3 rows, QB, grid exactness on the device (GPU 0 or 1); QD0 (host grid)   after CQ2 + CQ3
 wave 2:  CQ7 expressions  after CQ1, CQ2, CQ3, PV1 and PV3
@@ -1009,11 +1009,11 @@ wave 2:  CQ7 expressions  after CQ1, CQ2, CQ3, PV1 and PV3
          CQ9 filters      after CQ1, CQ5 and the wave-1 sweep results
          CQ11 kernel      after K2 and CQ2 (the only kernel writer of its wave)
          CQ8 cull         after CQ7, CQ10 and the wave-1 sweep results
-wave 3:  CQ12 clock 0082  after CQ10
-         CQ14 boxes 0083  after CQ11
+wave 3:  CQ12 clock 0084  after CQ10
+         CQ14 boxes 0085  after CQ11
          CQ13 focus UI    after CQ5, CQ6, CQ7 and CQ8; never in parallel with PV10
          CQ15 workspace   after CQ7, CQ14, PV3 and the owner's answer to question 3
-plan 15: CQ4 tags 0084    after PV12 (plan 15 wave D)
+plan 15: CQ4 tags 0086    after PV12 (plan 15 wave D)
 ```
 
 | Lane | Starts when merged | Why (shared file or name) |
@@ -1022,7 +1022,7 @@ plan 15: CQ4 tags 0084    after PV12 (plan 15 wave D)
 | CQ6 `v8-cq-history` | now | disjoint from every running lane: the operations router, service, repo and `library_metadata.py` schema, `HistoryPanel.svelte`, `api_library.ts`, the library layout toolbar |
 | CQ3 `v8-cq-landmarker-weights` | TK6a; the coordinator's install of `ai-edge-litert` into the main `.venv` | `export/model_sources.py` (TK6a; TK6b adds after it, so CQ3's entry and TK6b's are separate append-only hunks the coordinator merges) |
 | CQ2 `v8-cq-engine` | K2, F5, TK6a | K2: the graphs lower through `gpu_nn` blocks K2 is changing (CQ2 edits nothing under `gpu_nn/src/net/cuda/` or `engine/kernels/`); F5: `faces_rs/src/{lib.rs,builder.rs,recipe.rs}`; TK6a: `models/families.rs`. `contracts/json/frame_engine_v1.json` is also touched by the video lanes and TK11b: regenerated on the integration branch at merge |
-| CQ1 `v8-cq-schema` | Q0, PV0, TK11a | migration chain (TK11a 0078, PV0 0079 and 0080, CQ1 0081); `src/db/models/analysis.py` `ANALYSER_KINDS` (PV0 adds kinds); `table_use.py`, `_storage_plan.py`, `_pg_rows.py`, `catalogue.py` (PV0's registries; PV1 edits `PLATE_TEXT_TABLES` in `catalogue.py`, a separate hunk) |
+| CQ1 `v8-cq-schema` | Q0, PV0, TK11a | migration chain (TK11a 0080, PV0 0081 and 0082, CQ1 0083); `src/db/models/analysis.py` `ANALYSER_KINDS` (PV0 adds kinds); `table_use.py`, `_storage_plan.py`, `_pg_rows.py`, `catalogue.py` (PV0's registries; PV1 edits `PLATE_TEXT_TABLES` in `catalogue.py`, a separate hunk) |
 | CQ5 `v8-cq-viewer` | PV2 (and so PV0) | PV2 owns `src/schemas/curation/library_organise.py`, `src/services/library/tiles.py` and `photo_detail.py` in plan 15 wave B; CQ5 then splits `library_organise.py`; CQ5 reads PV0's `privacy_display`. CQ5 must merge **before PV10 starts**, so PV10 mounts `RedactLayer` in CQ5's slot |
 | wave-1 sweep | CQ2, CQ3 | the rows need the engine and the weights |
 | CQ7 `v8-cq-expressions` | CQ1, CQ2, CQ3, PV1, PV3 | PV3 rewrites `stage_choice.py`, `processing_choice.py`, `processing_words.py` and the `faces_allowed` callers (CQ7 codes on its `Switch` API); PV1 owns the purge and erasure code CQ7 extends |
@@ -1058,7 +1058,7 @@ hands its sentences in its report, as plan 15's PV3 does.
 Each card's first step: read the sections it names, check every name with `rg`, and stop on a mismatch.
 
 **CQ1 `v8-cq-schema`** (Sonnet, effort medium; wave 1; after Q0, PV0 and TK11a)
-- Files: `src/db/migrations/versions/0081_culling_faces_and_focus.py`, `src/db/migrations/schema_0081/` (new);
+- Files: `src/db/migrations/versions/0083_culling_faces_and_focus.py`, `src/db/migrations/schema_0083/` (new);
   `src/db/models/items.py` (`Face`), `src/db/models/analysis.py` (`ANALYSER_KINDS`), `near_dup.py`
   (`STACK_REASONS`), new models `PhotoFaceTrait` and `PhotoFocusGrid` (in `gallery.py` beside `PhotoSignal`, or a new
   module registered in `src/db/models/__init__.py`), `src/db/repos/results.py` (`ResultSpec` entries);
@@ -1073,10 +1073,10 @@ Each card's first step: read the sections it names, check every name with `rg`, 
   `tests/db/test_photo_signals_plan.py`, `tests/db/_storage_plan.py`). **Never** the fold oracle
   (`contracts/json/fold_oracle/`, frozen) and never `engine/crates/op_db/schema/head.sql` (the coordinator regenerates
   it).
-- Tests: an offline statement test of `schema_0081` (columns, checks, indexes, row security on both tables, the
+- Tests: an offline statement test of `schema_0083` (columns, checks, indexes, row security on both tables, the
   kind and reason checks, downgrade mirror re-adding `eyes_open`), seen red before the folder exists; a catalogue test
   for both tables; **guard:** the video highlight score of a fixed fixture is unchanged;
-  `rg eyes_open src tests --glob '!src/db/migrations/schema_0010/**' --glob '!src/db/migrations/schema_0081/**'` is
+  `rg eyes_open src tests --glob '!src/db/migrations/schema_0010/**' --glob '!src/db/migrations/schema_0083/**'` is
   empty (the command and its empty output in the commit body).
 - Pending wave: migration up and down on a copy (`tests/db/test_migrations.py`); erase of a photo removes its rows.
 
@@ -1127,7 +1127,7 @@ Each card's first step: read the sections it names, check every name with `rg`, 
   `tests/library/_zip_world.py` (the test double), `src/domain/sidecar_tags.py`, `src/services/library/zip_job.py`
   (after PV12), `src/services/library/metadata/sidecars.py` (the same builder rules for `.xmp` sidecars),
   `src/db/repos/library_sidecars.py`, `src/schemas/curation/library_tidy.py`, revision
-  `0084_export_template_kind` (`src/db/migrations/versions/`, `schema_0084/`, `src/db/models/config.py`
+  `0086_export_template_kind` (`src/db/migrations/versions/`, `schema_0086/`, `src/db/models/config.py`
   `CONFIG_KINDS`, `tests/db/_schema_head.py`), the `export_template` config kind's schema and service
   (`src/services/config_store/`, a `src/schemas/curation/export_template.py`), Settings UI for the template [U: the
   settings page component], `docs-site/docs/guides/library-import-export-health.mdx`,
@@ -1232,7 +1232,7 @@ Each card's first step: read the sections it names, check every name with `rg`, 
 - Tests: the host emulation counts exactly (red first); the contract name; device exactness owed to the wave.
 
 **CQ12 `v8-cq-camera-clock`** (Sonnet, effort high; wave 3; after CQ10)
-- Files: revision `0082_camera_clocks` (`versions/`, `schema_0082/`, `tests/db/_schema_head.py`), a new
+- Files: revision `0084_camera_clocks` (`versions/`, `schema_0084/`, `tests/db/_schema_head.py`), a new
   `src/db/models/camera_clocks.py` (registered in `src/db/models/__init__.py`) and its registries (section 8),
   `src/domain/camera_clock.py` (new), `src/domain/fold_photo.py`, `src/db/repos/photo_state.py`,
   `src/db/repos/camera_clocks.py` (new), `src/services/library/camera_clocks.py` (new), the job in the existing
@@ -1256,12 +1256,12 @@ Each card's first step: read the sections it names, check every name with `rg`, 
   the wave.
 
 **CQ14 `v8-cq-box-quality`** (Sonnet, effort medium; wave 3; after CQ11)
-- Files: revision `0083_box_quality` (`versions/`, `schema_0083/` with the concurrent indexes, `src/db/models/items.py`
+- Files: revision `0085_box_quality` (`versions/`, `schema_0085/` with the concurrent indexes, `src/db/models/items.py`
   `Detection`, `src/db/models/boxes.py` `RegionBox`, `tests/db/_schema_head.py`); section 11's write, filter and
   words files (`ingest_gpu_decode.py` is 752 lines: its new reader goes beside `box_var` only if the file stays under
   1,000, else in a new module by concern); `docs-site/docs/guides/projects.mdx`,
   `docs-site/docs/guides/multi-box-regions.mdx`.
-- Tests: section 11; an offline statement test of 0083.
+- Tests: section 11; an offline statement test of 0085.
 
 **CQ15 `v8-cq-workspace-faces`** (Sonnet, effort high; wave 3; after CQ7, CQ14, PV3 and the owner's answer to question 3)
 - Files: `src/domain/processing_choice.py` (`face_traits`, `KIND_ALLOWED`, `switch_needs`), `src/domain/item_filter.py`,
@@ -1289,7 +1289,7 @@ GPU rows run in the wave on **GPU 0 or GPU 1 (never GPU 2)**, under the shared h
 | Speed: export tags | wave 2 sweep (no GPU) | zip of 1,000 COCO photos, `embed_tags` on and off | photos/s with tags at least half of without [P]; reported |
 | Speed: camera clock apply | wave 3 sweep | 100,000-photo synthetic library on the test stack, one body | the apply job finishes in at most 5 minutes [P]; reported per 1,000 photos |
 | Plan tests | every wave's DB tier | every new query, as `op_app` (`tests/db/_app_plan.py`): the compare read (CQ5), the focus read (CQ13), `member_facts` with `photo_face_traits` (CQ8), the memory facts with the smile share (CQ9), the expressions filter on each partial index (CQ9), the absent-row selector (CQ7), the raw-pair candidates (CQ10), the cameras list, the dry-run count and the clock re-fold read (CQ12), the operations list with `kinds` and `mine` and the operation detail (CQ6), both box filters (CQ14) | named index used, no sequential scan of a large table, no JIT |
-| Immich | the comparison run of plan 10 §5.4 | `default` cell re-measured (now with `expressions` and the grid); the `stage-matched` cell (`like_immich`, which holds no `expressions`, section 3.5) unchanged by this plan | `stage-matched` not slower than before; `default` reported with the stage cost from `scripts/bench/stage_cost.py` (new cell "full minus expressions") |
+| Immich | the comparison run of plan 10 §5.4 | `default` cell re-measured (now with `expressions` and the grid); the `stage-matched` cell (`photo_library`, which holds no `expressions`, section 3.5) unchanged by this plan | `stage-matched` not slower than before; `default` reported with the stage cost from `scripts/bench/stage_cost.py` (new cell "full minus expressions") |
 | UI | every wave with frontend | viewer, compare, overlay, history, camera clocks, filters: full-page screenshots desktop and 430 px, viewed | buttons work, served words, Lucide icons, no emoji |
 
 `docs/market/11-photo-library-apps-comparison.md` rows I4 ("closed eyes and smiles not built"), B9, O2 and O3 are
@@ -1390,12 +1390,12 @@ change, and the NITs (N) taken. "Decision" rows are the coordinator's and owner'
 
 | Item | Change | Where |
 |---|---|---|
-| B1 migration number taken | Numbers reserved: TK11a 0078, PV0 0079 and 0080, plan 17 0081 to 0084, one per lane that uses it; the coordinator relinks `down_revision` and renumbers at merge; the four places a number lives are named. Plan 15 §7 still says 0078 and 0079: the coordinator renumbers PV0 at its merge (this pass edits only plan 17) | §0, §13, §14.1 |
+| B1 migration number taken | Numbers reserved: TK11a 0080, PV0 0081 and 0082, plan 17 0083 to 0086, one per lane that uses it; the coordinator relinks `down_revision` and renumbers at merge; the four places a number lives are named. Plan 15 §7 still says 0080 and 0081: the coordinator renumbers PV0 at its merge (this pass edits only plan 17) | §0, §13, §14.1 |
 | B2 keymap source wrong | `src/config/keymap_actions.json`, `make contracts`, `keymapFallback.ts`, the parity test; compare reuses `library.pick` and `library.reject` | §4, §5, CQ5, CQ13 |
-| B3 `rg eyes_open` cannot be empty | The acceptance command excludes `schema_0010/` and `schema_0081/`; the fold oracle is frozen and off the list; `head.sql` is the coordinator's; `faces_drawn.py` dropped | §2, §13, CQ1 |
+| B3 `rg eyes_open` cannot be empty | The acceptance command excludes `schema_0010/` and `schema_0083/`; the fold oracle is frozen and off the list; `head.sql` is the coordinator's; `faces_drawn.py` dropped | §2, §13, CQ1 |
 | B4 tf2onnx cannot run in the export image | The converter reads the `.tflite` flatbuffer through `ai_edge_litert.schema_py_generated`; one new pin `ai-edge-litert==2.4.1` (plus exact transitive pins) in `requirements-export.txt` and `requirements-test.txt`; no TensorFlow, tf2onnx, ONNX file or protobuf change; licence evidence from Google's own card PDFs with sha256 | §3.2, CQ3, §17 |
 | B5 `expressions` breaks the stored choice with faces off | A stage that needs a switch (`switch_needs`) on PV3's `Switch` API: stored, dropped on read while faces is off, refused above the ceiling, ignored by preset naming; `FACE_BRANCHES` and `ALLOWED['library_ingest']` gain it; CQ7 and CQ15 after PV3 | §3.2, §3.5, CQ7, §14.1 |
-| B6 no analyser kind, ledger kind or scope | Analyser kinds `face_expressions` and `focus_grid` (0081 widens the check), ledger kinds of the same names, scopes `expressions` and `focus`, a new `analysis_absent` selector beside `photos_not_run`; the grid does not join the signals analyser (video stills share it) | §3.4, §3.5, §6, CQ7 |
+| B6 no analyser kind, ledger kind or scope | Analyser kinds `face_expressions` and `focus_grid` (0083 widens the check), ledger kinds of the same names, scopes `expressions` and `focus`, a new `analysis_absent` selector beside `photos_not_run`; the grid does not join the signals analyser (video stills share it) | §3.4, §3.5, §6, CQ7 |
 | B7 counts and grid on `photo_signals` | New tables `photo_face_traits` (one writer: expressions) and `photo_focus_grids` (signals write, own analyser), both cascade from `photos`, in `CATALOGUE`; `photo_signals` unchanged | §3.4, §6, §13 |
 | B8 `library_organise.py` at 989 lines | CQ5 splits the photo-detail and filter models out first; new models in `library_photo_detail.py` and `library_compare.py`; CQ2 splits `frame_engine_wire.py`; CQ7 splits `engine_inference.py`; `kernels.rs`, `wire/plan.rs`, `families.rs`, `device.rs`, `ingest_gpu_decode.py` named with their split rule; `PhotoViewer.svelte` split into stage and chrome | §2, §4, CQ2, CQ5, CQ7, CQ11, CQ14 |
 | B9 plan 15's rules not applied to exports | CQ4 starts after PV12; source is PV12's burned copy when a redaction applies, else the original read-only; names and regions only with faces on, the `exports` faces action `show` and a location choice other than `strip`; GPS only under the location choice; `strip` writes no tag; the `.xmp` sidecars follow the same builder | §9, CQ4, §14.1 |
@@ -1412,7 +1412,7 @@ change, and the NITs (N) taken. "Decision" rows are the coordinator's and owner'
 | S8 class identity | Unchanged (already by name) | none |
 | S9 blur cause unmeasured | QD0 registers the whole `faces_soft` rule with WIDER FACE truth for both halves; `subject_soft` and `all_soft` are words only | §6 |
 | S10 smile unmeasured on bursts | `smiles` tier and memory `quality_smile` default 0; measurement filed after 0.8.0 | §3.5, §12 |
-| S11 migration safety | 0077 pattern, idempotent steps, downgrade re-adds `eyes_open`, concurrent indexes on `detections`; no dormant schema (one revision per using lane) | §2, §11, §13 |
+| S11 migration safety | 0079 pattern, idempotent steps, downgrade re-adds `eyes_open`, concurrent indexes on `detections`; no dormant schema (one revision per using lane) | §2, §11, §13 |
 | S12 contracts and docs | Each route lane runs `make contracts`; keymap and engine contracts named; every docs-site page named in a card checked to exist (the metadata guide does not, so CQ12 uses `library-settings.mdx`) | §13, cards |
 | S13 frontend licence | OpenSeadragon 6.1.1 `BSD-3-Clause` read from npm; `ATTRIBUTION.md` entry in CQ5 | §4, CQ5, §17 |
 | S14 locked photo and other project | The detail route's locked rule reused; another project's id is 404; routes join the leak sweep | §5, §6, §13 |

@@ -22,6 +22,7 @@ import pytest
 
 from src.clients.restic import ResticFailedError
 from src.config.database import DatabaseSettings
+from src.db import engine as db_engine
 from src.db.repos.backup_databases import DatabaseSpec
 from src.db.repos.backup_runs import RunRow
 from src.db.schema_check import MIGRATIONS_DIR
@@ -98,7 +99,7 @@ def no_server(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*_a: object, **_k: object) -> None:
         raise NoServerError('a connection was opened')
 
-    monkeypatch.setattr(dump_restore.psycopg, 'connect', refuse)
+    monkeypatch.setattr(db_engine.psycopg, 'connect', refuse)
     monkeypatch.setattr(dump_restore.subprocess, 'run', refuse)
 
 

@@ -79,8 +79,8 @@ must be live; the system binds any scope). Application code reaches rows only th
   Its appearance vector is one row of the library's `video_track` space, keyed by `track_key` and made by the same
   encoder as the box space, so a track compares with a photo's boxes and, through the text tower, with text. The
   video engine sends the vector with the ended track; a vector made by another model than the space's is never
-  stored. Erasing or re-analysing a video deletes its track vectors with its tracks. After an encoder switch the
-  space fills as videos are analysed again.
+  stored. Erasing or re-analyzing a video deletes its track vectors with its tracks. After an encoder switch the
+  space fills as videos are analyzed again.
 - **Claims** point at a photo and, by `subject_*` columns, at a crop, a box, a face, a pair or an entity.
   `withdraws_claim_id` makes undo a new claim.
 - **`item_state`** is folded from the machine results and the live claims by `fold_item`
@@ -94,7 +94,9 @@ must be live; the system binds any scope). Application code reaches rows only th
 
 1. Edit the model in `src/db/models/` and add a revision `src/db/migrations/versions/00NN_<name>.py`
    after the current head. A revision listed in `src/db/migrations/released_revisions.txt` is never
-   edited (the file carries a checksum per revision, `scripts/db/released_revisions.py`).
+   edited (the file carries a checksum per revision, `scripts/db/released_revisions.py`). It lists exactly the
+   latest release's head and its ancestors (`RELEASES` in that script; v0.7.0 ends at `0070_transcript_link_key`),
+   and a release's revision numbers are never reused: an unreleased revision that collides moves up past them.
 2. A new table with `project_id` gets its row-level-security policy in the same revision, and the grants
    are re-applied by `apply_grants` (`src/db/roles.py`).
 3. Every query needs an index and a query-plan test; list reads page by cursor (keyset), never `OFFSET`.

@@ -15,12 +15,15 @@
    */
   import '@videojs/html/media/hlsjs-video';
   import Icon from '$components/ui/Icon.svelte';
+  import { apiErrorText } from '$lib/api_errors';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
   import { motionFile } from '$components/library/bundles/bundleView';
   import { openMotionPlayback } from '$components/library/bundles/motionPlayback';
   import type { PlaybackController } from '$components/library/video/playbackController.svelte';
   import { livePlayback } from '$lib/library/livePlayback.svelte';
+
+  const UNPLAYABLE = 'The motion could not be played.';
 
   let { photo }: { photo: PhotoDetail } = $props();
 
@@ -31,6 +34,8 @@
   let pinned = $state(false);
   let playing = $state(false);
   let failed = $state(false);
+  /** Why the clip is not playing: the server's sentence when it refused the plan. */
+  let failedWhy = $state(UNPLAYABLE);
   let ended = $state(false);
 
   const active = $derived((hovering || pressing || pinned) && !failed && !ended);
@@ -58,9 +63,10 @@
         if (mine.signal.aborted) opened.destroy();
         else controller = opened;
       })
-      .catch(() => {
+      .catch((e: unknown) => {
         if (mine.signal.aborted) return;
         asking = null;
+        failedWhy = apiErrorText(e);
         failed = true;
       });
   });
@@ -71,6 +77,7 @@
   $effect(() => {
     void photoId;
     hovering = pressing = pinned = playing = failed = ended = false;
+    failedWhy = UNPLAYABLE;
   });
 
   function enter(e: PointerEvent) {
@@ -127,6 +134,7 @@
       controller.onfailed();
       return;
     }
+    failedWhy = UNPLAYABLE;
     failed = true;
     pinned = false;
   }
@@ -229,7 +237,7 @@
         role="status"
         data-testid="motion-failed"
       >
-        The motion could not be played. Press Live to try again.
+        {failedWhy} Press Live to try again.
       </p>
     {/if}
   </div>

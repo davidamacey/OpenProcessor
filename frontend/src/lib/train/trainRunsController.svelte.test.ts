@@ -18,7 +18,11 @@ let cleanup: (() => void) | undefined;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(getTrainStatus).mockResolvedValue(null as never);
-  vi.mocked(getTrainRuns).mockResolvedValue({ items: [], total: 0 } as never);
+  vi.mocked(getTrainRuns).mockResolvedValue({
+    items: [],
+    total: 0,
+    next_cursor: null,
+  } as never);
 });
 
 afterEach(() => {
@@ -51,5 +55,27 @@ describe('train runs controller polling lifecycle', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(getTrainStatus).toHaveBeenCalledTimes(statusCalls);
     expect(getTrainRuns).toHaveBeenCalledTimes(runsCalls);
+  });
+});
+
+describe('train runs paging', () => {
+  it('reads the next page by the served cursor and stops when there is none', async () => {
+    const run = (id: string) => ({ job_id: id, state: 'finished' }) as never;
+    vi.mocked(getTrainRuns)
+      .mockResolvedValueOnce({ items: [run('a')], total: 2, next_cursor: 'c1' } as never)
+      .mockResolvedValueOnce({ items: [run('b')], total: 2, next_cursor: null } as never);
+    let ctl!: ReturnType<typeof createTrainRunsController>;
+    cleanup = $effect.root(() => {
+      ctl = createTrainRunsController();
+    });
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctl.runs.map((r) => r.job_id)).toEqual(['a']);
+    expect(ctl.runsHasMore).toBe(true);
+
+    await ctl.loadMoreRuns();
+    expect(vi.mocked(getTrainRuns).mock.calls[1]).toEqual([expect.any(Number), 'c1']);
+    expect(ctl.runs.map((r) => r.job_id)).toEqual(['a', 'b']);
+    expect(ctl.runsHasMore).toBe(false);
   });
 });

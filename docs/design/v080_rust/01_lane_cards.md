@@ -1463,7 +1463,7 @@ cudarc slices. `gpu_nn::kernels::track` has launchers that take `Span`/`SpanMut`
 `GpuBackend` owns its buffers as `DevBuf` (address read once), uploads one pinned block per call (boxes, slots,
 rates, one copy) and reads one pinned block per localize (peaks and response maps, one copy); every launch and copy
 is on the backend's one stream. The context-wide `disable_event_tracking` is not used. Counted on GPU 2 with nsys
-(`a_steady_state_round_creates_no_event_and_blocks_twice`, per round of one learn and one localize): cuEventCreate
+(`a_steady_state_round_creates_no_event_and_blocks_twice`, renamed `a_steady_state_round_creates_no_event_and_waits_for_its_stream_once` by lane TK12; per round of one learn and one localize): cuEventCreate
 4 to 0, cuEventDestroy 4 to 0, cuEventRecord 46 to 0, cuStreamWaitEvent 66 to 0, uploads 5 to 2, reads 2 to 1,
 cuStreamSynchronize 1 to 2 (the read now waits on the stream; the learn wait is the kept one), launches 9 to 9.
 The answers equal the old backend's bit for bit (`device_answers.txt`, recorded from the old code first). Four

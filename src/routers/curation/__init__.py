@@ -51,7 +51,7 @@ import src.routers.curation.assist
 import src.routers.curation.assist_loop
 import src.routers.curation.health
 import src.routers.curation.plate_text
-import src.routers.curation.plate_text_policy
+import src.routers.curation.privacy
 
 
 import src.routers.curation.image_items  # isort: skip
@@ -70,7 +70,9 @@ import src.routers.curation.library_albums
 import src.routers.curation.library_automations
 import src.routers.curation.library_calendar
 import src.routers.curation.library_calendar_albums
+import src.routers.curation.library_cameras
 import src.routers.curation.library_cleanup
+import src.routers.curation.library_compare
 import src.routers.curation.library_create
 import src.routers.curation.library_culling
 import src.routers.curation.library_encoder

@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
+
+from src.db.models.jobs import WorkerCapability
 
 
 if TYPE_CHECKING:
@@ -21,6 +23,7 @@ if TYPE_CHECKING:
 INTERVAL_S = 15.0
 FRESH_S = 60.0
 
+# upsert kept as written: seen_at moves on every write, which the unchanged-row guard would skip
 _TOUCH = text(
     'INSERT INTO worker_capabilities (worker_id, queue, host, capabilities, seen_at) '
     'VALUES (:worker_id, :queue, :host, CAST(:capabilities AS jsonb), now()) '
@@ -65,3 +68,9 @@ async def live_capable(
     proved it at start); a stale row, a missing key or ``false`` are all ``False``."""
     row = await session.execute(_LIVE_CAPABLE, {'queue': queue, 'within': within_s, 'key': key})
     return bool(row.scalar_one())
+
+
+async def queue_capabilities(session: AsyncSession, queue: str) -> list[WorkerCapability]:
+    """Every capabilities row of the workers that consume ``queue``."""
+    found = await session.execute(select(WorkerCapability).where(WorkerCapability.queue == queue))
+    return list(found.scalars())

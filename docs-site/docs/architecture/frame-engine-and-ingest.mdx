@@ -47,6 +47,27 @@ Branches live in `engine/crates/frame_engine/src/branches/` (`detect`, `embed`, 
 `ocr`); a branch can be conditional on detected classes (`if_detected`). Model inputs travel as
 slices of the card's memory, so no pixels cross the host.
 
+**The quality picture.** The `signals` branch measures the photo at a long edge of at most 1,024 px
+(`branches/signals.rs`): `quality_sums` (pixels, Laplacian sum and sum of squares, dark and bright counts),
+`colour_counts`, and `sharpness_grid`, the same picture cut into 32 cells on its long side (the short side in
+proportion), each cell `[pixels, Laplacian sum, sum of squares]` with the Laplacian mirrored at the cell's own edge.
+The grid rides in the same `lap_sums` launch as the whole picture, and `signals::host_grid` is its CPU reference.
+At ingest the grid is stored beside `photo_signals`, in the same transaction, as one byte a cell in
+`photo_focus_grids` (`src/domain/focus_grid.py`: the cell variance on a log scale, 0 to 255; a tensor that is not the
+grid of its photo is refused and never stored). It has its own analyzer and ledger kind (`focus_grid`), because video
+stills share the signals analyzer and get no grid; photos stored before it have no grid, and the `focus` reprocess scope
+(selector `analysis_absent`) makes it for them.
+
+**Blinks and smiles.** The `expressions` branch (`engine/crates/frame_engine/src/branches/expressions.rs`) runs the face
+landmarker and the blendshape model on the engine's own executor, on each face the `faces` branch found, and answers two
+scores per face (`face_expressions`: `eyes_closed`, the lower of the two blink scores, and `smile`, each 0 to 1;
+`face_expressed` says which faces were judged, and a face that was not has no score, never zero). With `given` faces it
+judges stored faces instead and runs no `faces` branch, which is how the reprocess works. The scores are stored on the
+face's own row (`faces.eyes_closed`, `faces.smile`), and the counts a filter or a cull needs, made from them with the cuts
+of `src/domain/face_expressions.py`, in `photo_face_traits` (a photo with no face has a row of zeros, so "no face" and
+"not judged" differ). Landmarks are never stored or logged. The whole branch is under the faces switch: with faces off
+no score is computed, written or served.
+
 **The pose model.** The `pose` branch runs Ultralytics' YOLO26 small pose model (`OP_POSE_MODEL`, default
 `yolo26_small_pose`; 17 COCO key points, rows of 6 + 3 x 17 values) beside the detector. The install's `pose` group
 converts the published checkpoint like every other model; the engine does not preload it and loads it on first use,
@@ -88,7 +109,7 @@ is `read_by_key` in `contracts/json/frame_engine_v1.json`.
 
 ## Video frames on the card
 
-A video is analysed on two threads (`engine/crates/frame_engine/src/video/analyser.rs`): the
+A video is analyzed on two threads (`engine/crates/frame_engine/src/video/analyser.rs`): the
 decode side turns each decoded frame into a model input, the track side settles the answers. The decode side
 never waits for the card for a convert.
 
@@ -134,7 +155,8 @@ The plan is not a constant. Every project has a processing choice (`src/domain/p
 `project_settings.processing`, read and written through `GET`/`PUT .../processing`; none stored reads as `full`).
 `ingest_library_settings.project_recipe` reads it once per request or job and builds the `IngestRecipe`
 (`ingest_recipe.py`); a service is always given its recipe. The engine branches of the plan are exactly the ones the
-choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` with `face_embed`, `ocr`, `signals`):
+choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` with `face_embed` and `expressions`,
+`ocr`, `signals`):
 
 - A plan with `detect` off needs no detector and no letterbox fill, and asks for no crops or crop vectors.
 - A plan with `embed_frame` off makes no whole-photo vector (it is neither computed nor stored).
@@ -147,7 +169,13 @@ choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` w
   objects), `clustering` (new objects are placed in the serving partition), `near_duplicates` (the writers of
   `near_dup_pending` mark photos, once, in `near_duplicates/pending.py`).
 - A stage left out writes a `skipped` ledger row with the reason `stage_off` (`face_detector`, `text_reader`,
-  `detector`, `signals`), which the reprocess selector `analysis_skipped` finds again when the stage is turned on.
+  `detector`, `signals`, and while faces are on `face_expressions`), which the reprocess selector `analysis_skipped`
+  finds again when the stage is turned on.
+- `expressions` is stored like any stage but runs only while the faces switch is on (`switch_needs` of the stage family,
+  `src/domain/stage_choice.py`): with faces off a read drops it and never refuses the stored document, and faces turned
+  on again bring the stored value back. A write that names it above the deployment's faces ceiling is refused
+  (`faces_disabled`). A face a person drew has no detector points and is not judged. A refresh of a photo with the stage
+  off leaves the scores its faces have as they are (the face rows are written without the two columns).
 - The plate pass (`library_plate_text`) does nothing while `detect` is off, and never lists a photo stored with
   `detect` off: a "no vehicle" it never looked for is not stored.
 

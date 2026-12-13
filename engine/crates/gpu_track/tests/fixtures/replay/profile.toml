@@ -1,0 +1,5 @@
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../nvidia/replay_group.yml"
+reid = "enc"

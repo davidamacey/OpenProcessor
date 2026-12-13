@@ -27,7 +27,8 @@ use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::exiftool::{ExifToolError, ExifToolPool};
-use crate::sidecar::location::{LocationChoice, LocationError, rewrite_copy};
+use crate::sidecar::export::{ExportRequest, export_copy};
+use crate::sidecar::location::{LocationChoice, LocationError};
 
 /// The tags a read of a motion photo asks ExifTool for.
 pub const MOTION_TAGS: [&str; 4] = [
@@ -371,7 +372,7 @@ pub async fn take_clip(
 /// on an iPhone), and the clip is a copy this product keeps and serves, so it must not carry what
 /// the library's location policy may drop from the photo
 /// (<https://exiftool.org/TagNames/QuickTime.html>). The rewrite is
-/// [`rewrite_copy`] with `drop`: ExifTool's `-o` copy, read
+/// [`export_copy`] with `drop`: ExifTool's `-o` copy, read
 /// back for any `Location` tag. `scratch` is an empty folder the caller removes.
 ///
 /// # Errors
@@ -386,13 +387,23 @@ pub async fn without_location(
     tokio::fs::write(&source, clip)
         .await
         .map_err(TakeError::Io)?;
-    match rewrite_copy(pool, &source, &out, LocationChoice::Drop).await {
+    match export_copy(
+        pool,
+        &source,
+        &out,
+        &ExportRequest::place_only(LocationChoice::Drop),
+    )
+    .await
+    {
         Ok(()) => tokio::fs::read(&out).await.map(Some).map_err(TakeError::Io),
         Err(
             LocationError::LocationRemains(_)
             | LocationError::DetailsRemain(_)
             | LocationError::ExifTool(ExifToolError::NotCreated)
-            | LocationError::BadPosition,
+            | LocationError::BadPosition
+            | LocationError::Refused(_)
+            | LocationError::Tags(_)
+            | LocationError::Io(_),
         ) => Ok(None),
         Err(LocationError::ExifTool(e)) => Err(TakeError::ExifTool(e)),
     }

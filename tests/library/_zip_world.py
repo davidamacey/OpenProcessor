@@ -10,10 +10,10 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from src.clients.photo_path import LocationCopied, SidecarWritten
+from src.clients.photo_path import ExportCopied, SidecarWritten
 from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos import library_zip as zip_repo
-from src.services.library import zip_job
+from src.services.library import export_tags, zip_job, zip_redaction, zip_tags
 
 
 if TYPE_CHECKING:
@@ -72,31 +72,37 @@ class Store:
 
 
 class Front:
-    """A front that rewrites a copy as ``<marker>:<original>`` into the store (the real one runs ExifTool)."""
+    """A front that makes a copy as ``<marker>:<original reversed>`` into the store (the real one runs ExifTool): a tagged
+    copy ends with ``|tags=<json>`` and a copy with a position with ``|position=<json>``. ``failing_tags`` makes a
+    request that carries tags fail, as ExifTool does for a format it cannot write."""
 
     def __init__(self, store: Store, fail: set[str] | None = None) -> None:
         self.store, self.fail = store, fail or set()
+        self.failing_tags = False
         self.copies: list[str] = []
         self.asked: list[Any] = []
         self.sidecars_written = 0
 
-    async def location_copy(self, project_key: int, items: Any) -> list[Any]:
+    async def export_copy(self, project_key: int, items: Any) -> list[Any]:
         assert project_key == PROJECT_KEY
         out: list[Any] = []
         for i in items:
             self.asked.append(i)
             assert i.destination.startswith('store/projects/'), (
                 i.destination
-            )  # LocationCopyItem's contract
-            if i.key in self.fail:
+            )  # ExportCopyItem's contract
+            if i.key in self.fail or (self.failing_tags and i.tags):
                 out.append(PhotoPathError(i.key, 'failed', 'unavailable'))
                 continue
             original = self.store.open_read(i.key).read()
-            self.store.reserve_path(i.destination).write_bytes(
-                f'{i.location}:'.encode() + original[::-1]
-            )
+            body = f'{i.location}:'.encode() + original[::-1]
+            if i.tags:
+                body += b'|tags=' + json.dumps(dict(i.tags), sort_keys=True).encode()
+            if i.position:
+                body += b'|position=' + json.dumps(dict(i.position), sort_keys=True).encode()
+            self.store.reserve_path(i.destination).write_bytes(body)
             self.copies.append(i.key)
-            out.append(LocationCopied(i.key, i.destination, 1))
+            out.append(ExportCopied(i.key, i.destination, 1))
         return out
 
     async def sidecar(self, project_key: int, items: Any) -> list[Any]:
@@ -161,6 +167,20 @@ def build_world(
     async def no_sidecar_rows(_session: Any, keys: Any) -> list[Any]:
         return []
 
+    async def no_redaction(*_a: Any, **_k: Any) -> dict[int, Any]:
+        return {}
+
+    async def context(*_a: Any, **_k: Any) -> export_tags.ExportContext:
+        return export_tags.ExportContext(
+            faces_on=True, faces_action='show', face_regions_export=False
+        )
+
+    async def no_faces(*_a: Any, **_k: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(zip_redaction, 'slice_sources', no_redaction)
+    monkeypatch.setattr(zip_job.export_tags, 'read_context', context)
+    monkeypatch.setattr(export_tags.faces_repo, 'named_faces', no_faces)
     monkeypatch.setattr(zip_job.repo, 'photo_files', photo_files)
     monkeypatch.setattr(zip_job, 'bound_job_project', bound)
     monkeypatch.setattr(zip_job, 'read_location_policy', policy)
@@ -169,7 +189,7 @@ def build_world(
     monkeypatch.setattr(zip_job, 'build_rooted_store', lambda _paths: store)
     monkeypatch.setattr(zip_job, 'storage_root_paths', lambda: None)
     monkeypatch.setattr(zip_job, 'get_photo_path_client', lambda: world.front)
-    monkeypatch.setattr(zip_job.sidecar_repo, 'sidecar_rows', no_sidecar_rows)
+    monkeypatch.setattr(zip_tags.sidecar_repo, 'sidecar_rows', no_sidecar_rows)
     return world
 
 

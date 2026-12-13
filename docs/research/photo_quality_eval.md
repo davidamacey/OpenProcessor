@@ -241,3 +241,128 @@ registered point. E2 adds nothing over E0 or E1 on CEW. Speeds were measured on 
 reported as results. The burst question (which frame people prefer) stays open until HUST-LEBW is in hand. No model reaches the bar in all 10 directions: E0, E1 and E2 pass 7 of 10 at best and the best eye-crop model (ViT-B/16) 6 of 10; the `eyes_open` deletion (lane R5B-DEL) is held.
 
 Raw outputs: archived privately, outside the repository (the R5 and R5b runs).
+
+## R5c: closed eyes, a re-fit of the operating point (12 December 2026, numbers only)
+
+A re-fit on the same data; second look.
+
+Registered before any scoring in the culling and photo-quality plan (`docs/design/v080_rust/17_culling_and_photo_quality_plan.md`, section 3.1, 12 December 2026); the table is copied word for word:
+
+| Item | Value |
+|---|---|
+| Data | CEW, the R5b protocol: 2,386 usable faces (1,160 closed, 1,226 open). The landmarker's largest face of 64 px or more. A face is closed only when both eyes are closed; closed is the positive class |
+| Scores | The archived per-face E0 scores from R5b: closed score = the lower of `eyeBlinkLeft` and `eyeBlinkRight`. If the archive lacks per-face scores, they are re-extracted with `scripts/research/photo_quality/eyes.py` (MediaPipe 1.3.0, as R5b), CPU only |
+| Arm | **E0 only.** E1 (eye aspect ratio) is reported beside it and decides nothing. Choosing between arms after scoring would be a second test |
+| Threshold rule | On the fit half: the threshold with the highest recall at precision **at least 0.95** (on a tie, the higher threshold). Scored on the other half. 5 split seeds, both directions, 10 half-directions, splits exactly as R5 |
+| Bar (unchanged from R5, never widened) | Precision at least 0.90 **and** recall at least 0.80 on the scoring half, in **all 10** half-directions. Share of faces not found at most 0.10 |
+| Reported | Per direction: precision, recall, Wilson 95% intervals. The recall this costs against R5b's mean of 0.970. The full-set cut at precision 0.95, which becomes `EYES_CLOSED_CUT` |
+| Smile | Not refitted. Cut 0.3236 (R5, full `genki4k`, best accuracy; the line passed at 0.937 to 0.949). Re-checked on the product path in Q3 |
+
+Scores: the archive held no per-face scores, so they were re-extracted by `scripts/research/photo_quality/eyes_refit.py extract`, which runs the `eyes.py` landmarker and CEW loop (`eyes.cew_rows`, the code of the R5 run): MediaPipe 1.3.0, the R5 `face_landmarker.task`, CPU, CEW read from its copy on the NAS. 2,423 images, not found 1.49%, 2,386 usable faces (1,160 closed, 1,226 open), the counts of R5b. Arm E0 decides; E1 is reported beside it.
+
+### E0 per half-direction (threshold fitted on one half at precision at least 0.95, scored on the other; 1,193 faces per scoring half)
+
+| Seed | Fit half, scoring half | Threshold | Precision (Wilson 95%) | Recall (Wilson 95%) | Meets the bar |
+|---|---|---|---|---|---|
+| 0 | A, B | 0.3379 | 0.945 (0.923 to 0.961) | 0.945 (0.923 to 0.961) | yes |
+| 0 | B, A | 0.3576 | 0.957 (0.937 to 0.971) | 0.934 (0.911 to 0.952) | yes |
+| 1 | A, B | 0.3300 | 0.939 (0.917 to 0.956) | 0.955 (0.935 to 0.969) | yes |
+| 1 | B, A | 0.3607 | 0.961 (0.941 to 0.974) | 0.933 (0.909 to 0.950) | yes |
+| 2 | A, B | 0.3402 | 0.947 (0.926 to 0.963) | 0.930 (0.906 to 0.948) | yes |
+| 2 | B, A | 0.3506 | 0.953 (0.933 to 0.968) | 0.950 (0.929 to 0.965) | yes |
+| 3 | A, B | 0.3286 | 0.935 (0.912 to 0.952) | 0.949 (0.928 to 0.964) | yes |
+| 3 | B, A | 0.3671 | 0.966 (0.948 to 0.978) | 0.920 (0.895 to 0.939) | yes |
+| 4 | A, B | 0.3395 | 0.944 (0.922 to 0.960) | 0.942 (0.920 to 0.959) | yes |
+| 4 | B, A | 0.3576 | 0.958 (0.939 to 0.972) | 0.935 (0.913 to 0.953) | yes |
+
+### Summary
+
+| Item | Value |
+|---|---|
+| E0 half-directions meeting the bar | 10 of 10 |
+| E0 precision, lowest on a scoring half | 0.935 |
+| E0 recall, mean / lowest | 0.939 / 0.920 |
+| Recall cost against R5b's mean of 0.970 | 0.031 (0.970 to 0.939) |
+| Share of faces not found | 1.49% (bar at most 10%) |
+| E0 full-set cut at precision 0.95 (`EYES_CLOSED_CUT`) | 0.3456573486328125: precision 0.951 (0.937 to 0.962), recall 0.941 (0.925 to 0.953), 1,091 of 1,147 predicted closed faces are closed, on all 2,386 faces |
+
+### E1 beside it (decides nothing)
+
+Score: minus the larger of the two eyes' aspect ratios (Soukupova and Cech, CVWW 2016) from the same landmarks; the R5b code for E1 was not archived, so this is a re-implementation.
+
+| Seed | Fit half, scoring half | Threshold | Precision (Wilson 95%) | Recall (Wilson 95%) | Meets the bar |
+|---|---|---|---|---|---|
+| 0 | A, B | -0.1469 | 0.961 (0.941 to 0.974) | 0.926 (0.902 to 0.945) | yes |
+| 0 | B, A | -0.1546 | 0.945 (0.923 to 0.961) | 0.948 (0.927 to 0.963) | yes |
+| 1 | A, B | -0.1518 | 0.947 (0.925 to 0.962) | 0.947 (0.925 to 0.962) | yes |
+| 1 | B, A | -0.1493 | 0.955 (0.935 to 0.970) | 0.926 (0.901 to 0.944) | yes |
+| 2 | A, B | -0.1539 | 0.942 (0.919 to 0.958) | 0.942 (0.919 to 0.958) | yes |
+| 2 | B, A | -0.1453 | 0.964 (0.946 to 0.977) | 0.938 (0.915 to 0.955) | yes |
+| 3 | A, B | -0.1607 | 0.934 (0.911 to 0.952) | 0.948 (0.926 to 0.963) | yes |
+| 3 | B, A | -0.1469 | 0.963 (0.944 to 0.976) | 0.930 (0.907 to 0.948) | yes |
+| 4 | A, B | -0.1597 | 0.938 (0.916 to 0.955) | 0.956 (0.936 to 0.970) | yes |
+| 4 | B, A | -0.1486 | 0.958 (0.938 to 0.971) | 0.927 (0.903 to 0.945) | yes |
+
+E1: 10 of 10 half-directions meet the bar; lowest precision 0.934; mean recall 0.939; full-set cut -0.15177529470662188 (precision 0.950, recall 0.941).
+
+Verdict (wording rule of plan section 3.1): **passes the R5 bar after a re-fit**. All 10 E0 half-directions meet precision at least 0.90 and recall at least 0.80, and the not-found share is under 0.10. This is not written "passes the registered bar": the fitted precision of 0.95 was chosen after the R5b shortfall was seen, and the 10 half-directions are 5 splits of the same faces.
+
+Reproduce (from the repo root; the research venv holds mediapipe 1.3.0 and numpy 2.5.5):
+
+```bash
+python -m scripts.research.photo_quality.eyes_refit extract --model face_landmarker.task --root CEW_DIR --out ROWS.json
+python -m scripts.research.photo_quality.eyes_refit refit --rows ROWS.json
+```
+
+### Q3 and QB: the product path and the blink bursts (registered 12 December 2026, numbers pending)
+
+Registered before any scoring in the culling and photo-quality plan (`docs/design/v080_rust/17_culling_and_photo_quality_plan.md`, section 3.3, 12 December 2026); the rows are copied word for word. Q3 checks **pipeline equivalence** (SCRFD, our crop and our runtime, with the cut frozen at `EYES_CLOSED_CUT` 0.3456573486328125 and `SMILE_CUT` 0.3236); it is not a test of the cut on new data. QB is the new data.
+
+| Row | Compared | Bar |
+|---|---|---|
+| A-R3 (rung 3) | native FP32 against the LiteRT FP32 reference, captured uint8 crops | landmarks max abs at most 1e-3 crop px; blendshape scores max abs at most 1e-4; BI-1 (two runs, batch 1 against 8, bit-identical) |
+| A-R4 (rung 4) | native FP16 against native FP32 on CEW and `genki4k` faces | `eyes_closed`, `smile` max abs at most 0.01; the decision at each cut identical on at least 0.995 of judged faces |
+| A-C1 crop parity | on every CEW image both find: MediaPipe's own Face Landmarker (`mediapipe` 1.3.0, CPU, its own detector and crop) against our path (SCRFD, `landmark_crop`, native FP32 models); the 478 landmarks mapped back into image coordinates | landmark error normalised by the inter-ocular distance: median at most 0.02 and 95th percentile at most 0.05 [P]; the `eyes_closed` decision at the frozen cut identical on at least 0.98 of faces [P] |
+| Q3 eyes, pipeline equivalence | each CEW image centred at native size on a 320 x 320 mid-grey canvas, then SCRFD, our crop, the native models and the frozen `EYES_CLOSED_CUT` | SCRFD not-found at most 0.10, counted separately; precision at least 0.90 and recall at least 0.80 over the faces found, on each of the 10 scoring halves of Q0's splits (no fitting; the halves hold fewer faces than Q0's when SCRFD misses some, and the counts are reported) |
+| Q3 eyes, face-size sweep | the same path with each CEW face resized to a side of 64, 128 and 256 px, centred on a mid-grey canvas of 320, 320 and 640 px | the Q3 eyes bar at each size, unchanged |
+| Q3 smile | the same path on `genki4k`, faces of at least 64 px and yaw at most 0.35 rad (`src/domain/face_geometry.py` `yaw_deg`) | agreement at least 0.85 on each scoring half with the frozen `SMILE_CUT` |
+| QB frames (Eyeblink8) | every annotated frame of the 8 Eyeblink8 videos through the product path, sampled at every 3rd frame (10 frames/s, a burst rate); truth: **closed** when both eyes' fully-closed flags are `C`, **open** when the frame is in no blink (blink id `-1`); half-closed blink frames and frames with an eye not visible are left out | precision at least 0.90 and recall at least 0.80 over the pooled frames, with Wilson intervals; per video reported. SCRFD not-found at most 0.10 |
+| QB bursts (Eyeblink8) | each annotated blink as a burst: its frames plus 0.5 s before and after, at 10 frames/s; the `eyes_open` tier then `face_sharpness` pick a top frame | the top frame is truly open (blink id `-1`) in at least 0.95 of bursts [P] |
+
+Results, first sweep (13 December 2026, morning): the native landmarker (`facemesh_v2`) did not load on the card at
+FP16 or FP32 ("step 181: a product's operand, row stride or image stride is not 16-byte aligned"; its two heads
+wrote a 1,435-value FP32 row), so no row that needs it was measured. Lane v8-cq-mesh-align put each head on 16
+bytes of its output row (merged at `c4c18c4937`); the numbers below are the **one allowed re-run** of plan section
+3.3 on that merge (13 December 2026; one RTX 3080 Ti, untimed; the frame engine built from the merge, faces at FP16
+as the product runs them, FP32 only for A-C1's engine side). Numbers only; no bar, cut, `min_side_px`, canvas or
+precision was changed.
+
+| Row | Result | Meets the bar |
+|---|---|---|
+| A-R3 | Landmarks, native FP32 against LiteRT FP32: max abs 4.12e-4 crop px, batch 8 equal to alone, two runs bit-equal (measured on GPU 1 by lane v8-cq-mesh-align with this harness). Blendshape scores against LiteRT on the same points: max abs 3.5e-6, BI-1 batch and repeat bit-identical (first sweep) | PASS |
+| A-R4 | not measured in the re-run (the GPU window closed before the harness chain ran) | not measured |
+| A-C1 crop parity | not measured in the re-run (needs the native landmarker's points through the harness; the GPU window closed) | not measured |
+| Q3 eyes, pipeline equivalence | 10 of 10 scoring halves: precision 0.930 to 0.952 (lowest Wilson 95% 0.907 to 0.948), recall 0.943 to 0.971 (lowest 0.921 to 0.959); 1,191 to 1,192 judged faces of 1,193 per half, 1 to 2 found and not judged; SCRFD not-found 0.04% (1 of 2,423) | PASS |
+| Q3 eyes, face-size sweep 64 px | SCRFD finds 2,421 of 2,423 (not-found 0.08%), but its boxes on a 64 px image are under `min_side_px` (median side 51.7 px, largest 64.1): 1 face judged in all. Per scoring half 0 or 1 judged face; 5 of 10 halves have none (precision and recall 0) | MISS |
+| Q3 eyes, face-size sweep 128 px | 10 of 10: precision 0.935 to 0.956 (lowest Wilson 0.913 to 0.953), recall 0.953 to 0.967; 1,193 judged per half; not-found 0 | PASS |
+| Q3 eyes, face-size sweep 256 px | 10 of 10: precision 0.945 to 0.961 (lowest Wilson 0.923 to 0.961), recall 0.946 to 0.960; 1,193 judged per half; not-found 0 | PASS |
+| Q3 smile | 2,493 usable faces (judged, at least 64 px, yaw at most 0.35 rad); agreement 0.931 to 0.945 on the 10 halves of 1,246 to 1,247 faces (lowest Wilson 95% 0.916 to 0.944) | PASS |
+| QB frames (Eyeblink8) | 23,006 labelled frames of 23,665 sampled (every 3rd frame), all judged, not-found 0: pooled precision 0.742 (Wilson 95% 0.709 to 0.772), recall 0.972 (0.955 to 0.983), 552 true closed frames. Per video precision / recall: 1: 0.458 / 0.974; 2: 0.990 / 0.975; 3: 0.785 / 0.911; 4: 0.617 / 0.974; 8: 0.377 / 0.952; 9: 0.962 / 0.974; 10: 0.946 / 1.000; 11: 0.568 / 1.000 | MISS (precision) |
+| QB bursts (Eyeblink8) | 408 bursts, every one with a judged frame: the top frame is open in 364, share 0.892 (Wilson 95% 0.858 to 0.919) | MISS |
+
+QB is the new data the eyes decision rests on, and it misses: on video frames of 4 people at about 140 px, the
+frozen cut calls many open frames closed (precision 0.742 pooled, 0.377 to 0.990 by video), and the burst pick keeps
+an open frame on top in 0.892 of blinks, under 0.95. The 64 px size misses because the sweep's 64 px image holds
+a face box smaller than the branch's 64 px floor, so the branch judges almost nothing; the floor was not moved.
+
+Q0's rows were re-extracted for Q3's halves (`eyes_refit extract`, MediaPipe 1.3.0 CPU) and reproduce R5c exactly:
+2,423 images, 2,386 usable faces, 10 of 10 half-directions, full-set cut 0.3456573486328125.
+
+**The eyes decision (plan section 3.3).** The "Eyes closed" culling reason and the `eyes` filter are built only when
+Q0, every Q3 eyes row, A-C1 and QB frames pass: QB frames and the 64 px sweep miss, so **neither is built** (lane
+CQ9's `eyes` filter comes out). The `eyes_open` tier keeps a default weight of 1 only when QB bursts passes: it
+misses, so **`eyes_open` defaults to 0** (a person may turn it on). The scores are still computed and stored with
+faces on. This was the one allowed re-run; the plan's fail branch applies and no bar moves. Smile passes Q3 on the
+product path; its ranking weights stay 0 as section 3.5 sets them.
+
+Reproduce: `scripts/research/photo_quality/product_path.py` collects each set through the frame engine (`collect cew|genki|eyeblink8|mesh`, with `--side 64|128|256` for the sweep) and scores Q3 and QB against the bars above (`score q3-eyes|q3-sweep|q3-smile|qb-frames|qb-bursts ROWS.json --eyes-cut 0.3456573486328125 --smile-cut 0.3236`, with `--q0-rows` for Q3 eyes). `scripts/research/photo_quality/mesh_parity.py` scores A-R3, A-R4 and A-C1 against the `expressions` profile of `scripts/bench/parity_gates.json`: `mediapipe` adds MediaPipe's own side to the `mesh` rows, `crops` cuts the branch's landmarker crops from the engine's boxes and points, `litert` runs the LiteRT FP32 reference, `points` makes the blendshape input of a native mesh, and `r3`, `r4`, `c1` judge the files the harness `engine/crates/faces_rs/tests/real_model_gpu.rs` (kinds `facemesh` and `blendshape`) writes.

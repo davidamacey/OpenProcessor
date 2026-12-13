@@ -12,11 +12,8 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
-
 from src.config.project_context import current_project
-from src.db.models.projects import Project
-from src.db.repos import classes as repo
+from src.db.repos import classes as repo, projects as projects_repo
 from src.db.repos.classes import ClassRegistryError
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.class_registry import ClassRegistryFile, RegistryClassEntry
@@ -72,9 +69,7 @@ async def project_id_for(slug: str) -> uuid.UUID:
         async_session_factory()() as session,
         deployment_tx(session, 'resolve a project slug to its id for the class registry'),
     ):
-        pid = (
-            await session.execute(select(Project.id).where(Project.slug == slug))
-        ).scalar_one_or_none()
+        pid = await projects_repo.id_for_slug(session, slug)
     if pid is None:
         raise ClassRegistryError(f'unknown project {slug!r}')
     _project_ids[slug] = pid

@@ -75,10 +75,14 @@ class PlateTextReading(LibraryResponse):
 class PhotoPlateTextReadings(LibraryResponse):
     """The photo's readings, vehicle by vehicle in key order, boxes in reading order; bounded."""
 
-    model_config = example(image_id=IMAGE_ID, readings=[sample(PlateTextReading)])
+    model_config = example(image_id=IMAGE_ID, readings=[sample(PlateTextReading)], hidden=False)
 
     image_id: str
     readings: list[PlateTextReading]
+    hidden: bool = Field(
+        default=False,
+        description='True while the in-app display action of plates is `blur` or `hide`: `readings` is empty.',
+    )
 
 
 class PlateTextCorrection(LibraryWire):

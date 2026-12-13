@@ -115,6 +115,8 @@ export interface AdminUsersQuery {
 }
 
 export interface Album {
+  redact: RedactBox[];
+  redact_pending: boolean;
   album_id: string;
   kind: string;
   title: string;
@@ -600,6 +602,8 @@ export interface CalendarAccounts {
 }
 
 export interface CalendarAlbumCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   smart_album_id: string;
   title: string;
   state: string;
@@ -739,6 +743,31 @@ export interface CalendarSourcesPatch {
   sources: CalendarSourceToggle[];
 }
 
+export interface Camera {
+  camera_id: string;
+  name: string;
+  serial_suffix: string | null;
+  segments: ShownSegment[];
+  revision: number;
+}
+
+export interface CameraClockEdit {
+  segments: ClockSegment[];
+  expected_revision: number;
+  dry_run: boolean;
+}
+
+export interface CameraClockResult {
+  dry_run: boolean;
+  camera: Camera;
+  n_photos: number;
+  own_time_photos: number;
+  reach: string;
+  sentence: string;
+  op_id: string | null;
+  job_id: string | null;
+}
+
 export interface CameraRow {
   make: string | null;
   model: string | null;
@@ -749,6 +778,11 @@ export interface CameraRow {
   offsets: Record<string, number>;
   first_taken: string | null;
   last_taken: string | null;
+}
+
+export interface Cameras {
+  cameras: Camera[];
+  next_cursor: string | null;
 }
 
 export interface CandidateEvidence {
@@ -894,11 +928,31 @@ export interface ClearFailedRequest {
   confirm_count: number;
 }
 
+export interface ClockFromPair {
+  camera_id: string;
+  offset_seconds: number;
+  words: string;
+  sentence: string;
+}
+
+export interface ClockPairRequest {
+  reference_image_id: string;
+  image_id: string;
+}
+
+export interface ClockSegment {
+  raw_from: string | null;
+  raw_to: string | null;
+  offset_seconds: number;
+}
+
 export interface CollageOptions {
   kind: string;
 }
 
 export interface CollectionHit {
+  redact: RedactBox[];
+  redact_pending: boolean;
   kind: string;
   kind_label: string;
   collection_id: string;
@@ -954,6 +1008,7 @@ export interface ColourPhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -970,6 +1025,28 @@ export interface ColourPhotosQuery {
 export interface CommentCreate {
   body: string;
   image_id: string | null;
+}
+
+export interface CompareFact {
+  label: string;
+  value: string;
+  text: string;
+}
+
+export interface CompareMember {
+  image_id: string;
+  width: number;
+  height: number;
+  levels: ImageLevel[];
+  focus: FocusTarget[];
+  taken: string | null;
+  facts: CompareFact[];
+  redact: RedactBox[];
+  redact_pending: boolean;
+}
+
+export interface CompareResponse {
+  members: CompareMember[];
 }
 
 export interface CompleteData {
@@ -1048,6 +1125,8 @@ export interface CullingSuggestion {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   suggest: string;
   reasons: CullingReason[];
 }
@@ -1085,6 +1164,7 @@ export interface CullingSuggestionsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -1198,6 +1278,8 @@ export interface EncoderProgress {
 }
 
 export interface Event {
+  redact: RedactBox[];
+  redact_pending: boolean;
   event_id: string;
   kind: string;
   title: string;
@@ -1215,6 +1297,8 @@ export interface Event {
 }
 
 export interface EventCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   event_id: string;
   kind: string;
   title: string;
@@ -1283,6 +1367,7 @@ export interface EventsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -1332,6 +1417,8 @@ export interface ExclusionCandidatePhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   evidence: CandidateEvidence[];
 }
 
@@ -1441,6 +1528,23 @@ export interface ExpiryChoice {
   default: boolean;
 }
 
+export interface ExportTemplate {
+  creator: string | null;
+  rights: string | null;
+  credit: string | null;
+  usage_terms: string | null;
+  revision: number;
+  json_schema: Record<string, unknown>;
+}
+
+export interface ExportTemplatePut {
+  creator: string | null;
+  rights: string | null;
+  credit: string | null;
+  usage_terms: string | null;
+  expected_revision: number;
+}
+
 export interface FaceActRequest {
   face_ids: string[] | null;
   select: FaceSelect | null;
@@ -1523,6 +1627,7 @@ export interface FacetsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -1569,7 +1674,40 @@ export interface FeaturedPhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   years_ago: number;
+}
+
+export interface FocusCause {
+  code: string;
+  sentence: string;
+}
+
+export interface FocusLegend {
+  soft: string;
+  sharp: string;
+}
+
+export interface FocusMap {
+  cols: number;
+  rows: number;
+  cells: number[];
+  regions: FocusRegion[];
+  cause: FocusCause | null;
+  legend: FocusLegend;
+}
+
+export interface FocusRegion {
+  kind: string;
+  box: number[];
+  label: string;
+}
+
+export interface FocusTarget {
+  kind: string;
+  box: number[];
+  label: string;
 }
 
 export interface FolderNode {
@@ -1811,6 +1949,12 @@ export interface IcsUrlRequest {
   url: string;
 }
 
+export interface ImageLevel {
+  url: string;
+  width: number;
+  height: number;
+}
+
 export interface ImportBatchRequest {
   items: ImportItem[];
 }
@@ -1892,6 +2036,8 @@ export interface ItemFilter {
   review_dismissed: boolean | null;
   audit_outcome: string[];
   min_blur_ratio: number | null;
+  min_box_sharpness: number | null;
+  max_box_exposure: number | null;
   classifier_conf_lt: number | null;
   item_text: string | null;
   region_text: string | null;
@@ -2058,6 +2204,7 @@ export interface LibraryFilter {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -2085,6 +2232,8 @@ export interface LibraryOperations {
   total_capped: boolean;
   total_unknown: boolean;
   operations: OperationRow[];
+  undo_note: string;
+  kind_options: LabelledChoice[];
 }
 
 export interface LibraryRule {
@@ -2350,6 +2499,8 @@ export interface MeaningGroup {
 }
 
 export interface MeaningItem {
+  redact: RedactBox[];
+  redact_pending: boolean;
   meaning_id: string;
   name: string;
   label: string;
@@ -2451,6 +2602,8 @@ export interface MemoriesQuery {
 }
 
 export interface Memory {
+  redact: RedactBox[];
+  redact_pending: boolean;
   memory_id: string;
   kind: string;
   title: string;
@@ -2506,6 +2659,8 @@ export interface MemoryCandidate {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   mark: string | null;
 }
 
@@ -2521,6 +2676,8 @@ export interface MemoryCandidatesQuery {
 }
 
 export interface MemoryCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   memory_id: string;
   kind: string;
   title: string;
@@ -2583,6 +2740,8 @@ export interface MemoryPhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   moment: VideoMoment | null;
   role: string;
   caption: string | null;
@@ -2658,6 +2817,8 @@ export interface MomentTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   moment: VideoMoment | null;
 }
 
@@ -2729,6 +2890,7 @@ export interface NeighboursQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -2809,6 +2971,17 @@ export interface OpSample {
   after: Record<string, string | number | boolean | null>;
 }
 
+export interface OperationDetail {
+  op_id: string;
+  kind: string;
+  label: string;
+  created_at: string;
+  n_media: number;
+  undone: boolean;
+  photos: PhotoTile[];
+  next_cursor: string | null;
+}
+
 export interface OperationRow {
   op_id: string;
   kind: string;
@@ -2816,6 +2989,13 @@ export interface OperationRow {
   created_at: string;
   n_media: number;
   undone: boolean;
+}
+
+export interface OperationsQuery {
+  cursor: string | null;
+  limit: number;
+  kinds: string[] | null;
+  mine: boolean;
 }
 
 export interface Outbound {
@@ -3048,6 +3228,7 @@ export interface PersonPhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -3155,6 +3336,8 @@ export interface PhoneScreenWords {
 }
 
 export interface PhotoAlong {
+  redact: RedactBox[];
+  redact_pending: boolean;
   image_id: string;
   thumbnail_url: string;
   taken_utc: string;
@@ -3206,6 +3389,12 @@ export interface PhotoDetail {
   hdr_kind: string | null;
   hdr_label: string | null;
   phone_hints: PhotoHint[];
+  redact: RedactBox[];
+  redact_pending: boolean;
+  faces_hidden: boolean;
+  focus: FocusTarget[];
+  levels: ImageLevel[];
+  quality_facts: CompareFact[];
 }
 
 export interface PhotoFaceDrawRequest {
@@ -3280,6 +3469,8 @@ export interface PhotoNeighbours {
   after_thumbnail_urls: string[];
   before_preview_urls: string[];
   after_preview_urls: string[];
+  before_redactions: PictureRedaction[];
+  after_redactions: PictureRedaction[];
   position: number | null;
   total: number;
   total_capped: boolean;
@@ -3296,11 +3487,13 @@ export interface PhotoPlateText {
   state: string;
   count: number;
   to_check: number;
+  hidden: boolean;
 }
 
 export interface PhotoPlateTextReadings {
   image_id: string;
   readings: PlateTextReading[];
+  hidden: boolean;
 }
 
 export interface PhotoRow {
@@ -3366,6 +3559,8 @@ export interface PhotoTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
 }
 
 export interface PhotoV2DeleteLine {
@@ -3384,6 +3579,11 @@ export interface PhotosViewedRequest {
   image_ids: string[];
 }
 
+export interface PictureRedaction {
+  redact: RedactBox[];
+  redact_pending: boolean;
+}
+
 export interface PinSet {
   pin: string;
 }
@@ -3393,6 +3593,8 @@ export interface PinUnlock {
 }
 
 export interface PlaceEntry {
+  redact: RedactBox[];
+  redact_pending: boolean;
   key: string;
   name: string;
   photo_count: number;
@@ -3452,6 +3654,7 @@ export interface PlacesQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -3481,11 +3684,6 @@ export interface PlateTextDraw {
   text: string;
 }
 
-export interface PlateTextErrorDetail {
-  error: string;
-  message: string;
-}
-
 export interface PlateTextEstimate {
   photos: number;
   sentence: string;
@@ -3506,22 +3704,6 @@ export interface PlateTextGroups {
   total_unknown: boolean;
   effective_mode: string;
   groups: PlateTextGroup[];
-}
-
-export interface PlateTextPolicy {
-  mode: string;
-  ceiling: string;
-  effective_mode: string;
-  modes_offered: string[];
-  raw_retention_days: number | null;
-  revision: number;
-  purge_job_id: string | null;
-}
-
-export interface PlateTextPolicyUpdate {
-  mode: string;
-  raw_retention_days: number | null;
-  expected_revision: number;
 }
 
 export interface PlateTextPurge {
@@ -3635,6 +3817,8 @@ export interface PrintCandidate {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   ppi: number;
   ppi_level: string;
   ppi_words: string;
@@ -3646,6 +3830,8 @@ export interface PrintCandidates {
 }
 
 export interface PrintCard {
+  redact: RedactBox[];
+  redact_pending: boolean;
   print_id: string;
   kind: string;
   title: string;
@@ -3786,6 +3972,8 @@ export interface PrintSize {
 }
 
 export interface PrintSlot {
+  redact: RedactBox[];
+  redact_pending: boolean;
   slot_id: string;
   box_mm: number[];
   image_id: string | null;
@@ -3855,6 +4043,33 @@ export interface PrintsOptions {
   kind: string;
   size_ids: string[];
   border_mm: number;
+}
+
+export interface PrivacyErrorDetail {
+  error: string;
+  message: string;
+}
+
+export interface PrivacySettings {
+  plate_mode: string;
+  ceiling: string;
+  effective_mode: string;
+  modes_offered: string[];
+  raw_retention_days: number | null;
+  faces: SurfaceActions;
+  plates: SurfaceActions;
+  faces_enabled: boolean | null;
+  outbound_covers: boolean;
+  revision: number;
+  purge_job_id: string | null;
+}
+
+export interface PrivacyUpdate {
+  plate_mode: string;
+  raw_retention_days: number | null;
+  faces: SurfaceActions;
+  plates: SurfaceActions;
+  expected_revision: number;
 }
 
 export interface ProbeAudio {
@@ -4056,7 +4271,7 @@ export interface RepresentativeBox {
   crop_id: string;
   box_id: string;
   bbox_norm: number[];
-  thumbnail_url: string;
+  thumbnail_url: string | null;
   same_text_as: string;
 }
 
@@ -4214,6 +4429,7 @@ export interface SearchQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -4262,6 +4478,8 @@ export interface SearchTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   moment: VideoMoment | null;
   score: number;
 }
@@ -4607,6 +4825,10 @@ export interface SharedPhoto {
   preview_url: string;
   full_url: string;
   download_url: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  playback_url: string | null;
+  picture_pending: boolean;
   taken: string | null;
   added_by: AddedBy | null;
   can_remove: boolean;
@@ -4621,6 +4843,10 @@ export interface SharedPhotoDetail {
   preview_url: string;
   full_url: string;
   download_url: string | null;
+  media_kind: string;
+  duration_s: number | null;
+  playback_url: string | null;
+  picture_pending: boolean;
   taken: string | null;
   added_by: AddedBy | null;
   can_remove: boolean;
@@ -4650,9 +4876,28 @@ export interface SharedRemove {
   image_ids: string[];
 }
 
+export interface SharedVideoPlayback {
+  state: string;
+  file_url: string | null;
+  poster_url: string;
+  duration_s: number | null;
+  width: number | null;
+  height: number | null;
+  mime: string | null;
+  words: string | null;
+  retry_after_s: number | null;
+}
+
 export interface SharedWithMe {
   albums: SharedAlbum[];
   sentence: string | null;
+}
+
+export interface ShownSegment {
+  raw_from: string | null;
+  raw_to: string | null;
+  offset_seconds: number;
+  words: string;
 }
 
 export interface SidebarPreferences {
@@ -4677,6 +4922,8 @@ export interface SlotEdit {
 }
 
 export interface SmartAlbum {
+  redact: RedactBox[];
+  redact_pending: boolean;
   smart_album_id: string;
   title: string;
   kind: string;
@@ -4798,6 +5045,8 @@ export interface StackMember {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   rank: number;
   score: number;
   contributions: Record<string, number>;
@@ -4850,6 +5099,7 @@ export interface StacksQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -4912,6 +5162,12 @@ export interface SuggestItem {
 
 export interface SuggestQuery {
   q: string;
+}
+
+export interface SurfaceActions {
+  in_app: string;
+  shares: string;
+  exports: string;
 }
 
 export interface SweepStateWord {
@@ -5039,6 +5295,7 @@ export interface TimelineBucketsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -5102,6 +5359,7 @@ export interface TimelineLocateQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -5165,6 +5423,7 @@ export interface TimelinePhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  smiling: boolean | null;
   event: string[] | null;
   trip: string[] | null;
   folder: string | null;
@@ -5429,6 +5688,8 @@ export interface TrashTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  redact: RedactBox[];
+  redact_pending: boolean;
   trashed_at: string;
   days_left: number;
 }
@@ -5526,6 +5787,8 @@ export interface UserSelf {
 }
 
 export interface Vehicle {
+  redact: RedactBox[];
+  redact_pending: boolean;
   vehicle_id: string;
   text: string;
   photo_count: number;
@@ -5777,6 +6040,10 @@ export interface VideoRedaction {
   next_from_s: number | null;
 }
 
+export interface VideoRedactionQuery {
+  from_s: number;
+}
+
 export interface VideoRow {
   image_id: string;
   file_name: string;
@@ -5791,6 +6058,7 @@ export interface VideoStages {
   faces: boolean;
   embed_frame: boolean;
   ocr: boolean;
+  plates: boolean;
   pose: boolean;
   open_vocab: boolean;
 }
@@ -5895,4 +6163,6 @@ export interface ZipExportRequest {
   parts: LibrarySelection[];
   location: string;
   sidecars: boolean;
+  embed_tags: boolean;
+  raw_sidecars: boolean;
 }

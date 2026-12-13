@@ -9,7 +9,7 @@ the rectangle each one cuts must not move by a rounded pixel) and the optional `
 (:class:`DerivedSpec`: the engine writes the photo's crops and thumbnails to the store and answers
 their names, ``derived_names``). Outputs: ``status``,
 ``decode_route`` and ``branch_status`` always, ``size`` and ``frame`` once the image decoded, then
-each branch's tensors (:data:`BRANCH_OUTPUTS`).
+each branch's tensors (:data:`src.domain.frame_engine_outputs.BRANCH_OUTPUTS`).
 
 ``frame`` (INT32 ``[1]``, 1 to 8) is the EXIF orientation the engine applied to make the pixels
 that the boxes, sizes and crops of the answer are in, and the frame a claim is matched in. A JPEG
@@ -37,7 +37,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
-from src.domain import frame_engine_line_reader as reader_spec
+from src.domain import frame_engine_line_reader as reader_spec, frame_engine_outputs as engine_out
 from src.domain.decode_route import GPU
 from src.domain.frame_engine_branch_status import (
     BranchState,
@@ -58,7 +58,18 @@ from src.domain.frame_engine_detectors import (
     PoseSpec,
     RegionDetectorSpec,
 )
-from src.domain.frame_engine_faces import MAX_FACE_REGIONS, FaceSpec, Region, face_regions
+from src.domain.frame_engine_faces import (
+    DEFAULT_EXPRESSION_BATCH,
+    DEFAULT_MIN_SIDE_PX,
+    MAX_FACE_REGIONS,
+    MAX_GIVEN_FACES,
+    ExpressionSpec,
+    FaceSpec,
+    GivenFace,
+    Region,
+    face_regions,
+    given_faces,
+)
 from src.domain.frame_engine_suppression import parse_suppression
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
@@ -80,73 +91,6 @@ BOXES = 'boxes'
 #: their names as ``derived_names`` and leaves out ``crop_jpegs`` and ``derivative_jpegs``.
 DERIVED = 'derived'
 
-# Outputs, with their KServe datatypes
-STATUS = 'status'
-DECODE_ROUTE = 'decode_route'
-FRAME = 'frame'
-BRANCH_STATUS = 'branch_status'
-SIZE = 'size'
-DET_BOXES = 'det_boxes'
-DET_SCORES = 'det_scores'
-DET_CLASSES = 'det_classes'
-#: Per kept box, the index of the detector that gave it (0 is the main one).
-DET_SOURCE = 'det_source'
-LETTERBOX = 'letterbox'
-#: One ``[scale, pad_w, pad_h]`` row per detector of the plan, in plan order (row 0 equals
-#: ``letterbox``); a detector that failed has a zero row.
-DET_LETTERBOX = 'det_letterbox'
-#: A JSON list ``[{"detector": 2, "error": "<text>"}]`` of the later detectors that failed; ``[]``
-#: when none did.
-DETECTOR_ERRORS = 'detector_errors'
-WHOLE_EMBEDDING = 'whole_embedding'
-CROP_EMBEDDINGS = 'crop_embeddings'
-CROP_EMBEDDED = 'crop_embedded'
-BLUR_SUMS = 'blur_sums'
-CROP_JPEGS = 'crop_jpegs'
-FACE_BOXES = 'face_boxes'
-FACE_SCORES = 'face_scores'
-FACE_LANDMARKS = 'face_landmarks'
-FACE_BLUR_SUMS = 'face_blur_sums'
-FACE_OVERFLOW = 'face_overflow'
-FACE_EMBEDDINGS = 'face_embeddings'
-FACE_EMBEDDED = 'face_embedded'
-OCR_QUADS = 'ocr_quads'
-OCR_TEXTS = 'ocr_texts'
-OCR_SCORES = 'ocr_scores'
-OCR_CHAR_MIN = 'ocr_char_min'
-OCR_DET_SCORES = 'ocr_det_scores'
-OCR_OVERFLOW = 'ocr_overflow'
-REGION_BOXES = 'region_boxes'
-REGION_SCORES = 'region_scores'
-REGION_CLASSES = 'region_classes'
-REGION_COUNTS = 'region_counts'
-DERIVATIVE_JPEGS = 'derivative_jpegs'
-DERIVED_NAMES = 'derived_names'
-#: One element: the photo's ThumbHash placeholder (at most 100 bytes), made from the frame the
-#: engine holds and answered only with ``derived``; left out when the photo cannot give one.
-THUMBHASH = 'thumbhash'
-#: INT64 ``[1, 5]`` of the branch ``signals``: pixels, Laplacian sum, Laplacian sum of squares, dark
-#: count (grey <= 5) and bright count (grey >= 250) of the photo's picture at a long edge of at
-#: most 1024 px (run R5's definitions, the grey of ``lap_sums``). The reader reduces it: sharpness =
-#: ``(n * squares - sum^2) / n^2`` (0.0 under 2 pixels on a side, as R5's ``laplacian_variance``);
-#: low = dark / n; high = bright / n; exposure = ``max(low, high)``, so ``exposure > 0.25`` is R5's
-#: "exposure bad".
-QUALITY_SUMS = 'quality_sums'
-#: INT64 ``[2, 12]`` of the branch ``signals``: the pixels of the same picture in each class, the eleven
-#: basic colours in :data:`src.domain.colours.PALETTE` order and then unnamed; row 0 is the whole picture,
-#: row 1 its centre box. The reader keeps up to three colours (``pick_colours``).
-COLOUR_COUNTS = 'colour_counts'
-#: FP32 ``[n, 4]`` of the branch ``pose``: each person box as ``x1, y1, x2, y2``, normalized to the
-#: displayed photo (after orientation), each value clamped to 0 to 1.
-POSE_BOXES = 'pose_boxes'
-#: FP32 ``[n, K * 3]`` of the branch ``pose``: the ``K`` key points of each box in the model's order
-#: (``K`` is the model's ``kpt_shape[0]``), as ``x, y, visibility`` triples; ``x`` and ``y`` are
-#: normalized to the displayed photo and clamped to 0 to 1, visibility is the model's, 0 to 1.
-POSE_KEYPOINTS = 'pose_keypoints'
-#: FP32 ``[n]`` of the branch ``pose``: each box's score.
-POSE_SCORES = 'pose_scores'
-#: INT32 ``[n]`` of the branch ``pose``: each box's class id in the pose model's own classes.
-POSE_CLASSES = 'pose_classes'
 
 INPUT_DATATYPES: Mapping[str, str] = {
     IMAGE: 'BYTES',
@@ -156,51 +100,6 @@ INPUT_DATATYPES: Mapping[str, str] = {
 }
 #: The inputs a request may leave out (``source`` is the extension's, ``read_by_key``).
 OPTIONAL_INPUTS = frozenset({BOXES, DERIVED})
-OUTPUT_DATATYPES: Mapping[str, str] = {
-    STATUS: 'BYTES',
-    DECODE_ROUTE: 'BYTES',
-    BRANCH_STATUS: 'BYTES',
-    SIZE: 'INT32',
-    FRAME: 'INT32',
-    DET_BOXES: 'FP32',
-    DET_SCORES: 'FP32',
-    DET_CLASSES: 'INT32',
-    DET_SOURCE: 'INT32',
-    LETTERBOX: 'FP64',
-    DET_LETTERBOX: 'FP64',
-    DETECTOR_ERRORS: 'BYTES',
-    WHOLE_EMBEDDING: 'FP32',
-    CROP_EMBEDDINGS: 'FP32',
-    CROP_EMBEDDED: 'BOOL',
-    BLUR_SUMS: 'INT64',
-    CROP_JPEGS: 'BYTES',
-    FACE_BOXES: 'FP32',
-    FACE_SCORES: 'FP32',
-    FACE_LANDMARKS: 'FP32',
-    FACE_BLUR_SUMS: 'INT64',
-    FACE_OVERFLOW: 'INT32',
-    FACE_EMBEDDINGS: 'FP32',
-    FACE_EMBEDDED: 'BOOL',
-    OCR_QUADS: 'FP32',
-    OCR_TEXTS: 'BYTES',
-    OCR_SCORES: 'FP32',
-    OCR_CHAR_MIN: 'FP32',
-    OCR_DET_SCORES: 'FP32',
-    OCR_OVERFLOW: 'INT32',
-    REGION_BOXES: 'FP64',
-    REGION_SCORES: 'FP64',
-    REGION_CLASSES: 'INT32',
-    REGION_COUNTS: 'INT32',
-    DERIVATIVE_JPEGS: 'BYTES',
-    DERIVED_NAMES: 'BYTES',
-    THUMBHASH: 'BYTES',
-    QUALITY_SUMS: 'INT64',
-    COLOUR_COUNTS: 'INT64',
-    POSE_BOXES: 'FP32',
-    POSE_KEYPOINTS: 'FP32',
-    POSE_SCORES: 'FP32',
-    POSE_CLASSES: 'INT32',
-}
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
 STATUS_OK = 'ok'
@@ -236,6 +135,7 @@ EngineBranch = Literal[
     'embed_crops',
     'faces',
     'face_embed',
+    'expressions',
     'ocr',
     'region',
     'signals',
@@ -243,53 +143,11 @@ EngineBranch = Literal[
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = BRANCHES
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'pose', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr',
-     'region', 'signals'}
+    {'detect', 'pose', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'expressions',
+     'derivatives', 'ocr', 'region', 'signals'}
 )  # fmt: skip
 DERIVATIVES = 'derivatives'
 
-BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
-    # boxes of every detector, the main one's first, each in the letterboxed input pixels of its own
-    # detector (``det_source`` names it, ``det_letterbox`` has its letterbox); ``detector_errors``
-    # names the later detectors that failed. A one-detector plan answers them too.
-    'detect': (
-        DET_BOXES,
-        DET_SCORES,
-        DET_CLASSES,
-        LETTERBOX,
-        BLUR_SUMS,
-        DET_SOURCE,
-        DET_LETTERBOX,
-        DETECTOR_ERRORS,
-    ),
-    # the pose model's boxes of the whole photo; with ``embed_crops`` or ``crops: inline`` the
-    # crop list is the detector's boxes and then these, in this order (``crop_embeddings`` and
-    # ``crop_jpegs`` rows follow it)
-    'pose': (POSE_BOXES, POSE_KEYPOINTS, POSE_SCORES, POSE_CLASSES),
-    'embed_frame': (WHOLE_EMBEDDING,),
-    'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
-    # boxes [n, 4] and landmarks [n, 10] (five x, y) in source pixels of the oriented frame, best
-    # score first; blur sums [n, 3] as ``blur_sums``; overflow [1]: faces past ``max_faces``
-    'faces': (FACE_BOXES, FACE_SCORES, FACE_LANDMARKS, FACE_BLUR_SUMS, FACE_OVERFLOW),
-    # vectors [m, dim] of the faces marked in ``face_embedded`` [n] (a degenerate landmark set is not)
-    'face_embed': (FACE_EMBEDDINGS, FACE_EMBEDDED),
-    # One row per text line, in reading order: ``ocr_quads`` [n, 8] (x, y of the top-left,
-    # top-right, bottom-right, bottom-left corner, pixels of the oriented frame), ``ocr_texts`` [n],
-    # ``ocr_scores`` [n] (mean probability of the decoded characters), ``ocr_char_min`` [n] (the
-    # lowest), ``ocr_det_scores`` [n] (the detector's mean map value in the box); ``ocr_overflow``
-    # [1]: lines past ``max_lines`` that were detected and dropped (the lowest detector scores).
-    'ocr': (OCR_QUADS, OCR_TEXTS, OCR_SCORES, OCR_CHAR_MIN, OCR_DET_SCORES, OCR_OVERFLOW),
-    # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
-    # the given box, a score and a class each, and how many rows each given box has
-    'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
-    # the quality picture's five sums, then its colour counts, one row each
-    'signals': (QUALITY_SUMS, COLOUR_COUNTS),
-}
-CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
-#: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by
-#: a plan that cuts crops from the request's ``boxes`` (it runs ``embed_crops`` or has ``crops:
-#: inline``, and not ``detect``, whose answer already holds ``blur_sums``).
-BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)
 
 CropsMode = Literal['inline', 'none']
 #: ``whole_frame``: shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
@@ -336,6 +194,7 @@ _TOP_FIELDS = frozenset(
         'embed_classes',
         'if_detected',
         'faces',
+        'expressions',
         'ocr',
         'crops',
         DERIVATIVES,
@@ -429,6 +288,7 @@ class EnginePlan:
     crops: CropsMode = 'none'
     if_detected: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
     faces: FaceSpec | None = None
+    expressions: ExpressionSpec | None = None
     ocr: OcrSpec | None = None
     derivatives: tuple[RenditionSpec, ...] = ()
     #: The detectors after the main one, in answer order (1 to ``MAX_DETECTORS - 1``, or none).
@@ -493,6 +353,8 @@ class EnginePlan:
             }
             if f.regions:
                 body['faces']['regions'] = [list(r) for r in f.regions]
+        if self.expressions is not None:
+            body['expressions'] = self.expressions.to_json()
         if self.ocr is not None:
             body['ocr'] = {k: v for k, v in asdict(self.ocr).items() if v is not None}
         if self.derivatives:
@@ -710,6 +572,31 @@ def _faces(raw: Any) -> FaceSpec:
     )
 
 
+_EXPRESSION_FIELDS = frozenset({'landmarker', 'blendshapes', 'batch', 'min_side_px', 'given'})
+
+
+def _given(raw: Any) -> tuple[GivenFace, ...]:
+    faces = given_faces(raw)
+    if faces is None:
+        raise EnginePlanError('bad_field', 'expressions.given')
+    return faces
+
+
+def _expressions(raw: Any) -> ExpressionSpec:
+    e = _obj(raw, 'expressions', _EXPRESSION_FIELDS)
+    return ExpressionSpec(
+        landmarker=_str(_need(e, 'landmarker', 'expressions.landmarker'), 'expressions.landmarker'),
+        blendshapes=_str(
+            _need(e, 'blendshapes', 'expressions.blendshapes'), 'expressions.blendshapes'
+        ),
+        batch=_int(e.get('batch', DEFAULT_EXPRESSION_BATCH), 'expressions.batch', 1, 1024),
+        min_side_px=_int(
+            e.get('min_side_px', DEFAULT_MIN_SIDE_PX), 'expressions.min_side_px', 0, 65_535
+        ),
+        given=_given(e['given']) if 'given' in e else None,
+    )
+
+
 _OCR_FIELDS = frozenset(
     {'detector', 'recogniser', 'batch', 'max_lines', 'det_side', 'det_limit', 'det_max_side',
      'det_antialias', 'thresh', 'box_thresh', 'unclip_ratio', 'taps', 'line_reader'}
@@ -819,6 +706,12 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     if runs('face_embed') and not runs('faces'):
         raise EnginePlanError('missing_dependency', 'faces')
     _check_settings(plan, 'faces', plan.faces)
+    _check_settings(plan, 'expressions', plan.expressions)
+    # ingest mode judges the faces branch's faces; backfill mode (``given``) judges stored ones instead
+    if plan.expressions is not None and plan.expressions.given is None and not runs('faces'):
+        raise EnginePlanError('missing_dependency', 'faces')
+    if plan.expressions is not None and plan.expressions.given is not None and runs('faces'):
+        raise EnginePlanError('bad_field', 'expressions.given')
     _check_settings(plan, 'ocr', plan.ocr)
     if runs('detect') and plan.detector is None:
         raise EnginePlanError('missing_field', 'detector')
@@ -902,6 +795,7 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
         crops=cast('CropsMode', crops),
         if_detected={str(k): _class_ids(v, f'if_detected.{k}') for k, v in raw_cond.items()},
         faces=_faces(body['faces']) if 'faces' in body else None,
+        expressions=_expressions(body['expressions']) if 'expressions' in body else None,
         ocr=_ocr(body['ocr']) if 'ocr' in body else None,
         derivatives=_renditions(derivatives),
         more_detectors=_more_detectors(body['more_detectors']) if 'more_detectors' in body else (),
@@ -923,26 +817,26 @@ def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, .
     """
     names: list[str] = []
     for branch in plan.branches:
-        names.extend(BRANCH_OUTPUTS.get(branch, ()))
+        names.extend(engine_out.BRANCH_OUTPUTS.get(branch, ()))
     if not plan.runs('detect') and (plan.runs('embed_crops') or plan.crops == 'inline'):
-        names.extend(BOXES_CROPS_OUTPUTS)
+        names.extend(engine_out.BOXES_CROPS_OUTPUTS)
     if plan.crops == 'inline' and not derived:
-        names.extend(CROPS_OUTPUTS)
+        names.extend(engine_out.CROPS_OUTPUTS)
     if plan.derivatives and not derived:
-        names.append(DERIVATIVE_JPEGS)
+        names.append(engine_out.DERIVATIVE_JPEGS)
     if derived:
-        names.extend((DERIVED_NAMES, THUMBHASH))
+        names.extend((engine_out.DERIVED_NAMES, engine_out.THUMBHASH))
     return tuple(names)
 
 
 __all__ = [
-    'BOXES_CROPS_OUTPUTS',
     'BUILT_BRANCHES',
     'DERIVED_FAULTS',
     'ENGINE_BRANCHES',
     'ENGINE_ERROR_PREFIX',
     'MAX_DETECTORS',
     'MAX_FACE_REGIONS',
+    'MAX_GIVEN_FACES',
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',
@@ -954,8 +848,10 @@ __all__ = [
     'EmbedSpec',
     'EnginePlan',
     'EnginePlanError',
+    'ExpressionSpec',
     'ExtraDetectorSpec',
     'FaceSpec',
+    'GivenFace',
     'OcrSpec',
     'PoseSpec',
     'RegionDetectorSpec',

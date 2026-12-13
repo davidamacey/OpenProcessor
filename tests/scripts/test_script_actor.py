@@ -39,8 +39,14 @@ def _bound_importers(path: Path, root: Path, sources: dict[Path, str]) -> bool:
     package_main = path.parent / '__main__.py'
     if package_main.is_file() and _binds(package_main):
         return True
+    package, _, name = module.rpartition('.')
+    from_import = re.compile(
+        rf'from {re.escape(package)} import\s*(?:\([^)]*\b{name}\b[^)]*\)|[^\n]*\b{name}\b)'
+    )
     return any(
-        module in text and _BINDS.search(text) for other, text in sources.items() if other != path
+        (module in text or from_import.search(text)) and _BINDS.search(text)
+        for other, text in sources.items()
+        if other != path
     )
 
 
@@ -276,6 +282,28 @@ def test_the_entry_point_walk_follows_imports_into_src(
         (
             {'lib.py': 'project_tx(s, p)\n', 'tool.py': 'from scripts.lib import x\nmain()\n'},
             ['lib.py'],
+        ),
+        # a library named in a `from package import library` line is imported too
+        (
+            {
+                'pkg/lib.py': 'project_tx(s, p)\n',
+                'pkg/tool.py': 'from scripts.pkg import other, lib\nbind_script_project(p)\n',
+            },
+            [],
+        ),
+        (
+            {
+                'pkg/lib.py': 'project_tx(s, p)\n',
+                'pkg/tool.py': 'from scripts.pkg import (\n    other,\n    lib,\n)\nbind_script_project(p)\n',
+            },
+            [],
+        ),
+        (
+            {
+                'pkg/lib.py': 'project_tx(s, p)\n',
+                'pkg/tool.py': 'from scripts.pkg import library\nbind_script_project(p)\n',
+            },
+            ['pkg/lib.py'],
         ),
         ({'tool.py': 'print("no database")\n'}, []),
     ],

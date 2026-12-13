@@ -143,17 +143,17 @@ def test_the_cells_are_the_plans_and_leave_no_dependent_of_an_off_stage_on() -> 
     table = stage_cost.cells()
     assert list(table) == [
         'full', 'off-detect', 'off-embed_crops', 'off-embed_frame', 'off-faces', 'off-ocr',
-        'off-signals', 'full-previews', 'detect_and_label', 'detect_cluster_label', 'like_immich',
+        'off-signals', 'full-previews', 'detect_and_label', 'detect_cluster_label', 'photo_library',
     ]  # fmt: skip
     assert table['full'].preset == 'full'
-    assert table['like_immich'].preset == 'like_immich'
+    assert table['photo_library'].preset == 'photo_library'
     assert set(table['off-detect'].stages_on or ()) == {
         'embed_frame', 'faces', 'ocr', 'near_duplicates', 'signals',
     }  # fmt: skip
     assert 'clustering' not in (table['off-embed_crops'].stages_on or ())
     assert 'near_duplicates' not in (table['off-embed_frame'].stages_on or ())
     assert 'previews' in (table['full-previews'].stages_on or ())
-    assert [c.repeats for c in (table['full'], table['like_immich'], table['off-faces'])] == [
+    assert [c.repeats for c in (table['full'], table['photo_library'], table['off-faces'])] == [
         3,
         3,
         1,
@@ -187,9 +187,9 @@ def test_a_block_is_started_with_arguments_op_cmp_accepts() -> None:
     assert off.engine_pass == 'attribution'
     assert off.run_tag == 'sc-off-faces-attr-r1'
     like = op_cmp.build_parser().parse_args(
-        stage_cost.block_argv(common, cells['like_immich'], 't', 'throughput')
+        stage_cost.block_argv(common, cells['photo_library'], 't', 'throughput')
     )
-    assert like.preset == 'like_immich'
+    assert like.preset == 'photo_library'
     assert like.stages_on is None
 
 

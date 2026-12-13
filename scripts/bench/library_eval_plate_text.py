@@ -382,10 +382,18 @@ def wait_for(api: HttpApi, job_id: str) -> None:
 
 
 def set_policy_raw(api: HttpApi) -> None:
-    """``PUT plate_text/policy`` to ``raw`` (the first PUT creates the row: its revision reads 0
-    before; ``off`` reads nothing)."""
-    current = api.get('/plate_text/policy')
-    api.put('/plate_text/policy', {'mode': 'raw', 'expected_revision': current['revision']})
+    """``PUT privacy`` to plate mode ``raw``, keeping the display actions the row has (the first PUT creates the
+    row: its revision reads 0 before; ``off`` reads nothing)."""
+    current = api.get('/privacy')
+    api.put(
+        '/privacy',
+        {
+            'plate_mode': 'raw',
+            'faces': current['faces'],
+            'plates': current['plates'],
+            'expected_revision': current['revision'],
+        },
+    )
 
 
 def ready_detector(api: HttpApi) -> str:

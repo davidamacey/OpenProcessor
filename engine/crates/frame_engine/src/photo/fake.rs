@@ -17,15 +17,18 @@ use gpu_frame::{
 use tokio::time::Instant;
 
 use super::device::{
-    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, WarpKind,
+    CallInput, CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall,
+    Upload, WarpKind,
 };
 use super::source::Origin;
 use crate::branches::colour_names;
 use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
+use crate::branches::expressions::{LANDMARK_OUTPUTS, SCORE_OUTPUTS};
 use crate::branches::faces::cells::{self, CellImage};
 use crate::branches::faces::scrfd::{CELL_FLOATS, FPN_STRIDES, OUTPUT_NAMES};
-use crate::branches::signals::Signals;
+use crate::branches::faces::warp::FaceWarps;
+use crate::branches::signals::{self, Signals};
 use crate::fault::GpuFault;
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS};
 
@@ -61,6 +64,8 @@ pub struct Script {
     pub detector_floor: Option<f32>,
     /// Bright bars `x0, x1, y0, y1, value` in the text detector's probability map.
     pub text_bars: Vec<(usize, usize, usize, usize, f32)>,
+    /// The landmarker's presence for each face it is sent, in call order; 0.9 past the list.
+    pub presence: Vec<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,9 +85,12 @@ pub enum Event {
     Warps(Vec<usize>),
     /// A colour table uploaded (its bytes), and a decode that gathers through one.
     ColourTable(usize),
+    /// Host bytes written into a slice (their count).
+    Upload(usize),
     Gather,
     Call {
         model: String,
+        /// The call's input dimensions; a values call's `[batch, bytes]` padded with ones.
         shape: [i64; 4],
         deadline: Instant,
         region_in_use: usize,
@@ -149,6 +157,14 @@ pub struct Fake {
     pub pictures: Mutex<Vec<((u32, u32), bool)>>,
     /// The output names each model call asked for, in order.
     pub requested: Mutex<Vec<(String, Vec<&'static str>)>>,
+    /// The face warps of every launch, in order.
+    pub face_warps: Mutex<Vec<FaceWarps>>,
+    /// The bytes of every upload, in order.
+    pub uploads: Mutex<Vec<Vec<u8>>>,
+    /// The landmarker faces answered so far (the index into `Script::presence`).
+    meshed: AtomicUsize,
+    /// What each slot of the region holds after an upload, by its offset.
+    uploaded: Mutex<HashMap<usize, Vec<u8>>>,
     pub frames: Arc<AtomicUsize>,
     pub lost: AtomicBool,
     pub wakes: AtomicUsize,
@@ -170,6 +186,10 @@ impl Fake {
             cuts: Mutex::new(Vec::new()),
             pictures: Mutex::new(Vec::new()),
             requested: Mutex::new(Vec::new()),
+            face_warps: Mutex::new(Vec::new()),
+            uploads: Mutex::new(Vec::new()),
+            meshed: AtomicUsize::new(0),
+            uploaded: Mutex::new(HashMap::new()),
             frames: Arc::new(AtomicUsize::new(0)),
             lost: AtomicBool::new(false),
             wakes: AtomicUsize::new(0),
@@ -217,6 +237,31 @@ impl Fake {
     ) -> Result<JobHandle<T>, JobError> {
         self.pool.submit(cancel, move |(): &mut ()| job())
     }
+}
+
+/// The fake landmarker's 478 points (`x, y, z`, crop pixels): a grid over the crop, so the 146 of
+/// the blendshape model's subset spread out.
+pub fn fake_mesh() -> Vec<f32> {
+    (0..478)
+        .flat_map(|i| {
+            [
+                32.0 + (i % 23) as f32 * 8.0,
+                40.0 + (i / 23) as f32 * 9.0,
+                0.0,
+            ]
+        })
+        .collect()
+}
+
+/// The fake blendshape model's answer of each face: the first value of its x row and of its y row
+/// (the first normalised point), so a test reads back what the host made.
+fn first_points(values: &[u8], n: usize) -> Vec<f32> {
+    let word = |k: usize| f32::from_le_bytes(values[4 * k..4 * k + 4].try_into().expect("a word"));
+    let per = crate::models::rows::INPUT_BYTES / 4;
+    let channels = faces_rs::blendshape::points::INPUT_CHANNELS;
+    (0..n)
+        .flat_map(|f| [word(f * per), word(f * per + channels)])
+        .collect()
 }
 
 fn tensor(name: &str, shape: Vec<i64>, values: &[f32]) -> OutputTensor {
@@ -326,6 +371,22 @@ fn scrfd_answer(
         .collect()
 }
 
+impl Fake {
+    /// The landmarker's answer for `n` faces: [`fake_mesh`] each, the script's presences in order.
+    fn mesh_answer(&self, n: usize) -> Vec<OutputTensor> {
+        let first = self.meshed.fetch_add(n, Ordering::SeqCst);
+        let script = self.script.lock().expect("script");
+        let presence: Vec<f32> = (first..first + n)
+            .map(|i| script.presence.get(i).copied().unwrap_or(0.9))
+            .collect();
+        let points: Vec<f32> = (0..n).flat_map(|_| fake_mesh()).collect();
+        vec![
+            tensor("landmarks", vec![n as i64, 1434], &points),
+            tensor("presence", vec![n as i64, 1], &presence),
+        ]
+    }
+}
+
 impl Device for Fake {
     type Frame = Frame;
     type Input = Slice;
@@ -433,6 +494,11 @@ impl Device for Fake {
             writes: job.writes.len(),
             blur: job.blur.len(),
         });
+        for w in &job.warps {
+            if let WarpKind::Faces(f) = &w.kind {
+                self.face_warps.lock().expect("warps").push(f.clone());
+            }
+        }
         if !job.warps.is_empty() {
             let faces = job.warps.iter().map(|w| match &w.kind {
                 WarpKind::Faces(f) => f.inv.len(),
@@ -456,6 +522,11 @@ impl Device for Fake {
             }
             Ok(Launched {
                 blur: job.blur.iter().map(|[x1, _, x2, _]| [*x1, *x2]).collect(),
+                exposure: if job.exposure {
+                    job.blur.iter().map(|[x1, _, x2, _]| [*x2, *x1]).collect()
+                } else {
+                    Vec::new()
+                },
                 signals: job.signals.as_ref().map(|p| {
                     let pixels = i64::from(p.size.0) * i64::from(p.size.1);
                     let (x0, x1, y0, y1) = colour_names::centre_box(p.size.0, p.size.1);
@@ -466,9 +537,12 @@ impl Device for Fake {
                         row[3] = n;
                         row
                     };
+                    let n = signals::grid_rects(p.size.0, p.size.1).len();
                     Signals {
                         sums: [pixels, 7, 49, 1, 2],
                         colours: [red(pixels), red(centre)],
+                        grid: signals::grid_of(p.size.0, p.size.1, &vec![[7, 49]; n])
+                            .expect("one pair per cell"),
                     }
                 }),
                 inputs: job.writes.into_iter().map(|w| w.input).collect(),
@@ -567,6 +641,24 @@ impl Device for Fake {
         Ok(Arc::new(HostTable(host.len())))
     }
 
+    fn upload(&self, job: Upload<Slice>, cancel: &CancelToken) -> JobResult<Slice> {
+        self.note(Event::Upload(job.bytes.len()));
+        self.uploads
+            .lock()
+            .expect("uploads")
+            .push(job.bytes.clone());
+        self.uploaded
+            .lock()
+            .expect("uploaded")
+            .insert(job.slice.off, job.bytes.clone());
+        self.submit(cancel, move || {
+            if job.bytes.len() > job.slice.len {
+                return Err(GpuFault::Failed("bytes past the slice".into()));
+            }
+            Ok(job.slice)
+        })
+    }
+
     fn infer(
         self: Arc<Self>,
         call: ModelCall<Slice>,
@@ -575,9 +667,13 @@ impl Device for Fake {
             .lock()
             .expect("requested")
             .push((call.model.clone(), call.outputs.clone()));
+        let shape = match &call.input {
+            CallInput::Pixels(s) => s.shape,
+            CallInput::Values(v) => [v.shape[0], v.shape[1], 1, 1],
+        };
         self.note(Event::Call {
             model: call.model.clone(),
-            shape: call.input.shape,
+            shape,
             deadline: call.deadline,
             region_in_use: self.slab.usage().in_use,
         });
@@ -600,16 +696,29 @@ impl Device for Fake {
             if let Some(e) = fail {
                 return (Err(e), call.slice);
             }
-            let n = usize::try_from(call.input.shape[0]).unwrap_or(0);
+            let n = usize::try_from(shape[0]).unwrap_or(0);
+            if call.outputs == LANDMARK_OUTPUTS {
+                return (Ok(self.mesh_answer(n)), call.slice);
+            }
+            if call.outputs == SCORE_OUTPUTS {
+                let values = self
+                    .uploaded
+                    .lock()
+                    .expect("uploaded")
+                    .remove(&call.slice.off);
+                let rows = first_points(&values.unwrap_or_default(), n);
+                let out = tensor("expressions", vec![n as i64, 2], &rows);
+                return (Ok(vec![out]), call.slice);
+            }
             if let (true, Some(floor)) = (call.outputs == cells::NAMES, floor) {
-                let net = usize::try_from(call.input.shape[2]).unwrap_or(0);
+                let net = usize::try_from(shape[2]).unwrap_or(0);
                 return (Ok(scrfd_cells_answer(n, net, &fires, floor)), call.slice);
             }
             if call.outputs.first() == Some(&"score_8") {
-                let net = usize::try_from(call.input.shape[2]).unwrap_or(0);
+                let net = usize::try_from(shape[2]).unwrap_or(0);
                 return (Ok(scrfd_answer(n, net, &fires)), call.slice);
             }
-            let [_, _, ih, iw] = call.input.shape.map(|d| usize::try_from(d).unwrap_or(0));
+            let [_, _, ih, iw] = shape.map(|d| usize::try_from(d).unwrap_or(0));
             if call.outputs == ["fetch_name_0"] {
                 return (Ok(vec![text_map(ih, iw, &bars)]), call.slice);
             }

@@ -85,7 +85,11 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'writes': [],
         'holds': True,
         'vehicles': [(CROP, [0.3, 0.4, 0.8, 0.9])],
+        'styles': {},
     }
+
+    async def styles(*_a: Any) -> dict[str, str]:
+        return state['styles']
 
     @asynccontextmanager
     async def tx(*_a: Any):
@@ -112,6 +116,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     for module in (routes, served):
         monkeypatch.setattr(module, 'project_tx', tx)
     monkeypatch.setattr(routes, 'find_photo', found)
+    monkeypatch.setattr(routes, 'surface_styles', styles)
     monkeypatch.setattr(served.reads, 'readings', rows)
     monkeypatch.setattr(served.reads, 'holds_box', holds)
     monkeypatch.setattr(served.reads, 'vehicles_of_photo', vehicles)
@@ -135,6 +140,21 @@ async def test_a_library_with_no_policy_row_serves_its_readings(
         got = await routes.get_photo_plate_text(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
     assert got.image_id == IMAGE_ID
     assert [r.text for r in got.readings] == ['AB-123-CD']
+
+
+@pytest.mark.asyncio
+async def test_no_reading_is_served_while_the_in_app_action_of_plates_is_not_show(
+    stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stubbed['styles'] = {'plate': 'blur'}
+    with bound_library(monkeypatch, PROJECT):
+        got = await routes.get_photo_plate_text(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
+    assert (got.readings, got.hidden) == ([], True)
+    stubbed['styles'] = {'face': 'blur'}
+    with bound_library(monkeypatch, PROJECT):
+        got = await routes.get_photo_plate_text(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
+    assert [r.text for r in got.readings] == ['AB-123-CD']
+    assert not got.hidden
 
 
 @pytest.mark.asyncio
@@ -308,6 +328,8 @@ async def test_the_summary_line_follows_the_mode_the_counts_and_the_ledger(
         assert await line() == ('none_found', 0, 0)
         counts['n'] = (2, 1)
         assert await line() == ('done', 2, 1)
+        hidden = await served.photo_summary(None, PROJECT, 11, hidden=True)  # type: ignore[arg-type]
+        assert (hidden.state, hidden.count, hidden.to_check, hidden.hidden) == ('done', 0, 0, True)
         library['row'] = 'off'
         assert await line() == ('off', 0, 0)
 

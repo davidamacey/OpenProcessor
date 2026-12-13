@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cachetools import LRUCache
-from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
@@ -23,7 +23,7 @@ from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
 from src.db.rowcount import rows_affected
 from src.db.vector_names import checked_table
-from src.domain import colours
+from src.domain import colours, face_expressions, focus_grid
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
 from src.domain.quality_signals import EXPOSURE_HIGH, EXPOSURE_LOW, LONG_EDGE
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.domain.frame_engine_wire import FaceSpec, OcrSpec
+    from src.domain.frame_engine_wire import ExpressionSpec, FaceSpec, OcrSpec
     from src.domain.training_choice import DetectorRef
 
 
@@ -189,6 +189,52 @@ async def signals_analyser(session: AsyncSession) -> int:
             'grey_low': EXPOSURE_LOW,
             'grey_high': EXPOSURE_HIGH,
             'colours': colours.identity(),
+        },
+    )
+
+
+FOCUS_GRID_ANALYSER = 'frame_engine_focus_grid'
+
+
+async def focus_grid_analyser(session: AsyncSession) -> int:
+    """The analyser of the sharpness grid the ``signals`` branch answers (``photo_focus_grids.analyser_id``, the
+    ``focus_grid`` ledger row). Its own row, not the signals analyser's: video stills share that one and get no grid.
+    The engine's protocol version is its version; the cells of the grid, the variance that stores as 255 and the long
+    edge of the picture it is cut from are the parameters, so a changed constant is a new row."""
+    return await get_or_create_analyser(
+        session,
+        kind='focus_grid',
+        name=FOCUS_GRID_ANALYSER,
+        version=str(PROTOCOL_VERSION),
+        params={
+            'grid_cols': focus_grid.GRID_COLS,
+            'grid_vmax': focus_grid.GRID_VMAX,
+            'long_edge': LONG_EDGE,
+            'cell': 'laplacian variance of the cell rectangle, edges k * side // n, log scale',
+        },
+    )
+
+
+EXPRESSIONS_ANALYSER = 'frame_engine_face_expressions'
+
+
+async def face_expressions_analyser(session: AsyncSession, spec: ExpressionSpec) -> int:
+    """The analyser of the engine's ``expressions`` branch (``photo_face_traits.analyser_id``, the ``face_expressions``
+    ledger row). The engine's protocol version is its version; the two models, the smallest face judged, the two cuts
+    and the main-face share are the parameters, so a re-registered cut is a new row. The batch is a throughput setting,
+    not part of the identity."""
+    return await get_or_create_analyser(
+        session,
+        kind='face_expressions',
+        name=EXPRESSIONS_ANALYSER,
+        version=str(PROTOCOL_VERSION),
+        params={
+            'landmarker': spec.landmarker,
+            'blendshapes': spec.blendshapes,
+            'min_side_px': spec.min_side_px,
+            'eyes_closed_cut': face_expressions.EYES_CLOSED_CUT,
+            'smile_cut': face_expressions.SMILE_CUT,
+            'main_face_share': face_expressions.MAIN_FACE_SHARE,
         },
     )
 
@@ -382,6 +428,29 @@ async def forget_ledger(
         _FORGET, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
     )
     return rows_affected(result)
+
+
+VIDEO_PLACES_KIND = 'video_track_places'
+VIDEO_READS_KIND = 'video_object_reads'
+FOLLOW_UP_LEDGER_KINDS = (VIDEO_PLACES_KIND, VIDEO_READS_KIND)
+"""The ledger kinds of the video follow-up pass: the time and place of a video's object tracks, and the plates read on
+them. Every rewrite of what they describe forgets them."""
+
+_FORGET_KINDS = text(
+    'DELETE FROM analysis_ledger WHERE photo_key = ANY(:keys) AND kind = ANY(:kinds)'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())), bindparam('kinds', type_=ARRAY(Text())))
+
+
+async def forget_ledger_kinds(
+    session: AsyncSession, photo_keys: Sequence[int], kinds: Sequence[str]
+) -> None:
+    """Delete the ledger rows of ``kinds`` of ``photo_keys`` in one statement on the primary key
+    ``(photo_key, kind)``. For work whose result a rewrite removed: the next pass sees no row."""
+    if not photo_keys or not kinds:
+        return
+    await session.execute(
+        _FORGET_KINDS, {'keys': sorted(set(photo_keys)), 'kinds': sorted(set(kinds))}
+    )
 
 
 _CLEAR_STAGE_OFF = text(

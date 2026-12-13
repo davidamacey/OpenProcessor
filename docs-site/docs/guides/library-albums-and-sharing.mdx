@@ -55,6 +55,45 @@ Open an album and press **Share**.
 added; end one from its menu. A **partner** (a spouse, for example) browses your whole library except what
 you archive, hide or keep out with a rule; they cannot change anything. Add one with **Add a partner**.
 
+## Videos in a share
+
+A link, a shared album and a partner share include your videos under the same rules as photos: a video you hide,
+archive, trash or keep out with a rule is not in the share. A shared video shows its poster in the grid and plays in
+the viewer; if you allow downloads, a recipient can also save it.
+
+What a recipient gets depends on your [Privacy](./privacy-and-location.mdx#faces-and-plates-what-a-screen-a-share-and-a-file-show)
+choice for **Shares**:
+
+- **Show** (the default): a recipient gets the video itself only when you chose **Everything** for what they see and
+  your library keeps positions, and only if the file is one every browser plays as it is (H.264 in an MP4, with
+  common sound). Otherwise they get a copy made for sharing, without the position track or other embedded details,
+  and in a format their browser opens.
+- **Blur** or **Hide**: a recipient never gets the original. They get a copy with each covered face or plate blurred
+  or filled in the picture itself, so saving it keeps the cover. The same goes for the video's poster picture.
+
+A copy takes a while to make, longer for a long video. Until it is ready the recipient sees that the video is being
+prepared, and if it could not be made they see why. Nothing is ever sent uncovered in its place. When your file allows
+it, only the parts of a video that hold a covered face or plate are encoded again and the rest is copied as it is;
+otherwise the whole video is encoded, which takes longer.
+
+Limits of sampling: the covered areas follow where the analysis found the face or plate, sampled over time and grown
+by a margin; a face the analysis never saw is not covered. Turn on **Hide** for a stricter cover, and check a video
+before you share it if it matters.
+
+## Zips with videos and covered faces
+
+A link's zip and your own zip of a selection now hold videos as well as photos, under the same rules as the
+sharing above. When your [Privacy](./privacy-and-location.mdx#faces-and-plates-what-a-screen-a-share-and-a-file-show)
+choice for **Shares** (a link's zip) or **Exports** (your zip) is **Blur** or **Hide**, a photo with a covered face
+or plate goes into the zip as its covered copy, a JPEG with no embedded details, and a video as its covered copy;
+the file with the original pixels is never in the zip. A photo's covered copy is made while the zip is written. A
+video's takes longer, so asking for a zip while one is not ready answers "Some videos are still being prepared with
+faces and plates covered. Try again in a few minutes." and starts making them; ask again after a while. If a video
+still is not ready when the zip begins, it is left out and the zip says how many. With **Show**, a zip that keeps the
+original files holds the video itself, and any other choice holds a copy without the position or other embedded
+details. A covered photo has no sidecar. Printing a book or a photo file covers faces and plates the same way, from
+the **Exports** choice; a photo that is still being checked stops the export until you try again.
+
 ## Limits
 
 - Albums of a calendar entry fill themselves ([Calendars](./library-memories.mdx#calendars)), and people you
@@ -62,5 +101,6 @@ you archive, hide or keep out with a rule; they cannot change anything. Add one 
 - A link address uses the server's public address; it must be https to be shared outside your network
   ([Local network](../deployment/local-network.mdx)).
 - A partner does not see photos you archive, hide or keep out with an exclusion rule.
-- Up to 2,000 photos in a link, 500 people or groups per album.
+- Up to 2,000 photos and videos in a link, 500 people or groups per album.
+- Copying from your own library into an album you contribute to copies its videos as well as its photos (each is the original file, so the library's location choice must keep places). The phone app's shared albums handle photos only.
 - Developer view: [The photo library, for developers](../developer-guide/library-gallery-dev.mdx).

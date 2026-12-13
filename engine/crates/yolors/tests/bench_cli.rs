@@ -87,7 +87,7 @@ fn a_row_carries_every_evidence_field() {
         p10: 7.0,
         p90: 9.0,
     };
-    let row = Row::new(&evidence, 8, PSEUDO_RANDOM.to_owned(), stat, stat, 2);
+    let row = Row::new(&evidence, 8, PSEUDO_RANDOM.to_owned(), stat, stat);
     let v = serde_json::to_value(&row).unwrap();
     for key in [
         "model",
@@ -109,12 +109,11 @@ fn a_row_carries_every_evidence_field() {
         "run_p10_ms",
         "run_p90_ms",
         "run_ms_per_image",
-        "fp16_reruns",
     ] {
         assert!(v.get(key).is_some(), "missing {key}");
     }
+    assert!(v.get("fp16_reruns").is_none(), "no FP32 rerun to count");
     assert_eq!(v["replay_ms_per_image"], 1.0);
-    assert_eq!(v["fp16_reruns"], 2);
     assert_eq!(v["batch"], 8);
     assert_eq!(v["input"], "pseudo-random");
 }
@@ -140,7 +139,7 @@ fn the_command_documents_its_fields_and_refuses_bad_arguments() {
         "--samples",
         "--warmup",
         "replay_median_ms",
-        "fp16_reruns",
+        "fp16_non_finite",
         "--inputs",
         "pseudo-random",
     ] {

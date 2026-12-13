@@ -96,14 +96,14 @@ fn a_real_pe_model_on_the_card_writes_its_embeddings() {
         for chunk in bytes.chunks(2 * pixels) {
             together.extend(
                 session
-                    .run(side, chunk.len() / pixels, chunk)
+                    .run((side, side), chunk.len() / pixels, chunk)
                     .expect("a batch"),
             );
         }
         write(format!("{out}.{side}.b2.f32"), &together);
         let mut alone = Vec::new();
         for image in bytes.chunks(pixels) {
-            alone.extend(session.run(side, 1, image).expect("one image"));
+            alone.extend(session.run((side, side), 1, image).expect("one image"));
         }
         write(format!("{out}.{side}.b1.f32"), &alone);
         eprintln!("{side}: batch 2 and alone identical: {}", together == alone);

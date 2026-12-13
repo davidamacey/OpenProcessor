@@ -309,9 +309,36 @@ test: ## Run the Docker-free pytest suite
 postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start
 	$(V)/python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
 
+# The db tier. pytest-xdist workers: DB_WORKERS (default 12); the plugin in tests/fixtures/db_xdist_grouping.py
+# picks the distribution mode (an explicit --dist is kept). With the seed server healthy, the run takes its
+# URL from tests/fixtures/seed_server.py so seeded modules copy cached seeds; an OP_TEST_SEED_SERVER_URL set
+# by the caller wins; with neither, each run builds its seeds in its own server (the CI path).
+DB_WORKERS ?= 12
+SEED_COMPOSE = docker compose -p op-test-seed -f docker/test/compose.seed.yml
+# The main checkout's cache folder, shared by every worktree (git-common-dir is the main checkout's .git).
+SEED_DATA_DIR := $(abspath $(shell git rev-parse --git-common-dir)/../.claude/cache/test-seed-pg)
+SEED_SERVER_CONTAINER := op-test-seed-seed-pg-1
+
 .PHONY: test-db
-test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU)
-	$(V)/python -m pytest tests/ -q -n 12 --dist loadfile -m db --no-cov
+test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU); uses the seed server when it is up
+	@seed_url="$${OP_TEST_SEED_SERVER_URL:-}"; \
+	if [ -z "$$seed_url" ] && [ "$$(docker inspect --format '{{.State.Health.Status}}' $(SEED_SERVER_CONTAINER) 2>/dev/null)" = healthy ]; then \
+	  seed_url="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)"; \
+	fi; \
+	if [ -n "$$seed_url" ]; then export OP_TEST_SEED_SERVER_URL="$$seed_url"; fi; \
+	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov
+
+.PHONY: test-seed-server
+test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620)
+	mkdir -p $(SEED_DATA_DIR)
+	OP_TEST_SEED_DATA_DIR=$(SEED_DATA_DIR) OP_TEST_SEED_UID=$$(id -u) OP_TEST_SEED_GID=$$(id -g) \
+	  $(SEED_COMPOSE) up -d --wait --wait-timeout 180 seed-pg
+	PYTHONPATH=tests $(V)/python -m fixtures.seed_server status
+
+.PHONY: test-seed-warm
+test-seed-warm: test-seed-server ## Build every seed of the db tier on the seed server and run no test
+	OP_TEST_SEED_SERVER_URL="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)" \
+	  $(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov --seed-warm
 
 .PHONY: contracts
 contracts: ## Regenerate the committed API contracts under contracts/
@@ -328,6 +355,10 @@ gate: ## Run the local gate: installs, then the py and fe tracks in parallel (sc
 # ==================================================================================
 # Release (local, not CI -- see installer plan §11.1 item 2)
 # ==================================================================================
+
+.PHONY: release-preflight
+release-preflight: ## Release checklist step 1: clean tree, version, changelogs, pre-commit, contracts, docs, Trivy fs (slow)
+	scripts/release/preflight.sh
 
 .PHONY: release-dry-run
 release-dry-run: ## Build + Trivy-scan every published image; push nothing

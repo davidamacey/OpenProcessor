@@ -31,7 +31,8 @@ from src.domain.share_words import (
 from src.routers._access import ROUTE_ACCESS
 from src.schemas.curation.sharing_reads import SharedCopy
 from src.services.accounts import AccountRefusalError
-from src.services.sharing import copy
+from src.services.library.memories.eligibility import PHOTO_ONLY, SharedEligibility
+from src.services.sharing import copy, uploads
 
 
 KEY = 41
@@ -422,6 +423,184 @@ async def test_the_result_counts_what_was_added_and_what_was_not_and_never_why(
     result = await copy.run_share_copy(job)
     assert result == {'added': 2, 'not_added': 1, 'left_out_by_rules': 2}
     assert required == [CONTRIBUTOR], 'the role is judged again when the job runs'
+
+
+# --- videos travel with the photos --------------------------------------------------------------------------
+
+
+def _video(n: int) -> copy.CopySource:
+    return copy.CopySource(
+        f'{n:032x}', f'store/projects/3/originals/00/{_sha(n)}', _sha(n), f'MOV_{n}.MP4'
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_shared_album_of_three_photos_and_two_videos_copies_five_and_a_second_copy_lands_nothing(
+    copy_world: dict[str, Any],
+) -> None:
+    own = copy.OwnPhotos(
+        asked=5, eligible=5, sources=[_source(1), _source(2), _source(3), _video(4), _video(5)]
+    )
+    added, _ = await copy._copy_into(_job(), _scope(), WHO, own)
+    assert added == 5
+    assert copy_world['committed'] == [[_sha(n) for n in range(1, 6)]]
+    copy_world['held'] = {_sha(n): f'held-{n}' for n in range(1, 6)}
+    copy_world['landed'].clear()
+    copy_world['committed'].clear()
+    added, _ = await copy._copy_into(_job(), _scope(), WHO, own)
+    assert added == 5, 'the videos are added to the album again, never copied again'
+    assert copy_world['landed'] == []
+    assert copy_world['committed'] == []
+
+
+@pytest.fixture
+def own_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The contributor's own library with 3 photos and 2 videos, the reads replaced by recorders."""
+    state: dict[str, Any] = {'rule_seen': []}
+    rows = {
+        key: types.SimpleNamespace(
+            image_id=f'{key:032x}',
+            photo_key=key,
+            storage_key=f'store/projects/3/originals/00/{_sha(key)}',
+            content_sha256=bytes.fromhex(_sha(key)),
+        )
+        for key in range(1, 6)
+    }
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: Any):
+        yield
+
+    async def own_library(_person: int, _slug: str, **_k: Any) -> Any:
+        return types.SimpleNamespace(id=OWN)
+
+    async def resolve(_project: Any, _selection: Any) -> Any:
+        return types.SimpleNamespace(keys=(1, 2, 3), video_keys=(4, 5))
+
+    async def rule(_session: Any, _project: Any) -> Any:
+        return SharedEligibility(('a', PHOTO_ONLY), {})
+
+    async def passing(
+        _session: Any, _project: Any, keys: Any, where: Any, _params: Any
+    ) -> set[int]:
+        state['rule_seen'].append((sorted(keys), tuple(where)))
+        return {k for k in keys if PHOTO_ONLY not in where or k <= 3}
+
+    async def load(_session: Any, _project: Any, keys: Any) -> list[Any]:
+        return [rows[k] for k in sorted(keys)]
+
+    async def names(_session: Any, _project: Any, keys: Any) -> dict[int, Any]:
+        return {k: (f'MOV_{k}.MP4' if k > 3 else f'IMG_{k}.JPG', '') for k in keys}
+
+    async def keep(_record: Any, _person: int) -> None:
+        return None
+
+    monkeypatch.setattr(copy, '_own_library', own_library)
+    monkeypatch.setattr(copy, '_require_keep', keep)
+    monkeypatch.setattr(copy, 'resolve_photos_to_send', resolve)
+    monkeypatch.setattr(copy, 'shared_eligibility', rule)
+    monkeypatch.setattr(copy.share_repo, 'passing', passing)
+    monkeypatch.setattr(copy, 'load_photos', load)
+    monkeypatch.setattr(copy, 'photo_names', names)
+    monkeypatch.setattr(copy, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(copy, 'project_tx', tx)
+    monkeypatch.setattr(copy, 'bind_user_actor', lambda _key: _Null())
+    monkeypatch.setattr(copy, 'bind_project', lambda _record: _Null())
+    return state
+
+
+@pytest.mark.asyncio
+async def test_the_videos_of_the_selection_are_read_for_the_copy_under_the_media_rule(
+    own_world: dict[str, Any],
+) -> None:
+    own = await copy._own_photos(5, 'mine', [f'{n:032x}' for n in range(1, 6)])
+    assert [s.extension for s in own.sources] == ['.jpg'] * 3 + ['.mp4'] * 2
+    assert (own.asked, own.eligible) == (5, 5)
+    [(keys, where)] = own_world['rule_seen']
+    assert keys == [1, 2, 3, 4, 5]
+    assert PHOTO_ONLY not in where
+
+
+@pytest.fixture
+def album_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The album side of a copy and of an upload: the writes replaced by recorders, the rule seen by the check."""
+    state: dict[str, Any] = {'rule_seen': [], 'album_added': []}
+    keys = {f'{n:032x}': n for n in range(1, 6)}
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: Any):
+        yield
+
+    async def owner(_scope: Any) -> int:
+        return 9
+
+    async def by_id(_session: Any, _project: Any, ids: Any) -> dict[str, int]:
+        return {i: keys[i] for i in ids if i in keys}
+
+    async def passing(
+        _session: Any, _project: Any, found: Any, where: Any, _params: Any
+    ) -> set[int]:
+        state['rule_seen'].append(tuple(where))
+        return {k for k in found if PHOTO_ONLY not in where or k <= 3}
+
+    async def tell(*_a: Any) -> None:
+        return None
+
+    async def wire_id(*_a: Any) -> str:
+        return 'album'
+
+    async def add(_scope: Any, _album: str, ids: list[str], _who: Any) -> None:
+        state['album_added'].append(list(ids))
+
+    async def contributions(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(uploads, '_owner', owner)
+    monkeypatch.setattr(uploads, 'photo_keys_by_image_id', by_id)
+    monkeypatch.setattr(uploads.repo, 'passing', passing)
+    monkeypatch.setattr(uploads.repo, 'add_contributions', contributions)
+    monkeypatch.setattr(uploads, '_tell_owner', tell)
+    monkeypatch.setattr(uploads, '_album_wire_id', wire_id)
+    monkeypatch.setattr(uploads, '_add_to_album', add)
+    monkeypatch.setattr(uploads, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(uploads, 'project_tx', tx)
+    monkeypatch.setattr(uploads, 'bind_user_actor', lambda _key: _Null())
+    return state
+
+
+def _album_scope() -> Any:
+    return types.SimpleNamespace(project_id=PROJECT, rule=SharedEligibility(('a', PHOTO_ONLY), {}))
+
+
+@pytest.mark.asyncio
+async def test_a_video_the_library_already_holds_is_added_to_the_album_like_a_photo(
+    album_world: dict[str, Any],
+) -> None:
+    who = uploads.Uploader(1, uuid.uuid4(), 2, None, 5, None)
+    ids = [f'{n:032x}' for n in range(1, 6)]
+    assert await uploads.add_existing(_album_scope(), who, ids) == 5
+    assert album_world['album_added'] == [ids]
+    assert PHOTO_ONLY not in album_world['rule_seen'][0]
+
+
+@pytest.mark.asyncio
+async def test_a_duplicate_video_of_an_upload_is_added_to_the_album_like_a_duplicate_photo(
+    album_world: dict[str, Any],
+) -> None:
+    who = uploads.Uploader(1, uuid.uuid4(), 2, None, 5, None)
+    ids = [f'{n:032x}' for n in range(1, 6)]
+    results = [types.SimpleNamespace(status='duplicate', image_id=i) for i in ids]
+    answer: Any = types.SimpleNamespace(results=results)
+    await uploads._record(_album_scope(), who, 9, answer, refund=(0, 0))
+    assert album_world['album_added'] == [ids]
 
 
 # --- the location policy ----------------------------------------------------------------------------------

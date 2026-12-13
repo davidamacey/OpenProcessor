@@ -17,7 +17,9 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, scanned
+from _app_plan import APP_ROLE, app_explain, scanned
+from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import person_faces as repo
 from src.db.repos.vector_stream import vectors_by_keys_sql
@@ -51,12 +53,19 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 )  # fmt: skip
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    return people_handle(seed.seed_people(conn, app_role=APP_ROLE))
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=PEOPLE_TABLES)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    people = people_from_handle(seed_handle(pg, PG_SEED))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
         keep = people.face_keys[:500]
         yield (
             conn,

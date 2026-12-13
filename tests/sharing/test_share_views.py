@@ -294,10 +294,10 @@ async def test_what_an_album_share_leaves_out_is_counted_by_reason(shared: Share
         shared_count = (await views.shared_count(scope)).n
     left = await views.not_shared(shared.lib.project, shared.lib.album)
     by_kind = {r.kind: r.count for r in left.reasons}
-    assert by_kind == {'not_shown': 2, 'video': 1}
-    assert left.total == MEMBERS - shared_count == 3
+    assert by_kind == {'not_shown': 2}  # a video is shared now
+    assert left.total == MEMBERS - shared_count == 2
     assert not left.unknown
-    assert '3 photos are not shared' in left.sentence
+    assert '2 photos are not shared' in left.sentence
 
 
 @pytest.mark.db

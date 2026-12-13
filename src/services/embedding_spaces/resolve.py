@@ -16,10 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-
 from src.config.project_context import current_project
-from src.db.models.projects import Project
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.embedding_spaces import (
@@ -67,11 +64,7 @@ def clear_cache() -> None:
 async def _load(slug: str) -> _Entry:
     async with async_session_factory()() as session:
         async with deployment_tx(session, 'resolve a project id and config epoch'):
-            found = (
-                await session.execute(
-                    select(Project.id, Project.config_epoch).where(Project.slug == slug)
-                )
-            ).one_or_none()
+            found = await repo.project_id_and_epoch(session, slug)
         if found is None:
             raise EmbeddingSpaceError('project_not_found', f'no project {slug!r}', status=404)
         project_id, epoch = found
@@ -111,7 +104,7 @@ async def _current_epoch(slug: str) -> int:
     if polled is not None:
         return polled
     async with async_session_factory()() as session, deployment_tx(session, 'read config epoch'):
-        epoch = await session.scalar(select(Project.config_epoch).where(Project.slug == slug))
+        epoch = await repo.config_epoch_of(session, slug)
     if epoch is None:
         raise EmbeddingSpaceError('project_not_found', f'no project {slug!r}', status=404)
     return int(epoch)

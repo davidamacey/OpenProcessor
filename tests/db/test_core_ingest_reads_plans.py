@@ -16,6 +16,7 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import core_ingest_reads as reads
 
@@ -45,6 +46,18 @@ def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(seed.seed_library_query(conn))}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state', 'membership_state',
+    ),
+)  # fmt: skip
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -57,7 +70,7 @@ def planner(pg):
             assert row is not None, f'no project {SEED_PROJECT}'
             project = row[0]
         else:
-            project = seed.seed_library_query(conn)
+            project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         yield conn, project
 
 

@@ -106,7 +106,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
             *playable_attempts.ADDED_COLUMNS.get(table, ()),  # and 0056 to the prepared copies
             *video_start_offset.ADDED_COLUMNS.get(table, ()),  # and 0061 to the videos
-            *video_processing.ADDED_COLUMNS.get(table, ()),  # and 0075 to the videos
+            *video_processing.ADDED_COLUMNS.get(table, ()),  # and 0077 to the videos
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
@@ -181,8 +181,8 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
 
 MODEL_LISTS = {
     ('analysers', 'ck_analysers_kind'): ANALYSER_KINDS[
-        :-2
-    ],  # 0080 appends the two kinds of the video follow-up passes
+        :-4
+    ],  # 0082 appends the two kinds of the video follow-up passes
     ('privacy_purges', 'ck_privacy_purges_kind'): PURGE_KINDS,
     ('erasure_jobs', 'ck_erasure_jobs_subject_kind'): ERASURE_SUBJECT_KINDS,
     ('embedding_spaces', 'ck_embedding_spaces_target'): SPACE_TARGETS,
@@ -218,7 +218,7 @@ LATER_VALUES = {
         'plate_read',
     ),
     # 0037: a library's video-frame space
-    # 0078: a video track's appearance vector (0037 reads the model's list, so its render has it too)
+    # 0080: a video track's appearance vector (0037 reads the model's list, so its render has it too)
     ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame', 'video_track'),
 }
 
@@ -226,7 +226,7 @@ LATER_VALUES = {
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.CLOSED_LISTS[table, name]
-    # 0019 renders the purge kinds from the models (0074 renamed one) but the erasure kinds from its own frozen
+    # 0019 renders the purge kinds from the models (0076 renamed one) but the erasure kinds from its own frozen
     # list, which keeps the name it created
     rendered = as_released(expected) if table == 'erasure_jobs' else expected
     assert _check_list(upgrade_sql(), table, name) == rendered

@@ -51,8 +51,10 @@ from src.db.repos import (
     video_transcripts,
 )
 from src.db.repos.entities import entity_keys_by_id
+from src.db.repos.following_alerts import delete_memberless_alerts
 from src.db.repos.gallery_state import store_face_states
 from src.db.repos.items import item_keys_of_photos, lock_items
+from src.db.repos.plate_text_purge import delete_text_alerts
 from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
@@ -60,7 +62,7 @@ from src.domain import video_words
 from src.domain.storage_keys import is_quarantinable
 from src.domain.wire_ids import parse_dashed, to_dashed
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
-from src.services.erasure import catalogue, copies, files, kept, media
+from src.services.erasure import catalogue, copies, files, kept, media, transcripts
 from src.services.erasure.catalogue import (
     vector_delete_statement,
     video_frame_vector_delete_statement,
@@ -74,7 +76,7 @@ from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -255,6 +257,7 @@ async def _erase_rows(
     await repo.delete_explicit(session, project.id, rows)
     await store_states(session, project.id, delete_photos=keys)
     await repo.delete_photos(session, project.id, keys)
+    await delete_memberless_alerts(session, project.id)
     held = await _held_elsewhere(session, project.id, rows) if quarantine else frozenset()
     entries = files.chunk_entries(
         rows.image_ids,
@@ -374,7 +377,7 @@ async def _result(job_id: uuid.UUID) -> ErasureResult:
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         rows = await repo.job_rows(session, job_id)
         answer = await kept.kept_of_rows(session, rows)
-    left = sum(len(files.transcript_entries_of(r.pending_files)) for r in rows)
+    left = sum(len(transcripts.transcript_entries_of(r.pending_files)) for r in rows)
     return _answer(sum_rows(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer, left)
 
 
@@ -580,35 +583,62 @@ async def erase_person(
     return await _result(job_id)
 
 
-async def _text_chunk(
-    project_id: uuid.UUID, row: repo.JobRow, entry: catalogue.Entry
+async def _count_chunk(
+    project_id: uuid.UUID,
+    row: repo.JobRow,
+    name: str,
+    delete: Callable[[AsyncSession], Awaitable[int]],
 ) -> tuple[repo.JobRow, int]:
-    """One chunk of a listed table in one transaction, in the guard of the project's row; the row
-    with the deleted rows added under the table's name, and their number."""
+    """One chunk of a delete in one transaction, in the guard of the project's row; the row with the deleted rows added
+    under ``name``, and their number."""
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         await repo.set_guard(session, row.id)
-        n = await erasure_text.delete_text_chunk(
-            session, project_id, entry.table, entry.column, CHUNK
-        )
+        n = await delete(session)
         if not n:
             return row, 0
-        counts = added(row.counts, **{entry.table: n})
+        counts = added(row.counts, **{name: n})
         await repo.finish_chunk(session, project_id, row.id, counts, [])
     return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files), n
 
 
+async def _text_chunk(
+    project_id: uuid.UUID, row: repo.JobRow, entry: catalogue.Entry
+) -> tuple[repo.JobRow, int]:
+    """One chunk of a listed table."""
+    return await _count_chunk(
+        project_id,
+        row,
+        entry.table,
+        lambda session: erasure_text.delete_text_chunk(
+            session, project_id, entry.table, entry.column, CHUNK
+        ),
+    )
+
+
 async def erase_plate_text(job_id: uuid.UUID, project_id: uuid.UUID) -> ErasureResult:
-    """Purge the project's plate text: every row of the tables listed in
-    ``catalogue.PLATE_TEXT_TABLES``, in chunks, then one counts-only audit row of kind
-    ``plate_text`` (a table name and its number per entry). Resumable from the job's row."""
+    """Purge the project's plate text: every row of the tables listed in ``catalogue.PLATE_TEXT_TABLES``, then its
+    ``region`` still boxes (a video plate; their readings go with them) and its alerts found by plate text (their
+    sightings go with them), each in chunks, then one counts-only audit row of kind ``plate_text`` (a name and its number
+    per step). Resumable from the job's row."""
     row = await open_row(job_id, project_id, 'plate_text')
     entries = catalogue.PLATE_TEXT_TABLES
+    steps: tuple[tuple[str, Callable[[AsyncSession], Awaitable[int]]], ...] = (
+        (
+            REGION_BOXES,
+            lambda session: erasure_text.delete_region_boxes_chunk(session, project_id, CHUNK),
+        ),
+        (TEXT_ALERTS, lambda session: delete_text_alerts(session, project_id, CHUNK)),
+    )
     if row.state == repo.RUNNING:
         for entry in entries:
             n = 1
             while n:
                 row, n = await _text_chunk(project_id, row, entry)
-        await finish(job_id, 'plate_text', tuple(e.table for e in entries))
+        for name, delete in steps:
+            n = 1
+            while n:
+                row, n = await _count_chunk(project_id, row, name, delete)
+        await finish(job_id, 'plate_text', (*(e.table for e in entries), *(n for n, _ in steps)))
     return await _result(job_id)
 
 
@@ -661,6 +691,8 @@ TRASH = 'trash'
 PHOTO = 'photo'
 PERSON = 'person'
 PLATE_TEXT = 'plate_text'
+REGION_BOXES = 'video_still_boxes'
+TEXT_ALERTS = 'following_alerts'
 FACES_ALL = 'faces_all'
 WHILE_FACES_OFF = 'while_faces_off'
 """A ``faces_all`` job started for one library carries this param: it stops when the library's face

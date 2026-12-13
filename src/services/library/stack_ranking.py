@@ -5,7 +5,9 @@ of the members in batches and stores the winner in ``near_dup_groups.auto_top_ke
 top of a group it did not touch, so only new and regrouped groups are ranked. The members compared are
 the ones in the default list (not trashed, hidden or archived), and every member when none is; a
 utility photo (a stored match of a utility meaning) ranks below any member that is not one. The facts
-of all the groups of a batch are read in a few statements, never one per member.
+of all the groups of a batch are read in a few statements, never one per member. The counts of closed
+eyes and smiles are read only while the library serves expressions (faces on and not covered in the
+app, ``expressions_access``): with faces off a member has no count and the two tiers decide nothing.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_stacks as repo, meaning_reads, near_dup as near_dup_repo
 from src.domain.stack_pick import Member, rank
 from src.services.jobs.bound import bound_job_project
-from src.services.library import culling_profile
+from src.services.library import culling_profile, expressions_access
 
 
 if TYPE_CHECKING:
@@ -33,6 +35,8 @@ def member_of(facts: repo.MemberFacts, utility: Collection[int]) -> Member:
     return Member(
         photo_key=facts.photo_key,
         utility=facts.photo_key in utility,
+        closed_faces=facts.closed_faces,
+        smiling_faces=facts.smiling_faces,
         face_sharpness=facts.face_sharpness,
         exposure=facts.exposure,
         face_side_px=None if facts.face_side_px is None else float(facts.face_side_px),
@@ -66,6 +70,7 @@ async def rank_stacks(
     ``redo``: the profile's weights changed); how many were stored."""
     async with scope() as session:
         weights = (await culling_profile.load(session, project_id)).body.weights.model_dump()
+        traits = await expressions_access.served(session, project_id)
     stored = 0
     after: tuple[int, uuid.UUID] | None = None
     while True:
@@ -76,7 +81,7 @@ async def rank_stacks(
             if not groups:
                 return stored
             keys = sorted({k for g in groups for k in g.members})
-            facts = await repo.member_facts(session, keys)
+            facts = await repo.member_facts(session, keys, traits=traits)
             utility = await meaning_reads.utility_photo_keys(session, project_id, keys)
             wanted = [(g.group_id, g.members) for g in groups]
             stored += await repo.set_auto_tops(

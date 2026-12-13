@@ -22,7 +22,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -30,7 +29,7 @@ from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.engine import current_async_engine, get_sync_engine, run_with_tick_engine
-from src.db.repos import projects as projects_repo
+from src.db.repos import projects as projects_repo, tick_locks
 from src.db.session import async_session_factory, sync_deployment_tx, system_actor
 from src.services.jobs.service import start_job
 from src.services.projects.records import record_from_row
@@ -46,8 +45,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 BEAT_REQUESTER = 'beat'
-
-_LOCK = text('SELECT pg_try_advisory_xact_lock(:class, :obj)')
 
 
 @dataclass(frozen=True)
@@ -91,8 +88,7 @@ def read_tick_projects() -> list[TickProject]:
 async def tick_lock(lock_class: int, obj: int = 0) -> AsyncIterator[bool]:
     """``True`` while this tick holds ``(lock_class, obj)``; ``False`` when another tick does."""
     async with current_async_engine().connect() as conn, conn.begin():
-        got = (await conn.execute(_LOCK, {'class': lock_class, 'obj': obj})).scalar_one()
-        yield bool(got)
+        yield await tick_locks.try_xact_lock(conn, lock_class, obj)
 
 
 async def for_each_project(

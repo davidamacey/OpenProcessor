@@ -118,7 +118,7 @@ async def test_an_unknown_total_is_not_counted_and_is_served_unknown(
     from src.db.queries.item_filter import FilterSql
     from src.db.queries.item_filter.boxes import BoxPageFilter
 
-    async def column(*_a: Any) -> list[Any]:
+    async def rows(*_a: Any) -> list[Any]:
         return []
 
     async def records(*_a: Any) -> list[Any]:
@@ -127,7 +127,7 @@ async def test_an_unknown_total_is_not_counted_and_is_served_unknown(
     async def never(*_a: Any, **_k: Any) -> None:
         pytest.fail('a total that is served unknown is not counted')
 
-    monkeypatch.setattr(region_box_page, '_column', column)
+    monkeypatch.setattr(region_box_page, 'run_rows', rows)
     monkeypatch.setattr(region_box_page, 'load_item_records', records)
     monkeypatch.setattr(region_box_page, 'count_items', never)
 

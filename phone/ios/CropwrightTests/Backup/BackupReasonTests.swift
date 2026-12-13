@@ -11,14 +11,14 @@ import Testing
 
   private func reason(
     _ path: PathSnapshot, wifiOnly: Bool = true, cellularOn: Bool = false, paused: Bool = false,
-    running: Bool = false, waiting: UInt64 = 5
+    running: Bool = false, transferring: Int = 0, waiting: UInt64 = 5
   ) -> BackupReason? {
     let (defaults, suite) = makeDefaults()
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(wifiOnly, forKey: DeviceSettings.Key.wifiOnly)
     defaults.set(cellularOn, forKey: DeviceSettings.Key.cellular)
     return BackupReason.of(
-      paused: paused, running: running, waiting: waiting, path: path,
+      paused: paused, busy: running || transferring > 0, waiting: waiting, path: path,
       policy: NetworkPolicy(settings: DeviceSettings(defaults: defaults)))
   }
 
@@ -38,6 +38,9 @@ import Testing
 
   @Test func nothingToSayWhileRunningOrWhenNothingWaits() {
     #expect(reason(wifi, running: true) == nil)
+    #expect(reason(wifi, transferring: 3) == nil, "files in flight: iOS has deferred nothing")
+    #expect(reason(offline, transferring: 3) == nil)
+    #expect(reason(wifi, paused: true, transferring: 3) == .paused)
     #expect(reason(offline, waiting: 0) == nil)
   }
 

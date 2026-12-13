@@ -32,6 +32,3 @@ export function plateSwitch(
     singleReader: settings.plate_text_reader === 'ocr_only',
   };
 }
-
-/** The mode a click on the switch asks for. */
-export const modeAfterToggle = (on: boolean): 'raw' | 'off' => (on ? 'raw' : 'off');

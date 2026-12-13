@@ -1,7 +1,8 @@
 //! The device session of plan 06, lane B2, on a real card: a model that overflows FP16 for one
-//! image of a batch reruns that image alone in FP32 and leaves the others their FP16 bytes; only
-//! the session's own precision is captured at load, and nothing after; a hand-off still pending on
-//! one session's stream does not delay a batch of another.
+//! image of a batch fails with `fp16_non_finite` naming that image alone, and the others of the
+//! batch keep their FP16 bytes once it is taken out (one precision per loaded model, no FP32
+//! rerun); only the session's own precision is captured at load, and nothing after; a hand-off
+//! still pending on one session's stream does not delay a batch of another.
 //!
 //! Pending wave run on the card the wave books: needs `--features kernels` with the `convmma` area
 //! built, a card of compute capability 8.0 or newer and `CUDAKIT_REQUIRE_GPU=1`; without the switch
@@ -16,7 +17,8 @@ use std::time::Duration;
 use cudakit::cudarc::driver::{DevicePtr, result};
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{
-    Consumed, DeviceSource, Model, PrecisionSessions, ReadyEvent, session_arena_bytes,
+    Consumed, DeviceSource, Model, PrecisionError, PrecisionSessions, ReadyEvent, Started,
+    session_arena_bytes,
 };
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::heads::Softmax;
@@ -211,19 +213,18 @@ fn bits(rows: &[f32]) -> Vec<u32> {
 /// The scale at which a flat image of 255 overflows FP16 and one of 2 does not.
 const SCALE: f32 = 6.0;
 
-/// An independent FP32 answer: a session whose graphs are FP32 (captured, not the eager rerun).
-fn fp32_rows(oracle: &mut PrecisionSessions, image: &[u8]) -> Vec<f32> {
-    oracle
-        .run_at(Precision::Fp32, 1, image)
-        .expect("the FP32 oracle")
-        .rows
+/// The images a failed run names as not finite.
+fn non_finite(run: Result<gpu_nn::net::cuda::Outcome, PrecisionError>) -> Vec<usize> {
+    match run {
+        Err(PrecisionError::NonFinite { images }) => images,
+        other => panic!("expected fp16_non_finite, got {other:?}"),
+    }
 }
 
 #[test]
-fn only_the_overflowing_image_is_rerun_in_fp32_and_the_others_keep_their_fp16_bytes() {
+fn only_the_overflowing_image_fails_and_the_others_keep_their_fp16_bytes() {
     let Some(card) = card() else { return };
     let mut fp16 = open(&card, "overflow", true, SCALE);
-    let mut oracle = open(&card, "overflow_oracle", false, SCALE);
     let (dark, other, bright) = (flat(2), flat(9), flat(255));
 
     // The premise: alone, the dark images fit FP16 and the bright one does not.
@@ -231,87 +232,39 @@ fn only_the_overflowing_image_is_rerun_in_fp32_and_the_others_keep_their_fp16_by
     let other_alone = fp16
         .run_at(Precision::Fp16, 1, &other)
         .expect("other alone");
-    let bright_alone = fp16
-        .run_at(Precision::Fp16, 1, &bright)
-        .expect("bright alone");
-    assert_eq!(dark_alone.reran, 0, "the dark image fits FP16");
-    assert_eq!(other_alone.reran, 0, "the other dark image fits FP16");
-    assert_eq!(bright_alone.reran, 1, "the bright image overflows FP16");
-    let bright_fp32 = fp32_rows(&mut oracle, &bright);
-    assert_eq!(
-        bits(&bright_alone.rows),
-        bits(&bright_fp32),
-        "the rerun image is what an FP32 session answers"
-    );
-    assert_ne!(
-        bits(&dark_alone.rows),
-        bits(&fp32_rows(&mut oracle, &dark)),
-        "FP16 and FP32 bytes differ, so the bytes below tell the precisions apart"
-    );
+    assert_eq!(non_finite(fp16.run_at(Precision::Fp16, 1, &bright)), [0]);
 
-    // Together: the bright image in the middle of a batch of three.
+    // Together: the bright image in the middle of a batch of three is the only one named, and the
+    // batch without it gives its batch-mates the bytes they have alone.
     let batch = [dark.clone(), bright.clone(), other.clone()].concat();
-    let together = fp16.run_at(Precision::Fp16, 3, &batch).expect("a batch");
-    assert!(together.fell_back);
-    assert_eq!(together.reran, 1);
-    let per = together.rows.len() / 3;
-    assert_eq!(bits(&together.rows[..per]), bits(&dark_alone.rows));
-    assert_eq!(bits(&together.rows[per..2 * per]), bits(&bright_fp32));
-    assert_eq!(bits(&together.rows[2 * per..]), bits(&other_alone.rows));
+    assert_eq!(non_finite(fp16.run_at(Precision::Fp16, 3, &batch)), [1]);
+    let rest = fp16
+        .run_at(Precision::Fp16, 2, &[dark, other].concat())
+        .expect("the batch without the flagged image");
+    let per = rest.rows.len() / 2;
+    assert_eq!(bits(&rest.rows[..per]), bits(&dark_alone.rows));
+    assert_eq!(bits(&rest.rows[per..]), bits(&other_alone.rows));
+    assert_eq!(rest.precision, Precision::Fp16);
 }
 
 #[test]
-fn flagged_images_beyond_one_rerun_chunk_are_all_fp32_and_the_rest_keep_fp16() {
+fn every_flagged_image_of_a_batch_is_named_and_an_fp32_request_is_refused() {
     let Some(card) = card() else { return };
-    let mut fp16 = open(&card, "overflow_chunks", true, SCALE);
-    let mut oracle = open(&card, "overflow_chunks_oracle", false, SCALE);
-    let chunk = fp16.load_report().shape.rerun_max;
-    assert!(
-        (1..MAX_BATCH - 1).contains(&chunk),
-        "the toy chain must force several chunks, got {chunk} of {MAX_BATCH}"
-    );
+    let mut fp16 = open(&card, "overflow_many", true, SCALE);
     let (dark, bright) = (flat(2), flat(255));
-    let dark_alone = fp16.run_at(Precision::Fp16, 1, &dark).expect("dark");
-    let bright_fp32 = fp32_rows(&mut oracle, &bright);
-    // One more flagged image than a chunk holds, so the second chunk is short, in mixed order:
-    // flagged, dark, flagged, ..., the last flagged.
-    let flagged = chunk + 1;
-    let mut layout = vec![false; MAX_BATCH];
-    layout[0] = true;
-    for slot in layout.iter_mut().rev().take(flagged - 1) {
-        *slot = true;
-    }
-    assert_eq!(layout.iter().filter(|f| **f).count(), flagged);
+    let layout = [true, false, false, true, true];
     let batch: Vec<u8> = layout
         .iter()
         .flat_map(|f| if *f { bright.clone() } else { dark.clone() })
         .collect();
-    let got = fp16
-        .run_at(Precision::Fp16, MAX_BATCH, &batch)
-        .expect("a full batch");
-    assert_eq!(got.reran, flagged);
-    assert!(got.fell_back);
-    for (i, (image, flagged)) in got
-        .rows
-        .chunks(dark_alone.rows.len())
-        .zip(&layout)
-        .enumerate()
-    {
-        let want = if *flagged {
-            &bright_fp32
-        } else {
-            &dark_alone.rows
-        };
-        assert_eq!(bits(image), bits(want), "image {i} (flagged: {flagged})");
-    }
-    // Every image overflowing: the whole batch is FP32, in as many chunks as it takes.
-    let all = fp16
-        .run_at(Precision::Fp16, MAX_BATCH, &bright.repeat(MAX_BATCH))
-        .expect("all overflow");
-    assert_eq!((all.reran, all.precision), (MAX_BATCH, Precision::Fp32));
-    for (i, image) in all.rows.chunks(bright_fp32.len()).enumerate() {
-        assert_eq!(bits(image), bits(&bright_fp32), "image {i}");
-    }
+    assert_eq!(
+        non_finite(fp16.run_at(Precision::Fp16, MAX_BATCH, &batch)),
+        [0, 3, 4]
+    );
+    let refused = fp16
+        .run_at(Precision::Fp32, 1, &dark)
+        .expect_err("one precision per loaded model");
+    assert!(matches!(refused, PrecisionError::Batch(_)), "{refused}");
 }
 
 #[test]
@@ -341,15 +294,15 @@ fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
         before.shape.arena_bytes,
         session_arena_bytes(&chain(), true, MAX_BATCH).expect("a plan")
     );
-    // Traffic at every size, an overflow rerun and an FP32 request change nothing.
+    // Traffic at every size and a flagged batch change nothing.
     for batch in 1..=MAX_BATCH {
         fp16.run_at(Precision::Fp16, batch, &flat(2).repeat(batch))
             .expect("a run");
     }
-    fp16.run_at(Precision::Fp16, 2, &[flat(255), flat(2)].concat())
-        .expect("an overflowing batch");
-    fp16.run_at(Precision::Fp32, 3, &flat(9).repeat(3))
-        .expect("an FP32 request");
+    assert_eq!(
+        non_finite(fp16.run_at(Precision::Fp16, 2, &[flat(255), flat(2)].concat())),
+        [0]
+    );
     assert_eq!(fp16.load_report(), before);
     assert_eq!(
         gpu_nn::net::cuda::graphs_captured(),
@@ -365,7 +318,6 @@ fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
         "every size launches the same kernels"
     );
     assert_eq!(report.shape.precision, Precision::Fp32);
-    assert_eq!(report.shape.rerun_max, 0);
 }
 
 #[test]
@@ -699,10 +651,7 @@ fn serve_every_shape_twice(sessions: &mut [PrecisionSessions]) {
             }
             let bright = vec![255; 3 * hw.0 * hw.1];
             let two = [bright, picture(*hw, 1)].concat();
-            s.run_at(Precision::Fp16, 2, &two)
-                .expect("an overflowing batch");
-            s.run_at(Precision::Fp32, 3, &picture(*hw, 2).repeat(3))
-                .expect("an FP32 request");
+            assert_eq!(non_finite(s.run_at(Precision::Fp16, 2, &two)), [0]);
         }
     }
 }
@@ -768,7 +717,6 @@ fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another()
                 let together = set[k]
                     .run_at(precision, MAX_BATCH, &images.concat())
                     .expect("a full batch");
-                assert_eq!(together.reran, 0, "no image overflowed");
                 let per = together.rows.len() / MAX_BATCH;
                 for (i, image) in images.iter().enumerate() {
                     let one = set[k].run_at(precision, 1, image).expect("one image");
@@ -786,5 +734,64 @@ fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another()
                 }
             }
         }
+    }
+}
+
+/// Batches launched two at a time (plan 16 V4): a batch whose odd images overflow FP16 is finished
+/// after the next batch has been queued; it fails naming exactly the images the one-at-a-time run
+/// names, and a batch with no flagged image answers the same bytes, at every batch size.
+#[test]
+fn a_launched_batch_names_its_overflowing_images_behind_the_next_batch() {
+    let Some(card) = card() else { return };
+    let mut fp16 = open(&card, "launch_overflow", true, SCALE);
+    let stream = card.runtime.stream();
+    for batch in [1, 3, MAX_BATCH] {
+        // round r: image i is bright (overflows) when i + r is odd, else a dark value of its own
+        let bytes = |round: usize| -> Vec<u8> {
+            (0..batch)
+                .flat_map(|i| {
+                    let dark = u8::try_from(2 + (round * batch + i) % 7).expect("a byte");
+                    flat(if (i + round) % 2 == 1 { 255 } else { dark })
+                })
+                .collect()
+        };
+        let slots: Vec<_> = (0..4)
+            .map(|round| stream.clone_htod(&bytes(round)).expect("an upload"))
+            .collect();
+        stream.synchronize().expect("uploaded");
+        let part = |slot: &cudakit::cudarc::driver::CudaSlice<u8>| {
+            let (addr, _guard) = slot.device_ptr(stream);
+            DeviceSource::new(addr, slot.len())
+        };
+        let answer = |run: Result<gpu_nn::net::cuda::Outcome, PrecisionError>| match run {
+            Ok(o) => Ok(bits(&o.rows)),
+            Err(PrecisionError::NonFinite { images }) => Err(images),
+            Err(other) => panic!("batch {batch}: {other}"),
+        };
+        let want: Vec<_> = slots
+            .iter()
+            .map(|s| answer(fp16.run_from_device_at(Precision::Fp16, batch, &[part(s)])))
+            .collect();
+        let launch = |fp16: &mut PrecisionSessions, slot| match fp16
+            .launch_from_device_at(Precision::Fp16, batch, &[part(slot)])
+            .expect("launched")
+        {
+            Started::Queued(pending) => pending,
+            Started::Done(_) => panic!("queued"),
+        };
+        let mut got = Vec::new();
+        let mut before = launch(&mut fp16, &slots[0]);
+        for slot in &slots[1..] {
+            let next = launch(&mut fp16, slot);
+            assert_eq!(fp16.in_flight(), 2);
+            got.push(answer(fp16.finish(before)));
+            before = next;
+        }
+        got.push(answer(fp16.finish(before)));
+        assert!(
+            got.iter().any(Result::is_err),
+            "batch {batch}: bright images were named"
+        );
+        assert_eq!(got, want, "batch {batch}");
     }
 }

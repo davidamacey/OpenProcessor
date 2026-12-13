@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, update
@@ -148,14 +148,6 @@ class Probe:
 
 
 @dataclass(frozen=True)
-class ProbeLoad:
-    revision: int
-    probed_at: dt.datetime
-    ok: bool
-    result: dict[str, Any]
-
-
-@dataclass(frozen=True)
 class RuntimeReport:
     project_id: uuid.UUID
     process: str
@@ -202,14 +194,6 @@ class ActivationEventLoad:
     by: str = 'upgrade'
 
 
-@dataclass(frozen=True)
-class VlmEndpointLoad:
-    """One deployment-wide endpoint, its revisions, its probes and (optionally) its last probe."""
-
-    document: ConfigDocumentLoad
-    probes: Sequence[ProbeLoad] = field(default_factory=tuple)
-
-
 def body_sha256(body: Any) -> str:
     """The digest stored with every revision: sha256 of the canonical JSON (sorted keys, no spaces)."""
     canonical = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
@@ -228,6 +212,7 @@ def check_scope(kind: str, project_id: uuid.UUID | None) -> None:
 async def bump_epoch(session: AsyncSession, project_id: uuid.UUID | None) -> int:
     """Advance the counter every process polls: the project's ``config_epoch`` or the global one."""
     if project_id is None:
+        # upsert kept as written: a counter: the stored value plus one, not the inserted value
         counter = (
             pg_insert(DeploymentCounter)
             .values(name=GLOBAL_EPOCH_COUNTER, value=1)
@@ -238,6 +223,7 @@ async def bump_epoch(session: AsyncSession, project_id: uuid.UUID | None) -> int
             .returning(DeploymentCounter.value)
         )
         return int((await session.execute(counter)).scalar_one())
+    # upsert kept as written: a counter: the stored value plus one, not the inserted value
     row = await session.execute(
         update(Project)
         .where(Project.id == project_id)

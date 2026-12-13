@@ -749,7 +749,7 @@ Model and effort per card; "after" lists merges that must land first. No two car
 - **Done when:** offline and native tests are green, the GPU leg passes on the lane's assigned card, and the contracts are
   regenerated.
 - **As built (lane `v8-nms-params`).** The `raw` output mode is deleted rather than ported (a stored profile naming it is
-  refused at load, by field; migration 0069), so `raw_suppress.rs` has no GPU twin to be tested against. The kernel reads
+  refused at load, by field; migration 0071), so `raw_suppress.rs` has no GPU twin to be tested against. The kernel reads
   four floats per image (floor, overlap, class rule, row limit) from a device buffer that `Runner::set_suppression`
   writes on the stream before each replay (CUDA C++ Programming Guide, "CUDA Graphs": a replay reuses the arguments of
   its capture, a buffer's contents are free to change), so no graph is recaptured. A model's own values come from its

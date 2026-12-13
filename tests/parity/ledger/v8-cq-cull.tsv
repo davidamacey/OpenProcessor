@@ -1,0 +1,2 @@
+# Lane v8-cq-cull (CQ8): the default profile test now says smiles is off.
+tests/curation/test_culling_profile_body.py::test_the_empty_body_is_the_default_profile_with_every_tier_on	python: tests/curation/test_culling_profile_body.py::test_the_empty_body_is_the_default_profile_with_every_tier_on_but_smiles

@@ -60,6 +60,23 @@ cancels the uploads under way, keeps everything waiting in the queue and stops "
 passes and the scheduled work until you resume; Resume carries on from where it stopped. The switch survives
 closing the app and a restart. The status says "Paused".
 
+**Choosing what to back up.** Ticking albums (or "All photos") changes nothing by itself. "Review and start" asks first:
+"43 items · about 1.2 GB" with Start backup and Cancel. The size is what PhotoKit gives for each resource (iOS 27 and later);
+an original that is only in iCloud is not guessed, the question says "at least ... size unknown for some", or "size
+unknown". Nothing is sent until you tap Start backup, and Cancel keeps the choice that was in force. After that, new
+photos in the confirmed choice back up with no question. The newest capture goes first, as in Google Photos and
+Immich; a failed file keeps its back-off. The empty state ("Nothing to back up yet") has "Back up now" too. A
+Live Photo's clip is sent only after the server accepted its photo, and an iPhone file goes up under its own name
+(`IMG_1234.HEIC`, the tus field `OP-Name`, at most 255 bytes of UTF-8; a name with non-ASCII characters is left off the
+iPhone's header and the library names the photo from its capture date), which the library shows as the photo's file name.
+
+**While it runs.** The status card says what is going on: "Preparing to back up", "Backing up 3 of 28" (counted over the
+background session's transfers, also after the app was left), "Processing on the server", then "Last backup" with its
+time. "Waiting for iOS to run backup" appears only when nothing is in flight and iOS has deferred the work. A file the
+server refuses counts as failed, shows its served sentence under "Failed" and is tried again after 30 s, then 60 s and
+so on, up to an hour. The Photos tab reads the library again when the app comes to the foreground, when a pass ends,
+when an upload is accepted and on pull-to-refresh.
+
 **Status and lists.** The Backup tab always shows, from the phone's own queue and with no server needed, how many
 photos and videos are left to back up and how big they are, how many are backed up and how many failed, and the
 last backup. When backup is not sending it says why: "Paused", "No network", "Waiting for Wi-Fi", "Cellular data
@@ -95,9 +112,12 @@ and the photos deleted on one side only.
 - **HDR.** A photo or video with HDR shows with its HDR rendering; "Show HDR original" opens the stored file.
 - **Live Text.** In the viewer, text in a photo can be selected and copied, read on the phone.
 - **Hints.** The phone reads text, labels and codes in a photo and sends them to the library, which keeps them
-  only when `OP_PHONE_HINTS` is on (the default; `false` stores nothing).
+  only when `OP_PHONE_HINTS` is on (the default; `false` stores nothing). Faces, plates and text are
+  separate: while faces are off for the library the phone's face quality readings are not kept or shown, and the
+  faces removal also removes what the phone had already sent. Text the phone read is ordinary text: it is always
+  kept and shown, whether or not it lies on a plate, and the text removal (`./openprocessor ocr purge`) removes it.
 - **Memory title drafts.** "Suggest memory titles on this iPhone" uses Apple's on-device model (iOS 26 or
-  later); the server takes drafts only while `OP_PHONE_TITLE_DRAFTS` is `true` (off by default) and your library
+  later); the server takes drafts only while `OP_PHONE_TITLE_DRAFTS` is `true` (on by default) and your library
   uses one only when you choose it.
 
 ### The Phones page
@@ -153,7 +173,10 @@ call `build_core.sh`, which builds the Rust core for the targets; nothing else h
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same
 scripts on a pull request or a push to main that touches `phone/ios/`, `phone/android/`, the phone core crates,
 `engine/Cargo.lock`, `contracts/` or the workflow. The core's cargo tests run once, in `ci.yml`'s `native` job.
-Neither workflow signs anything.
+Neither workflow signs anything. The iOS workflow has two jobs on two runners: `test.sh --skip-screens` (lint, Periphery,
+unit tests, the UI tests) and `test.sh --screens-only` (the `*ScreenshotTests` walk through every screen in every
+state, about half an hour on a runner). Every UI test has a time allowance and the log shows one line per test, so a
+stalled test fails by name.
 
 ### Releasing
 

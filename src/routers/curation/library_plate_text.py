@@ -39,6 +39,7 @@ from src.services.curation.image_serving import find_photo
 from src.services.curation.plate_text_mode import PlateTextOffError
 from src.services.library import plate_readings as served, plate_text_estimate, plate_text_remove
 from src.services.library.scope import require_library
+from src.services.privacy.redact_boxes import surface_styles
 
 
 if TYPE_CHECKING:
@@ -92,7 +93,8 @@ _REFUSALS = (
 async def _answer(session: AsyncSession, image_id: str, photo_key: int) -> PhotoPlateTextReadings:
     project = current_project_id()
     async with project_tx(session, project):
-        return await served.read_readings(session, project, image_id, photo_key)
+        hidden = 'plate' in await surface_styles(session, project)
+        return await served.read_readings(session, project, image_id, photo_key, hidden=hidden)
 
 
 @router.get(

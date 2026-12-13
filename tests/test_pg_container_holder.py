@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 import types
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from fixtures.postgres import (
@@ -142,6 +142,49 @@ def test_a_process_starts_its_own_container_and_removes_it_at_the_end(
     assert [c.stopped for c in _StartedContainer.instances] == [1]
 
 
+def test_the_superusers_password_is_set_again_on_a_server_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The image's entrypoint hashed it with 4,096 iterations; ``scram_iterations=1`` applies only to
+    passwords set from now on (https://www.postgresql.org/docs/18/runtime-config-connection.html)."""
+    monkeypatch.delenv(URL_ENV, raising=False)
+    _stand_in_postgres(monkeypatch, _StartedContainer)
+    _Connection.executed = []
+    monkeypatch.setattr('fixtures.postgres.psycopg.connect', lambda *_a, **_k: _Connection())
+
+    fixture = pg_server.__wrapped__()
+    next(fixture)
+    fixture.close()
+
+    [statement] = [repr(s) for s in _Connection.executed]
+    assert 'ALTER ROLE' in statement
+    assert "Identifier('op_super')" in statement
+    assert "Literal('op-test-super-password')" in statement
+
+
+def test_the_test_server_runs_the_non_durable_settings_and_keeps_synchronous_commit() -> None:
+    """Plan 5.1: the settings of the per-worker servers (and, by a test of its own, the seed server's)."""
+    command = ' '.join(SERVER_COMMAND)
+    for setting in (
+        'scram_iterations=1',
+        'maintenance_work_mem=1GB',
+        'wal_level=minimal',
+        'max_wal_senders=0',
+        'fsync=off',
+        'full_page_writes=off',
+    ):
+        assert f'-c {setting}' in command
+    assert 'synchronous_commit' not in command  # it stays on: VACUUM must see the load committed
+
+
+def test_a_server_that_wal_level_minimal_would_refuse_is_not_configured() -> None:
+    """At ``wal_level=minimal`` the server will not start with ``max_wal_senders`` above zero
+    (https://www.postgresql.org/docs/18/runtime-config-wal.html)."""
+    settings = dict(pair.split('=', 1) for pair in SERVER_COMMAND if '=' in pair)
+    assert settings['wal_level'] == 'minimal'
+    assert settings['max_wal_senders'] == '0'
+
+
 def test_a_server_named_by_the_url_is_used_and_no_container_is_started(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -149,12 +192,15 @@ def test_a_server_named_by_the_url_is_used_and_no_container_is_started(
     _stand_in_postgres(monkeypatch, _StartedContainer)
     monkeypatch.setattr('fixtures.postgres.psycopg.connect', lambda *_a, **_k: _Connection())
 
+    _Connection.executed = []
+
     fixture = pg_server.__wrapped__()
     server = next(fixture)
     fixture.close()
 
     assert (server.host, server.port) == ('db.example', 5433)
     assert _StartedContainer.instances == []
+    assert _Connection.executed == []  # a server that is not ours keeps its passwords
 
 
 def test_a_container_that_cannot_start_is_reported_as_unavailable(
@@ -168,8 +214,13 @@ def test_a_container_that_cannot_start_is_reported_as_unavailable(
 
 
 class _Connection:
+    executed: ClassVar[list[Any]] = []
+
     def __enter__(self) -> _Connection:
         return self
 
     def __exit__(self, *_exc: object) -> None:
         return None
+
+    def execute(self, statement: Any) -> None:
+        type(self).executed.append(statement)

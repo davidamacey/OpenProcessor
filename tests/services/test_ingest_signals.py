@@ -18,7 +18,11 @@ from PIL import Image
 from scripts.research.photo_quality import signals as r5
 from src.clients import frame_engine
 from src.db.repos import analysers
-from src.domain import colours as colour_domain, frame_engine_wire as wire
+from src.domain import (
+    colours as colour_domain,
+    frame_engine_outputs as engine_out,
+    frame_engine_wire as wire,
+)
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
 from src.domain.quality_signals import (
     EXPOSURE_HIGH,
@@ -32,7 +36,8 @@ from src.domain.quality_signals import (
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_index import commit_group
 from src.services.curation.ingest_library import LIBRARY_BRANCHES, library_answer
-from src.services.engine_inference import Engine, face_result
+from src.services.engine_faces import face_result
+from src.services.engine_inference import Engine
 from tests.library.conftest import library_record
 from tests.library.test_library_ingest import (  # fixtures and builders of the library ingest tests
     H,
@@ -178,13 +183,13 @@ def _faces_engine(embedded: list[bool]) -> Engine:
     n = len(embedded)
     boxes = np.array([[400, 300, 800, 700], [2000, 1000, 2001, 1400], [10, 10, 60, 60]], np.float32)
     outputs: dict[str, Any] = {
-        wire.FACE_BOXES: boxes[:n],
-        wire.FACE_SCORES: np.full(n, 0.9, np.float32),
-        wire.FACE_LANDMARKS: np.zeros((n, 10), np.float32),
-        wire.FACE_BLUR_SUMS: BLUR[:n],
-        wire.FACE_OVERFLOW: np.array([0], np.int32),
-        wire.FACE_EMBEDDINGS: np.ones((sum(embedded), 512), np.float32),
-        wire.FACE_EMBEDDED: np.array(embedded, np.bool_),
+        engine_out.FACE_BOXES: boxes[:n],
+        engine_out.FACE_SCORES: np.full(n, 0.9, np.float32),
+        engine_out.FACE_LANDMARKS: np.zeros((n, 10), np.float32),
+        engine_out.FACE_BLUR_SUMS: BLUR[:n],
+        engine_out.FACE_OVERFLOW: np.array([0], np.int32),
+        engine_out.FACE_EMBEDDINGS: np.ones((sum(embedded), 512), np.float32),
+        engine_out.FACE_EMBEDDED: np.array(embedded, np.bool_),
     }
     branches = {'faces': ('ok', ''), 'face_embed': ('ok', '')}
     return Engine(frame_engine.EngineAnswer(wire.STATUS_OK, 'gpu', branches, outputs), W, H)  # type: ignore[arg-type]
@@ -238,7 +243,7 @@ def test_the_answer_holds_the_colours_of_the_colour_counts() -> None:
 def test_an_answer_without_colour_counts_has_the_sums_and_no_colours() -> None:
     plan = _plan()
     full = _answer(plan)
-    outputs = {k: v for k, v in full.outputs.items() if k != wire.COLOUR_COUNTS}
+    outputs = {k: v for k, v in full.outputs.items() if k != engine_out.COLOUR_COUNTS}
     answer = library_answer(
         frame_engine.EngineAnswer(full.status, full.decode_route, full.branches, outputs),
         W,

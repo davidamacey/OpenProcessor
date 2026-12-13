@@ -42,7 +42,7 @@ from src.services.curation.ingest_detector import IngestProfileUnresolvedError
 from src.services.curation.processing_store import (
     StoredChoiceInvalidError,
     read_video_in_tx,
-    video_faces_allowed,
+    video_switches,
 )
 from src.services.curation.video_processing_facts import ModelUnreadableError
 
@@ -53,14 +53,16 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.stage_choice import Switch
+
 
 @dataclass(frozen=True)
 class ChoiceInputs:
-    """What a run's choice is resolved against: the library's video choice, whether faces may run, and what the
-    server can run."""
+    """What a run's choice is resolved against: the library's video choice, the switches a stage may run under (the
+    deployment's and the library's both on), and what the server can run."""
 
     library: VideoChoice
-    faces_allowed: bool
+    live: frozenset[Switch]
     facts: VideoFacts
 
 
@@ -72,9 +74,9 @@ async def choice_inputs(session: AsyncSession, project: uuid.UUID) -> ChoiceInpu
         IngestProfileUnresolvedError: the project's detection profile names no detector.
         ModelUnreadableError: an offered model's manifest cannot be read.
     """
-    stored = await read_video_in_tx(session, project)
     facts = await video_processing_facts.gather()
-    return ChoiceInputs(stored.choice, video_faces_allowed(stored.row), facts)
+    stored = await read_video_in_tx(session, project, facts)
+    return ChoiceInputs(stored.choice, await video_switches(session, project, stored.row), facts)
 
 
 class ChoiceReads(Protocol):
@@ -158,9 +160,7 @@ def asked_choice(inputs: ChoiceInputs, video: StoredRun) -> VideoChoice:
     if video.requested_choice is None:
         return inputs.library
     return stored_video_choice(
-        video.requested_choice,
-        library_faces=inputs.faces_allowed,
-        faces_allowed=inputs.faces_allowed,
+        video.requested_choice, allowed=inputs.live, on=inputs.live, facts=inputs.facts
     )
 
 
@@ -184,7 +184,7 @@ def losses_of(
         asked,
         stored_stages_of(video),
         video.analysed_choice,
-        faces_allowed=inputs.faces_allowed,
+        allowed=inputs.live,
         facts=inputs.facts,
     )
 
@@ -210,14 +210,14 @@ def _run_choice(choice: VideoChoice, facts: VideoFacts) -> RunChoice | Refusal:
 
 
 def _refusal_of_problems(
-    choice: VideoChoice, facts: VideoFacts, *, faces_allowed: bool
+    choice: VideoChoice, facts: VideoFacts, *, allowed: frozenset[Switch]
 ) -> Refusal | None:
-    problems = unrunnable(facts, detector=choice.detector, faces_allowed=faces_allowed)
+    problems = unrunnable(facts, detector=choice.detector, allowed=allowed)
     for stage in choice.stages:
         reason = problems.get(stage)
         if reason == 'model_missing':
             return Refusal('model_missing')
-        if reason == 'faces_disabled':
+        if reason in {'faces_disabled', 'plates_disabled'}:
             return Refusal('would_drop_outputs')
         if reason is not None:
             return Refusal('video_choice_invalid')
@@ -235,16 +235,15 @@ def plan_for(inputs: ChoiceInputs, video: StoredRun) -> RunChoice | Refusal:
             if any((loss.kind, loss.stage) not in confirmed for loss in losses):
                 # a loss the person did not confirm: the models or the faces ceiling changed since the request
                 return Refusal('would_drop_outputs')
+        elif video.analysed_stages is None:
+            run = stored_video_choice(None, allowed=inputs.live, on=inputs.live, facts=inputs.facts)
         else:
             run = analysed_video_choice(
-                video.analysed_stages,
-                video.analysed_choice,
-                video.sample_every_s,
-                faces_allowed=inputs.faces_allowed,
+                video.analysed_stages, video.analysed_choice, video.sample_every_s
             )
     except ChoiceError:
         return Refusal('video_choice_invalid')
-    refused = _refusal_of_problems(run, inputs.facts, faces_allowed=inputs.faces_allowed)
+    refused = _refusal_of_problems(run, inputs.facts, allowed=inputs.live)
     return refused or _run_choice(run, inputs.facts)
 
 

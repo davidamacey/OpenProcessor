@@ -6,7 +6,7 @@ import datetime as dt
 
 import pytest
 
-from src.domain.stack_pick import TIER_LABELS, TIERS, Member, active_tiers, rank
+from src.domain.stack_pick import DEFAULT_WEIGHTS, TIER_LABELS, TIERS, Member, active_tiers, rank
 
 
 def _keys(members: list[Member], weights: dict[str, float] | None = None) -> list[int]:
@@ -16,6 +16,8 @@ def _keys(members: list[Member], weights: dict[str, float] | None = None) -> lis
 def test_the_tiers_are_in_the_fixed_order_and_have_a_label() -> None:
     assert TIERS == (
         'utility',
+        'eyes_open',
+        'smiles',
         'face_sharpness',
         'exposure',
         'face_size',
@@ -24,6 +26,7 @@ def test_the_tiers_are_in_the_fixed_order_and_have_a_label() -> None:
         'taken',
     )
     assert set(TIER_LABELS) == set(TIERS)
+    assert set(DEFAULT_WEIGHTS) == set(TIERS)
 
 
 def test_a_utility_photo_never_beats_a_member_that_is_not_one() -> None:
@@ -71,7 +74,7 @@ def test_a_tier_with_weight_zero_is_skipped_and_any_other_weight_keeps_it() -> N
     assert _keys([soft, sharp], {'face_sharpness': 0}) == [1, 2]
     assert _keys([soft, sharp], {'face_sharpness': 0.001}) == [2, 1]
     assert _keys([soft, sharp], {'face_sharpness': 50.0}) == [2, 1]
-    assert active_tiers({'utility': 0.0, 'taken': 0.0}) == TIERS[1:-1]
+    assert active_tiers({'utility': 0.0, 'taken': 0.0, 'smiles': 1.0}) == TIERS[1:-1]
 
 
 def test_the_weights_never_reorder_the_tiers() -> None:
@@ -118,3 +121,67 @@ def test_the_top_is_the_member_of_rank_one() -> None:
 def test_a_shuffled_input_gives_the_same_ranking() -> None:
     members = [Member(k, sharpness=float(k % 3), pixels=k) for k in range(1, 8)]
     assert _keys(members) == _keys(list(reversed(members)))
+
+
+# --- eyes open and smiles (plan 17 section 3.5) ----------------------------------------------------
+
+
+def test_the_defaults_have_eyes_open_on_and_smiles_off() -> None:
+    assert DEFAULT_WEIGHTS['eyes_open'] == 1.0
+    assert DEFAULT_WEIGHTS['smiles'] == 0.0
+    assert active_tiers(None) == tuple(t for t in TIERS if t != 'smiles')
+    assert active_tiers({}) == active_tiers(None)
+    assert 'smiles' in active_tiers({'smiles': 1.0})
+
+
+def test_the_eyes_and_smiles_tiers_come_after_utility_and_before_face_sharpness() -> None:
+    order = list(TIERS)
+    assert order.index('utility') < order.index('eyes_open') < order.index('smiles')
+    assert order.index('smiles') < order.index('face_sharpness')
+
+
+def test_fewer_closed_faces_beat_sharper_faces() -> None:
+    closed = Member(1, closed_faces=1, smiling_faces=0, face_sharpness=90.0)
+    open_ = Member(2, closed_faces=0, smiling_faces=0, face_sharpness=10.0)
+    ranked = rank([closed, open_])
+    assert [r.photo_key for r in ranked] == [2, 1]
+    assert 'Eyes open in more faces' in ranked[0].reasons
+
+
+def test_a_photo_with_no_face_does_not_lose_to_one_with_closed_eyes() -> None:
+    """The stage ran and found no face: zero closed faces, which beats one closed face."""
+    no_face = Member(1, closed_faces=0, smiling_faces=0)
+    blink = Member(2, closed_faces=1, smiling_faces=0, face_sharpness=99.0)
+    assert _keys([blink, no_face]) == [1, 2]
+    assert _keys([no_face, blink]) == [1, 2]
+
+
+def test_a_photo_the_stage_did_not_judge_ranks_below_one_it_did() -> None:
+    assert _keys([Member(1), Member(2, closed_faces=3, smiling_faces=0)]) == [2, 1]
+
+
+def test_more_smiling_faces_win_only_when_the_weight_is_on() -> None:
+    plain = Member(1, closed_faces=0, smiling_faces=0, face_sharpness=50.0)
+    grin = Member(2, closed_faces=0, smiling_faces=2, face_sharpness=10.0)
+    assert _keys([plain, grin]) == [1, 2]  # the default weight is 0: sharper faces decide
+    on = _keys([plain, grin], {'smiles': 1.0})
+    assert on == [2, 1]
+    assert rank([plain, grin], {'smiles': 1.0})[0].reasons == ['More smiling faces']
+
+
+def test_eyes_open_off_lets_the_next_tier_decide() -> None:
+    closed = Member(1, closed_faces=1, smiling_faces=0, face_sharpness=90.0)
+    open_ = Member(2, closed_faces=0, smiling_faces=0, face_sharpness=10.0)
+    assert _keys([closed, open_], {'eyes_open': 0}) == [1, 2]
+
+
+def test_a_tie_on_eyes_and_smiles_falls_through_to_face_sharpness() -> None:
+    a = Member(1, closed_faces=0, smiling_faces=1, face_sharpness=10.0)
+    b = Member(2, closed_faces=0, smiling_faces=1, face_sharpness=40.0)
+    assert _keys([a, b], {'smiles': 1.0}) == [2, 1]
+
+
+def test_utility_still_decides_before_eyes() -> None:
+    shot = Member(1, utility=True, closed_faces=0, smiling_faces=0)
+    plain = Member(2, closed_faces=2, smiling_faces=0)
+    assert _keys([shot, plain]) == [2, 1]

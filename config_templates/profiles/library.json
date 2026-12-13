@@ -1,0 +1,15 @@
+{
+  "name": "library",
+  "description": "A library-only install (no curation tier) on a 16GB+ card: the photo-library stages only, models loaded on demand",
+  "instance_count": 1,
+  "max_batch_size": 16,
+  "preferred_batch_sizes": [4, 8, 16],
+  "frame_engine_input_mib": 512,
+  "frame_engine_pool_mib": 1536,
+  "frame_engine_budget_mib": 1024,
+  "frame_engine_lanes": 8,
+  "frame_engine_workers": 8,
+  "vram_budget_mib": 5120,
+  "models": "all",
+  "notes": "Chosen by the installer in place of standard and full when the install has no curation tier: one instance per model, max batch 16, eight workers and eight decode lanes, models loaded on first use and unloaded after OP_MODEL_IDLE_UNLOAD_S. vram_budget_mib is the engine's own memory during an ingest of the lean photo-library preset with PE-Core; the figure is a proposal until the measurement wave replaces it."
+}

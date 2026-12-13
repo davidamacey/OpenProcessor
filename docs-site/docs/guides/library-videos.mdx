@@ -44,6 +44,16 @@ A video is analyzed with the tasks the library's video choice names (see
 The video page shows **Analyzed with** under the player: the tasks that ran, the detector, the still
 interval, and a note when the library's video choice now asks for something else.
 
+## How a thing is followed
+
+The people and objects in a video are followed from frame to frame so that one person or car keeps one track.
+How they are followed is set once for the install by a tracker profile: a file that sorts the classes into
+groups (for example people, vehicles, faces) and gives each group its own settings. Most installs use the
+shipped `default` profile and need to do nothing. A profile can also name an appearance model for a group, so a
+track that is lost and seen again keeps its identity by what it looks like; the model must be installed, and
+video analysis is refused, naming the model, while it is not. An administrator picks the profile with
+`OP_VIDEO_TRACKER_PROFILE` (see [Settings and config](./settings-and-config.mdx)).
+
 ## Limits
 
 - A route needs the video's start time to have a time zone, so its GPS points can be matched to its moments;

@@ -23,6 +23,7 @@ from _item_read_support import (
     seeded_project,
     sorted_rows,
 )
+from fixtures.seed_cache import Seed, seed_handle
 from psycopg import sql
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
@@ -44,6 +45,13 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 EXTRA = visibility_clauses(include_test=False, include_excluded=False)
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(seed_plan_world(conn, detector_scored=True))}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state'))
+
+
 @pytest.fixture(scope='module')
 def plan_world(pg):
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -51,8 +59,7 @@ def plan_world(pg):
         if seeded is not None:
             yield conn, seeded
             return
-        project = seed_plan_world(conn, detector_scored=True)
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 @pytest.fixture

@@ -26,14 +26,23 @@ role's session settings (a definer function changes the current user, not the se
 ``app_explain`` runs one statement that way and refuses a plan with a ``JIT`` section: a request-path
 statement is short, and the application role runs with ``jit = off``
 (https://www.postgresql.org/docs/18/jit-decision.html).
+
+``COVERAGE_SINK`` is a list the audit plugin sets at configure time; ``app_explain`` appends the explained
+statement and the running test, so the coverage report names every statement a plan test explained.
+``refuses_spill`` refuses a plan that sorted or hashed on disk, and ``buffers_touched`` reads the buffers
+a plan hit or read from ``EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)``.
 """
 
 from __future__ import annotations
 
+import json
+import os
+import re
 import uuid
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from fixtures.statement_budget import binds_settings
 from psycopg import sql
 
 from src.config.database import DatabaseSettings
@@ -41,18 +50,21 @@ from src.db.roles import TEXT_OWNER
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     import psycopg
 
 APP_ROLE = DatabaseSettings.from_env().app_user
 __all__ = [
     'APP_ROLE',
+    'COVERAGE_SINK',
     'TEXT_OWNER',
     'app_explain',
     'app_plan_with_bodies',
     'as_app',
     'binds_settings',
+    'buffers_touched',
+    'refuses_spill',
     'rows_read',
     'scanned',
 ]
@@ -64,13 +76,6 @@ _ROLE_SETTINGS = (
     'ORDER BY s.setrole = 0 DESC, s.setdatabase = 0 DESC'
 )
 _BIND = 'SELECT op_bind_scope(%s, %s::uuid, %s, %s::bigint)'
-
-
-def binds_settings(statement: str) -> bool:
-    """Whether a captured statement only binds the transaction's settings (``op_bind_scope``, which every
-    scoped transaction begins with since chapter 13, or a ``set_config``) rather than reading a table: a
-    test that explains the statements a service ran leaves these out."""
-    return 'op_bind_scope(' in statement or 'set_config' in statement
 
 
 def scanned(node: dict[str, Any]) -> int:
@@ -90,6 +95,48 @@ def rows_read(node: dict[str, Any], relation: str) -> int:
             node.get('Actual Loops', 1)
         )
     return own + sum(rows_read(child, relation) for child in node.get('Plans', []))
+
+
+def buffers_touched(plan: dict[str, Any]) -> int:
+    """The shared buffers a plan hit or read, from the root node of ``EXPLAIN (ANALYZE, BUFFERS, FORMAT
+    JSON)`` (a node's counts include its children's): a bound on the work a page may do, independent of
+    timing."""
+    return int(plan.get('Shared Hit Blocks', 0)) + int(plan.get('Shared Read Blocks', 0))
+
+
+class SpillInPlanError(AssertionError):
+    """The plan sorted or hashed on disk."""
+
+
+_SPILL = re.compile(r'external merge|Disk:|"Sort Space Type": "Disk"')
+
+
+def refuses_spill(rows: list[Any], statement: Any = '') -> None:
+    """Refuse a plan (the rows of an ``EXPLAIN ANALYZE``, text or JSON) that spilled to disk: an
+    ``external merge`` sort, a ``Disk:`` usage or a sort on disk."""
+    text = '\n'.join(r[0] if isinstance(r[0], str) else json.dumps(r[0]) for r in rows if r)
+    if _SPILL.search(text):
+        head = ' '.join(str(statement).split())[:200]
+        raise SpillInPlanError(f'the plan spilled to disk: {head}')
+
+
+# Set by the audit plugin at configure time to a list it writes out at the end of the session: one
+# ``{"text": <explained statement>, "node": <pytest node id>}`` per explained statement. A list the plugin
+# cannot write fails the session there.
+COVERAGE_SINK: list[dict[str, str]] | None = None
+_EXPLAIN_PREFIX = re.compile(r'^\s*EXPLAIN\s*(?:\([^)]*\))?\s*', re.IGNORECASE)
+
+
+def _record_coverage(conn: psycopg.Connection[Any], statement: Any) -> None:
+    if COVERAGE_SINK is None:
+        return
+    text = statement if isinstance(statement, str) else statement.as_string(conn)
+    COVERAGE_SINK.append(
+        {
+            'text': _EXPLAIN_PREFIX.sub('', text),
+            'node': os.environ.get('PYTEST_CURRENT_TEST', ''),
+        }
+    )
 
 
 class JitInPlanError(AssertionError):
@@ -165,6 +212,7 @@ def app_explain(
 ) -> _Rows:
     """``conn.execute(statement, params)`` as the application role (see the module docstring); the
     statement is an ``EXPLAIN``, and its plan must have no ``JIT`` section."""
+    _record_coverage(conn, statement)
     with as_app(conn, project, role=role, actor=actor) as app:
         cursor = app.execute(statement, params)
         rows = cursor.fetchall() if cursor.description else []
@@ -188,10 +236,14 @@ def app_plan_with_bodies(
     params: Any,
     *,
     project: uuid.UUID | str | None,
+    settings: Mapping[str, str] | None = None,
 ) -> str:
     """The plan of ``statement`` as the application role bound to ``project`` (``None``: the system actor in
     deployment scope), followed by the plan of
     every statement run inside a function it calls.
+
+    ``settings`` are set for the transaction before the role changes (a planner cost constant, to prove a
+    plan holds on a server that is not tuned like the product's).
 
     A ``SECURITY DEFINER`` function's body runs as the function's owner, and its plan is not part of the
     caller's ``EXPLAIN``. ``EXPLAIN ANALYZE`` runs the statement (in the rolled-back transaction of
@@ -207,7 +259,7 @@ def app_plan_with_bodies(
     try:
         with conn.transaction(force_rollback=True):
             conn.execute("LOAD 'auto_explain'")
-            for name, value in _NESTED_PLANS:
+            for name, value in (*_NESTED_PLANS, *(settings or {}).items()):
                 conn.execute('SELECT set_config(%s, %s, true)', (name, value))
             with as_app(conn, project) as app:
                 rows = app.execute('EXPLAIN (ANALYZE, TIMING OFF) ' + statement, params).fetchall()

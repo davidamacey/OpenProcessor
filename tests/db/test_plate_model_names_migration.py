@@ -1,9 +1,9 @@
-"""``0073_plate_model_names``: the stored model names and the reading analyser's hash move, nothing is read again,
+"""``0075_plate_model_names``: the stored model names and the reading analyser's hash move, nothing is read again,
 and the downgrade moves them back (database tier, pending the wave run):
 
 ``.venv/bin/python -m pytest tests/db/test_plate_model_names_migration.py -m db``
 
-The installed state is the fresh head with ``0073`` taken away by Alembic's downgrade; rows are seeded, the
+The installed state is the fresh head with ``0075`` taken away by Alembic's downgrade; rows are seeded, the
 upgrade runs and the rows are read back as the super user.
 """
 
@@ -19,7 +19,7 @@ from alembic import command
 from fixtures.job_rows import make_project
 
 from scripts.db import migrate
-from src.db.migrations.schema_0073 import changes
+from src.db.migrations.schema_0075 import changes
 from src.db.repos.config_base import body_sha256
 
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0072_processing_from_policy'
+PREVIOUS = '0074_processing_from_policy'
 OLD_DETECTOR, OLD_READER = 'identity_text_detector', 'identity_text_reader'
 NEW_DETECTOR, NEW_READER = 'plate_detector', 'plate_reader'
 

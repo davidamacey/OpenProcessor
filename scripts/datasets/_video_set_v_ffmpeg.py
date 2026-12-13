@@ -108,6 +108,55 @@ def fps60(src: str, out: str, threads: int) -> list[str]:
             '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
 
 
+DASHCAM_VF: Final = (
+    'scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,'
+    'pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30'
+)
+#: Closed 2 s GOPs at 30 fps: an IDR every 60 frames and no scene-cut keyframe between them (x264 ``keyint``,
+#: ``min-keyint``, ``scenecut``; ffmpeg-codecs, "libx264").
+CLOSED_GOPS: Final = [
+    '-g',
+    '60',
+    '-keyint_min',
+    '60',
+    '-sc_threshold',
+    '0',
+    '-x264-params',
+    'open-gop=0',
+]
+
+
+def dashcam_h264(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
+    """A dash-camera-like file for the video burn-in (plan 15 section 4.11): 1920x1080 at 30 fps, Main profile, no
+    B-frames, closed 2 s GOPs, AAC; 60 s for ``dashcam_h264``, 600 s for ``dashcam_h264_long``."""
+    return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
+            '-vf', DASHCAM_VF, '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-pix_fmt', 'yuv420p',
+            '-profile:v', 'main', '-bf', '0', *CLOSED_GOPS, *AAC, '-movflags', '+faststart',
+            '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
+
+
+def open_gop_h264(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
+    """x264 with ``open-gop=1`` and B-frames: its later keyframes are not IDRs and pictures after them refer back
+    across them, so the burn-in must take the full path (``open_gop``)."""
+    return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-map', '0:v:0', '-map', '0:a:0?',
+            '-vf', 'scale=1280:-2,fps=30', *H264, '-bf', '3', '-g', '60', '-x264-params', 'open-gop=1', *AAC,
+            '-movflags', '+faststart', '-threads', str(threads), *NO_SOURCE_EXTRAS, out]  # fmt: skip
+
+
+#: Every seventh frame of a 30 fps stream dropped and the rest kept at their times: most frames 1/30 s apart, some
+#: 2/30 s (ffmpeg-filters, "select"; ``-fps_mode passthrough`` keeps the gaps instead of filling them).
+VFR_SELECT: Final = "select='not(eq(mod(n,7),3))'"
+
+
+def vfr_h264(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
+    """Irregular frame times kept as they are (``-fps_mode passthrough``), so the burn-in must take the full path
+    (``variable_frame_rate``)."""
+    return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-map', '0:v:0', '-an',
+            '-vf', f'scale=1280:-2,fps=30,{VFR_SELECT}', *H264, '-fps_mode', 'passthrough',
+            '-movflags', '+faststart', '-threads', str(threads),
+            *NO_SOURCE_EXTRAS, out]  # fmt: skip
+
+
 def uhd4k(src: str, start_s: float, length_s: float, out: str, threads: int) -> list[str]:
     return [*BASE, '-ss', f'{start_s:g}', '-t', f'{length_s:g}', '-i', src, '-an', '-vf', 'scale=3840:2160:flags=lanczos',
             '-c:v', 'libx265', '-preset', 'fast', '-crf', '28', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1',

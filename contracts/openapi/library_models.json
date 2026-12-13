@@ -973,6 +973,8 @@
             "description": null,
             "kind": "manual",
             "member_count": 120,
+            "redact": [],
+            "redact_pending": false,
             "revision": 3,
             "sort": "position",
             "title": "Portugal 2019"
@@ -1018,6 +1020,20 @@
             "title": "Member Count",
             "type": "integer"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -1037,6 +1053,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "album_id",
           "kind",
           "title",
@@ -1697,6 +1715,8 @@
                 "description": null,
                 "kind": "manual",
                 "member_count": 120,
+                "redact": [],
+                "redact_pending": false,
                 "revision": 3,
                 "sort": "position",
                 "title": "Portugal 2019"
@@ -5403,6 +5423,8 @@
             "mode": "sync",
             "photo_count": 64,
             "photo_count_capped": false,
+            "redact": [],
+            "redact_pending": false,
             "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
             "state": "suggested",
             "title": "Lisbon weekend"
@@ -5455,6 +5477,20 @@
             "title": "Photo Count Capped",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "smart_album_id": {
             "title": "Smart Album Id",
             "type": "string"
@@ -5474,6 +5510,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "smart_album_id",
           "title",
           "state",
@@ -5538,6 +5576,8 @@
                 "mode": "sync",
                 "photo_count": 64,
                 "photo_count_capped": false,
+                "redact": [],
+                "redact_pending": false,
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
                 "state": "suggested",
                 "title": "Lisbon weekend"
@@ -5923,6 +5963,8 @@
               "kind": "event",
               "photo_count": 84,
               "place_label": "Sintra, Portugal",
+              "redact": [],
+              "redact_pending": false,
               "start_local": "2026-06-13T10:02:00",
               "title": "Saturday in Sintra"
             },
@@ -6086,6 +6128,8 @@
                   "kind": "event",
                   "photo_count": 84,
                   "place_label": "Sintra, Portugal",
+                  "redact": [],
+                  "redact_pending": false,
                   "start_local": "2026-06-13T10:02:00",
                   "title": "Saturday in Sintra"
                 },
@@ -6515,6 +6559,213 @@
         "title": "CalendarSourcesPatch",
         "type": "object"
       },
+      "Camera": {
+        "additionalProperties": false,
+        "description": "A camera body of the library and its clock.",
+        "examples": [
+          {
+            "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "name": "Canon EOS R5 (serial ending 4821)",
+            "revision": 7,
+            "segments": [
+              {
+                "offset_seconds": 192,
+                "raw_from": null,
+                "raw_to": null,
+                "words": "All photos, 3 min 12 s later"
+              }
+            ],
+            "serial_suffix": "4821"
+          }
+        ],
+        "properties": {
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The make and model, with the end of the serial when the file has one; served.",
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Name it in `expected_revision` to change the clock; 0 while it has none.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "description": "The clock, in order of the start; empty while the clock is right.",
+            "items": {
+              "$ref": "#/components/schemas/ShownSegment"
+            },
+            "maxItems": 20,
+            "title": "Segments",
+            "type": "array"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last four serial characters; null when the file has none.",
+            "title": "Serial Suffix"
+          }
+        },
+        "required": [
+          "camera_id",
+          "name",
+          "serial_suffix",
+          "segments",
+          "revision"
+        ],
+        "title": "Camera",
+        "type": "object"
+      },
+      "CameraClockEdit": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/cameras/{camera_id}/clock``: the whole clock of a body (none removes it). 409 `revision_conflict`\nwhen the clock changed since it was read; 422 for an offset out of bounds or ranges that overlap.",
+        "examples": [
+          {
+            "dry_run": true,
+            "expected_revision": 0,
+            "segments": [
+              {
+                "offset_seconds": 192,
+                "raw_from": null,
+                "raw_to": null
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Count what the clock would move and write nothing.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the camera as it was read.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "description": "The new clock; empty removes it.",
+            "items": {
+              "$ref": "#/components/schemas/ClockSegment"
+            },
+            "maxItems": 20,
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "segments",
+          "expected_revision"
+        ],
+        "title": "CameraClockEdit",
+        "type": "object"
+      },
+      "CameraClockResult": {
+        "additionalProperties": false,
+        "description": "The answer of a clock edit: the clock as asked, the photos it reaches, and the operation and job when written.",
+        "examples": [
+          {
+            "camera": {
+              "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "name": "Canon EOS R5 (serial ending 4821)",
+              "revision": 7,
+              "segments": [
+                {
+                  "offset_seconds": 192,
+                  "raw_from": null,
+                  "raw_to": null,
+                  "words": "All photos, 3 min 12 s later"
+                }
+              ],
+              "serial_suffix": "4821"
+            },
+            "dry_run": true,
+            "job_id": null,
+            "n_photos": 1240,
+            "op_id": null,
+            "own_time_photos": 3,
+            "reach": "1,240 photos of this camera; 3 keep a time you set yourself and do not move.",
+            "sentence": "Set the clock of Canon EOS R5 (serial ending 4821) 3 min 12 s later"
+          }
+        ],
+        "properties": {
+          "camera": {
+            "$ref": "#/components/schemas/Camera",
+            "description": "The body with the clock as asked (on a dry run, what it would be)."
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that moves the photos, the events and the stacks; null on a dry run.",
+            "title": "Job Id"
+          },
+          "n_photos": {
+            "description": "The photos of the body.",
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "own_time_photos": {
+            "description": "Of those, the photos whose time a person set one by one: the clock does not move them.",
+            "title": "Own Time Photos",
+            "type": "integer"
+          },
+          "reach": {
+            "description": "Served; how many photos the clock reaches and how many keep their own time.",
+            "title": "Reach",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "Served; what the operation does, as the History says it.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dry_run",
+          "camera",
+          "n_photos",
+          "own_time_photos",
+          "reach",
+          "sentence",
+          "op_id",
+          "job_id"
+        ],
+        "title": "CameraClockResult",
+        "type": "object"
+      },
       "CameraRow": {
         "additionalProperties": false,
         "description": "One camera found in the library; the serial is shown as its last 4 characters.",
@@ -6630,6 +6881,60 @@
           "last_taken"
         ],
         "title": "CameraRow",
+        "type": "object"
+      },
+      "Cameras": {
+        "additionalProperties": false,
+        "description": "``GET {L}/cameras``: the bodies of the library, a page at a time.",
+        "examples": [
+          {
+            "cameras": [
+              {
+                "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "name": "Canon EOS R5 (serial ending 4821)",
+                "revision": 7,
+                "segments": [
+                  {
+                    "offset_seconds": 192,
+                    "raw_from": null,
+                    "raw_to": null,
+                    "words": "All photos, 3 min 12 s later"
+                  }
+                ],
+                "serial_suffix": "4821"
+              }
+            ],
+            "next_cursor": null
+          }
+        ],
+        "properties": {
+          "cameras": {
+            "description": "In the order of the page, by name.",
+            "items": {
+              "$ref": "#/components/schemas/Camera"
+            },
+            "maxItems": 200,
+            "title": "Cameras",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "cameras",
+          "next_cursor"
+        ],
+        "title": "Cameras",
         "type": "object"
       },
       "CandidateEvidence": {
@@ -7363,6 +7668,7 @@
               "container",
               "sidecar",
               "user",
+              "camera_clock",
               "none"
             ],
             "title": "Time Source",
@@ -7831,6 +8137,7 @@
             "enum": [
               "locked",
               "edited_copy",
+              "raw_pair",
               "model_used",
               "in_holdout",
               "person_pick"
@@ -7877,6 +8184,128 @@
         "title": "ClearFailedRequest",
         "type": "object"
       },
+      "ClockFromPair": {
+        "additionalProperties": false,
+        "description": "The offset that makes the second photo agree with the first, and nothing written.",
+        "examples": [
+          {
+            "camera_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "offset_seconds": 192,
+            "sentence": "The clock of Canon EOS R5 is 3 min 12 s behind.",
+            "words": "3 min 12 s later"
+          }
+        ],
+        "properties": {
+          "camera_id": {
+            "description": "The body of the second photo.",
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "offset_seconds": {
+            "description": "Positive: the body to fix runs behind.",
+            "title": "Offset Seconds",
+            "type": "integer"
+          },
+          "sentence": {
+            "description": "Served; what the pair shows.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "words": {
+            "description": "The offset in words, served.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "camera_id",
+          "offset_seconds",
+          "words",
+          "sentence"
+        ],
+        "title": "ClockFromPair",
+        "type": "object"
+      },
+      "ClockPairRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/cameras/clock_from_pair``: two photos of one moment, one from the body whose clock is right.",
+        "examples": [
+          {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "reference_image_id": "3fa85f6457174562b3fc2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "description": "A photo of the same moment from the body to fix.",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "reference_image_id": {
+            "description": "A photo from the body with the right clock.",
+            "title": "Reference Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference_image_id",
+          "image_id"
+        ],
+        "title": "ClockPairRequest",
+        "type": "object"
+      },
+      "ClockSegment": {
+        "additionalProperties": false,
+        "description": "One segment of a body's clock as a person sets it: the photos taken in `[raw_from, raw_to)` by the camera's own\ntime (an open end is no bound) are `offset_seconds` off. Positive moves them later.",
+        "examples": [
+          {
+            "offset_seconds": 192,
+            "raw_from": null,
+            "raw_to": null
+          }
+        ],
+        "properties": {
+          "offset_seconds": {
+            "maximum": 31622400,
+            "minimum": -31622400,
+            "title": "Offset Seconds",
+            "type": "integer"
+          },
+          "raw_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The camera time the segment starts at, with no zone; null for no start.",
+            "title": "Raw From"
+          },
+          "raw_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The camera time the segment ends before, with no zone; null for no end.",
+            "title": "Raw To"
+          }
+        },
+        "required": [
+          "offset_seconds"
+        ],
+        "title": "ClockSegment",
+        "type": "object"
+      },
       "CollageOptions": {
         "additionalProperties": false,
         "examples": [
@@ -7907,6 +8336,8 @@
             "kind": "trip",
             "kind_label": "Trip",
             "photo_count": 120,
+            "redact": [],
+            "redact_pending": false,
             "snippet": "We stayed an extra night.",
             "title": "Lisbon, June 2026"
           }
@@ -7948,6 +8379,20 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "snippet": {
             "anyOf": [
               {
@@ -7966,6 +8411,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "kind",
           "kind_label",
           "collection_id",
@@ -8084,6 +8531,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -8579,6 +9028,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -8685,6 +9147,219 @@
           "body"
         ],
         "title": "CommentCreate",
+        "type": "object"
+      },
+      "CompareFact": {
+        "additionalProperties": false,
+        "description": "One measured signal of a photo, in words.",
+        "examples": [
+          {
+            "label": "Sharpness",
+            "text": "Sharpness of the whole photo: 412",
+            "value": "412"
+          }
+        ],
+        "properties": {
+          "label": {
+            "description": "What is measured; the same label on every member that has it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "description": "The fact as one sentence.",
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value as printed, with its unit.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "text"
+        ],
+        "title": "CompareFact",
+        "type": "object"
+      },
+      "CompareMember": {
+        "additionalProperties": false,
+        "description": "One photo of a compare, in the order it was asked for.",
+        "examples": [
+          {
+            "facts": [
+              {
+                "label": "Sharpness",
+                "text": "Sharpness of the whole photo: 412",
+                "value": "412"
+              }
+            ],
+            "focus": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "kind": "face",
+                "label": "Sharpest face"
+              }
+            ],
+            "height": 3000,
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "levels": [
+              {
+                "height": 1920,
+                "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+                "width": 2560
+              }
+            ],
+            "redact": [],
+            "redact_pending": false,
+            "taken": "2019-06-14T18:22:05",
+            "width": 4000
+          }
+        ],
+        "properties": {
+          "facts": {
+            "description": "The measured signals of the photo in words; a signal nobody measured is absent, and no face fact is served while faces are off or covered.",
+            "items": {
+              "$ref": "#/components/schemas/CompareFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "focus": {
+            "description": "Where to look, as `PhotoDetail.focus`: no face while faces are off or covered.",
+            "items": {
+              "$ref": "#/components/schemas/FocusTarget"
+            },
+            "title": "Focus",
+            "type": "array"
+          },
+          "height": {
+            "description": "The photo's height in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "levels": {
+            "description": "The picture pyramid, as `PhotoDetail.levels`.",
+            "items": {
+              "$ref": "#/components/schemas/ImageLevel"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`, as `PhotoDetail.redact`.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "description": "True while the analysis that finds those boxes has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effective capture time (local, ISO 8601); null when unknown.",
+            "title": "Taken"
+          },
+          "width": {
+            "description": "The photo's width in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "levels",
+          "focus",
+          "taken",
+          "facts",
+          "redact",
+          "redact_pending"
+        ],
+        "title": "CompareMember",
+        "type": "object"
+      },
+      "CompareResponse": {
+        "additionalProperties": false,
+        "description": "``GET {L}/compare``: the asked photos, in the order asked.",
+        "examples": [
+          {
+            "members": [
+              {
+                "facts": [
+                  {
+                    "label": "Sharpness",
+                    "text": "Sharpness of the whole photo: 412",
+                    "value": "412"
+                  }
+                ],
+                "focus": [
+                  {
+                    "box": [
+                      0.3,
+                      0.1,
+                      0.5,
+                      0.4
+                    ],
+                    "kind": "face",
+                    "label": "Sharpest face"
+                  }
+                ],
+                "height": 3000,
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "levels": [
+                  {
+                    "height": 1920,
+                    "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+                    "width": 2560
+                  }
+                ],
+                "redact": [],
+                "redact_pending": false,
+                "taken": "2019-06-14T18:22:05",
+                "width": 4000
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/CompareMember"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "title": "CompareResponse",
         "type": "object"
       },
       "CompleteData": {
@@ -9122,6 +9797,8 @@
                 "value": 0.12
               }
             ],
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "suggest": "reject",
             "taken_local": "2019-06-14T18:22:05",
@@ -9224,7 +9901,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -9269,6 +9946,20 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -9338,6 +10029,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "suggest",
           "reasons"
         ],
@@ -9382,6 +10075,8 @@
                     "value": 0.12
                   }
                 ],
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "suggest": "reject",
                 "taken_local": "2019-06-14T18:22:05",
@@ -9877,6 +10572,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -10700,6 +11408,8 @@
             "note_suggestion": null,
             "photo_count": 84,
             "place_label": "Sintra, Portugal",
+            "redact": [],
+            "redact_pending": false,
             "revision": 2,
             "start_local": "2026-06-13T10:02:00",
             "title": "Saturday in Sintra"
@@ -10801,6 +11511,20 @@
             "description": "Null under the location policy `drop`.",
             "title": "Place Label"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "default": 0,
             "description": "Send as `expected_revision` with a change.",
@@ -10818,6 +11542,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "event_id",
           "kind",
           "title",
@@ -10853,6 +11579,8 @@
             "kind": "event",
             "photo_count": 84,
             "place_label": "Sintra, Portugal",
+            "redact": [],
+            "redact_pending": false,
             "start_local": "2026-06-13T10:02:00",
             "title": "Saturday in Sintra"
           }
@@ -10911,6 +11639,20 @@
             "description": "Null under the location policy `drop`.",
             "title": "Place Label"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "start_local": {
             "title": "Start Local",
             "type": "string"
@@ -10921,6 +11663,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "event_id",
           "kind",
           "title",
@@ -11121,6 +11865,8 @@
                 "kind": "event",
                 "photo_count": 84,
                 "place_label": "Sintra, Portugal",
+                "redact": [],
+                "redact_pending": false,
                 "start_local": "2026-06-13T10:02:00",
                 "title": "Saturday in Sintra"
               }
@@ -11631,6 +12377,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -11831,6 +12590,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -11939,7 +12700,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -11977,6 +12738,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -12037,6 +12812,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "evidence"
         ],
         "title": "ExclusionCandidatePhoto",
@@ -12074,6 +12851,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -13071,6 +13850,166 @@
         "title": "ExpiryChoice",
         "type": "object"
       },
+      "ExportTemplate": {
+        "additionalProperties": false,
+        "description": "``GET`` and ``PUT {L}/exports/template``: who an exported file says it is by and from.",
+        "examples": [
+          {
+            "creator": "Bob Smith",
+            "credit": "Bob Smith Photography",
+            "json_schema": {
+              "type": "object"
+            },
+            "revision": 2,
+            "rights": "(c) 2026 Bob Smith",
+            "usage_terms": "Not for sale"
+          }
+        ],
+        "properties": {
+          "creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
+          },
+          "credit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit"
+          },
+          "json_schema": {
+            "additionalProperties": true,
+            "description": "The JSON Schema of the template document, from the model the server validates with.",
+            "title": "Json Schema",
+            "type": "object"
+          },
+          "revision": {
+            "description": "0 until the template is saved; every save is a new revision.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights"
+          },
+          "usage_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Terms"
+          }
+        },
+        "required": [
+          "creator",
+          "rights",
+          "credit",
+          "usage_terms",
+          "revision",
+          "json_schema"
+        ],
+        "title": "ExportTemplate",
+        "type": "object"
+      },
+      "ExportTemplatePut": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "creator": "Bob Smith",
+            "credit": null,
+            "expected_revision": 2,
+            "rights": "(c) 2026 Bob Smith",
+            "usage_terms": null
+          }
+        ],
+        "properties": {
+          "creator": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
+          },
+          "credit": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against (0 creates it); 409 on a mismatch.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rights"
+          },
+          "usage_terms": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Terms"
+          }
+        },
+        "required": [
+          "creator",
+          "rights",
+          "credit",
+          "usage_terms",
+          "expected_revision"
+        ],
+        "title": "ExportTemplatePut",
+        "type": "object"
+      },
       "FaceActRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``.",
@@ -14016,6 +14955,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -14199,6 +15151,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -14243,6 +15197,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -14345,7 +15301,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -14383,6 +15339,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -14447,9 +15417,254 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "years_ago"
         ],
         "title": "FeaturedPhoto",
+        "type": "object"
+      },
+      "FocusCause": {
+        "additionalProperties": false,
+        "description": "Why the photo is soft, from its grid.",
+        "examples": [
+          {
+            "code": "faces_soft",
+            "sentence": "The faces are soft and the background is sharp: the focus missed the faces"
+          }
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "faces_soft",
+              "subject_soft",
+              "all_soft"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "The served sentence for `code`.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "sentence"
+        ],
+        "title": "FocusCause",
+        "type": "object"
+      },
+      "FocusLegend": {
+        "additionalProperties": false,
+        "description": "The words for the two ends of the cell scale.",
+        "examples": [
+          {
+            "sharp": "Sharp",
+            "soft": "Soft"
+          }
+        ],
+        "properties": {
+          "sharp": {
+            "title": "Sharp",
+            "type": "string"
+          },
+          "soft": {
+            "title": "Soft",
+            "type": "string"
+          }
+        },
+        "required": [
+          "soft",
+          "sharp"
+        ],
+        "title": "FocusLegend",
+        "type": "object"
+      },
+      "FocusMap": {
+        "additionalProperties": false,
+        "description": "One photo's focus grid with the regions and cause read from it.",
+        "examples": [
+          {
+            "cause": {
+              "code": "faces_soft",
+              "sentence": "The faces are soft and the background is sharp: the focus missed the faces"
+            },
+            "cells": [
+              0,
+              255
+            ],
+            "cols": 32,
+            "legend": {
+              "sharp": "Sharp",
+              "soft": "Soft"
+            },
+            "regions": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "kind": "face",
+                "label": "Face 1"
+              }
+            ],
+            "rows": 24
+          }
+        ],
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FocusCause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the photo is soft; null when it has no cause."
+          },
+          "cells": {
+            "description": "`rows` x `cols` sharpness bytes (0 soft to 255 sharp), row by row from the top left.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "cols": {
+            "description": "Cells across.",
+            "exclusiveMinimum": 0,
+            "title": "Cols",
+            "type": "integer"
+          },
+          "legend": {
+            "$ref": "#/components/schemas/FocusLegend"
+          },
+          "regions": {
+            "description": "The boxes the cause judged; no face while faces are off or covered in the app.",
+            "items": {
+              "$ref": "#/components/schemas/FocusRegion"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "rows": {
+            "description": "Cells down.",
+            "exclusiveMinimum": 0,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cols",
+          "rows",
+          "cells",
+          "regions",
+          "cause",
+          "legend"
+        ],
+        "title": "FocusMap",
+        "type": "object"
+      },
+      "FocusRegion": {
+        "additionalProperties": false,
+        "description": "A box the blur-cause rule judged: a main face, or the photo's main subject.",
+        "examples": [
+          {
+            "box": [
+              0.3,
+              0.1,
+              0.5,
+              0.4
+            ],
+            "kind": "face",
+            "label": "Face 1"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "face",
+              "subject"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Served words that name the region.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "box",
+          "label"
+        ],
+        "title": "FocusRegion",
+        "type": "object"
+      },
+      "FocusTarget": {
+        "additionalProperties": false,
+        "description": "A place the viewer can zoom to: a face, or the photo's main subject.",
+        "examples": [
+          {
+            "box": [
+              0.3,
+              0.1,
+              0.5,
+              0.4
+            ],
+            "kind": "face",
+            "label": "Sharpest face"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "kind": {
+            "description": "`face` for a face of the photo, `subject` for its main detection.",
+            "enum": [
+              "face",
+              "subject"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Served words that name the target.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "box",
+          "label"
+        ],
+        "title": "FocusTarget",
         "type": "object"
       },
       "FolderNode": {
@@ -16197,6 +17412,43 @@
         "title": "IcsUrlRequest",
         "type": "object"
       },
+      "ImageLevel": {
+        "additionalProperties": false,
+        "description": "One level of a photo's picture pyramid: a whole-frame picture of the photo at one size.",
+        "examples": [
+          {
+            "height": 1920,
+            "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+            "width": 2560
+          }
+        ],
+        "properties": {
+          "height": {
+            "description": "The height of the picture in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "url": {
+            "description": "The served path of the picture (the preview, or the image file route with `max_dim`).",
+            "title": "Url",
+            "type": "string"
+          },
+          "width": {
+            "description": "The width of the picture in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "width",
+          "height"
+        ],
+        "title": "ImageLevel",
+        "type": "object"
+      },
       "ImportBatchRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/imports/{kind}/batch``: the source kind is in the path.",
@@ -17053,6 +18305,20 @@
             "default": null,
             "title": "Max Area"
           },
+          "max_box_exposure": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Box Exposure"
+          },
           "max_rank": {
             "anyOf": [
               {
@@ -17092,6 +18358,19 @@
             ],
             "default": null,
             "title": "Min Blur Ratio"
+          },
+          "min_box_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Box Sharpness"
           },
           "near_dup_group": {
             "anyOf": [
@@ -18570,6 +19849,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -18712,6 +20004,12 @@
         "additionalProperties": false,
         "examples": [
           {
+            "kind_options": [
+              {
+                "label": "Read your libraries",
+                "value": "library.read"
+              }
+            ],
             "next_cursor": null,
             "operations": [
               {
@@ -18725,10 +20023,19 @@
             ],
             "total": 1,
             "total_capped": false,
-            "total_unknown": false
+            "total_unknown": false,
+            "undo_note": "Undoing an older step keeps later changes to the same photos."
           }
         ],
         "properties": {
+          "kind_options": {
+            "description": "Every kind `kinds` takes, with the words to show for it.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
+            "type": "array"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -18765,6 +20072,11 @@
             "description": "The count timed out; `total` means nothing.",
             "title": "Total Unknown",
             "type": "boolean"
+          },
+          "undo_note": {
+            "description": "What an undo of any row leaves alone, as served.",
+            "title": "Undo Note",
+            "type": "string"
           }
         },
         "required": [
@@ -18772,7 +20084,9 @@
           "total",
           "total_capped",
           "total_unknown",
-          "operations"
+          "operations",
+          "undo_note",
+          "kind_options"
         ],
         "title": "LibraryOperations",
         "type": "object"
@@ -18844,6 +20158,8 @@
                 "kind": "trip",
                 "kind_label": "Trip",
                 "photo_count": 120,
+                "redact": [],
+                "redact_pending": false,
                 "snippet": "We stayed an extra night.",
                 "title": "Lisbon, June 2026"
               }
@@ -18868,6 +20184,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "score": 0.41,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -19203,7 +20521,7 @@
             "type": "boolean"
           },
           "plate_text_mode": {
-            "description": "The plate reading mode in force: `raw` reads and stores the text of plates, `off` reads none (the lower of the library's own choice and the deployment ceiling). It is changed with `PUT {P}/plate_text/policy`, never here; read only.",
+            "description": "The plate reading mode in force: `raw` reads and stores the text of plates, `off` reads none (the lower of the library's own choice and the deployment ceiling). It is changed with `PUT {P}/privacy`, never here; read only.",
             "enum": [
               "off",
               "raw"
@@ -20792,6 +22110,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -21182,6 +22502,8 @@
             "label": "Beach",
             "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
             "name": "beach",
+            "redact": [],
+            "redact_pending": false,
             "threshold": "measured"
           }
         ],
@@ -21233,6 +22555,20 @@
             "title": "Name",
             "type": "string"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "threshold": {
             "description": "`measured`: the thing's own threshold for the library's image model was used; `phrase_floor`: it has none and the encoder's general limit was used.",
             "enum": [
@@ -21244,6 +22580,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "meaning_id",
           "name",
           "label",
@@ -21277,6 +22615,8 @@
                 "label": "Beach",
                 "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
                 "name": "beach",
+                "redact": [],
+                "redact_pending": false,
                 "threshold": "measured"
               }
             ],
@@ -21910,6 +23250,8 @@
                 "period_start": "2026-06-10",
                 "photo_count": 120,
                 "recurring": false,
+                "redact": [],
+                "redact_pending": false,
                 "stage": "ready",
                 "state": "suggested",
                 "subtitle": "5 days",
@@ -22188,6 +23530,8 @@
                         "value": "92%"
                       }
                     ],
+                    "redact": [],
+                    "redact_pending": false,
                     "role": "cover",
                     "stack_size": null,
                     "taken_local": "2019-06-14T18:22:05",
@@ -22227,6 +23571,8 @@
               }
             ],
             "recurring": false,
+            "redact": [],
+            "redact_pending": false,
             "revision": 4,
             "score_terms": {
               "people": 1.1,
@@ -22382,6 +23728,20 @@
             "title": "Recurring",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "description": "Send as `expected_revision` with a change.",
             "title": "Revision",
@@ -22489,6 +23849,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "memory_id",
           "kind",
           "title",
@@ -22600,6 +23962,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -22713,7 +24077,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -22751,6 +24115,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -22811,6 +24189,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "mark"
         ],
         "title": "MemoryCandidate",
@@ -22842,6 +24222,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -22932,6 +24314,8 @@
             "period_start": "2026-06-10",
             "photo_count": 120,
             "recurring": false,
+            "redact": [],
+            "redact_pending": false,
             "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
@@ -23016,6 +24400,20 @@
             "title": "Recurring",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "stage": {
             "default": "ready",
             "description": "`draft` while the period is still collecting photos.",
@@ -23070,6 +24468,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "memory_id",
           "kind",
           "title",
@@ -23122,6 +24522,8 @@
                     "value": "92%"
                   }
                 ],
+                "redact": [],
+                "redact_pending": false,
                 "role": "cover",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -23361,6 +24763,8 @@
                 "value": "92%"
               }
             ],
+            "redact": [],
+            "redact_pending": false,
             "role": "cover",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -23486,7 +24890,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -23531,6 +24935,20 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "role": {
             "enum": [
@@ -23600,6 +25018,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "moment",
           "role",
           "caption",
@@ -24078,6 +25498,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -24164,6 +25586,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -24203,6 +25627,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -24316,7 +25742,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -24354,6 +25780,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -24414,6 +25854,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "moment"
         ],
         "title": "MomentTile",
@@ -25293,6 +26735,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -25480,8 +26935,7 @@
             "enum": [
               "not_shown",
               "kept_out",
-              "unprocessed",
-              "video"
+              "unprocessed"
             ],
             "title": "Kind",
             "type": "string"
@@ -25810,6 +27264,107 @@
         "title": "OpSample",
         "type": "object"
       },
+      "OperationDetail": {
+        "additionalProperties": false,
+        "description": "One operation with a page of the photos it touched.",
+        "examples": [
+          {
+            "created_at": "2026-11-20T10:00:00Z",
+            "kind": "capture_edit",
+            "label": "Shifted capture time by 60 minutes",
+            "n_media": 40,
+            "next_cursor": null,
+            "op_id": "op-7",
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "duration_s": null,
+                "duration_words": null,
+                "favourite": false,
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "media_kind": "photo",
+                "motion_url": null,
+                "panorama": null,
+                "pick": "none",
+                "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+              }
+            ],
+            "undone": false
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The operation kind, as recorded.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "photos": {
+            "description": "A page of the photos the operation touched, by photo key, each as a grid tile; a photo erased since is left out. The detail serves no face score.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "kind",
+          "label",
+          "created_at",
+          "n_media",
+          "undone",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "OperationDetail",
+        "type": "object"
+      },
       "OperationRow": {
         "additionalProperties": false,
         "examples": [
@@ -25859,6 +27414,67 @@
           "undone"
         ],
         "title": "OperationRow",
+        "type": "object"
+      },
+      "OperationsQuery": {
+        "additionalProperties": false,
+        "description": "`GET {L}/operations`: the page query and what narrows the list.",
+        "examples": [
+          {
+            "cursor": null,
+            "kinds": [
+              "trash",
+              "annotate"
+            ],
+            "limit": 100,
+            "mine": false
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only these operation kinds (repeat the parameter); every listed kind when absent. An unknown kind is refused (422).",
+            "title": "Kinds"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mine": {
+            "default": false,
+            "description": "Only the operations the caller wrote a change for; refused (400) for a caller that is not a signed-in person.",
+            "title": "Mine",
+            "type": "boolean"
+          }
+        },
+        "title": "OperationsQuery",
         "type": "object"
       },
       "Outbound": {
@@ -27072,6 +28688,7 @@
                 "type": "null"
               }
             ],
+            "description": "The person's cover face crop; null for a person with no face picture, and while the in-app display action of faces is `blur` or `hide` (the crop is the covered subject whole).",
             "title": "Cover Url"
           },
           "face_count": {
@@ -27182,6 +28799,7 @@
                 "type": "null"
               }
             ],
+            "description": "The person's cover face crop; null for a person with no face picture, and while the in-app display action of faces is `blur` or `hide` (the crop is the covered subject whole).",
             "title": "Cover Url"
           },
           "hidden": {
@@ -27884,6 +29502,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -28050,7 +29681,7 @@
             "refusals": {
               "photo_withheld": "This photo is not available to phones."
             },
-            "title_drafts": false,
+            "title_drafts": true,
             "upload_base_url": "https://photos.example.org:4617/phone/v1/uploads/",
             "upload_max_bytes": 419430400,
             "verify_max_items": 500
@@ -28102,7 +29733,7 @@
             "type": "object"
           },
           "title_drafts": {
-            "description": "Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`); false: the app drafts nothing.",
+            "description": "Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`, on by default); false: the app drafts nothing.",
             "title": "Title Drafts",
             "type": "boolean"
           },
@@ -28725,6 +30356,8 @@
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "lat": 38.72,
             "lon": -9.14,
+            "redact": [],
+            "redact_pending": false,
             "taken_utc": "2019-06-14T09:12:00Z",
             "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=0123456789ab"
           }
@@ -28742,6 +30375,20 @@
             "title": "Lon",
             "type": "number"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "taken_utc": {
             "title": "Taken Utc",
             "type": "string"
@@ -28752,6 +30399,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "image_id",
           "thumbnail_url",
           "taken_utc",
@@ -28899,6 +30548,7 @@
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
               }
             ],
+            "faces_hidden": false,
             "file_format": "JPEG",
             "file_name": "IMG_0042.JPG",
             "file_size_bytes": 4200000,
@@ -28912,6 +30562,18 @@
                 "size_bytes": 25400000
               }
             ],
+            "focus": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "kind": "face",
+                "label": "Sharpest face"
+              }
+            ],
             "folder": "Trips/2019",
             "has_text_lines": true,
             "hdr_kind": "gain_map",
@@ -28920,6 +30582,13 @@
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "keywords": [
               "Travel/Portugal"
+            ],
+            "levels": [
+              {
+                "height": 1920,
+                "url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/file?max_dim=2560&c=ab12",
+                "width": 2560
+              }
             ],
             "media_kind": "photo",
             "motion": null,
@@ -28977,10 +30646,20 @@
             },
             "plate_text": {
               "count": 2,
+              "hidden": false,
               "state": "done",
               "to_check": 1
             },
             "preview_url": "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
+            "quality_facts": [
+              {
+                "label": "Sharpness",
+                "text": "Sharpness of the whole photo: 412",
+                "value": "412"
+              }
+            ],
+            "redact": [],
+            "redact_pending": false,
             "signals": {
               "sharpness": {
                 "model": "sharpness",
@@ -29041,6 +30720,12 @@
             "title": "Faces",
             "type": "array"
           },
+          "faces_hidden": {
+            "default": false,
+            "description": "True while the in-app display action of faces is `blur` or `hide`: `faces` and `people` are empty.",
+            "title": "Faces Hidden",
+            "type": "boolean"
+          },
           "file_format": {
             "description": "The kind of the original file in words: JPEG, HEIC, CR2.",
             "title": "File Format",
@@ -29064,6 +30749,14 @@
               "$ref": "#/components/schemas/PhotoFileWire"
             },
             "title": "Files",
+            "type": "array"
+          },
+          "focus": {
+            "description": "Where the viewer can zoom to, in order: the faces by sharpness (only with faces on, only faces of at least 32 px, only while the in-app action of faces is `show`), then the main subject of the photo.",
+            "items": {
+              "$ref": "#/components/schemas/FocusTarget"
+            },
+            "title": "Focus",
             "type": "array"
           },
           "folder": {
@@ -29122,6 +30815,14 @@
               "type": "string"
             },
             "title": "Keywords",
+            "type": "array"
+          },
+          "levels": {
+            "description": "The picture pyramid, smallest first: the preview, then the editor's whole-frame levels up to the first one at or above the photo's long side. A video has none.",
+            "items": {
+              "$ref": "#/components/schemas/ImageLevel"
+            },
+            "title": "Levels",
             "type": "array"
           },
           "media_kind": {
@@ -29210,6 +30911,28 @@
             "title": "Preview Url",
             "type": "string"
           },
+          "quality_facts": {
+            "description": "Why the photo is soft, and how many of its judged main faces smile, as served sentences. No smile fact while faces are off or the in-app action of faces is not `show`; no eyes fact exists.",
+            "items": {
+              "$ref": "#/components/schemas/CompareFact"
+            },
+            "title": "Quality Facts",
+            "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "signals": {
             "additionalProperties": {
               "$ref": "#/components/schemas/PhotoSignalWire"
@@ -29290,7 +31013,13 @@
           "motion",
           "hdr_kind",
           "hdr_label",
-          "phone_hints"
+          "phone_hints",
+          "redact",
+          "redact_pending",
+          "faces_hidden",
+          "focus",
+          "levels",
+          "quality_facts"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -29809,12 +31538,19 @@
             "after_preview_urls": [
               "/curation/projects/holiday/library/photos/3fa85f6457174562b3fc2c963f66afa6/preview?c=3f9a1c04d2b7"
             ],
+            "after_redactions": [
+              {
+                "redact": [],
+                "redact_pending": false
+              }
+            ],
             "after_thumbnail_urls": [
               "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
             ],
             "before": [],
             "before_kinds": [],
             "before_preview_urls": [],
+            "before_redactions": [],
             "before_thumbnail_urls": [],
             "position": 0,
             "total": 412,
@@ -29851,6 +31587,14 @@
             "title": "After Preview Urls",
             "type": "array"
           },
+          "after_redactions": {
+            "description": "What to draw over the thumbnail of each id of `after`, same order; empty exactly when `after_thumbnail_urls` is.",
+            "items": {
+              "$ref": "#/components/schemas/PictureRedaction"
+            },
+            "title": "After Redactions",
+            "type": "array"
+          },
           "after_thumbnail_urls": {
             "description": "The served thumbnail url of each id of `after`, same order, with the content cache key; empty when not served.",
             "items": {
@@ -29885,6 +31629,14 @@
               "type": "string"
             },
             "title": "Before Preview Urls",
+            "type": "array"
+          },
+          "before_redactions": {
+            "description": "What to draw over the thumbnail of each id of `before`, same order (the filmstrip); the boxes are empty under the action `show`. Empty exactly when `before_thumbnail_urls` is.",
+            "items": {
+              "$ref": "#/components/schemas/PictureRedaction"
+            },
+            "title": "Before Redactions",
             "type": "array"
           },
           "before_thumbnail_urls": {
@@ -29931,6 +31683,8 @@
           "after_thumbnail_urls",
           "before_preview_urls",
           "after_preview_urls",
+          "before_redactions",
+          "after_redactions",
           "position",
           "total",
           "total_capped",
@@ -29994,6 +31748,7 @@
         "examples": [
           {
             "count": 2,
+            "hidden": false,
             "state": "done",
             "to_check": 1
           }
@@ -30004,6 +31759,12 @@
             "minimum": 0,
             "title": "Count",
             "type": "integer"
+          },
+          "hidden": {
+            "default": false,
+            "description": "True while the in-app display action of plates is `blur` or `hide`: `count` and `to_check` are 0 and no reading is served.",
+            "title": "Hidden",
+            "type": "boolean"
           },
           "state": {
             "description": "`off` while plate reading is off for the library, `pending` until the photo has been read, `done` when it holds a reading, `none_found` when it was read and holds none.",
@@ -30026,7 +31787,8 @@
         "required": [
           "state",
           "count",
-          "to_check"
+          "to_check",
+          "hidden"
         ],
         "title": "PhotoPlateText",
         "type": "object"
@@ -30036,6 +31798,7 @@
         "description": "The photo's readings, vehicle by vehicle in key order, boxes in reading order; bounded.",
         "examples": [
           {
+            "hidden": false,
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "readings": [
               {
@@ -30061,6 +31824,12 @@
           }
         ],
         "properties": {
+          "hidden": {
+            "default": false,
+            "description": "True while the in-app display action of plates is `blur` or `hide`: `readings` is empty.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "image_id": {
             "title": "Image Id",
             "type": "string"
@@ -30075,7 +31844,8 @@
         },
         "required": [
           "image_id",
-          "readings"
+          "readings",
+          "hidden"
         ],
         "title": "PhotoPlateTextReadings",
         "type": "object"
@@ -30557,6 +32327,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -30658,7 +32430,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -30696,6 +32468,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -30755,7 +32541,9 @@
           "analysis_words",
           "duration_s",
           "duration_words",
-          "preview_url"
+          "preview_url",
+          "redact",
+          "redact_pending"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -30878,6 +32666,49 @@
         "title": "PhotosViewedRequest",
         "type": "object"
       },
+      "PictureRedaction": {
+        "additionalProperties": false,
+        "description": "What to draw over one in-app picture that stands for a photo: the boxes of the covered faces and plates and\nwhether they are all there yet. A card whose cover is a photo, or a list entry for a photo, inherits it (or\ncarries one per picture in a list); under the action `show` the list is empty and `redact_pending` false.",
+        "examples": [
+          {
+            "redact": [
+              {
+                "box": [
+                  0.41,
+                  0.52,
+                  0.58,
+                  0.61
+                ],
+                "kind": "plate",
+                "style": "blur"
+              }
+            ],
+            "redact_pending": false
+          }
+        ],
+        "properties": {
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "redact",
+          "redact_pending"
+        ],
+        "title": "PictureRedaction",
+        "type": "object"
+      },
       "PinSet": {
         "additionalProperties": false,
         "description": "``PUT /account/pin`` (step-up): set or reset; locked photos stay locked.",
@@ -30929,7 +32760,9 @@
             "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
             "key": "country:PT",
             "name": "Portugal",
-            "photo_count": 1200
+            "photo_count": 1200,
+            "redact": [],
+            "redact_pending": false
           }
         ],
         "properties": {
@@ -30955,9 +32788,25 @@
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "key",
           "name",
           "photo_count",
@@ -31161,7 +33010,9 @@
                 "cover_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
                 "key": "country:PT",
                 "name": "Portugal",
-                "photo_count": 1200
+                "photo_count": 1200,
+                "redact": [],
+                "redact_pending": false
               }
             ],
             "total": 1,
@@ -31681,6 +33532,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -31846,37 +33710,6 @@
           "text"
         ],
         "title": "PlateTextDraw",
-        "type": "object"
-      },
-      "PlateTextErrorDetail": {
-        "additionalProperties": false,
-        "description": "The ``detail`` of the policy route's refusals: 409 and 422.",
-        "examples": [
-          {
-            "error": "plate_text_mode_above_ceiling",
-            "message": "The deployment ceiling is off; the mode cannot be raw."
-          }
-        ],
-        "properties": {
-          "error": {
-            "enum": [
-              "revision_conflict",
-              "plate_text_mode_above_ceiling",
-              "plate_text_unavailable"
-            ],
-            "title": "Error",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "error",
-          "message"
-        ],
-        "title": "PlateTextErrorDetail",
         "type": "object"
       },
       "PlateTextEstimate": {
@@ -32059,166 +33892,6 @@
           "groups"
         ],
         "title": "PlateTextGroups",
-        "type": "object"
-      },
-      "PlateTextPolicy": {
-        "additionalProperties": false,
-        "description": "``GET`` and ``PUT {P}/plate_text/policy``: the project's privacy mode for plate text.",
-        "examples": [
-          {
-            "ceiling": "raw",
-            "effective_mode": "raw",
-            "mode": "raw",
-            "modes_offered": [
-              "off",
-              "raw"
-            ],
-            "purge_job_id": null,
-            "raw_retention_days": 90,
-            "revision": 3
-          },
-          {
-            "ceiling": "off",
-            "effective_mode": "off",
-            "mode": "raw",
-            "modes_offered": [
-              "off",
-              "raw"
-            ],
-            "purge_job_id": "0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b",
-            "raw_retention_days": null,
-            "revision": 1
-          }
-        ],
-        "properties": {
-          "ceiling": {
-            "description": "The deployment ceiling (`OP_PLATE_TEXT_MAX_MODE`); no project goes above it.",
-            "enum": [
-              "off",
-              "raw"
-            ],
-            "title": "Ceiling",
-            "type": "string"
-          },
-          "effective_mode": {
-            "description": "The lower of `mode` and `ceiling`: nothing is read, stored, shown, searched or exported while it is `off`.",
-            "enum": [
-              "off",
-              "raw"
-            ],
-            "title": "Effective Mode",
-            "type": "string"
-          },
-          "mode": {
-            "description": "What the project asked for; `raw` while the project has no policy row (read by default).",
-            "enum": [
-              "off",
-              "raw"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "modes_offered": {
-            "description": "The modes this build offers, for the mode picker.",
-            "items": {
-              "enum": [
-                "off",
-                "raw"
-              ],
-              "type": "string"
-            },
-            "title": "Modes Offered",
-            "type": "array"
-          },
-          "purge_job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Set only by the `PUT` that turns a library to `off`: the `plate_text_purge` job it started, which removes the readings stored before (`GET .../jobs/{job_id}` reports its counts). Null otherwise, also when the job could not start at once (another text job was running): the periodic check starts it.",
-            "title": "Purge Job Id"
-          },
-          "raw_retention_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Days a stored reading is kept in `raw` mode; null keeps it until a purge.",
-            "title": "Raw Retention Days"
-          },
-          "revision": {
-            "description": "Send it back as `expected_revision`; 0 while the project has no policy row.",
-            "title": "Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "mode",
-          "ceiling",
-          "effective_mode",
-          "modes_offered",
-          "raw_retention_days",
-          "revision",
-          "purge_job_id"
-        ],
-        "title": "PlateTextPolicy",
-        "type": "object"
-      },
-      "PlateTextPolicyUpdate": {
-        "additionalProperties": false,
-        "description": "``PUT {P}/plate_text/policy``; the first call of a project creates its row.",
-        "examples": [
-          {
-            "expected_revision": 3,
-            "mode": "raw",
-            "raw_retention_days": 90
-          }
-        ],
-        "properties": {
-          "expected_revision": {
-            "description": "The `revision` last read; a stale one answers 409 `revision_conflict`.",
-            "minimum": 0,
-            "title": "Expected Revision",
-            "type": "integer"
-          },
-          "mode": {
-            "enum": [
-              "off",
-              "raw"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "raw_retention_days": {
-            "anyOf": [
-              {
-                "maximum": 36500,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Days a stored reading is kept; null keeps it until a purge.",
-            "title": "Raw Retention Days"
-          }
-        },
-        "required": [
-          "mode",
-          "expected_revision"
-        ],
-        "title": "PlateTextPolicyUpdate",
         "type": "object"
       },
       "PlateTextPurge": {
@@ -33040,6 +34713,8 @@
             "ppi_level": "ok",
             "ppi_words": "Prints sharp at this size.",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -33141,7 +34816,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -33197,6 +34872,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -33257,6 +34946,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "ppi",
           "ppi_level",
           "ppi_words"
@@ -33290,6 +34981,8 @@
                 "ppi_level": "ok",
                 "ppi_words": "Prints sharp at this size.",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -33342,6 +35035,8 @@
             "photo_count": 60,
             "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
             "profile_title": "Prodigi photo book",
+            "redact": [],
+            "redact_pending": false,
             "state": "draft",
             "title": "Summer in Lisbon",
             "updated_at": "2026-12-04T10:15:00Z"
@@ -33418,6 +35113,20 @@
             "title": "Profile Title",
             "type": "string"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "laying_out",
@@ -33437,6 +35146,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "print_id",
           "kind",
           "title",
@@ -34374,6 +36085,8 @@
                 "ppi": 212.0,
                 "ppi_level": "soft",
                 "ppi_words": "May look soft at this size.",
+                "redact": [],
+                "redact_pending": false,
                 "slot_id": "s1",
                 "stale": false,
                 "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
@@ -34971,6 +36684,8 @@
             "ppi": 212.0,
             "ppi_level": "soft",
             "ppi_words": "May look soft at this size.",
+            "redact": [],
+            "redact_pending": false,
             "slot_id": "s1",
             "stale": false,
             "thumb_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
@@ -35063,6 +36778,20 @@
             "description": "The sentence for `ppi_level`; null when `stale`.",
             "title": "Ppi Words"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "slot_id": {
             "title": "Slot Id",
             "type": "string"
@@ -35085,6 +36814,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "slot_id",
           "box_mm",
           "image_id",
@@ -35543,6 +37274,8 @@
                 "photo_count": 60,
                 "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
                 "profile_title": "Prodigi photo book",
+                "redact": [],
+                "redact_pending": false,
                 "state": "draft",
                 "title": "Summer in Lisbon",
                 "updated_at": "2026-12-04T10:15:00Z"
@@ -35619,6 +37352,268 @@
           "size_ids"
         ],
         "title": "PrintsOptions",
+        "type": "object"
+      },
+      "PrivacyErrorDetail": {
+        "additionalProperties": false,
+        "description": "The ``detail`` of the privacy route's refusals: 409 and 422.",
+        "examples": [
+          {
+            "error": "plate_text_mode_above_ceiling",
+            "message": "The deployment ceiling is off; the mode cannot be raw."
+          }
+        ],
+        "properties": {
+          "error": {
+            "enum": [
+              "revision_conflict",
+              "plate_text_mode_above_ceiling",
+              "plate_text_unavailable"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "PrivacyErrorDetail",
+        "type": "object"
+      },
+      "PrivacySettings": {
+        "additionalProperties": false,
+        "description": "``GET`` and ``PUT {P}/privacy``: the project's plate switch and display actions.",
+        "examples": [
+          {
+            "ceiling": "raw",
+            "effective_mode": "raw",
+            "faces": {
+              "exports": "blur",
+              "in_app": "show",
+              "shares": "blur"
+            },
+            "faces_enabled": true,
+            "modes_offered": [
+              "off",
+              "raw"
+            ],
+            "outbound_covers": false,
+            "plate_mode": "raw",
+            "plates": {
+              "exports": "hide",
+              "in_app": "show",
+              "shares": "hide"
+            },
+            "purge_job_id": null,
+            "raw_retention_days": 90,
+            "revision": 3
+          },
+          {
+            "ceiling": "off",
+            "effective_mode": "off",
+            "faces": {
+              "exports": "show",
+              "in_app": "show",
+              "shares": "show"
+            },
+            "faces_enabled": null,
+            "modes_offered": [
+              "off",
+              "raw"
+            ],
+            "outbound_covers": true,
+            "plate_mode": "raw",
+            "plates": {
+              "exports": "show",
+              "in_app": "show",
+              "shares": "show"
+            },
+            "purge_job_id": "0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b",
+            "raw_retention_days": null,
+            "revision": 1
+          }
+        ],
+        "properties": {
+          "ceiling": {
+            "description": "The deployment ceiling (`OP_PLATE_TEXT_MAX_MODE`); no project goes above it.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Ceiling",
+            "type": "string"
+          },
+          "effective_mode": {
+            "description": "The lower of `plate_mode` and `ceiling`: no plate is read, stored, shown or searched as a plate while it is `off`. Text read from the whole photo is not plate text and is not affected.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "faces": {
+            "$ref": "#/components/schemas/SurfaceActions",
+            "description": "The display actions of faces."
+          },
+          "faces_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A library's own face switch, read only here (`PATCH {L}/settings` changes it); null for a workspace.",
+            "title": "Faces Enabled"
+          },
+          "modes_offered": {
+            "description": "The modes this build offers, for the mode picker.",
+            "items": {
+              "enum": [
+                "off",
+                "raw"
+              ],
+              "type": "string"
+            },
+            "title": "Modes Offered",
+            "type": "array"
+          },
+          "outbound_covers": {
+            "description": "Whether this build covers faces and plates in what leaves the account (a share, a zip, a print export). While false the `shares` and `exports` actions are stored but have no effect and a screen does not offer them; what `in_app` shows is not affected.",
+            "title": "Outbound Covers",
+            "type": "boolean"
+          },
+          "plate_mode": {
+            "description": "What the project asked for; `raw` while the project has no row (plates are read by default). `off` stops reading plates in new photos and videos and turns the plate feature off; the plate text already stored is removed by a purge.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Plate Mode",
+            "type": "string"
+          },
+          "plates": {
+            "$ref": "#/components/schemas/SurfaceActions",
+            "description": "The display actions of plates."
+          },
+          "purge_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set only by the `PUT` that turns a library to `off`: the `plate_text_purge` job it started (`GET .../jobs/{job_id}` reports its counts). Null otherwise, also when the job could not start at once (another text job was running): the periodic check starts it.",
+            "title": "Purge Job Id"
+          },
+          "raw_retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days a stored plate reading is kept in `raw` mode; null keeps it until a purge.",
+            "title": "Raw Retention Days"
+          },
+          "revision": {
+            "description": "Send it back as `expected_revision`; 0 while the project has no row.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plate_mode",
+          "ceiling",
+          "effective_mode",
+          "modes_offered",
+          "raw_retention_days",
+          "faces",
+          "plates",
+          "faces_enabled",
+          "outbound_covers",
+          "revision",
+          "purge_job_id"
+        ],
+        "title": "PrivacySettings",
+        "type": "object"
+      },
+      "PrivacyUpdate": {
+        "additionalProperties": false,
+        "description": "``PUT {P}/privacy``: the whole row. The first call of a project (`expected_revision` 0) creates it.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "faces": {
+              "exports": "blur",
+              "in_app": "show",
+              "shares": "blur"
+            },
+            "plate_mode": "raw",
+            "plates": {
+              "exports": "hide",
+              "in_app": "show",
+              "shares": "hide"
+            },
+            "raw_retention_days": 90
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` last read; a stale one answers 409 `revision_conflict`.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "faces": {
+            "$ref": "#/components/schemas/SurfaceActions"
+          },
+          "plate_mode": {
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Plate Mode",
+            "type": "string"
+          },
+          "plates": {
+            "$ref": "#/components/schemas/SurfaceActions"
+          },
+          "raw_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 36500,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Days a stored plate reading is kept; null keeps it until a purge.",
+            "title": "Raw Retention Days"
+          }
+        },
+        "required": [
+          "plate_mode",
+          "faces",
+          "plates",
+          "expected_revision"
+        ],
+        "title": "PrivacyUpdate",
         "type": "object"
       },
       "ProbeAudio": {
@@ -37302,8 +39297,16 @@
             "type": "string"
           },
           "thumbnail_url": {
-            "title": "Thumbnail Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The crop of the box; null in a library while the in-app action of plates is `blur` or `hide`: the crop is the covered subject whole. A workspace is training data and is never covered.",
+            "title": "Thumbnail Url"
           }
         },
         "required": [
@@ -38088,6 +40091,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -38757,6 +40762,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -38998,6 +41016,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "score": 0.41,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -39038,6 +41058,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "score": 0.38,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -39152,7 +41174,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -39190,6 +41212,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "score": {
             "title": "Score",
@@ -39254,6 +41290,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "moment",
           "score"
         ],
@@ -42018,7 +44056,7 @@
       },
       "SharedPhoto": {
         "additionalProperties": false,
-        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
+        "description": "One photo or video of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favorites, picks, notes or ratings.",
         "examples": [
           {
             "added_by": {
@@ -42028,9 +44066,13 @@
             "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
             "can_remove": false,
             "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/download",
+            "duration_s": null,
             "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/full",
             "height": 3024,
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "media_kind": "photo",
+            "picture_pending": false,
+            "playback_url": null,
             "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
             "taken": "2019-06-02T10:15:00",
             "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
@@ -42068,8 +44110,20 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the share allows no download.",
+            "description": "Null when the share allows no download; a video's is under `videos/`.",
             "title": "Download Url"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A video's length in seconds; null for a photo.",
+            "title": "Duration S"
           },
           "full_url": {
             "title": "Full Url",
@@ -42083,6 +44137,31 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "media_kind": {
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
+            "type": "string"
+          },
+          "picture_pending": {
+            "description": "True while the burned picture a redaction needs (the thumbnail, preview or full picture, a video's poster) is not ready: draw the placeholder, ask the list again later. The picture routes answer 409 for it.",
+            "title": "Picture Pending",
+            "type": "boolean"
+          },
+          "playback_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a viewer asks how to play a video (`SharedVideoPlayback`); null for a photo.",
+            "title": "Playback Url"
           },
           "preview_url": {
             "title": "Preview Url",
@@ -42119,6 +44198,10 @@
           "preview_url",
           "full_url",
           "download_url",
+          "media_kind",
+          "duration_s",
+          "playback_url",
+          "picture_pending",
           "taken",
           "added_by",
           "can_remove"
@@ -42142,6 +44225,7 @@
             "can_remove": false,
             "comment_max_length": 2000,
             "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/download",
+            "duration_s": null,
             "exposure": "1/250 s, f/8, ISO 100",
             "file_name": "IMG_0042.JPG",
             "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/full",
@@ -42149,15 +44233,18 @@
             "image_id": "3fa85f6457174562b3fc2c963f66afa6",
             "lens": "RF24-105mm F4 L IS USM",
             "liked_by_me": false,
+            "media_kind": "photo",
             "people": [
               {
                 "name": "Mum"
               }
             ],
+            "picture_pending": false,
             "place": "Lisbon, Portugal",
             "plate_text": [
               "ABC123"
             ],
+            "playback_url": null,
             "position": [
               38.72,
               -9.14
@@ -42225,8 +44312,20 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the share allows no download.",
+            "description": "Null when the share allows no download; a video's is under `videos/`.",
             "title": "Download Url"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A video's length in seconds; null for a photo.",
+            "title": "Duration S"
           },
           "exposure": {
             "anyOf": [
@@ -42283,6 +44382,14 @@
             "title": "Liked By Me",
             "type": "boolean"
           },
+          "media_kind": {
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
+            "type": "string"
+          },
           "people": {
             "description": "Only for a signed-in recipient: their own names of linked people.",
             "items": {
@@ -42290,6 +44397,11 @@
             },
             "title": "People",
             "type": "array"
+          },
+          "picture_pending": {
+            "description": "True while the burned picture a redaction needs (the thumbnail, preview or full picture, a video's poster) is not ready: draw the placeholder, ask the list again later. The picture routes answer 409 for it.",
+            "title": "Picture Pending",
+            "type": "boolean"
           },
           "place": {
             "anyOf": [
@@ -42311,6 +44423,18 @@
             },
             "title": "Plate Text",
             "type": "array"
+          },
+          "playback_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a viewer asks how to play a video (`SharedVideoPlayback`); null for a photo.",
+            "title": "Playback Url"
           },
           "position": {
             "anyOf": [
@@ -42365,6 +44489,10 @@
           "preview_url",
           "full_url",
           "download_url",
+          "media_kind",
+          "duration_s",
+          "playback_url",
+          "picture_pending",
           "taken",
           "added_by",
           "can_remove",
@@ -42399,9 +44527,13 @@
                 "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
                 "can_remove": false,
                 "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/download",
+                "duration_s": null,
                 "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/full",
                 "height": 3024,
                 "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "media_kind": "photo",
+                "picture_pending": false,
+                "playback_url": null,
                 "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
                 "taken": "2019-06-02T10:15:00",
                 "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f6457174562b3fc2c963f66afa6/thumbnail",
@@ -42488,6 +44620,138 @@
         "title": "SharedRemove",
         "type": "object"
       },
+      "SharedVideoPlayback": {
+        "additionalProperties": false,
+        "description": "``GET .../videos/{image_id}/playback`` of a link, a shared album or a partner share.",
+        "examples": [
+          {
+            "duration_s": 42.5,
+            "file_url": "/curation/s/c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14/videos/3fa85f6457174562b3fc2c963f66afa6/file?copy=4f1e0e0a3c7d4d79a9d1c6a2b6d0a1e5",
+            "height": 1080,
+            "mime": "video/mp4",
+            "poster_url": "/curation/s/c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14/photos/3fa85f6457174562b3fc2c963f66afa6/preview",
+            "retry_after_s": null,
+            "state": "ready",
+            "width": 1920,
+            "words": null
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the scan did not read it.",
+            "title": "Duration S"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file of the video under the share's own prefix, with `copy` naming the burned copy by its id or `original`. Null unless `state` is `ready`.",
+            "title": "File Url"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The content type of the file; null unless `ready`.",
+            "title": "Mime"
+          },
+          "poster_url": {
+            "description": "The poster picture, burned like any picture of the share.",
+            "title": "Poster Url",
+            "type": "string"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds to wait before asking again; only for `preparing`.",
+            "title": "Retry After S"
+          },
+          "state": {
+            "description": "`ready`: play `file_url`. `preparing`: the file is being made, ask again after `retry_after_s`. `failed`: it could not be made; `words` says why.",
+            "enum": [
+              "ready",
+              "preparing",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A served sentence for `preparing` and `failed`; null for `ready`.",
+            "title": "Words"
+          }
+        },
+        "required": [
+          "state",
+          "file_url",
+          "poster_url",
+          "duration_s",
+          "width",
+          "height",
+          "mime",
+          "words",
+          "retry_after_s"
+        ],
+        "title": "SharedVideoPlayback",
+        "type": "object"
+      },
       "SharedWithMe": {
         "additionalProperties": false,
         "description": "``GET {R}``: the albums shared with the signed-in person.",
@@ -42547,6 +44811,61 @@
           "sentence"
         ],
         "title": "SharedWithMe",
+        "type": "object"
+      },
+      "ShownSegment": {
+        "additionalProperties": false,
+        "description": "A stored segment with its words.",
+        "examples": [
+          {
+            "offset_seconds": 192,
+            "raw_from": null,
+            "raw_to": null,
+            "words": "All photos, 3 min 12 s later"
+          }
+        ],
+        "properties": {
+          "offset_seconds": {
+            "title": "Offset Seconds",
+            "type": "integer"
+          },
+          "raw_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601, no zone; null for no start.",
+            "title": "Raw From"
+          },
+          "raw_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601, no zone; null for no end.",
+            "title": "Raw To"
+          },
+          "words": {
+            "description": "Which photos the segment moves and by how much, served.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_from",
+          "raw_to",
+          "offset_seconds",
+          "words"
+        ],
+        "title": "ShownSegment",
         "type": "object"
       },
       "SidebarPreferences": {
@@ -42737,6 +45056,8 @@
             "n_added": 0,
             "n_removed": 0,
             "pinned": false,
+            "redact": [],
+            "redact_pending": false,
             "revision": 1,
             "rule": {
               "match": "all",
@@ -42779,6 +45100,8 @@
             "n_added": 3,
             "n_removed": 1,
             "pinned": false,
+            "redact": [],
+            "redact_pending": false,
             "revision": 1,
             "rule": {
               "match": "all",
@@ -42873,6 +45196,20 @@
             "title": "Pinned",
             "type": "boolean"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -42901,6 +45238,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "smart_album_id",
           "title",
           "kind",
@@ -42945,6 +45284,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -43054,6 +45395,8 @@
               "n_added": 0,
               "n_removed": 0,
               "pinned": false,
+              "redact": [],
+              "redact_pending": false,
               "revision": 1,
               "rule": {
                 "match": "all",
@@ -43188,6 +45531,8 @@
                 "n_added": 0,
                 "n_removed": 0,
                 "pinned": false,
+                "redact": [],
+                "redact_pending": false,
                 "revision": 1,
                 "rule": {
                   "match": "all",
@@ -43603,6 +45948,8 @@
                   "Sharper faces",
                   "Fewer clipped pixels"
                 ],
+                "redact": [],
+                "redact_pending": false,
                 "score": 0.82,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -43634,7 +45981,8 @@
             "description": "Why the photos are one stack: near copies of one shot, or an edit made in another app stacked with its unedited original (its top is the original).",
             "enum": [
               "near_copy",
-              "edited_copy"
+              "edited_copy",
+              "raw_pair"
             ],
             "title": "Reason",
             "type": "string"
@@ -43765,6 +46113,8 @@
               "Sharper faces",
               "Fewer clipped pixels"
             ],
+            "redact": [],
+            "redact_pending": false,
             "score": 0.82,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -43875,7 +46225,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -43926,6 +46276,20 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "score": {
             "title": "Score",
@@ -43990,6 +46354,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "rank",
           "score",
           "contributions",
@@ -44023,6 +46389,8 @@
               "panorama": null,
               "pick": "none",
               "preview_url": null,
+              "redact": [],
+              "redact_pending": false,
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
               "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -44041,7 +46409,8 @@
             "description": "Why the photos are one stack: near copies of one shot, or an edit made in another app stacked with its unedited original.",
             "enum": [
               "near_copy",
-              "edited_copy"
+              "edited_copy",
+              "raw_pair"
             ],
             "title": "Reason",
             "type": "string"
@@ -44134,6 +46503,8 @@
                   "panorama": null,
                   "pick": "none",
                   "preview_url": null,
+                  "redact": [],
+                  "redact_pending": false,
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
                   "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -44627,6 +46998,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -45090,6 +47474,56 @@
           "q"
         ],
         "title": "SuggestQuery",
+        "type": "object"
+      },
+      "SurfaceActions": {
+        "additionalProperties": false,
+        "description": "What one subject (faces or plates) looks like on each surface.",
+        "examples": [
+          {
+            "exports": "hide",
+            "in_app": "show",
+            "shares": "blur"
+          }
+        ],
+        "properties": {
+          "exports": {
+            "description": "Files that leave the app (a library zip, a print export) while `outbound_covers` is true: made with the blur or cover burned in. Stored but not applied while it is false. Workspace dataset exports are training data and are never changed.",
+            "enum": [
+              "show",
+              "blur",
+              "hide"
+            ],
+            "title": "Exports",
+            "type": "string"
+          },
+          "in_app": {
+            "description": "The person's own screens: grid, viewer, video player, posters. `blur` and `hide` are drawn at display time from boxes the server sends; the stored picture is untouched.",
+            "enum": [
+              "show",
+              "blur",
+              "hide"
+            ],
+            "title": "In App",
+            "type": "string"
+          },
+          "shares": {
+            "description": "What a share recipient receives while `outbound_covers` is true: pictures and video are made on the server with the blur or cover burned in, and a share item waits as a placeholder until its copy is ready. Stored but not applied while `outbound_covers` is false.",
+            "enum": [
+              "show",
+              "blur",
+              "hide"
+            ],
+            "title": "Shares",
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_app",
+          "shares",
+          "exports"
+        ],
+        "title": "SurfaceActions",
         "type": "object"
       },
       "SweepStateWord": {
@@ -46353,6 +48787,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -47097,6 +49544,19 @@
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
           },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
+          },
           "taken_from": {
             "anyOf": [
               {
@@ -47305,6 +49765,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -47812,6 +50274,19 @@
             "default": null,
             "description": "A `smart_album_id`.",
             "title": "Smart Album"
+          },
+          "smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`true`: photos with a smiling main face; `false`: the others. Refused with 409 `faces_off` while faces are off or covered in the app.",
+            "title": "Smiling"
           },
           "taken_from": {
             "anyOf": [
@@ -48570,6 +51045,8 @@
                 "mode": "sync",
                 "photo_count": 64,
                 "photo_count_capped": false,
+                "redact": [],
+                "redact_pending": false,
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
                 "state": "suggested",
                 "title": "Lisbon weekend"
@@ -48603,6 +51080,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -48623,6 +51102,8 @@
                   "period_start": "2026-06-10",
                   "photo_count": 120,
                   "recurring": false,
+                  "redact": [],
+                  "redact_pending": false,
                   "stage": "ready",
                   "state": "suggested",
                   "subtitle": "5 days",
@@ -48762,6 +51243,8 @@
               "period_start": "2026-06-10",
               "photo_count": 120,
               "recurring": false,
+              "redact": [],
+              "redact_pending": false,
               "stage": "ready",
               "state": "suggested",
               "subtitle": "5 days",
@@ -48853,6 +51336,8 @@
                 "image_id": "3fa85f6457174562b3fc2c963f66afa6",
                 "lat": 38.72,
                 "lon": -9.14,
+                "redact": [],
+                "redact_pending": false,
                 "taken_utc": "2019-06-14T09:12:00Z",
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail?c=0123456789ab"
               }
@@ -49689,6 +52174,8 @@
                 "panorama": null,
                 "pick": "none",
                 "preview_url": null,
+                "redact": [],
+                "redact_pending": false,
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
                 "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -49867,6 +52354,8 @@
             "panorama": null,
             "pick": "none",
             "preview_url": null,
+            "redact": [],
+            "redact_pending": false,
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
             "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -49973,7 +52462,7 @@
               }
             ],
             "default": null,
-            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "description": "The clip of a Live or motion photo, for hover play; else null. Null too while the in-app display action of faces or plates is `blur` or `hide`: the clip has no boxes per picture.",
             "title": "Motion Url"
           },
           "panorama": {
@@ -50011,6 +52500,20 @@
             "default": null,
             "description": "Silent hover preview, once made.",
             "title": "Preview Url"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`. A video tile carries the boxes of its poster frame.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
           },
           "stack_size": {
             "anyOf": [
@@ -50075,6 +52578,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "redact",
+          "redact_pending",
           "trashed_at",
           "days_left"
         ],
@@ -50836,6 +53341,8 @@
             "first_seen": "2019-06-14T18:22:05",
             "last_seen": "2024-03-02T09:10:00",
             "photo_count": 14,
+            "redact": [],
+            "redact_pending": false,
             "text": "AB-123-CD",
             "vehicle_id": "AB123CD"
           }
@@ -50880,6 +53387,20 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          },
           "text": {
             "description": "The clearest reading of it as read or typed: plain text, never markup.",
             "title": "Text",
@@ -50892,6 +53413,8 @@
           }
         },
         "required": [
+          "redact",
+          "redact_pending",
           "vehicle_id",
           "text",
           "photo_count",
@@ -50916,6 +53439,8 @@
                 "first_seen": "2019-06-14T18:22:05",
                 "last_seen": "2024-03-02T09:10:00",
                 "photo_count": 14,
+                "redact": [],
+                "redact_pending": false,
                 "text": "AB-123-CD",
                 "vehicle_id": "AB123CD"
               }
@@ -50993,6 +53518,8 @@
               "panorama": null,
               "pick": "none",
               "preview_url": null,
+              "redact": [],
+              "redact_pending": false,
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
               "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -51066,6 +53593,8 @@
                   "panorama": null,
                   "pick": "none",
                   "preview_url": null,
+                  "redact": [],
+                  "redact_pending": false,
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
                   "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
@@ -51486,6 +54015,7 @@
                   "faces",
                   "embed_frame",
                   "ocr",
+                  "plates",
                   "pose",
                   "open_vocab"
                 ],
@@ -51909,7 +54439,7 @@
               }
             ],
             "default": null,
-            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` and `plates` are on only while the library and the server both allow them (and `plates` while the detector finds a vehicle); neither is ever stored here."
           }
         },
         "title": "VideoChoiceBody",
@@ -52326,7 +54856,7 @@
               }
             ],
             "default": null,
-            "description": "The WebVTT metadata track of the scrubbing previews; null until made.",
+            "description": "The WebVTT metadata track of the scrubbing previews; null until made, and null while the in-app display action of faces or plates is `blur` or `hide`.",
             "title": "Storyboard Url"
           },
           "taken_local": {
@@ -53008,6 +55538,7 @@
               "faces",
               "embed_frame",
               "ocr",
+              "plates",
               "pose",
               "open_vocab"
             ],
@@ -53093,6 +55624,26 @@
           "next_from_s"
         ],
         "title": "VideoRedaction",
+        "type": "object"
+      },
+      "VideoRedactionQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/redaction``: where to start; the page before it was answered with `next_from_s`.",
+        "examples": [
+          {
+            "from_s": 0
+          }
+        ],
+        "properties": {
+          "from_s": {
+            "default": 0,
+            "description": "Seconds into the video where the page starts.",
+            "minimum": 0,
+            "title": "From S",
+            "type": "number"
+          }
+        },
+        "title": "VideoRedactionQuery",
         "type": "object"
       },
       "VideoRow": {
@@ -53189,6 +55740,10 @@
             "title": "Open Vocab",
             "type": "boolean"
           },
+          "plates": {
+            "title": "Plates",
+            "type": "boolean"
+          },
           "pose": {
             "title": "Pose",
             "type": "boolean"
@@ -53199,6 +55754,7 @@
           "faces",
           "embed_frame",
           "ocr",
+          "plates",
           "pose",
           "open_vocab"
         ],
@@ -54015,6 +56571,7 @@
         "description": "``POST {L}/exports/zip``: the parts of a selection as one zip of their originals (a part is one\n``LibrarySelection``; a selection of many single photos is sent as several); answers a job reference\nwhose id is the export id. ``location`` is never more than the library's location policy allows.",
         "examples": [
           {
+            "embed_tags": true,
             "location": "coarse",
             "parts": [
               {
@@ -54023,10 +56580,17 @@
                 ]
               }
             ],
+            "raw_sidecars": true,
             "sidecars": true
           }
         ],
         "properties": {
+          "embed_tags": {
+            "default": true,
+            "description": "Write keywords, title, caption, rating, capture time, the export template and, where the privacy settings allow, people into each copy (JPEG, HEIC, TIFF, PNG, WebP, DNG). `strip` writes none. A share's zip never does.",
+            "title": "Embed Tags",
+            "type": "boolean"
+          },
           "location": {
             "default": "keep",
             "description": "`keep` the position, `coarse` it, `drop` it, or `strip` every detail, in the copy.",
@@ -54047,6 +56611,12 @@
             "minItems": 1,
             "title": "Parts",
             "type": "array"
+          },
+          "raw_sidecars": {
+            "default": true,
+            "description": "A camera RAW (other than DNG) gets an XMP sidecar beside it holding the same tags; the RAW file itself is never written. `strip` writes none.",
+            "title": "Raw Sidecars",
+            "type": "boolean"
           },
           "sidecars": {
             "default": false,

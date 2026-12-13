@@ -3,6 +3,7 @@
 //! with equal scores and the end-to-end decode's coordinates.
 
 use gpu_nn::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv};
+use gpu_nn::reference::segpose::rows_extra;
 use gpu_nn::reference::yolo::{
     attn_oracle, avgpool, decode_rows, dfl, gather_scores, maxpool5, upsample2,
 };
@@ -385,4 +386,44 @@ fn the_gather_lists_each_ranked_anchors_class_scores() {
         gather_scores(&cls, 4, 3, &[vec![2, 0]]),
         [6.0, 7.0, 8.0, 0.0, 1.0, 2.0]
     );
+}
+
+/// A selection with nothing to select ranks `NONE` (an image whose FP16 pass overflowed leaves
+/// NaN scores, which are never selected).
+const NONE_ID: u32 = u32::MAX;
+
+#[test]
+fn a_rank_with_nothing_selected_gathers_nan_and_decodes_to_a_zero_row() {
+    let cls: Vec<f32> = (0..12).map(|v| v as f32).collect();
+    let gathered = gather_scores(&cls, 4, 3, &[vec![2, NONE_ID]]);
+    assert_eq!(gathered[..3], [6.0, 7.0, 8.0]);
+    assert!(gathered[3..].iter().all(|v| v.is_nan()));
+
+    let levels = Levels {
+        widths: [2, 1, 1],
+        offsets: [0, 4, 5],
+        strides: [8.0, 16.0, 32.0],
+    };
+    let boxes = vec![1.0f32; 6 * 4];
+    let first = [vec![(5u32, 0.9f32), (NONE_ID, f32::NEG_INFINITY)]];
+    let second = [vec![(1u32, 0.9f32), (NONE_ID, f32::NEG_INFINITY)]];
+    let rows = decode_rows(&boxes, 6, 2, &levels, (&first, &second));
+    assert_eq!(rows[..6], [-16.0, -16.0, 48.0, 48.0, 0.9, 1.0]);
+    assert_eq!(
+        rows[6..],
+        [0.0; 6],
+        "the missing rank is a zero row, not a lookup"
+    );
+}
+
+#[test]
+fn a_rank_with_nothing_selected_has_zero_extras() {
+    // One image, two anchors with two extras each, two ranks.
+    let rows6 = [1.0f32; 12];
+    let extra = [10.0f32, 11.0, 12.0, 13.0];
+    let first = [vec![(1u32, 0.9f32), (NONE_ID, f32::NEG_INFINITY)]];
+    let second = [vec![(0u32, 0.9f32), (NONE_ID, f32::NEG_INFINITY)]];
+    let out = rows_extra((&rows6, &extra), (2, 1, 2, 2), (&first, &second));
+    assert_eq!(out[6..8], [12.0, 13.0], "rank 0 reads anchor 1's extras");
+    assert_eq!(out[14..], [0.0, 0.0], "rank 1 has none");
 }

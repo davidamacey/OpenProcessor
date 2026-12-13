@@ -38,18 +38,23 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _library9_frame import (
+    LIBRARY_TABLES,
     assert_plan,
     explain,
     explain_sql as _explain,
-    library_planner as _library_planner,
-    make_planner,
+    library_frame,
     named as _named,
+    planner_frame,
     psycopg_style as _psycopg,
+    seed_library,
+    seed_planner,
     seeded_registry,
 )
+from _library9_people_frame import count_and_name_people, settle_entity_state
 from _library_people_seed import SEED_TIMEOUT_S, seed_people
 from _plan_seed import analyse
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed
 
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
@@ -70,17 +75,6 @@ PERSONS = 30_000
 PINNED_EVERY = 300
 """One person in 300 is pinned: a library pins a handful of people, not a tenth of them."""
 SEEDED, seeded = seeded_registry()
-_make_planner = make_planner(SEEDED)
-
-
-@pytest.fixture(scope='module', name='planner')
-def _planner(pg_module_own: Any) -> Any:
-    """The frame in a database of its own: its hand-written keys (1..N and 1,000,001..) cannot meet the keys
-    the people library or ``library_planner`` draw from the sequences in the module's ``pg``."""
-    yield from _make_planner(pg_module_own)
-
-
-library_planner = pytest.fixture(scope='module', name='library_planner')(_library_planner)
 
 
 @seeded('person_details')
@@ -518,53 +512,6 @@ def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) 
 # --- lane L-PP: what waits for the person (the library of ``seed_people``) -----------------------------
 
 
-NAMED_EVERY = 3
-"""One person in three carries a name (the people a library's owner has named); the rest are groups of faces
-no one has looked at."""
-
-
-def _count_and_name_people(conn: Any) -> None:
-    """What the grouping job and the owner leave on a person: ``member_count`` (the faces it holds, which the
-    people list filters on) and a name on one person in :data:`NAMED_EVERY`. The seed leaves both empty, so
-    no person would be listed and the planner would be told so by the statistics."""
-    conn.execute(
-        'UPDATE entity_state e SET member_count = c.n FROM (SELECT person_entity_key, count(*) AS n '
-        'FROM face_state WHERE person_entity_key IS NOT NULL GROUP BY 1) c '
-        "WHERE e.entity_key = c.person_entity_key AND e.kind = 'person'"
-    )
-    conn.execute(
-        "UPDATE entity_state SET name = 'Person ' || entity_key, name_key = 'person ' || entity_key "
-        "WHERE kind = 'person' AND entity_key %% %s = 0",
-        (NAMED_EVERY,),
-    )
-
-
-NEIGHBOUR_ENTITY_ROWS = 200_000
-"""Rows of the neighbour's in ``entity_state``: a library is a small part of the table, as it is in a deployment."""
-
-
-def _settle_entity_state(conn: Any, project: uuid.UUID) -> None:
-    """Make ``entity_state`` the table a deployment reads: the library's 2,000 people are about one row in a
-    hundred of it, stored in the people list's order, and the statistics describe that.
-
-    The seed's two updates rewrite every person's row, so the library's rows end up scattered through a table
-    of 6,000 rows, where a sequential scan costs about what the index does and the plan the test asserts
-    depends on the statistics of the run (it flipped under ``-n 3``). The neighbour's padding makes the index
-    the cheaper plan by cost, ``CLUSTER`` puts the rows in index order, and ``VACUUM ANALYZE`` writes the
-    statistics and the visibility map the planner reads."""
-    conn.execute('SET session_replication_role = replica')
-    conn.execute(
-        'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
-        "SELECT 1000000000 + g, n.project_id, 'person', 'active', 1, now() "
-        'FROM generate_series(1, %s) g CROSS JOIN '
-        '(SELECT DISTINCT project_id FROM entity_state WHERE project_id <> %s LIMIT 1) n',
-        (NEIGHBOUR_ENTITY_ROWS, project),
-    )
-    conn.execute('RESET session_replication_role')
-    conn.execute('CLUSTER entity_state USING ix_entity_state_list')
-    conn.execute('VACUUM ANALYZE entity_state')
-
-
 @pytest.fixture(scope='module')
 def people_planner(pg):
     """``(connection, params)``: the 100,000-face library of ``seed_people``, 2,000 people, beside a
@@ -579,8 +526,8 @@ def people_planner(pg):
             "FROM entities WHERE kind = 'person' ON CONFLICT DO NOTHING"
         )
         conn.execute('ANALYZE person_details')
-        _count_and_name_people(conn)
-        _settle_entity_state(conn, people.project)
+        count_and_name_people(conn)
+        settle_entity_state(conn, people.project)
         yield (
             conn,
             {
@@ -1495,3 +1442,30 @@ def test_ct1_the_lines_of_a_photo_use_the_photo_index_and_the_boxes_of_its_items
     assert 'Seq Scan on text_lines' not in plan, plan
     assert 'Seq Scan on items' not in plan, plan
     assert 'Seq Scan on box_state' not in plan, plan
+
+
+def _seed_planner(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed_planner)
+"""A database of its own: the
+frame's hand-written keys (1..N and 1,000,001..) cannot meet the keys the people library, the utility
+library or ``library_planner`` draw from the sequences in the module's ``pg``."""
+
+
+def _seed_library(conn: Any) -> dict[str, str]:
+    return seed_library(conn)
+
+
+PG_SEED = Seed(_seed_library, defer_foreign_keys=LIBRARY_TABLES)
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)
+
+
+@pytest.fixture(scope='module')
+def library_planner(pg: Any) -> Any:
+    yield from library_frame(pg, PG_SEED)

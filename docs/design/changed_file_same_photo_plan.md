@@ -610,7 +610,7 @@ Reds go back to one lane.
 
 ## 11. Decisions, owner questions and residual risks
 
-**Owner decisions needed: none.** The choices follow Immich (keep the id, re-run everything derived, faces at
+**Owner decisions needed: none.** The choices are the usual ones of a photo library (keep the id, re-run everything derived, faces at
 IoU 0.5, cache-keyed URLs), the repo's own rules (the lock rule, append-only claims, ledger re-runs, the eval
 kit's bit-rot model, the `ClipPhotos` erase precedent) and PostgreSQL's index semantics. Two touchpoints:
 

@@ -1,4 +1,4 @@
-"""Revision 0078_video_track_vectors with no database: the track key and its unique index, the wider target list,
+"""Revision 0080_video_track_vectors with no database: the track key and its unique index, the wider target list,
 the downgrade, the models they must match, and the vocabularies that list the video-frame target also listing the
 video-track one.
 
@@ -16,7 +16,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-import _privacy_reads_plan as later  # revision 0080 appends to the table after 0078
+import _privacy_reads_plan as later  # revision 0082 appends to the table after 0080
 import _video_track_vectors_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 from _schema_head import HEAD
 from alembic.migration import MigrationContext
@@ -28,7 +28,7 @@ from src.db.models.library_video import VideoObjectTrack
 from src.db.schema_check import code_head
 
 
-MODULE = 'src.db.migrations.versions.0078_video_track_vectors'
+MODULE = 'src.db.migrations.versions.0080_video_track_vectors'
 VERSIONS = Path('src/db/migrations/versions')
 
 
@@ -52,18 +52,18 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0077_and_is_followed_by_the_head() -> None:
+def test_the_revision_chains_on_0079_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0078_video_track_vectors'
+    assert module.revision == '0080_video_track_vectors'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert module.down_revision == '0077_video_still_boxes'
+    assert module.down_revision == '0079_video_still_boxes'
     named = {
         m.group(1)
         for f in VERSIONS.glob('*.py')
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    # 0079 chains on it: the head of the code reaches 0078 through the later down_revisions
+    # 0081 chains on it: the head of the code reaches 0080 through the later down_revisions
     assert code_head() == HEAD != module.revision
     revision = code_head()
     while revision != module.revision:

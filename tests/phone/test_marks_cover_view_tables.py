@@ -20,8 +20,8 @@ from src.db.migrations.schema_0024.definer_reads import CREATE_STATEMENTS
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import ExclusionSql
 from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos.library_tiles import TILES_SQL
 from src.domain.library_visibility import ActiveRule, view_clauses
-from src.services.library.tiles import TILES_SQL
 
 
 _TABLE = re.compile(r'\b(?:FROM|JOIN)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?!\s*\()', re.IGNORECASE)

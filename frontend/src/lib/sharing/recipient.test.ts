@@ -60,9 +60,15 @@ describe('words of a photo', () => {
     const label = photoLabel({
       taken: '2019-06-02T10:15:00',
       added_by: { kind: 'guest', name: 'Gran' },
+      media_kind: 'photo',
     });
     expect(label).toMatch(/^Photo of .*2019, added by Gran$/);
-    expect(photoLabel({ taken: null, added_by: null })).toBe('Photo');
+    expect(photoLabel({ taken: null, added_by: null, media_kind: 'photo' })).toBe(
+      'Photo',
+    );
+    expect(photoLabel({ taken: null, added_by: null, media_kind: 'video' })).toBe(
+      'Video',
+    );
   });
   it('writes a served role word as a sentence-case label', () => {
     expect(sentenceCase('contributor')).toBe('Contributor');

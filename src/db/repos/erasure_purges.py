@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 
+from src.db.repos import phone_hints
 from src.db.repos.erasure import PersonFace
 from src.domain import job_states
+from src.domain.phone_hint_kinds import FACE_KINDS, TEXT_KINDS
 
 
 if TYPE_CHECKING:
@@ -37,6 +39,17 @@ _PERSON_PAGE = text(
     """SELECT entity_key FROM entity_state WHERE project_id = :p AND kind = 'person'
 ORDER BY entity_key LIMIT :n"""
 )
+# Delete the first trait rows of the project (ix_photo_face_traits_project_id): the counts of a photo's blinks and smiles
+# are made from the scores of its faces, so they go with the faces (plan 17 section 3.7).
+_DELETE_FACE_TRAITS = text(
+    """DELETE FROM photo_face_traits WHERE photo_key IN (
+  SELECT photo_key FROM photo_face_traits WHERE project_id = :p LIMIT :n)
+RETURNING photo_key"""
+)
+# The ledger rows that say those photos were judged, so a later switch-on finds them again (the ledger's primary key).
+_FORGET_EXPRESSIONS = text(
+    """DELETE FROM analysis_ledger WHERE project_id = :p AND kind = 'face_expressions' AND photo_key = ANY(:keys)"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 # Delete the first lines of the project (ix_text_lines_project_id) and say which photos lost text.
 _DELETE_TEXT_LINES = text(
     """DELETE FROM text_lines WHERE line_key IN (
@@ -92,6 +105,21 @@ async def person_page(session: AsyncSession, project_id: uuid.UUID, limit: int) 
     return [r.entity_key for r in rows]
 
 
+async def delete_face_traits(session: AsyncSession, project_id: uuid.UUID, limit: int) -> list[int]:
+    """Delete up to ``limit`` of the project's ``photo_face_traits`` rows; the photo key of each."""
+    rows = await session.execute(_DELETE_FACE_TRAITS, {'p': project_id, 'n': limit})
+    return [r.photo_key for r in rows]
+
+
+async def forget_expressions_read(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> None:
+    """Delete the ``face_expressions`` ledger rows of ``photo_keys``: the scores are gone, so the photos are not judged."""
+    keys = sorted(set(photo_keys))
+    if keys:
+        await session.execute(_FORGET_EXPRESSIONS, {'p': project_id, 'keys': keys})
+
+
 async def delete_text_lines(session: AsyncSession, project_id: uuid.UUID, limit: int) -> list[int]:
     """Delete up to ``limit`` of the project's text lines; the photo key of each deleted line."""
     rows = await session.execute(_DELETE_TEXT_LINES, {'p': project_id, 'n': limit})
@@ -119,10 +147,12 @@ async def text_line_count(session: AsyncSession) -> int:
 
 
 async def projects_with_faces(session: AsyncSession) -> list[uuid.UUID]:
-    """The projects that still hold a face or a person entity."""
-    return [r.project_id for r in await session.execute(_FACE_PROJECTS)]
+    """The projects that still hold a face, a person entity or a phone's face quality hint."""
+    held = {r.project_id for r in await session.execute(_FACE_PROJECTS)}
+    return sorted(held | set(await phone_hints.projects_holding(session, FACE_KINDS)))
 
 
 async def projects_with_text(session: AsyncSession) -> list[uuid.UUID]:
-    """The projects that still hold a text line."""
-    return [r.project_id for r in await session.execute(_TEXT_PROJECTS)]
+    """The projects that still hold a text line or a phone's text hint."""
+    held = {r.project_id for r in await session.execute(_TEXT_PROJECTS)}
+    return sorted(held | set(await phone_hints.projects_holding(session, TEXT_KINDS)))

@@ -50,7 +50,7 @@ from src.db.repos.analysers import (
 )
 from src.db.repos.library_text_box_reads import Vehicle, text_boxes_of_photos, vehicles_of_photos
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
-from src.domain.box_overlap import iou
+from src.domain.plate_finds import VehicleBox, cut_out, keep_plates, merge_finds
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.region_text_reread import read_item, write_reads
 from src.services.detection.cascade_detect.region_detector import RegionDetector
@@ -181,67 +181,9 @@ def select_vehicles(vehicles: Sequence[Vehicle]) -> dict[int, list[Vehicle]]:
     return chosen
 
 
-def cut_out(vehicle: Vehicle) -> bool:
-    """Whether the vehicle is also searched on a cut of its own: at least :data:`PLATE_VEHICLE_MIN_PX`
-    long, so a plate on it is high enough to read at the cut's resolution."""
-    return vehicle.long_side_px >= PLATE_VEHICLE_MIN_PX
-
-
-def keep_plates(found: Sequence[RegionCandidate]) -> list[RegionCandidate]:
-    """The best :data:`BOXES_PER_VEHICLE` candidates of one vehicle, highest score first."""
-    return sorted(found, key=lambda c: c.score, reverse=True)[:BOXES_PER_VEHICLE]
-
-
-def _area(box: Sequence[float]) -> float:
-    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
-
-
-def clipped(plate: Sequence[float], vehicle: Box4) -> Box4:
-    """``plate`` cut to the inside of ``vehicle`` (both in the photo's frame)."""
-    return (
-        max(plate[0], vehicle[0]),
-        max(plate[1], vehicle[1]),
-        min(plate[2], vehicle[2]),
-        min(plate[3], vehicle[3]),
-    )
-
-
-def holder_of(plate: Sequence[float], vehicles: Sequence[Vehicle]) -> Vehicle | None:
-    """The smallest vehicle holding at least :data:`PLATE_IN_VEHICLE_MIN` of the plate's area, else ``None``."""
-    area = _area(plate)
-    if area <= 0.0:
-        return None
-    holding = [v for v in vehicles if _area(clipped(plate, v.bbox)) / area >= PLATE_IN_VEHICLE_MIN]
-    return min(holding, key=lambda v: _area(v.bbox), default=None)
-
-
-def _in_photo(plate: RegionCandidate, frame: Box4) -> RegionCandidate:
+def in_photo(plate: RegionCandidate, frame: Box4) -> RegionCandidate:
+    """A plate a vehicle cut found, in the picture's frame (the cut lies at ``frame``)."""
     return replace(plate, bbox_norm=crop_norm_to_source_norm(plate.bbox_norm, frame))
-
-
-def merge_finds(
-    vehicles: Sequence[Vehicle],
-    cut_finds: dict[int, list[RegionCandidate]],
-    whole_finds: Sequence[RegionCandidate],
-) -> tuple[dict[int, list[RegionCandidate]], int]:
-    """The plates of each vehicle (by item key, photo frame) and how many whole-photo plates lie in no vehicle.
-
-    ``cut_finds`` are a vehicle cut's plates already in the photo's frame. A whole-photo plate overlapping one of
-    them by :data:`PLATE_DUPLICATE_IOU` is that plate; any other goes, clipped, to :func:`holder_of`."""
-    merged = {v.item_key: list(cut_finds.get(v.item_key, [])) for v in vehicles}
-    seen = [p.bbox_norm for found in cut_finds.values() for p in found]
-    outside = 0
-    for plate in whole_finds:
-        if any(iou(plate.bbox_norm, other) >= PLATE_DUPLICATE_IOU for other in seen):
-            continue
-        holder = holder_of(plate.bbox_norm, vehicles)
-        if holder is None:
-            outside += 1
-            continue
-        merged[holder.item_key].append(
-            replace(plate, bbox_norm=clipped(plate.bbox_norm, holder.bbox))
-        )
-    return merged, outside
 
 
 def _new_box(plate: RegionCandidate, profile: DetectionProfile) -> NewBox:
@@ -281,13 +223,14 @@ async def _search_photo(
             LedgerEntry(photo_key, BOXES_KIND, plan.boxes_analyser, 'failed', FILE_MISSING)
         )
         return
-    cuts = [v for v in vehicles if cut_out(v)]
+    boxes = [VehicleBox(v.item_key, v.bbox, v.long_side_px) for v in vehicles]
+    cuts = [v for v in boxes if cut_out(v)]
     *found, whole = await detector.detect_batch_multi(photo, [*(v.bbox for v in cuts), WHOLE_PHOTO])
     cut_finds = {
-        v.item_key: [_in_photo(p, v.bbox) for p in candidates]
+        v.key: [in_photo(p, v.bbox) for p in candidates]
         for v, candidates in zip(cuts, found, strict=True)
     }
-    merged, outside = merge_finds(vehicles, cut_finds, whole)
+    merged, outside = merge_finds(boxes, cut_finds, whole)
     counts[OUTSIDE_VEHICLE] += outside
     n_found = 0
     for vehicle in vehicles:
@@ -445,13 +388,9 @@ __all__ = [
     'READ_KIND',
     'WHOLE_PHOTO',
     'Plan',
-    'clipped',
-    'cut_out',
     'find_plates',
-    'holder_of',
-    'keep_plates',
+    'in_photo',
     'make_plan',
-    'merge_finds',
     'read_plates',
     'select_vehicles',
     'waiting',

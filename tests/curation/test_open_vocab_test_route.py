@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from curation.open_vocab_fixtures import BOX, FakeSegmenter, cand, install_cutting_engine
 from curation.reprocess_fixtures import jpeg_bytes, servable_root
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 
 
 URL = '/curation/projects/default/open_vocab/test'
@@ -63,7 +63,7 @@ def _body(**kw: Any) -> dict[str, Any]:
 @pytest.fixture
 def upload_engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     engine = install_fake_engine(monkeypatch)
-    engine.outputs = {wire.DERIVATIVE_JPEGS: [jpeg_bytes((512, 384))]}
+    engine.outputs = {engine_out.DERIVATIVE_JPEGS: [jpeg_bytes((512, 384))]}
     return engine
 
 

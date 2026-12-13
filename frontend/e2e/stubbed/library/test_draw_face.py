@@ -25,7 +25,7 @@ def _open(stub, page, app_url, viewport=DESKTOP):
 
 
 def _drag(page, x1, y1, x2, y2):
-    img = page.get_by_test_id('viewer-image').bounding_box()
+    img = page.get_by_test_id('stage-overlay').bounding_box()
     page.mouse.move(img['x'] + img['width'] * x1, img['y'] + img['height'] * y1)
     page.mouse.down()
     page.mouse.move(img['x'] + img['width'] * x2, img['y'] + img['height'] * y2, steps=5)

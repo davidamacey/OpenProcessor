@@ -39,3 +39,26 @@ Routes are under `/curation/projects/{project}/library` (`{L}`).
 - Confirmed and rejected faces feed the exclusion search for that person
   ([Curate your library](./library-curate-dev.mdx)).
 - Faces and people are not copied by send to project (identity fields are stripped).
+
+## Blinks and smiles
+
+- **Stage.** `expressions` is a stage of the library's processing choice (in `full`, not in `photo_library`; library
+  only). It runs only while the faces switch is on: `StageFamily.switch_needs` (`src/domain/stage_choice.py`) drops it from
+  a read while faces are off, never refuses a stored document for it, and a write that names it above the deployment's
+  faces ceiling is refused `faces_disabled`. Migration `0089_expressions_stage` adds the stored key.
+- **Storage.** Per face, `faces.eyes_closed` and `faces.smile` (0 to 1, `NULL`: not judged). Per photo,
+  `photo_face_traits` (judged, closed and smiling counts of the main faces, `photo_counts` in
+  `src/domain/face_expressions.py`, with `EYES_CLOSED_CUT`, `SMILE_CUT` and `MAIN_FACE_SHARE`). One writer: the ingest
+  write and the reprocess, in the transaction of the face scores. The ledger kind and analyzer kind are
+  `face_expressions`; the grid of a photo's sharpness (`photo_focus_grids`, `src/domain/focus_grid.py`) has `focus_grid`.
+- **Ingest.** `ingest_library._face_rows` writes the scores in the face's row only when the plan carried the branch; a
+  stage that is off leaves the two columns out of the update, so a refresh never erases a stored score. Faces off writes
+  no score, no counts row and no ledger row.
+- **Reprocess.** Scope `expressions` (`reprocess_expressions.py`) judges stored faces with no detector run
+  (`expressions.given`: pixel boxes and the five detector points), writes the scores onto the existing face keys and a
+  counts row, and skips a drawn face. Scope `focus` makes the grid of photos stored without it. Both find photos with no
+  ledger row (`analysis_absent`, `src/db/repos/absent_analysis.py`) as well as `stage_off` ones.
+- **Privacy.** Purge faces deletes the face rows (the scores), the project's `photo_face_traits` rows and their
+  `face_expressions` ledger rows in its chunks, so a later switch-on judges again; a photo's erase removes both new
+  tables by cascade. No share serves a score, a count or a grid (`tests/sharing/test_share_wire.py`).
+

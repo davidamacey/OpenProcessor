@@ -4,7 +4,7 @@ import XCTest
 /// Run by `scripts/screens.sh`; the files go to `OP_SHOT_DIR`. A state with `afterFill` is a second run that
 /// finds the library the first one read (so the server can be offline while the photos are still shown).
 @MainActor
-final class BrowseScreenshotTests: CropwrightUITestCase {
+final class BrowseScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
     let name: String
     let scenario: String
@@ -67,18 +67,6 @@ final class BrowseScreenshotTests: CropwrightUITestCase {
         _ = app.navigationBars["Info"].waitForExistence(timeout: 15)
       },
     ]
-  }
-
-  private func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
-    let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
   }
 
   func testEveryBrowseScreenInEveryState() throws {

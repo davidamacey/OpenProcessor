@@ -28,7 +28,7 @@ def _expect_open(page: Page, app_url: str, first: str, index: int) -> None:
     image_id = photo_id(first, index)
     expect(page).to_have_url(f'{app_url}{LIBRARY_URL}/photo/{image_id}', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('viewer-image')).to_have_attribute(
-        'src', re.compile(rf'/library/photos/{image_id}/preview$'), timeout=ACTION_TIMEOUT_MS
+        'data-src', re.compile(rf'/library/photos/{image_id}/preview$'), timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('viewer-position')).to_have_text(f'{index + 1} of {TOTAL}')
     current = page.locator('[data-testid="filmstrip-item"][aria-current="true"]')

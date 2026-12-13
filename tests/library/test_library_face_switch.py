@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _route_helpers import api_routes
+from _switch_sets import faces_switch
 from fixtures import counters
 
 from src.core.exceptions import RequestRejectedError
@@ -425,7 +426,7 @@ def _stored_with(values: settings.LibraryValues, kind: Any) -> Any:
     faces = None if kind == 'workspace' else values.faces_enabled
     row = SimpleNamespace(library={'faces_enabled': values.faces_enabled}, processing=None)
     return StoredProcessing(
-        stored_choice(kind, None, library_faces=faces, faces_enabled=True),
+        stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces)),
         1,
         row,  # type: ignore[arg-type]
     )
@@ -711,6 +712,9 @@ def _purge_fakes(monkeypatch: pytest.MonkeyPatch, *, chunks: int) -> list[str]:
     async def remove(_project: Any, row: Any) -> Any:
         return row
 
+    async def hints(_project: Any, row: Any) -> tuple[Any, bool]:
+        return row, False  # the phone hints the purge removes last: none left
+
     async def finish(*_a: Any) -> None:
         ran.append('finish')
 
@@ -723,6 +727,7 @@ def _purge_fakes(monkeypatch: pytest.MonkeyPatch, *, chunks: int) -> list[str]:
     monkeypatch.setattr(files, 'remove_pending', remove)
     monkeypatch.setattr(purges, '_face_chunk', face)
     monkeypatch.setattr(purges, '_person_chunk', person)
+    monkeypatch.setattr(purges, '_face_hint_chunk', hints)
     monkeypatch.setattr(purges, '_totals', totals)
     return ran
 

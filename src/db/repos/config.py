@@ -60,11 +60,9 @@ from src.db.repos.config_base import (
     ConfigRevisionLoad,
     ConfigScopeError,
     Probe,
-    ProbeLoad,
     RevisionConflictError,
     RevisionInfo,
     RuntimeReport,
-    VlmEndpointLoad,
     actor_label,
     body_sha256,
     bump_epoch,
@@ -96,11 +94,9 @@ __all__ = [
     'ConfigScopeError',
     'DeploymentSettingRow',
     'Probe',
-    'ProbeLoad',
     'RevisionConflictError',
     'RevisionInfo',
     'RuntimeReport',
-    'VlmEndpointLoad',
     'activate',
     'actor_label',
     'body_sha256',
@@ -123,7 +119,6 @@ __all__ = [
     'list_runtime_reports',
     'load_activation_events',
     'load_config_document',
-    'load_vlm_endpoint',
     'put_deployment_setting',
     'record_probe',
     'rollback',
@@ -450,6 +445,7 @@ async def record_probe(
     session: AsyncSession, *, config_id: uuid.UUID, revision: int, ok: bool, result: dict[str, Any]
 ) -> None:
     """The latest probe of one endpoint revision (a re-probe replaces it)."""
+    # upsert kept as written: probed_at moves on every write, which the unchanged-row guard would skip
     stmt = pg_insert(VlmEndpointProbe).values(
         config_id=config_id, revision=revision, ok=ok, result=result
     )
@@ -472,6 +468,7 @@ async def list_probes(session: AsyncSession) -> list[Probe]:
 async def upsert_runtime_report(
     session: AsyncSession, *, project_id: uuid.UUID, process: str, host: str, config_epoch: int
 ) -> None:
+    # upsert kept as written: applied_at moves on every write, which the unchanged-row guard would skip
     stmt = pg_insert(ConfigRuntimeReport).values(
         project_id=project_id, process=process, host=host, config_epoch=config_epoch
     )
@@ -605,21 +602,3 @@ async def load_config_document(session: AsyncSession, doc: ConfigDocumentLoad) -
         ],
     )
     return config_id
-
-
-async def load_vlm_endpoint(session: AsyncSession, row: VlmEndpointLoad) -> None:
-    """Load a deployment-wide endpoint document, its revisions and its probes."""
-    if row.document.kind != 'vlm_endpoint' or row.document.project_id is not None:
-        msg = 'a VLM endpoint is a deployment-wide vlm_endpoint document'
-        raise ConfigScopeError(msg)
-    config_id = await load_config_document(session, row.document)
-    for probe in row.probes:
-        await session.execute(
-            insert(VlmEndpointProbe).values(
-                config_id=config_id,
-                revision=probe.revision,
-                probed_at=probe.probed_at,
-                ok=probe.ok,
-                result=probe.result,
-            )
-        )

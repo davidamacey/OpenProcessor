@@ -10,10 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-
 from src.config.project_context import current_project
-from src.db.models.projects import Project
+from src.db.repos import projects as projects_repo
 from src.db.session import async_session_factory, deployment_tx
 
 
@@ -33,9 +31,7 @@ async def project_id_for(slug: str) -> uuid.UUID:
     if cached is not None:
         return cached
     async with async_session_factory()() as session, deployment_tx(session, 'resolve a slug'):
-        found = (
-            await session.execute(select(Project.id).where(Project.slug == slug))
-        ).scalar_one_or_none()
+        found = await projects_repo.id_for_slug(session, slug)
     if found is None:
         msg = f'no project {slug!r}'
         raise UnknownProjectError(msg)

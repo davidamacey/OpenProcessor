@@ -13,6 +13,12 @@ use cuda_device::{thread, warp};
 /// Most warps a block may have (1024 threads); the size of a reduction's scratch.
 pub const MAX_WARPS: usize = 32;
 
+/// The index a selection (`norm_argmax_*`, `norm_topk_select`) answers for a rank with nothing
+/// selectable: an empty row, or one that holds only NaN, which is what an FP16 pass that overflowed
+/// leaves behind. A kernel that indexes with a selection's ids must test for it first, because the
+/// value is far outside every buffer.
+pub const NO_INDEX: u32 = u32::MAX;
+
 /// The FP32 value of FP16 bits (exact).
 #[inline(always)]
 pub fn f32_of(bits: u16) -> f32 {

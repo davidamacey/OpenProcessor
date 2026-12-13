@@ -41,9 +41,9 @@ pub enum HostError {
     /// The weights, offsets or input do not fit the program.
     #[error("{0}")]
     Operands(String),
-    /// An FP16 step produced a value that is not finite (a sum past 65504): the batch needs the FP32
-    /// path. A typed result, never a silently wrong answer.
-    #[error("an FP16 activation overflowed; rerun the batch in FP32")]
+    /// An FP16 step produced a value that is not finite (a sum past 65504): the batch has no
+    /// answer. A typed result, never a silently wrong answer.
+    #[error("fp16_non_finite: an FP16 activation of the batch is not finite")]
     Fp16Overflow,
 }
 
@@ -351,7 +351,8 @@ fn execute(
             | Step::Sdpa(_)
             | Step::AddRows(_)
             | Step::SetRows(_)
-            | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
+            | Step::L2Norm(_)
+            | Step::Transpose(_)) => vit::run(&mut mem, weights, other),
             Step::BoxDecode(d) => nms::box_decode(&mut mem, d),
             Step::AnchorDecode(d) => anchor::anchor_decode(&mut mem, weights, d),
             Step::Nms(n) => nms::nms(&mut mem, n),
@@ -364,6 +365,7 @@ fn execute(
             Step::PoolEot(p) => clip::eot(&mut mem, p),
             Step::Prelu(p) => faces::prelu_step(&mut mem, weights, p),
             Step::MapLinear(l) => faces::map_linear(&mut mem, weights, l),
+            Step::LoadValues(l) => load_values(&mut mem, l.dst, planes),
         }
     }
     if mem.overflow {
@@ -375,6 +377,17 @@ fn execute(
         .iter()
         .map(|w| f32::from_bits(*w))
         .collect())
+}
+
+/// The program's input values, little-endian `f32` bytes, written into the buffer `dst` whole.
+fn load_values(mem: &mut Memory<'_>, dst: View, input: &[u8]) {
+    let bits: Vec<u32> = input
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    mem.write_words(dst.buf, &bits);
 }
 
 fn check_suppression(
@@ -457,7 +470,7 @@ fn check_operands(
         }
     }
     match (program.input, input) {
-        (ProgramInput::Planes { .. }, Input::Planes(bytes)) => {
+        (ProgramInput::Planes { .. } | ProgramInput::Values { .. }, Input::Planes(bytes)) => {
             if bytes.len() != program.input.bytes(batch) {
                 return bad(format!(
                     "input has {} bytes, {} expected",
@@ -488,8 +501,13 @@ fn check_operands(
                 ));
             }
         }
-        (ProgramInput::Planes { .. } | ProgramInput::Maps(_), Input::Tokens(_)) => {
-            return bad("token ids given to a program fed planar pixels or maps".to_owned());
+        (
+            ProgramInput::Planes { .. } | ProgramInput::Maps(_) | ProgramInput::Values { .. },
+            Input::Tokens(_),
+        ) => {
+            return bad(
+                "token ids given to a program fed planar pixels, values or maps".to_owned(),
+            );
         }
         (ProgramInput::Tokens { .. }, Input::Planes(_)) => {
             return bad("planar pixels given to a program fed token ids".to_owned());

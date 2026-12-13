@@ -24,7 +24,7 @@
 #   MODEL_SETUP_GROUPS_FILE  per-group results, TSV name<TAB>status<TAB>seconds
 #   OP_FRAME_ENGINE_EXECUTOR, OP_FRAME_ENGINE_EXECUTOR_FAMILIES  the executor settings: with rust the engines group is left out
 #   MODEL_SETUP_ENGINES_REBUILD  "1": the engines group builds even a current engine
-#   GPU_PROFILE           minimal|small|standard|full: the profile pass writes each config.pbtxt for it
+#   GPU_PROFILE           minimal|small|standard|library|full: the profile pass writes each config.pbtxt for it
 
 [[ -n "${_MODEL_SETUP_SH_LOADED:-}" ]] && return 0
 _MODEL_SETUP_SH_LOADED=1

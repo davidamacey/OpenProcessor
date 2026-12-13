@@ -1,0 +1,39 @@
+# Arm A4 (plan 14 section 7.4): arm A3 with the appearance term in the association too (reidType 3), the weight and floor starting values 0.2 and 0.5.
+# Groups and class names as arm A2 (groups_tuned.toml); the default group keeps A0's values.
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "cascade"
+tracker = "a4_person_vehicle.yml"
+reid = "pe_crop_encoder"
+crop = "box_rule"
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "cascade"
+tracker = "a4_person_vehicle.yml"
+reid = "pe_crop_encoder"
+crop = "box_rule"
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "cascade"
+tracker = "a4_long_vehicle.yml"
+reid = "pe_crop_encoder"
+crop = "box_rule"
+
+[[group]]
+name = "face"
+classes = ["face"]
+mode = "cascade"
+tracker = "a4_face.yml"
+reid = "arcface_w600k_r50"
+crop = "box_rule"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

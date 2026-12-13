@@ -25,6 +25,15 @@ vi.mock('$lib/api_libraryTidy', () => ({
     last_built_at: null,
   }),
   postStorageTreeBuild: vi.fn(),
+  getExportTemplate: vi.fn().mockResolvedValue({
+    creator: null,
+    rights: null,
+    credit: null,
+    usage_terms: null,
+    revision: 0,
+    json_schema: {},
+  }),
+  putExportTemplate: vi.fn(),
 }));
 vi.mock('$components/library/encoder/LibraryEncoderRow.svelte', () => ({
   default: () => {},

@@ -12,9 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
-from src.db.repos import gpu_arbiter as arbiter_repo, queue_controls
+from src.db.repos import gpu_arbiter as arbiter_repo, job_blockers, queue_controls
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import gpu_arbiter_state as state
 from src.domain.queue_words import EXEMPT_KINDS
@@ -31,22 +29,14 @@ QUEUE_PAUSED = 'queue_paused'
 
 
 def project_is_paused(session: Session, project_id: object) -> bool:
-    row = session.execute(
-        text('SELECT paused_at IS NOT NULL FROM projects WHERE id = :id'), {'id': project_id}
-    ).scalar_one_or_none()
-    return bool(row)
+    return job_blockers.project_is_paused(session, project_id)
 
 
 def vlm_available(session: Session) -> bool:
     """The VLM is free (not taken for training) and at least one endpoint's latest probe is ok."""
     if state.is_paused(arbiter_repo.read_value(session)):
         return False
-    latest_ok = session.execute(
-        text(
-            'SELECT bool_or(ok) FROM (SELECT DISTINCT ON (config_id) ok FROM vlm_endpoint_probes '
-            'ORDER BY config_id, revision DESC) latest'
-        )
-    ).scalar_one_or_none()
+    latest_ok = job_blockers.latest_probe_ok(session)
     return bool(latest_ok)
 
 

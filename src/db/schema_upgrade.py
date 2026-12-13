@@ -100,7 +100,10 @@ def _take_migrate_lock(conn: Connection) -> None:
         time.sleep(LOCK_POLL_S)
 
 
-def upgrade(settings: DatabaseSettings, *, super_user: str = SUPER_USER) -> None:
+def upgrade(
+    settings: DatabaseSettings, *, super_user: str = SUPER_USER, revision: str = 'head'
+) -> None:
+    """Bring the database to ``revision``: the head, or a release's head where a test starts an upgrade."""
     super_password = settings.password('super')
     # Roles belong to the cluster, and an advisory lock belongs to one database, so they are
     # created from the maintenance database every cluster has. The ``ALTER SCHEMA`` / ``GRANT`` of
@@ -126,13 +129,16 @@ def upgrade(settings: DatabaseSettings, *, super_user: str = SUPER_USER) -> None
             cfg.attributes['connection'] = conn
             # a revision that must act as another role (0054 indexes the vec tables as op_vector)
             cfg.attributes['settings'] = settings
-            command.upgrade(cfg, 'head')
+            command.upgrade(cfg, revision)
             conn.commit()
-            with psycopg.connect(
-                _conninfo(settings, settings.owner_user, settings.password('owner')),
-                autocommit=True,
-            ) as grants:
-                roles.apply_grants(grants, settings)
+            # The grants name the head's objects (txt.lookalike_key comes with 0081), so a database left at an
+            # older revision gets them when it reaches the head.
+            if revision == 'head':
+                with psycopg.connect(
+                    _conninfo(settings, settings.owner_user, settings.password('owner')),
+                    autocommit=True,
+                ) as grants:
+                    roles.apply_grants(grants, settings)
         finally:
             conn.rollback()
             conn.execute(

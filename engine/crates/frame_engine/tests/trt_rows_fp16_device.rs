@@ -4,9 +4,9 @@
 //! installer's step) and a folder of photos.
 //!
 //! Each test places the same model twice through [`ExecutorSessions`], once with the precision
-//! `auto` (the FP16 engine, guarded, with the FP32 engine to rerun on: the test refuses to compare
-//! two engines of one precision) and once with `fp32`, runs the same planar `uint8` input through
-//! both and holds the answers to the bars of section 3.4:
+//! `auto` (the FP16 engine, guarded: an image whose outputs are not finite fails; the test refuses
+//! to compare two engines of one precision) and once with `fp32`, runs the same planar `uint8`
+//! input through both and holds the answers to the bars of section 3.4:
 //!
 //! * encoders (PE, MobileCLIP): cosine of the embeddings at least 0.999 per image, and the nearest
 //!   neighbour of every image among the others unchanged (search recall);

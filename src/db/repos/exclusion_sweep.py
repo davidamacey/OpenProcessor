@@ -84,6 +84,7 @@ _LOCK_RULE = text(
 # The candidates of a sweep, one row per (photo, face): a photo the person's own face already covers
 # is no candidate (ix_faces_photo_key, primary key of face_state); a repeat with the same score writes
 # nothing (the unique index of exclusion_candidates, which leads with rule_key).
+# upsert kept as written: already guarded by IS DISTINCT FROM; it is INSERT ... SELECT over arrays with RETURNING, not a row mapping
 _UPSERT = text(
     'INSERT INTO exclusion_candidates (project_id, rule_key, photo_key, face_key, evidence, score) '
     'SELECT :p, :rule, u.photo_key, u.face_key, u.evidence, u.score FROM unnest('

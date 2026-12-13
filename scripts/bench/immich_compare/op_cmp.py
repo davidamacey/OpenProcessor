@@ -5,7 +5,7 @@
     $PY -m scripts.bench.immich_compare.op_cmp run --base-url http://127.0.0.1:<port> --key-file <file> \
         --compose-project <name> --gpu GPU-<uuid> --cpus <cpu list> --engine-metrics http://127.0.0.1:<port>/metrics \
         --engine-container <name> --set s1 --folder <the set's path as the API sees it> --label default \
-        --run-tag r1 [--preset like_immich] [--encoder mobileclip] [--concurrency 1 --batch-size 8]
+        --run-tag r1 [--preset photo_library] [--encoder mobileclip] [--concurrency 1 --batch-size 8]
     $PY -m scripts.bench.immich_compare.op_cmp idle --compose-project <name> --gpu GPU-<uuid> --cpus <list> \
         --seconds 300 --run-tag idle1
     $PY -m scripts.bench.immich_compare.op_cmp delete --base-url ... --key-file ... --project cmp-s1-r1
@@ -184,6 +184,38 @@ select 'vector_gaps', count(*) from vector_gaps where project_id = {p};
     return {name: int(value) for name, value in cmpkit.psql(db, sql)}
 
 
+def open_work(counts: dict[str, int]) -> dict[str, int]:
+    """What is still open in one count sample, by name: ``ledger:<kind>`` (photos with a ``pending`` ledger row),
+    ``job:<kind>`` (open jobs) and ``near_dup_marks``. Empty when the project is idle."""
+    found = {
+        f'ledger:{k.removeprefix("ledger_").removesuffix("_pending")}': v
+        for k, v in counts.items()
+        if k.startswith('ledger_') and k.endswith('_pending')
+    }
+    found |= {
+        f'job:{k.removeprefix("jobs_open_")}': v
+        for k, v in counts.items()
+        if k.startswith('jobs_open_')
+    }
+    found['near_dup_marks'] = counts.get('near_dup_pending', 0)
+    return {k: v for k, v in found.items() if v}
+
+
+def stalled_sentence(open_: dict[str, int]) -> str:
+    """The plain sentence a stalled run is served with: the stage that still holds work and how much, so a stall
+    is never silent."""
+    parts = []
+    for name, n in sorted(open_.items()):
+        kind, _, stage = name.partition(':')
+        if kind == 'ledger':
+            parts.append(f'{n} photos still wait on {stage}')
+        elif kind == 'job':
+            parts.append(f'{n} {stage} job(s) are open')
+        else:
+            parts.append(f'{n} near-duplicate marks are pending')
+    return 'the run ended but ' + ('; '.join(parts) if parts else 'its counts stopped changing')
+
+
 def engine_metrics(url: str) -> dict[str, float]:
     """The frame engine's counters that explain a run: stage seconds and calls, plan photos and seconds,
     images by status, call errors by code, model compute and queue seconds, executions."""
@@ -323,16 +355,7 @@ def timed_block(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                 searchable = t
             if run_done is None and run['status'] in TERMINAL:
                 run_done = t
-            pending = sum(
-                v for k, v in counts.items() if k.startswith('ledger_') and k.endswith('_pending')
-            )
-            open_jobs = sum(v for k, v in counts.items() if k.startswith('jobs_open_'))
-            quiet = (
-                run_done is not None
-                and pending == 0
-                and open_jobs == 0
-                and counts['near_dup_pending'] == 0
-            )
+            quiet = run_done is not None and not open_work(counts)
             idle_streak = idle_streak + 1 if quiet else 0
             stuck = (
                 stuck + 1
@@ -378,13 +401,17 @@ def timed_block(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         'photos_per_s_searchable': None if searchable is None else round(n / (searchable - t0), 2),
         'photos_per_s_full': None if full is None else round(n / (full - t0), 2),
         'progress_final': run['progress'], 'stage_s': run.get('stage_s'), 'decode_routes': run.get('decode_routes'),
-        'final_counts': last, 'product_status_total': product_status.get('total'),
+        'final_counts': last, 'open_work': open_work(last) if last else {},
+        'status_sentence': stalled_sentence(open_work(last)) if status == 'complete_stalled' and last else None,
+        'product_status_total': product_status.get('total'),
         'resources': sampler.summary(t0, t_end), 'gate_before': before, 'gate_after': after,
     }  # fmt: skip
     rows.write(row)
     summary = {
         k: row[k] for k in ('status', 'n', 't1_searchable_s', 't2_full_s', 'photos_per_s_full')
     }
+    if row['status_sentence']:
+        summary['status_sentence'] = row['status_sentence']
     print(json.dumps(summary))
     return (0 if status == 'complete' else 4), row
 
@@ -448,7 +475,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--version', default='unrecorded', help='the product version and image tag, for the row'
     )
     r.add_argument(
-        '--preset', help='processing preset to set before the ingest (e.g. like_immich, full)'
+        '--preset', help='processing preset to set before the ingest (e.g. photo_library, full)'
     )
     r.add_argument('--stages-on', type=lambda v: [x for x in v.split(',') if x], metavar='A,B,C',
                    help='processing stages left on (all others off); instead of --preset')  # fmt: skip

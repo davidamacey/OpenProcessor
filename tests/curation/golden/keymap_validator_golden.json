@@ -387,6 +387,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -791,6 +804,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -1195,6 +1221,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -1600,6 +1639,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -2009,6 +2061,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -2425,6 +2490,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -2817,6 +2895,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -3221,6 +3312,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -3625,6 +3729,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -4033,6 +4150,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -4437,6 +4567,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -4848,6 +4991,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -5241,6 +5397,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -5666,6 +5835,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -6155,6 +6337,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -6554,6 +6749,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -6958,6 +7166,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -7358,6 +7579,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": [
@@ -7785,6 +8019,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": [
@@ -8216,6 +8463,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -8608,6 +8868,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -9008,6 +9281,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": [
@@ -9420,6 +9706,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -9851,6 +10150,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -10263,6 +10575,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []
@@ -10655,6 +10980,19 @@
    ],
    "library.viewer_next": [
     "]"
+   ],
+   "library.viewer_focus": [
+    "e"
+   ],
+   "library.viewer_focus_overlay": [
+    "o"
+   ],
+   "library.viewer_fit": [
+    "0"
+   ],
+   "library.undo_last": [
+    "ctrl+z",
+    "meta+z"
    ]
   },
   "issues": []

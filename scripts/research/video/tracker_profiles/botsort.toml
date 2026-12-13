@@ -1,0 +1,34 @@
+# Arm A8 (plan 14 section 7.4): BoT-SORT with arm A3's encoder (pe_crop_encoder, box rule), no camera motion compensation, the paper's thresholds (proximity 0.5, appearance 0.25).
+# Groups and class names as arm A2 (groups_tuned.toml); faces and every other class go to the default group, which keeps arm A0's values (a cascade).
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "botsort"
+tracker = "botsort_group.yml"
+reid = "pe_crop_encoder"
+crop = "box_rule"
+mode_params = { proximity_thresh = 0.5, appearance_thresh = 0.25 }
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "botsort"
+tracker = "botsort_group.yml"
+reid = "pe_crop_encoder"
+crop = "box_rule"
+mode_params = { proximity_thresh = 0.5, appearance_thresh = 0.25 }
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "botsort"
+tracker = "botsort_group.yml"
+reid = "pe_crop_encoder"
+crop = "box_rule"
+mode_params = { proximity_thresh = 0.5, appearance_thresh = 0.25 }
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

@@ -33,7 +33,7 @@ from src.domain.edited_copies import EDITED_COPY
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.near_dup import DEFAULT_MAX_GROUP_SIZE
-from src.domain.stack_pick import PICKED_LABEL, rank
+from src.domain.stack_pick import PICKED_LABEL, fixed_top, rank
 from src.domain.stack_words import ORIGINAL_LABEL, reason_label
 from src.domain.wire_ids import WireIdError, parse_dashed
 from src.schemas.curation.library_curate import (
@@ -50,7 +50,13 @@ from src.schemas.curation.library_curate import (
 from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import rejection as job_rejection
-from src.services.library import annotations as photo_acts, culling_profile, query, timeline
+from src.services.library import (
+    annotations as photo_acts,
+    culling_profile,
+    expressions_access,
+    query,
+    timeline,
+)
 from src.services.library.stack_ranking import member_of
 from src.services.library.tiles import keyed_tiles_for
 from src.services.near_duplicates import pending
@@ -112,7 +118,7 @@ def _after(cursor: str | None) -> tuple[int, uuid.UUID] | None:
 
 
 def _reason(value: str) -> StackReason:
-    """The stored reason as the wire's closed type (the column's check keeps it to these two)."""
+    """The stored reason as the wire's closed type (the column's check keeps it to these three)."""
     if value not in get_args(StackReason):
         raise KeyError(value)
     return cast('StackReason', value)
@@ -181,7 +187,8 @@ async def _stack(
     if group is None:
         raise _not_found(_wire(lineage))
     members = await repo.group_members(session, group.group_id)
-    facts = await repo.member_facts(session, members, view.where, view.params)
+    traits = await expressions_access.served(session, project)
+    facts = await repo.member_facts(session, members, view.where, view.params, traits=traits)
     if not facts:
         raise _not_found(_wire(lineage))
     keys = sorted(facts)
@@ -189,10 +196,8 @@ async def _stack(
     profile = await culling_profile.load(session, project)
     ranked = rank([member_of(facts[k], utility) for k in keys], profile.body.weights.model_dump())
     picked = [k for k in keys if facts[k].pick_group == lineage]
-    original = (
-        group.auto_top_key if group.reason == EDITED_COPY and group.auto_top_key in facts else None
-    )
-    top = picked[0] if picked else (original or ranked[0].photo_key)
+    fixed = fixed_top(group.reason, group.auto_top_key, facts)
+    top = picked[0] if picked else (fixed or ranked[0].photo_key)
     order = [top, *(r.photo_key for r in ranked if r.photo_key != top)]
     by_key = {r.photo_key: r for r in ranked}
     tiles = dict(await keyed_tiles_for(session, scope, order))
@@ -202,7 +207,7 @@ async def _stack(
         reasons = r.reasons
         if picked and key == top:
             reasons = [PICKED_LABEL, *reasons]
-        elif original is not None and key == original:
+        elif group.reason == EDITED_COPY and key == fixed:
             reasons = [ORIGINAL_LABEL, *reasons]
         out.append(
             StackMember(

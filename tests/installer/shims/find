@@ -1,0 +1,14 @@
+#!/bin/bash
+# Test double for find: `-user 1000` (the installing user, see the id double) means the user running the
+# tests, so the installer's "is anything here not ours" check agrees with the real file owners.
+args=()
+while (($# > 0)); do
+    if [[ "$1" == -user && "${2:-}" == 1000 ]]; then
+        args+=(-user "$(/usr/bin/id -u)")
+        shift 2
+    else
+        args+=("$1")
+        shift
+    fi
+done
+exec /usr/bin/find "${args[@]}"

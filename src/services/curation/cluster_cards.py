@@ -27,6 +27,7 @@ from src.schemas.curation.views import HiddenCounts
 from src.services.clustering.partitions import display_numbers
 from src.services.curation.crop_listing import hidden_wire
 from src.services.curation.image_facts import crop_thumbnail_url
+from src.services.curation.list_cursor import decode_cursor_state, split_rows
 from src.services.curation.wire import display_name_of
 from src.utils.class_names import normalize_class_name
 
@@ -79,7 +80,7 @@ class RepresentativesParams:
     per_cluster: int
     max_clusters: int
     class_id: int | None
-    offset: int
+    cursor: str | None = None
 
 
 def row_to_card(row: reads.CardRow) -> ClusterCard:
@@ -322,20 +323,28 @@ async def list_cluster_cards(
 
 async def representatives_page(
     session: AsyncSession, params: RepresentativesParams
-) -> dict[str, list[ClusterRepresentative]]:
-    """One page of the serving partition's clusters by live size, each with its representatives;
-    empty while there is no serving partition or its summaries are being filled."""
+) -> tuple[dict[str, list[ClusterRepresentative]], str | None]:
+    """One page of the serving partition's clusters by live size, each with its representatives,
+    and the cursor of the next page (``None`` on the last); empty while there is no serving
+    partition or its summaries are being filled. Raises :class:`CursorError` for a foreign cursor."""
+    after = (
+        None
+        if params.cursor is None
+        else decode_cursor_state(params.cursor, reads.CLUSTER_PAGE_SORT).after
+    )
     project = current_project_id()
     async with project_tx(session, project):
         serving = await reads.serving(session, project)
         if serving is None or serving.filling:
-            return {}
-        page = await reads.cluster_page(
+            return {}, None
+        rows = await reads.cluster_page(
             session,
             serving.partition_id,
             class_id=params.class_id,
-            offset=params.offset,
-            limit=params.max_clusters,
+            after=after,
+            limit=params.max_clusters + 1,
         )
+        kept, next_cursor = split_rows(rows, reads.CLUSTER_PAGE_SORT, params.max_clusters)
+        page = [row['k1'] for row in kept]
         reps = await fetch_representatives(session, serving.partition_id, page, params.per_cluster)
-    return {str(uid): found for uid, found in zip(page, reps, strict=True)}
+    return {str(uid): found for uid, found in zip(page, reps, strict=True)}, next_cursor

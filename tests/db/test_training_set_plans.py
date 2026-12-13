@@ -10,6 +10,7 @@ left-out rows); otherwise the test builds a project of ``PLAN_ROWS`` objects bes
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 import _storage_seed as seed
@@ -17,6 +18,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import fill_item_summary, seed_plan_world
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -29,6 +31,48 @@ pytestmark = pytest.mark.db
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 CAP = 10_000
 LEFT_OUT = "excluded AND excluded_reason = 'left_out_of_training'"
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed_plan_world(conn)
+    # a deployment of settings rows, so the primary key is the cheaper read of one of them
+    conn.execute(
+        "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 5000) g"
+    )
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
+        "'bulk-' || g, 'active', 'projects/bulk-' || g, "
+        "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 5000) g"
+    )
+    conn.execute(
+        "INSERT INTO project_settings (project_id, updated_by) SELECT id, 'test' FROM projects"
+    )
+    one, two = (
+        seed.analyser(conn, name='primary', version='1'),
+        seed.analyser(conn, name='primary', version='2'),
+    )
+    # two versions of one detector split the objects; one in a hundred is left out
+    conn.execute(
+        'UPDATE item_state SET detector_analyser_id = CASE WHEN item_key %% 2 = 0 THEN %s '
+        'ELSE %s END WHERE project_id = %s',
+        (one, two, project),
+    )
+    conn.execute(
+        "UPDATE item_state SET excluded = true, excluded_reason = 'left_out_of_training', "
+        'class_validated = false WHERE project_id = %s AND item_key %% 100 = 0',
+        (project,),
+    )
+    fill_item_summary(conn, project)
+    conn.execute('VACUUM ANALYZE item_state')
+    conn.execute('ANALYZE project_settings')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items', 'project_settings'),
+)
 
 
 @pytest.fixture(scope='module')
@@ -44,39 +88,7 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = seed_plan_world(conn)
-        # a deployment of settings rows, so the primary key is the cheaper read of one of them
-        conn.execute(
-            "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 5000) g"
-        )
-        conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
-            "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
-            "'bulk-' || g, 'active', 'projects/bulk-' || g, "
-            "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 5000) g"
-        )
-        conn.execute(
-            "INSERT INTO project_settings (project_id, updated_by) SELECT id, 'test' FROM projects"
-        )
-        one, two = (
-            seed.analyser(conn, name='primary', version='1'),
-            seed.analyser(conn, name='primary', version='2'),
-        )
-        # two versions of one detector split the objects; one in a hundred is left out
-        conn.execute(
-            'UPDATE item_state SET detector_analyser_id = CASE WHEN item_key %% 2 = 0 THEN %s '
-            'ELSE %s END WHERE project_id = %s',
-            (one, two, project),
-        )
-        conn.execute(
-            "UPDATE item_state SET excluded = true, excluded_reason = 'left_out_of_training', "
-            'class_validated = false WHERE project_id = %s AND item_key %% 100 = 0',
-            (project,),
-        )
-        fill_item_summary(conn, project)
-        conn.execute('VACUUM ANALYZE item_state')
-        conn.execute('ANALYZE project_settings')
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:

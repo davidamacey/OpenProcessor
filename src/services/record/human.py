@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.exc import IntegrityError
 
 from src.config.project_context import current_project_key
+from src.db.params import chunked
 from src.db.repos.claims import live_claims_of_operation
 from src.db.repos.entities import lock_entities
 from src.db.repos.events import insert_events_async
@@ -82,7 +83,7 @@ from src.utils.timeutil import now_iso
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -189,12 +190,6 @@ class ChunkOutcome:
     """What ``apply`` did; ``None`` when no item had anything to write."""
     appended: int = field(default=0)
     """Claims inserted now; zero for a replay of a chunk."""
-
-
-def chunks(keys: Iterable[int]) -> Iterator[list[int]]:
-    """The keys in ascending order, :data:`CHUNK` at a time: the order every writer locks in."""
-    for chunk in batched(sorted(set(keys)), CHUNK):
-        yield list(chunk)
 
 
 async def open_operation(
@@ -736,13 +731,13 @@ async def write_gallery_act(
     entity_keys: Sequence[int] = (),
     build_for: GalleryBuilderFor,
 ) -> GalleryActResult:
-    """The claims of the open operation ``op_id``: :func:`chunks` of the photos, one transaction
-    each, the ``entity_keys`` locked in every chunk; then the row ``written`` with the count. A
+    """The claims of the open operation ``op_id``: the photos in ascending order (the order every writer
+    locks in), :data:`CHUNK` at a time, one transaction each, the ``entity_keys`` locked in every chunk; then the row ``written`` with the count. A
     kill leaves the operation ``writing``; called again with the same operation and keys it appends
     nothing twice (the claims' unique key holds the operation)."""
     written = appended = 0
     missing = GallerySubjects()
-    for page in list(chunks(photo_keys)) or [[]]:
+    for page in list(chunked(sorted(set(photo_keys)), 1, cap=CHUNK)) or [[]]:
         async with async_session_factory()() as session, project_tx(session, project):
             build = await build_for(session, str(op_id))
             subjects = GallerySubjects(tuple(page), tuple(sorted(set(entity_keys))))

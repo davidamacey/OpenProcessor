@@ -44,6 +44,15 @@ Examples assume `API=http://localhost:4603`.
 
 `GET /curation/projects/{project}` returns the resolved `resources`.
 
+## Box quality
+
+Each detected box stores its sharpness (the Laplacian variance of the box) and the share of its pixels that are
+nearly black (`exposure_dark`) or nearly white (`exposure_bright`), counted on the GPU from the one decode. An item
+serves `exposure_label` beside `clarity_label`: `Dark`, `Bright` or `Well exposed` (a larger share above 0.25 is not
+well exposed). Two filters on every item list, the review queues and the training export keep poor boxes out of
+labeling and training: `min_box_sharpness` hides a box blurrier than the value and `max_box_exposure` hides a box whose
+larger dark or bright share is above it. A box that was never measured is not hidden.
+
 ## Routes
 
 | Call | Purpose |

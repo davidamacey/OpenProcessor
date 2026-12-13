@@ -27,45 +27,49 @@ SRC = Path(__file__).resolve().parents[2] / 'src'
 PROJECT = '00000000-0000-4000-8000-000000000001'
 
 
-class _Rows:
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
-        self._rows = rows
+def _months(
+    monkeypatch: pytest.MonkeyPatch, rows: list[tuple[dt.date, int]]
+) -> list[tuple[Any, Any]]:
+    """The read of the shown photos per month, replaced; the calls it got."""
+    asked: list[tuple[Any, Any]] = []
 
-    def all(self) -> list[tuple[Any, ...]]:
-        return self._rows
+    async def shown(session: Any, project: Any) -> list[tuple[dt.date, int]]:
+        asked.append((session, project))
+        return rows
 
-
-class _Session:
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
-        self.rows = rows
-        self.asked: list[dict[str, Any]] = []
-
-    async def execute(self, _statement: Any, params: dict[str, Any]) -> _Rows:
-        self.asked.append(params)
-        return _Rows(self.rows)
+    monkeypatch.setattr(changes, 'shown_photos_per_month', shown)
+    return asked
 
 
 @pytest.mark.asyncio
-async def test_the_revision_is_the_timelines_hash_of_the_default_month_list() -> None:
-    session = _Session(
-        [
-            (dt.date(2026, 11, 1), 3),
-            (UNDATED_BUCKET, 2),
-            (dt.date(2026, 12, 1), 12),
-        ]
+async def test_the_revision_is_the_timelines_hash_of_the_default_month_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _months(
+        monkeypatch,
+        [(dt.date(2026, 11, 1), 3), (UNDATED_BUCKET, 2), (dt.date(2026, 12, 1), 12)],
     )
+    session = object()
     revision = await changes.default_revision(session, PROJECT)  # type: ignore[arg-type]
     served = [('2026-12', 12), ('2026-11', 3), (UNDATED, 2)]
     assert revision == buckets_revision(served)
-    assert session.asked == [{'sum_project': PROJECT, 'sum_vis': [0]}]
+    assert asked == [(session, PROJECT)]
 
 
 @pytest.mark.asyncio
-async def test_the_revision_follows_a_count() -> None:
-    before = await changes.default_revision(_Session([(dt.date(2026, 12, 1), 12)]), PROJECT)  # type: ignore[arg-type]
-    after = await changes.default_revision(_Session([(dt.date(2026, 12, 1), 13)]), PROJECT)  # type: ignore[arg-type]
+async def test_the_revision_follows_a_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    _months(monkeypatch, [(dt.date(2026, 12, 1), 12)])
+    before = await changes.default_revision(object(), PROJECT)  # type: ignore[arg-type]
+    _months(monkeypatch, [(dt.date(2026, 12, 1), 13)])
+    after = await changes.default_revision(object(), PROJECT)  # type: ignore[arg-type]
     assert before != after
     assert 0 <= before < 2**53, 'it fits a JavaScript number'
+
+
+def test_the_service_holds_no_sql_the_repository_reads_the_counts() -> None:
+    source = (SRC / 'services/library/changes.py').read_text(encoding='utf-8')
+    assert 'text(' not in source
+    assert '.execute(' not in source
 
 
 @pytest.fixture

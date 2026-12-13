@@ -1,5 +1,10 @@
 # Plan 15: plate reading as a task on photos and videos, the vehicles analyst view, "is a vehicle following me", and one privacy display setting for faces and plates
 
+**Scope change, 13 Dec 2026 (owner): vehicle following ("is a vehicle following me", PV6, its Following screen in PV9 and the
+`following_*` settings) is NOT part of 0.8.0.** It stays below as a local plan for a later release; every mention of
+following, `library_following`, `following_alerts` or PV6 in this file describes that later work, not this release. PV6
+does not run. The tables of 4.8 exist from PV0's migration but nothing writes them.
+
 Status: **plan only; nothing here is built.** Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
 `.claude/worktrees/int-v080`), from the owner's ask of 12 Dec; fix pass the same day after the independent review
 and the owner's answers (section 11), names re-checked at `5071fba776` (no `src/` change since `6bef0dc7a3`). Second
@@ -28,7 +33,9 @@ plates on them and the readers read the text. What the person wants from that:
 
 1. **Plate reading is a task like face recognition, and it is on.** One switch, on by default. While it is on, plates
    are found and read in new photos *and* new videos without anything else to do, the viewer shows them, search finds
-   them, and the docs say how. When it is turned off, nothing is read, shown or searched and what was stored is removed.
+   them, and the docs say how. When it is turned off, plates are not read in new photos and videos and the plate feature (Vehicles, plate search and
+   sort, groups) is off; what was stored is removed by the purge (owner question 1 of plan 15b). Copy text is whole-photo
+   text and stays searchable (plan 15b).
 2. **Privacy is a display setting**, the same for faces and plates: show them, blur them, or hide (cover) them,
    separately for what the person sees in the app, what a share shows and what an export writes, or turn the feature
    off. Every action starts at Show. In the person's own app, blur and cover are drawn at display time (photos, and
@@ -43,7 +50,7 @@ plates on them and the readers read the text. What the person wants from that:
    stay two entries. All of it is done by the server. Any sighting opens in the viewer at the right moment. With GPS:
    the sightings on the map, the plate's path over time, plates seen together with it, and vehicles seen at the same
    places.
-4. **"Is a vehicle following me?"** In GPS video, a vehicle seen again and again over a span of time and distance driven,
+4. **"Is a vehicle following me?"** (dropped from 0.8.0, 13 Dec: kept as a later plan.) In GPS video, a vehicle seen again and again over a span of time and distance driven,
    and after turns, is flagged. It is matched by its plate when the plate is readable, else by its look (the appearance
    vector the tracker stores per track, plan 14), with the same rule. The thresholds are settings with the defaults the
    owner accepted; the person can mark a vehicle as known (the family's own car) so it never alerts.
@@ -65,13 +72,13 @@ different, and there is no blur or cover setting at all.
 | A reading | `box_texts` (PK `box_key, reader`; readers `ocr`, `line_reader`, `vote`, `vlm`), folded into `box_state.text`, `text_fold`, `text_tier` (`confident`, `partial`, `none`: `TEXT_TIERS`, `src/db/models/boxes.py:27`), `text_choice`, `text_disagreement` | no |
 | Search copy | `txt.item_box_text` (`folds`, `del_keys`, GIN trigram and GIN deletion keys; `src/db/sql/txt_search.sql`), written only by `txt.put_box_text` from `string_agg(box_state.text_fold)` (`src/db/repos/text_search.py:38`); owned by `op_text_owner` | no |
 | Video frames | `video_frames`: one row per sampled frame (every `SAMPLE_EVERY_S` = 2 s, `src/domain/video_analysis.py:21`; at most `MAX_FRAMES_PER_VIDEO` = 900), `still_key` set when the still is kept (a face, a poster candidate, the fallback, or every boxed still while `keep_stills` is on; `keep_stills` defaults to off, `video_choice.py:394`) | no |
-| Video still boxes | `video_still_boxes` (sources `object`, `pose`, `open_vocab`; migration 0077; `src/db/models/library_video.py`), only on kept stills | no |
+| Video still boxes | `video_still_boxes` (sources `object`, `pose`, `open_vocab`; migration 0079; `src/db/models/library_video.py`), only on kept stills | no |
 | Video object tracks | `video_object_tracks` (PK `photo_key, track_no`; `class_name`, `start_s`, `end_s`, `best_t_s`, `best_box`, `score`, `n_frames`; written from `TrackWrite`, `src/db/repos/video_frames.py:165`). One box per track (the best); no box per sample | no |
 | Video faces | `faces` rows with `video_frame_key` (index `fk_index('faces', 'video_frame_key', partial=True)`, `items.py:277`) on every sampled frame that held a face (the face pick keeps that still) | no |
 | GPS | photos: `photo_capture.lat/lon` (GiST `ix_photo_capture_location` on `point(lon, lat)`, `src/db/models/photos.py`); videos: `media_tracks` (one per video's own GPS track, GiST `ix_media_tracks_span` on its time range) + `media_track_points` (`t_utc`, `lat`, `lon`, `t_media_s`, `heading_deg`, `speed_mps`; index `ix_media_track_points_time (track_key, t_utc)`; `src/db/models/library.py`), timeline rules in `src/domain/video_track_time.py` | no |
 | Vectors | `vec.v<lock>_<code>_<space>` per embedding space (`src/db/vector_ddl.py`; targets in `src/domain/embedding_spaces.py`). Plan 14 TK11a adds the `video_track` target and `src/db/repos/video_track_vectors.py`: one appearance vector per object track in the crop encoder's space (plan 14 section 4.8) | no |
 | The analysis ledger | `analysis_ledger` (PK `photo_key, kind`; `state`, `reason`, `updated_at` moved on every change, `src/db/repos/analysers.py:365,435`); closed kind list `ANALYSER_KINDS` (`src/db/models/analysis.py:22`; `video_objects` already names the engine's object boxes) | no |
-| The policy | `plate_text_policies` (one row per project: `mode` `off`/`raw`, `raw_retention_days`, `revision`; renamed from `identity_text_policies` by 0074; model in `src/db/models/library_advanced.py`, repo `src/db/repos/plate_text_policies.py`) | **the only plate-named table** |
+| The policy | `plate_text_policies` (one row per project: `mode` `off`/`raw`, `raw_retention_days`, `revision`; renamed from `identity_text_policies` by 0076; model in `src/db/models/library_advanced.py`, repo `src/db/repos/plate_text_policies.py`) | **the only plate-named table** |
 
 So the owner's point holds for photos: there is no plate table, and the one plate-named table is a settings row.
 This plan turns that row into the general privacy row (section 4.2).
@@ -152,7 +159,7 @@ This plan turns that row into the general privacy row (section 4.2).
   (`src/db/models/sharing.py`; `src/services/sharing/views.py:shared_plate_text` serves readings only when it is true and
   the mode is not `off`), the workspace dataset export key `include_plate_text` (default `false`,
   `src/routers/curation/_export_models.py:112`, `export_single_class.py`), search weight C hidden while off
-  (migrations 0067, 0068).
+  (migrations 0067, 0068; removed by plan 15b, lane PV0b).
 - Faces: on/off only (`faces_enabled` + `OP_FACES_ENABLED`, set by `PATCH {L}/settings`,
   `settings.patch_settings`). Turning faces off does not purge: the purge is its own action,
   `POST {L}/people/purge` (`src/routers/curation/library_people.py:165`, `face_purge.py`). **No blur and no cover**
@@ -209,7 +216,7 @@ Each lane re-reads the pages for the versions it touches and cites them in its c
 | Sightings | Not a table. A photo sighting is a vehicle item with a reading (today's rows); a video sighting is a vehicle track with its best still, time and place on new columns of `video_object_tracks`. |
 | Analyst view | The library Vehicles screen grows into the analyst (photos + video, timeline, map, together, nearby, four sorts, closest-first for near search). The workspace Groups tab is unchanged. |
 | Look vectors | Plan 14's `video_track` vectors (one per track, crop encoder space), read through `src/db/repos/video_track_vectors.py`. This plan adds no vector target. |
-| Following | A domain rule over a window of video sightings, run by a sweep driven by the analysis ledger; results in `following_alerts` (+ members) and `following_known`; no plate text stored in alerts. Thresholds are library settings with the accepted defaults; on by default. |
+| Following | **Not in 0.8.0 (13 Dec).** A domain rule over a window of video sightings, run by a sweep driven by the analysis ledger; results in `following_alerts` (+ members) and `following_known`; no plate text stored in alerts. Thresholds are library settings with the accepted defaults; on by default. |
 
 ---
 
@@ -230,7 +237,7 @@ Rules, the same for both switches:
   `plates_disabled` (new);
 - a preset means its stages less the switched stages not in `allowed`;
 - **naming a preset ignores switched stages** (`preset_named` compares both sets with every switched stage removed), so
-  a library whose plate switch is on still reads `detect_and_label`, `full`, `like_immich`, `label_objects` or
+  a library whose plate switch is on still reads `detect_and_label`, `full`, `photo_library`, `label_objects` or
   `find_in_videos`, not `custom`. A guard test proves no two presets of a family are equal once switched stages are
   removed (true today: photo presets and video presets differ by more than `faces`). Existing tests whose expected
   `custom` came only from `faces` being added on read change to the preset name, each listed in the commit body with
@@ -265,7 +272,7 @@ cars, trucks, buses or motorcycles."). `plates` is **not** in `NEEDS_KEPT_STILLS
 vehicle track for it, as it keeps a still per face (section 4.4), whatever `keep_stills` says. `still_branches` does not
 change. Features (words in `src/domain/processing_words.py`):
 
-- `video_plates` needs `('plates',)`: "Plates in newly analyzed videos are not read, so they cannot be searched or
+- `video_plates` needs `('plates',)`: "Plates in newly analyzed videos are not read, so they cannot be found in plate search or
   followed."
 - `video_following` needs `('detect',)`: "Vehicles in newly analyzed videos are not tracked, so following cannot be
   checked."
@@ -278,8 +285,8 @@ stage counts are served, `rg -n analysed_stages src/services/curation/processing
 
 ### 4.2 The privacy row and the display actions
 
-**Table** (migration 0078, PV0): `ALTER TABLE plate_text_policies RENAME TO privacy_policies` with its constraints,
-trigger and row policy renamed (follow `src/db/migrations/schema_0074/apply.py` and `changes.rename_table_block`);
+**Table** (migration 0080, PV0): `ALTER TABLE plate_text_policies RENAME TO privacy_policies` with its constraints,
+trigger and row policy renamed (follow `src/db/migrations/schema_0076/apply.py` and `changes.rename_table_block`);
 `mode` renamed `plate_mode` (values `off`, `raw` unchanged; check renamed); new columns, each
 `text NOT NULL DEFAULT 'show'` with `CHECK (... IN ('show','blur','hide'))`: `face_in_app`, `face_shares`,
 `face_exports`, `plate_in_app`, `plate_shares`, `plate_exports`.
@@ -292,7 +299,7 @@ switches still decide whether text is served or written.
 it read-only beside the actions; the Privacy page's Faces switch sets it through the existing `PATCH {L}/settings`
 (each row keeps its own revision; no transaction spans two rows). Turning faces off stops finding and showing faces; what
 was found stays until the person runs Purge faces (`POST {L}/people/purge`, which needs faces off), and the Privacy page
-says so and links the action. Turning plates off purges at once, as today.
+says so and links the action. Turning plates off purges at once, as today (owner question 1 of plan 15b may change this to the faces rule).
 
 **What each action means** (pure rules in `src/domain/privacy_display.py`, PV0). Order: `show` < `blur` < `hide`.
 
@@ -301,7 +308,7 @@ says so and links the action. Turning plates off purges at once, as today.
 | `show` | untouched | boxes and text drawn as today (shares and exports: text still only when their own `include_plate_text` is true) |
 | `blur` | every box of the subject is blurred (display: a blur element over the served box; a file that leaves: blur burned in) | no box outline, no text, no names for that subject on that surface |
 | `hide` | every box of the subject is covered by an opaque fill (same paths as `blur`) | as `blur` |
-| feature off | `faces_enabled` false: nothing found or shown (purge is its own action); `plate_mode` `off`: nothing read, shown or searched, stored readings purged | none |
+| feature off | `faces_enabled` false: nothing found or shown (purge is its own action); `plate_mode` `off`: no plate read in new photos and videos; the plate feature is off; stored readings purged (plan 15b question 1); copy text and the word search unchanged | none |
 
 **Surfaces.** `in_app`: the person's own screens (grid tiles, viewer, video player, posters, the analyst's thumbnails,
 the following screen). `shares`: what a share recipient's viewer shows (share list and detail, `thumbnail`, `preview`,
@@ -314,9 +321,12 @@ are training data for the person's own classes and are never blurred, covered or
 
 **Text gate.** `effective_action(values, subject, surface) -> Action` is the one function every reader calls; a second
 pure function `text_served(action, switch: bool | None) -> bool` returns true only for `show` and, on a share or export,
-only when that share's or request's `include_plate_text` is true. Plate text in the analyst and in search is the
-feature itself: it is governed by the plate mode, not by the display action (an `in_app` `hide` covers plate pixels and
-drops the overlay text on photos, and the analyst still lists the plates; to remove the text, turn the feature off).
+only when that share's or request's `include_plate_text` is true. Plate text in the analyst, the plate filter, the plate
+part of the typed search and the groups is the plate feature: it is governed by the plate mode, not by the display
+action (an `in_app` `hide` covers plate pixels and drops the overlay text on photos, and the analyst still lists the
+plates; to remove the text, turn the feature off). The general word search and copy text are governed by neither (plan
+15b): a copy-text line on a plate box is served and searchable under every action; `blur` and `hide` cover pixels and
+drop the plate reading overlay only.
 `OP_PLATE_TEXT_MAX_MODE` keeps its meaning (feature off for every project). Fail closed: a row that does not parse, or an
 action outside the list, raises; no reader guesses `show`.
 
@@ -345,13 +355,13 @@ less than one sampling interval in a video may have no box and is not covered; t
 
 ### 4.3 Video plates: storage
 
-All in migration 0078 (PV0). Names are final; PV4a, PV4b and PV5 write and read them. The tables 0077 created are
+All in migration 0080 (PV0). Names are final; PV4a, PV4b and PV5 write and read them. The tables 0079 created are
 unreleased and small, so a column added with a stored generated expression rewrites them cheaply; the migration sets
-`SET LOCAL lock_timeout` as `schema_0077/apply.py` does.
+`SET LOCAL lock_timeout` as `schema_0079/apply.py` does.
 
 **`video_still_boxes`** (existing):
 - source check gains `region` (`STILL_BOX_SOURCES = ('object', 'pose', 'open_vocab', 'region')`; drop and re-add the
-  check `NOT VALID` then `VALIDATE`, as 0074 did for its lists);
+  check `NOT VALID` then `VALIDATE`, as 0076 did for its lists);
 - `parent_still_box_key bigint NULL REFERENCES video_still_boxes(still_box_key) ON DELETE CASCADE`, with
   `CHECK ((source = 'region') = (parent_still_box_key IS NOT NULL))`; index `ix_video_still_boxes_parent
   (parent_still_box_key) WHERE parent_still_box_key IS NOT NULL`;
@@ -371,7 +381,7 @@ unreleased and small, so a column added with a stored generated expression rewri
 **`still_box_texts`** (new; the per-reader readings of a still box, general like `box_texts`):
 `still_box_key bigint REFERENCES video_still_boxes ON DELETE CASCADE`, `reader text CHECK (reader IN ('ocr',
 'line_reader'))`, PK `(still_box_key, reader)`; `project_id` (`project_column()`, forced row security as every project
-table of 0077); `analyser_id` FK `analysers`; `text`, `text_raw`, `confidence real`, `conf_char_min real`, `tier`
+table of 0079); `analyser_id` FK `analysers`; `text`, `text_raw`, `confidence real`, `conf_char_min real`, `tier`
 (check), `read_at timestamptz NOT NULL DEFAULT now()` (retention). `fk_index` on `project_id`; index
 `ix_still_box_texts_read (project_id, read_at)` (retention).
 
@@ -493,7 +503,7 @@ size named, failing on a sequential scan of `box_state`, `items`, `video_still_b
 
 | Id | Query | Index | Bound | Plan-test size |
 |---|---|---|---|---|
-| Q1 | Identity list: photo part grouped by `bx.text_fold` (today's `vehicles_sql`) `UNION ALL` video part grouped by `r.text_fold`, regrouped; sorts `count` (sightings), `last_seen`, `first_seen`, `confidence` (best tier rank, then `text_conf_char_min`), keyset on the aggregate, ties by fold; a search narrows by look-alike keys first | `ix_box_state_text`, `ix_box_state_text_key` (0079), `ix_video_still_boxes_text`, `ix_video_still_boxes_key` | page <= `MAX_PAGE`; budget: the first page in under 1 s as `op_app` at the size given (row W2a decides the shape, below) | 1M plate boxes, 50k folds |
+| Q1 | Identity list: photo part grouped by `bx.text_fold` (today's `vehicles_sql`) `UNION ALL` video part grouped by `r.text_fold`, regrouped; sorts `count` (sightings), `last_seen`, `first_seen`, `confidence` (best tier rank, then `text_conf_char_min`), keyset on the aggregate, ties by fold; a search narrows by look-alike keys first | `ix_box_state_text`, `ix_box_state_text_key` (0081), `ix_video_still_boxes_text`, `ix_video_still_boxes_key` | page <= `MAX_PAGE`; budget: the first page in under 1 s as `op_app` at the size given (row W2a decides the shape, below) | 1M plate boxes, 50k folds |
 | Q1n | Near search, `closest` sort: candidate keys from photo deletion keys (`txt.near_folds`) and video deletion keys (`ix_video_still_boxes_del_keys`, one probe per key as `near_folds` does), the entries holding them, ranked in Python by rapidfuzz distance between keys, then between strict folds, then fold; pages walk that ranked list (cursor = last `(key distance, fold distance, fold)`), stats for the page's folds by Q1 with `fold = ANY(:folds)` | as Q1 | candidates <= 200 (else 400 `plate_text_too_many`, as today) | as Q1 |
 | Q2 | Sightings of one identity, newest or oldest first, keyset `(seen_utc, kind, ref)` | `ix_box_state_text`, `ix_video_still_boxes_text`, PKs of `items`, `photo_capture`, `video_object_tracks` | 20k rows read per identity; beyond, 400 `vehicle_too_many_sightings` with the sentence to narrow by time (query params `from`, `to`) | identity with 20k sightings |
 | Q3 | Map of one identity: positioned sightings in time order, thinned server-side to <= 2,000 points, split where the gap exceeds 30 min | as Q2 | 2,000 points | as Q2 |
@@ -554,16 +564,16 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
   sites stay as they are; `LIBRARY_PLATE_PROFILE` gets no `text_confusables`. The word search document
   (`src/db/repos/search_copy.py:81`, `concat_ws(' ', bs.text, bs.text_fold)`) therefore needs no rebuild.
 - **SQL twin.** `txt.lookalike_key(fold text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE` =
-  `translate($1, 'OQDIZSGB', '00012568')`, created by 0079 as `op_text_owner` beside `txt.deletion_keys`. Both sides
+  `translate($1, 'OQDIZSGB', '00012568')`, created by 0081 as `op_text_owner` beside `txt.deletion_keys`. Both sides
   apply the same eight one-letter replacements to a string the fold already produced, so the twin is equal to
   `lookalike_key` on every input (the migration test asserts it per row on the fixtures and on generated strings).
 - **The search copy holds keys.** `_PUT_BOX_TEXT` (`src/db/repos/text_search.py:38`) aggregates
   `txt.lookalike_key(b.text_fold)` instead of `b.text_fold`, so `txt.item_box_text.folds` and `del_keys` are keys for
-  every project (workspaces too: the same query mapping makes it consistent, and only recall grows). 0079 refreshes the
+  every project (workspaces too: the same query mapping makes it consistent, and only recall grows). 0081 refreshes the
   existing copies in key ranges, as `op_text_owner` with `SET ROLE` in a chunked `DO` block with `COMMIT` per chunk,
   following `src/db/migrations/schema_0058/changes.py:100-135` (`backfill_sql`). Its downgrade rebuilds them from the
   unchanged `box_state.text_fold`, so the downgrade is exact.
-- **Exact search uses an expression index.** 0079 adds `ix_box_state_text_key ON box_state (project_id,
+- **Exact search uses an expression index.** 0081 adds `ix_box_state_text_key ON box_state (project_id,
   txt.lookalike_key(text_fold)) WHERE text_fold IS NOT NULL`, built `CONCURRENTLY` as `schema_0051/changes.py` builds
   its indexes. Every query that compares a searched text with stored folds compares keys instead:
   `src/db/queries/item_filter/boxes.py:32`, `src/db/queries/library_filter/plate_text.py`,
@@ -579,7 +589,8 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
 
 - **Purge** (`plate_text_purge`, PV1): a new sink for video plates: `still_box_texts` rows go, the `region` rows' text
   columns are set to `NULL` (the boxes stay, as photo boxes do; the generated keys follow), `following_alerts` with
-  `identity_kind = 'text'` go, and `following_known` rows go. Counts per sink as today.
+  `identity_kind = 'text'` go, and `following_known` rows go. Counts per sink as today. Sink S5 (copy-text lines on a box) was removed by PV0b; the purge never
+  deletes a copy-text line.
 - **Retention** (`plate_text_retention`, PV1): video readings older than `raw_retention_days` by `read_at` go with the
   photo readings (Q9), and so do text alerts whose `updated_at` is older. The due check gains the video readings:
   `retention_due` is due when `has_run_before` or a new `video_reads_before(session, project, days)` (one probe of
@@ -590,8 +601,8 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
   `following_alerts` with `identity_kind = 'text'`. Erasure of a photo or video (the photo subjects) removes tracks,
   region rows, readings and members by cascade, then calls `delete_memberless_alerts`. The new tables are registered in
   `src/services/erasure/catalogue.py` (`CATALOGUE`, `tests/storage/test_erasure_catalogue.py`) by PV0.
-- **Search** (PV5): the library plate filter and the typed search include videos (Q10); the word search weight C rule of
-  0067 is unchanged.
+- **Search** (PV5): the library plate filter and the typed search include videos (Q10); the word search reads every text with no plate
+  argument (plan 15b, revision `0086_copy_text_searchable`).
 - **Shares and exports** (PV7, PV8, PV11 to PV13): display and files follow sections 4.2 and 4.10 to 4.12;
   `include_plate_text` gates text as today.
 - **Burned copies** (PV0, PV8, PV11): `outbound_copies` rows go with their photo or video (`ON DELETE CASCADE`) and are
@@ -604,7 +615,9 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
 
 ### 4.8 "Is a vehicle following me": the rule, its storage and its sweep
 
-**Tables** (migration 0078, PV0). No plate text is stored in an alert; the text shown is read from the members'
+**Not in 0.8.0 (owner, 13 Dec 2026): this section is the plan for a later release.**
+
+**Tables** (migration 0080, PV0). No plate text is stored in an alert; the text shown is read from the members'
 readings when the alert is served, so purge, retention and erasure of readings take it away.
 
 - `following_alerts`: `alert_key bigint identity PK`; `alert_id uuid NOT NULL UNIQUE` (server default `UUIDV7`,
@@ -744,7 +757,7 @@ action; a share download or share zip takes the stricter of `shares` and `export
 such box is sent as today (pictures) or by the rules of section 4.12 (video), with no copy. An item whose analysis is
 not settled under the rule of section 4.2 is pending with reason `waiting_for_analysis` and no copy is started.
 
-**Table** (migration 0078, PV0). `outbound_copies`: `copy_key bigint` identity PK; `copy_id uuid NOT NULL UNIQUE`
+**Table** (migration 0080, PV0). `outbound_copies`: `copy_key bigint` identity PK; `copy_id uuid NOT NULL UNIQUE`
 (server default `UUIDV7`, the wire id of a share video file); `project_id` (`project_column()`, forced row security);
 `photo_key bigint NOT NULL REFERENCES photos ON DELETE CASCADE`; `part text NOT NULL CHECK (part IN ('pictures',
 'video'))` (a video has both: its burned poster pictures and its burned file); `privacy_revision integer NOT NULL`;
@@ -998,7 +1011,7 @@ only (no frontend wording of a decision).
   video time, place, reading; a row opens the viewer at `?t=`), Map (`MapView` with the segments in time order and
   numbered points), Seen together, Nearby. The workspace Groups tab is not changed.
 - **Video detail** (PV9): a Plates panel beside `VideoPeoplePanel.svelte` from `GET {L}/videos/{image_id}/plates`.
-- **Following** (PV9): a Following screen in the library sidebar: alert cards (cover, plate or "looks like", why
+- **Following** (dropped from 0.8.0 with PV6; later plan): a Following screen in the library sidebar: alert cards (cover, plate or "looks like", why
   sentences, span, distance), a detail with the drive's path and the sightings on the map, Dismiss and "Known vehicle"
   actions; the settings section for the thresholds.
 - **Privacy** (PV10): one Privacy section in library Settings (replacing the mode part of `PlateTextSettings.svelte`)
@@ -1046,14 +1059,14 @@ only (no frontend wording of a decision).
 ## 7. Migrations
 
 One schema revision and one data revision, both in PV0, so every later lane codes against fixed names. Numbers are the
-next free ones after the head at merge time (`0078`, `0079` at `5071fba776`); plan 14's TK11a adds its own revision for
+next free ones after the head at merge time (`0080`, `0081` at `5071fba776`); plan 14's TK11a adds its own revision for
 the `video_track` target, and the coordinator renumbers whichever merges second (one head, `tests/db/test_migrations.py`).
 No other lane of this plan adds a migration: a lane that finds a missing column stops and reports.
 
-- `0078_privacy_and_video_reads`: section 4.2 (rename + display columns), 4.3 (still boxes, `still_box_texts`, track
-  columns, ledger kinds and index), 4.8 (following tables), 4.10 (`outbound_copies` with its checks and indexes). `SET LOCAL lock_timeout` as 0077. Downgrade reverses each
-  step (the rename back as 0074's downgrade does).
-- `0079_plate_lookalike_keys`: section 4.6 (`txt.lookalike_key`, the grant, `ix_box_state_text_key` built
+- `0080_privacy_and_video_reads`: section 4.2 (rename + display columns), 4.3 (still boxes, `still_box_texts`, track
+  columns, ledger kinds and index), 4.8 (following tables), 4.10 (`outbound_copies` with its checks and indexes). `SET LOCAL lock_timeout` as 0079. Downgrade reverses each
+  step (the rename back as 0076's downgrade does).
+- `0081_plate_lookalike_keys`: section 4.6 (`txt.lookalike_key`, the grant, `ix_box_state_text_key` built
   `CONCURRENTLY`, the chunked refresh of `txt.item_box_text`). Downgrade drops the index and rebuilds the copies from the
   strict folds.
 
@@ -1071,12 +1084,13 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 | Wave | Lane | Start |
 |---|---|---|
 | A | PV0 `v8-pv-schema` | now, from `int/v080`; the coordinator runs row W2a meanwhile |
-| B | PV1 `v8-pv-privacy` | PV0 merged |
+| A2 | PV0b `v8-pv-ocr-open` (plan 15b) | PV0 merged |
+| B | PV1 `v8-pv-privacy` | PV0 and PV0b merged |
 | B | PV2 `v8-pv-redact-app` | PV0 merged |
 | B | PV3 `v8-pv-plates-task` | PV0 merged |
 | B | PV4a `v8-pv-video-places` | PV0 and plan 14 TK11a merged |
-| B | PV5 `v8-pv-analyst-api` | PV0 merged and W2a reported |
-| B | PV6 `v8-pv-following` | PV0 and plan 14 TK11a merged |
+| B | PV5 `v8-pv-analyst-api` | PV0 and PV0b merged and W2a reported |
+| B | PV6 `v8-pv-following` | **dropped from 0.8.0 (owner, 13 Dec); not run, kept as a local plan for later** |
 | B2 | PV4b `v8-pv-video-plates` | PV3 and PV4a merged |
 | B2 | PV8 `v8-pv-redact-files` (burned copies, pictures) | PV0, PV1 and PV2 merged |
 | C | PV7 `v8-pv-redact-surfaces` | waves B and B2 merged, contracts regenerated |
@@ -1111,7 +1125,7 @@ rows W8 to W10; no lane builds an image.
 | `src/services/erasure/catalogue.py` | A: PV0 (new tables); B: PV1 (`PLATE_TEXT_TABLES`) | |
 | `tests/curation/cross_project_leak/_route_bodies.py` | B: PV1 (the `('PUT', '/plate_text/policy')` body at line 303 becomes `('PUT', '/privacy')`); PV6 (the `alert_id` path parameter in `route_params`, near line 74) | separate hunks; PV5's still route takes `t_ms` as a query parameter, so it adds no path parameter |
 | `docs-site/sidebars.ts` | B: PV2 (`developer-guide/redaction` in the developer category); PV6 (`guides/following` after `guides/plate-text`, line 33) | separate hunks |
-| docs pages | PV0, PV4a, PV4b: `plate-text-dev.mdx` (separate headings, sequential lanes); PV1: `privacy-and-location.mdx`; PV2, then PV8, then PV11: `developer-guide/redaction.mdx` (separate headings, sequential waves); PV5 then PV7: `guides/plate-text.mdx` (including the user text of PV3's Plates row); PV6: `guides/following.mdx`; PV13 then PV12: `guides/library-albums-and-sharing.mdx` (same wave D: PV13 writes the share sections, PV12 adds one zip paragraph under its own heading) | `guides/processing.mdx` and `cropwright/user-guide/*` belong to the `v8-release-docs` lane (plan 14 section 9): PV3, PV9 and PV10 hand their sentences to it in their reports |
+| docs pages | PV0, PV0b, PV4a, PV4b: `plate-text-dev.mdx` (separate headings, sequential lanes); PV0b (one sentence), then PV1: `privacy-and-location.mdx`; PV2, then PV8, then PV11: `developer-guide/redaction.mdx` (separate headings, sequential waves); PV0b, then PV5, then PV7: `guides/plate-text.mdx` (including the user text of PV3's Plates row); PV6: `guides/following.mdx`; PV13 then PV12: `guides/library-albums-and-sharing.mdx` (same wave D: PV13 writes the share sections, PV12 adds one zip paragraph under its own heading) | `guides/processing.mdx` and `cropwright/user-guide/*` belong to the `v8-release-docs` lane (plan 14 section 9): PV3, PV9 and PV10 hand their sentences to it in their reports |
 | `contracts/` | every backend lane runs `make contracts` and commits its own | a conflict is resolved by regenerating on the integration branch (coordinator) |
 
 **Caller sweeps** (S5): a lane that removes or renames a name lists every caller below, edits it, and ends with an
@@ -1120,8 +1134,8 @@ rows W8 to W10; no lane builds an image.
 ### PV0 `v8-pv-schema` (wave A): the schema, the search keys, the privacy decision core, the registries
 
 - **Model, effort:** Sonnet, high.
-- **Files:** `src/db/migrations/versions/0078_privacy_and_video_reads.py` + `schema_0078/`,
-  `0079_plate_lookalike_keys.py` + `schema_0079/`; models in `src/db/models/library_advanced.py` (`PrivacyPolicy`
+- **Files:** `src/db/migrations/versions/0080_privacy_and_video_reads.py` + `schema_0080/`,
+  `0081_plate_lookalike_keys.py` + `schema_0081/`; models in `src/db/models/library_advanced.py` (`PrivacyPolicy`
   replaces `PlateTextPolicy`), `library_video.py` (still box and track columns, `StillBoxText`), new
   `src/db/models/following.py`, new `src/db/models/outbound.py` (`OutboundCopy`, section 4.10, with the closed lists
   `COPY_PARTS`, `COPY_STATES`, `COPY_METHODS`, `BURN_FALLBACKS` and the nine canonical `COPY_STYLES` that the checks
@@ -1145,13 +1159,13 @@ rows W8 to W10; no lane builds an image.
   docs-site`: `src/db/table_use.py:468`, `src/db/repos/item_records.py:34`, `tests/storage/test_item_records_offline.py`,
   `tests/parity/ledger/plate-names.tsv`, `scripts/validation/ch5_plan_tests.txt`,
   `docs-site/docs/developer-guide/data-model.mdx`, every importer of `src/db/repos/plate_text_policies.py`. Zero check:
-  the names appear only under `src/db/migrations/`, in `_released_names.py` and in the 0074 tests.
+  the names appear only under `src/db/migrations/`, in `_released_names.py` and in the 0076 tests.
 - **Red first:** `tests/domain/test_privacy_display.py` (every subject x surface x action; `text_served` needs `show`
   and the switch; a file through a share takes the stricter action; unknown action raises);
   `tests/domain/test_lookalike_key.py` (map valid and idempotent; `lookalike_key(fold('A8C-1O2')) ==
   lookalike_key(fold('ABC102'))`; `fold` itself unchanged); `tests/storage/test_plate_text_names_offline.py` gains the
-  privacy names (no `plate_text_policies` outside the allow-list above); `tests/db/test_migration_0078.py` and
-  `test_migration_0079.py` (upgrade, downgrade, one head; the twin equals `lookalike_key` per row; the refresh leaves
+  privacy names (no `plate_text_policies` outside the allow-list above); `tests/db/test_migration_0080.py` and
+  `test_migration_0081.py` (upgrade, downgrade, one head; the twin equals `lookalike_key` per row; the refresh leaves
   `box_state` untouched; `outbound_copies` refuses a style, part, method or fallback outside its list, a failed row
   without a reason and a video row without a ledger stamp, and goes with its photo) **pending wave run**.
 - **Checks:** ruff, mypy, hooks on touched files; `tests/db/test_migrations.py` one-head check if it runs offline [U].
@@ -1172,7 +1186,12 @@ rows W8 to W10; no lane builds an image.
   row), `src/services/curation/plate_text_purge.py` + `src/db/repos/plate_text_purge.py` (video sink, text alerts,
   known; `video_reads_before`), `src/services/periodic/plate_text_retention.py` (video readings, text alerts, due
   check), `src/services/erasure/runner.py` + `catalogue.py` (`PLATE_TEXT_TABLES`, the two extra steps,
-  `delete_memberless_alerts` after photo erasure), `src/routers/curation/__init__.py` (line 54 only).
+  `delete_memberless_alerts` after photo erasure), `src/routers/curation/__init__.py` (line 54 only); the plate words move to `src/domain/privacy_words.py` with these
+  meanings: `off` help "Plates are not read in new photos and videos, and the Vehicles screen and plate search are off.
+  Text read from the whole photo stays searchable."; the switch help says plates are read by default and can be turned
+  off for new imports; the turn-off help follows the answer to plan 15b question 1 (frontend fixtures
+  `frontend/src/lib/plateText/wordsFixture.ts`, `frontend/e2e/fixtures/wire.py` and `PlateTextSettings.test.ts` follow
+  in PV10).
 - **Caller sweep (routes and module):** `src/routers/curation/_library_routes.py:36` (`/privacy` replaces
   `/plate_text/policy` on the library allow-list), `src/services/projects/clone_settings.py`,
   `src/services/library/plate_text_remove.py` (`PURGE_KIND` import), `tests/curation/cross_project_leak/_route_bodies.py:303`,
@@ -1296,6 +1315,8 @@ rows W8 to W10; no lane builds an image.
   kinds with look-alikes, sorts, timeline, map, together, nearby, the sampling limit).
 
 ### PV6 `v8-pv-following` (wave B): the following rule, sweep, routes and settings
+
+**Dropped from 0.8.0 by the owner on 13 Dec 2026; this card is not run. It is kept as the local plan for a later release.**
 
 - **Model, effort:** Sonnet, high (rule).
 - **Files:** new `src/domain/following.py`, `src/domain/following_words.py`, `src/db/repos/following_alerts.py` (Q6 to
@@ -1507,7 +1528,7 @@ follows in waves C to E. Rows that need the stack, GPU or real data:
 | W4 | A staged follow: a second car follows for 15 min with turns; it is flagged; ordinary traffic on the same drive is not | owner question 7 (later) | GPU 1 |
 | W5 | Faces and plates on Blur and on Hide: grid, viewer, poster and playback drawn covered in the app; a share's pictures (thumbnail, preview, full), its download and its zip, and a library zip carry burned-in pixels and no EXIF; the browser of a second account never receives an unburned share picture (network log); a pending copy shows the placeholder; a dataset export is unchanged | COCO images with faces and cars | e2e |
 | W6 | Screens at desktop and 430 px: Privacy, Vehicles analyst (each tab), Following, Plates panel, a covered video playing in the app, a share with a pending item, a shared video playing | as W1, W5 | e2e, viewed |
-| W7 | Timing of the follow-up per video, of the sweep per window and of 0079's refresh (owed, no lane claims a number) | W1 | coordinator |
+| W7 | Timing of the follow-up per video, of the sweep per window and of 0081's refresh (owed, no lane claims a number) | W1 | coordinator |
 | W8 | The burn-in verification of section 4.11: pixels, copied packets, A/V sync, fallbacks, resume | video set V (`phone_h264`, `phone_hevc`, `rot90`, `fps60`, PV11's `dashcam_h264`, `open_gop_h264`, `vfr_h264`) with synthetic track rows | GPU 0 or 1 via `oplock.sh`, `-p` test stack, `MEDIA_GPU_ID` set to that card |
 | W9 | The speed bar of section 4.11 (registered there): segment path at most 0.35 of the full path on the 1-minute clip, at most 0.10 on the 10-minute clip, medians of 3 | `dashcam_h264`, `dashcam_h264_long`; `phone_h264` recorded with no bar | as W8, exclusive card for the timings |
 | W10 | A joined `avc3` file plays through its junctions in Chromium, Firefox and WebKit; the registered rule of section 4.11 if one refuses | W8's outputs | e2e (Playwright), after W8 |
@@ -1554,6 +1575,7 @@ follows in waves C to E. Rows that need the stack, GPU or real data:
 | 8. Live camera streams | No live feeds: a static post-analysis library | 0 |
 | 9. Share pictures and the display-time blur | **Shares are burned in.** Anything sent to a person outside the owner's account is a server-made copy with the blur or cover baked in: share display pictures, share downloads, share zips. The owner's own viewing keeps display-time blur. Fail closed: a share picture whose copy is not ready is a placeholder or a 409 with a served reason, never the original | 3, 4.2, 4.10, PV8, PV12, PV13 |
 | 10. Video in files that leave, and share video | **Video burn-in is in 0.8.0, with share video playback.** "I hope we do not have to re-transcode the whole video if it's just a segment that we can slice, blur and re-slice quickly." Segment-only burn-in on the GPU, full re-encode only where matching is impossible (recorded with a reason); a job on the GPU video worker; output keyed by video, privacy revision and box revision; verified frame by frame, by copied packets and by A/V sync; shares play video; zips pack burned videos; a registered speed bar | 4.11, 4.12, PV11 to PV14, W8 to W11 |
+| 11. OCR and plates | 12 Dec: every model runs by default; switches act on future processing; copy text is whole-photo text, always stored and searchable; plate settings govern only the plate feature and display; burned-in share blur stays | plan 15b, lane PV0b, S1 to S11 |
 
 Self-answered by this amendment (standards and the owner's earlier rules; no owner input needed): the burned copy keeps
 the source resolution up to H.264 NVENC's limit and tone-maps HDR to SDR as every transcode does; a video copy carries no

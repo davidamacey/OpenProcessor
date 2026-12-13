@@ -48,7 +48,7 @@ def test_the_served_lines_sit_on_their_boxes_over_the_picture(stub, page, app_ur
     lines = page.get_by_test_id('text-line')
     expect(lines).to_have_count(len(SIGN_LINES))
     expect(lines.first).to_have_text('Rua Augusta 24')
-    img = page.get_by_test_id('viewer-image').bounding_box()
+    img = page.get_by_test_id('stage-overlay').bounding_box()
     box = lines.first.bounding_box()
     x1, y1, x2, _ = SIGN_LINES[0]['box']
     assert abs(box['x'] - (img['x'] + img['width'] * x1)) < 3

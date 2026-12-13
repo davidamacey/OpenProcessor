@@ -70,10 +70,13 @@ _TASKS_REFUSED = (
     'object_model_without_objects',
     'object_model_not_detect',
     'object_model_unreadable',
+    'crop_encoder_unreadable',
+    'crop_encoder_without_objects',
     'too_many_detectors',
 )
-#: The refusal of a model whose manifest the engine cannot read: the video's reason is the model, not the tasks.
-MODEL_UNREADABLE = 'object_model_unreadable'
+#: The refusals of a model whose manifest the engine cannot read (the detector, the library's crop encoder): the
+#: video's reason is the model, not the tasks.
+MODEL_UNREADABLE = ('object_model_unreadable', 'crop_encoder_unreadable')
 _RESUME_AT = re.compile(r'resume at ([0-9]+(?:\.[0-9]+)?) s')
 
 

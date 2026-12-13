@@ -9,7 +9,7 @@ never `source` it.
 
 `images.lock` pins every image an install can pull, one `key=repo:tag@sha256:digest`
 line per key. The keys come from `scripts/lib/image_keys.sh`, the one table the release
-script and the installer share. After `make release` there are 21 lines:
+script and the installer share. After `make release` there are 24 lines:
 
 - Eleven images built from this repository and pushed by step 6
   (`davidamacey/...:0.7.0`, plus `latest`): `api` (`openprocessor`), `server`
@@ -19,8 +19,9 @@ script and the installer share. After `make release` there are 21 lines:
   (`openprocessor-trainer`), `library_render` (`openprocessor-library-render`), `cropwright`
   (`cropwright`, built from `frontend/Dockerfile` with `frontend/` as its build context plus the named
   context `contracts`=`contracts/`) and `postgres` (`openprocessor-postgres`, with VectorChord).
-- Ten third-party images, resolved from upstream tags by step 6: the two `vlm_*` keys, `mlflow`,
-  `prometheus`, `grafana`, `loki`, `alloy`, `node_exporter`, `dcgm_exporter` and `s3_local`. There is no
+- Thirteen third-party images, resolved from upstream tags by step 6: the two `vlm_*` keys, `mlflow`,
+  `prometheus`, `grafana`, `loki`, `alloy`, `node_exporter`, `dcgm_exporter`, `s3_local`, `valkey`,
+  `valkey_exporter` and `tusd`. There is no
   OpenSearch key any more. Each tag must be pulled locally first (`docker pull <image>`), because the
   script reads its RepoDigest.
 
@@ -133,7 +134,7 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 | Workflow and job | Local command |
 |---|---|
 | `ci.yml` `docs-tests` (docs-only changes) | `$PY scripts/docs/check_docs_vs_code.py`, then the tests that read docs: `mapfile -t f < <(git grep -lE "\.mdx?['\"]\|['\"]docs/\|docs-site\|README\|CHANGELOG\|CLAUDE\.md" -- 'tests/*.py' ':!tests/live/*' ':!*conftest.py'); $PY -m pytest "${f[@]}" -q -n 16 --no-cov -m 'not live and not families and not db and not native'` |
-| `ci.yml` `pytest` (4 shards) | `$PY -m pytest tests/ -q -n 16 -m 'not live and not families and not db and not native' --cov=src --cov=scripts --cov-report=` (one full run equals all four shards), then `$PY -c "import src.main"`; needs `libimage-exiftool-perl` |
+| `ci.yml` `pytest` (4 shards) | `$PY -m pytest tests/ -q -n 16 -m 'not live and not families and not db and not native' --cov=src --cov=scripts --cov-report=` (one full run equals all four shards), then `$PY -c "import src.main"`; needs the pinned ExifTool (`docker/buildlib/install_exiftool.sh`) |
 | `ci.yml` `db` | `$PY -m pytest tests/ -q -n 2 -m db --cov=src --cov=scripts --cov-report=`; needs Docker (testcontainers builds `docker/postgres`) |
 | `ci.yml` `coverage` | combine the offline and the db coverage files, then `coverage report --fail-under=80` |
 | `ci.yml` `families` | `$PY tests/_ultralytics_weights.py fetch`, then `$PY -m pytest tests/ -q -m families --no-cov` (network) |
@@ -146,12 +147,16 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 | `docs.yml` | in `docs-site/`: `npm ci && npm run typecheck && npm run build` (fails on a broken link) |
 | `docs-links.yml` (weekly) | `lychee --no-progress --scheme https --max-retries 2 --timeout 20 README.md INSTALLATION.md SECURITY.md CONTRIBUTING.md docs docs-site/docs` (network) |
 | `security-scan.yml` `fs-scan` | `trivy fs --severity CRITICAL,HIGH --ignore-unfixed --ignorefile scripts/release/trivy-allowlist.txt --exit-code 1 .` |
-| `security-scan.yml` `image-scan` x11 | covered by step 5 (the Trivy CRITICAL gate on all eleven images) |
+| `security-scan.yml` `image-scan` x11 | covered by step 5 (the Trivy CRITICAL,HIGH gate on all eleven images) |
 | `phone-android.yml`, `phone-ios.yml` | `phone/android/scripts/test.sh --device`; `phone/ios/scripts/test.sh` on the Mac (not release gates: the apps are not shipped) |
 
 ## Steps
 
-1. Pre-flight. Confirm `VERSION` is `0.7.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
+1. Pre-flight: run `scripts/release/preflight.sh --version 0.7.0` (also `make release-preflight`). It refuses a
+   dirty tree, checks `VERSION` and the two `[0.7.0]` changelog sections, then runs the release ancestry check
+   (`scripts/release/check_release_ancestry.py`: the latest `v*` tag is an ancestor of HEAD), pre-commit (CI skip list),
+   the pre-push stage, the contract check, the naming scan, the version test, the docs check and the Trivy
+   fs gate, one log per step, non-zero if any failed. The list below is what those gates cover. Confirm `VERSION` is `0.7.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
    `docs-site/package.json` and its lock, `frontend/package.json` and its lock, every `OP_IMAGE_TAG`
    default in the compose files, `SCRIPT_VERSION` in `setup-openprocessor.sh`, the CLI default, the
    frontend image default, the native workspace and lock, the Helm chart, the cloud-init files and the
@@ -175,8 +180,8 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
    eleven images from an archive of the committed revision, audits each one
    (`scripts/release/audit_image_files.py`: every file of a directory the image copies from the build
    context must be tracked at the release revision, and no model artifact over 1 MiB may be baked in),
-   runs the image-size budgets (`scripts/release/image_budgets.tsv`), the Trivy CRITICAL gate
-   (no fixable CRITICAL outside `scripts/release/trivy-allowlist.txt`), the Cropwright nginx smoke and the
+   runs the image-size budgets (`scripts/release/image_budgets.tsv`), the Trivy CRITICAL,HIGH gate
+   (no fixable CRITICAL or HIGH outside `scripts/release/trivy-allowlist.txt`), the Cropwright nginx smoke and the
    Triton libraries smoke. **Read the log: it must show eleven `[release] OK audit clean: <service>` lines**,
    one per image, before step 6. The Triton image is about 7 GB: keep 40 GB free. A dirty tree is refused
    by design; `--allow-dirty` is for local tests only and is refused with `--push`.
@@ -184,9 +189,14 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
    `scripts/lib/image_keys.sh`, then `scripts/release/build_and_publish.sh --push` (also `make release`;
    `VERSION` must equal the tag on HEAD, and an existing `v0.7.0` tag that is not at HEAD is refused).
    It pushes `davidamacey/{openprocessor,openprocessor-server,openprocessor-export,openprocessor-ml,openprocessor-triton,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,openprocessor-library-render,openprocessor-postgres,cropwright}:0.7.0`
-   (plus `latest`), resolves the third-party digests, and writes `images.lock` (21 lines) and
+   (plus `latest`), resolves the third-party digests, and writes `images.lock` (24 lines) and
    `images.lock.sha256`. Check `rg 'dev[0-9a-f]$' images.lock` finds nothing and that `rg -c . images.lock`
-   is 21 with a `cropwright=` line and no `opensearch` line.
+   is 24 with a `cropwright=` line, a `tusd=` line and no `opensearch` line.
+   `tests/compose/test_image_keys_cover_compose.py` fails when a compose service image has no key in the
+   table. If a key is added to the table after step 6 has pushed, do not rebuild: run
+   `scripts/release/build_and_publish.sh --third-party-only`, which pulls and pins only the keys the lock
+   lacks, keeps every other line as released, and rewrites `images.lock.sha256`; then redo step 7 and
+   rebuild the bundle (step 8).
 7. Commit the lock: `git add images.lock` then `git commit -m "chore(release): pin v0.7.0 image digests"`.
    (`images.lock.sha256` is a local artifact, not committed.)
 8. Build the release assets from the committed tree: `scripts/release/build_deploy_bundle.sh v0.7.0`. It
@@ -204,7 +214,20 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
     the CI run, never a piped exit code.
 11. Publish (immediately, not a draft):
     `gh release create v0.7.0 --title "OpenProcessor v0.7.0" --notes-file docs/releases/v0.7.0.md dist/release-v0.7.0/openprocessor-deploy-v0.7.0.tar.gz dist/release-v0.7.0/SHA256SUMS dist/release-v0.7.0/setup-openprocessor.sh dist/release-v0.7.0/release-manifest.txt`
-12. After the release: the repository may move to a GitHub organisation. Do this only once the release is
+12. After the release, the same day: merge `main` into every active integration branch, so no branch builds on a
+    tree that lacks the release. For each `int/*` branch: `git merge --no-ff origin/main` (resolve hunk by hunk,
+    never `--ours`/`--theirs` for a whole file). A migration of the branch that reused a released revision
+    number moves up past the release's head (the release's files stay byte for byte; 0.8.0 moved its 0069..0080
+    to 0071..0082 after 0.7.0 shipped 0069 and 0070). Then mark the release's revisions released:
+    append the lines `python3 scripts/db/released_revisions.py <revision> ...` prints to
+    `src/db/migrations/released_revisions.txt`, add the tag and its head revision to `RELEASES` in
+    `scripts/db/released_revisions.py`, and copy the tag's `engine/crates/op_db/schema/head.sql` to
+    `tests/db/released_schemas/<tag>.sql` (`tests/db/test_upgrade_from_release.py` upgrades from it;
+    `released_revisions.py --check` pins its SHA-256). Finally run
+    `python3 scripts/release/check_release_ancestry.py --rev <branch>` on each branch: it exits 1 while the latest
+    `v*` tag is not an ancestor. The `pre-push` hook `release-ancestry` refuses a push to `int/*` that fails it,
+    and `scripts/release/preflight.sh` runs it on the release commit.
+13. After the release: the repository may move to a GitHub organisation. Do this only once the release is
     published, so 0.7.0 ships with the URLs the tag was built with; GitHub redirects the old repository
     URL, but Pages, Docker Hub and the raw installer URL do not all follow. Work through every place that
     carries the owner, in a follow-up change, then re-run `check_docs_vs_code.py` and
@@ -223,10 +246,15 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
     - Repository secrets and variables (Docker Hub token, Actions secrets) and the `github-pages`
       environment, which do not transfer with every setting; re-create them and re-run the docs workflow
       by hand.
-13. Cleanup pass: `git worktree list` shows only the main checkout, `git branch --merged` is empty, and
+14. Cleanup pass: `git worktree list` shows only the main checkout, `git branch --merged` is empty, and
     scratch under `.claude/tmp/` is deleted.
 
 ## Post-release verification
+
+`scripts/release/post_release_verify.sh --version v0.7.0` runs the checks below that need no install: the release
+and its four assets, the installer checksum and dry run, the `api` and `cropwright` digests against `images.lock`,
+and every published image at `0.7.0` and `latest` (the image list comes from `scripts/lib/image_keys.sh`). It
+prints PASS or FAIL per check and touches no running stack. The real install and the 0.6.0 refusal stay manual.
 
 - `gh release view v0.7.0` lists the four assets and is not a draft.
 - On a scratch directory: `curl -fsSLO` the release `setup-openprocessor.sh` and `SHA256SUMS`,

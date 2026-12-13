@@ -17,6 +17,7 @@ from _item_read_support import PlanSession, new_project, seed_items
 from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 
 from src.db.queries.item_filter import item_filter_sql
@@ -114,6 +115,28 @@ async def test_the_gate_skipped_count_is_the_results_with_a_gate_skip(
 GATE_SKIPPED_EVERY = 500
 
 
+def _seed_plan(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'imp-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    detections_and_results(conn, project, gate_skip_every=GATE_SKIPPED_EVERY)
+    neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+    conn.execute('ANALYZE')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed_plan,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'item_region_results',
+        'photo_capture',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def plan_project(pg: Any) -> uuid.UUID:
     """A project at the size a library holds, one item in ``GATE_SKIPPED_EVERY`` skipped by the gate,
@@ -121,13 +144,7 @@ def plan_project(pg: Any) -> uuid.UUID:
     of 100k) the default cost model prefers a hash join that reads all of ``item_state`` over 2.5k
     random key probes; the gate skips a small share of a library, so the seed holds a share where
     probing by key is the cheaper plan."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'imp-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        detections_and_results(conn, project, gate_skip_every=GATE_SKIPPED_EVERY)
-        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
-        conn.execute('ANALYZE')
-    return project
+    return uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 @pytest.mark.asyncio

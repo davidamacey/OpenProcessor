@@ -21,6 +21,7 @@ from _item_read_support import new_project, seed_items
 from _research_seed import add_cluster, make_identity, make_partition, primary_field
 from _vector_world import _seed_boxes
 from fixtures.job_rows import create_default_vector_tables
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event
 
 from src.db.engine import current_async_engine
@@ -101,17 +102,46 @@ def _seed_project(conn: Any, photos: int) -> uuid.UUID:
     return project
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    project = _seed_project(conn, PHOTOS)
+    serving, uids, stale = _seed_partitions(conn, project)
+    # vacuum, not only analyse: the planner's page and visibility numbers are then the settled
+    # ones, not whatever autovacuum has reached when the plan test runs
+    for table in ('cluster_memberships', 'box_state', 'item_state'):
+        conn.execute(f'VACUUM (ANALYZE) {table}')
+    return {
+        'project': str(project),
+        'serving': str(serving),
+        'uids': [str(uid) for uid in uids],
+        'stale': str(stale),
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'sum_items',
+        'region_boxes',
+        'box_state',
+        'cluster_memberships',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any) -> tuple[Any, uuid.UUID, uuid.UUID, list[uuid.UUID], uuid.UUID]:
     """``(pg, project, serving partition, the served clusters, the older runs' cluster)``."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = _seed_project(conn, PHOTOS)
-        serving, uids, stale = _seed_partitions(conn, project)
-        # vacuum, not only analyse: the planner's page and visibility numbers are then the settled
-        # ones, not whatever autovacuum has reached when the plan test runs
-        for table in ('cluster_memberships', 'box_state', 'item_state'):
-            conn.execute(f'VACUUM (ANALYZE) {table}')
-    return pg, project, serving, uids, stale
+    handle = seed_handle(pg, PG_SEED)
+    return (
+        pg,
+        uuid.UUID(handle['project']),
+        uuid.UUID(handle['serving']),
+        [uuid.UUID(uid) for uid in handle['uids']],
+        uuid.UUID(handle['stale']),
+    )
 
 
 @pytest.fixture(scope='module')

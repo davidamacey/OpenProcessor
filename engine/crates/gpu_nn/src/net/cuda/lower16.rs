@@ -19,22 +19,19 @@ use super::lower::{
     AttnOp, ConvOp, LaunchPlan, LowerError, Op, Operand, Places, PoolOp, Pools, Roles, attn,
     conv_op, first, lower_step, max_blur_op, operand, pool_op, refuse, window_op,
 };
-use super::lower_vit::{gelu, layer_norm, linear, rope, rows, sdpa};
+use super::lower_vit::{gelu, layer_norm, linear, rope, rows, sdpa, transpose};
 use crate::kernels::convmma::Tile;
 use crate::kernels::vit16;
 use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
 use crate::net::host::Arena;
 use crate::net::vit::Sdpa;
 use crate::net::{Attn, Conv, ConvKind, Pool, ProgramInput, Step, View, WeightId};
-use crate::shape::{Activation, AttnShape, ConvShape, MapShape};
+use crate::shape::{Activation, ConvShape, MapShape};
 
 /// Which block tile a tensor-core product runs: the family's tuning, injected.
 pub trait TileChoice {
     /// The tile of a dense convolution step lowered for `batch` images.
     fn conv(&self, conv: &Conv, batch: usize) -> Tile;
-
-    /// The tiles of the two products of the two-product attention: the scores and the context.
-    fn attention(&self, shape: &AttnShape) -> (Tile, Tile);
 }
 
 /// A dense convolution on the tensor cores, with the epilogue `act(sum + bias) + residual`.
@@ -61,27 +58,6 @@ pub struct ConvMmaOp {
     pub slope: Option<WeightId>,
     /// The output view (FP16 pool).
     pub dst: Operand,
-}
-
-/// The two-product attention over the tokens of a map.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AttnGemmOp {
-    /// The geometry.
-    pub shape: AttnShape,
-    /// The fused `qkv` view.
-    pub qkv: Operand,
-    /// The context output.
-    pub ctx: Operand,
-    /// The value output, head-major.
-    pub v: Operand,
-    /// The scores scratch, index into the FP16 write pool.
-    pub scores: usize,
-    /// The probabilities scratch, index into the FP16 write pool.
-    pub probs: usize,
-    /// The transposed values, index into the FP16 write pool.
-    pub vt: usize,
-    /// The tiles of the scores and of the context product.
-    pub tiles: (Tile, Tile),
 }
 
 /// A copy between an FP16 and an FP32 view that flags a value the target cannot hold.
@@ -174,11 +150,12 @@ pub fn launches_fp16(
             .map(|(w, f)| w.len * f.bytes() as usize)
             .collect(),
         weight_formats: fp.weight_formats.clone(),
-        zeros: fp.zeros,
         input_bytes: program.input.bytes(batch),
         vocab: match program.input {
             ProgramInput::Tokens { vocab, .. } => Some(vocab),
-            ProgramInput::Planes { .. } | ProgramInput::Maps(_) => None,
+            ProgramInput::Planes { .. } | ProgramInput::Maps(_) | ProgramInput::Values { .. } => {
+                None
+            }
         },
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,
@@ -248,7 +225,7 @@ fn lower_step16(
         Step::MaxBlur(m) => Op::MaxBlur16(max_blur_op(at, Roles::f16(pools), m)),
         Step::Prelu(p) => Op::Prelu16(prelu(at, &mut pools.u16_write, p)),
         Step::Attn(a) if fp.formats[a.qkv.buf.0 as usize] == Format::F16 => {
-            attn16(at, pools, (fp, index, a), tiles)?
+            attn16(at, pools, (index, a))?
         }
         Step::Window(w) => Op::Window16(window_op(at, Roles::f16(pools), w)),
         Step::ChannelScale(c) => Op::Scale16(scale(at, Roles::f16(pools), c)),
@@ -264,6 +241,7 @@ fn lower_step16(
         Step::Sdpa(a) => sdpa16(at, pools, a),
         Step::AddRows(r) => Op::Rows16(rows(at, Roles::f16(pools), r, true)),
         Step::SetRows(r) => Op::Rows16(rows(at, Roles::f16(pools), r, false)),
+        Step::Transpose(t) => Op::Transpose16(transpose(at, Roles::f16(pools), index, t)?),
         other => lower_step(at, pools, (index, other))?,
     })
 }
@@ -322,29 +300,12 @@ fn conv16(
 fn attn16(
     at: &Places<'_>,
     pools: &mut Pools,
-    (fp, index, a): (&Fp16Program, usize, &Attn),
-    tiles: &dyn TileChoice,
+    (index, a): (usize, &Attn),
 ) -> Result<Op, LowerError> {
     check_rows(at, index, a.qkv)?;
     let op: AttnOp = attn(at, Roles::f16(pools), a);
     match attention_form(&op.shape) {
         AttnForm::Flash => Ok(Op::AttnFlash(op)),
-        AttnForm::Gemm => {
-            let scratch = fp
-                .scratch_of(index)
-                .ok_or_else(|| refuse(index, "a two-product attention without its scratch"))?;
-            let mut slot = |id| pools.u16_write.slot(at.whole(id));
-            Ok(Op::AttnGemm(AttnGemmOp {
-                shape: op.shape,
-                qkv: op.qkv,
-                ctx: op.ctx,
-                v: op.v,
-                scores: slot(scratch.scores),
-                probs: slot(scratch.probs),
-                vt: slot(scratch.vt),
-                tiles: tiles.attention(&op.shape),
-            }))
-        }
         AttnForm::Island => Err(refuse(
             index,
             "an attention in the FP32 island must name FP32 buffers",

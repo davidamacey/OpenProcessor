@@ -34,6 +34,7 @@ models/*/1/warmup/
 # PyTorch models (download via scripts)
 pytorch_models/*.pt
 pytorch_models/*.onnx
+pytorch_models/*.task
 # The video engine's exported graphs and manifest (export/video_models.py)
 pytorch_models/video/
 
@@ -409,6 +410,8 @@ artifacts_local/
 
 # Claude Code agent worktrees (nested git worktrees; never part of the tree)
 .claude/worktrees/
+# The seed server's data folder (make test-seed-server), shared by every worktree
+.claude/cache/
 
 # Release-script checksum of images.lock; a local artifact, never committed (RELEASE_CHECKLIST step 5)
 images.lock.sha256

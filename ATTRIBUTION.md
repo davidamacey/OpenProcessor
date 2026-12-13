@@ -932,6 +932,45 @@ keep locations on its network, sets `OP_MAP_TILE_URL` to its own tile server or 
 
 ---
 
+## OpenSeadragon (the deep-zoom viewer of Cropwright)
+
+The photo viewer and the compare view (`frontend/`) draw a photo as a picture pyramid with `openseadragon` 6.1.1
+(BSD-3-Clause, <https://github.com/openseadragon/openseadragon>), bundled into the `cropwright` image unmodified.
+The licence requires its notice in the shipped build; it is:
+
+```text
+Copyright (C) 2009 CodePlex Foundation
+Copyright (C) 2010-2025 OpenSeadragon contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+- Neither the name of CodePlex Foundation nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+---
+
 ## License Compliance
 
 ### This Project
@@ -973,7 +1012,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | py_webauthn (`webauthn`) 3.0.1 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | testcontainers 4.15.0 (tests only) | Apache 2.0 (installed wheel metadata) | ✓ Yes |
 | PgBouncer (`docker-compose.pgbouncer.yml`, opt-in overlay) | ISC | ✓ Yes |
-| ExifTool (`libimage-exiftool-perl` in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
+| ExifTool (the pinned upstream release in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
 | jellyfin-ffmpeg 8.1.3-2 (`ffmpeg` binary of the `openprocessor` and `openprocessor-library-render` images; source <https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2>, build recipe in its `builder/` folder) | GPL-3.0-or-later (portable GPL build); a separate program run as a child process by the media workers, never linked: no ffmpeg binding (PyAV or similar) is in `src/` or the requirements; the licence text is in the image at `/usr/share/doc/media/` | ✓ Yes |
 | PyExifTool 0.5.6 | GPL-3.0-or-later or BSD (dual; the BSD terms are used) | ✓ Yes |
 | nvidia-ml-py (NVML GPU inventory in the export worker, `requirements-export.txt`) | BSD 3-Clause (NVIDIA) | ✓ Yes |
@@ -981,6 +1020,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes, with the licence text in the image (this file + `docker/segmenter/NOTICE`); the image holds no weights |
 | Lucide icons (`@lucide/svelte` 1.83.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
 | MapLibre GL JS (`maplibre-gl` 6.20.0, the map of Cropwright's Map page) | BSD-3-Clause | ✓ Yes (this file) |
+| OpenSeadragon (`openseadragon` 6.1.1, the deep-zoom viewer and compare view of Cropwright) | BSD-3-Clause | ✓ Yes, with its notice (this file) |
 | Photo layout and UI helpers (`justified-layout` 4.1.0, `qrcode` 1.5.4, `svelte-dnd-action` 0.9.x, `thumbhash` 0.1.1, `virtua` 0.56.0; Cropwright frontend) | MIT | ✓ Yes (this file) |
 | OpenStreetMap tiles (the default basemap of the Map page) | Data ODbL 1.0 (© OpenStreetMap contributors); the tile server's usage policy applies | ✓ Yes (this file) |
 | Photo Sphere Viewer (`@photo-sphere-viewer/core` 5.15.1) and three.js, Cropwright frontend | MIT | ✓ Yes (this file) |
@@ -1196,7 +1236,7 @@ documentation and papers; no DeepStream binary or source is read for it.
 
 - **NVIDIA Gst-nvtracker documentation** (DeepStream 9.2 developer guide, https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html):
   the behaviour NvSORT and NvDCF are specified by (state estimator, cascaded data association, target management) and
-  the configuration keys `crates/gpu_track/src/config.rs` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
+  the configuration keys `crates/gpu_track/src/config/` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
   NVIDIA's sample file (Apache-2.0, header kept, see "Video engine" above). The tracker profiles' group files (`engine/crates/frame_engine/configs/tracker/{default,sort}_group.yml` and the research
   `groups_tuned_*.yml`) are copies of that file with the header kept; the sort copy sets `visualTrackerType: 0`, the research copies
   change the `StateEstimator` group only (DeepSORT's published noise weights 1/20 and 1/160, arXiv 1703.07402, as starting values).
@@ -1216,6 +1256,35 @@ documentation and papers; no DeepStream binary or source is read for it.
   plan. AGPL-3.0 is compatible with this repository's licence; they were not used and nothing from them is copied.
 - **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
   vendored.
+- **NVIDIA Gst-nvtracker documentation, ReID** (the same page, DeepStream 9.2: "Object Re-ID", "Model Inference" and
+  "Trajectory Management" key tables, the NvDeepSORT data-associator rows and the Re-ID Feature Output section): the
+  `ReID` and `TrajectoryManagement` keys of `crates/gpu_track/src/config/reid.rs` and `trajectory.rs`, the maximum
+  cosine similarity of a target's gallery, and the per-object feature output of `sort.rs`. The three files of
+  `crates/gpu_track/tests/fixtures/nvidia/` list key names and values as the page shows them; they are written from the
+  page, not copied from the SDK's sample files.
+- **ByteTrack** (Zhang, Sun, Jiang, Yu, Weng, Yuan, Luo, Liu and Wang, "ByteTrack: Multi-Object Tracking by Associating
+  Every Detection Box", ECCV 2022, https://arxiv.org/abs/2110.06864; https://github.com/ifzhang/ByteTrack, MIT, Copyright
+  (c) 2021 Yifu Zhang, commit `d1bf0191adff59bc8fcfeaa0b33d3d1642552a99`): the two-pass association, the `fuse_score`
+  cost, the cost limits and the lifecycle rules of `crates/gpu_track/src/modes/` (`bytetrack.rs`, `two_stage.rs`), ported
+  with the changes stated in the module headers (filter, lifecycle and association on this crate's parts). The reference's
+  MIT notice is kept here.
+- **BoT-SORT** (Aharon, Orfaig and Bobrovsky, "BoT-SORT: Robust Associations Multi-Pedestrian Tracking",
+  https://arxiv.org/abs/2206.14651; https://github.com/NirAharon/BoT-SORT, MIT, Copyright (c) 2022 Nir Aharon, commit
+  `251985436d6712aaf682aaaf5f71edb4987224bd`): the fused overlap and appearance cost, its two gates and the moving-average
+  feature of `crates/gpu_track/src/modes/botsort.rs`, ported with the changes stated in its header.
+- **Gst-nvtracker NvDeepSORT** (documentation above) and the DeepSORT paper: the Mahalanobis gate and the appearance
+  term of `crates/gpu_track/src/modes/deepsort.rs`, written from the published equations; the DeepSORT reference code
+  (GPL-3.0) is not read or copied.
+- **NVIDIA Gst-nvtracker documentation, target re-association** (the same page, DeepStream 9.2: "Target Re-Association"
+  with its five steps, the Trajectory Management key table and the NvDCF accuracy sample's values, read 12 Dec 2026) and
+  **OC-SORT** (Cao, Pang, Weng, Khirodkar and Kitani, "Observation-Centric SORT: Rethinking SORT for Robust
+  Multi-Object Tracking", CVPR 2023, https://arxiv.org/abs/2203.14360; the idea of a projected path compared with later
+  boxes only, no code read or copied): `crates/gpu_track/src/reassoc.rs`, written from the step and key meanings; the
+  profiles under `scripts/research/video/tracker_profiles/` start from the sample's values.
+- **pathfinding 4.17.0** (https://github.com/evenfurther/pathfinding, Apache-2.0 OR MIT, Copyright Samuel Tardieu):
+  the Kuhn-Munkres solver behind `crates/gpu_track/src/lap.rs`, the linear assignment of the ByteTrack and BoT-SORT
+  modes; a dependency, not vendored. Its own dependencies added to the build are `deprecate-until` (MIT OR Apache-2.0);
+  `indexmap`, `num-traits`, `rustc-hash` and `thiserror` were already there.
 
 ### The visual tracker (`gpu_track::dcf`, area `track`)
 
@@ -1332,6 +1401,36 @@ driver, which the crate opens at run time (`libloading`) and never links or ship
 
 ---
 
+## MediaPipe Face Landmarker (FaceMesh V2 and Blendshape V2, eyes closed and smile)
+
+### Repository Information
+
+- **Bundle (Google's own storage, never a mirror):** https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task (3,758,596 bytes, SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`, pinned in `export/weights/face_landmarker.py`)
+- **Members read:** `face_landmarks_detector.tflite` (SHA-256 `c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5`) and `face_blendshapes.tflite` (SHA-256 `4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082`); the bundle's BlazeFace detector is not used
+- **Model cards:** "MediaPipe Face Mesh V2", https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf (SHA-256 `c6add060f4ebfb37b2690136b6c711c7e5fcb7038baa2649ae3338b83979565a`), and "Blendshape V2", https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf (SHA-256 `c8e9cf60a39998f4b341740623917590e050d1c97004e2de4568d84e026445ae`)
+- **License:** both cards state "LICENSED UNDER Apache License, Version 2.0" (Apache-2.0). The litert-community card (https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) cites the same PDFs.
+- **Names and landmark subset:** the 52 blendshape names and the 146-point input subset are copied from MediaPipe's `mediapipe/tasks/cc/vision/face_landmarker/face_blendshapes_graph.cc` at tag v1.3.0 (commit `dd1d0716a979cc3c94803df6c65c0cde3c53726e`, Apache-2.0)
+- **Limits (model cards):** not for human life-critical decisions; the blendshapes provide no facial recognition or identification and store no unique face representation; faces turned more than 80 degrees away, less than half visible, or too small for the 256 x 256 crop are outside the model's range
+
+### Usage in This Project
+
+- `export/weights/face_landmarker.py` downloads the bundle at install time (it is not republished), checks the pins, and converts the two members to `facemesh_v2` and `blendshape_v2` (FP32 safetensors plus `model.json`), verified against the LiteRT interpreter. Only expression scores are used; face identity stays with ArcFace, under the same faces switch.
+
+---
+
+## LiteRT and FlatBuffers (Python packages of the export image)
+
+### Repository Information
+
+- **Packages (exact pins, `requirements-export.txt`, `requirements-test.txt` and the `export` extra of `pyproject.toml`):** `ai-edge-litert` 2.4.1 (https://pypi.org/project/ai-edge-litert/, https://github.com/google-ai-edge/LiteRT) and `flatbuffers` 25.12.19 (https://github.com/google/flatbuffers)
+- **Licenses:** both Apache-2.0.
+
+### Usage in This Project
+
+- `export/weights/tflite_graph.py` reads a `.tflite` model through LiteRT's generated reader of the TFLite schema (`ai_edge_litert.schema_py_generated`); `export/weights/face_landmarker.py` uses `ai_edge_litert.interpreter.Interpreter` as the numeric reference of the conversion. Export image and tests only; neither package is vendored, modified or shipped in a serving image.
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:
@@ -1342,3 +1441,21 @@ For questions about attribution or licensing:
 ---
 
 **Last Updated:** December 2026
+
+---
+
+## Immich (design references, no code copied)
+
+**Immich** (https://github.com/immich-app/immich, AGPL-3.0) is read as a design reference in three places; none of its
+code is copied or vendored:
+
+- `frontend/src/lib/components/library/TimelineScrubber.svelte`: the spacing rules of the timeline scrubber marks
+  (`web/src/lib/components/timeline/Scrubber.svelte`, read at commit a51a43856); the component is written here.
+- `src/domain/vector_index.py`, `src/domain/embedding_spaces.py`, `src/services/periodic/embedding_backfill.py`: the list
+  count, slack factor and probe share of the VectorChord index (`server/src/repositories/database.repository.ts`),
+  adopted as the sizing rule (with the VectorChord documentation as the other reference).
+- `src/services/phone/feed.py`, `src/services/phone/shared.py`, `src/services/models/idle_unload.py`: the sync-stream and
+  model-idle-time ideas, implemented on this product's own event log and model residency.
+
+The `immich` import kind (`scripts/library/import_immich.py`) reads an Immich library through its public API; it names
+Immich because it states the data source.

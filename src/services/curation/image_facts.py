@@ -126,6 +126,12 @@ def file_url(prefix: str, image_id: str, key: str) -> str:
     return f'{prefix}/images/{image_id}/file?c={key}'
 
 
+def level_url(prefix: str, image_id: str, max_dim: int, key: str) -> str:
+    """``GET /images/{id}/file?max_dim=`` of a photo: the whole frame cut to ``max_dim`` px, with the cache key
+    of its content."""
+    return f'{prefix}/images/{image_id}/file?max_dim={max_dim}&c={key}'
+
+
 def near_dup_of(groups: Mapping[str, PhotoGroup] | None) -> ImageNearDup | None:
     """The card's near-duplicate block: the dedup group when the photo is in one, else the leak
     group; ``None`` for a photo in neither. A leak group serves no size or role."""

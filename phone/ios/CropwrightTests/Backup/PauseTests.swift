@@ -45,12 +45,12 @@ import Testing
   @Test func pausingCancelsTheUploadsUnderWayAndKeepsThemQueued() async throws {
     let rig = try BackupRig([.still("A/L0/001"), .live("L/L0/001")])
     await rig.controller.run(.now)
-    #expect(rig.uploader.keys.count == 3)
+    #expect(rig.uploader.keys.count == 2, "the two stills; the clip waits for its still")
     #expect(try rig.queued().isEmpty, "in flight with the session")
 
     await rig.controller.pause()
     #expect(rig.uploader.keys.isEmpty, "the session's tasks were cancelled")
-    #expect(try rig.queued().count == 3, "back in the queue, not dropped")
+    #expect(try rig.queued().count == 2, "back in the queue, not dropped")
     #expect(try rig.backup.failures(after: nil, limit: 10).items.isEmpty, "a pause is not a failure")
     #expect(try rig.backup.status().failed == 0)
   }

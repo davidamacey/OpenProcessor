@@ -20,6 +20,7 @@ from _app_plan import app_explain
 from _candidate_world import PROFILE, build_world
 from _item_read_support import PLAN_ROWS, new_project, seed_items, seeded_project
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope
 from src.db.queries.item_filter.boxes import box_items_statement, items_only_statement
@@ -152,8 +153,7 @@ def plans(pg: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = seeded_project(conn)
         if project is None:
-            _big_project(conn)
-            project = _big_project(conn)
+            project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         yield conn, project
 
 
@@ -187,6 +187,16 @@ def _big_project(conn: Any) -> uuid.UUID:
     for table in ('item_state', 'item_region_results', 'box_state'):
         conn.execute(f'ANALYZE {table}')
     return project
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    _big_project(conn)
+    return {'project': str(_big_project(conn))}
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photos', 'items', 'item_state', 'item_region_results', 'box_state')
+)
 
 
 def _explain(conn: Any, sql: str, params: dict[str, Any], project: uuid.UUID) -> str:

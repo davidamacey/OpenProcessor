@@ -18,11 +18,8 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import text
-
 from src.config.project_context import current_project
-from src.db.queries.library_filter import summary_buckets_sql
-from src.db.queries.library_filter.visibility import summary_vis
+from src.db.repos.library_statistics import shown_photos_per_month
 from src.domain.library_filter import UNDATED, UNDATED_BUCKET
 from src.services.events.publish import apublish
 from src.services.library.timeline import bucket_key, buckets_revision
@@ -39,20 +36,17 @@ KIND_PHOTOS: Final = 'photos'
 
 
 async def default_revision(session: AsyncSession, project: uuid.UUID) -> int:
-    """The revision of the default month list (see the module text), by one read of ``sum_timeline_now``."""
-    vis = summary_vis('default')
-    assert vis is not None  # the default list is a summary list
-    found = await session.execute(
-        text(summary_buckets_sql('sum_vis')), {'sum_project': project, 'sum_vis': list(vis)}
-    )
+    """The revision of the default month list (see the module text), from the counts of ``sum_timeline_now`` that
+    :func:`~src.db.repos.library_statistics.shown_photos_per_month` reads: the very counts the timeline serves."""
+    found = await shown_photos_per_month(session, project)
     months: dict[dt.datetime, int] = {}
     undated = 0
-    for bucket, n in found.all():
+    for bucket, n in found:
         if bucket == UNDATED_BUCKET:
-            undated += int(n)
+            undated += n
             continue
         start = dt.datetime.combine(dt.date(bucket.year, bucket.month, 1), dt.time())
-        months[start] = months.get(start, 0) + int(n)
+        months[start] = months.get(start, 0) + n
     served = [(bucket_key(start, 'month'), n) for start, n in sorted(months.items(), reverse=True)]
     if undated:
         served.append((UNDATED, undated))

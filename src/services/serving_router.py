@@ -17,11 +17,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
-
 from src.clients.model_pool import AsyncModelPool
 from src.clients.model_router import ModelRouter
 from src.config.frame_engine import frame_engine_url
+from src.db.repos import serving_reports
 from src.db.session import async_session_factory, deployment_tx
 from src.services.config_store.research_kinds import active_serving_profile
 
@@ -30,14 +29,11 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
 
-_READY = text("SELECT server, model FROM serving_reports WHERE state = 'ready'")
-
-
 async def ready_models() -> dict[str, set[str]]:
     """Per server, the models ``serving_reports`` says are ready."""
     ready: dict[str, set[str]] = defaultdict(set)
     async with async_session_factory()() as session, deployment_tx(session, 'serving'):
-        for server, model in (await session.execute(_READY)).all():
+        for server, model in await serving_reports.ready_pairs(session):
             ready[server].add(model)
     return ready
 

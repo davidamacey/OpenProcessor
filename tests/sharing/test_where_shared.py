@@ -1,7 +1,8 @@
 """``where_shared``: which photos a share may hold (chapter 15 INTERFACE section 3 fact 2 and section 5).
 
 The rule is the one a person's choice passes (``where_added``) without the capture-time test and with the
-photo-only test. The offline tests prove the derivation and that a share reads nothing of the culling profile;
+photo-only test; a surface that serves videos reads the same rule without that last test (``where_media``). The
+offline tests prove the derivation and that a share reads nothing of the culling profile;
 the database tests (``-m db``, pending the wave run) seed a library and read the conjuncts as a statement.
 """
 
@@ -64,6 +65,24 @@ def test_a_conjunct_added_to_the_shown_list_reaches_the_share_rule() -> None:
     assert elig.shared_where(('a', elig.DATED, 'later')) == ('a', 'later', elig.PHOTO_ONLY)
 
 
+def test_the_media_rule_is_the_share_rule_without_the_photo_test_and_a_new_conjunct_reaches_it() -> (
+    None
+):
+    assert elig.media_where(('a', elig.DATED, 'later')) == ('a', 'later')
+    assert elig.shared_where(('a',)) == (*elig.media_where(('a',)), elig.PHOTO_ONLY)
+
+
+def test_where_media_is_where_shared_without_the_photo_test_and_keeps_the_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rule = ActiveRule(None, 'text', 'block', {'text': 'receipt'})
+    shared = _shared_unit(monkeypatch, rules=(rule,))
+    assert elig.PHOTO_ONLY in shared.where_shared
+    assert shared.where_media == tuple(c for c in shared.where_shared if c != elig.PHOTO_ONLY)
+    assert elig.PHOTO_ONLY not in shared.where_media
+    assert len(shared.where_media) == len(shared.where_shared) - 1
+
+
 def test_a_share_does_not_carry_the_quality_stack_or_utility_tests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -97,11 +116,12 @@ def test_a_share_rule_carries_the_values_of_a_blocking_rule(
 # --- against a database ------------------------------------------------------------------------------
 
 
-async def _shared(world: dict[str, Any]) -> set[int]:
-    """The photos of the world the share rule lets through, read as the statement a share page runs."""
+async def _shared(world: dict[str, Any], *, media: bool = False) -> set[int]:
+    """The photos of the world the share rule lets through, read as the statement a share page runs (``media``: the
+    rule of a surface that serves videos too)."""
     async with async_session_factory()() as session:
         rule = await elig.shared_eligibility(session, world['project'])
-    where = ' AND '.join(rule.where_shared)
+    where = ' AND '.join(rule.where_media if media else rule.where_shared)
     statement = text(f'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :p AND {where}')
     async with async_session_factory()() as session, project_tx(session, world['project']):
         found = await session.execute(statement, {'p': world['project'], **rule.params})
@@ -138,6 +158,35 @@ async def test_a_hidden_archived_trashed_locked_or_video_photo_is_not_shared(
     gone = world['keys'][3]
     _sql(world['pg'], f'UPDATE photo_state SET {change} WHERE photo_key = %s', gone)
     assert await _shared(world) == set(world['keys']) - {gone}
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_video_is_listed_by_the_media_rule_and_left_out_by_the_photo_rule(
+    world: dict[str, Any],
+) -> None:
+    video = world['keys'][3]
+    _sql(world['pg'], "UPDATE photo_state SET media_kind = 'video' WHERE photo_key = %s", video)
+    assert await _shared(world, media=True) == set(world['keys'])
+    assert await _shared(world) == set(world['keys']) - {video}
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'change',
+    ['hidden = true', 'archived = true', 'trashed_at = now()', 'hidden = true, locked = true'],
+)
+async def test_a_hidden_archived_trashed_or_locked_video_is_not_listed(
+    world: dict[str, Any], change: str
+) -> None:
+    gone = world['keys'][3]
+    _sql(
+        world['pg'],
+        f"UPDATE photo_state SET media_kind = 'video', {change} WHERE photo_key = %s",
+        gone,
+    )
+    assert await _shared(world, media=True) == set(world['keys']) - {gone}
 
 
 @pytest.mark.db

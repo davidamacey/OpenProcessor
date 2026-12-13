@@ -1,10 +1,10 @@
-"""``0076_pose_and_prompt_stages``: the key-point column and its check, the two stored stage keys and
+"""``0078_pose_and_prompt_stages``: the key-point column and its check, the two stored stage keys and
 ``run_on_ingest`` leaving the open-vocabulary set bodies, upgrade, replay and downgrade (database tier, pending
 the wave run):
 
 ``.venv/bin/python -m pytest tests/db/test_pose_and_prompt_stages_migration.py -m db``
 
-The installed state is the fresh head with ``0076`` taken away by Alembic's downgrade; rows are seeded, the upgrade
+The installed state is the fresh head with ``0078`` taken away by Alembic's downgrade; rows are seeded, the upgrade
 runs, and the rows are read back as the owner role. The offline half (statements, order, hashes) is
 ``tests/domain/test_pose_and_prompt_stages_revision.py``.
 """
@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0075_video_processing'
-REVISION = '0076_pose_and_prompt_stages'
+PREVIOUS = '0077_video_processing'
+REVISION = '0078_pose_and_prompt_stages'
 OLD_LIBRARY = {
     'detect': True, 'region': True, 'embed_crops': True, 'embed_frame': True, 'ocr': True,
     'near_duplicates': True, 'signals': True, 'clustering': True, 'previews': False,

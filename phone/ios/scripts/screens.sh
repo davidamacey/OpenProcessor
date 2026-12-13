@@ -48,6 +48,8 @@ xcodebuild build-for-testing -project "$IOS_DIR/Cropwright.xcodeproj" -scheme Cr
     }
 
 trap sims_remove EXIT
+ONLY_CLASSES=()
+while read -r arg; do ONLY_CLASSES+=("$arg"); done < <(screenshot_test_args -only-testing)
 STATUS=0
 for device in "${DEVICES[@]}"; do
     tag=$(echo "$device" | tr -c 'A-Za-z0-9\n' '-' | sed 's/-*$//')
@@ -60,9 +62,7 @@ for device in "${DEVICES[@]}"; do
         xcodebuild test-without-building -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
         -destination "id=$udid" -derivedDataPath "$OP_DERIVED_DATA" \
         -resultBundlePath "$OP_RESULTS_DIR/screens-$tag.xcresult" \
-        -only-testing:CropwrightUITests/ScreenshotTests -only-testing:CropwrightUITests/BrowseScreenshotTests \
-        -only-testing:CropwrightUITests/BackupScreenshotTests -only-testing:CropwrightUITests/HdrScreenshotTests \
-        -only-testing:CropwrightUITests/SpaceScreenshotTests \
+        "${ONLY_CLASSES[@]}" \
         > "$OP_RESULTS_DIR/screens-$tag.log" 2>&1 || status=$?
     tail -8 "$OP_RESULTS_DIR/screens-$tag.log"
     echo "$device: $(find "$shots" -name '*.png' | wc -l | tr -d ' ') screenshots (exit $status)" \

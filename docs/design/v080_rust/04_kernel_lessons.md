@@ -224,6 +224,12 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
 - Weights that would overflow FP16 stay off the FP16 path at load (our `weights::fp16` refuses them by name).
 - The kernel flags a scaled activation that is not finite or overflowed. The host then reruns that batch in
   FP32 kernels. Return a typed result, never a silent wrong answer.
+- A NaN is never selected, so an overflowed pass leaves top-k ranks with nothing to select: they answer
+  `(u32::MAX, -inf)` (`common::NO_INDEX`). **Every kernel that indexes with a selection's ids tests for it
+  first.** The end-to-end heads did not (the gather, box rows, extras and oriented rows), and the box-row
+  kernel trapped on an out-of-range slice index while the session loaded (lane v8-k3-nanfault, found by
+  compute-sanitizer: `Trace/breakpoint trap at yolo_decode_rows_f32`). They now write NaN candidates and zero
+  rows, as the NMS rows already did through `score > 0`; the cast flag still marks the image for the rerun.
 - speakrs' FP16 changed the error rate from 7.0125 % to 7.0118 %. Judge by the task metric, not by bitwise
   equality alone.
 

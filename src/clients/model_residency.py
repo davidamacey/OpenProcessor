@@ -92,7 +92,7 @@ def loads_on_demand(model_name: str) -> bool:
     return on_demand() or model_name in inactive_encoder_models() | opt_in_models()
 
 
-#: ``OP_MODEL_IDLE_UNLOAD_S`` when it is unset (Immich's model TTL is the same 300 s).
+#: ``OP_MODEL_IDLE_UNLOAD_S`` when it is unset: five minutes, long enough to ride out a pause between two uploads and short enough to free the card.
 DEFAULT_IDLE_UNLOAD_S = 300
 
 

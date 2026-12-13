@@ -250,6 +250,18 @@
       "was": "removed: no TensorRT engine is built; a model is converted natively into weights the frame engine loads"
     },
     {
+      "name": "OP_VIDEO_FACE_TRACKING",
+      "was": "removed: the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file, and the shipped sort and previous profiles are the old sort tracker and previous tracking rules"
+    },
+    {
+      "name": "OP_VIDEO_TRACKER",
+      "was": "removed: the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file, and the shipped sort and previous profiles are the old sort tracker and previous tracking rules"
+    },
+    {
+      "name": "OP_VIDEO_TRACKER_FEATURE_LEVEL",
+      "was": "removed: the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file, and the shipped sort and previous profiles are the old sort tracker and previous tracking rules"
+    },
+    {
       "name": "SEGMENTER_COMPILE",
       "was": "removed: the segmenter is native Rust; there is no torch.compile"
     },

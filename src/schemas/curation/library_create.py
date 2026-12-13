@@ -37,6 +37,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.privacy_display import PictureRedaction
 
 
 EventKind = Literal['event', 'trip']
@@ -133,7 +134,7 @@ class CalendarMatchRef(LibraryResponse):
     state: CalendarMatchState
 
 
-class EventCard(LibraryResponse):
+class EventCard(PictureRedaction):
     """One event or trip in a list."""
 
     model_config = example(
@@ -146,6 +147,8 @@ class EventCard(LibraryResponse):
         cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
         place_label='Sintra, Portugal',
         calendar_match=sample(CalendarMatchRef),
+        redact=[],
+        redact_pending=False,
     )
 
     event_id: str
@@ -371,7 +374,7 @@ class LibrarySettings(LibraryResponse):
     plate_text_mode: PlateTextMode = Field(
         description='The plate reading mode in force: `raw` reads and stores the text of plates, `off` '
         "reads none (the lower of the library's own choice and the deployment ceiling). It is changed "
-        'with `PUT {P}/plate_text/policy`, never here; read only.'
+        'with `PUT {P}/privacy`, never here; read only.'
     )
     plate_text_available: bool = Field(
         description='Whether plates can be read here: the plate detector is installed and the '
@@ -444,7 +447,7 @@ class ReasonItem(LibraryResponse):
 # --- memories ---------------------------------------------------------------------------
 
 
-class MemoryCard(LibraryResponse):
+class MemoryCard(PictureRedaction):
     """One memory in a list."""
 
     model_config = example(
@@ -464,6 +467,8 @@ class MemoryCard(LibraryResponse):
         recurring=False,
         title_is_date=False,
         surfaced=None,
+        redact=[],
+        redact_pending=False,
     )
 
     memory_id: str
@@ -854,7 +859,7 @@ class MeaningGroup(LibraryResponse):
     label: str = Field(description="The heading in the library's language.")
 
 
-class MeaningItem(LibraryResponse):
+class MeaningItem(PictureRedaction):
     model_config = example(
         meaning_id=MEANING_ID,
         name='beach',
@@ -865,6 +870,8 @@ class MeaningItem(LibraryResponse):
         count_capped=False,
         threshold='measured',
         cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
+        redact=[],
+        redact_pending=False,
     )
 
     meaning_id: str

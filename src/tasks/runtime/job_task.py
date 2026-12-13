@@ -85,6 +85,19 @@ class _Ran:
 
 
 @dataclass(frozen=True)
+class Ended:
+    """What a delivery left the job as, once its terminal state is written: the row's status after the fenced write
+    (``completed``, ``failed``, ``cancelled``, ``paused``, ``queued`` for a slice that yielded, ...). The hook of
+    ``register_job(..., after_end=...)`` gets it, when the job's exclusive group is free again."""
+
+    job_id: uuid.UUID
+    project_id: uuid.UUID | None
+    project_slug: str | None
+    kind: str
+    status: str
+
+
+@dataclass(frozen=True)
 class _Claim:
     job: repo.JobRow
     head: repo.JobHead
@@ -100,11 +113,12 @@ def run_job(
     handler: Callable[[JobContext], Awaitable[Any]],
     client_factories: Mapping[str, ClientFactory],
     job_id_text: str,
-) -> None:
-    """Run one delivery of a job. Returns when the message may be acknowledged."""
+) -> Ended | None:
+    """Run one delivery of a job. Returns when the message may be acknowledged: what the job ended as, or ``None``
+    when the delivery claimed nothing or lost its lease."""
     job_id = uuid.UUID(job_id_text)
     with system_actor(f'job runtime {kind.name}'):
-        _run_claimed(kind, handler, client_factories, job_id)
+        return _run_claimed(kind, handler, client_factories, job_id)
 
 
 def _run_claimed(
@@ -112,25 +126,25 @@ def _run_claimed(
     handler: Callable[[JobContext], Awaitable[Any]],
     client_factories: Mapping[str, ClientFactory],
     job_id: uuid.UUID,
-) -> None:
+) -> Ended | None:
     if queue_held(kind.queue):
         # Before any session: the row and its attempt count stay as they are, the marker is cleared,
         # and the reaper sends the job again once maintenance is over.
         _forget_marker(job_id)
         logger.info('claim_skipped job_id=%s reason=maintenance queue=%s', job_id, kind.queue)
-        return
+        return None
     claim = _claim(job_id)
     if claim is None:
-        return
+        return None
     refusal = _refused_actor(claim.job)
     if refusal is not None:
         _fail_claimed(claim, refusal)
-        return
+        return None
     try:
         claim = replace(claim, api_key=_job_key_holder(kind, claim.job))
     except job_keys.JobKeyUnavailableError:
         _fail_claimed(claim, 'job_key_unavailable')
-        return
+        return None
     beat = JobHeartbeat(job_id, claim.job.project_id, claim.job.fencing_token)
     beat.start()
     ran: _Ran | None = None
@@ -142,9 +156,12 @@ def _run_claimed(
         _end_job_keys(job_id, kind)
         if ran is None:  # something outside the handler's own failures ended the delivery
             _write_interrupted(claim)
-    _finalize(kind, claim, beat, ran, time.monotonic() - started)
+    moved = _finalize(kind, claim, beat, ran, time.monotonic() - started)
     if ran.how == 'exit':
         raise ran.error  # type: ignore[misc]  # a SystemExit: Celery requeues the message
+    if moved is None:
+        return None
+    return Ended(moved.id, moved.project_id, claim.head.project_slug, kind.name, moved.status)
 
 
 # --- claim ------------------------------------------------------------------------------------
@@ -396,7 +413,10 @@ def _write_interrupted(claim: _Claim) -> None:
         logger.exception('interrupt_write_failed job_id=%s', claim.job.id)
 
 
-def _finalize(kind: JobKind, claim: _Claim, beat: JobHeartbeat, ran: _Ran, seconds: float) -> None:
+def _finalize(
+    kind: JobKind, claim: _Claim, beat: JobHeartbeat, ran: _Ran, seconds: float
+) -> repo.JobRow | None:
+    """Write the terminal state of the delivery; the row as it now is, ``None`` when the lease was lost."""
     job = claim.job
     with Session(get_sync_engine(), expire_on_commit=False) as session:
         with job_transaction(session, job.project_id):
@@ -405,11 +425,12 @@ def _finalize(kind: JobKind, claim: _Claim, beat: JobHeartbeat, ran: _Ran, secon
                 job_events.emit_state(session, moved)
         if moved is None:
             logger.warning('lease_lost job_id=%s token=%s', job.id, job.fencing_token)
-            return
+            return None
         job_metrics.observe_delivery(kind.name, moved.status, seconds)
         wake(job.project_id)
         if dispatch and moved.status == js.QUEUED:
             _dispatch_again(session, kind, claim, moved)
+        return moved
 
 
 def _write_terminal(

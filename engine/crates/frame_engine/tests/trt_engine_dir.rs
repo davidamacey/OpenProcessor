@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use frame_engine::models::trt::engine_dir::{
-    CHECK_ORDER, Expected, RECIPE_VERSION, Refusal, check_engine, verdict,
+    CHECK_ORDER, Expected, RECIPE_VERSION, Refusal, Status, check_engine, verdict,
 };
 use serde_json::Value;
 
@@ -181,4 +181,22 @@ fn of_several_folders_the_verdict_is_the_python_readers() {
         }
     }
     assert_eq!(skipped, ["a_stale_folder_beside_a_current_one"]);
+}
+
+#[test]
+fn a_profile_built_for_a_larger_batch_is_stale() {
+    let doc = golden();
+    let case = doc["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| text(c, "name") == "profile_built_for_a_larger_batch")
+        .expect("the case");
+    let want = expected(&case["expected"]).expect("a frame engine case");
+    let scratch = tempfile::tempdir().expect("scratch");
+    let folder = write_folder(scratch.path(), case);
+    match check_engine(&folder, &want) {
+        Err(r) => assert_eq!((r.status, r.field), (Status::Stale, "profiles")),
+        Ok(_) => panic!("a batch-64 profile was accepted for a batch-16 config"),
+    }
 }

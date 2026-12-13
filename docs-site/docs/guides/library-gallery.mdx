@@ -38,6 +38,41 @@ A **library** holds your photos and videos and shows them like a photo app. It n
 The viewer shows the photo with its neighbors below it; arrow keys move between photos. The toolbar has
 zoom, favorite, show or add faces, show plates, **Select text** (copy the words the library read in the
 picture), **What is this?**, the info panel and **More** (pick or reject, zoom, lock, trash).
+
+### Zoom to the pixels
+
+The photo opens whole (**Fit**). Scroll, pinch or double-click to zoom in and drag to move; **Zoom in** and
+**Zoom out** do the same from the toolbar, and the number beside them is the share of the photo's true size.
+**100%** shows one photo pixel for each screen pixel, which is how to check whether a face is sharp.
+The key `0` goes back to **Fit**.
+
+The key `e` (or the **Zoom to the sharpest face or the subject** button, shown when the library has a place to
+go) zooms to 100% on the sharpest face of the photo and names it; press it again for the next face, then the
+photo's main subject (the largest, most certain object the detector found), then the first one again. Moving
+the picture clears the name. A face is offered only when faces are on for the library, the face is at least
+32 pixels, and your privacy setting for faces in the app is **show**: a blurred or covered face is never a
+place to zoom to. The sharpest copy the library keeps of a photo is 8,192 pixels on its long side, so on a
+larger photo 100% is shown from that copy.
+
+The key `o` (or the **Show where the photo is sharp** button) draws the sharpness of each part of the photo over
+it, soft parts in red and sharp parts in green, with the boxes of the faces or the subject the library judged and,
+when the photo is soft, a sentence that says why: the faces are soft and the background sharp, the subject is soft,
+or everything is soft. Press it again to hide it. A photo the library has not processed since this was added has
+no grid and says so. With faces off, or while your privacy setting for faces in the app is not **show**, no face is
+drawn and the sentence is about the main subject instead. The **Photo quality** part of the information panel
+prints the same sentence and how many of the faces smile; there is no closed-eyes line, because the library's
+closed-eyes check did not reach its accuracy bar and is used only to rank a stack's best pick.
+
+### Compare photos
+
+Two to four photos open side by side from a stack (**Compare**, on the ticked photos or the best four), a
+duplicate group, or the photos you ticked on **Culling**. Under each photo the library prints when it was
+taken and what it measured: how sharp the whole photo is and why it is soft, how sharp its sharpest face is, how
+many of its faces smile, and how much of it is pure black or white. In **Synced** mode a pan or zoom in one photo moves them all, so the same part of every
+photo shows; in **Subject** mode each photo zooms to its own sharpest face or subject at 100%, so the same face
+is compared across the shots (`s` switches the mode). `1` to `4` choose a photo, `p` marks it a pick and `x` a
+reject (each can be undone), `e` goes to the next face or subject, `0` fits every photo and Escape closes. On
+a phone the photos stack and swipe.
 The info panel shows the title, the capture time and place, the camera, the objects found, plate text
 and the text read in the photo. Change a capture time, a place, a title or keywords here; every change
 can be undone from the operations list.

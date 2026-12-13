@@ -22,6 +22,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_ROWS, ROWS, analyse, library, neighbour, training_exports
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -38,19 +39,27 @@ pytestmark = pytest.mark.db
 IDS = 500
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'prot-{uuid.uuid4().hex[:8]}')
+    library(conn, project, ROWS)
+    _export, import_id = training_exports(conn, project, ROWS)
+    other = neighbour(conn)
+    training_exports(conn, other, NEIGHBOUR_ROWS)
+    analyse(conn, 'photos', 'items')
+    return {'project': str(project), 'import_id': str(import_id)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state'))
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any) -> Any:
     """``(connection, project, import id)``; the neighbour has its own export, run and model."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'prot-{uuid.uuid4().hex[:8]}')
-        library(conn, project, ROWS)
-        _export, import_id = training_exports(conn, project, ROWS)
-        other = neighbour(conn)
-        training_exports(conn, other, NEIGHBOUR_ROWS)
-        analyse(conn, 'photos', 'items')
-        yield conn, project, import_id
+        yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['import_id'])
 
 
 def _plan(conn: Any, statement: Any) -> str:

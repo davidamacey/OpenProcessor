@@ -9,13 +9,18 @@ struct StatusCard: View {
 
   var body: some View {
     Section {
+      if let activity = controller.activity {
+        ActivityRow(activity: activity)
+      }
       if let reason = controller.reason {
         Label(reason.words, systemImage: reason.symbol)
           .accessibilityIdentifier(reason == .paused ? "backup.paused" : "status.reason")
       }
-      LabeledContent("Last backup", value: lastBackupWords)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("status.last")
+      LabeledContent("Last backup") {
+        LastBackupTime(date: controller.tracker.lastBackup)
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("status.last")
       if let label = controller.tracker.stateLabel {
         LabeledContent("The server says", value: label)
           .accessibilityElement(children: .combine)
@@ -39,10 +44,40 @@ struct StatusCard: View {
       Text("Status")
     }
   }
+}
 
-  private var lastBackupWords: String {
-    guard let date = controller.tracker.lastBackup else { return String(localized: "Not yet") }
-    return date.formatted(.relative(presentation: .named))
+/// What the backup is doing now: the stage, or "Backing up N of M" with a bar that fills as the files end.
+private struct ActivityRow: View {
+  let activity: BackupActivity
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        ProgressView()
+        Text(verbatim: activity.words)
+      }
+      if let fraction = activity.fraction {
+        ProgressView(value: fraction).accessibilityHidden(true)
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(activity.words)
+    .accessibilityIdentifier("backup.activity")
+  }
+}
+
+/// When the last backup ended, kept current as the screen stays open ("2 minutes ago" goes on to "3 minutes ago").
+private struct LastBackupTime: View {
+  let date: Date?
+
+  var body: some View {
+    if let date {
+      TimelineView(.periodic(from: .now, by: 15)) { _ in
+        Text(verbatim: date.formatted(.relative(presentation: .named)))
+      }
+    } else {
+      Text("Not yet")
+    }
   }
 }
 

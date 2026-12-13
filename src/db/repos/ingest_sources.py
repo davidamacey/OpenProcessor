@@ -31,6 +31,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models.datasets import IngestSource, IngestSourceFile
+from src.db.params import chunked_rows
+from src.db.queries.keyset import keyset_clause, order_terms, sort_spec
 from src.db.rowcount import rows_affected
 from src.db.vector_names import checked_table
 from src.domain.wire_ids import to_wire
@@ -41,7 +43,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
-    from sqlalchemy import Select
+    from sqlalchemy import ColumnElement, Select
     from sqlalchemy.orm import Session
     from sqlalchemy.sql.elements import TextClause
 
@@ -56,8 +58,6 @@ PENDING = 'pending'
 CLAIMED = 'claimed'
 DONE = 'done'
 FAILED = 'failed'
-# Rows per INSERT: three bound values each, well under the driver's parameter limit.
-INSERT_CHUNK = 1000
 _NAME_UNIQUE = 'uq_ingest_sources_project_id_name'
 
 
@@ -264,11 +264,11 @@ def enqueue(session: Session, source_id: uuid.UUID, file_keys: Sequence[str]) ->
     """Insert the keys not yet known as ``pending``; returns ``(queued, duplicates)``."""
     keys = list(dict.fromkeys(file_keys))
     queued = 0
-    for start in range(0, len(keys), INSERT_CHUNK):
-        chunk = keys[start : start + INSERT_CHUNK]
+    rows = [{'source_id': source_id, 'file_key': k, 'status': PENDING} for k in keys]
+    for chunk in chunked_rows(rows):
         inserted = session.execute(
             pg_insert(IngestSourceFile)
-            .values([{'source_id': source_id, 'file_key': k, 'status': PENDING} for k in chunk])
+            .values(chunk)
             .on_conflict_do_nothing(index_elements=['source_id', 'file_key'])
             .returning(IngestSourceFile.file_key)
         )
@@ -612,26 +612,53 @@ def errors(
     ]
 
 
-def failures(
-    session: Session, source_id: uuid.UUID, job_id: uuid.UUID, *, offset: int, limit: int
-) -> tuple[list[dict[str, str]], int]:
-    """``(page, total)`` of the files the run ``job_id`` left ``failed``, as ``path``, ``error``
-    and ``error_kind``."""
-    where = (
+FAILURE_SORT = sort_spec(
+    'ingest_failures',
+    [],
+    tiebreak='file_key',
+    tiebreak_kind='text',
+    direction='asc',
+)
+"""A run's failures by file key: the order of the primary key ``(source_id, file_key)``."""
+
+
+def _run_failures(source_id: uuid.UUID, job_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
+    return (
         IngestSourceFile.source_id == source_id,
         IngestSourceFile.job_id == job_id,
         IngestSourceFile.status == FAILED,
     )
-    total = session.execute(select(func.count()).select_from(IngestSourceFile).where(*where))
-    page = session.execute(
-        select(IngestSourceFile)
-        .where(*where)
-        .order_by(IngestSourceFile.file_key)
-        .offset(offset)
-        .limit(limit)
-    ).scalars()
+
+
+def failures_statement(
+    source_id: uuid.UUID, job_id: uuid.UUID, after: Sequence[Any] | None, limit: int
+) -> Select[IngestSourceFile]:
+    """The files the run ``job_id`` left failed, ``limit`` of them after the keyset values ``after``
+    (the first page when ``None``). A function of its own so the plan test reads the statement the
+    application runs."""
+    statement = select(IngestSourceFile).where(*_run_failures(source_id, job_id))
+    keyset = keyset_clause(FAILURE_SORT, after)
+    if keyset.sql:
+        statement = statement.where(text(keyset.sql).bindparams(**keyset.params))
+    return statement.order_by(text(order_terms(FAILURE_SORT))).limit(limit)
+
+
+def failures(
+    session: Session,
+    source_id: uuid.UUID,
+    job_id: uuid.UUID,
+    *,
+    after: Sequence[Any] | None,
+    limit: int,
+) -> tuple[list[dict[str, str]], int]:
+    """``(page, total)`` of the files the run ``job_id`` left ``failed``, as ``path``, ``error``
+    and ``error_kind`` (``k0``, the file key, is the keyset value a cursor is minted from); ``total``
+    counts every failed file of the run."""
+    total = session.execute(
+        select(func.count()).select_from(IngestSourceFile).where(*_run_failures(source_id, job_id))
+    )
     rows = []
-    for r in page:
+    for r in session.execute(failures_statement(source_id, job_id, after, limit)).scalars():
         kind, message = split_error(r.error or '')
-        rows.append({'path': r.file_key, 'error': message, 'error_kind': kind})
+        rows.append({'k0': r.file_key, 'path': r.file_key, 'error': message, 'error_kind': kind})
     return rows, int(total.scalar_one())

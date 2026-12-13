@@ -9,12 +9,13 @@ tick ``backup_maintenance`` is what sends a stalled restore on. The live databas
 object, so two installs on one server each keep their own beat. The connection stays open
 for beat's life and a watcher thread probes it, so a lost connection ends beat (compose restarts it)
 and the server frees the lock when the session dies. The connection sets libpq TCP keepalives and a
-user timeout, so a half-open connection fails within about 30 s instead of holding the lock for the
-kernel's default retransmission time
+user timeout (``src.db.engine.direct_conninfo(..., keepalives=True)``), so a half-open connection fails
+within about 30 s instead of holding the lock for the kernel's default retransmission time
 (https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PARAMKEYWORDS). A session lock
-needs a direct connection: a transaction pooler would hand the session to another client.
+needs one session that never meets a transaction pooler (which would hand the session to another
+client): the connection is direct, and it is held, not pooled.
 
-Nothing here runs at import: psycopg and the database settings load when beat starts.
+Nothing here runs at import: the database layer and the settings load when beat starts.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from src.config.advisory_locks import BEAT
-from src.config.database import CONNECT_TIMEOUT_S, MAINTENANCE_DATABASE
+from src.config.database import MAINTENANCE_DATABASE
 
 
 if TYPE_CHECKING:
@@ -37,15 +38,6 @@ if TYPE_CHECKING:
 
 EXIT_CODE = 3
 PROBE_INTERVAL_S = 10.0
-# libpq: probe an idle connection after 10 s, every 5 s, drop after 3 misses; fail a send that
-# is unacknowledged for 30 s.
-_KEEPALIVES = {
-    'keepalives': '1',
-    'keepalives_idle': '10',
-    'keepalives_interval': '5',
-    'keepalives_count': '3',
-    'tcp_user_timeout': '30000',
-}
 
 
 class BeatAlreadyRunningError(RuntimeError):
@@ -53,34 +45,25 @@ class BeatAlreadyRunningError(RuntimeError):
 
 
 def conninfo(settings: DatabaseSettings) -> str:
-    import psycopg.conninfo
+    from src.db.engine import direct_conninfo
 
-    return psycopg.conninfo.make_conninfo(
-        host=settings.direct_host,
-        port=settings.port,
-        dbname=MAINTENANCE_DATABASE,
-        user=settings.user('app'),
-        password=settings.password('app'),
-        sslmode=settings.sslmode,
-        application_name=f'op-beat-{os.getpid()}',
-        connect_timeout=CONNECT_TIMEOUT_S,
-        **_KEEPALIVES,
+    return direct_conninfo(
+        settings, 'app', MAINTENANCE_DATABASE, f'op-beat-{os.getpid()}', keepalives=True
     )
 
 
 def acquire(settings: DatabaseSettings) -> psycopg.Connection[Any]:
     """Take the beat lock on a new direct connection and return it; the caller keeps it open."""
-    import psycopg
+    from src.db.engine import connect_autocommit
+    from src.db.repos import beat_lock as beat_lock_repo
 
-    conn = psycopg.connect(conninfo(settings), autocommit=True)
+    conn = connect_autocommit(conninfo(settings))
     try:
-        row = conn.execute(
-            'SELECT pg_try_advisory_lock(%s, hashtext(%s))', (BEAT, settings.name)
-        ).fetchone()
+        held = beat_lock_repo.try_lock(conn, BEAT, settings.name)
     except BaseException:
         conn.close()
         raise
-    if row is None or not row[0]:
+    if not held:
         conn.close()
         raise BeatAlreadyRunningError('another beat holds the beat lock')
     return conn
@@ -90,8 +73,10 @@ def check_alive(conn: psycopg.Connection[Any], *, on_lost: Callable[[], None]) -
     """One probe of the lock connection; ``on_lost`` runs when it no longer answers."""
     import psycopg
 
+    from src.db.repos import beat_lock as beat_lock_repo
+
     try:
-        conn.execute('SELECT 1').fetchone()
+        beat_lock_repo.probe(conn)
     except psycopg.Error:
         on_lost()
 

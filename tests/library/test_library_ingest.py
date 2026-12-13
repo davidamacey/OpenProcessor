@@ -17,11 +17,16 @@ from src.clients import frame_engine
 from src.config import DetectionProfile
 from src.config.project_context import bind_project
 from src.db.repos import analysers
-from src.domain import colours as colour_domain, frame_engine_wire as wire
+from src.domain import (
+    colours as colour_domain,
+    frame_engine_outputs as engine_out,
+    frame_engine_wire as wire,
+)
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED
+from src.domain.focus_grid import cell_edges, grid_shape, quantise
 from src.services.curation import ingest_gpu_decode, ingest_index, ingest_library
 from src.services.curation.ingest_gpu_decode import EngineFailure, EngineStaged
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
@@ -99,6 +104,18 @@ def _colour_counts() -> np.ndarray:
 COLOUR_COUNTS = _colour_counts()
 
 
+def _sharpness_grid() -> np.ndarray:
+    """The grid of the 1024 x 768 picture: every cell its own pixels and a variance of 25 (sums 0 and 25 * pixels)."""
+    rows, cols = grid_shape(1024, 768)
+    xs, ys = cell_edges(cols, 1024), cell_edges(rows, 768)
+    cells = [
+        [n := (xs[c + 1] - xs[c]) * (ys[r + 1] - ys[r]), 0, n * 25]
+        for r in range(rows)
+        for c in range(cols)
+    ]
+    return np.array(cells, np.int64).reshape(rows, cols, 3)
+
+
 def _answer(
     plan: wire.EnginePlan,
     *,
@@ -112,19 +129,22 @@ def _answer(
     base = engine_answer(plan, W, H, failed_branch=failed)
     out: dict[str, Any] = dict(base.outputs)
     if placeholder is not None:
-        out[wire.THUMBHASH] = [placeholder]
+        out[engine_out.THUMBHASH] = [placeholder]
     if plan.runs('faces') and failed != 'faces':
         out.update(
             {
-                wire.FACE_BOXES: BOXES[:faces],
-                wire.FACE_SCORES: np.array([0.9, 0.8], np.float32)[:faces],
-                wire.FACE_LANDMARKS: LANDMARKS[:faces],
-                wire.FACE_BLUR_SUMS: np.zeros((faces, 3), np.int64),
-                wire.FACE_OVERFLOW: np.array([0], np.int32),
-                wire.FACE_EMBEDDINGS: _vectors(faces),
-                wire.FACE_EMBEDDED: np.ones(faces, np.bool_),
+                engine_out.FACE_BOXES: BOXES[:faces],
+                engine_out.FACE_SCORES: np.array([0.9, 0.8], np.float32)[:faces],
+                engine_out.FACE_LANDMARKS: LANDMARKS[:faces],
+                engine_out.FACE_BLUR_SUMS: np.zeros((faces, 3), np.int64),
+                engine_out.FACE_OVERFLOW: np.array([0], np.int32),
+                engine_out.FACE_EMBEDDINGS: _vectors(faces),
+                engine_out.FACE_EMBEDDED: np.ones(faces, np.bool_),
             }
         )
+    if plan.runs('expressions') and failed != 'expressions':
+        out[engine_out.FACE_EXPRESSIONS] = np.array([[0.9, 0.1], [0.1, 0.9]], np.float32)[:faces]
+        out[engine_out.FACE_EXPRESSED] = np.ones(faces, np.bool_)
     if plan.runs('ocr') and failed != 'ocr':
         quads = np.array(
             [[100, 100, 500, 100, 500, 200, 100, 200], [100, 300, 300, 300, 300, 400, 100, 400]],
@@ -132,17 +152,18 @@ def _answer(
         )
         out.update(
             {
-                wire.OCR_QUADS: quads[:lines],
-                wire.OCR_TEXTS: np.array([b'MAIN ST', b'open'], np.object_)[:lines],
-                wire.OCR_SCORES: np.array([0.95, 0.9], np.float32)[:lines],
-                wire.OCR_CHAR_MIN: np.array([0.9, 0.8], np.float32)[:lines],
-                wire.OCR_DET_SCORES: np.array([0.7, 0.6], np.float32)[:lines],
-                wire.OCR_OVERFLOW: np.array([0], np.int32),
+                engine_out.OCR_QUADS: quads[:lines],
+                engine_out.OCR_TEXTS: np.array([b'MAIN ST', b'open'], np.object_)[:lines],
+                engine_out.OCR_SCORES: np.array([0.95, 0.9], np.float32)[:lines],
+                engine_out.OCR_CHAR_MIN: np.array([0.9, 0.8], np.float32)[:lines],
+                engine_out.OCR_DET_SCORES: np.array([0.7, 0.6], np.float32)[:lines],
+                engine_out.OCR_OVERFLOW: np.array([0], np.int32),
             }
         )
     if plan.runs('signals') and failed != 'signals':
-        out[wire.QUALITY_SUMS] = QUALITY_SUMS
-        out[wire.COLOUR_COUNTS] = COLOUR_COUNTS
+        out[engine_out.QUALITY_SUMS] = QUALITY_SUMS
+        out[engine_out.COLOUR_COUNTS] = COLOUR_COUNTS
+        out[engine_out.SHARPNESS_GRID] = _sharpness_grid()
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 
@@ -193,7 +214,7 @@ async def test_a_library_stage_reads_the_faces_and_the_text_of_the_answer(
         [0.025, 0.0333333, 0.125, 0.0666667], abs=1e-6
     )
     assert calls.plans[0].runs('faces')
-    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'ocr', 'signals'})
+    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'expressions', 'ocr', 'signals'})
 
 
 @pytest.mark.asyncio
@@ -326,11 +347,14 @@ class LibraryWrites:
         self.record = record
         self.faces: list[dict[str, Any]] = []
         self.signals: list[dict[str, Any]] = []
+        self.traits: list[dict[str, Any]] = []
+        self.focus: list[dict[str, Any]] = []
         self.colours: dict[int, list[tuple[int, float]]] = {}
         self.text: dict[int, list[dict[str, Any]]] = {}
         self.refreshed: list[int] = []
         self.states: list[int] = []
         self.locked: list[int] = []
+        self.announced: list[int] = []
         self.face_keys: dict[str, int] = {}
 
     async def upsert_results(self, _s: Any, _p: Any, writes: Any) -> int:
@@ -340,10 +364,22 @@ class LibraryWrites:
                     self.record.calls.append(('upsert_signals', len(write.rows)))
                 self.signals += [dict(r) for r in write.rows]
                 continue
+            if write.table == 'photo_face_traits':
+                self.traits += [dict(r) for r in write.rows]
+                continue
+            if write.table == 'photo_focus_grids':
+                self.focus += [dict(r) for r in write.rows]
+                continue
             assert write.table == 'faces'
+            if not write.rows:
+                continue
             self.record.calls.append(('upsert_faces', len(write.rows)))
             for row in write.rows:
-                self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
+                # an upsert sets the columns the row names and keeps the others of a row that is there
+                old = next((f for f in self.faces if f['face_id'] == row['face_id']), {})
+                self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [
+                    {**old, **row}
+                ]
                 self.face_keys.setdefault(row['face_id'].hex, self.record._key())
         return sum(len(w.rows) for w in writes)
 
@@ -377,8 +413,12 @@ class LibraryWrites:
         self.record.calls.append(('record_ledger', len(entries)))
         return await self.record_original(s, p, entries)
 
+    async def announce(self, _s: Any, _p: Any, *, added: int = 0) -> None:
+        self.announced.append(added)
+
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.record_original = self.record.record_ledger
+        monkeypatch.setattr(ingest_index, 'announce_library_changed', self.announce)
         monkeypatch.setattr(ingest_index, 'record_ledger', self.record_ledger)
         for name in (
             'upsert_results',
@@ -441,7 +481,9 @@ def _library_answer(**kw: Any) -> LibraryAnswer:
         ),  # type: ignore[arg-type]
         library=True,
     )
-    return library_answer(_answer(plan, **kw), W, H, faces_on=True)
+    return library_answer(
+        _answer(plan, **kw), W, H, faces_on=True, expressions_on=plan.runs('expressions')
+    )
 
 
 def _photo(seed: str, answer: LibraryAnswer | None) -> PreparedImage:
@@ -500,6 +542,7 @@ async def test_a_library_group_stores_faces_vectors_states_text_and_search_rows(
     one, two = _photo('one', _library_answer()), _photo('two', _library_answer(faces=1, lines=1))
     outcomes = await commit_group(_service(), [one, two])
     assert [o.result.status for o in outcomes] == ['success', 'success']
+    assert writes.announced == [2], 'one library.changed for the group, counting its two photos'
     keys = {i: record_rows.photo_keys[p.ctx.image_id] for i, p in enumerate((one, two))}
 
     assert len(writes.faces) == 3
@@ -511,7 +554,6 @@ async def test_a_library_group_stores_faces_vectors_states_text_and_search_rows(
     assert len(first['landmarks']) == 10
     assert first['det_score'] == pytest.approx(0.9)
     assert first['side_px'] == 400
-    assert first['eyes_open'] is None
     assert first['person_item_key'] is None
     assert first['yaw_deg'] == pytest.approx(0.0, abs=1.0)  # the nose sits between the eyes
     assert (
@@ -682,7 +724,10 @@ async def test_a_failed_text_branch_writes_no_text_row(
 def _rows_of(answer: LibraryAnswer) -> Any:
     from src.services.curation.ingest_library import LibraryAnalysers, LibraryPhoto, library_rows
 
-    return library_rows([LibraryPhoto(7, 'ab' * 16, W, H, answer)], LibraryAnalysers(1, 2, 3, 4))
+    return library_rows(
+        [LibraryPhoto(7, 'ab' * 16, W, H, answer)],
+        LibraryAnalysers(1, 2, 3, 4, expressions=6, focus=5),
+    )
 
 
 def test_a_failed_signals_branch_writes_a_row_with_no_colours_so_the_photo_is_counted() -> None:
@@ -902,3 +947,43 @@ async def test_a_stored_photo_the_detector_ran_on_now_loses_its_stage_off_row(
     await commit_group(_service(), [again])
     assert _ledger(record_rows, 'detector').get(key) != ('skipped', 'stage_off')
     assert _ledger(record_rows, 'text_reader') == {key: ('done', None)}
+
+
+@pytest.mark.asyncio
+async def test_a_library_photo_stores_the_blink_and_smile_scores_the_counts_and_the_focus_grid(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    photo = _photo('expr', _library_answer())
+    await commit_group(_service(), [photo])
+    key = record_rows.photo_keys[photo.ctx.image_id]
+    assert [f['eyes_closed'] for f in writes.faces] == pytest.approx([0.9, 0.1])
+    assert [f['smile'] for f in writes.faces] == pytest.approx([0.1, 0.9])
+    expressions = record_rows.analysers[
+        ('face_expressions', 'frame_engine_face_expressions', str(wire.PROTOCOL_VERSION))
+    ]
+    assert writes.traits == [
+        {
+            'photo_key': key,
+            'analyser_id': expressions,
+            'judged_faces': 2,
+            'closed_faces': 1,
+            'smiling_faces': 1,
+        }
+    ]
+    [grid] = writes.focus
+    assert (grid['photo_key'], grid['cols'], grid['rows']) == (key, 32, 24)
+    assert len(grid['grid']) == 32 * 24
+    assert set(grid['grid']) == {quantise(25.0)}
+    names = [name for name, _ in record_rows.calls]
+    assert names.index('upsert_faces') < names.index('upsert_signals')
+
+
+@pytest.mark.asyncio
+async def test_a_failed_expressions_branch_keeps_the_faces_without_scores_and_writes_no_counts(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    photo = _photo('exprfail', _library_answer(failed='expressions'))
+    await commit_group(_service(), [photo])
+    assert len(writes.faces) == 2
+    assert all('eyes_closed' not in f for f in writes.faces)
+    assert writes.traits == []

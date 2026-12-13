@@ -55,6 +55,7 @@ import type {
   SharedPhotoDetail,
   SharedPhotos,
   SharedRemove,
+  SharedVideoPlayback,
   SharedWithMe,
   ShareZip,
   UnsubscribeView,
@@ -423,6 +424,15 @@ export function getSharedPhotos(
     signal,
     GLOBAL,
   );
+}
+
+/** `GET .../videos/{image_id}/playback` of a link, a shared album or a partner share, at the
+ *  address the served item names in `playback_url`. */
+export function getSharedVideoPlayback(
+  playbackUrl: string,
+  signal?: AbortSignal,
+): Promise<SharedVideoPlayback> {
+  return apiFetch<SharedVideoPlayback>(playbackUrl, {}, signal, GLOBAL);
 }
 
 /** `GET {R}/albums/{share_id}/photos/{image_id}` */

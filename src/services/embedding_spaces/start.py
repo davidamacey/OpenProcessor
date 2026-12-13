@@ -9,11 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.repos import embedding_spaces as repo
+from src.db.repos import embedding_reindex_runs as reindex_runs, embedding_spaces as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target, space_key
 from src.domain.job_states import TERMINAL
-from src.services.embedding_spaces import engine_state, reindex_runs, spaces
+from src.services.embedding_spaces import engine_state, spaces
 from src.services.embedding_spaces.capacity import SpaceCapacity, require_room
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
 from src.services.jobs.service import cancel_job, start_job
@@ -203,9 +203,11 @@ async def build_again(
     requested_by: str,
     switch: bool = False,
 ) -> Started:
-    """Re-start a ``failed`` or ``building`` space (``build``) or fill a ``ready`` one (``backfill``).
+    """Re-start a ``failed`` or ``building`` space (``build``), fill a ``ready`` one (``backfill``) or rebuild
+    the index of a ``ready`` one (``relist``).
 
-    A second job for the same space is 409 ``job_busy`` from the job's exclusive scope
+    A ``relist`` writes no vector, so it has no size to estimate: the estimate counts the subjects of the record,
+    which a face space has none of. A second job for the same space is 409 ``job_busy`` from the job's exclusive scope
     (``<target>:<space_key>``).
     """
     async with project_tx(session, project_id):
@@ -218,7 +220,7 @@ async def build_again(
         raise EmbeddingSpaceError(
             'embedding_space_state', f'{key} is {row.status.value}; it cannot be built'
         )
-    estimate = await require_room(capacity, target, row.dim)
+    estimate = None if mode is ReindexMode.RELIST else await require_room(capacity, target, row.dim)
     return await _start(
         session,
         project_id,

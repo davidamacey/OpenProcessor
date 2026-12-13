@@ -9,8 +9,8 @@
 //!    known is never read again.
 //! 3. [`check_batch`] then [`apply_check`]: `present` is a plan, only a verified item may allow a
 //!    deletion; `absent` queues the upload.
-//! 4. [`plan_uploads`]: originals before members, oldest first; a member waits for its original's
-//!    image id; a failed attempt waits out a capped back-off ([`record_failure`]).
+//! 4. [`plan_uploads`]: originals before members, newest capture first; a member waits until the server
+//!    accepted its original (its 201); a failed attempt waits out a capped back-off ([`record_failure`]).
 //! 5. [`verify_batch`] then [`apply_verify`]: `kept` is `verified`; `different` and `missing` queue
 //!    the upload again through the normal path (the server's collision rule keeps both files);
 //!    `not_stored` keeps the state and records the reason.
@@ -55,7 +55,7 @@ pub fn list_assets(store: &mut Store, listed: &[LocalAsset]) -> Result<SyncSumma
     store.write(|tx| assets::sync(tx, listed))
 }
 
-/// Resources the shell must export at `now` so the core can hash them, oldest first; one whose
+/// Resources the shell must export at `now` so the core can hash them, newest capture first; one whose
 /// last export failed waits out its back-off.
 ///
 /// # Errors
@@ -127,7 +127,7 @@ pub fn apply_check(store: &mut Store, results: &[CheckResult]) -> Result<(), Sto
 }
 
 /// The uploads to start at `now` (seconds since the epoch), at most `limit`: originals first,
-/// oldest first, members only once their original's image id is known.
+/// newest capture first, members only once the server holds their original.
 ///
 /// # Errors
 ///

@@ -27,7 +27,7 @@ from tritonclient.utils import InferenceServerException
 
 from src.clients import frame_engine as client
 from src.config import frame_engine as frame_engine_config
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 from .engines import (
     FACES,
@@ -141,7 +141,7 @@ async def test_each_branch_combination_answers_its_tensors(
     }
     assert got == {
         **always,
-        **{n: (wire.OUTPUT_DATATYPES[n], shape_of(n, v)) for n, v in expected.items()},
+        **{n: (engine_out.OUTPUT_DATATYPES[n], shape_of(n, v)) for n, v in expected.items()},
     }
     raws = dict(zip((o.name for o in response.outputs), response.raw_output_contents, strict=True))
     for name, value in expected.items():
@@ -612,8 +612,8 @@ async def test_the_api_client_gets_the_answer_of_an_ingest_plan(
     answer = await client.process(await pool(engine), PHOTO, PLAN_OBJ)
     assert answer.ok
     assert answer.decode_route == 'gpu'
-    assert list(answer.outputs[wire.SIZE]) == [96, 64]
-    assert [bytes(j) for j in answer.outputs[wire.CROP_JPEGS]] == [b'\xff\xd80', b'\xff\xd81']
+    assert list(answer.outputs[engine_out.SIZE]) == [96, 64]
+    assert [bytes(j) for j in answer.outputs[engine_out.CROP_JPEGS]] == [b'\xff\xd80', b'\xff\xd81']
     refused = await client.process(await pool(engine), script(status='huge'), PLAN_OBJ)
     assert (refused.status, refused.ok, refused.outputs) == ('huge', False, {})
 

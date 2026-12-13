@@ -11,6 +11,7 @@ use gpu_video::session::{DecodedFrame, ReadsDone};
 use super::AnalyseError;
 use crate::branches::InputSpec;
 use crate::kernels::Resample;
+use crate::video::encoders::CropCall;
 use crate::video::ring::{Lease, Release, SlotMemory};
 use crate::video::sampling::Geometry;
 use crate::video::stage::{Answer, Halt, StageError};
@@ -29,6 +30,18 @@ pub struct DeviceCall<'a> {
     pub resamples: &'a [Resample],
     /// The outputs to return.
     pub outputs: &'static [&'static str],
+}
+
+/// One appearance-encoder call on the resident frame: the model and the crops its input is written
+/// from.
+#[derive(Debug)]
+pub struct EmbedCall<'a> {
+    /// The encoder model's name.
+    pub model: &'a str,
+    /// The outputs to return.
+    pub outputs: &'static [&'static str],
+    /// The call's input and how it is written from the frame.
+    pub call: &'a CropCall,
 }
 
 /// The card on the decode side.
@@ -99,7 +112,7 @@ pub trait TrackCard: Send + 'static {
     /// The memory of the video's ring (the decode side's).
     type Memory: SlotMemory;
     /// The visual tracker's backend.
-    type Backend: VisualBackend<Error: std::fmt::Display> + HostCompleteStep + Send;
+    type Backend: VisualBackend<Error: std::fmt::Display> + Send;
 
     /// A visual tracker backend for one video with `params`.
     ///
@@ -118,6 +131,23 @@ pub trait TrackCard: Send + 'static {
     /// [`AnalyseError`] when the wait fails: the tracker must not read the slot.
     fn await_convert(&self, slot: &Lease<Self::Memory>) -> Result<(), AnalyseError>;
 
+    /// Writes every call's input from the held slot `from` and submits the calls together through
+    /// the shared model queues, as the decode side's detector calls go; never waits for an answer.
+    /// The answers come back in the order of `calls`. The reads of the slot are given to it as a
+    /// release by event ([`Lease::add_reader`](crate::video::ring::Lease::add_reader)), so the
+    /// slot's next writer waits for them on the card and the host waits for nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`StageError::Busy`] when no input slot came free, [`StageError::Halted`] when the run
+    /// halted meanwhile, [`StageError::Fault`] when the card fails before a call goes out.
+    fn embed(
+        &mut self,
+        from: &mut Lease<Self::Memory>,
+        calls: &[EmbedCall<'_>],
+        halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError>;
+
     /// Runs `step` on the visual tracker's view of the held slot `slot`: the lease keeps the slot
     /// allocated and unwritten for the length of the step.
     fn step_with<R>(
@@ -126,13 +156,22 @@ pub trait TrackCard: Send + 'static {
         step: impl FnOnce(&<Self::Backend as VisualBackend>::Frame) -> R,
     ) -> R;
 
-    /// How the tracker's reads of the slot just stepped end (plan 06b section 3.3).
-    fn release_of_step(&self) -> Release<<Self::Memory as SlotMemory>::Fence>;
+    /// How the tracker's reads of the slot just stepped end (plan 06b section 3.3): the fence of
+    /// everything the backend queued on its stream so far, recorded after the step returned, so
+    /// the slot's next writer waits on the card and the host waits for nothing (plan 14 section
+    /// 4.9). A backend whose calls complete before they return answers with a fence that is
+    /// complete already.
+    ///
+    /// The card's fence is a new event per step: one create, one record and, once the slot is
+    /// written again, one destroy, about 1 to 2 microseconds in all; a pool of events is possible
+    /// if the video round counts show that it matters.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the fence cannot be recorded; the backend's work has then been waited
+    /// for, so the slot is free to go back.
+    fn release_of_step(
+        &self,
+        backend: &Self::Backend,
+    ) -> Result<Release<<Self::Memory as SlotMemory>::Fence>, AnalyseError>;
 }
-/// A visual tracker backend whose every call waits for its own stream before it returns, so its
-/// reads of a frame are over when a step returns: the correlation filter's card backend (lane A2's
-/// `finish`; lane E1 replaces the wait by an event fence) and its host backend.
-pub trait HostCompleteStep {}
-
-impl HostCompleteStep for gpu_track::dcf::device::GpuBackend {}
-impl HostCompleteStep for gpu_track::dcf::CpuBackend {}

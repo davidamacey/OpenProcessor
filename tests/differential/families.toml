@@ -168,7 +168,7 @@ paths = [
 name = "configuration"
 contract = "curation"
 slice = "R11"
-# configuration documents, the VLM registry, keymap, settings, pause, bake-off, health, system status and capabilities, about (version, licence, notices), embedding models, ingest config and policy
+# configuration documents, the VLM registry, keymap, settings, the privacy row, pause, bake-off, health, system status and capabilities, about (version, licence, notices), embedding models, ingest config and policy
 paths = [
     "/curation/projects/{project}/prompt_packs/*",
     "/curation/projects/{project}/region_profiles/*",
@@ -184,6 +184,7 @@ paths = [
     "/curation/projects/{project}/vlm/policy",
     "/curation/projects/{project}/keymap/*",
     "/curation/projects/{project}/location_policy",
+    "/curation/projects/{project}/privacy",
     "/curation/projects/{project}/settings",
     "/curation/projects/{project}/pause",
     "/curation/projects/{project}/resume",

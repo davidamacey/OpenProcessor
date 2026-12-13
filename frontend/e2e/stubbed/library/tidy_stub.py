@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections_stub import serve_collections
 from encoder_stub import serve_encoder
 from fixtures.contract import fill
-from fixtures.wire import library_model as model, plate_text_policy
+from fixtures.wire import library_model as model, privacy_settings
 from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX
 
@@ -536,8 +536,8 @@ def serve_tidy(
 
     stub.on('POST', r'/library/storage_tree/build$', build_tree)
     stub.on('GET', r'/library/settings$', lambda r, m: d.settings)
-    # The Privacy section reads the text policy for the days it keeps a reading.
-    stub.on('GET', r'/plate_text/policy$', lambda *_: plate_text_policy())
+    # The Privacy section reads the privacy settings.
+    stub.on('GET', r'/privacy$', lambda *_: privacy_settings())
 
     def patch_settings(request: Any, _m: Any) -> Any:
         body = request.post_data_json

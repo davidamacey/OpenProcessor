@@ -49,6 +49,7 @@ describe('the whole filter of a list rides in the address', () => {
       visibility: 'archived',
       collapse_stacks: false,
       quality: 'low',
+      smiling: true,
       event: ['ev1'],
       trip: ['tr1'],
       folder: null,

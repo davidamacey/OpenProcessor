@@ -211,6 +211,10 @@ impl Sessions<FakeDevice> for FakeSessions {
             let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).expect("a detector");
             let cells: usize = faces_rs::scrfd::cells_per_level((640, 640)).iter().sum();
             Ok(Box::new(rows_of_run(cells * 15 * spec.head.anchors).0))
+        } else if manifest.architecture == "facemesh_v2" {
+            Ok(Box::new(rows_of_run(faces_rs::facemesh::OUTPUT_CHANNELS).0))
+        } else if manifest.architecture == "blendshape_v2" {
+            Ok(Box::new(rows_of_run(56).0))
         } else {
             Ok(Box::new(rows_of_run(6).0))
         }
@@ -268,7 +272,7 @@ struct Case {
     outputs: &'static [&'static str],
 }
 
-const CASES: [Case; 9] = [
+const CASES: [Case; 11] = [
     Case {
         model: "pe_crop_encoder",
         edit: &[("3, 224, 224", "3, 32, 32")],
@@ -320,6 +324,20 @@ const CASES: [Case; 9] = [
         fixture: "faces_rs/tests/fixtures/tiny_arcface",
         input: ("images", "UINT8", &[2, 3, 32, 32]),
         outputs: &["output"],
+    },
+    Case {
+        model: "facemesh_v2",
+        edit: &[("3, 256, 256", "3, 16, 16")],
+        fixture: "faces_rs/tests/fixtures/tiny_facemesh",
+        input: ("images", "UINT8", &[2, 3, 16, 16]),
+        outputs: &["landmarks", "presence"],
+    },
+    Case {
+        model: "blendshape_v2",
+        edit: &[],
+        fixture: "faces_rs/tests/fixtures/tiny_blendshape",
+        input: ("values", "UINT8", &[2, 4864]),
+        outputs: &["expressions"],
     },
     Case {
         model: "paddleocr_det_trt_uint8",
@@ -519,6 +537,7 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
                 Family::Plate => "plate",
                 Family::Faces => "faces",
                 Family::Ocr => "ocr",
+                Family::Reid => "reid",
             })),
             "{family:?} opened a session"
         );

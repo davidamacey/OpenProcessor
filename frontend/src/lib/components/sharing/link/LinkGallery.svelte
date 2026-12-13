@@ -10,16 +10,18 @@
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import type { LinkView, SharedPhoto } from '$contracts/ts/libraryWire';
-  import { resolveApiUrl } from '$lib/api';
   import { getLinkPhotos, getLinkView } from '$lib/api_sharing';
   import { formatDay } from '$lib/format/date';
+  import { formatDuration } from '$lib/format/duration';
   import { pluralTotal } from '$lib/format/count';
   import { layoutPhotos, rowHeightFor } from '$lib/library/timelineLayout';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
+  import SharedPicture from '../SharedPicture.svelte';
   import GuestUpload from './GuestUpload.svelte';
   import LinkViewer from './LinkViewer.svelte';
   import ZipButton from './ZipButton.svelte';
@@ -88,7 +90,8 @@
   }
 
   function label(photo: SharedPhoto, i: number): string {
-    return photo.taken ? `Photo taken ${formatDay(photo.taken)}` : `Photo ${i + 1}`;
+    const noun = photo.media_kind === 'video' ? 'Video' : 'Photo';
+    return photo.taken ? `${noun} taken ${formatDay(photo.taken)}` : `${noun} ${i + 1}`;
   }
 
   onMount(() => void load(false));
@@ -164,13 +167,21 @@
             data-testid="link-photo"
             data-image-id={photo.image_id}
           >
-            <img
+            <SharedPicture
               class="size-full object-cover"
-              src={resolveApiUrl(photo.thumbnail_url)}
-              alt=""
+              src={photo.thumbnail_url}
+              pending={photo.picture_pending}
               loading="lazy"
-              decoding="async"
             />
+            {#if photo.media_kind === 'video'}
+              <span
+                class="pointer-events-none absolute right-1 bottom-1 flex items-center gap-1 rounded-chip bg-black/60 px-1.5 py-0.5 text-caption text-white"
+                data-testid="video-badge"
+              >
+                <Icon name="play" size={12} />
+                {#if photo.duration_s !== null}{formatDuration(photo.duration_s)}{/if}
+              </span>
+            {/if}
           </button>
         {/if}
       {/each}

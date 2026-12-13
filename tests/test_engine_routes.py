@@ -16,7 +16,7 @@ from PIL import Image
 
 from src.clients import frame_engine
 from src.config.settings import TritonModelConfig
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.suppression import SuppressionSettings
 from src.services import engine_inference
@@ -287,7 +287,7 @@ def test_embed_image_plan_and_answer_follow_the_core_encoder(
     width: int,
 ) -> None:
     _family(monkeypatch, key)
-    engine.outputs = {wire.WHOLE_EMBEDDING: unit(width)}
+    engine.outputs = {engine_out.WHOLE_EMBEDDING: unit(width)}
     body = client.post('/embed/image', files=_image(jpeg), params={'use_cache': False}).json()
     assert len(body['embedding']) == width
     assert body['encoder'] == engine_inference.encoder_space('frame')
@@ -300,7 +300,10 @@ def test_embed_boxes_use_the_crop_encoder_and_name_its_space(
     client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _family(monkeypatch, 'mobileclip')
-    engine.outputs = {wire.CROP_EMBEDDINGS: unit(512, 2), wire.CROP_EMBEDDED: np.ones(2, np.bool_)}
+    engine.outputs = {
+        engine_out.CROP_EMBEDDINGS: unit(512, 2),
+        engine_out.CROP_EMBEDDED: np.ones(2, np.bool_),
+    }
     resp = client.post(
         '/embed/boxes', files=_image(jpeg), data={'boxes': '[[0.1,0.1,0.5,0.5],[0.2,0.2,0.9,0.9]]'}
     )
@@ -317,7 +320,7 @@ def test_vectors_of_another_width_are_the_502_and_nothing_is_returned(
     client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _family(monkeypatch, 'mobileclip')
-    engine.outputs = {wire.WHOLE_EMBEDDING: unit(1024)}
+    engine.outputs = {engine_out.WHOLE_EMBEDDING: unit(1024)}
     resp = client.post('/embed/image', files=_image(jpeg), params={'use_cache': False})
     assert resp.status_code == 502
     assert resp.json()['detail']['code'] == 'encoder_width_mismatch'
@@ -391,9 +394,9 @@ def test_a_failed_text_branch_is_the_502_not_no_text(
 def _analyze_outputs(width: int) -> dict[str, Any]:
     out = detect_outputs([[0.1, 0.2, 0.5, 0.8], [0.6, 0.1, 0.9, 0.4]], [0.9, 0.8], [0, 1])
     out |= face_outputs(1) | ocr_outputs(['HI'])
-    out[wire.WHOLE_EMBEDDING] = unit(width)
-    out[wire.CROP_EMBEDDINGS] = unit(width, 2, seed=5)
-    out[wire.CROP_EMBEDDED] = np.ones(2, np.bool_)
+    out[engine_out.WHOLE_EMBEDDING] = unit(width)
+    out[engine_out.CROP_EMBEDDINGS] = unit(width, 2, seed=5)
+    out[engine_out.CROP_EMBEDDED] = np.ones(2, np.bool_)
     return out
 
 
@@ -467,7 +470,7 @@ def test_analyze_batch_counts_and_full_results(
 
 @pytest.mark.asyncio
 async def test_a_photo_file_goes_to_the_engine_as_a_file_not_bytes(engine: FakeEngine) -> None:
-    engine.outputs = {wire.WHOLE_EMBEDDING: unit(1024)}
+    engine.outputs = {engine_out.WHOLE_EMBEDDING: unit(1024)}
     photo = PhotoFile('source/a.jpg', ContentRef(10, 'a' * 32, 'b' * 64))
     await engine_inference.encode_image(photo, use_cache=False)
     assert engine.calls[0][0] is photo  # frame_engine.process builds the `source` input from it

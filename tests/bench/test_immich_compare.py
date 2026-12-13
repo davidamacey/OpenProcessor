@@ -49,12 +49,12 @@ def test_op_cmp_takes_the_processing_choice_the_encoder_and_the_pass() -> None:
         'run', '--base-url', 'http://stub', '--key-file', 'k', '--compose-project', 'p', '--gpu', GPU,
         '--cpus', '0-3', '--allow-gpu-pid', '123', '--engine-metrics', 'http://stub/metrics',
         '--engine-container', 'e', '--set', 's1', '--folder', '/data/s1', '--label', 'l',
-        '--run-tag', 't', '--preset', 'like_immich', '--encoder', 'mobileclip',
+        '--run-tag', 't', '--preset', 'photo_library', '--encoder', 'mobileclip',
         '--engine-pass', 'attribution',
     ]  # fmt: skip
     args = op_cmp.build_parser().parse_args(argv)
     assert (args.preset, args.encoder, args.engine_pass) == (
-        'like_immich',
+        'photo_library',
         'mobileclip',
         'attribution',
     )
@@ -193,8 +193,8 @@ def _setup_routes(request: httpx.Request, body: dict[str, Any]) -> Reply | None:
     if path.endswith('/processing'):
         if request.method == 'GET':
             return 200, {'revision': 3, 'preset': 'full'}
-        assert body == {'preset': 'like_immich', 'expected_revision': 3}, body
-        return 200, {'revision': 4, 'preset': 'like_immich', 'stages': STAGES_ON}
+        assert body == {'preset': 'photo_library', 'expected_revision': 3}, body
+        return 200, {'revision': 4, 'preset': 'photo_library', 'stages': STAGES_ON}
     if path.endswith('/library/encoder'):
         if request.method == 'GET':
             return 200, {'encoder': 'pe', 'revision': 5, 'label': 'PE'}
@@ -304,7 +304,7 @@ def test_one_block_sets_the_choice_before_the_ingest_and_the_row_records_what_wa
     args = _timed_args(
         tmp_path,
         stubbed,
-        ['--preset', 'like_immich', '--encoder', 'mobileclip', '--engine-pass', 'attribution'],
+        ['--preset', 'photo_library', '--encoder', 'mobileclip', '--engine-pass', 'attribution'],
     )
     code, row = op_cmp.timed_block(args)
     assert code == 0
@@ -315,12 +315,12 @@ def test_one_block_sets_the_choice_before_the_ingest_and_the_row_records_what_wa
         'GET /curation/projects/cmp-s1-dry1/library/encoder', 'PUT /curation/projects/cmp-s1-dry1/library/encoder',
         'POST /curation/projects/cmp-s1-dry1/ingest/bulk',
     ]  # fmt: skip
-    assert row['processing_preset'] == 'like_immich'
+    assert row['processing_preset'] == 'photo_library'
     assert row['processing_stages'] == STAGES_ON
     assert row['encoder'] == 'mobileclip'
     assert row['encoder_label'] == 'MobileCLIP'
     assert row['engine_pass'] == 'attribution'
-    assert row['preset_asked'] == 'like_immich'
+    assert row['preset_asked'] == 'photo_library'
     delta = row['engine']['counter_delta']
     assert delta['op_frame_engine_stage_seconds_total{stage="decode"}'] == 2.5
     assert (
@@ -372,8 +372,8 @@ def test_the_summary_names_the_setup_of_each_row() -> None:
         {'app': 'immich', 'immich_running': 'v3.4.2', 'ml_models': {'clip': 'ViT-B-32__openai'}}
     ) == ('v3.4.2 clip=ViT-B-32__openai')
     assert summarize.setup_label(
-        {'app': 'openprocessor', 'processing_preset': 'like_immich', 'encoder': 'pe'}
-    ) == ('like_immich / pe')
+        {'app': 'openprocessor', 'processing_preset': 'photo_library', 'encoder': 'pe'}
+    ) == ('photo_library / pe')
     assert summarize.setup_label({'app': 'openprocessor'}) == 'default / -'
 
 
@@ -431,3 +431,30 @@ def test_a_project_named_on_the_command_line_that_is_too_long_is_refused_before_
     assert op_cmp.project_slug('my-own-project', 's1', 't') == 'my-own-project'
     with pytest.raises(SystemExit, match='32'):
         op_cmp.project_slug('x' * 33, 's1', 't')
+
+
+def test_a_stalled_run_names_the_stage_and_the_count_that_stay_open() -> None:
+    counts = {
+        'photos': 500,
+        'ledger_face_grouping_pending': 500,
+        'ledger_face_detector_pending': 0,
+        'ledger_text_reader_done': 500,
+        'jobs_open_near_dup_score': 1,
+        'near_dup_pending': 12,
+    }
+    assert op_cmp.open_work(counts) == {
+        'ledger:face_grouping': 500,
+        'job:near_dup_score': 1,
+        'near_dup_marks': 12,
+    }
+    assert op_cmp.stalled_sentence(op_cmp.open_work(counts)) == (
+        'the run ended but 1 near_dup_score job(s) are open; 500 photos still wait on face_grouping; '
+        '12 near-duplicate marks are pending'
+    )
+
+
+def test_an_idle_project_has_no_open_work() -> None:
+    assert (
+        op_cmp.open_work({'photos': 3, 'ledger_face_grouping_skipped': 3, 'near_dup_pending': 0})
+        == {}
+    )

@@ -28,10 +28,11 @@ from src.domain.share_words import (
 from src.domain.wire_ids import parse_dashed
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
-from src.routers.curation.sharing import _pictures
+from src.routers.curation.sharing import _pictures, _videos
 from src.routers.curation.sharing.scopes import LinkScopeDep, link_scope
 from src.schemas.curation.config_common import JobRefWire, error_body
 from src.schemas.curation.library_organise import MAX_PAGE
+from src.schemas.curation.shared_video import SharedVideoPlayback
 from src.schemas.curation.sharing import GuestName, LinkGate, LinkOpen, LinkPassword
 from src.schemas.curation.sharing_reads import LinkView, SharedPhotoDetail, SharedPhotos, ShareZip
 from src.services.accounts import rate_limits, sessions
@@ -190,11 +191,36 @@ async def get_link_download(image_id: str, scope: LinkScopeDep) -> Response:
     return await _pictures.send_download(scope, image_id)
 
 
+@visitor_router.get('/videos/{image_id}/playback', response_model=SharedVideoPlayback)
+async def get_link_video_playback(
+    link_id: str, image_id: str, response: Response, scope: LinkScopeDep
+) -> SharedVideoPlayback:
+    """How the link's viewer plays a video: the file (a burned copy while a face or plate is to be covered), or
+    that it is being prepared and when to ask again, or why it could not be."""
+    _pictures.set_no_store(response)
+    return await _videos.send_playback(scope, image_id, base=_base(link_id))
+
+
+@visitor_router.get('/videos/{image_id}/file', response_class=Response)
+async def get_link_video_file(
+    request: Request, image_id: str, scope: LinkScopeDep, copy: _videos.CopyQ
+) -> Response:
+    """The file a playback answer named, with byte ranges; 409 when it is not ready or no longer current."""
+    return await _videos.send_file(request, scope, image_id, copy)
+
+
+@visitor_router.get('/videos/{image_id}/download', response_class=Response)
+async def get_link_video_download(request: Request, image_id: str, scope: LinkScopeDep) -> Response:
+    """The video as a file, only when the link allows downloads."""
+    return await _videos.send_download(request, scope, image_id)
+
+
 @visitor_router.post('/zip', status_code=202, response_model=JobRefWire)
 async def post_link_zip(
     link_id: str, response: Response, scope: LinkScopeDep, _job_key: JobStartKey = None
 ) -> JobRefWire:
-    """Start the zip of the link's photos (one at a time per link, five a day)."""
+    """Start the zip of the link's photos and videos (one at a time per link, five a day). 409
+    `zip_redaction_pending` with `Retry-After` while a video's covered copy is being made."""
     _pictures.set_no_store(response)
     return await share_zip.start(scope, _link_uuid(link_id))
 

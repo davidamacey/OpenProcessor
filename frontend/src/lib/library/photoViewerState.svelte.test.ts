@@ -16,6 +16,9 @@ const served = (id: string) => `/curation/projects/p/images/${id}/thumbnail?c=ke
 const preview = (id: string) =>
   `/curation/projects/p/library/photos/${id}/preview?c=key-${id}`;
 
+/** What the route draws over a photo that carries nothing to cover. */
+const clear = () => ({ redact: [], redact_pending: false });
+
 /** What the neighbours route answers for `id` in the served list `list`: `reach` each side. */
 function answer(list: string[], id: string, reach: number) {
   const i = list.indexOf(id);
@@ -30,6 +33,8 @@ function answer(list: string[], id: string, reach: number) {
     after_thumbnail_urls: after.map(served),
     before_preview_urls: before.map(preview),
     after_preview_urls: after.map(preview),
+    before_redactions: before.map(clear),
+    after_redactions: after.map(clear),
     position: i,
     total: list.length,
     total_capped: false,
@@ -44,6 +49,8 @@ function serveContext(ids: string[]): void {
       ({
         image_id: id,
         preview_url: `/curation/projects/p/images/${id}/preview?c=key-${id}`,
+        redact: [],
+        redact_pending: false,
       }) as never,
   );
   vi.mocked(getPhotoNeighbours).mockImplementation(async (id, query) =>
@@ -467,6 +474,38 @@ describe('PhotoViewerState: tiles use the served thumbnail URLs', () => {
     expect(s.strip.find((t) => t.id === 'p4')?.thumbUrl).toBe(
       '/curation/projects/p/images/p4/preview?c=key-p4',
     );
+  });
+
+  it('each tile carries what the route and the detail served to draw over its thumbnail', async () => {
+    const face = { kind: 'face', style: 'blur', box: [0.1, 0.1, 0.3, 0.3] };
+    vi.mocked(getPhotoDetail).mockResolvedValue({
+      image_id: 'p4',
+      preview_url: '/curation/projects/p/images/p4/preview?c=key-p4',
+      redact: [face],
+      redact_pending: false,
+    } as never);
+    vi.mocked(getPhotoNeighbours).mockResolvedValue({
+      ...(answer(IDS, 'p4', 1) as object),
+      before_redactions: [{ redact: [], redact_pending: true }],
+      after_redactions: [{ redact: [face], redact_pending: false }],
+    } as never);
+    const s = new PhotoViewerState();
+    await s.show('p4', CTX);
+    const of = (id: string) => s.strip.find((t) => t.id === id)!.redact;
+    expect(of('p3')).toEqual({ redact: [], redact_pending: true });
+    expect(of('p4')).toEqual({ redact: [face], redact_pending: false });
+    expect(of('p5')).toEqual({ redact: [face], redact_pending: false });
+  });
+
+  it('a neighbor the route served no redaction for is covered whole', async () => {
+    serveContext(IDS);
+    vi.mocked(getPhotoNeighbours).mockResolvedValue({
+      ...(answer(IDS, 'p4', 1) as object),
+      before_redactions: [],
+    } as never);
+    const s = new PhotoViewerState();
+    await s.show('p4', CTX);
+    expect(s.strip.find((t) => t.id === 'p3')!.redact.redact_pending).toBe(true);
   });
 
   it('a photo the wire served no URL for shows no picture, not a built one', async () => {

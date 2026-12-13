@@ -16,7 +16,8 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain_sql, make_planner, named, seeded_registry
+from _library9_frame import explain_sql, named, planner_frame, seed_planner, seeded_registry
+from fixtures.seed_cache import Seed
 
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 
@@ -24,7 +25,6 @@ from src.db.repos import backup_runs as runs_repo, backup_targets as targets_rep
 pytestmark = pytest.mark.db
 
 SEEDED, seeded = seeded_registry()
-planner = pytest.fixture(scope='module', name='planner')(make_planner(SEEDED))
 
 TARGETS_PER_SET = 3
 """A person has a few targets: the local folder and one or two off-site places."""
@@ -381,3 +381,15 @@ def test_t4_a_target_is_removed_by_its_name_through_the_unique_index(planner) ->
     plan = explain_sql(conn, targets_repo.DELETE_SQL, {'name': 'seed-none'})
     assert 'uq_backup_targets_name' in plan or 'Seq Scan on backup_targets' in plan, plan
     assert 'backup_runs' not in plan, plan
+
+
+def _seed(conn: Any) -> dict[str, str]:
+    return seed_planner(conn, SEEDED)
+
+
+PG_MODULE_OWN_SEED = Seed(_seed)
+
+
+@pytest.fixture(scope='module')
+def planner(pg_module_own: Any) -> Any:
+    yield from planner_frame(pg_module_own, PG_MODULE_OWN_SEED)

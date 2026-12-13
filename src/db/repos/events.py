@@ -142,11 +142,13 @@ async def insert_events_async(
 # before '9998'. Every ORDER BY below names ``events.xid``, the xid8 column.
 # Static statements: the project and global forms differ only in the project filter, and each
 # is kept whole so the planner-facing text is greppable (and the EXPLAIN test can run it).
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 _PAGE_PROJECT = (
     'SELECT xid::text AS xid, id, type, payload FROM events '
     'WHERE project_id = :project_id AND (xid, id) > (CAST(:xid AS xid8), :id) '
     'AND xid < pg_snapshot_xmin(pg_current_snapshot()) ORDER BY events.xid, events.id LIMIT :limit'
 )
+# row-comparison keyset kept: baselined in rls_leakproof.txt with its plan test; the range form (queries.keyset.range_after) changes the plan and needs a plan test against PostgreSQL first
 _PAGE_GLOBAL = (
     'SELECT xid::text AS xid, id, type, payload FROM events '
     'WHERE project_id IS NULL AND (xid, id) > (CAST(:xid AS xid8), :id) '

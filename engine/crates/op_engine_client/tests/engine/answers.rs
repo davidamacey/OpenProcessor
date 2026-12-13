@@ -104,6 +104,12 @@ pub fn check_detections(answer: &Answer, expected: &Value) {
     assert_eq!(hex(&letterbox), bytes_of(expected, "letterbox").unwrap());
     let sums: Vec<i64> = d.blur_sums.iter().flatten().copied().collect();
     assert_eq!(le_i64(&sums), bytes_of(expected, "blur_sums").unwrap());
+    let exposure: Vec<i64> = d.box_exposure.iter().flatten().copied().collect();
+    assert_eq!(
+        le_i64(&exposure),
+        bytes_of(expected, "box_exposure").unwrap()
+    );
+    check_shape(expected, "box_exposure", &[d.box_exposure.len(), 3]);
     assert_eq!(le_i32(&d.source), bytes_of(expected, "det_source").unwrap());
     let rows: Vec<u8> = d
         .letterboxes
@@ -223,6 +229,13 @@ pub fn check_vectors(answer: &Answer, expected: &Value) {
         let sums: Vec<i64> = blur.iter().flatten().copied().collect();
         assert_eq!(le_i64(&sums), bytes_of(expected, "blur_sums").unwrap());
         check_shape(expected, "blur_sums", &[blur.len(), 3]);
+        let exposure = answer
+            .box_exposure
+            .as_ref()
+            .expect("exposure beside the blur");
+        let counts: Vec<i64> = exposure.iter().flatten().copied().collect();
+        assert_eq!(le_i64(&counts), bytes_of(expected, "box_exposure").unwrap());
+        check_shape(expected, "box_exposure", &[exposure.len(), 3]);
     }
     if let Some(jpegs) = &answer.crop_jpegs {
         assert_eq!(items(jpegs), expected["outputs"]["crop_jpegs"]["items_hex"]);

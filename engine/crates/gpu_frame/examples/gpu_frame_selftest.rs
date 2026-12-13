@@ -164,6 +164,29 @@ async fn run(args: Args) -> usize {
     };
     decode_checks(&mut r, &args, &ctx, &frames, [&host, &nvjpeg_device]).await;
     region_checks(&mut r, &args, &ctx).await;
+    r.line(
+        "pool trim",
+        frames
+            .trim_idle()
+            .map_err(|e| e.to_string())
+            .and_then(|(before, after)| {
+                let peak = frames.reserved_peak().map_err(|e| e.to_string())?;
+                if after <= before && after < (64 << 20) {
+                    Ok(format!(
+                        "pool held {} MiB (peak {} MiB), {} MiB after the trim",
+                        before >> 20,
+                        peak >> 20,
+                        after >> 20
+                    ))
+                } else {
+                    Err(format!(
+                        "held {} MiB before and {} MiB after the trim",
+                        before >> 20,
+                        after >> 20
+                    ))
+                }
+            }),
+    );
     let (free_after, _) = ctx.memory_info().unwrap_or((0, 0));
     r.line(
         "memory",

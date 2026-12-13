@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from _switch_sets import faces_switch
 from jobs_fakes import FakeJobContext
 
 from src.clients import video_engine as engine_client
@@ -69,12 +70,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'opened': [],
         'forgotten': [],
         'replicas': [V2],
-        'library': stored_video_choice(None, library_faces=False, faces_allowed=False),
+        'library': stored_video_choice(None, allowed=faces_switch(False), on=faces_switch(False)),
         'facts': FACTS,
     }
 
     async def inputs(_s: Any, _p: Any) -> analyse_choice.ChoiceInputs:
-        return analyse_choice.ChoiceInputs(seen['library'], False, seen['facts'])
+        return analyse_choice.ChoiceInputs(seen['library'], faces_switch(False), seen['facts'])
 
     async def page(_s: Any, _p: Any, kind: str, after: int, n: int) -> list[VideoChoiceRow]:
         seen['asked'].append((kind, after))
@@ -145,7 +146,7 @@ async def test_a_refusal_that_the_person_confirmed_the_loss_of_is_opened(
     world: dict[str, Any],
 ) -> None:
     world['library'] = resolve_video_choice(
-        preset='full', detector='plate_det', faces_allowed=False, facts=_PLATES
+        preset='full', detector='plate_det', allowed=faces_switch(False), facts=_PLATES
     )
     world['facts'] = _PLATES
     stored = {'analysed_stages': ['detect', 'ocr'], 'analysed_to_s': 90.0}
@@ -160,7 +161,7 @@ async def test_a_refusal_that_the_person_confirmed_the_loss_of_is_opened(
 @pytest.mark.asyncio
 async def test_a_choice_no_ready_engine_runs_stays_refused(world: dict[str, Any]) -> None:
     world['library'] = resolve_video_choice(
-        preset='find_in_videos', faces_allowed=False, facts=FACTS
+        preset='find_in_videos', allowed=faces_switch(False), facts=FACTS
     )
     world['replicas'] = [V0]
     world['pages'][reads.ANALYSIS_KIND] = [_row(5)]
@@ -256,7 +257,8 @@ def _rejected(key: int, basis: str | None) -> VideoChoiceRow:
 
 def _basis_now(world_: dict[str, Any], replicas: list[engine_client.ReplicaStatus]) -> str:
     plan = analyse_choice.plan_for(
-        analyse_choice.ChoiceInputs(world_['library'], False, world_['facts']), _row(1)
+        analyse_choice.ChoiceInputs(world_['library'], faces_switch(False), world_['facts']),
+        _row(1),
     )
     assert isinstance(plan, analyse_choice.RunChoice)
     return f'{plan.basis}:{engine_client.engine_fingerprint(replicas)}'
@@ -304,7 +306,7 @@ async def test_a_night_goes_on_where_the_last_one_stopped_and_wraps_round(
     monkeypatch.setattr(reopen, 'REOPEN_PER_NIGHT', 2)
     monkeypatch.setattr(reopen, 'REOPEN_PAGE', 1)
     world['library'] = resolve_video_choice(
-        preset='find_in_videos', faces_allowed=False, facts=FACTS
+        preset='find_in_videos', allowed=faces_switch(False), facts=FACTS
     )
     world['replicas'] = [V0]
     world['pages'][reads.ANALYSIS_KIND] = [_row(k) for k in (1, 2, 3, 4)]

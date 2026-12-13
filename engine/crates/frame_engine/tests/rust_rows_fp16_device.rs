@@ -5,8 +5,8 @@
 //! once under `OP_FRAME_ENGINE_ENCODER_PRECISION=auto` (FP16 on compute capability 8.0 and newer) and
 //! once under `fp32`, and the same planar `uint8` batch is run through both. The session of `auto`
 //! must be the FP16 one (`rows_precision`), its embeddings must differ from FP32's (it is another
-//! program) and agree with them at cosine 0.999 or better for every image, and no image may overflow
-//! (a rerun would hide a broken FP16 graph).
+//! program) and agree with them at cosine 0.999 or better for every image, and no image may fail as
+//! not finite in FP16 (`op_frame_engine_model_fp16_non_finite` stays 0).
 //!
 //! The committed tiny PE fixture needs nothing; `OP_FP16_PE_DIR` (a converted `pe` folder, 336 and
 //! 224 buckets) adds the real weights.
@@ -172,9 +172,9 @@ fn agree(card: &Card, dir: &Path, side: usize) {
         model: "pe-Fp16".to_owned(),
     };
     assert_eq!(
-        card.metrics.models.fp16_reruns.get_or_create(&by).get(),
+        card.metrics.models.fp16_non_finite.get_or_create(&by).get(),
         0,
-        "no image may overflow FP16"
+        "no image may fail as not finite in FP16"
     );
 }
 

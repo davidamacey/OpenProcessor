@@ -136,21 +136,22 @@ def _ingest(
 ) -> list[dict[str, Any]]:
     from src.config import DetectionProfile
     from src.domain.processing_choice import resolve_choice
+    from src.domain.stage_choice import SWITCHES
     from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
     from src.services.curation.ingest_recipe import curation_recipe
 
     kind: Literal['library', 'workspace'] = 'library' if library else 'workspace'
-    everything = resolve_choice(kind, preset='full', faces_enabled=True)
+    everything = resolve_choice(kind, preset='full', allowed=SWITCHES)
     stages = everything.stages
     # what the project's processing choice leaves off, besides the policy: the crop vectors, then
     # the whole-photo vector as well (a detection-only project)
     crops_off = resolve_choice(
-        kind, stages=stages - {'embed_crops', 'clustering'}, faces_enabled=True
+        kind, stages=stages - {'embed_crops', 'clustering'}, allowed=SWITCHES
     )
     frame_and_crops_off = resolve_choice(
         kind,
         stages=stages - {'embed_crops', 'clustering', 'embed_frame', 'near_duplicates'},
-        faces_enabled=True,
+        allowed=SWITCHES,
     )
     policies: list[tuple[str, IngestPolicy, Any]] = [
         ('default', IngestPolicy(), everything),

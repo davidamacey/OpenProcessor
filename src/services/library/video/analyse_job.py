@@ -66,6 +66,7 @@ from src.services.library.video.analyse_window import (
     EndedTrack,
     EngineStill,
     Pick,
+    TrackBox,
     assemble_window,
 )
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -187,6 +188,9 @@ class Ports:
     still_key: Callable[[float], str]
     plan: RunChoice
     """The tasks of this run: what the request states, what each still runs, what the first window records."""
+    crop_encoder: str | None = None
+    """The served model of the library's crop encoder, the space the object tracks' vectors are made in; ``None``:
+    the library has no video-track space, so no track gets a vector."""
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
@@ -297,12 +301,14 @@ def build_request(
     priority: str,
     plan: RunChoice,
     tasks_version: int,
+    crop_encoder: str | None,
 ) -> pb.AnalyseRequest:
     """The ``Analyse`` request for the next stream: from the resume point (from 0 s for a run that has stored
     nothing of its own yet), the registered facts and the run's tasks, alone after two engine failures. An engine
     that takes a task statement (``tasks_version`` 2) is told the detector by name, its classes in the detector's
-    own labels and whether faces run; one that runs a fixed set (version 0) is told only the faces switch and the
-    interval, as the choice is that set (:func:`pick_replica` sees to it)."""
+    own labels, whether faces run and, with the detector, the library's crop encoder its object tracks' vectors are
+    made in (``None``: none); one that runs a fixed set (version 0) is told only the faces switch and the interval,
+    as the choice is that set (:func:`pick_replica` sees to it)."""
     tasks = plan.tasks
     request = pb.AnalyseRequest(
         video_ref=to_wire(facts.image_id),
@@ -325,6 +331,7 @@ def build_request(
                 run_objects=tasks.object_model is not None,
                 object_model=tasks.object_model or '',
                 classes=list(plan.labels),
+                crop_encoder=(crop_encoder or '') if tasks.object_model is not None else '',
             )
         )
     return request
@@ -405,6 +412,18 @@ def _objects(still: pb.Still) -> list[StillBox]:
     ]
 
 
+def _tracked_boxes(still: pb.Still) -> list[TrackBox]:
+    """The boxes of the still's objects that have a track (``0`` is the engine's no track), each with its class, its
+    place among the still's objects and its score."""
+    return [
+        TrackBox(
+            o.track_no, (o.box.x1, o.box.y1, o.box.x2, o.box.y2), o.class_name, ordinal, o.score
+        )
+        for ordinal, o in enumerate(still.objects)
+        if o.track_no
+    ]
+
+
 class _Window:
     """The stills of the window being read, analysed as they arrive."""
 
@@ -428,7 +447,16 @@ class _Window:
         if self._ports.plan.choice.keep_stills and isinstance(analysis, StillAnalysis):
             boxes = await self._registry_boxes([*_objects(still), *analysis.pose])
         self.stills.append(
-            EngineStill(still.t_s, still.jpeg, _tracked_faces(still), analysis, boxes)
+            EngineStill(
+                still.t_s,
+                still.jpeg,
+                _tracked_faces(still),
+                analysis,
+                boxes,
+                _tracked_boxes(still),
+                still.width,
+                still.height,
+            )
         )
 
     def check(self) -> None:
@@ -456,6 +484,7 @@ async def _window_end(
         still_key=ports.still_key,
         keep_stills=ports.plan.choice.keep_stills,
         keep_every_still=ports.plan.choice.runs('open_vocab'),
+        pick_vehicles=ports.plan.choice.runs('plates'),
     )
     await _store(ports, facts, state, assembled, first=first)
 
@@ -486,6 +515,7 @@ async def _read_stream(
     names: dict[str, str] = {}
     window = _Window(ports, names)
     state.seen_events = 0
+    state.carry.start_stream()
     async with contextlib.aclosing(
         ports.engine.analyse(url, request, event_wait_s=wait_s)
     ) as events:
@@ -576,6 +606,7 @@ async def _attempt(
             priority=priority,
             plan=ports.plan,
             tasks_version=status.tasks_version,
+            crop_encoder=ports.crop_encoder,
         )
         try:
             return await _stream_loading_model(ctx, ports, facts, state, url, request, status)

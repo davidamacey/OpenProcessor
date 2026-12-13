@@ -1,0 +1,512 @@
+# Route and job families that are not a load scenario, each with its reason (plan 18 section 6.2).
+#
+# route: `match` is an fnmatch pattern on "METHOD family", for example "POST {P}/train" (the family key of families.py).
+# job:   `match` is an fnmatch pattern on the Celery task name, or `queue` names a whole queue.
+# An exclusion applies only to the families no scenario covers; one that matches none of them is stale and fails
+# tests/bench/test_sqlaudit_load_plan.py, so a scenario that takes a family over forces its exclusion out.
+
+# ---------------------------------------------------------------- routes: not a user path under load
+
+[[route]]
+match = "GET /"
+reason = "The service banner: a constant answer with no SQL, hit by the front's own liveness checks."
+
+[[route]]
+match = "GET /live"
+reason = "Liveness probe answered by the Rust front with no SQL and no hop to the Python API."
+
+[[route]]
+match = "GET /ready"
+reason = "Readiness probe: one cheap check hit by the orchestrator, not a screen; measured by the health bench."
+
+[[route]]
+match = "GET /health"
+reason = "Health probe that touches Triton and the pool; polled by the orchestrator and measured by the health bench, not a user path."
+
+[[route]]
+match = "GET /metrics"
+reason = "Prometheus scrape of the process registry: read by the monitoring stack, not by a person."
+
+[[route]]
+match = "GET /connection_pool_info"
+reason = "An operator diagnostic of the pool; the audit reads the pool through pg_stat_activity (pass A) instead."
+
+[[route]]
+match = "* /v1"
+reason = "The /v1 twins mount the same handlers as the unversioned core routes, which are scenario rows or excluded here."
+
+[[route]]
+match = "POST /analyze"
+reason = "Needs a GPU model through the frame engine and runs no SQL worth a row; measured by the image-path benches."
+
+[[route]]
+match = "POST /detect"
+reason = "Needs a GPU model through the frame engine and runs no SQL worth a row; measured by the image-path benches."
+
+[[route]]
+match = "POST /embed"
+reason = "Needs a GPU model through the frame engine and runs no SQL worth a row; measured by the image-path benches."
+
+[[route]]
+match = "POST /faces"
+reason = "Needs a GPU model through the frame engine; the face vector search it ends in is a statement of the SQ2 inventory."
+
+[[route]]
+match = "POST /ocr"
+reason = "Needs a GPU model through the frame engine and runs no SQL worth a row; measured by the image-path benches."
+
+[[route]]
+match = "* /models"
+reason = "Triton model load, unload, export and upload: GPU and model-server administration, measured by the model-control benches."
+
+[[route]]
+match = "* /ingest"
+reason = "Core directory ingest and the upload path: measured by the ingest benches (the image path), not by request-rate load."
+
+[[route]]
+match = "* /persons"
+reason = "Core person clustering and merge over the face vectors: a job-sized action measured with the cluster benches."
+
+[[route]]
+match = "* /query"
+reason = "Core per-image delete and duplicate lookups on the legacy index tables; the read is a scenario row, the delete changes data."
+
+[[route]]
+match = "* /curation/notifications"
+reason = "A mail client's one-click unsubscribe (RFC 8058): a public single-row write, not a screen."
+
+# ---------------------------------------------------------------- routes: deletes and one-row updates
+
+[[route]]
+match = "DELETE *"
+reason = "Removes the row a later iteration would read; one delete by key, held by the per-statement plan tests of SQ4, not repeated under load."
+
+[[route]]
+match = "PATCH *"
+reason = "A one-row update by key of data the other users read; repeating it under load would change what they see. The statement has its plan test."
+
+[[route]]
+match = "PUT *"
+reason = "Replaces one revisioned document or one row by key; repeated writes would change what the readers see. The statement has its plan test."
+
+# ---------------------------------------------------------------- routes: accounts, backup, administration
+
+[[route]]
+match = "POST /curation/account"
+reason = "Account changes (password, passkey, API key, pin, device pairing): one-row writes with a reauth step, measured once by hand."
+
+[[route]]
+match = "POST /curation/admin"
+reason = "Creating and restoring users and sessions: an administrator's one-off actions, measured once by hand."
+
+[[route]]
+match = "POST /curation/shared"
+reason = "Writes on a shared album (comment, copy, leave) by a recipient; the recipient's reads are the scenario rows."
+
+[[route]]
+match = "POST /curation/backup"
+reason = "Backup run, verify and restore move the whole database and take the stack down; measured by the backup bench (queue backup)."
+
+[[route]]
+match = "POST /curation/serving_profiles"
+reason = "Writes a serving profile document and activates it, which reloads models: GPU administration."
+
+[[route]]
+match = "POST /curation/vlm"
+reason = "VLM endpoint documents and the local model choice: configuration writes, and the probe calls an external model."
+
+# ---------------------------------------------------------------- routes: configuration documents
+
+[[route]]
+match = "POST {P}/*_profiles"
+reason = "Creates, validates, clones or activates a revisioned configuration document: one row per call, no scan."
+
+[[route]]
+match = "POST {P}/*_presets"
+reason = "Activates a revisioned preset document: one row per call, no scan."
+
+[[route]]
+match = "POST {P}/prompt_packs"
+reason = "Creates, validates, tests, clones or activates a prompt pack document: one row per call (the test calls a model)."
+
+[[route]]
+match = "POST {P}/keymap"
+reason = "Validates or resets the keymap document: one row per call, no scan."
+
+[[route]]
+match = "POST {P}/processing"
+reason = "Previews the processing choice for a library or a video: a calculation over the document with no scan."
+
+# ---------------------------------------------------------------- routes: model work and background-job starts
+
+[[route]]
+match = "POST {P}/train"
+reason = "Starts a training run on the GPU trainer; GPU work, measured by the training bench (queue gpu_train)."
+
+[[route]]
+match = "POST {P}/bakeoff"
+reason = "Starts a bake-off on the evaluator GPU (queue gpu_eval); measured by the bake-off bench."
+
+[[route]]
+match = "POST {P}/vlm"
+reason = "Starts a VLM labelling batch on the model server; GPU work with its own bench."
+
+[[route]]
+match = "POST {P}/probe"
+reason = "Runs the segmenter probe on a GPU (queue gpu_probe)."
+
+[[route]]
+match = "POST {P}/open_vocab"
+reason = "Tests or starts open-vocabulary detection on the model server; GPU work."
+
+[[route]]
+match = "POST {P}/region_stage"
+reason = "Pauses or resumes the region stage workers: GPU model work that this request only switches."
+
+[[route]]
+match = "POST {P}/region_text"
+reason = "Starts a recognised-text reread or vote over crops on the GPU OCR model."
+
+[[route]]
+match = "POST {P}/reprocess"
+reason = "Starts a reprocess of images through the frame engine: GPU work measured by the image-path benches."
+
+[[route]]
+match = "POST {P}/pipeline"
+reason = "Starts, pauses or cancels the auto-label loop (GPU workers); the request writes one job row."
+
+[[route]]
+match = "POST {P}/assist"
+reason = "Starts an assisted-labelling run or loop on the VLM (queues jobs and assist_loop); GPU work."
+
+[[route]]
+match = "POST {P}/embedding"
+reason = "Builds, promotes or retires an embedding space: a re-embed on the GPU encoder and a vector index build."
+
+[[route]]
+match = "POST {P}/viz"
+reason = "Rebuilds the UMAP projection: a CPU job of minutes measured with the clustering bench."
+
+[[route]]
+match = "POST {P}/scores"
+reason = "Computes item scores as a background job over every item: measured by the job's own statements in pass B."
+
+[[route]]
+match = "POST {P}/select"
+reason = "Starts diverse selection as a background job over the vectors: measured by the job's statements in pass B."
+
+[[route]]
+match = "POST {P}/cluster"
+reason = "Rebuilds the UMAP for clustering as a background job: measured with the clustering bench."
+
+[[route]]
+match = "POST {P}/clusters"
+reason = "Starts a clustering run as a background job over the vectors: measured with the clustering bench."
+
+[[route]]
+match = "POST {P}/regions"
+reason = "Batch region state changes and false-positive centroid builds: bulk writes measured by the job's statements in pass B."
+
+[[route]]
+match = "POST {P}/near_duplicates"
+reason = "Starts a near-duplicate run (a background job over the vectors) or records a decision: measured by the job's statements."
+
+[[route]]
+match = "POST {P}/source_backfill"
+reason = "Starts a backfill job over every item; a one-off maintenance action."
+
+[[route]]
+match = "POST {P}/audit"
+reason = "Starts the label audit as a background job over every class; a one-off action."
+
+[[route]]
+match = "POST {P}/test_holdout"
+reason = "Freezes the test holdout: a one-off decision that changes which items the readers may use."
+
+[[route]]
+match = "POST {P}/datasets"
+reason = "Dataset import start, resume, undo and upload: a one-off bulk write of the importer, measured by the import bench."
+
+[[route]]
+match = "POST {P}/uploads"
+reason = "Direct upload of photos into a project: the ingest path, measured by the ingest benches."
+
+[[route]]
+match = "POST {P}/images"
+reason = "Adds items to or reprocesses one image: the ingest path, measured by the ingest benches."
+
+[[route]]
+match = "POST {P}/jobs"
+reason = "Retries one job by id: a one-row update of the job record."
+
+[[route]]
+match = "POST {P}/events"
+reason = "Publishes a project event to the stream: used by tests, not by a screen."
+
+[[route]]
+match = "POST {P}/label_ops"
+reason = "Accepts machine labels or adopts detector classes for many items: a bulk write (queue interactive) measured by the label-op bench."
+
+[[route]]
+match = "POST {P}/classes"
+reason = "Creates, merges, restores or deprecates a class: a registry write that changes names every labeller reads."
+
+[[route]]
+match = "POST {P}/archive"
+reason = "Archives the project: a project-level state change that takes it out of the lists."
+
+[[route]]
+match = "POST {P}/unarchive"
+reason = "Restores an archived project: a project-level state change."
+
+[[route]]
+match = "POST {P}/pause"
+reason = "Pauses the project's workers: a project-level state switch."
+
+[[route]]
+match = "POST {P}/resume"
+reason = "Resumes the project's workers: a project-level state switch."
+
+[[route]]
+match = "POST {P}/search"
+reason = "Searches a project by an uploaded image: the model encode dominates; the vector SQL is held by the SQ2 inventory."
+
+# ---------------------------------------------------------------- routes: library actions that start work or change data
+
+[[route]]
+match = "GET {P}/library/exports"
+reason = "Polls the result of a zip export job by its id; the id exists only after the export action ran."
+
+[[route]]
+match = "GET {P}/library/renders"
+reason = "Reads a rendered slideshow by id; the render is queued on the media_render queue and measured by library_bench_render.py."
+
+[[route]]
+match = "POST {P}/library/search"
+reason = "Natural-language ask and saved searches: the ask runs a model; the search reads themselves are scenario rows."
+
+[[route]]
+match = "POST {P}/library/videos"
+reason = "Video analysis, clip and playback preparation on the media queues and the video engine; measured by the video benches."
+
+[[route]]
+match = "POST {P}/library/tracks"
+reason = "GPX import, geotag and trash of tracks: one-off writes by the owner of the track."
+
+[[route]]
+match = "POST {P}/library/memories"
+reason = "Builds, refreshes and edits memories and renders them to MP4: jobs on the library and media_render queues."
+
+[[route]]
+match = "POST {P}/library/memories_ranking"
+reason = "Fits the memories ranking model as a background job; a one-off action."
+
+[[route]]
+match = "POST {P}/library/people"
+reason = "Merge, split, confirm, forget and purge of people: edits to the identity data the readers depend on."
+
+[[route]]
+match = "POST {P}/library/phone"
+reason = "Phone backup check, sync stream, hints and acknowledgements: the phone app's protocol, measured by the phone sync bench."
+
+[[route]]
+match = "POST {P}/library/media"
+reason = "Edits capture time, location, keywords and text of chosen photos: a metadata write queued as a job."
+
+[[route]]
+match = "POST {P}/library/trash"
+reason = "Empties the trash: a destructive bulk delete, measured once by hand."
+
+[[route]]
+match = "POST {P}/library/locked"
+reason = "Moves photos in or out of the locked folder: a write that changes what the readers see."
+
+[[route]]
+match = "POST {P}/library/exclusions"
+reason = "Creates, previews, sweeps and decides exclusion rules: a rule write that changes what the readers see."
+
+[[route]]
+match = "POST {P}/library/exports"
+reason = "Starts a zip export of chosen photos on the library queue; the export is read by id afterwards."
+
+[[route]]
+match = "POST {P}/library/prints"
+reason = "Creates, lays out and exports a print layout: render work on the interactive queue."
+
+[[route]]
+match = "POST {P}/library/shares"
+reason = "Creates and rotates share links: one-row writes by the owner."
+
+[[route]]
+match = "POST {P}/library/smart_albums"
+reason = "Creates a smart album or edits its members: a write that changes what the readers see."
+
+[[route]]
+match = "POST {P}/library/stacks"
+reason = "Creates stacks and sets the top photo: a write that changes what the readers see."
+
+[[route]]
+match = "POST {P}/library/events"
+reason = "Rebuilds the events: a background job over the whole timeline."
+
+[[route]]
+match = "POST {P}/library/calendar"
+reason = "Connects calendar accounts and syncs them with an external service: one-off setup."
+
+[[route]]
+match = "POST {P}/library/automations"
+reason = "Creates an automation rule: a one-row write; running one is a job."
+
+[[route]]
+match = "POST {P}/library/cameras"
+reason = "Sets a camera clock from a photo pair: a metadata write that queues a job."
+
+[[route]]
+match = "POST {P}/library/cleanup"
+reason = "Merges duplicate files: a destructive write measured once by hand."
+
+[[route]]
+match = "POST {P}/library/culling"
+reason = "Applies culling picks to many photos: a bulk write measured with the library write benches."
+
+[[route]]
+match = "POST {P}/library/encoder"
+reason = "Re-embeds the whole library with another encoder: a GPU job over every photo."
+
+[[route]]
+match = "POST {P}/library/health_report"
+reason = "Runs the library health report and dismisses findings: a background job and a one-row write."
+
+[[route]]
+match = "POST {P}/library/imports"
+reason = "Imports keywords or other metadata in batches: a one-off bulk write measured by the import bench."
+
+[[route]]
+match = "POST {P}/library/meanings"
+reason = "Builds the meanings (concept) index over the library on the GPU encoder: a background job."
+
+[[route]]
+match = "POST {P}/library/music"
+reason = "Uploads a music track for slideshows and analyses it: a media-queue job."
+
+[[route]]
+match = "POST {P}/library/operations"
+reason = "Undoes a library operation: a write that changes what the readers see."
+
+[[route]]
+match = "POST {P}/library/partners"
+reason = "Creates a sharing partner: a one-row write by the owner."
+
+[[route]]
+match = "POST {P}/library/plate_text"
+reason = "Edits or purges recognised plate text: a write on the owner's data."
+
+[[route]]
+match = "POST {P}/library/points"
+reason = "Installs the place-name data pack: a one-off download and load."
+
+[[route]]
+match = "POST {P}/library/quarantine"
+reason = "Restores a quarantined file: a one-row write."
+
+[[route]]
+match = "POST {P}/library/queues"
+reason = "Pauses, resumes or clears a worker queue: an operator action on the workers, not a screen read."
+
+[[route]]
+match = "POST {P}/library/send_to_project"
+reason = "Copies chosen photos into a curation project: a bulk write on the library queue."
+
+[[route]]
+match = "POST {P}/library/sidecars"
+reason = "Writes XMP sidecars next to the source files: file I/O on the library queue."
+
+[[route]]
+match = "POST {P}/library/stages"
+reason = "Runs one processing stage again over the library: a GPU job over every photo."
+
+[[route]]
+match = "POST {P}/library/statistics"
+reason = "Refreshes the statistics snapshot: a background job that the statistics read (a scenario row) shows."
+
+[[route]]
+match = "POST {P}/library/storage_tree"
+reason = "Rebuilds the storage tree snapshot: a background job that the storage tree read (a scenario row) shows."
+
+# ---------------------------------------------------------------- jobs: tasks that no scenario request starts
+
+[[job]]
+queue = "periodic"
+reason = "Scheduled by the beat process (sweeps, reapers, rollups, snapshots), not by a request; their statements are measured in pass B on the periodic worker."
+
+[[job]]
+queue = "gpu_train"
+reason = "GPU queue measured by its own bench (the training bench), not by request load."
+
+[[job]]
+queue = "gpu_export"
+reason = "GPU queue measured by its own bench (engine export and promotion), not by request load."
+
+[[job]]
+queue = "gpu_eval"
+reason = "GPU queue measured by its own bench (the bake-off), not by request load."
+
+[[job]]
+queue = "gpu_probe"
+reason = "GPU queue of the segmenter probe, measured by its own run, not by request load."
+
+[[job]]
+queue = "arbiter"
+reason = "The GPU arbiter's own loop, measured with the GPU placement tests, not by request load."
+
+[[job]]
+queue = "autolabel"
+reason = "The auto-label loop runs on GPU model servers and is measured by the auto-label bench."
+
+[[job]]
+queue = "assist_loop"
+reason = "The assisted-labelling loop runs on the VLM and is measured by the assist bench."
+
+[[job]]
+queue = "open_vocab"
+reason = "Open-vocabulary detection runs on a GPU model and is measured by its own bench."
+
+[[job]]
+queue = "media_remux"
+reason = "Video remux, storyboard and caption work on the media queues, measured by the video benches."
+
+[[job]]
+queue = "media_transcode"
+reason = "Video transcode and clip work on the media queues, measured by the video benches."
+
+[[job]]
+queue = "media_analyse"
+reason = "Video analysis on the video engine, measured by the video benches."
+
+[[job]]
+queue = "media_render"
+reason = "Memory slideshow rendering, measured by library_bench_render.py."
+
+[[job]]
+queue = "backup"
+reason = "Backup, verify and restore of the whole database, measured by the backup bench."
+
+[[job]]
+queue = "cluster"
+reason = "The clustering run is a job over all vectors, measured with the clustering bench and its own statements in pass B."
+
+[[job]]
+queue = "library_scan"
+reason = "Library scan, source scan and path repair read files from disk; measured by the scan benches."
+
+[[job]]
+queue = "interactive"
+reason = "Started by single actions (lookup, ask, print layout, label undo) whose statements the SQ2 inventory holds; not repeated under load."
+
+[[job]]
+queue = "library"
+reason = "Library jobs queued by one-off or owner actions (rebuilds, sweeps, exports, sends); measured by their statements in pass B."
+
+[[job]]
+queue = "jobs"
+reason = "Project jobs queued by one-off or operator actions (import, combine, reindex, selection, near duplicates); measured by their statements in pass B."

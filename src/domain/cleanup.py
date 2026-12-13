@@ -1,12 +1,13 @@
 """The rules of "keep the best, merge the rest": which stack is merged, its keeper, and what the keeper takes.
 
 Pure (chapter 9 ``INTERFACE.md`` section 6, "Merge"). A merge acts on whole stacks of reason ``near_copy``;
-an ``edited_copy`` stack is never a candidate (an edit is never "not the best" of its original). The keeper
+an ``edited_copy`` or ``raw_pair`` stack is never a candidate (an edit is never "not the best" of its original, nor a RAW of its JPEG). The keeper
 is the stack's top as the near-copy category shows it (the person's pick, else the best pick), and the
 spares are the members the category lists. Onto the keeper go the union of the spares' albums and keywords,
 the favourite when any member is one, the captions joined (distinct, in capture order) and a location only
 when the keeper has none and every located member agrees within :data:`AGREE_WITHIN_M`. A stack is skipped
-whole, with its reason, when another operation holds it (``locked``), when a member is in a trained model's
+whole, with its reason, when another operation holds it (``locked``), when it holds an edit with its original
+or a RAW with its still (``edited_copy``, ``raw_pair``), when a member is in a trained model's
 set (``model_used``), when it touches the frozen test holdout (``in_holdout``), or when a spare holds a
 person's culling pick (``person_pick``). Only a change is planned: a keeper that already has a value gets
 no claim for it, so the merge's undo never reverts something the merge did not set.
@@ -34,10 +35,11 @@ LARGE_VIDEO_BYTES = 500_000_000
 PERSON_PICK = 'pick'
 """``photo_state.pick`` of a photo a person marked as a pick in culling."""
 
-SkipReason = Literal['locked', 'edited_copy', 'model_used', 'in_holdout', 'person_pick']
+SkipReason = Literal['locked', 'edited_copy', 'raw_pair', 'model_used', 'in_holdout', 'person_pick']
 SKIP_REASONS: tuple[SkipReason, ...] = (
     'locked',
     'edited_copy',
+    'raw_pair',
     'model_used',
     'in_holdout',
     'person_pick',
@@ -98,16 +100,23 @@ def is_candidate(reason: str) -> bool:
 
 
 def skip_reason(
-    stack: StackView, *, locked: bool, protected: Collection[int], holds_edit: bool = False
+    stack: StackView,
+    *,
+    locked: bool,
+    protected: Collection[int],
+    holds_edit: bool = False,
+    holds_raw_pair: bool = False,
 ) -> SkipReason | None:
     """Why the stack is left whole, or ``None`` when it may be merged. ``protected`` holds the photo
     keys a trained model used; every member counts, the keeper too (a merge changes it). ``holds_edit``:
     two members are an edit and its original, whatever the group's reason says (an edit that joined a
-    near-copy group keeps that group's reason)."""
+    near-copy group keeps that group's reason). ``holds_raw_pair``: two members are a camera RAW and its
+    still of one shot (:func:`src.domain.raw_pairs.holds_pair`): one photo's two files are no duplicate."""
     members = (stack.keeper, *stack.spares)
     tests: dict[SkipReason, bool] = {
         'locked': locked,
         'edited_copy': holds_edit,
+        'raw_pair': holds_raw_pair,
         'model_used': any(m.photo_key in protected for m in members),
         # ``near_dup_groups.has_holdout`` is written by no code today, so this never holds: a library
         # has no holdout (its routes refuse the workspace holdout), so no library photo is in one.

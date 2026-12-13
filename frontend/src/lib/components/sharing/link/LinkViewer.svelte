@@ -12,6 +12,8 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { SharedPhoto, SharedPhotoDetail } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
+  import SharedPicture from '../SharedPicture.svelte';
+  import SharedVideo from '../SharedVideo.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { getLinkPhoto } from '$lib/api_sharing';
   import { formatInstant } from '$lib/format/date';
@@ -116,7 +118,7 @@
       onclick={() => (panel = !panel)}
       data-testid="link-viewer-details-toggle"
     />
-    {#if detail?.can_download && detail.download_url}
+    {#if photo?.media_kind !== 'video' && detail?.can_download && detail.download_url}
       <!-- eslint-disable svelte/no-navigation-without-resolve -- the file is served by the API, not a SvelteKit route -->
       <a
         class="btn btn-sm"
@@ -137,16 +139,27 @@
       class="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-card bg-surface-0"
     >
       {#if photo}
-        <img
-          class="max-h-full max-w-full object-contain"
-          src={resolveApiUrl(photo.preview_url)}
-          alt={photo.taken
-            ? `Photo taken ${formatInstant(photo.taken)}`
-            : `Photo ${index + 1}`}
-          width={photo.width}
-          height={photo.height}
-          data-testid="link-viewer-image"
-        />
+        {#if photo.media_kind === 'video' && photo.playback_url}
+          <SharedVideo
+            playbackUrl={photo.playback_url}
+            downloadUrl={photo.download_url}
+            label={photo.taken
+              ? `Video taken ${formatInstant(photo.taken)}`
+              : `Video ${index + 1}`}
+          />
+        {:else}
+          <SharedPicture
+            class="max-h-full max-w-full object-contain"
+            src={photo.preview_url}
+            pending={photo.picture_pending}
+            alt={photo.taken
+              ? `Photo taken ${formatInstant(photo.taken)}`
+              : `Photo ${index + 1}`}
+            width={photo.width}
+            height={photo.height}
+            data-testid="link-viewer-image"
+          />
+        {/if}
       {/if}
     </div>
     {#if panel}

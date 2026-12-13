@@ -149,6 +149,8 @@ FILTER_SPECS: dict[str, dict[str, Any]] = {
         _spec('include_test', 'bool', 'Include test-holdout items'),
         _spec('max_rank', 'integer', 'Largest boxes per image', min_=1),
         _spec('min_blur_ratio', 'number', 'Minimum clarity', min_=0.0),
+        _spec('min_box_sharpness', 'number', 'Minimum box sharpness', min_=0.0),
+        _spec('max_box_exposure', 'number', 'Maximum dark or bright share', min_=0.0, max_=1.0),
         _spec('min_mistakenness', 'number', 'Minimum mistakenness', min_=0.0),
         _spec('hide_near_duplicates', 'bool', 'Hide near-duplicates'),
         _spec('source', 'text', 'Ingest source tag'),

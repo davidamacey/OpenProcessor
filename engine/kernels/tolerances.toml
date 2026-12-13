@@ -436,10 +436,6 @@ max_scaled_excess = 1.0
 class = "fused"
 max_scaled_excess = 1.0
 
-# A gather: the value transpose copies FP16 values.
-[kernels.convmma_vtrans_f16]
-class = "exact"
-
 # The FP16 layers around the convolution (card P2.3, the FP16 lowering), under the same rule: the first
 # layer (27 FP32 products of a divided pixel), the depthwise convolution (9 FP32 products, SiLU, a
 # residual) and the max-blur pool (9 FP32 products of 2 x 2 maxima), each rounded once to FP16.

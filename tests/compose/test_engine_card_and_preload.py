@@ -37,6 +37,8 @@ def test_the_default_list_is_the_full_set_the_api_can_call() -> None:
         'yolov11_small_trt_end2end',
         'scrfd_10g_bnkps_uint8',
         'arcface_w600k_r50_uint8',
+        'facemesh_v2',
+        'blendshape_v2',
         'mobileclip2_s2_image_encoder',
         'mobileclip2_s2_text_encoder',
         'paddleocr_det_trt_uint8',

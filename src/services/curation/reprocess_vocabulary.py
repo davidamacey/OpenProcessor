@@ -39,9 +39,17 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
     'embed': ('Embeddings', 'Recompute the stored image, crop and region vectors.'),
     'faces': ('Faces', 'Find the faces of the photos whose face analysis is still waiting.'),
     'ocr': ('Text', 'Read the text of the photos whose text analysis is still waiting.'),
+    'expressions': (
+        'Blinks and smiles',
+        'Measure closed eyes and smiles on the faces of the photos that were stored without them.',
+    ),
     'signals': (
         'Colors and sharpness',
         'Measure colors, sharpness and exposure of the photos that were stored without them.',
+    ),
+    'focus': (
+        'Focus map',
+        'Make the map of where each photo is sharp for the photos that were stored without it.',
     ),
 }
 
@@ -60,6 +68,7 @@ FILTER_FIELD_LABELS: dict[str, str] = {
     'open_vocab_status': 'Open vocabulary status',
     'analysis_pending': 'Analysis waiting',
     'analysis_skipped': 'Analysis skipped by the processing choice',
+    'analysis_absent': 'Analysis never run',
 }
 
 JOB_STATUS_LABELS: dict[str, str] = {

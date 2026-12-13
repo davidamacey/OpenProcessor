@@ -137,7 +137,7 @@ fn pe_replays_the_eager_bytes(math: Math) {
         "the load captured them"
     );
     for size in BUCKETS {
-        let one = lower(&spec, size, Stop::Embedding).expect("lowers");
+        let one = lower(&spec, (size, size), Stop::Embedding).expect("lowers");
         let host = vit_rs::weights::build(&one.weights, &ckpt, &spec, one.bucket).expect("weights");
         let named: Vec<(String, Vec<f32>)> = one
             .weights
@@ -151,7 +151,7 @@ fn pe_replays_the_eager_bytes(math: Math) {
         for batch in 1..=MAX_BATCH {
             let input = images[..batch].concat();
             let want = eager(&card, (&one.program, &named), math, batch, &input);
-            let got = device.run(size, batch, &input).expect("a replay");
+            let got = device.run((size, size), batch, &input).expect("a replay");
             assert_eq!(
                 bits(&got),
                 bits(&want),

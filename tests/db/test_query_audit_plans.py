@@ -22,10 +22,12 @@ import _query_audit_world as audit
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies, rows_read, scanned
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import facet_sql
 from src.db.repos import (
+    job_stats_reads,
     jobs_reaper,
     library_place_reads,
     library_report,
@@ -38,16 +40,48 @@ from src.domain.ingest_class_sources import (
     OPEN_VOCAB_TARGET_CLASS_SOURCE,
     PROPAGATED_CLASS_SOURCE,
 )
-from src.services.periodic import job_stats
 
 
 pytestmark = pytest.mark.db
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    built = audit.build(conn)
+    return {
+        'project': str(built.project),
+        'before': str(built.before),
+        'after': str(built.after),
+        'analyser': built.analyser,
+    }
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'photo_capture',
+        'photo_state',
+        'faces',
+        'photo_places',
+        'jobs',
+        'events',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def world(pg) -> Iterator[tuple[psycopg.Connection[Any], audit.AuditWorld]]:
+    handle = seed_handle(pg, PG_SEED)
+    built = audit.AuditWorld(
+        uuid.UUID(handle['project']),
+        uuid.UUID(handle['before']),
+        uuid.UUID(handle['after']),
+        handle['analyser'],
+    )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        yield conn, audit.build(conn)
+        yield conn, built
 
 
 def _psycopg(statement: Any) -> str:
@@ -247,8 +281,8 @@ def test_the_job_gauges_read_the_open_rows_by_index_only(world) -> None:
     queued rows only: a third of the open rows ``ix_jobs_open`` holds)."""
     conn, _ = world
     for statement, index in (
-        (job_stats._COUNTS, 'ix_jobs_open'),
-        (job_stats._OLDEST, 'ix_jobs_queued'),
+        (job_stats_reads._COUNTS, 'ix_jobs_open'),
+        (job_stats_reads._OLDEST, 'ix_jobs_queued'),
     ):
         plan = _plan(conn, str(statement), {}, None)
         assert index in _index_names(plan), json.dumps(plan)[:600]
@@ -258,7 +292,7 @@ def test_the_job_gauges_read_the_open_rows_by_index_only(world) -> None:
 
 def test_the_failure_gauge_reads_the_last_days_finished_rows(world) -> None:
     conn, _ = world
-    plan = _plan(conn, str(job_stats._FAILED), {}, None)
+    plan = _plan(conn, str(job_stats_reads._FAILED), {}, None)
     assert 'ix_jobs_finished_at' in _index_names(plan), json.dumps(plan)[:600]
     _no_seq_scan(plan, 'jobs')
 

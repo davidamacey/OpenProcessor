@@ -255,6 +255,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
     ),
+    'photo_face_traits': (
+        'the expressions stage of ingest and backfill (plan 17, lane CQ7), with the face scores in one transaction',
+        'the eyes and smiling filters, the cull reasons and the memory smile share (lanes CQ8 and CQ9)',
+        'plan 17, sections 3.4 and 3.5',
+    ),
     'photo_files': (
         'none before phase 5 (the photo-library scanner)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
@@ -264,6 +269,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the places stage of the graph build',
         'the events job (the home model), the first-visit term and the trip titles',
         'memories knowledge graph',
+    ),
+    'photo_focus_grids': (
+        'the signals stage of ingest and backfill (plan 17, lane CQ7), beside photo_signals in one transaction',
+        'the focus route and the blur cause (lane CQ13)',
+        'plan 17, section 6',
     ),
     'photo_places': (
         'the place job (lane L-A6, src/services/library/places.py)',
@@ -424,6 +434,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the calendar sync (lanes L-C2a, L-C2b)',
         'the calendar routes and the sync (lanes L-C2a, L-C2b)',
         'chapter 5',
+    ),
+    'camera_clocks': (
+        'the camera clock route and its undo (plan 17, lane CQ12)',
+        'the photo fold, the cameras list and the apply job (plan 17, lane CQ12)',
+        'plan 17, section 8',
     ),
     'event_details': (
         'the event segmenter (lane L-C1)',
@@ -651,7 +666,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'v0.8.0',
     ),
     'phone_hints': (
-        'the hints route, one row per photo and kind (lane L-HN); the erasure of its photo removes it',
+        'the hints route, one row per photo and kind (lane L-HN); the erasure of its photo removes it, the faces purge removes its face quality hints and the text purge its text hints',
         "the photo's detail, which serves hints after the server's own values (lane L-HN)",
         'chapter 17',
     ),

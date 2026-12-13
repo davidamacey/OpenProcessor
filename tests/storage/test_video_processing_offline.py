@@ -1,4 +1,4 @@
-"""Revision 0075_video_processing with no database: the frozen lists, the statements and the models they must match.
+"""Revision 0077_video_processing with no database: the frozen lists, the statements and the models they must match.
 
 The expectations are written here from the plan (``docs/design/v080_rust/13_video_stage_choice_plan.md`` sections
 4.2, 4.12 and 4.13), never read from the revision. What needs a server (the columns and the index created, the stored
@@ -13,7 +13,7 @@ import re
 from sqlalchemy import DefaultClause
 
 from src.db.base import Base
-from src.db.migrations.schema_0075 import apply, changes
+from src.db.migrations.schema_0077 import apply, changes
 from src.db.models.analysis import AnalysisLedger
 from src.db.models.config import PROJECT_STATE_KEYS, ProjectSettings
 from src.db.models.library import LibraryVideo

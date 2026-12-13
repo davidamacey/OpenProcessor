@@ -5,7 +5,7 @@ from, as words (:mod:`~src.services.phone.title_facts`): never a picture, never 
 phone's small language model writes one line; the server keeps it as ``offered`` only while the memory is
 still at the revision the facts were read at. A draft is a suggestion: it becomes the title only when the
 person uses it, through the one title edit (:func:`~src.services.library.memories.edits.patch_memory`, a
-person's edit that undo takes back). ``OP_PHONE_TITLE_DRAFTS`` off refuses every route here.
+person's edit that undo takes back). ``OP_PHONE_TITLE_DRAFTS`` off (it is on by default) refuses every route here.
 """
 
 from __future__ import annotations

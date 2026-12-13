@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import uuid
 from typing import Any
 
 import _storage_seed as seed
@@ -23,6 +24,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import fill_item_summary, seed_plan_world
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -46,6 +48,43 @@ class Planned:
         self.conn, self.project, self.ids, self.rare = conn, project, ids, rare
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = seed_plan_world(conn)
+    one, two, rare = (
+        seed.analyser(conn, name='primary', version='1'),
+        seed.analyser(conn, name='primary', version='2'),
+        seed.analyser(conn, name='secondary', version='1'),
+    )
+    conn.execute(
+        'UPDATE item_state SET detector_analyser_id = CASE WHEN item_key %% 100 = 1 THEN %s '
+        'WHEN item_key %% 2 = 0 THEN %s ELSE %s END WHERE project_id = %s',
+        (rare, one, two, project),
+    )
+    conn.execute(
+        "UPDATE item_state SET excluded = true, excluded_reason = 'left_out_of_training', "
+        'class_validated = false WHERE project_id = %s AND item_key %% 100 = 0',
+        (project,),
+    )
+    # a frozen test set of one item in a hundred (a project that exports holds one): without it the
+    # planner reads the held-out side as one row and its choice of lookup turns on page costs
+    conn.execute(
+        'UPDATE item_state SET holdout = true WHERE project_id = %s AND item_key %% 100 = 50',
+        (project,),
+    )
+    # enough analysers that the identity index is the right read of the lookup
+    conn.execute(
+        "INSERT INTO analysers (kind, name, version, config_sha256) SELECT 'detector', "
+        "'bulk-' || g, '1', repeat('e', 64) FROM generate_series(1, 5000) g"
+    )
+    fill_item_summary(conn, project)
+    conn.execute('VACUUM ANALYZE item_state')
+    conn.execute('ANALYZE analysers')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items'))
+
+
 @pytest.fixture(scope='module')
 def planned(pg):
     with psycopg.connect(
@@ -58,36 +97,7 @@ def planned(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             project = row[0]
         else:
-            project = seed_plan_world(conn)
-            one, two, rare = (
-                seed.analyser(conn, name='primary', version='1'),
-                seed.analyser(conn, name='primary', version='2'),
-                seed.analyser(conn, name='secondary', version='1'),
-            )
-            conn.execute(
-                'UPDATE item_state SET detector_analyser_id = CASE WHEN item_key %% 100 = 1 THEN %s '
-                'WHEN item_key %% 2 = 0 THEN %s ELSE %s END WHERE project_id = %s',
-                (rare, one, two, project),
-            )
-            conn.execute(
-                "UPDATE item_state SET excluded = true, excluded_reason = 'left_out_of_training', "
-                'class_validated = false WHERE project_id = %s AND item_key %% 100 = 0',
-                (project,),
-            )
-            # a frozen test set of one item in a hundred (a project that exports holds one): without it the
-            # planner reads the held-out side as one row and its choice of lookup turns on page costs
-            conn.execute(
-                'UPDATE item_state SET holdout = true WHERE project_id = %s AND item_key %% 100 = 50',
-                (project,),
-            )
-            # enough analysers that the identity index is the right read of the lookup
-            conn.execute(
-                "INSERT INTO analysers (kind, name, version, config_sha256) SELECT 'detector', "
-                "'bulk-' || g, '1', repeat('e', 64) FROM generate_series(1, 5000) g"
-            )
-            fill_item_summary(conn, project)
-            conn.execute('VACUUM ANALYZE item_state')
-            conn.execute('ANALYZE analysers')
+            project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         by_size = conn.execute(
             'SELECT detector_analyser_id FROM item_state WHERE project_id = %s '
             'AND detector_analyser_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC',

@@ -31,7 +31,7 @@ neither is scored against DeepStream output. Exit status 1 when any pair is not 
 
 D1 (FP16 detector) adds, on COCO val2017: (a) mAP50-95 at most 0.3 point below both references (our FP32 and v0.7.0's
 TensorRT) and agreement at IoU 0.9 of at least 0.98 against both; (b) the MLPerf rule: FP16 mAP at least 99 % of our
-FP32 mAP (MLPerf's closed-division target); and the delta of ``op_frame_engine_model_fp16_fallbacks_total`` over the
+FP32 mAP (MLPerf's closed-division target); and the delta of ``op_frame_engine_model_fp16_non_finite_total`` over the
 run equal to 0. With an FP32 mAP near 0.47 the MLPerf 1 % is 0.0047, wider than the 0.3-point bar, so rule (b) never
 binds above an mAP of 0.30 and the 0.3-point bar decides.
 """
@@ -284,7 +284,7 @@ def d1_verdict(
     map_trt: float,
     agree_fp32: float,
     agree_trt: float,
-    fallbacks_delta: int,
+    non_finite_delta: int,
 ) -> dict[str, Any]:
     failures = []
     for label, ref in (('our FP32', map_fp32), ("v0.7.0's TensorRT", map_trt)):
@@ -302,9 +302,9 @@ def d1_verdict(
         failures.append(
             f'MLPerf rule: FP16 mAP is {map_fp16 / map_fp32:.4f} of FP32, below {MLPERF_RATIO}'
         )
-    if fallbacks_delta != 0:
+    if non_finite_delta != 0:
         failures.append(
-            f'op_frame_engine_model_fp16_fallbacks_total moved by {fallbacks_delta}, not 0 (fallbacks)'
+            f'op_frame_engine_model_fp16_non_finite_total moved by {non_finite_delta}, not 0 (non-finite images)'
         )
     return {'pass': not failures, 'failures': failures, 'bars': BARS}
 
@@ -374,7 +374,7 @@ def _cmd_d1(args: argparse.Namespace) -> int:
         map_trt=map_of(mtrt, 'trt'),
         agree_fp32=agreement(fp16, fp32, conf=args.conf),
         agree_trt=agreement(fp16, trt, conf=args.conf),
-        fallbacks_delta=args.fallbacks_delta,
+        non_finite_delta=args.non_finite_delta,
     )
     verdict['ap_small'] = {'fp16': m16.ap_small, 'fp32': m32.ap_small, 'trt': mtrt.ap_small}
     print(json.dumps(verdict, indent=2))
@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument('--fp16', type=Path, required=True)
     d.add_argument('--fp32', type=Path, required=True)
     d.add_argument('--trt', type=Path, required=True, help="v0.7.0's TensorRT outputs (stack B)")
-    d.add_argument('--fallbacks-delta', type=int, required=True)
+    d.add_argument('--non-finite-delta', type=int, required=True)
     d.add_argument('--conf', type=float, default=OPERATING_CONF)
     d.set_defaults(func=_cmd_d1)
     args = ap.parse_args(argv)

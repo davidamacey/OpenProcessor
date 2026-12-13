@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+# upsert kept as written: computed_at moves on every write, which the unchanged-row guard would skip
 SAVE_SQL = text(
     'INSERT INTO video_highlights (project_id, photo_key, start_s, end_s, score, reasons, method, computed_at) '
     'VALUES (:project, :photo_key, :start_s, :end_s, :score, :reasons, :method, now()) '

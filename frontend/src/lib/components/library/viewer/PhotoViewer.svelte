@@ -3,45 +3,46 @@
    * The photo viewer: one photo full screen over the library, its place in the served context
    * ("12 of 412"), a filmstrip of the photos around it and the acts of the photo (favourite,
    * pick, reject, trash, faces, zoom). The arrows and `[` `]` step through the context; Escape
-   * closes. The pictures are the served preview; the placeholder is the grey of the box until
-   * it arrives. The info panel is the caller's `info` snippet: a column beside the picture, or
+   * closes. The info panel is the caller's `info` snippet: a column beside the picture, or
    * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture. A video opens
    * in its pane (the player, its analysis, moments and people) in place of the picture; the zoom,
    * face and text acts belong to a flat picture and are not offered for it.
+   *
+   * A flat picture is a deep-zoom stage (`ViewerPicture`): the toolbar zooms it (out, in, Fit, and
+   * 100%, which is one photo pixel per screen pixel), and the focus key zooms to the next served
+   * target, the sharpest face first and then the subject. The bar is `ViewerToolbar`.
    */
   import { onMount, tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { displayPath } from '$components/library/bundles/bundleView';
-  import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
-  import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
-  import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
-  import DrawFace from '$components/library/viewer/DrawFace.svelte';
+  import FocusReadout from '$components/library/viewer/FocusReadout.svelte';
   import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
   import DrawPlateDialog from '$components/library/viewer/DrawPlateDialog.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
   import VideoPane from '$components/library/video/VideoPane.svelte';
   import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
   import PanoramaView from '$components/library/viewer/PanoramaView.svelte';
-  import PlateBoxes from '$components/library/plates/PlateBoxes.svelte';
-  import TextLayer from '$components/library/viewer/TextLayer.svelte';
+  import ViewerPicture from '$components/library/viewer/ViewerPicture.svelte';
+  import ViewerToolbar, {
+    type ZoomAct,
+  } from '$components/library/viewer/ViewerToolbar.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
-  import BackButton from '$components/ui/BackButton.svelte';
   import Button from '$components/ui/Button.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
+  import type { MenuItem } from '$components/ui/Menu.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { resolveApiUrl } from '$lib/api';
   import { getLibrarySettings } from '$lib/api_librarySettings';
-  import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
   import { preloadPictures } from '$lib/library/preloadPictures';
   import { isVideoDetail, mediaNoun } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
+  import { FocusOverlayState } from '$lib/library/focusOverlay.svelte';
   import { hasReadings } from '$lib/library/plateView';
   import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
@@ -49,7 +50,16 @@
   import { SLOTS } from '$lib/library/slots';
   import { contextOf, openAt, viewerBackWords } from '$lib/library/viewerContext';
   import { viewBeacon } from '$lib/library/viewBeacon';
+  import {
+    MAX_DEVICE_ZOOM,
+    nextTarget,
+    percentOfTrueSize,
+    type NormBox,
+    type Viewport,
+  } from '$lib/library/zoomPan';
   import { keymapStore } from '$stores/keymap.svelte';
+  import { libraryHistory } from '$stores/libraryHistory.svelte';
+  import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
     viewer: PhotoViewerState;
@@ -66,13 +76,23 @@
   }
   let { viewer, onclose, onstep, onact, busy, onretry, info }: Props = $props();
 
-  const MIN = 1;
-  const MAX = 4;
-  const STEP = 0.5;
-  let zoom = $state(1);
+  /** One press of Zoom in or out, and of `+` and `-`. */
+  const ZOOM_STEP = 1.5;
+  let picture: ViewerPicture | undefined = $state();
+  // What the stage last said about the zoom: the percent of true size and whether either end is reached.
+  let zoom = $state<{ percent: number | null; atFit: boolean; atMost: boolean }>({
+    percent: null,
+    atFit: true,
+    atMost: false,
+  });
+  // The target the focus key last went to (-1: none yet) and whether its label is shown.
+  let focusAt = $state(-1);
+  let focusShown = $state(false);
   let showFaces = $state(false);
   let showText = $state(false);
   let showPlates = $state(false);
+  // Where the photo is sharp: the served grid, read the first time the overlay is turned on.
+  const focusOverlay = new FocusOverlayState();
   // Drawing a face: the layer while the box is drawn, then the box waiting for a person.
   let drawing = $state(false);
   let drawn = $state<Box | null>(null);
@@ -128,12 +148,10 @@
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? infoBeside.current);
 
-  let stageW = $state(0);
-  let stageH = $state(0);
   let loaded = $state(false);
   // A 360 photo opens as a sphere; one the viewer cannot load as a sphere is shown flat.
   let panoramaFailed = $state(false);
-  const picture = new PictureLoad();
+  const pictureLoad = new PictureLoad();
   // The edited version shows first; the choice is this photo's and is not stored.
   let showOriginal = $state(false);
 
@@ -162,19 +180,17 @@
   const pictureUrl = $derived(
     detail ? resolveApiUrl(displayPath(detail, showOriginal)) : '',
   );
-  const aspect = $derived(detail ? detail.width / detail.height : 1.5);
-  // The picture fills the stage along its tighter side at zoom 1; zoom scales that box, and
-  // the stage scrolls when it grows past it.
-  const fit = $derived(Math.min(stageW, stageH * aspect));
-  const boxW = $derived(Math.max(0, fit * zoom));
-  const boxH = $derived(boxW / aspect);
   const name = $derived(detail?.title || detail?.file_name || 'Photo');
+  const targets = $derived(detail?.focus ?? []);
 
-  // A new photo starts unzoomed; its faces are asked for again.
+  // A new photo starts at fit; its faces are asked for again.
   $effect(() => {
     const opened = openedId;
     const leave = opened ? viewBeacon.noteAfterDwell(opened) : undefined;
-    zoom = 1;
+    zoom = { percent: null, atFit: true, atMost: false };
+    focusAt = -1;
+    focusShown = false;
+    focusOverlay.reset();
     showFaces = false;
     showText = false;
     // A list narrowed by a plate text opens each photo at its plates.
@@ -187,14 +203,14 @@
     showOriginal = false;
     loaded = false;
     panoramaFailed = false;
-    picture.reset();
+    pictureLoad.reset();
     // Leaving before the dwell is over drops the view: a plain load writes nothing.
     return leave;
   });
   // The other version of the photo is another picture: a failure of the first is not its.
   $effect(() => {
     void showOriginal;
-    picture.reset();
+    pictureLoad.reset();
     loaded = false;
   });
 
@@ -212,7 +228,6 @@
         ? 'The photo did not load, so there is nothing to act on'
         : 'Available once the photo has loaded',
   );
-  const annotations = $derived(detail?.annotations);
   const faceCount = $derived(detail?.faces.length ?? 0);
   const hasText = $derived(detail?.has_text_lines ?? false);
   // The plates toggle is offered only for a photo the plate pass read plates in.
@@ -223,7 +238,65 @@
   });
   const glyph = (id: string) => keymapStore.glyph(id);
 
+  function onzoomed(viewport: Viewport, scale: number): void {
+    const dpr = window.devicePixelRatio || 1;
+    zoom = {
+      percent: percentOfTrueSize(scale, dpr),
+      atFit: viewport.rel <= 1.001,
+      atMost: scale >= MAX_DEVICE_ZOOM / dpr - 1e-6,
+    };
+  }
+
+  /** The whole photo in view. */
+  export function fit(): void {
+    focusAt = -1;
+    focusShown = false;
+    picture?.fit();
+  }
+  /** Zooms to the next served target at true size: the sharpest face first, then the subject. */
+  export function focusNext(): void {
+    if (!flat || targets.length === 0) return;
+    focusAt = nextTarget(focusAt, targets.length);
+    focusShown = true;
+    picture?.focus(targets[focusAt]!.box as unknown as NormBox);
+  }
+  function zoomed(act: ZoomAct): void {
+    if (act === 'in') picture?.zoomBy(ZOOM_STEP);
+    else if (act === 'out') picture?.zoomBy(1 / ZOOM_STEP);
+    else if (act === 'true') {
+      focusShown = false;
+      picture?.trueSize();
+    } else if (act === 'fit') fit();
+    else focusNext();
+  }
+
+  /** Turns the focus overlay on or off (the key `o`). */
+  export async function toggleFocusOverlay(): Promise<void> {
+    if (!flat || !detail) return;
+    if (focusOverlay.status !== 'absent') await focusOverlay.toggle(detail.image_id);
+    // No grid yet, or the read failed: say so in the server's words, never nothing.
+    if (focusOverlay.error) toastStore.error(focusOverlay.error);
+  }
+
+  function toggled(
+    what: 'faces' | 'plates' | 'text' | 'draw' | 'lookup' | 'info' | 'overlay',
+  ): void {
+    if (what === 'overlay') void toggleFocusOverlay();
+    else if (what === 'faces') showFaces = !showFaces;
+    else if (what === 'plates') showPlates = !showPlates;
+    else if (what === 'text') showText = !showText;
+    else if (what === 'draw') drawing = !drawing;
+    else if (what === 'lookup') lookingUp = true;
+    else infoOpen = !infoShown;
+  }
+
   const more = $derived<MenuItem[]>([
+    {
+      id: 'history',
+      label: 'History',
+      icon: 'history',
+      onselect: () => libraryHistory.show(),
+    },
     {
       id: 'pick',
       label: 'Mark as pick',
@@ -274,22 +347,28 @@
             id: 'zoom-in',
             label: 'Zoom in',
             icon: 'zoom-in' as const,
-            disabled: zoom >= MAX,
-            onselect: () => zoomBy(STEP),
+            disabled: zoom.atMost,
+            onselect: () => zoomed('in'),
           },
           {
             id: 'zoom-out',
             label: 'Zoom out',
             icon: 'zoom-out' as const,
-            disabled: zoom <= MIN,
-            onselect: () => zoomBy(-STEP),
+            disabled: zoom.atFit,
+            onselect: () => zoomed('out'),
           },
           {
-            id: 'zoom-reset',
-            label: 'Fit to screen (100%)',
+            id: 'zoom-fit',
+            label: 'Fit',
             icon: 'maximize' as const,
-            disabled: zoom === MIN,
-            onselect: () => (zoom = MIN),
+            disabled: zoom.atFit,
+            onselect: () => zoomed('fit'),
+          },
+          {
+            id: 'zoom-true',
+            label: '100%',
+            icon: 'zoom-in' as const,
+            onselect: () => zoomed('true'),
           },
         ]
       : []),
@@ -329,9 +408,15 @@
     return `Open photo ${(at + i - here + 1).toLocaleString()} of ${total}`;
   }
 
-  function zoomBy(delta: number): void {
-    zoom = Math.min(MAX, Math.max(MIN, zoom + delta));
-  }
+  const position = $derived(
+    viewer.position !== null && viewer.total !== null
+      ? `${viewer.position + 1} of ${
+          viewer.totalCapped
+            ? `${viewer.total.toLocaleString()}+`
+            : viewer.total.toLocaleString()
+        }`
+      : null,
+  );
 
   function onkeydown(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -339,16 +424,16 @@
     if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (document.querySelector('[role=dialog][data-dialog=edit]')) return;
     if (!flat) return;
-    if (e.key === '+' || e.key === '=') zoomBy(STEP);
-    else if (e.key === '-') zoomBy(-STEP);
-    else if (e.key === '0') zoom = 1;
+    if (e.key === '+' || e.key === '=') zoomed('in');
+    else if (e.key === '-') zoomed('out');
     else return;
     e.preventDefault();
   }
 
-  const BAR = 'touch:min-h-11';
-  const favouriteLabel = $derived(
-    annotations?.favourite ? ACT_LABELS.unfavourite : ACT_LABELS.favourite,
+  const plateBoxes = $derived(
+    showPlates && hasPlates && plateReadings.imageId === openedId
+      ? plateReadings.readings
+      : null,
   );
 </script>
 
@@ -363,169 +448,42 @@
   panelClass="flex h-full w-full flex-col bg-surface-0"
   data-testid="photo-viewer"
 >
-  <div
-    class="flex shrink-0 items-center gap-1 border-b border-line bg-surface-1 px-2 py-1.5 md:gap-2 md:px-3"
-  >
-    <BackButton
-      label={viewerBackWords(contextOf(page.url))}
-      shortcut={glyph('library.escape')}
-      onback={onclose}
-      data-testid="viewer-close"
-    />
-    <div class="min-w-0 flex-1">
-      <!-- No class on the h1: a page title is PageHeader's, and this frame is the page. -->
-      <div class="text-title font-semibold text-fg-1">
-        <h1
-          style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
-          title={name}
-        >
-          {name}
-        </h1>
-      </div>
-      {#if viewer.position !== null && viewer.total !== null}
-        <p class="text-meta text-fg-3 tabular-nums" data-testid="viewer-position">
-          {viewer.position + 1} of {viewer.totalCapped
-            ? `${viewer.total.toLocaleString()}+`
-            : viewer.total.toLocaleString()}
-        </p>
-      {/if}
-    </div>
-    {#if flat}
-      <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="zoom-out"
-          aria-label="Zoom out"
-          title={noPhoto ?? 'Zoom out'}
-          disabled={!detail || zoom <= MIN}
-          disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
-          onclick={() => zoomBy(-STEP)}
-        />
-        <span
-          class="w-12 text-center text-meta text-fg-2 tabular-nums"
-          data-testid="viewer-zoom"
-        >
-          {Math.round(zoom * 100)}%
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="zoom-in"
-          aria-label="Zoom in"
-          title={noPhoto ?? 'Zoom in'}
-          disabled={!detail || zoom >= MAX}
-          disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
-          onclick={() => zoomBy(STEP)}
-        />
-      </div>
-    {/if}
-    <Button
-      variant="ghost"
-      icon="favourite"
-      aria-label={favouriteLabel}
-      aria-pressed={annotations?.favourite ?? false}
-      title={noPhoto ?? `${favouriteLabel} (${glyph('library.favourite')})`}
-      class="{BAR} {annotations?.favourite ? 'text-danger-text' : ''}"
-      loading={busy === 'favourite' || busy === 'unfavourite'}
-      disabled={!detail ||
-        (busy !== null && busy !== 'favourite' && busy !== 'unfavourite')}
-      data-testid="viewer-favourite"
-      onclick={() => onact('favourite')}
-    />
-    {#if flat}
-      <Button
-        variant="ghost"
-        icon="faces"
-        aria-label={showFaces ? 'Hide faces' : 'Show faces'}
-        aria-pressed={showFaces}
-        title={!detail
-          ? noPhoto
-          : faceCount === 0
-            ? 'No faces were found in this photo'
-            : showFaces
-              ? 'Hide faces'
-              : `Show faces (${plural(faceCount, 'face')})`}
-        class="{BAR} {showFaces ? 'text-info-text' : ''}"
-        disabled={!detail || faceCount === 0}
-        data-testid="viewer-faces"
-        onclick={() => (showFaces = !showFaces)}
-      />
-      <Button
-        variant="ghost"
-        icon="square-dashed"
-        aria-label="Add a face"
-        aria-pressed={drawing}
-        title={noPhoto ?? 'Draw a box round a face the detector missed'}
-        class="max-md:hidden {BAR} {drawing ? 'text-info-text' : ''}"
-        disabled={!detail}
-        data-testid="viewer-draw-face"
-        onclick={() => (drawing = !drawing)}
-      />
-    {/if}
-    {#if hasPlates && flat}
-      <Button
-        variant="ghost"
-        icon="car"
-        aria-label={showPlates ? 'Hide plates' : 'Show plates'}
-        aria-pressed={showPlates}
-        title={showPlates ? 'Hide plates' : 'Show the plates read in this photo'}
-        class="{BAR} {showPlates ? 'text-info-text' : ''}"
-        data-testid="viewer-plates"
-        onclick={() => (showPlates = !showPlates)}
-      />
-    {/if}
-    {#if hasText && flat}
-      <Button
-        variant="ghost"
-        icon="type"
-        aria-label={showText ? 'Stop selecting text' : 'Select text'}
-        aria-pressed={showText}
-        title={showText ? 'Stop selecting text' : 'Select the text in this photo'}
-        class="{BAR} {showText ? 'text-info-text' : ''}"
-        data-testid="viewer-text"
-        onclick={() => (showText = !showText)}
-      />
-    {/if}
-    {#if lookupAvailable && !video}
-      <Button
-        variant="ghost"
-        icon="look-up"
-        aria-label="What is this?"
-        aria-pressed={lookingUp}
-        title={noPhoto ?? 'Ask what this photo shows'}
-        class="max-md:hidden {BAR} {lookingUp ? 'text-info-text' : ''}"
-        disabled={!detail}
-        data-testid="viewer-lookup"
-        onclick={() => (lookingUp = true)}
-      />
-    {/if}
-    {#if info}
-      <Button
-        variant="ghost"
-        icon="info"
-        aria-label={infoShown
-          ? `Hide the ${noun} information`
-          : `Show the ${noun} information`}
-        aria-pressed={infoShown}
-        title={noPhoto ??
-          (infoShown ? `Hide the ${noun} information` : `Show the ${noun} information`)}
-        disabled={!detail}
-        class={BAR}
-        data-testid="viewer-info-toggle"
-        onclick={() => (infoOpen = !infoShown)}
-      />
-    {/if}
-    <Menu
-      label="More"
-      items={more}
-      align="end"
-      triggerClass="btn btn-ghost {BAR}"
-      triggerTestid="viewer-more"
-      disabled={!detail}
-      disabledReason={noPhoto}
-    />
-  </div>
+  <ViewerToolbar
+    {detail}
+    {name}
+    backLabel={viewerBackWords(contextOf(page.url))}
+    {position}
+    {flat}
+    {video}
+    {noun}
+    {noPhoto}
+    {busy}
+    zoomPercent={zoom.percent}
+    atFit={zoom.atFit}
+    atMost={zoom.atMost}
+    focusCount={targets.length}
+    {faceCount}
+    {hasPlates}
+    {hasText}
+    {lookupAvailable}
+    hasInfo={!!info}
+    {infoShown}
+    {showFaces}
+    {showPlates}
+    {showText}
+    showOverlay={focusOverlay.shown}
+    overlayLoading={focusOverlay.status === 'loading'}
+    overlayWhy={focusOverlay.status === 'absent'
+      ? (focusOverlay.error ?? undefined)
+      : undefined}
+    {drawing}
+    {lookingUp}
+    {more}
+    {onclose}
+    onact={() => onact('favourite')}
+    onzoom={zoomed}
+    ontoggle={toggled}
+  />
 
   {#each SLOTS['viewer.banner'] as Banner, i (i)}
     {#if detail}<Banner photo={detail} />{/if}
@@ -533,12 +491,7 @@
 
   <div class="flex min-h-0 flex-1">
     <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div
-        class="relative min-h-0 flex-1 overflow-auto"
-        bind:clientWidth={stageW}
-        bind:clientHeight={stageH}
-        data-testid="viewer-stage"
-      >
+      <div class="relative min-h-0 flex-1 overflow-auto" data-testid="viewer-stage">
         {#if viewer.status === 'failed'}
           <div
             class="flex size-full min-h-full items-center justify-center p-6 max-md:px-14"
@@ -573,69 +526,43 @@
             </div>
           {/key}
         {:else}
-          <div class="flex min-h-full min-w-full">
-            <div
-              class="relative m-auto shrink-0 bg-surface-2"
-              style:width="{boxW}px"
-              style:height="{boxH}px"
-            >
-              {#key picture.attempt}
-                <img
-                  src={pictureUrl}
-                  alt={name}
-                  class="size-full object-contain transition-opacity duration-150 {loaded
-                    ? 'opacity-100'
-                    : 'opacity-0'}"
-                  fetchpriority="high"
-                  decoding="async"
-                  data-testid="viewer-image"
-                  onload={() => (loaded = true)}
-                  onerror={() => void picture.failed(pictureUrl)}
-                />
-              {/key}
-              {#if picture.failure}
-                <div
-                  class="absolute inset-0 flex items-center justify-center overflow-auto p-4"
-                  data-testid="viewer-picture-failed"
-                >
-                  <div class="w-full max-w-md">
-                    <ErrorState
-                      title="This photo could not be shown"
-                      message={picture.failure.message}
-                      onretry={() => picture.retry()}
-                    />
-                  </div>
-                </div>
-              {/if}
-              <MotionPlayer photo={detail} />
-              <VersionToggle
-                photo={detail}
+          <div class="absolute inset-0">
+            {#key detail.image_id}
+              <ViewerPicture
+                bind:this={picture}
+                {detail}
+                {name}
+                picture={pictureLoad}
                 {showOriginal}
-                ontoggle={() => (showOriginal = !showOriginal)}
+                {showFaces}
+                {showText}
+                focusMap={focusOverlay.shown ? focusOverlay.map : null}
+                plates={plateBoxes}
+                drawingFace={drawing}
+                drawingPlate={plateReadings.drawing}
+                {plateSubject}
+                onloaded={() => (loaded = true)}
+                ontoggleoriginal={() => (showOriginal = !showOriginal)}
+                onviewport={onzoomed}
+                ongesture={() => (focusShown = false)}
+                onfaceconfirm={(box) => (drawn = box)}
+                onfacecancel={() => void stopDrawing()}
+                onplateconfirm={(box) => (drawnPlate = box)}
+                onplatecancel={() => (plateReadings.drawing = false)}
               />
-              {#if showText}
-                <TextLayer imageId={openedId} width={boxW} height={boxH} />
-              {/if}
-              {#if drawing}
-                <DrawFace
-                  onconfirm={(box) => (drawn = box)}
-                  oncancel={() => void stopDrawing()}
-                />
-              {/if}
-              {#if plateReadings.drawing}
-                <DrawFace
-                  subject={plateSubject}
-                  onconfirm={(box) => (drawnPlate = box)}
-                  oncancel={() => (plateReadings.drawing = false)}
-                />
-              {/if}
-              {#if showFaces}
-                <FaceBoxes faces={detail.faces} />
-              {/if}
-              {#if showPlates && hasPlates && plateReadings.imageId === openedId}
-                <PlateBoxes readings={plateReadings.readings} />
-              {/if}
-            </div>
+            {/key}
+            {#if focusOverlay.shown && focusOverlay.map}
+              <FocusReadout map={focusOverlay.map} />
+            {/if}
+            {#if focusShown && targets[focusAt]}
+              <p
+                class="absolute bottom-3 left-3 rounded-chip bg-surface-3 px-2 py-1 text-meta text-fg-1"
+                role="status"
+                data-testid="viewer-focus-label"
+              >
+                {targets[focusAt]!.label}
+              </p>
+            {/if}
           </div>
         {/if}
       </div>
@@ -687,6 +614,8 @@
               id: t.id,
               label: stripLabel(i),
               thumbUrl: t.thumbUrl && resolveApiUrl(t.thumbUrl),
+              redact: t.redact.redact,
+              redactPending: t.redact.redact_pending,
             }))}
             focusedId={viewer.activeId || null}
             navLabel="Photos around this one"

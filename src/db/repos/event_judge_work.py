@@ -37,6 +37,7 @@ _KEYS = ARRAY(BigInteger())
 
 # One row per photo and kind (pk_analysis_ledger); the write always moves updated_at, which is the
 # version close_seen compares.
+# upsert kept as written: resets state to pending and moves updated_at on every write
 _OPEN = text(
     """INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state, reason, updated_at)
 SELECT k, :project, :kind, :analyser, 'pending', :reason, clock_timestamp()

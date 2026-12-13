@@ -208,7 +208,7 @@ get_batch_sizes_string() {
         minimal)
             echo "4, 8, 16"
             ;;
-        small)
+        small | library)
             echo "4, 8, 16"
             ;;
         standard)

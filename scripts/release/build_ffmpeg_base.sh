@@ -16,13 +16,13 @@
 #   2. builder/makeimage.sh linux64 gpl (the toolchain and dependency image; about 1 h 40 on 12 CPUs)
 #   3. builder/build.sh linux64 gpl (the ffmpeg compile; about 9 min)
 #   4. checks `ffmpeg -buildconf` has no fdk-aac and no nonfree, then builds the FROM-scratch image
-#      holding /ffmpeg and /COPYING.GPLv3 under the local tag
+#      holding /ffmpeg, /ffprobe and /COPYING.GPLv3 under the local tag
 # An image of that tag that already exists is kept (exit 0, no work) unless --force is given.
 #
 # Usage: build_ffmpeg_base.sh [--force] [--prepare-only] [--package-only TARBALL] [--help]
 #   --prepare-only        stop after step 1 and print the prepared source folder
 #   --package-only FILE   skip steps 2 and 3; FILE is the builder's portable tar.xz
-# Env:   FFMPEG_BASE_IMAGE      the local tag (default op-local/ffmpeg-base:8.1.3-2-nofdk)
+# Env:   FFMPEG_BASE_IMAGE      the local tag (default op-local/ffmpeg-base:8.1.3-2-nofdk-probe)
 #        OP_FFMPEG_BUILD_DIR    work folder (default <repo>/cache/ffmpeg-build; about 5 GB; git-ignored)
 #        OP_FFMPEG_BUILD_TIMEOUT  seconds allowed per builder step (default 21600)
 #        DOCKER_BIN             docker client (default docker)
@@ -38,7 +38,7 @@ STRIPPED_SCRIPT="builder/scripts.d/50-fdk-aac-stripped.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
-IMAGE="${FFMPEG_BASE_IMAGE:-op-local/ffmpeg-base:${VERSION}-nofdk}"
+IMAGE="${FFMPEG_BASE_IMAGE:-op-local/ffmpeg-base:${VERSION}-nofdk-probe}"
 WORK="${OP_FFMPEG_BUILD_DIR:-$REPO_ROOT/cache/ffmpeg-build}"
 STEP_TIMEOUT="${OP_FFMPEG_BUILD_TIMEOUT:-21600}"
 
@@ -117,14 +117,19 @@ package() {
     local pkg="$WORK/pkg"
     rm -rf "$pkg"
     mkdir -p "$pkg"
-    # Only ffmpeg is kept: nothing calls ffprobe (stream facts come from ExifTool).
-    python3 -I -c "import sys, tarfile; tarfile.open(sys.argv[1]).extract('ffmpeg', sys.argv[2], filter='data')" \
-        "$TARBALL" "$pkg"
-    [[ -x "$pkg/ffmpeg" ]] || die "$TARBALL has no executable ffmpeg"
+    # ffmpeg and ffprobe are kept: the video burn-in of shares (plan 15 section 4.11) reads packet timestamps,
+    # keyframe flags and payload hashes with ffprobe, which no stored fact holds (stream facts come from ExifTool).
+    local tool
+    for tool in ffmpeg ffprobe; do
+        python3 -I -c "import sys, tarfile; tarfile.open(sys.argv[1]).extract(sys.argv[3], sys.argv[2], filter='data')" \
+            "$TARBALL" "$pkg" "$tool"
+        [[ -x "$pkg/$tool" ]] || die "$TARBALL has no executable $tool"
+    done
     cp "$SRC/COPYING.GPLv3" "$pkg/COPYING.GPLv3"
 
     local conf
     conf="$("$pkg/ffmpeg" -hide_banner -buildconf)" || die "the built ffmpeg does not run on this host"
+    "$pkg/ffprobe" -hide_banner -version > /dev/null || die "the built ffprobe does not run on this host"
     if grep -qiE 'fdk|nonfree' <<< "$conf"; then
         die "the built ffmpeg still names fdk-aac or nonfree in its configuration"
     fi
@@ -147,6 +152,7 @@ LABEL org.opencontainers.image.title="ffmpeg-base" \\
       io.openprocessor.ffmpeg.builder-commit="${COMMIT}" \\
       io.openprocessor.ffmpeg.build="linux64 gpl, built without libfdk-aac (${STRIPPED_SCRIPT} removed)"
 COPY ffmpeg /ffmpeg
+COPY ffprobe /ffprobe
 COPY COPYING.GPLv3 /COPYING.GPLv3
 EOF
     "$DOCKER_BIN" build --tag "$IMAGE" "$pkg"

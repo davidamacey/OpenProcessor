@@ -80,6 +80,8 @@ export type CurationEvent =
 
 export interface CurationEventSubscribeOptions {
   topic?: string;
+  /** The event names to listen for, instead of the crop and config ones. */
+  types?: string[];
   class_id?: number;
   onEvent: (event: CurationEvent) => void;
   onError?: (err: Event | Error) => void;
@@ -246,7 +248,7 @@ export function subscribeCurationEvents(
   if (opts.class_id != null) url.searchParams.set('class_id', String(opts.class_id));
   return openStream({
     url: url.toString(),
-    eventTypes: knownEventTypes,
+    eventTypes: () => opts.types ?? knownEventTypes(),
     onFrame: (_type, payload) => opts.onEvent(payload as CurationEvent),
     onError: opts.onError,
     onOpen: opts.onOpen,
@@ -262,6 +264,28 @@ export function subscribeConfigEvents(
   return subscribeCurationEvents({
     topic: 'config',
     onEvent,
+    onResync,
+  });
+}
+
+/** `library.changed`: an ingest commit added, changed or removed library photos. `revision` is the
+ *  one the timeline endpoint serves; the page reads the library again rather than apply it. */
+export interface LibraryChangedEvent {
+  revision: number;
+  added: number;
+  kind: 'photos';
+}
+
+/** The project's `library` topic. `onResync` runs on a server `reset` and after a reconnect that
+ *  lost the replay cursor: the page cannot know what it missed, so it reads again. */
+export function subscribeLibraryEvents(
+  onChanged: (event: LibraryChangedEvent) => void,
+  onResync?: () => void,
+): CurationEventSubscription {
+  return subscribeCurationEvents({
+    topic: 'library',
+    types: ['library.changed'],
+    onEvent: (event) => onChanged(event as unknown as LibraryChangedEvent),
     onResync,
   });
 }

@@ -184,6 +184,7 @@ impl<D: Device> Work<'_, D> {
             warps,
             blur: blur.unwrap_or_default(),
             blur_stage: FACE_BLUR,
+            exposure: false,
             signals: None,
             request: Arc::clone(&self.request),
         };

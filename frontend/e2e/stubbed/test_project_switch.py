@@ -17,7 +17,7 @@ import re
 from fixtures.contract import crop_label_written
 from fixtures.wire import make_item, project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS, review_url
-from harness.waits import expect_handled, wait_for_paint
+from harness.waits import expect_handled, press_until_visible, wait_for_paint
 
 
 API_PREFIX = '/curation'
@@ -149,8 +149,9 @@ def test_switching_moves_requests_to_the_other_prefix_and_resets_undo(stub, page
 
     # Z: the undo stack was reset on the switch — nothing to revert, and
     # no undo request on either prefix.
-    page.keyboard.press('z')
-    page.get_by_text('Nothing to undo.').first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    # The project's keys register a tick after the item renders, so press until the toast shows
+    # (Z with an empty stack changes nothing, so a repeat is harmless).
+    press_until_visible(page, 'z', page.get_by_text('Nothing to undo.').first)
     assert undo_calls == [], f"Z must not revert the previous project's write: {undo_calls}"
 
     first_beta = next(i for i, p in enumerate(sent) if p.startswith(BETA_PREFIX))

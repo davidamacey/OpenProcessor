@@ -91,6 +91,8 @@ CATALOGUE: tuple[Entry, ...] = (
         'photo_files',
         'photo_derivatives',
         'photo_signals',
+        'photo_face_traits',
+        'photo_focus_grids',
         'photo_colours',
         'photo_places',
         'photo_search',
@@ -244,9 +246,13 @@ FILES = (
 )
 
 # Plate text (chapter 5): tables whose every row of a project goes when the project's
-# plate text is purged, as (table, key column) with the key the chunks are taken in. Empty in
-# chapter 4; later chapters append their own tables and nothing else.
-PLATE_TEXT_TABLES: tuple[Entry, ...] = ()
+# plate text is purged, as (table, key column) with the key the chunks are taken in. Plan 15 lists the readings of video
+# still boxes and the person's known vehicles (their plate text). The runner also deletes the project's ``region`` still
+# boxes and its alerts found by plate text (``runner.erase_plate_text``), which no listed table holds by key alone.
+PLATE_TEXT_TABLES: tuple[Entry, ...] = (
+    Entry('still_box_texts', 'still_box_key', 'explicit', 'projects'),
+    Entry('following_known', 'text_fold', 'explicit', 'projects'),
+)
 
 
 def tables() -> frozenset[str]:

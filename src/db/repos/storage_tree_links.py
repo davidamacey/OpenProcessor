@@ -62,6 +62,7 @@ STALE_SQL = text(
     'WHERE project_id = :p AND template_rev <> :rev AND link_path > :after '
     'ORDER BY link_path LIMIT :n'
 )
+# upsert kept as written: written_at moves on every write, which the unchanged-row guard would skip
 UPSERT_SQL = text(
     'WITH held AS (SELECT t.k, t.path FROM unnest(:keys, :paths) AS t(k, path) '
     'JOIN photos ph ON ph.photo_key = t.k AND ph.project_id = :p ORDER BY t.k FOR KEY SHARE OF ph) '

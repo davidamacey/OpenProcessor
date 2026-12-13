@@ -51,7 +51,7 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
 IMAGE_SCOPES: tuple[ReprocessScope, ...] = (
-    'detect', 'pose', 'open_vocab', 'embed', 'faces', 'ocr', 'signals',
+    'detect', 'pose', 'open_vocab', 'embed', 'faces', 'expressions', 'ocr', 'signals', 'focus',
 )  # fmt: skip
 
 

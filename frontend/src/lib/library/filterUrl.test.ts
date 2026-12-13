@@ -23,6 +23,13 @@ describe('the browse terms of an address', () => {
     expect(f.geo_bbox).toEqual([-9.5, 38.6, -9, 38.9]);
   });
 
+  it('does not map an eyes key: it is neither read nor kept in the filter', () => {
+    const f = filterOf(url('?eyes=closed&smiling=true'));
+    expect(f).toEqual({ ...NO_FILTER, smiling: true });
+    expect(filterQuery(f)).toBe('smiling=true');
+    expect(Object.keys(f)).not.toContain('eyes');
+  });
+
   it('reads a grouped filter as the JSON the wire takes, and ignores one that is not JSON', () => {
     const f = filterOf(url(`?rule=${encodeURIComponent(JSON.stringify(RULE))}`));
     expect(JSON.parse(f.rule!)).toEqual(RULE);
@@ -95,6 +102,7 @@ describe('writing a filter back into an address', () => {
       ...NO_FILTER,
       class_name: ['dog'],
       quality: 'low',
+      smiling: false,
       folder: 'source/nas/2019',
       colour: ['red'],
       size_min_bytes: 1048576,

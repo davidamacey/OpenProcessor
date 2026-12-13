@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpu_track::config::{TrackerConfig, VisualTrackerType};
 use gpu_track::kalman::EstimatorKind;
-use gpu_track::profile::{Crop, Mode, Profile, ProfileError, TrackingRules};
+use gpu_track::profile::{Crop, Mode, ModeSettings, Profile, ProfileError, TrackingRules};
 
 /// The shipped profiles' folder: the tracker files the inline profiles below point at.
 fn shipped() -> PathBuf {
@@ -149,10 +149,10 @@ fn two_groups_of_one_name_are_refused() {
 
 #[test]
 fn an_unknown_mode_is_refused_naming_the_group() {
-    let text = PERSON_CAR.replacen("mode = \"cascade\"", "mode = \"bytetrack\"", 1);
+    let text = PERSON_CAR.replacen("mode = \"cascade\"", "mode = \"strongsort\"", 1);
     let message = refusal(&text);
     assert!(
-        message.contains("`person`") && message.contains("bytetrack"),
+        message.contains("`person`") && message.contains("strongsort"),
         "{message}"
     );
 }
@@ -212,15 +212,36 @@ fn a_crop_needs_an_encoder_and_a_rectangle_needs_a_size() {
     );
 }
 
+/// A profile of one default group over a tracker file of its own, written next to the test's output;
+/// `keep_aspect` is the file's `keepAspc`.
+fn crop_profile(test: &str, keep_aspect: u8, group_lines: &str) -> Result<Profile, ProfileError> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("profile")
+        .join(test);
+    std::fs::create_dir_all(&dir).expect("the test folder is writable");
+    let text = std::fs::read_to_string(shipped().join("default_group.yml"))
+        .expect("the shipped group file is readable");
+    let file = format!(
+        "{text}\nReID:\n  reidType: 1\n  reidFeatureSize: 128\n  keepAspc: {keep_aspect}\n"
+    );
+    std::fs::write(dir.join("group.yml"), file).expect("the test file is writable");
+    let profile = format!(
+        "[[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"group.yml\"\n{group_lines}\n"
+    );
+    Profile::parse(&profile, &dir)
+}
+
 #[test]
 fn the_crop_forms_parse() {
-    let squash = parse(&with_line("reid = \"enc\"\ncrop = \"squash\"")).unwrap();
+    let squash = crop_profile("squash", 0, "reid = \"enc\"\ncrop = \"squash\"").unwrap();
     assert_eq!(squash.groups()[0].crop, Crop::Squash);
     assert_eq!(squash.groups()[0].reid.as_deref(), Some("enc"));
 
-    let rect = parse(&with_line(
+    let rect = crop_profile(
+        "rect",
+        0,
         "reid = \"enc\"\ncrop = { rect = { height = 256, width = 192 } }",
-    ))
+    )
     .unwrap();
     assert_eq!(
         rect.groups()[0].crop,
@@ -230,9 +251,41 @@ fn the_crop_forms_parse() {
         }
     );
 
+    let letterbox = crop_profile("letterbox", 1, "reid = \"enc\"\ncrop = \"letterbox\"").unwrap();
+    assert_eq!(letterbox.groups()[0].crop, Crop::Letterbox);
+
     let plain = parse(&with_line("reid = \"enc\"")).unwrap();
     assert_eq!(plain.groups()[0].crop, Crop::BoxRule);
     assert_eq!(parse(PERSON_CAR).unwrap().groups()[0].reid, None);
+}
+
+#[test]
+fn a_keep_aspect_that_contradicts_the_crop_is_refused_naming_both() {
+    for (test, keep, crop) in [
+        ("letterbox_squashed", 0, "crop = \"letterbox\""),
+        ("squash_kept", 1, "crop = \"squash\""),
+        (
+            "rect_kept",
+            1,
+            "crop = { rect = { height = 256, width = 192 } }",
+        ),
+    ] {
+        let error = crop_profile(test, keep, &format!("reid = \"enc\"\n{crop}\n"))
+            .expect_err("the crop contradicts keepAspc")
+            .to_string();
+        assert!(
+            error.contains("`default`") && error.contains("keepAspc") && error.contains("crop"),
+            "{test}: {error}"
+        );
+    }
+}
+
+#[test]
+fn the_librarys_own_crop_rule_takes_either_keep_aspect() {
+    for keep in [0, 1] {
+        let name = format!("box_rule_{keep}");
+        crop_profile(&name, keep, "reid = \"enc\"\n").expect("the box rule has no keepAspc");
+    }
 }
 
 #[test]
@@ -403,4 +456,328 @@ fn arm_a2_gives_each_group_its_own_motion_model() {
     let mut as_a0 = person.tracker.clone();
     as_a0.estimator = todays_default().estimator;
     assert_eq!(as_a0, todays_default());
+}
+
+#[test]
+fn the_reassociation_arms_load_and_switch_on_what_the_plan_says() {
+    use gpu_track::config::ReidType;
+    // (profile, ReID of the groups that have one, a visual tracker)
+    let arms = [
+        ("groups_tuned_motion_reassoc.toml", ReidType::Dummy, true),
+        ("parity_reassoc_reid.toml", ReidType::Reassociation, true),
+        ("parity_reid_in_association.toml", ReidType::Both, true),
+        ("no_dcf_motion_only.toml", ReidType::Dummy, false),
+        ("no_dcf_reid.toml", ReidType::Reassociation, false),
+    ];
+    for (file, reid_type, visual) in arms {
+        let profile = research_profile(file);
+        let names: Vec<_> = profile.groups().iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["person", "vehicle", "long_vehicle", "face", "default"],
+            "{file}"
+        );
+        for group in profile.groups() {
+            let t = &group.tracker;
+            // The default group keeps A0's values: no re-association there.
+            let tracked = group.name != "default";
+            assert_eq!(
+                t.trajectory.enable_reassoc, tracked,
+                "{file} {}",
+                group.name
+            );
+            let expected = if tracked { reid_type } else { ReidType::Dummy };
+            assert_eq!(t.reid.reid_type, expected, "{file} {}", group.name);
+            assert_eq!(
+                group.reid.is_some(),
+                expected.is_on(),
+                "{file} {}",
+                group.name
+            );
+            if tracked {
+                assert_eq!(
+                    t.visual.tracker == VisualTrackerType::None,
+                    !visual,
+                    "{file} {}",
+                    group.name
+                );
+                // Held tracklets and shadow tracking both end before the video service's safety net.
+                t.check_expiry(gpu_track::lifecycle::TRACK_EXPIRY_FRAMES)
+                    .expect("the expiry net outlasts the re-association window");
+            }
+        }
+        if reid_type.is_on() {
+            let size = |name: &str| {
+                profile
+                    .groups()
+                    .iter()
+                    .find(|g| g.name == name)
+                    .map(|g| (g.reid.clone().unwrap(), g.tracker.reid.feature_size))
+                    .unwrap()
+            };
+            assert_eq!(
+                size("person"),
+                ("pe_crop_encoder".to_owned(), 1024),
+                "{file}"
+            );
+            assert_eq!(
+                size("face"),
+                ("arcface_w600k_r50".to_owned(), 512),
+                "{file}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_association_arm_adds_the_appearance_term_the_others_leave_out() {
+    let weight = |file: &str| {
+        research_profile(file)
+            .groups()
+            .iter()
+            .find(|g| g.name == "person")
+            .map(|g| g.tracker.association.weight_reid_similarity)
+            .unwrap()
+    };
+    assert!(weight("parity_reid_in_association.toml") > 0.0);
+    assert!(weight("parity_reassoc_reid.toml").abs() < f32::EPSILON);
+}
+
+/// A one-group profile of `mode` over the shipped tracker file, plus `lines`.
+fn single_group(mode: &str, lines: &str) -> String {
+    format!(
+        "[[group]]\nname = \"default\"\nmode = \"{mode}\"\ntracker = \"mode_test.yml\"\n{lines}\n"
+    )
+}
+
+/// A tracker file the modes can run: the cascade, the aspect-ratio filter, no visual tracker,
+/// `ReID` in the association (`reid_type` 1) or none (0).
+fn mode_file(reid_type: u32, extra: &str) -> String {
+    format!(
+        "%YAML:1.0
+BaseConfig:
+  minDetectorConfidence: 0.05
+  checkClassMatch: 1
+TargetManagement:
+  maxTargetsPerStream: 150
+  minIouDiff4NewTarget: 0.7
+  probationAge: 1
+  maxShadowTrackingAge: 30
+  earlyTerminationAge: 1
+DataAssociator:
+  associationMatcherType: 1
+  minMatchingScore4Overall: 0.3
+  minMatchingScore4SizeSimilarity: 0.3
+  minMatchingScore4Iou: 0.2
+  matchingScoreWeight4SizeSimilarity: 0.2
+  matchingScoreWeight4Iou: 0.4
+{reid_scoring}  tentativeDetectorConfidence: 0.3
+  minMatchingScore4TentativeIou: 0.5
+{extra}StateEstimator:
+  stateEstimatorType: 2
+  useAspectRatio: 1
+  noiseWeightVar4Loc: 0.05
+  noiseWeightVar4Vel: 0.00625
+ReID:
+  reidType: {reid_type}
+  reidFeatureSize: 4
+  reidHistorySize: 5
+",
+        reid_scoring = if reid_type == 0 {
+            ""
+        } else {
+            "  matchingScoreWeight4ReidSimilarity: 0.4\n"
+        }
+    )
+}
+
+fn mode_dir(test: &str, file: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("profile_modes")
+        .join(test);
+    std::fs::create_dir_all(&dir).expect("the test folder is writable");
+    std::fs::write(dir.join("mode_test.yml"), file).expect("the test file is writable");
+    dir
+}
+
+fn mode_profile(test: &str, file: &str, text: &str) -> Result<Profile, ProfileError> {
+    Profile::parse(text, &mode_dir(test, file))
+}
+
+#[test]
+fn the_three_modes_load_with_their_parameters_and_the_papers_defaults() {
+    let bytetrack = mode_profile(
+        "bytetrack",
+        &mode_file(0, ""),
+        &single_group(
+            "bytetrack",
+            "mode_params = { track_thresh = 0.4, new_track_thresh = 0.5 }",
+        ),
+    )
+    .unwrap();
+    let group = &bytetrack.groups()[0];
+    assert_eq!(group.mode, Mode::ByteTrack);
+    let ModeSettings::ByteTrack(params) = &group.settings else {
+        panic!("{:?}", group.settings)
+    };
+    assert_eq!((params.track_thresh, params.new_track_thresh), (0.4, 0.5));
+    assert_eq!(params.match_thresh, 0.8, "an unset key is the paper's");
+    assert_eq!(
+        params.lifecycle.max_shadow_tracking_age, 30,
+        "the file's buffer"
+    );
+
+    let botsort = mode_profile(
+        "botsort",
+        &mode_file(1, ""),
+        &single_group(
+            "botsort",
+            "reid = \"encoder\"\nmode_params = { appearance_thresh = 0.3 }",
+        ),
+    )
+    .unwrap();
+    let ModeSettings::BotSort(params) = &botsort.groups()[0].settings else {
+        panic!()
+    };
+    assert_eq!(params.feature_dim, Some(4));
+    assert_eq!(params.appearance_thresh, 0.3);
+    assert_eq!(params.proximity_thresh, 0.5);
+
+    let deepsort = mode_profile(
+        "deepsort",
+        &mode_file(1, "  thresholdMahalanobis: 9.4877\n"),
+        &single_group("deepsort", "reid = \"encoder\""),
+    )
+    .unwrap();
+    let ModeSettings::DeepSort(params) = &deepsort.groups()[0].settings else {
+        panic!()
+    };
+    assert_eq!(params.mahalanobis, Some(9.4877));
+    assert_eq!((params.feature_dim, params.history), (4, 5));
+}
+
+#[test]
+fn the_reid_tensor_switch_of_the_file_reaches_the_modes_settings() {
+    let file = mode_file(1, "").replace(
+        "reidHistorySize: 5\n",
+        "reidHistorySize: 5\n  outputReidTensor: 1\n",
+    );
+    let botsort = mode_profile(
+        "botsort",
+        &file,
+        &single_group("botsort", "reid = \"encoder\""),
+    )
+    .unwrap();
+    let ModeSettings::BotSort(params) = &botsort.groups()[0].settings else {
+        panic!()
+    };
+    assert!(params.output_tensor);
+    let deepsort = mode_profile(
+        "deepsort",
+        &file,
+        &single_group("deepsort", "reid = \"encoder\""),
+    )
+    .unwrap();
+    let ModeSettings::DeepSort(params) = &deepsort.groups()[0].settings else {
+        panic!()
+    };
+    assert!(params.output_tensor);
+}
+
+#[test]
+fn a_mode_with_a_setting_it_cannot_use_is_refused_naming_the_group() {
+    let refused = |test: &str, file: String, text: String, needle: &str| {
+        let message = mode_profile(test, &file, &text)
+            .expect_err("the profile must be refused")
+            .to_string();
+        assert!(
+            message.contains("`default`") && message.contains(needle),
+            "{test}: {message}"
+        );
+    };
+    refused(
+        "byte_reid",
+        mode_file(0, ""),
+        single_group("bytetrack", "reid = \"encoder\""),
+        "ReID",
+    );
+    refused(
+        "byte_dcf",
+        include_str!("../../frame_engine/configs/tracker/default_group.yml").to_owned(),
+        single_group("bytetrack", ""),
+        "visual tracker",
+    );
+    refused(
+        "deep_no_reid",
+        mode_file(1, ""),
+        single_group("deepsort", ""),
+        "ReID",
+    );
+    refused(
+        "deep_dummy_type",
+        mode_file(0, ""),
+        single_group("deepsort", "reid = \"encoder\""),
+        "reidType",
+    );
+    refused(
+        "deep_params",
+        mode_file(1, ""),
+        single_group("deepsort", "reid = \"encoder\"\nmode_params = { x = 1 }"),
+        "mode_params",
+    );
+    refused(
+        "byte_unknown_param",
+        mode_file(0, ""),
+        single_group("bytetrack", "mode_params = { alpha = 0.9 }"),
+        "alpha",
+    );
+    refused(
+        "byte_order",
+        mode_file(0, ""),
+        single_group("bytetrack", "mode_params = { track_thresh = 0.05 }"),
+        "threshold",
+    );
+    refused(
+        "byte_reassoc",
+        mode_file(0, "TrajectoryManagement:\n  enableReAssoc: 1\n"),
+        single_group("bytetrack", ""),
+        "re-association",
+    );
+}
+
+#[test]
+fn the_research_mode_arms_load_in_their_modes_with_the_encoders_the_plan_names() {
+    for (file, mode, encoder) in [
+        ("deepsort.toml", Mode::DeepSort, true),
+        ("bytetrack.toml", Mode::ByteTrack, false),
+        ("botsort_no_reid.toml", Mode::BotSort, false),
+        ("botsort.toml", Mode::BotSort, true),
+    ] {
+        let profile = research_profile(file);
+        let names: Vec<_> = profile.groups().iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["person", "vehicle", "long_vehicle", "default"],
+            "{file}"
+        );
+        for group in &profile.groups()[..3] {
+            assert_eq!(group.mode, mode, "{file} {}", group.name);
+            assert_eq!(group.reid.is_some(), encoder, "{file} {}", group.name);
+            assert_eq!(group.tracker.targets.max_shadow_tracking_age, 30);
+        }
+        assert_eq!(profile.default_group().mode, Mode::Cascade, "{file}");
+    }
+}
+
+// ---- the crop encoder is the request's, not the profile's (plan 14 section 4.8) ------------------------
+
+#[test]
+fn a_profile_does_not_name_the_crop_encoder() {
+    // the library's crop encoder follows the library (the analyse request carries it), so a
+    // profile that names one is a second source and is refused
+    let why = refusal(&format!("crop_encoder = \"pe_crop_encoder\"\n{PERSON_CAR}"));
+    assert!(
+        why.contains("crop_encoder") && why.contains("unknown field"),
+        "{why}"
+    );
 }

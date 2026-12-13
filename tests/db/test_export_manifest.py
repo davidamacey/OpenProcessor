@@ -18,6 +18,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import export_reads as repo
@@ -33,21 +34,27 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 PHOTOS = 200_000
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = new_project(conn)
+    seed_items(conn, project, PHOTOS)
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "SELECT %s, g, 'class ' || g, 'class_' || g FROM generate_series(0, 4) g",
+        (project,),
+    )
+    conn.execute('ANALYZE photos')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state'))
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any) -> tuple[Any, uuid.UUID]:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = new_project(conn)
-        seed_items(conn, project, PHOTOS)
-        conn.execute(
-            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
-        )
-        conn.execute(
-            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
-            "SELECT %s, g, 'class ' || g, 'class_' || g FROM generate_series(0, 4) g",
-            (project,),
-        )
-        conn.execute('ANALYZE photos')
-    return pg, project
+    return pg, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:

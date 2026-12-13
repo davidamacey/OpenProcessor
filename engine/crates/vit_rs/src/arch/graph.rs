@@ -18,7 +18,7 @@
 //! The shipped channel permutation of `export/pe_rope_layout.py` is applied by the weights (the
 //! query and key rows of `in_proj`) and the rotary tables, so the rotary step is the half-split
 //! kernel; the checkpoint itself stays as `PyTorch` has it. The input is the model's own contract,
-//! planar `uint8` `[batch][3][size][size]`: `(x / 255 - 0.5) / 0.5` is folded into the patch
+//! planar `uint8` `[batch][3][height][width]`: `(x / 255 - 0.5) / 0.5` is folded into the patch
 //! convolution (weights doubled, the bias `-sum(w)`), exact because the convolution has no
 //! padding.
 
@@ -42,7 +42,7 @@ pub enum WeightSource {
     PatchBias,
     /// The class embedding plus the first row of the position embedding, `[1][width]`.
     ClsRow,
-    /// The position embedding of the patches resampled to the bucket's grid, `[grid^2][width]`.
+    /// The position embedding of the patches resampled to the bucket's grid, `[grid_h * grid_w][width]`.
     PatchPositions,
     /// The half-split rotary cosines of the bucket, `[tokens][head_dim]`.
     RopeCos,
@@ -106,14 +106,14 @@ impl Builder {
     }
 }
 
-/// Lowers `spec` at `size` (one of its buckets) and stops where asked.
+/// Lowers `spec` at `hw`, `(height, width)` in pixels (one of its buckets), and stops where asked.
 ///
 /// # Errors
 ///
-/// [`SpecError::UnsupportedBucket`] when the manifest does not list `size`; [`SpecError::Spec`]
+/// [`SpecError::UnsupportedBucket`] when the manifest does not list `hw`; [`SpecError::Spec`]
 /// for a `Stop::Blocks` beyond the model's layers.
-pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecError> {
-    let bucket = spec.bucket(size)?;
+pub fn lower(spec: &PeSpec, hw: (usize, usize), stop: Stop) -> Result<Lowered, SpecError> {
+    let bucket = spec.bucket(hw)?;
     if matches!(stop, Stop::Blocks(n) if n > spec.layers) {
         return Err(SpecError::Spec(format!(
             "a stop after more than the {} blocks of the model",
@@ -143,7 +143,7 @@ pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecErro
             }
         }
     };
-    let (program, weights) = b.finish(ProgramInput::Planes { hw: (size, size) }, output.buf);
+    let (program, weights) = b.finish(ProgramInput::Planes { hw }, output.buf);
     Ok(Lowered {
         program,
         weights,
@@ -153,7 +153,7 @@ pub fn lower(spec: &PeSpec, size: usize, stop: Stop) -> Result<Lowered, SpecErro
 
 /// The patch embedding up to `ln_pre`; returns the residual stream.
 fn embed(b: &mut Builder, spec: &PeSpec, bucket: Bucket) -> View {
-    let (w, p, g) = (spec.width, spec.patch_size, bucket.grid);
+    let (w, p, patches) = (spec.width, spec.patch_size, bucket.grid_h * bucket.grid_w);
     let x = b.buffer(bucket.tokens, w);
     let weight = b.weight(WeightSource::PatchWeight, w * p * p * 3);
     let bias = b.weight(WeightSource::PatchBias, w);
@@ -167,7 +167,7 @@ fn embed(b: &mut Builder, spec: &PeSpec, bucket: Bucket) -> View {
         pad: 0,
         act: Activation::None,
         centred: false,
-        in_hw: (bucket.size, bucket.size),
+        in_hw: (bucket.height, bucket.width),
     }));
     let cls = b.weight(WeightSource::ClsRow, w);
     b.push(Step::SetRows(Rows {
@@ -175,10 +175,10 @@ fn embed(b: &mut Builder, spec: &PeSpec, bucket: Bucket) -> View {
         rows: 1,
         table: cls,
     }));
-    let positions = b.weight(WeightSource::PatchPositions, g * g * w);
+    let positions = b.weight(WeightSource::PatchPositions, patches * w);
     b.push(Step::AddRows(Rows {
         x: View { row_off: 1, ..x },
-        rows: g * g,
+        rows: patches,
         table: positions,
     }));
     let (gain, bias) = b.norm_params("ln_pre", w);

@@ -34,6 +34,7 @@ from src.domain.training_keys import (
 from src.domain.wire_ids import parse_dashed
 from src.services.curation.export_fetch import readable_export
 from src.services.curation.export_support import export_ref_of, resolve_export
+from src.services.curation.list_cursor import decode_cursor_state, split_rows
 from src.services.jobs import service as job_service
 from src.services.training import lineage
 from src.services.training.job_models import TrainJobSpec
@@ -247,18 +248,24 @@ async def read_status(job_id: str) -> TrainJobStatus | None:
     return None if run is None else to_status(run)
 
 
-async def list_runs(limit: int = 50, offset: int = 0) -> list[TrainJobStatus]:
-    """Up to ``limit`` runs, newest first."""
+async def list_runs(
+    limit: int = 50, cursor: str | None = None
+) -> tuple[list[TrainJobStatus], str | None]:
+    """Up to ``limit`` runs, newest first, after ``cursor`` (the first page when ``None``), and the
+    cursor of the next page (``None`` on the last). Raises :class:`CursorError` for a foreign cursor."""
     if limit <= 0:
-        return []
+        return [], None
+    after = None if cursor is None else decode_cursor_state(cursor, runs_repo.RUN_SORT).after
     async with (
         async_session_factory()() as session,
         project_tx(session, current_project_id()),
     ):
         rows = await session.run_sync(
-            lambda sync: runs_repo.list_page(sync, limit=limit, offset=offset)
+            lambda sync: runs_repo.list_page(sync, after=after, limit=limit + 1)
         )
-    return [to_status(r) for r in rows]
+    keys = [{'k0': r.created_at, 'k1': r.job_id} for r in rows]
+    kept, next_cursor = split_rows(keys, runs_repo.RUN_SORT, limit)
+    return [to_status(r) for r in rows[: len(kept)]], next_cursor
 
 
 async def count_runs() -> int:
@@ -277,7 +284,7 @@ async def get_active_job() -> TrainJobStatus | None:
     ):
         active = await session.run_sync(runs_repo.active)
         rows = active or await session.run_sync(
-            lambda sync: runs_repo.list_page(sync, limit=1, offset=0)
+            lambda sync: runs_repo.list_page(sync, after=None, limit=1)
         )
     return to_status(rows[0]) if rows else None
 

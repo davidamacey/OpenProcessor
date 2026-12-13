@@ -34,12 +34,14 @@ use crate::branches::faces::warp::FaceWarpKernel;
 use crate::branches::ocr::warp::TextWarpKernel;
 use crate::branches::signals::{self, Picture, Signals};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
-use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
+use crate::kernels::{
+    FrameRef, PrepKernels, RectSums, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet,
+};
 use crate::models::{Handoff, InProcess};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
-    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
-    Write,
+    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Upload, Warp,
+    WarpKind, Write,
 };
 use crate::photo::source::Origin;
 use crate::pipeline::{PipelineError, TensorCall, call_failure};
@@ -199,6 +201,11 @@ impl Gpu {
     /// nvJPEG's device bytes in use and their peak (the lanes' buffers, outside the frame cap).
     pub fn nvjpeg_device(&self) -> (usize, usize) {
         (self.nvjpeg_device.in_use(), self.nvjpeg_device.peak())
+    }
+
+    /// The pool every frame, scratch buffer and weight set comes from.
+    pub fn frame_pool(&self) -> &FramePool {
+        &self.shared.frames
     }
 
     /// The CUDA context of the card all work runs on.
@@ -472,6 +479,7 @@ fn launch_on_thread(
         warps,
         blur,
         blur_stage,
+        exposure,
         signals,
         request,
     } = job;
@@ -501,13 +509,18 @@ fn launch_on_thread(
         if handed.is_none() {
             t.stream.synchronize()?;
         }
-        Vec::new()
+        RectSums::default()
     } else {
         // the sums are read back after a wait for the stream, which covers the squares too
         clock.time(blur_stage, || {
-            shared
-                .kernels
-                .lap_sums(&shared.frames, &t.stream, &mut t.staging, &*frame, &blur)
+            shared.kernels.rect_sums(
+                &shared.frames,
+                &t.stream,
+                &mut t.staging,
+                &*frame,
+                &blur,
+                exposure,
+            )
         })?
     };
     let hand = |mut input: Input| {
@@ -517,7 +530,8 @@ fn launch_on_thread(
     Ok(Launched {
         inputs: writes.into_iter().map(|w| hand(w.input)).collect(),
         warped: warps.into_iter().map(|w| hand(w.input)).collect(),
-        blur: sums,
+        blur: sums.laplacian,
+        exposure: sums.exposure,
         signals: quality,
         stages: clock.stages,
     })
@@ -818,6 +832,25 @@ impl Device for Gpu {
         Ok(Arc::new(table))
     }
 
+    fn upload(&self, job: Upload<Input>, cancel: &CancelToken) -> JobResult<Input> {
+        self.finish.submit(cancel, move |t: &mut FinishThread| {
+            let Upload { slice, bytes } = job;
+            if bytes.len() > slice.slice.byte_len() {
+                return Err(GpuFault::Failed(format!(
+                    "{} bytes past a slice of {}",
+                    bytes.len(),
+                    slice.slice.byte_len()
+                )));
+            }
+            // after `slice` and `bytes`: on any way out the stream is waited for before they drop
+            let mut wait = WaitOnDrop::new(Arc::clone(&t.stream));
+            t.stream.copy_from_host(&slice.slice, 0, &bytes)?;
+            t.stream.synchronize()?;
+            wait.disarm();
+            Ok(slice)
+        })
+    }
+
     fn renditions(&self, job: RenditionJob<Frame>, cancel: &CancelToken) -> JobResult<Rendered> {
         let shared = Arc::clone(&self.shared);
         self.launch.submit(cancel, move |t: &mut LaunchThread| {
@@ -839,9 +872,9 @@ impl Device for Gpu {
         } = call;
         let answer = {
             let inputs = [InputTensor {
-                name: input.name,
+                name: input.name(),
                 datatype: InputSpec::DATATYPE,
-                shape: &input.shape,
+                shape: input.dims(),
                 slice: &slice.slice,
                 body: None,
             }];

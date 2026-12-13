@@ -169,7 +169,7 @@ def test_d1_passes_when_fp16_holds_both_bars() -> None:
         map_trt=0.4985,
         agree_fp32=0.99,
         agree_trt=0.985,
-        fallbacks_delta=0,
+        non_finite_delta=0,
     )
     assert v['pass'] is True
 
@@ -180,7 +180,7 @@ def test_d1_passes_when_fp16_holds_both_bars() -> None:
         ({'map_fp16': 0.4949}, 'MLPerf'),
         ({'agree_fp32': 0.97}, 'agreement against our FP32'),
         ({'agree_trt': 0.97}, "agreement against v0.7.0's TensorRT"),
-        ({'fallbacks_delta': 3}, 'fallbacks'),
+        ({'non_finite_delta': 3}, 'non-finite'),
     ],
 )
 def test_d1_fails_each_bar(kw: dict, needle: str) -> None:
@@ -190,7 +190,7 @@ def test_d1_fails_each_bar(kw: dict, needle: str) -> None:
         'map_trt': 0.4985,
         'agree_fp32': 0.99,
         'agree_trt': 0.985,
-        'fallbacks_delta': 0,
+        'non_finite_delta': 0,
     }
     v = ae.d1_verdict(**{**base, **kw})
     assert v['pass'] is False
@@ -204,7 +204,7 @@ def test_d1_fails_when_the_map_is_more_than_point_three_below_a_reference() -> N
         'map_trt': 0.5,
         'agree_fp32': 1.0,
         'agree_trt': 1.0,
-        'fallbacks_delta': 0,
+        'non_finite_delta': 0,
     }
     assert ae.d1_verdict(**ok)['pass'] is True
     assert ae.d1_verdict(**{**ok, 'map_trt': 0.5006})['pass'] is False

@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.models.accounts import User
 from src.db.models.sharing import NotificationOutbox, NotificationPref
+from src.db.params import chunked
 
 
 if TYPE_CHECKING:
@@ -107,16 +108,11 @@ class OutboxRow(NamedTuple):
     send_after: dt.datetime
 
 
-INSERT_BATCH = 1000
-"""Rows in one ``INSERT`` (five bound values each, far under the driver's 65,535)."""
-
-
 async def insert_outbox_many(session: AsyncSession, rows: Sequence[OutboxRow]) -> None:
-    """Write ``rows`` in the caller's transaction, one ``INSERT`` for each :data:`INSERT_BATCH` of them (no
+    """Write ``rows`` in the caller's transaction, one ``INSERT`` for each parameter-limit's worth of them (no
     statement per row). A repeated event (a ``dedupe_key`` already held) refuses its whole statement, so that
     statement's rows are written one by one, each by :func:`insert_outbox`, which drops only the repeated ones."""
-    for start in range(0, len(rows), INSERT_BATCH):
-        batch = rows[start : start + INSERT_BATCH]
+    for batch in chunked(rows, len(OutboxRow._fields)):
         values = [row._asdict() for row in batch]
         try:
             async with session.begin_nested():
@@ -245,6 +241,7 @@ async def remember_token(
 ) -> None:
     """Make sure the person's row for ``kind`` holds the hash of the token an email now carries: a new row is
     on, an existing row keeps its choice and takes the hash (the same one, unless the signing key changed)."""
+    # upsert kept as written: already guarded by a WHERE on the hash; one row per call
     stmt = pg_insert(NotificationPref).values(
         user_key=user_key, kind=kind, unsubscribe_hash=token_hash
     )
@@ -261,6 +258,7 @@ async def set_preference(
     session: AsyncSession, user_key: int, kind: str, email: bool, token_hash: bytes
 ) -> None:
     """A person's own choice: the row is made (with the hash of the token later emails carry) or changed."""
+    # upsert kept as written: one row per call, written with the person's own choice
     stmt = pg_insert(NotificationPref).values(
         user_key=user_key, kind=kind, email=email, unsubscribe_hash=token_hash
     )
@@ -343,9 +341,9 @@ async def count_shared(
     where_shared: Sequence[str],
     params: Mapping[str, Any],
 ) -> int:
-    """How many of ``image_ids`` are in the album now and pass the share rule: one set statement (the photos by
+    """How many of ``image_ids`` (photos and videos) are in the album now and pass the share rule: one set statement (the photos by
     ``uq_photos_image_id``, their membership and state by primary key). ``where_shared`` are the conjuncts of
-    :func:`~src.services.library.memories.eligibility.shared_eligibility` over ``photo_state s``; the session is
+    :attr:`~src.services.library.memories.eligibility.SharedEligibility.where_media` over ``photo_state s``; the session is
     inside the library's ``project_tx``."""
     conjuncts = ''.join(f' AND {clause}' for clause in where_shared)
     found = await session.execute(

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use gpu_runtime::{
-    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, ModelId, RuntimeEvents,
+    DeviceBackend, Fault, Launched, LoadContext, LoadError, Model, ModelBuilder, ModelId,
+    RuntimeEvents,
 };
 use gpu_sched::Batch;
 use prometheus_client::encoding::EncodeLabelSet;
@@ -100,10 +101,9 @@ pub struct ModelMetrics {
     pub loads: Family<ByModel, Counter>,
     /// Models unloaded (`op_frame_engine_model_unloads`).
     pub unloads: Family<ByModel, Counter>,
-    /// FP16 batches that overflowed and were rerun in FP32 (`op_frame_engine_model_fp16_fallbacks`).
-    pub fp16_fallbacks: Family<ByModel, Counter>,
-    /// Images rerun in FP32 after their FP16 pass overflowed (`op_frame_engine_model_fp16_reruns`).
-    pub fp16_reruns: Family<ByModel, Counter>,
+    /// Images whose FP16 pass reached a value that is not finite: each failed its call with
+    /// `fp16_non_finite` (`op_frame_engine_model_fp16_non_finite`).
+    pub fp16_non_finite: Family<ByModel, Counter>,
     /// Input shapes a model lowered and loaded on their first call, the OCR networks' lazy shapes
     /// (`op_frame_engine_model_shape_loads`).
     pub shape_loads: Family<ByModel, Counter>,
@@ -132,8 +132,7 @@ impl Default for ModelMetrics {
             load_seconds: Family::default(),
             loads: Family::default(),
             unloads: Family::default(),
-            fp16_fallbacks: Family::default(),
-            fp16_reruns: Family::default(),
+            fp16_non_finite: Family::default(),
             shape_loads: Family::default(),
             shape_load_seconds: Family::default(),
             weight_store_bytes: Gauge::default(),
@@ -194,14 +193,9 @@ impl ModelMetrics {
                 &self.loads,
             ),
             (
-                "model_fp16_fallbacks",
-                "FP16 batches that overflowed and were rerun in FP32, by model",
-                &self.fp16_fallbacks,
-            ),
-            (
-                "model_fp16_reruns",
-                "Images rerun in FP32 after their FP16 pass overflowed, by model",
-                &self.fp16_reruns,
+                "model_fp16_non_finite",
+                "Images whose FP16 pass reached a value that is not finite and failed with fp16_non_finite, by model",
+                &self.fp16_non_finite,
             ),
             (
                 "model_unloads",
@@ -338,17 +332,9 @@ pub struct MeteredModel<M> {
     metrics: ModelMetrics,
 }
 
-impl<D, M> Model<D> for MeteredModel<M>
-where
-    D: DeviceBackend,
-    M: Model<D, Job = InferJob, Key = ShapeKey>,
-{
-    type Job = InferJob;
-    type Key = ShapeKey;
-
-    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
-        let started = Instant::now();
-        let ran = self.inner.run(batch);
+impl<M> MeteredModel<M> {
+    /// Records one batch that ran from `started` until now; an `answered` one counts its calls.
+    fn record(&self, batch: &Batch<InferJob, ShapeKey>, started: Instant, answered: bool) {
         let m = &self.metrics;
         m.compute_seconds
             .get_or_create(&self.model)
@@ -361,7 +347,7 @@ where
         for item in &batch.items {
             waits.observe(item.queued.as_secs_f64());
         }
-        if ran.is_ok() {
+        if answered {
             m.inference_count
                 .get_or_create(&self.model)
                 .inc_by(batch.items.len() as u64);
@@ -369,10 +355,136 @@ where
                 .get_or_create(&self.model)
                 .inc_by(batch.items.iter().map(|i| i.queued.as_secs_f64()).sum());
         }
+    }
+}
+
+impl<D, M> Model<D> for MeteredModel<M>
+where
+    D: DeviceBackend,
+    M: Model<D, Job = InferJob, Key = ShapeKey>,
+{
+    type Job = InferJob;
+    type Key = ShapeKey;
+
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
+        let started = Instant::now();
+        let ran = self.inner.run(batch);
+        self.record(batch, started, ran.is_ok());
         ran
+    }
+
+    /// The inner model's launch, recorded when the batch is answered: a queued batch counts the
+    /// seconds from its launch to its answer, so two batches in flight both count the time they
+    /// overlapped.
+    fn launch(
+        &mut self,
+        batch: &Batch<InferJob, ShapeKey>,
+    ) -> Result<Launched<Self, InferJob, ShapeKey>, Fault> {
+        let started = Instant::now();
+        match self.inner.launch(batch) {
+            Ok(Launched::Queued(finish)) => Ok(Launched::Queued(Box::new(
+                move |model: &mut Self, batch: &Batch<InferJob, ShapeKey>| {
+                    let ran = finish(&mut model.inner, batch);
+                    model.record(batch, started, ran.is_ok());
+                    ran
+                },
+            ))),
+            Ok(Launched::Done(outputs)) => {
+                self.record(batch, started, true);
+                Ok(Launched::Done(outputs))
+            }
+            Err(fault) => {
+                self.record(batch, started, false);
+                Err(fault)
+            }
+        }
     }
 
     fn warm_up(&mut self, batch_size: u32) -> Result<(), Fault> {
         self.inner.warm_up(batch_size)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use gpu_runtime::fake::FakeDevice;
+    use gpu_sched::{BatchItem, Class};
+
+    use super::*;
+    use crate::models::job::{InferJob, ShapeKey};
+    use crate::models::wired::test_support::job_of;
+
+    /// A model over a fake stream that queues every batch and answers it at the finish; `log`
+    /// says what ran.
+    struct Queuing(Arc<Mutex<Vec<&'static str>>>);
+
+    impl Model<FakeDevice> for Queuing {
+        type Job = InferJob;
+        type Key = ShapeKey;
+
+        fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
+            self.0.lock().unwrap().push("run");
+            Ok(vec![Vec::new(); batch.items.len()])
+        }
+
+        fn launch(
+            &mut self,
+            _batch: &Batch<InferJob, ShapeKey>,
+        ) -> Result<Launched<Self, InferJob, ShapeKey>, Fault> {
+            self.0.lock().unwrap().push("launch");
+            Ok(Launched::Queued(Box::new(
+                |model: &mut Self, batch: &Batch<InferJob, ShapeKey>| {
+                    model.0.lock().unwrap().push("finish");
+                    Ok(vec![Vec::new(); batch.items.len()])
+                },
+            )))
+        }
+    }
+
+    fn batch(calls: u64) -> Batch<InferJob, ShapeKey> {
+        Batch {
+            key: ShapeKey::of(&[]),
+            items: (1..=calls)
+                .map(|id| BatchItem {
+                    item: job_of(id, &[1, 3, 2, 2], 0x1000 * id),
+                    rows: 1,
+                    class: Class::Ingest,
+                    queued: std::time::Duration::ZERO,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_metered_model_launches_through_its_inner_model_and_counts_the_batch_at_its_answer() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut model = MeteredModel {
+            inner: Queuing(Arc::clone(&log)),
+            model: ByModel::of("m"),
+            metrics: ModelMetrics::default(),
+        };
+        let batch = batch(2);
+        let Launched::Queued(finish) = model.launch(&batch).expect("launched") else {
+            panic!("the inner model queues the batch; the meter must not run it to its end");
+        };
+        let by = ByModel::of("m");
+        let counted = |m: &MeteredModel<Queuing>| {
+            (
+                m.metrics.exec_count.get_or_create(&by).get(),
+                m.metrics.inference_count.get_or_create(&by).get(),
+            )
+        };
+        assert_eq!(*log.lock().unwrap(), ["launch"]);
+        assert_eq!(counted(&model), (0, 0), "nothing is answered yet");
+        let answers = finish(&mut model, &batch).expect("answered");
+        assert_eq!(answers.len(), 2);
+        assert_eq!(*log.lock().unwrap(), ["launch", "finish"]);
+        assert_eq!(
+            counted(&model),
+            (1, 2),
+            "one batch of two calls, counted once"
+        );
     }
 }

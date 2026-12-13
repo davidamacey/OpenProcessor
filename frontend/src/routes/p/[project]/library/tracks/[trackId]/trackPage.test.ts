@@ -86,6 +86,8 @@ describe('photos along the track', () => {
             taken_utc: '2024-06-14T08:30:00Z',
             lat: 1,
             lon: 2,
+            redact: [],
+            redact_pending: false,
           },
         ],
       }),
@@ -97,5 +99,42 @@ describe('photos along the track', () => {
       '/served/images/p1/thumbnail?c=ab',
     );
     expect(entry.textContent).toContain('Photo taken');
+  });
+
+  it('covers a photo whose boxes are pending and draws the boxes of one that carries them', async () => {
+    getTrack.mockResolvedValue(
+      track({
+        photos_along: [
+          {
+            image_id: 'p1',
+            thumbnail_url: '/served/images/p1/thumbnail?c=ab',
+            taken_utc: '2024-06-14T08:30:00Z',
+            lat: 1,
+            lon: 2,
+            redact: [],
+            redact_pending: true,
+          },
+          {
+            image_id: 'p2',
+            thumbnail_url: '/served/images/p2/thumbnail?c=cd',
+            taken_utc: '2024-06-14T08:31:00Z',
+            lat: 1,
+            lon: 2,
+            redact: [{ kind: 'plate', style: 'cover', box: [0.3, 0.6, 0.5, 0.7] }],
+            redact_pending: false,
+          },
+        ],
+      }),
+    );
+    const el = mountUi(TrackPage);
+    await settle();
+    const [pending, covered] = [...el.querySelectorAll('[data-testid="photo-along"]')];
+    expect(pending!.querySelector('[data-testid="redact-pending"]')).not.toBeNull();
+    const img = covered!.querySelector('img')!;
+    Object.defineProperty(img, 'naturalWidth', { value: 1000 });
+    Object.defineProperty(img, 'naturalHeight', { value: 1000 });
+    img.dispatchEvent(new Event('load'));
+    flushSync();
+    expect(covered!.querySelectorAll('[data-testid="redact-box"]')).toHaveLength(1);
   });
 });

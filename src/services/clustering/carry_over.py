@@ -13,8 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from sqlalchemy import text
-
+from src.db.repos import cluster_partitions
 from src.domain.group_lineage import match_groups
 from src.services.clustering.partitions import ClusterLineage, mint_uids
 
@@ -42,13 +41,7 @@ class CarryOver:
 async def parent_memberships(
     session: AsyncSession, parent_partition_id: uuid.UUID
 ) -> dict[uuid.UUID, set[int]]:
-    rows = await session.execute(
-        text(
-            'SELECT cluster_uid, subject_key FROM cluster_memberships '
-            'WHERE partition_id = :p AND cluster_uid IS NOT NULL'
-        ),
-        {'p': parent_partition_id},
-    )
+    rows = await cluster_partitions.memberships(session, parent_partition_id)
     out: dict[uuid.UUID, set[int]] = defaultdict(set)
     for uid, key in rows:
         out[uid].add(key)
@@ -58,14 +51,7 @@ async def parent_memberships(
 async def anchored_uids(session: AsyncSession, uids: Collection[uuid.UUID]) -> set[uuid.UUID]:
     if not uids:
         return set()
-    rows = await session.execute(
-        text(
-            'SELECT cluster_uid FROM cluster_identities '
-            'WHERE cluster_uid = ANY(:uids) AND anchored_at IS NOT NULL'
-        ),
-        {'uids': list(uids)},
-    )
-    return {row[0] for row in rows}
+    return await cluster_partitions.anchored_identities(session, uids)
 
 
 def _group_by_label(keys: Sequence[int], labels: Sequence[int]) -> dict[int, list[int]]:

@@ -19,7 +19,7 @@ from src.db.repos.erasure import JobRow
 from src.domain import video_words
 from src.schemas.curation.library_organise import sample
 from src.schemas.curation.library_trash import KeptForModels
-from src.services.erasure import files, runner
+from src.services.erasure import files, pending as pending_module, runner, transcripts
 from src.services.library.video import transcript_link
 from src.tasks.runtime.context import JobResult
 
@@ -60,10 +60,10 @@ def pending(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         entries[:] = [e for e in entries if e not in done]
         return tuple(entries), {}
 
-    monkeypatch.setattr(files, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(pending_module, 'async_session_factory', lambda: session)
     monkeypatch.setattr(files, 'get_photo_path_client', lambda: object())
-    monkeypatch.setattr(files, 'project_tx', tx)
-    monkeypatch.setattr(files.repo, 'clear_pending', clear)
+    monkeypatch.setattr(pending_module, 'project_tx', tx)
+    monkeypatch.setattr(pending_module.repo, 'clear_pending', clear)
     return entries
 
 
@@ -80,7 +80,9 @@ def row_of(entries: list[str]) -> JobRow:
 
 def remove(entries: list[str], fake: FakeOpenTranscribe) -> JobRow:
     entries_before = list(entries)
-    return asyncio.run(files.remove_transcripts(PROJECT, row_of(entries_before), client_of(fake)))
+    return asyncio.run(
+        transcripts.remove_transcripts(PROJECT, row_of(entries_before), client_of(fake))
+    )
 
 
 def entry(file_id: str) -> str:
@@ -100,7 +102,12 @@ def test_a_chunk_with_a_speech_video_adds_a_transcript_entry_after_every_local_o
     entries = files.chunk_entries(
         [image], [], [], project_key=7, project_slug='cars', transcripts=[FILE_A, FILE_B, FILE_A]
     )
-    assert entries == [f'derived:{image.hex}', entry(FILE_A), entry(FILE_B)]
+    assert entries == [
+        f'derived:{image.hex}',
+        f'outbound:{image.hex}',
+        entry(FILE_A),
+        entry(FILE_B),
+    ]
 
 
 def test_a_chunk_with_no_speech_video_adds_none() -> None:

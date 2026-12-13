@@ -21,8 +21,8 @@ pub use self::branches::{
 };
 pub use self::error::AnswerError;
 pub use self::outputs::{
-    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Poses, QualitySums,
-    Regions, TextLines, expected_outputs,
+    Detections, DetectorError, FaceEmbeddings, FaceExpressions, Faces, FrameSize, Letterbox, Poses,
+    QualitySums, Regions, TextLines, expected_outputs,
 };
 pub use self::tensor::Matrix;
 use self::tensor::Outputs;
@@ -51,12 +51,17 @@ pub struct Answer {
     /// `detect`): `[pixels, sum, sum of squares]` of the Laplacian, row 0 the whole frame, then one
     /// row per given box in the request's order.
     pub box_blur_sums: Option<Vec<[i64; 3]>>,
+    /// The same plans: `[pixels, dark, bright]` of the grey values at or below 5 and at or above
+    /// 250, in the rows of `box_blur_sums`.
+    pub box_exposure: Option<Vec<[i64; 3]>>,
     /// `crops` inline: one JPEG per box, as slices of the response.
     pub crop_jpegs: Option<Vec<Bytes>>,
     /// `faces`: boxes, scores, landmarks and blur sums.
     pub faces: Option<Faces>,
     /// `face_embed`: one vector per embedded face, and which faces were embedded.
     pub face_embeddings: Option<FaceEmbeddings>,
+    /// `expressions`: eyes-closed and smile per face, and which faces were judged.
+    pub face_expressions: Option<FaceExpressions>,
     /// `ocr`: one row per text line.
     pub text: Option<TextLines>,
     /// `pose`: the people the key-point model found, with their key points.
@@ -117,9 +122,11 @@ impl Answer {
             whole_embedding: None,
             crop_embeddings: None,
             box_blur_sums: None,
+            box_exposure: None,
             crop_jpegs: None,
             faces: None,
             face_embeddings: None,
+            face_expressions: None,
             text: None,
             poses: None,
             regions: None,

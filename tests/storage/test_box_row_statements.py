@@ -13,6 +13,7 @@ import pytest
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.queries.item_filter.boxes import (
     BoxPageFilter,
+    box_conjuncts,
     box_count_where,
     box_items_statement,
     box_rows_count_statement,
@@ -156,3 +157,16 @@ def test_the_gate_skipped_filter_reads_the_region_result(wanted: bool, negated: 
     assert 'item_region_results r' in sql
     assert 'r.gate_skip IS NOT NULL' in sql
     assert sql.startswith('NOT ') is negated
+
+
+def test_the_box_quality_conjuncts_hide_only_measured_boxes_past_the_limit() -> None:
+    b = Binder(prefix='bq')
+    parts = box_conjuncts(BoxPageFilter(min_sharpness=40.0, max_exposure=0.25), b, bounded=False)
+    sharp, exposed = parts
+    assert sharp.startswith('NOT EXISTS (SELECT 1 FROM region_boxes q WHERE q.box_key = b.box_key')
+    assert 'q.sharpness < :' in sharp
+    assert 'greatest(x.exposure_dark, x.exposure_bright) > :' in exposed
+    assert sorted(b.params.values()) == [0.25, 40.0]
+    assert BoxPageFilter(min_sharpness=1.0).has_box_filter()
+    assert BoxPageFilter(max_exposure=0.5).has_box_filter()
+    assert not BoxPageFilter().has_box_filter()

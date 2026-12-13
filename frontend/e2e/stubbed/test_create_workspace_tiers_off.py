@@ -12,6 +12,7 @@ from typing import Any
 
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from test_projects_crud import API_PREFIX, Projects
 
@@ -62,4 +63,4 @@ def test_a_library_create_still_succeeds(stub, page, app_url):
     page.get_by_test_id('create-project-submit').click()
     page.get_by_test_id('project-row-holiday').wait_for(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('create-project-error')).to_have_count(0)
-    assert reg.writes[-1][2]['kind'] == 'library'
+    wait_for_write(page, reg.writes, lambda w: w[2]['kind'] == 'library')
