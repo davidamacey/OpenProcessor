@@ -3,7 +3,7 @@ photo's sharpness and exposure, its whole-photo text, its search row and the led
 which analyser.
 
 The engine stage reads the engine's face, text and quality answers into a :class:`LibraryAnswer` with the
-parsers the public routes use (:func:`~src.services.engine_inference.face_result`,
+parsers the public routes use (:func:`~src.services.engine_faces.face_result`,
 :func:`~src.services.engine_inference.ocr_result`); :func:`store_library` writes it in the group's
 transaction of :func:`~src.services.curation.ingest_index.commit_group`, after the photos, items
 and vectors. A workspace project has no such step.
@@ -36,14 +36,8 @@ from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.quality_signals import QualityValues, photo_quality
 from src.domain.staged_analysis import STAGE_OFF_REASON, STAGED_REASON
 from src.domain.wire_ids import to_uuid, to_wire
-from src.services.engine_inference import (
-    FACE_CONFIDENCE,
-    Engine,
-    face_result,
-    face_spec,
-    ocr_result,
-    ocr_spec,
-)
+from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
+from src.services.engine_inference import Engine, ocr_result, ocr_spec
 
 
 if TYPE_CHECKING:

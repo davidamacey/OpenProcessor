@@ -27,7 +27,7 @@ normalisation stay in the frame engine).
 | | SCRFD 10G (`scrfd_10g_bnkps`) | ArcFace (`arcface_w600k_r50`) |
 |---|---|---|
 | Role | detection, boxes and 5 landmarks | 512-d identity embedding |
-| Input | 640x640 RGB (`FACE_INPUT_SIZE` in `src/services/engine_inference.py`) | 112x112 aligned crop |
+| Input | 640x640 RGB (`FACE_INPUT_SIZE` in `src/services/engine_faces.py`) | 112x112 aligned crop |
 | Output | 9 head tensors (3 strides x scores, boxes, landmarks) | 512 floats, L2-normalized |
 | Served as | `scrfd_10g_bnkps_uint8` | `arcface_w600k_r50_uint8` |
 
@@ -79,7 +79,7 @@ normalized 0.0-1.0.
 | File | Purpose |
 |------|---------|
 | `src/routers/faces.py` | API endpoints: /faces/detect, /recognize, /verify, /search, /identify |
-| `src/services/engine_inference.py` | Builds the engine plan (`face_spec`) for the routes |
+| `src/services/engine_faces.py` | The face spec of the engine plan (`face_spec`) and the reader of its face outputs (`face_result`) |
 | `src/config/faces.py` | Served model names, `OP_FACES_ENABLED` |
 | `engine/crates/frame_engine/src/branches/faces/` | Passes, decode, alignment, warp, embedding |
 | `engine/crates/faces_rs/` | The SCRFD and ArcFace networks and their host reference |

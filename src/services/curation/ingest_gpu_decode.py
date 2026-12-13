@@ -75,11 +75,10 @@ from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
+from src.services.engine_faces import FACE_CONFIDENCE, face_spec
 from src.services.engine_inference import (
-    FACE_CONFIDENCE,
     crop_spec_of,
     embed_spec_of,
-    face_spec,
     fit_batches,
     ocr_spec,
     pose_spec,

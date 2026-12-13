@@ -40,7 +40,7 @@ from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts
 from src.domain.wire_ids import to_wire
-from src.services import engine_inference
+from src.services import engine_faces, engine_inference
 from src.services.core_encoder import encoder_of
 from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.jobs.service import SYSTEM_REQUESTER
@@ -150,7 +150,7 @@ class _Db:
             track_model = await self._track_model(session, primary.get(Target.VIDEO_TRACK))
             self.values = await library_settings.read_values(session, self._project)
             self.face_analyser = await face_detector_analyser(
-                session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
+                session, engine_faces.face_spec(engine_faces.FACE_CONFIDENCE)
             )
             self.text_analyser = await photo_text_analyser(session, engine_inference.ocr_spec())
         video_space = primary.get(Target.VIDEO_FRAME)

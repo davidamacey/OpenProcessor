@@ -14,7 +14,8 @@ from tritonclient.utils import InferenceServerException
 from src.config.faces import FRAME_ENGINE_FACE_MODELS
 from src.domain import frame_engine_wire as wire
 from src.services.curation import ingest_gpu_decode
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
+from src.services.engine_faces import FACE_CONFIDENCE, face_spec
+from src.services.engine_inference import ocr_spec
 
 
 ROOT = Path(__file__).resolve().parents[2]

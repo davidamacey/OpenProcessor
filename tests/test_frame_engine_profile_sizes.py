@@ -180,7 +180,7 @@ def _largest_first_round_bytes() -> int:
     detector_side = _src_const(
         'src/services/config_store/profile_field_checks.py', r"'input_size': \(\d+, (\d+)\)"
     )
-    face_side = _src_const('src/services/engine_inference.py', r'^FACE_INPUT_SIZE = (\d+)')
+    face_side = _src_const('src/services/engine_faces.py', r'^FACE_INPUT_SIZE = (\d+)')
     ocr_side = _src_const('src/domain/frame_engine_wire.py', r'^OCR_MAX_DET_SIDE = (\d+)')
     sides = [detector_side] * detectors + [_widest_encoder_side(), face_side, ocr_side]
     return sum(_aligned(3 * s * s) for s in sides)
@@ -192,7 +192,7 @@ def _largest_chunk_bytes() -> int:
     side = _widest_encoder_side()
     batch = max(
         _src_const('src/services/engine_inference.py', r'^CROP_BATCH = (\d+)'),
-        _src_const('src/services/engine_inference.py', r'^FACE_BATCH = (\d+)'),
+        _src_const('src/services/engine_faces.py', r'^FACE_BATCH = (\d+)'),
     )
     lines = _src_const('src/domain/frame_engine_wire.py', r'^OCR_MAX_BATCH = (\d+)')
     line_bytes = (

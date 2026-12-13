@@ -61,7 +61,8 @@ from src.services.curation.ingest_library import (
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.curation.ingest_vectors import write_spaces
 from src.services.curation.reprocess_targets import ReprocessTargetsError
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
+from src.services.engine_faces import FACE_CONFIDENCE, face_spec
+from src.services.engine_inference import ocr_spec
 from src.services.library.people.face_switch import library_values, off_sentence
 from src.utils.upstream_errors import UpstreamError
 

@@ -37,7 +37,7 @@ from src.db.repos.video_frames import (
 )
 from src.db.repos.video_reanalysis_reads import choices_of
 from src.domain.embedding_spaces import Role, Target
-from src.services import engine_inference
+from src.services import engine_faces, engine_inference
 from src.services.projects.store import run_repo
 
 
@@ -135,7 +135,7 @@ class Lab:
     def store(self, window: WindowWrite) -> list[str]:
         async def put(session: Any) -> StoredWindow:
             face = await face_detector_analyser(
-                session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
+                session, engine_faces.face_spec(engine_faces.FACE_CONFIDENCE)
             )
             text = await photo_text_analyser(session, engine_inference.ocr_spec())
             rewritten = WindowWrite(
