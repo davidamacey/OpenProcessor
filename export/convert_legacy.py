@@ -15,8 +15,9 @@ to the old engine file, so the version number and every row that names it stay t
 ``labels.txt`` and ``class_remap.json`` were written by 0.7.0 from the same renderers and stay as they are;
 the converted model must have as many classes as ``labels.txt`` has lines.
 
-One line per name on stdout, tab separated: ``converted NAME VERSION`` or ``failed NAME REASON``. A model that
-cannot be converted is never half placed. Exit 0 when every name converted, 1 otherwise.
+One line per name on stdout, tab separated: ``converted NAME VERSION``, ``failed NAME REASON`` or ``skipped NAME REASON`` (nothing says where the
+model came from: an old engine the install left, or an upload whose weights were deleted). A model that
+cannot be converted is never half placed. Exit 1 when a name failed, else 0.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from src.services.models import model_folder, native_export
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
+CONVERTED, FAILED, SKIPPED = 'converted', 'failed', 'skipped'
 LEGACY_ENGINE = 'model.plan'
 DEFAULT_MODELS_DIR = Path('/app/models')
 UPLOAD_FIX = 'upload it again: POST /models/upload'
@@ -51,6 +53,11 @@ PROMOTE_FIX = (
 
 class LegacyError(Exception):
     """A model that cannot be converted here; the message says why and what to do."""
+
+
+class NoSourceError(LegacyError):
+    """Nothing says where the model came from: no stored weights and no promotion. It is an old engine
+    the install left (or an upload whose weights were deleted), so it is reported, not called a failure."""
 
 
 def legacy_version(models_dir: Path, name: str) -> tuple[int, bool] | None:
@@ -119,7 +126,7 @@ async def _source_of(
     except (SQLAlchemyError, OSError) as exc:
         raise LegacyError(f'the database could not be read for the run behind it ({exc})') from exc
     if found is None:
-        raise LegacyError(
+        raise NoSourceError(
             f'no stored weights and no live promotion to read a checkpoint from; {UPLOAD_FIX}, '
             f'or {PROMOTE_FIX}'
         )
@@ -132,29 +139,32 @@ async def convert_all(
     *,
     uploaded: Callable[[str], Path | None],
     promoted: Callable[[str], Awaitable[Path | None]],
-) -> dict[str, tuple[bool, str]]:
-    """Convert each name; ``name -> (converted, version or the reason it failed)``. A model whose served
-    version already holds a converted model counts as converted."""
-    outcome: dict[str, tuple[bool, str]] = {}
+) -> dict[str, tuple[str, str]]:
+    """Convert each name; ``name -> (status, version or the reason)`` with status ``converted``,
+    ``failed`` or ``skipped`` (nothing says where the model came from). A model whose served version
+    already holds a converted model counts as converted."""
+    outcome: dict[str, tuple[str, str]] = {}
     for name in names:
         if name in {'', '.', '..'} or Path(name).name != name:
-            outcome[name] = (False, 'not a model name')
+            outcome[name] = (FAILED, 'not a model name')
             continue
         found = legacy_version(models_dir, name)
         if found is None:
-            outcome[name] = (False, 'the model has no version folder in the model repository')
+            outcome[name] = (FAILED, 'the model has no version folder in the model repository')
             continue
         version, needs = found
         if not needs:
-            outcome[name] = (True, str(version))
+            outcome[name] = (CONVERTED, str(version))
             continue
         try:
             source = await _source_of(name, uploaded, promoted)
             await convert_in_place(models_dir, name, source, version)
+        except NoSourceError as exc:
+            outcome[name] = (SKIPPED, str(exc))
         except LegacyError as exc:
-            outcome[name] = (False, str(exc))
+            outcome[name] = (FAILED, str(exc))
         else:
-            outcome[name] = (True, str(version))
+            outcome[name] = (CONVERTED, str(version))
     return outcome
 
 
@@ -163,10 +173,17 @@ async def promoted_checkpoint(name: str) -> Path | None:
     from src.services.training import model_registry
 
     found = await model_registry.promoted_source(name)
-    if found is None or found.checkpoint_path is None:
+    if found is None:
         return None
-    checkpoint = Path(found.checkpoint_path).with_suffix('.pt')
-    return checkpoint if checkpoint.is_file() else None
+    checkpoint = (
+        None if found.checkpoint_path is None else Path(found.checkpoint_path).with_suffix('.pt')
+    )
+    if checkpoint is None or not checkpoint.is_file():
+        raise LegacyError(
+            f'it was promoted from the run {found.run_job_id} of project {found.project_slug}, whose '
+            f'checkpoint is gone; {PROMOTE_FIX}'
+        )
+    return checkpoint
 
 
 def uploaded_source(name: str) -> Path | None:
@@ -182,12 +199,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             DEFAULT_MODELS_DIR, names, uploaded=uploaded_source, promoted=promoted_checkpoint
         )
     )
-    for name, (ok, detail) in outcome.items():
-        print(
-            '\t'.join(('converted' if ok else 'failed', name, detail.replace('\n', ' '))),
-            flush=True,
-        )
-    return 0 if all(ok for ok, _ in outcome.values()) else 1
+    for name, (status, detail) in outcome.items():
+        print('\t'.join((status, name, detail.replace('\n', ' '))), flush=True)
+    return 1 if any(status == FAILED for status, _ in outcome.values()) else 0
 
 
 if __name__ == '__main__':
