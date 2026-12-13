@@ -47,6 +47,9 @@ behavior (levels, codes, counts, jobs) is in
   row, so a photo with no face (a row of zeros) never loses to a closed-eyes one. The counts are read by
   `library_stacks.member_facts(..., traits=True)` only while `expressions_access.served` holds (faces on and not
   covered in the app); otherwise nothing of them is read and both tiers decide nothing.
+  **Ranked again after the stage.** A finished `reprocess` job with the `expressions` scope starts `library_stack_rank`
+  (`reprocess_job._rank_stacks_again`: parent job, idempotency key `library_stack_rank:after_expressions:<job id>`, a
+  pass already running is left to run), so the stored tops of a library that gained the stage take the counts into account.
   **Defaults.** `smiles` 0: no burst set measures whether more smiles is the frame people keep. `eyes_open` **1**
   by owner decision (12 Dec 2026): the plan set it to 0 unless the burst check QB passed, and QB's bursts row
   scored 0.892 against its bar of 0.95, so the default is a preference the person can turn off, not a

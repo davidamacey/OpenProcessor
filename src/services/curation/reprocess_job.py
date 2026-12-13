@@ -14,7 +14,9 @@ import time
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import job_items
+from src.db.session import async_session_factory
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.services.curation.reprocess_images import process_images
 from src.services.curation.reprocess_models import (
@@ -121,6 +123,30 @@ def _failed_images(results: dict[ReprocessScope, ReprocessScopeResult]) -> int:
     return max((r.failed + r.not_found for r in results.values()), default=0)
 
 
+RANK_KIND = 'library_stack_rank'
+
+
+async def _rank_stacks_again(ctx: JobContext) -> None:
+    """Start the library's stack rank job after the ``expressions`` scope finished (plan 17 section 3.5): the
+    stored tops were chosen before the smile and eyes counts existed. The job's id keys the start, so a delivery
+    that finishes twice starts one pass; a pass already running is left to run (it reads the counts as they are
+    when it ranks each batch)."""
+    try:
+        async with async_session_factory()() as session:
+            await start_job(
+                session,
+                RANK_KIND,
+                ctx.project_id,
+                params={},
+                parent_job_id=ctx.job_id,
+                requested_by=KIND,
+                idempotency_key=f'{RANK_KIND}:after_expressions:{ctx.job_id}',
+            )
+    except RequestRejectedError as exc:
+        if not (isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'):
+            raise
+
+
 async def run_reprocess(
     ctx: JobContext, service: CurationIngestService
 ) -> tuple[dict[str, Any], bool]:
@@ -172,6 +198,8 @@ async def run_reprocess(
         done += len(ids)
         await ctx.checkpoint({'done': done, 'results': [r.model_dump() for r in results.values()]})
         await ctx.progress(done, total, 'processing', {'failed': _failed_images(results)})
+    if not cancelled and 'expressions' in scopes:
+        await _rank_stacks_again(ctx)
     wall = time.monotonic() - started
     images = done - resumed_at
     failed = any(r.failed or r.not_found for r in results.values())
