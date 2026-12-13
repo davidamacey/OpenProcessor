@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from src.db.models.datasets import CombineRun
+from src.db.models.datasets import CombineRun, CombineSource
 
 
 if TYPE_CHECKING:
@@ -23,3 +23,22 @@ async def class_mapping(session: AsyncSession, job_id: uuid.UUID) -> Any:
     return (
         await session.execute(select(CombineRun.class_mapping).where(CombineRun.job_id == job_id))
     ).scalar_one_or_none()
+
+
+async def find_run(session: AsyncSession, job_id: uuid.UUID) -> CombineRun | None:
+    return (
+        await session.execute(select(CombineRun).where(CombineRun.job_id == job_id))
+    ).scalar_one_or_none()
+
+
+async def source_slugs(session: AsyncSession, job_id: uuid.UUID) -> list[str]:
+    """The source slugs of the run in position order."""
+    return list(
+        (
+            await session.execute(
+                select(CombineSource.source_slug)
+                .where(CombineSource.job_id == job_id)
+                .order_by(CombineSource.position)
+            )
+        ).scalars()
+    )
