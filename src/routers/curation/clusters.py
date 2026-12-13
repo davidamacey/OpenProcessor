@@ -11,6 +11,7 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.schemas.curation.clusters import (
     ClusterCard,
@@ -33,6 +34,7 @@ from src.services.curation.cluster_empty_state import (
     read_partition_state,
 )
 from src.services.curation.cluster_facets import cluster_facets
+from src.services.curation.list_cursor import CursorError
 
 
 @router.get('/clusters', response_model=None, responses={200: {'model': ClusterListResponse}})
@@ -129,7 +131,6 @@ async def cluster_facets_endpoint(cluster_uid: uuid.UUID, session: DbSessionDep)
 
 
 _REPRESENTATIVES_MAX_CLUSTERS = 1000
-_REPRESENTATIVES_MAX_OFFSET = 64_535
 
 
 @router.get(
@@ -142,32 +143,31 @@ async def cluster_representatives(
     per_cluster: int = Query(4, ge=1, le=10, description='Top crops per cluster'),
     max_clusters: int = Query(200, ge=1, le=_REPRESENTATIVES_MAX_CLUSTERS),
     class_id: int | None = Query(None, description='Restrict to clusters containing this class'),
-    offset: int = Query(
-        0,
-        ge=0,
-        le=_REPRESENTATIVES_MAX_OFFSET,
-        description='Offset into the size-descending cluster list',
-    ),
+    cursor: CursorQ = None,
 ) -> dict[str, Any]:
     """Return up to ``per_cluster`` representative crop_ids per cluster, one page.
 
     The clusters of the serving partition are listed by live size, largest first, and the page
-    is ``[offset, offset+max_clusters)`` of that list; their representatives are read in one
-    statement. Only clusters in that page appear as keys in the response; call again with a
-    larger ``offset`` for the next page. When ``class_id`` is set only the clusters holding a
+    is the next ``max_clusters`` of that list after ``cursor``; their representatives are read in one
+    statement. Only clusters in that page appear as keys in the response; call again with its
+    ``next_cursor`` for the next page (``null`` on the last); a cursor that is not one this route
+    served is 400 ``cursor_invalid``. When ``class_id`` is set only the clusters holding a
     live member of that class are listed. Excluded items and the frozen holdout never surface
     as representatives.
     """
-    out: dict[str, Any] = await representatives_page(
-        session,
-        RepresentativesParams(
-            per_cluster=per_cluster, max_clusters=max_clusters, class_id=class_id, offset=offset
-        ),
-    )
+    try:
+        out, next_cursor = await representatives_page(
+            session,
+            RepresentativesParams(
+                per_cluster=per_cluster, max_clusters=max_clusters, class_id=class_id, cursor=cursor
+            ),
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
     return {
         'clusters': out,
         'count': len(out),
-        'offset': offset,
+        'next_cursor': next_cursor,
         'max_clusters': max_clusters,
     }
 
