@@ -13,8 +13,6 @@ src/services/classes/registry.py (core builder)	1	builds a statement outside src
 src/services/classes/registry.py (execute)	1	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/clustering/activation.py (execute)	6	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/clustering/activation.py (text)	6	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
-src/services/clustering/assign.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
-src/services/clustering/assign.py (text)	2	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/clustering/carry_over.py (execute)	2	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)
 src/services/clustering/carry_over.py (text)	2	a statement outside src/db: moves into a repository or query module in SQC2 (plan 18 section 3.4)
 src/services/clustering/partitions.py (execute)	11	executes a statement outside src/db: moves with its statement in SQC2 (plan 18 section 3.4)

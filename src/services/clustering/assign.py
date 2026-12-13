@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
 
 from src.core.logging import get_logger
+from src.db.repos import cluster_activations, cluster_partitions
 
 
 if TYPE_CHECKING:
@@ -86,14 +86,9 @@ def forget_prototypes() -> None:
 async def serving_partition_id(
     session: AsyncSession, *, project: uuid.UUID, target: str, level: str = 'class'
 ) -> uuid.UUID | None:
-    row = await session.execute(
-        text(
-            'SELECT serving_partition_id FROM cluster_activations WHERE project_id = :p '
-            'AND target = :t AND level = :l ORDER BY updated_at DESC LIMIT 1'
-        ),
-        {'p': project, 't': target, 'l': level},
+    found = await cluster_activations.serving_partition_id(
+        session, project=project, target=target, level=level
     )
-    found = row.scalar_one_or_none()
     return found if found is None else uuid.UUID(str(found))
 
 
@@ -102,17 +97,7 @@ async def load_prototypes(session: AsyncSession, partition_id: uuid.UUID) -> Pro
     if cached is not None:
         _cache.move_to_end(partition_id)
         return cached
-    rows = (
-        await session.execute(
-            text(
-                'SELECT pc.cluster_uid, pc.prototypes, cal.body FROM partition_clusters pc '
-                'JOIN cluster_partitions cp ON cp.id = pc.partition_id '
-                'LEFT JOIN cluster_calibrations cal ON cal.id = cp.calibration_id '
-                'WHERE pc.partition_id = :id ORDER BY pc.display_no'
-            ),
-            {'id': partition_id},
-        )
-    ).all()
+    rows = await cluster_partitions.prototype_rows(session, partition_id)
     uids: list[uuid.UUID] = []
     vectors: list[list[float]] = []
     for uid, prototypes, _ in rows:
