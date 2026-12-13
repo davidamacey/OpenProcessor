@@ -47,9 +47,17 @@ DEFAULT_CACHE_GB = 200.0
 """Provisional: the wave 1 size log sets the real cap, never below 1.25 times the working set (plan 5.3,
 "Eviction"). Until then the cap is above any working set, so the cache evicts by age only."""
 COPY_STRATEGY = 'FILE_COPY'
-"""``FILE_COPY`` forces two checkpoints per copy, ``WAL_LOG`` writes the whole seed to the WAL
-(https://www.postgresql.org/docs/18/sql-createdatabase.html). ``FILE_COPY`` measured faster on an idle
-server; the wave 1 smoke chooses under 12-way contention."""
+"""The copy on a run's own server. ``FILE_COPY`` forces two checkpoints per copy, ``WAL_LOG`` writes the whole
+seed to the WAL (https://www.postgresql.org/docs/18/sql-createdatabase.html: ``FILE_COPY`` "forces the system to
+perform a checkpoint both before and after the creation of the new database. In some situations, this may have
+a noticeable negative impact on overall system performance"). On a per-worker server (data and WAL in RAM, no
+fsync, one worker) a checkpoint costs little and ``FILE_COPY`` measured faster."""
+PERSISTENT_COPY_STRATEGY = 'WAL_LOG'
+"""The copy on the seed server, which is durable, on disk and shared by every worker: there each ``FILE_COPY``
+checkpoint flushed and synced the dirty pages of every builder, and the next change of each page then logged a
+full page again. The round of 13 Dec (twelve workers) logged 406 checkpoints in 58 minutes, 300 of them forced at
+once (``immediate force wait``, 144 with the ``flush-all`` that only a ``FILE_COPY`` asks for), and 153 seed
+setups ran past the test timeout. A ``DROP DATABASE`` still forces one (``dropdb``)."""
 STRATEGIES = frozenset({'FILE_COPY', 'WAL_LOG'})
 SEED_CONTAINER = 'op-test-seed-seed-pg-1'
 """Compose's own name for the one replica of ``seed-pg`` under the project ``op-test-seed`` (no container_name, D-54)."""

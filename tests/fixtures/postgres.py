@@ -26,6 +26,7 @@ import greenlet
 import psycopg
 import pytest
 from fixtures import seed_cache, seed_policy
+from fixtures.seed_timeout import seed_setup_budget
 from psycopg import sql
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine, make_url
@@ -743,6 +744,7 @@ def build_seed_host(
         server_command=SERVER_COMMAND,
         run_id=run_id,
         worker=worker,
+        strategy=seed_cache.PERSISTENT_COPY_STRATEGY if choice.url else seed_cache.COPY_STRATEGY,
     )
     return _SeedHost(seed_cache.SeedCache(setup), cache_server)
 
@@ -791,7 +793,8 @@ def _database_copy(
         host: _SeedHost = request.getfixturevalue('_seed_host')
         server = host.server
         name = seed_policy.copy_name(_RUN_ID, worker, next(_counter))
-        handle = host.cache.copy_into(seed, name)
+        with seed_setup_budget():
+            handle = host.cache.copy_into(seed, name)
     database = PgDatabase(
         server, _settings_for(server, name, secrets), seed=MappingProxyType(dict(handle))
     )
