@@ -117,6 +117,10 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
     # digest, a file over the limit and a request with no credential are refused and store nothing
     'upload': (
         Bar('upload_files_failed', 0.0, 1.0, 'upper', 200),
+        # the answer of the last request, p95 over files up to 20 MB, in seconds; files still `processing` when
+        # the wait for `kept` ended
+        Bar('upload_answer_p95_seconds', 1.0, 1.0, 'upper', 50),
+        Bar('upload_processing_left_after_wait', 0.0, 1.0, 'upper', 200),
         Bar('upload_sha256_not_kept', 0.0, 1.0, 'upper', 200),
         Bar('upload_duplicates_stored', 0.0, 1.0, 'upper', 200),
         Bar('upload_second_run_files_sent', 0.0, 1.0, 'upper', 200),

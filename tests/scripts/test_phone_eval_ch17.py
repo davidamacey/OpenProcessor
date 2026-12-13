@@ -284,7 +284,7 @@ def make_hdr_kit(
         lambda path: {'image_id': f'id-{path.name}', 'sha256': 'x' * 64, 'size': 1},
     )
     monkeypatch.setattr(
-        hdr_rows, 'tus_upload', lambda *a, **k: up.Outcome(status=204, result='ingested')
+        hdr_rows, 'tus_upload', lambda *a, **k: up.Outcome(status=204, result='accepted')
     )
     monkeypatch.setattr(hdr_rows.time, 'sleep', lambda s: None)
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))

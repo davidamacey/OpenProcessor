@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -50,6 +51,7 @@ class Outcome:
     body: str = ''
     cuts: int = 0
     protocol: str = 'tus'
+    answer_seconds: float | None = None  # the last request: its bytes and the server's answer to it
     log: list[str] = field(default_factory=list)
 
     @property
@@ -99,7 +101,9 @@ def tus_upload(
             uploader = client.uploader(
                 str(path), chunk_size=TUS_CHUNK, metadata=metadata, url=uploader.url
             )
+        started = time.monotonic()
         uploader.upload()
+        outcome.answer_seconds = time.monotonic() - started
     except caught as exc:
         outcome.status = int(getattr(exc, 'status_code', None) or 0)
         outcome.body = str(getattr(exc, 'response_content', None) or exc)
@@ -168,6 +172,7 @@ def ietf_upload(
     stops = list(cuts)
     first = stops.pop(0) if stops else size
     outcome = Outcome(status=0, protocol=f'ietf-{version}')
+    started = time.monotonic()
     created = client.post(
         base_url,
         headers={
@@ -179,6 +184,8 @@ def ietf_upload(
     outcome.status, outcome.body = created.status_code, created.text
     if not created.is_success:
         return outcome
+    if first == size:
+        outcome.answer_seconds = time.monotonic() - started
     url = str(httpx.URL(base_url).join(created.headers['Location']))
     outcome.url = url
     lowered = {k.lower(): v for k, v in created.headers.items()}
@@ -193,6 +200,7 @@ def ietf_upload(
         final = stop == size
         drop = (stop - offset) // 2 if drop_next and not final else None
         drop_next = not drop_next
+        started = time.monotonic()
         try:
             answer = client.patch(
                 url,
@@ -209,6 +217,8 @@ def ietf_upload(
         outcome.status, outcome.body = answer.status_code, answer.text
         if not answer.is_success:
             return outcome
+        if final:
+            outcome.answer_seconds = time.monotonic() - started
         offset = size if final else head_offset(client, url, version, headers)
         outcome.cuts += int(not final)
         lowered = {k.lower(): v for k, v in answer.headers.items()}

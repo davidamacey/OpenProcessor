@@ -56,7 +56,7 @@ class FakeTusd(httpx.BaseTransport):
     def final(self, complete: bool) -> dict[str, str]:
         done = complete and len(self.data) == self.length
         self.finished |= done
-        return {'OP-Image-Id': 'id1', 'OP-Result': 'ingested'} if done else {}
+        return {'OP-Image-Id': 'id1', 'OP-Result': 'accepted'} if done else {}
 
 
 class FakeTusUploader:
@@ -74,7 +74,7 @@ class FakeTusUploader:
             (),
             {
                 'status_code': 204,
-                'response_headers': {'OP-Image-Id': 'id1', 'OP-Result': 'ingested'},
+                'response_headers': {'OP-Image-Id': 'id1', 'OP-Result': 'accepted'},
             },
         )()
 
@@ -108,6 +108,9 @@ class FakeBackup(FakeLibrary):
         self.stored: dict[str, str] = {}  # image id to SHA-256
         self.config: dict[str, Any] = {}
         self.absent_forever: set[str] = set()
+        self.processing_rounds = 0  # verify rounds that answer `processing` for a stored file first
+        self.recheck_after_s: int | None = 10
+        self.verify_calls = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix('/curation/projects/p/library')
@@ -116,11 +119,13 @@ class FakeBackup(FakeLibrary):
             n = len(self.visible()) + len(self.stored)
             return httpx.Response(200, json={'buckets': [], 'undated_count': 0, 'total': n})
         if path == '/phone/backup/verify':
+            self.verify_calls += 1
+            slow = self.verify_calls <= self.processing_rounds
+            items = [{'ref': i['ref'], 'status': self.verdict(i, held=slow)} for i in body['items']]
+            waiting = any(i['status'] == 'processing' for i in items)
             return httpx.Response(
                 200,
-                json={
-                    'items': [{'ref': i['ref'], 'status': self.verdict(i)} for i in body['items']]
-                },
+                json={'items': items, 'recheck_after_s': self.recheck_after_s if waiting else None},
             )
         if path == '/phone/backup/check':
             held = [
@@ -136,7 +141,9 @@ class FakeBackup(FakeLibrary):
             return httpx.Response(200, json=self.config)
         return super().handler(request)
 
-    def verdict(self, item: dict[str, Any]) -> str:
+    def verdict(self, item: dict[str, Any], *, held: bool = False) -> str:
         if item['image_id'] not in self.stored:
             return 'missing'
+        if held:
+            return 'processing'
         return 'kept' if self.stored[item['image_id']] == item['sha256'] else 'different'
