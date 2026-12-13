@@ -12,12 +12,14 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 
+from src.db.models import DeploymentSetting
 from src.domain import gpu_arbiter_state as state, job_states as js
 
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
 UPDATED_BY = 'gpu_arbiter'
@@ -77,6 +79,15 @@ def release_dead_holders(session: Session) -> int:
 def read_value(session: Session) -> Any:
     """The stored document, ``None`` when nothing wrote it yet."""
     return session.execute(_READ, {'key': state.KEY}).scalar_one_or_none()
+
+
+async def read_value_async(session: AsyncSession) -> object:
+    """:func:`read_value` for an async session."""
+    return (
+        await session.execute(
+            select(DeploymentSetting.value).where(DeploymentSetting.key == state.KEY)
+        )
+    ).scalar_one_or_none()
 
 
 def set_section(session: Session, section: str, body: dict[str, Any]) -> None:
