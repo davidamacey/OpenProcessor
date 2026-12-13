@@ -335,6 +335,7 @@ class LibraryWrites:
         self.refreshed: list[int] = []
         self.states: list[int] = []
         self.locked: list[int] = []
+        self.announced: list[int] = []
         self.face_keys: dict[str, int] = {}
 
     async def upsert_results(self, _s: Any, _p: Any, writes: Any) -> int:
@@ -381,8 +382,12 @@ class LibraryWrites:
         self.record.calls.append(('record_ledger', len(entries)))
         return await self.record_original(s, p, entries)
 
+    async def announce(self, _s: Any, _p: Any, *, added: int = 0) -> None:
+        self.announced.append(added)
+
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.record_original = self.record.record_ledger
+        monkeypatch.setattr(ingest_index, 'announce_library_changed', self.announce)
         monkeypatch.setattr(ingest_index, 'record_ledger', self.record_ledger)
         for name in (
             'upsert_results',
@@ -504,6 +509,7 @@ async def test_a_library_group_stores_faces_vectors_states_text_and_search_rows(
     one, two = _photo('one', _library_answer()), _photo('two', _library_answer(faces=1, lines=1))
     outcomes = await commit_group(_service(), [one, two])
     assert [o.result.status for o in outcomes] == ['success', 'success']
+    assert writes.announced == [2], 'one library.changed for the group, counting its two photos'
     keys = {i: record_rows.photo_keys[p.ctx.image_id] for i, p in enumerate((one, two))}
 
     assert len(writes.faces) == 3

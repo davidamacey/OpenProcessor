@@ -711,6 +711,9 @@ def _purge_fakes(monkeypatch: pytest.MonkeyPatch, *, chunks: int) -> list[str]:
     async def remove(_project: Any, row: Any) -> Any:
         return row
 
+    async def hints(_project: Any, row: Any) -> tuple[Any, bool]:
+        return row, False  # the phone hints the purge removes last: none left
+
     async def finish(*_a: Any) -> None:
         ran.append('finish')
 
@@ -723,6 +726,7 @@ def _purge_fakes(monkeypatch: pytest.MonkeyPatch, *, chunks: int) -> list[str]:
     monkeypatch.setattr(files, 'remove_pending', remove)
     monkeypatch.setattr(purges, '_face_chunk', face)
     monkeypatch.setattr(purges, '_person_chunk', person)
+    monkeypatch.setattr(purges, '_face_hint_chunk', hints)
     monkeypatch.setattr(purges, '_totals', totals)
     return ran
 
