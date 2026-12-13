@@ -301,7 +301,14 @@ are still checked.
 .venv/bin/python -m pytest tests/native/ -q --no-cov -m native   # needs the built native engine binary (no GPU)
 .venv/bin/python tests/test_full_system.py                     # needs the running stack
 .venv/bin/python tests/validate_visual_results.py              # annotated images in test_results/
+make test-db                                                   # the db tier, -n $(DB_WORKERS) (default 12); needs Docker, no GPU
+make test-seed-server                                          # opt-in: the persistent seed server (port 4620, compose project op-test-seed)
+make test-seed-warm                                            # build every seed on it, run no test
 ```
+
+The seed server (`docker/test/compose.seed.yml`, helper `tests/fixtures/seed_server.py url|status|reset`)
+keeps the cached seed databases of the db tier between runs; `make test-db` uses it when it is healthy.
+Never run it under the default compose project name. Plan: `docs/design/db_test_speed_plan.md`.
 
 The live write-path harness (`docker/test/compose.yml`, `tests/live/`) runs
 under its own compose project name; see
@@ -313,7 +320,7 @@ a browser; type checks do not prove a feature works.
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
 block lists the keys the curation tiers need. Ports: API 4603,
 Prometheus 4604, Grafana 4605, Loki 4606,
-MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), phone upload service 4617 (`PHONE_UPLOAD_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
+MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), phone upload service 4617 (`PHONE_UPLOAD_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), db-tier seed server 4620 (`OP_TEST_SEED_SERVER_PORT`, loopback, opt-in), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
 Every route except the public ones (probes, docs assets, sign-in) needs a signed-in account
