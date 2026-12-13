@@ -7,7 +7,7 @@ its own transaction for every photo it inserts or whose title or caption changes
 metadata re-read and ingest all keep it current; a keyword rename runs it for the keyword's photos,
 and ingest after a photo's text lines are stored. Text search configuration ``op_simple``
 (:mod:`src.db.search_config`: no stemming, so a name or a plate matches as written, and accent-blind):
-PostgreSQL 18, "Controlling Text Search". :func:`rebuild_sql` is the same statement over every photo, for
+PostgreSQL 18, "Controlling Text Search". :func:`rebuild_documents_sql` is the same statement over every photo, for
 the revision that changes the configuration.
 
 The text read on objects (a registration plate) and every whole-photo copy-text line are in the document as
@@ -96,7 +96,7 @@ HOLDING_OBJECT_TEXT = text(
 )
 
 
-def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
+def rebuild_documents_sql(config: str, *, scope: str = 'WHERE true') -> str:
     """The statement that makes the document of every photo ``scope`` keeps again with text search
     configuration ``config``, in one pass; a row that would not change is not written. For a revision that
     changes the configuration, run by the owner role, which bypasses row security. The default
@@ -106,6 +106,53 @@ def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
         scope=scope,
         boxes='',
     )  # nosec B608  the caller's constants
+
+
+# The statement revisions 0022, 0067 and 0068 ran in v0.7.0: the plate weight ``C`` on text read on objects and
+# no whole-photo line that lies on a stored box (the half-overlap rule, written out). Those revisions are
+# released and their files never change, so an upgrade from nothing must run this text and not the writer's
+# current one (:func:`rebuild_documents_sql`); ``0086_copy_text_searchable`` then moves the documents to the
+# current statement.
+_RELEASED_REBUILD_SQL = (
+    'INSERT INTO photo_search (photo_key, project_id, doc)\n'
+    '    SELECT p.photo_key, p.project_id,\n'
+    "           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body))\n"
+    "           || setweight(to_tsvector('{config}', coalesce(bx.body, '')), 'C') AS doc\n"
+    '    FROM photos p\n'
+    '    LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key\n'
+    '    LEFT JOIN LATERAL (\n'
+    "        SELECT string_agg(es.name, ' ') AS names\n"
+    '        FROM membership_state ms\n'
+    "        JOIN entity_state es ON es.entity_key = ms.entity_key AND es.kind = 'keyword'\n"
+    "        WHERE ms.project_id = p.project_id AND ms.subject_kind = 'photo'\n"
+    '          AND ms.subject_key = p.photo_key\n'
+    '    ) kw ON true\n'
+    '    LEFT JOIN LATERAL (\n'
+    "        SELECT string_agg(tl.text, ' ' ORDER BY tl.seq) AS body\n"
+    '        FROM text_lines tl\n'
+    '        WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL AND NOT '
+    'EXISTS (SELECT 1 FROM items li JOIN box_state b ON b.item_key = li.item_key '
+    'WHERE li.photo_key = tl.photo_key AND greatest(0, least(tl.box_norm[3], b.bbox[3]) - '
+    'greatest(tl.box_norm[1], b.bbox[1])) * greatest(0, least(tl.box_norm[4], b.bbox[4]) - '
+    'greatest(tl.box_norm[2], b.bbox[2])) >= 0.5 * (tl.box_norm[3] - tl.box_norm[1]) * '
+    '(tl.box_norm[4] - tl.box_norm[2]) AND (tl.box_norm[3] - tl.box_norm[1]) * '
+    '(tl.box_norm[4] - tl.box_norm[2]) > 0)\n'
+    '    ) tx ON true\n'
+    '    LEFT JOIN LATERAL (\n'
+    "        SELECT string_agg(concat_ws(' ', bs.text, bs.text_fold), ' ' ORDER BY bs.item_key, bs.ordinal) AS body\n"
+    '        FROM items it\n'
+    '        JOIN box_state bs ON bs.item_key = it.item_key\n'
+    "        WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'\n"
+    '    ) bx ON true\n'
+    '    {scope}\n'
+    '    ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc WHERE photo_search.doc IS DISTINCT FROM EXCLUDED.doc'
+)
+
+
+def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
+    """The statement revisions 0022, 0067 and 0068 run, as v0.7.0 shipped it (weighted plate text, a line on a
+    box left out). Never changes; every other caller uses :func:`rebuild_documents_sql`."""
+    return _RELEASED_REBUILD_SQL.format(config=config, scope=scope)  # nosec B608  the caller's constants
 
 
 async def refresh(session: AsyncSession, photo_keys: Iterable[int]) -> None:

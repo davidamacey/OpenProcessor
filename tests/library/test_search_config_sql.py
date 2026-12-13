@@ -49,7 +49,7 @@ def test_the_writer_and_the_rebuild_are_one_statement_with_a_named_configuration
     refresh_sql = str(search_copy._REFRESH)
     assert f"to_tsvector('{SEARCH_CONFIG}'" in refresh_sql
     assert 'ANY(CAST(:keys AS bigint[]))' in refresh_sql
-    everything = search_copy.rebuild_sql('simple')
+    everything = search_copy.rebuild_documents_sql('simple')
     assert "to_tsvector('simple'" in everything
     assert ':keys' not in everything
     assert 'WHERE true' in everything.split('ON CONFLICT')[0][-40:]
@@ -65,7 +65,7 @@ def test_the_purge_count_compares_the_stored_document_with_one_made_without_the_
     assert 'p.project_id = :project' in count_sql
     assert 's.doc IS DISTINCT FROM d.doc' in count_sql
     assert ':items' not in str(search_copy._REFRESH)
-    assert ':items' not in search_copy.rebuild_sql('simple')
+    assert ':items' not in search_copy.rebuild_documents_sql('simple')
 
 
 def _revision():

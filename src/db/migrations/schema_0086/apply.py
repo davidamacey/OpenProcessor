@@ -33,7 +33,7 @@ from alembic import op
 
 from src.db.migrations.schema_0067 import apply as weight
 from src.db.migrations.schema_0068 import apply as lines
-from src.db.repos.search_copy import rebuild_sql
+from src.db.repos.search_copy import rebuild_documents_sql
 from src.db.search_config import SEARCH_CONFIG
 
 
@@ -53,7 +53,7 @@ REBUILD_SCOPE: Final = (
 def upgrade_all() -> None:
     op.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
     weight.downgrade_all()
-    op.execute(rebuild_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))
+    op.execute(rebuild_documents_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))
 
 
 def downgrade_all() -> None:
