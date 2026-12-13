@@ -42,6 +42,10 @@ pub struct DataAssociation {
     pub tentative_detector_confidence: f32,
     /// `minMatchingScore4TentativeIou`.
     pub min_tentative_iou: f32,
+    /// `thresholdMahalanobis`: a pair whose squared Mahalanobis distance (the detection to the
+    /// target's predicted state and covariance) is over it is refused. The key's default, -1, is
+    /// `None`: no gate. Read by the `NvDeepSORT`-equivalent mode only.
+    pub threshold_mahalanobis: Option<f64>,
 }
 
 impl Default for DataAssociation {
@@ -59,6 +63,7 @@ impl Default for DataAssociation {
             weight_iou: 1.0,
             tentative_detector_confidence: 0.5,
             min_tentative_iou: 0.0,
+            threshold_mahalanobis: None,
         }
     }
 }
@@ -93,6 +98,16 @@ impl DataAssociation {
             "matchingScoreWeight4Iou" => a.weight_iou = e.weight(s)?,
             "tentativeDetectorConfidence" => a.tentative_detector_confidence = e.unit(s)?,
             "minMatchingScore4TentativeIou" => a.min_tentative_iou = e.unit(s)?,
+            "thresholdMahalanobis" => {
+                let gate = e.float(s)?;
+                a.threshold_mahalanobis = if (gate + 1.0).abs() < f64::EPSILON {
+                    None
+                } else if gate > 0.0 {
+                    Some(gate)
+                } else {
+                    return Err(e.bad(s, "-1 (off) or a number above 0"));
+                };
+            }
             _ => return Err(e.unknown(s)),
         }
         Ok(())
