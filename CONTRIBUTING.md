@@ -132,7 +132,9 @@ imports) reaches fresh databases only and leaves the install behind with no erro
 re-ingesting is no longer an option. Add a revision after the head instead, and never insert one
 before a revision an install has applied. `src/db/migrations/released_revisions.txt` holds a checksum
 of every released revision, and `tests/storage/test_released_revisions.py` refuses an in-place edit;
-its docstring says how to mark a new revision released. `0040_installed_catchup` repaired the edits
+its docstring says how to mark a new revision released. A released revision is also self-contained: it imports no
+application code from outside `src.db.migrations` (a list, bound, statement generator or SQL file it needs is written out
+in its own package as the release had it), and `tests/storage/test_released_revisions_self_contained.py` fails on one. `0040_installed_catchup` repaired the edits
 made before this rule (it changes nothing on a fresh database).
 
 The `families` tests run against the official Ultralytics weights and the original-YOLOv5 ONNX
