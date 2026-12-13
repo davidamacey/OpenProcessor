@@ -31,6 +31,7 @@ def test_a_library_is_created_with_five_primary_spaces_the_face_one_512_wide() -
         Target.FRAME,
         Target.FACE,
         Target.VIDEO_FRAME,
+        Target.VIDEO_TRACK,
     }
     assert {(s.role, s.status) for s in spaces} == {(Role.PRIMARY, Status.READY)}
     face = next(s for s in spaces if s.target is Target.FACE)

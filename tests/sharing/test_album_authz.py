@@ -35,6 +35,7 @@ pytestmark = [pytest.mark.db]
 RANK = {VIEWER: 1, CONTRIBUTOR: 2, EDITOR: 3}
 PAST_THE_GUARD = frozenset({200, 201, 202, 204, 400, 409, 413, 415, 422})
 PICTURES = ('thumbnail', 'preview', 'full', 'download')
+VIDEO_READS = ('file', 'download', 'playback')
 DESTRUCTIVE = frozenset({'DELETE .../share', 'DELETE .../membership'})
 
 
@@ -113,6 +114,7 @@ def cells(shared: Shared) -> list[Cell]:
     some = str(uuid.uuid4())
     got = f'/curation/shared/albums/{shared.share_id}'
     photo = f'{got}/photos/{shared.ids([0])[0]}'
+    video = f'{got}/videos/{shared.ids([0])[0]}'
     member = [
         ('GET', f'{root}/shares/choices', None, 'GET {L}/shares/choices'),
         ('GET', album, None, 'GET .../share'),
@@ -133,6 +135,10 @@ def cells(shared: Shared) -> list[Cell]:
         ('GET', f'{got}/photos', None, VIEWER, 'GET .../photos', False),
         ('GET', photo, None, VIEWER, 'GET .../photos/{image_id}', False),
         *(('GET', f'{photo}/{kind}', None, VIEWER, f'GET .../{kind}', True) for kind in PICTURES),
+        *(
+            ('GET', f'{video}/{kind}', None, VIEWER, f'GET .../videos/{{image_id}}/{kind}', True)
+            for kind in VIDEO_READS
+        ),
         (
             'PATCH',
             got,
@@ -221,7 +227,8 @@ def _generic(url: str) -> str:
     url = re.sub(r'/albums/[0-9a-f-]{36}/share', '/albums/{album_id}/share', url)
     url = re.sub(r'/grants/[0-9a-f-]{36}', '/grants/{grant_id}', url)
     url = re.sub(r'/shared/albums/[0-9a-f-]{36}', '/shared/albums/{share_id}', url)
-    return re.sub(r'/photos/[0-9a-f]{32}', '/photos/{image_id}', url)
+    url = re.sub(r'/photos/[0-9a-f]{32}', '/photos/{image_id}', url)
+    return re.sub(r'/videos/[0-9a-f]{32}', '/videos/{image_id}', url)
 
 
 def test_every_route_answers_every_principal_as_the_tables_say(

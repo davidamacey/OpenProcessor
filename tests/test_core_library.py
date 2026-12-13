@@ -86,7 +86,7 @@ def test_core_is_a_reserved_library_with_the_core_encoders_spaces() -> None:
     )
     by_target = {s[0]: s[3] for s in spaces if s[2] == 'ready'}
     assert by_target['frame'] == by_target['video_frame'] == PE_FRAME
-    assert set(by_target) == {'box', 'face', 'frame', 'item', 'video_frame'}
+    assert set(by_target) == {'box', 'face', 'frame', 'item', 'video_frame', 'video_track'}
 
 
 def test_two_processes_starting_together_make_one_core() -> None:
