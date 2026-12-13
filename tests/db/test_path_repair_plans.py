@@ -20,6 +20,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse, claims, library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.path_repair import FACTS_SQL, GROUPS_SQL
@@ -33,33 +34,43 @@ COMBINED_EVERY = 5
 LARGE = ('photos', 'claims', 'photo_provenance')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'repair-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    neighbour(conn, photos=200_000)
+    conn.execute(
+        "UPDATE photos SET storage_key = 'source/lib/' || photo_key || '.jpg' WHERE project_id = %s",
+        (project,),
+    )
+    conn.execute(
+        "UPDATE photos p SET storage_key = 'source/lib/dup/' || (s.n / 2) FROM ("
+        'SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS n FROM photos '
+        'WHERE project_id = %s ORDER BY photo_key LIMIT %s) s WHERE p.photo_key = s.photo_key',
+        (project, DUPLICATED),
+    )
+    claims(conn, project)
+    conn.execute(
+        'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
+        "origin_image_id) SELECT photo_key, project_id, 'combine', 'other', gen_random_uuid() "
+        'FROM photos WHERE project_id = %s AND photo_key %% %s = 0 ORDER BY photo_key',
+        (project, COMBINED_EVERY),
+    )
+    analyse(conn, *LARGE)
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photos', 'claims', 'photo_provenance', 'items', 'item_state')
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'repair-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        neighbour(conn, photos=200_000)
-        conn.execute(
-            "UPDATE photos SET storage_key = 'source/lib/' || photo_key || '.jpg' WHERE project_id = %s",
-            (project,),
-        )
-        conn.execute(
-            "UPDATE photos p SET storage_key = 'source/lib/dup/' || (s.n / 2) FROM ("
-            'SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS n FROM photos '
-            'WHERE project_id = %s ORDER BY photo_key LIMIT %s) s WHERE p.photo_key = s.photo_key',
-            (project, DUPLICATED),
-        )
-        claims(conn, project)
-        conn.execute(
-            'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
-            "origin_image_id) SELECT photo_key, project_id, 'combine', 'other', gen_random_uuid() "
-            'FROM photos WHERE project_id = %s AND photo_key %% %s = 0 ORDER BY photo_key',
-            (project, COMBINED_EVERY),
-        )
-        analyse(conn, *LARGE)
-        yield conn, project
+        yield conn, uuid.UUID(handle['project'])
 
 
 def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
