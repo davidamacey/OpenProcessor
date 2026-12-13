@@ -129,6 +129,25 @@ describe('the groups', () => {
     );
   });
 
+  it('draws a placeholder, no picture, for a group whose plate crop the server withholds', async () => {
+    api.listPlateTextGroups.mockResolvedValue(
+      page({
+        groups: [
+          {
+            ...GROUP,
+            representative: { ...GROUP.representative, thumbnail_url: null },
+          },
+        ],
+      }),
+    );
+    const el = mountUi(GroupsList);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid=group-card]')).not.toBeNull(),
+    );
+    expect(el.querySelector('[data-testid=group-card] img')).toBeNull();
+    expect(words(el.querySelector('[data-testid=group-card]')!)).toContain('No preview');
+  });
+
   it('says one day for a group found on one day, and a span for a group found over several', async () => {
     api.listPlateTextGroups.mockResolvedValue(
       page({

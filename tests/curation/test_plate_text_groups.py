@@ -61,9 +61,13 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> _Repo:
     async def marked(*_a: Any) -> bool:
         return True
 
+    async def not_covered(*_a: Any) -> bool:
+        return False
+
     monkeypatch.setattr(svc, 'project_tx', tx)
     monkeypatch.setattr(svc, 'project_mode', raw)
     monkeypatch.setattr(svc, 'region_text_marked', marked)
+    monkeypatch.setattr(svc, 'plate_crops_covered', not_covered)
     monkeypatch.setattr(svc, 'project_api_base', lambda: '/curation/projects/p')
 
     async def crop_cache_keys(_s: Any, _p: Any, crop_ids: Any) -> dict[str, str]:

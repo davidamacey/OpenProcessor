@@ -35,6 +35,7 @@ from src.services.curation.list_cursor import (
     encode_cursor,
 )
 from src.services.curation.plate_text_mode import project_mode, region_text_marked, text_admitted
+from src.services.privacy.cover_redaction import plate_crops_covered
 
 
 if TYPE_CHECKING:
@@ -63,7 +64,9 @@ def _total(cursor: str | None) -> tuple[int, bool] | None:
     return int(carry['total']), bool(carry['capped'])
 
 
-def _group(row: GroupRow, rep: RepresentativeRow, prefix: str, key: str) -> PlateTextGroup:
+def _group(
+    row: GroupRow, rep: RepresentativeRow, prefix: str, key: str, *, covered: bool
+) -> PlateTextGroup:
     crop_id = to_wire(rep.crop_id)
     return PlateTextGroup(
         text=row.text_fold,
@@ -74,7 +77,9 @@ def _group(row: GroupRow, rep: RepresentativeRow, prefix: str, key: str) -> Plat
             crop_id=crop_id,
             box_id=rep.box_id,
             bbox_norm=rep.bbox,
-            thumbnail_url=region_thumbnail_url(prefix, crop_id, rep.box_id, key),
+            thumbnail_url=None
+            if covered
+            else region_thumbnail_url(prefix, crop_id, rep.box_id, key),
             same_text_as=f'{crop_id}:{rep.box_id}',
         ),
     )
@@ -98,6 +103,7 @@ async def list_groups(
         page = rows[:limit]
         reps = await representatives(session, project, [r.text_fold for r in page])
         total, capped = _total(cursor) or await group_total(session, project)
+        covered = await plate_crops_covered(session, project)
         keys = await photo_reads.crop_cache_keys(
             session, project, [to_wire(r.crop_id) for r in reps.values()]
         )
@@ -110,7 +116,13 @@ async def list_groups(
         total_capped=capped,
         effective_mode=mode,
         groups=[
-            _group(r, reps[r.text_fold], prefix, keys[to_wire(reps[r.text_fold].crop_id)])
+            _group(
+                r,
+                reps[r.text_fold],
+                prefix,
+                keys[to_wire(reps[r.text_fold].crop_id)],
+                covered=covered,
+            )
             for r in page
         ],
     )

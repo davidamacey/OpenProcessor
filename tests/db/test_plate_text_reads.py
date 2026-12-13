@@ -171,6 +171,7 @@ async def test_the_route_service_pages_by_cursor_and_holds_no_group_while_off(
         assert page.total == 3
         rep = page.groups[0].representative
         assert rep.same_text_as == f'{rep.crop_id}:{rep.box_id}'
+        assert rep.thumbnail_url is not None
         assert rep.thumbnail_url.startswith('/curation/projects/p/crops/')
         last = await plate_text_groups.list_groups(session, project, page.next_cursor, 2)
         assert [g.text for g in last.groups] == ['QW3RT7YU1OP9']

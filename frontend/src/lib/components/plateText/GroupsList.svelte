@@ -91,7 +91,7 @@
           href={resolve(hrefOf(group) as '/')}
           data-testid="group-card"
         >
-          {#if failed.has(group.representative.same_text_as)}
+          {#if group.representative.thumbnail_url === null || failed.has(group.representative.same_text_as)}
             <span
               class="flex h-20 w-20 shrink-0 items-center justify-center rounded border border-line bg-surface-1 text-center text-caption text-fg-3"
             >

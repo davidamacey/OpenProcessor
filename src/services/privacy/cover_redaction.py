@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.photos import photo_keys_by_image_id
 from src.schemas.curation.privacy_display import PictureRedaction
+from src.services.curation.plate_text_mode import project_is_library
 from src.services.privacy.redact_boxes import PhotoRedaction, redact_for_photos, surface_styles
 
 
@@ -59,6 +60,15 @@ async def faces_covered(session: AsyncSession, project: uuid.UUID) -> bool:
     """Whether the in-app action of faces is ``blur`` or ``hide`` (and faces are on): a picture that is a face
     crop shows the covered subject whole, so it is not served."""
     return 'face' in await surface_styles(session, project)
+
+
+async def plate_crops_covered(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether a crop of a plate reading is withheld: the in-app action of plates is ``blur`` or ``hide`` (and plate
+    reading is on) in a library. A crop of a plate shows the covered subject whole, as a face crop does. A
+    workspace is training data and is never covered, so its labeler always sees the crops it labels."""
+    return 'plate' in await surface_styles(session, project) and await project_is_library(
+        session, project
+    )
 
 
 def cover_of[K](covers: Mapping[K, PhotoRedaction], key: K | None) -> PhotoRedaction:
