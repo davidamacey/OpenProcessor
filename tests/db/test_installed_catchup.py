@@ -113,6 +113,12 @@ def _make_installed(pg: PgDatabase) -> None:
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
         model_residency_key.downgrade_all()  # 0060 follows 0059: its own downgrade
         plate_text_count.downgrade_all()  # 0059 follows 0058: its own downgrade
+        # 0088's stored digest follows hdr_kind (0048) in the table: 0048's downgrade drops hdr_kind and its upgrade adds
+        # it back at the end, so the digest goes first and 0088's upgrade, which runs again below, adds it after
+        op.execute('ALTER TABLE photo_capture DROP COLUMN camera_digest')
+        # 0082's generated search keys of a video's plate readings call txt.deletion_keys, which 0058's downgrade
+        # drops: the columns go first (the 0082 upgrade, which runs again below, adds them back)
+        op.execute('ALTER TABLE video_still_boxes DROP COLUMN text_del_keys, DROP COLUMN text_key')
         plate_text_library.downgrade_all()  # 0058 follows 0057: its own downgrade
         # 0056 follows 0055: its own downgrade (0054, 0055 and 0057 are idempotent: their upgrades run again over
         # what they made and change nothing)
