@@ -164,8 +164,6 @@ _.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the pr
 
 # The phone_uploads repository (docs/design/phone_async_ingest_plan.md section 5.2): functions whose first callers are later commits of
 # lane v8-phone-async-store or lane v8-phone-async-hooks (delete each line when its caller lands); tests/phone/test_phone_uploads_repo_offline.py runs each
-_.has_open  # src/db/repos/phone_uploads.py: called by the tick (L1 commit 6)
-_.delete_failed_orphans  # src/db/repos/phone_uploads.py: called by the tick (L1 commit 6)
 _.delete_failed_of_device  # src/db/repos/phone_uploads.py: called by devices.forget_device (lane v8-phone-async-hooks)
 _.device_summaries  # src/db/repos/phone_uploads.py: called by devices.list_devices and report_device (lane v8-phone-async-hooks)
 _.live_original_ids  # src/db/repos/phone_uploads.py: called by backup.check (lane v8-phone-async-hooks)

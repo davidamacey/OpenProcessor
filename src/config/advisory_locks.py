@@ -144,3 +144,7 @@ STAGED_ANALYSIS_SWEEP = 111
 # project's "keep for N days" setting (plate text policy, raw_retention_days); the job itself is one at a time per
 # project by its exclusive group.
 PLATE_TEXT_RETENTION = 112
+# pg_try_advisory_xact_lock(113, <project lock_key>): the one-minute tick that starts the drain of a library's phone uploads
+# when a row is due or left processing and no drain is live (the job itself is one at a time per project by its
+# exclusive group; the hook that ends an upload starts it on the main path).
+PHONE_UPLOAD_DRAIN = 113

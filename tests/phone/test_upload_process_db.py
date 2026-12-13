@@ -22,6 +22,7 @@ from src.db.repos import phone_uploads as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import phone_processing
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
+from src.services.periodic import phone_upload_drain, runner
 from src.services.phone import upload_process
 
 
@@ -267,3 +268,65 @@ def test_the_whole_job_runs_real_rows_with_a_fake_engine(
         return upload_outcome.stored(row)
 
     asyncio.run(run())
+
+
+def _library(pg: PgDatabase) -> uuid.UUID:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+    return project
+
+
+def test_the_tick_starts_a_drain_for_stranded_rows_and_not_for_a_quiet_or_a_far_away_library(
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stranded, processing, later, quiet = (_library(pg) for _ in range(4))
+    started: list[uuid.UUID] = []
+
+    async def start(project_id: uuid.UUID, _kind: str, _key: str, **_kw: Any) -> bool:
+        started.append(project_id)
+        return True
+
+    monkeypatch.setattr(phone_upload_drain, 'start_job_or_busy', start)
+
+    async def seed() -> None:
+        await _accept(stranded, _new(1))
+        await _accept(processing, _new(2))
+        async with _tx(processing) as session:
+            await repo.claim_due(session, processing, JOB, 5)
+        (held,) = await _accept(later, _new(3))
+        async with _tx(later) as session:
+            await repo.claim_due(session, later, JOB, 5)
+            await repo.defer(
+                session, later, JOB, [held.upload_key], 3600.0, 'engine_unavailable', 'later'
+            )
+
+    asyncio.run(seed())
+    runner.run_periodic('phone_upload_drain', phone_upload_drain.tick())
+    assert stranded in started
+    assert processing in started, (
+        'a row left processing by a dead worker is taken back by a new drain'
+    )
+    assert later not in started, 'a row held up into the future is not due'
+    assert quiet not in started
+
+
+def test_the_tick_deletes_old_refusals_of_no_device_and_keeps_the_rest(
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _library(pg)
+
+    async def never(_project: uuid.UUID, _kind: str, _key: str, **_kw: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(phone_upload_drain, 'start_job_or_busy', never)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for tag, age in ((1, 40), (2, 5)):
+            conn.execute(
+                'INSERT INTO phone_uploads (project_id, role, content_sha256, imohash, size_bytes, kept_key, '
+                "image_id, state, last_error_code, updated_at) VALUES (%s, 'original', %s, %s, 10, 'k', "
+                "gen_random_uuid(), 'failed', 'format_undetected', now() - make_interval(days => %s))",
+                (project, bytes([tag]) * 32, 'a' * 32, age),
+            )
+    runner.run_periodic('phone_upload_drain', phone_upload_drain.tick())
+    assert set(asyncio.run(_rows(project))) == {2}

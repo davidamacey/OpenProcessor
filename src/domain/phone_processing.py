@@ -17,6 +17,8 @@ UPLOAD_ROLES: Final = ('original', 'edited', 'recipe', 'motion')
 UPLOAD_STATES: Final = ('queued', 'waiting', 'processing', 'failed')
 MAX_CRASHES: Final = 3
 """Claims that ended with no outcome (a worker that died) before a row is given up as ``processing_failed``."""
+DRAIN_TICK_S: Final = 60
+"""The period of the tick that starts a library's drain when the hook's own start missed it, and the idempotency slot of its start."""
 MAX_ERROR_MESSAGE: Final = 500
 """The longest sentence a row keeps of why it waits or failed."""
 PROCESSING_FAILED_WORDS: Final = 'The server could not process this file. It is safe on the server and will be tried again when it is sent again.'
