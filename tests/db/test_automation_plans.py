@@ -18,6 +18,7 @@ import pytest
 from _app_plan import app_explain
 from _library_seed import vacuum
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 
 pytestmark = pytest.mark.db
@@ -38,22 +39,30 @@ def _psycopg(statement: Any) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'ru-{uuid.uuid4().hex[:8]}')
+    other = make_project(conn, f'ru-{uuid.uuid4().hex[:8]}')
+    conn.execute('SET session_replication_role = replica')
+    for _table, loader in SEEDED:
+        loader(conn, project, 0)
+        loader(conn, other, 1_000_000)
+    conn.execute('RESET session_replication_role')
+    # VACUUM ANALYZE: the index-only plans need the visibility map autovacuum would set
+    vacuum(conn, *sorted({table for table, _ in SEEDED}))
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: a project beside a neighbour that holds as many rows."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'ru-{uuid.uuid4().hex[:8]}')
-        other = make_project(conn, f'ru-{uuid.uuid4().hex[:8]}')
-        conn.execute('SET session_replication_role = replica')
-        for _table, loader in SEEDED:
-            loader(conn, project, 0)
-            loader(conn, other, 1_000_000)
-        conn.execute('RESET session_replication_role')
-        # VACUUM ANALYZE: the index-only plans need the visibility map autovacuum would set
-        vacuum(conn, *sorted({table for table, _ in SEEDED}))
-        yield conn, {'p': project}
+        yield conn, {'p': uuid.UUID(handle['project'])}
 
 
 PHOTOS = 100_000

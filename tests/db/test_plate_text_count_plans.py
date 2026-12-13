@@ -18,31 +18,42 @@ import pytest
 from _app_plan import app_plan_with_bodies, as_app
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 
 pytestmark = pytest.mark.db
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'txtcount-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    other = neighbour(conn)
+    for owner in (project, other):
+        conn.execute(
+            'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
+            "SELECT i.item_key, i.project_id, upper(substr(md5(i.item_key::text), 1, 8)), '{}' "
+            'FROM items i WHERE i.project_id = %s',
+            (owner,),
+        )
+    conn.execute('ANALYZE txt.item_box_text')
+    empty = make_project(conn, f'txtempty-{uuid.uuid4().hex[:8]}')
+    library(conn, empty, 1000)
+    return {'project': str(project), 'empty': str(empty)}
+
+
+PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'txt.item_box_text'))
+
+
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
     """``(connection, library, empty project, item keys of 1,000 photos)``."""
+    handle = seed_handle(pg, PG_SEED)
+    project = uuid.UUID(handle['project'])
+    empty = uuid.UUID(handle['empty'])
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         conn.execute('SET jit = off')
-        project = make_project(conn, f'txtcount-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        other = neighbour(conn)
-        for owner in (project, other):
-            conn.execute(
-                'INSERT INTO txt.item_box_text (item_key, project_id, folds, del_keys) '
-                "SELECT i.item_key, i.project_id, upper(substr(md5(i.item_key::text), 1, 8)), '{}' "
-                'FROM items i WHERE i.project_id = %s',
-                (owner,),
-            )
-        conn.execute('ANALYZE txt.item_box_text')
-        empty = make_project(conn, f'txtempty-{uuid.uuid4().hex[:8]}')
-        library(conn, empty, 1000)
         keys = [
             r[0]
             for r in conn.execute(

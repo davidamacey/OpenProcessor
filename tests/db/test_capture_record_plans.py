@@ -26,6 +26,7 @@ from _plan_seed import (
     neighbour,
 )
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -40,6 +41,34 @@ pytestmark = pytest.mark.db
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'cap-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    det = detections_and_results(conn, project)
+    captures(conn, project, det)
+    ledger(conn, project, det, 'capture_parser')
+    neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+    # a library the autovacuum has visited: its visibility map is set, so a read of the key
+    # columns alone is an index-only scan (without it the heap fetches make the project index
+    # and the table's own key cost about the same and the planner may take either)
+    conn.execute('VACUUM (ANALYZE)')
+    return {'project': str(project)}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'detections',
+        'item_region_results',
+        'photo_capture',
+        'analysis_ledger',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -52,17 +81,7 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = make_project(conn, f'cap-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        det = detections_and_results(conn, project)
-        captures(conn, project, det)
-        ledger(conn, project, det, 'capture_parser')
-        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
-        # a library the autovacuum has visited: its visibility map is set, so a read of the key
-        # columns alone is an index-only scan (without it the heap fetches make the project index
-        # and the table's own key cost about the same and the planner may take either)
-        conn.execute('VACUUM (ANALYZE)')
-        yield conn, project
+        yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
 def _explain(conn: Any, statement: Any) -> str:

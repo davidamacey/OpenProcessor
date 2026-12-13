@@ -33,6 +33,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
 from _research_seed import make_model_version, make_project, make_space
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.library_files import stored_at_keys_statement
@@ -183,30 +184,61 @@ RULE_KEY = 900_000_001
 """A rule key far above any the identity hands out, so the seeded rule never meets another test's."""
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    project = make_project(conn, f'refresh-{uuid.uuid4().hex[:8]}')
+    library(conn, project)
+    neighbour(conn, photos=200_000)
+    source = conn.execute(
+        "INSERT INTO ingest_sources (project_id, name, kind, config, schedule) VALUES (%s, 'lib', "
+        "'folder', '{\"path\": \"/lib\"}'::jsonb, '{}'::jsonb) RETURNING id",
+        (project,),
+    ).fetchone()
+    assert source is not None
+    conn.execute(
+        'INSERT INTO ingest_source_files (source_id, file_key, status, image_id) '
+        "SELECT %(source)s, '/lib/' || photo_key || E'.jpg\\x1f1:2', 'done', "
+        "encode(uuid_send(image_id), 'hex') FROM photos WHERE project_id = %(project)s "
+        'ORDER BY photo_key LIMIT %(n)s',
+        {'source': source[0], 'project': project, 'n': FILES},
+    )
+    _seed_derived(conn, project)
+    analyse(conn, 'photos', 'ingest_source_files', 'ingest_sources', *LARGE[2:])
+    return {'project': str(project), 'source': source[0]}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'photos',
+        'items',
+        'item_state',
+        'ingest_source_files',
+        'detections',
+        'item_region_results',
+        'analysis_ledger',
+        'text_lines',
+        'photo_places',
+        'faces',
+        'face_state',
+        'region_boxes',
+        'box_state',
+        'photo_files',
+        'motion_clips',
+        'entity_edges',
+        'vector_gaps',
+        'meaning_keep_out',
+        'exclusion_candidates',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'refresh-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        neighbour(conn, photos=200_000)
-        source = conn.execute(
-            "INSERT INTO ingest_sources (project_id, name, kind, config, schedule) VALUES (%s, 'lib', "
-            "'folder', '{\"path\": \"/lib\"}'::jsonb, '{}'::jsonb) RETURNING id",
-            (project,),
-        ).fetchone()
-        assert source is not None
-        conn.execute(
-            'INSERT INTO ingest_source_files (source_id, file_key, status, image_id) '
-            "SELECT %(source)s, '/lib/' || photo_key || E'.jpg\\x1f1:2', 'done', "
-            "encode(uuid_send(image_id), 'hex') FROM photos WHERE project_id = %(project)s "
-            'ORDER BY photo_key LIMIT %(n)s',
-            {'source': source[0], 'project': project, 'n': FILES},
-        )
-        _seed_derived(conn, project)
-        analyse(conn, 'photos', 'ingest_source_files', 'ingest_sources', *LARGE[2:])
-        yield conn, project, source[0]
+        yield conn, uuid.UUID(handle['project']), handle['source']
 
 
 def _plan(
