@@ -186,9 +186,9 @@ def test_a_track_keeps_the_place_pair_the_path_and_the_sample_boxes_in_shape(wor
     update = 'UPDATE video_object_tracks SET {} WHERE photo_key = %s'
     conn.execute(
         update.format('start_lat = 1, start_lon = 2, path_m = 10, sample_boxes = %s'),
-        ([1, 0.1, 0.1, 0.2, 0.2, 3, 0.1, 0.1, 0.2, 0.2], w['photo']),
+        ([1.0, 0.1, 0.1, 0.2, 0.2, 3.0, 0.1, 0.1, 0.2, 0.2], w['photo']),
     )
-    for bad in ('start_lat = 1', 'best_lon = 2', 'path_m = -1', "sample_boxes = '{1,2,3}'"):
+    for bad in ('end_lat = 1', 'best_lon = 2', 'path_m = -1', "sample_boxes = '{1,2,3}'"):
         with pytest.raises(errors.CheckViolation), conn.transaction():
             conn.execute(update.format(bad), (w['photo'],))
 
