@@ -1,8 +1,8 @@
 /**
  * What the Vehicles screens derive from served rows: the line of facts under a vehicle's cover,
- * the address of its page and of a sighting, the sorts a list serves, the words of how sure a
- * reading is, the tabs of a vehicle and the drives drawn on its map. The text, counts, dates and
- * positions are served; nothing here reads a plate.
+ * the address of its page and of a sighting, the sorts a list serves, the words under a
+ * sighting's plate, the tabs of a vehicle and the drives drawn on its map. The text, counts,
+ * dates and positions are served; nothing here reads a plate.
  */
 import type {
   MapPoint,
@@ -61,14 +61,6 @@ export function sortOptions(
     value,
     label: (SORT_LABELS as Readonly<Record<string, string>>)[value] ?? humanizeId(value),
   }));
-}
-
-/** The words of how sure the best reading of a vehicle is (`Vehicle.clearness`): the server's
- *  words for who corrected it, whether both readers agree, and the tier. */
-export function clearnessWord(clearness: string, words: PlateWords): PlateTextWord {
-  if (clearness === 'typed') return words.control('corrected');
-  if (clearness === 'both_readers') return words.agreement('agree');
-  return words.tier(clearness);
 }
 
 /** The words under a sighting's plate: that a person corrected it, that the readers disagree,

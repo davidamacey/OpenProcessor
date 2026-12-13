@@ -547,6 +547,16 @@ def plate_text_words(**over: Any) -> dict[str, Any]:
                 ),
                 'none': word('None', 'No text could be read.'),
             },
+            'clearnesses': {
+                'typed': word('Corrected by you', 'A later reading never replaces it.'),
+                'both_readers': word(
+                    'Both readers agree', 'Two readers read the same text from the same cut.'
+                ),
+                'confident': word('Confident', 'Every character was read with high certainty.'),
+                'partial': word(
+                    'Partial', 'The text was read, but not every character is certain.'
+                ),
+            },
             'states': {
                 'pending': word(
                     'The plates in this {kind} are not read yet',

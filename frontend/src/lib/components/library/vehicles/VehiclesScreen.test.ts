@@ -73,7 +73,7 @@ describe('VehiclesScreen', () => {
     expect(card.textContent).toContain('12 photos, 2 videos');
     expect(
       card.querySelector('[data-testid="vehicle-card-clearness"]')!.textContent,
-    ).toContain('Both agree');
+    ).toContain('Both readers match');
     expect(card.textContent).toContain('Has places');
     expect(card.textContent).toContain('Video');
   });

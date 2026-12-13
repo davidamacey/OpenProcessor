@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clearnessWord,
   dayEnd,
   dayStart,
   driveBounds,
@@ -74,14 +73,7 @@ describe('the sorts a list serves', () => {
   });
 });
 
-describe('how sure a reading is', () => {
-  it('takes the served words for each clearness', () => {
-    expect(clearnessWord('typed', words).label).toBe('control:corrected');
-    expect(clearnessWord('both_readers', words).label).toBe('agreement:agree');
-    expect(clearnessWord('confident', words).label).toBe('tier:confident');
-    expect(clearnessWord('partial', words).label).toBe('tier:partial');
-  });
-
+describe('the words under a sighting', () => {
   it('puts a correction first, then a disagreement, then the tier', () => {
     expect(
       readingWords({ source: 'person', agreement: 'agree', tier: 'confident' }, words),

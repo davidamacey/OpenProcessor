@@ -22,6 +22,15 @@ export const WORDS_FIXTURE: PlateTextWords = {
     disagree: { label: 'They differ', help: 'The readers read different text.' },
     single: { label: 'One reader', help: 'Only one reader read it.' },
   },
+  clearnesses: {
+    typed: { label: 'Typed by you', help: 'A later reading never replaces it.' },
+    both_readers: {
+      label: 'Both readers match',
+      help: 'Two readers read the same text.',
+    },
+    confident: { label: 'Clearly read', help: 'Every character is certain.' },
+    partial: { label: 'Partly read', help: 'Some characters are uncertain.' },
+  },
   states: {
     pending: {
       label: 'Not read in this {kind} yet',

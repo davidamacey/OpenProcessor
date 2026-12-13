@@ -72,7 +72,7 @@ describe('VehicleScreen', () => {
     await vi.waitFor(() => expect(el.querySelector('h1')!.textContent).toBe('AB-123-CD'));
     expect(el.textContent).toContain('12 photos, 2 videos');
     expect(el.querySelector('[data-testid="vehicle-clearness"]')!.textContent).toContain(
-      'Sure',
+      'Clearly read',
     );
     expect(
       el.querySelector('[data-testid="page-back"]')!.getAttribute('aria-label'),

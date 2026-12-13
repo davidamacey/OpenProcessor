@@ -29,12 +29,7 @@
   import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
-  import {
-    clearnessWord,
-    sortOptions,
-    vehicleDetail,
-    vehiclePath,
-  } from '$lib/library/vehiclesView';
+  import { sortOptions, vehicleDetail, vehiclePath } from '$lib/library/vehiclesView';
   import { createPager } from '$lib/pager.svelte';
   import { gridPack } from '$lib/virtual/pack';
   import CollectionCard from '../collections/CollectionCard.svelte';
@@ -268,7 +263,7 @@
           testid="vehicle-card"
         >
           {#snippet extra()}
-            {@const clear = clearnessWord(v.clearness, words)}
+            {@const clear = words.clearness(v.clearness)}
             <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-fg-2">
               <span title={clear.help} data-testid="vehicle-card-clearness">
                 {clear.label}

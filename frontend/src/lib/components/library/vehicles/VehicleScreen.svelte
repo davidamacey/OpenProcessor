@@ -18,7 +18,6 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getVehicle } from '$lib/api_libraryVehicles';
   import {
-    clearnessWord,
     tabsOf,
     vehicleDetail,
     vehiclePath,
@@ -79,7 +78,7 @@
   >
     {#snippet meta()}
       {#if vehicle}
-        {@const word = clearnessWord(vehicle.clearness, words)}
+        {@const word = words.clearness(vehicle.clearness)}
         <span data-testid="vehicle-clearness">
           <Chip title={word.help}>{word.label}</Chip>
         </span>

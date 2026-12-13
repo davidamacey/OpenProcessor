@@ -1,6 +1,6 @@
 /**
  * The words of plate text, as the server serves them (`GET {P}/plate_text/words`): the
- * label and help line of every mode, match kind, tier, plate state, unavailable reason and plate
+ * label and help line of every mode, match kind, tier, vehicle clearness, plate state, unavailable reason and plate
  * control, and the two sentences of an empty screen. A screen holds no word of its own, and an id the answer lacks is shown as its humanised
  * id, never hidden. One read serves every screen of a session: `ensure()` asks once, joins a read
  * in flight, and asks again only after a failure.
@@ -40,6 +40,8 @@ export const plateTextWords = {
   tier: (id: string): PlateTextWord => wordsOf(served?.tiers, id),
   /** How the two readers stand to each other (`agree`, `disagree`, `single`). */
   agreement: (id: string): PlateTextWord => wordsOf(served?.agreements, id),
+  /** How sure the best reading of a vehicle is, by `Vehicle.clearness` (`typed`, `both_readers`, `confident`, `partial`). */
+  clearness: (id: string): PlateTextWord => wordsOf(served?.clearnesses, id),
   /** What the plate row of a photo or video says (`{kind}` is the item's noun) while it shows no reading (`pending`, `none_found`). */
   state: (id: string, noun: MediaNoun = 'photo'): PlateTextWord => {
     const w = wordsOf(served?.states, id);
