@@ -51,6 +51,8 @@ pub struct DeepSortParams {
     /// `reidExtractionInterval`: a feature joins a target's gallery at most every this many frames
     /// plus one (0: every matched frame).
     pub gallery_interval: u32,
+    /// `outputReidTensor`: a frame reports each target's feature and an ended target's gallery summary.
+    pub output_tensor: bool,
 }
 
 impl DeepSortParams {
@@ -65,6 +67,7 @@ impl DeepSortParams {
             min_reid,
             mahalanobis: Some(DEEPSORT_GATE),
             gallery_interval: 0,
+            output_tensor: false,
         }
     }
 
@@ -152,6 +155,7 @@ impl DeepSort {
                 interval: params.gallery_interval,
             }),
             confirm_first_frame: false,
+            output_tensor: params.output_tensor,
         };
         let a = &config.association;
         Ok(Self {

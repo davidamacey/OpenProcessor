@@ -110,6 +110,7 @@ impl ByteTrack {
             check_class_match: params.check_class_match,
             gallery: None,
             confirm_first_frame: true,
+            output_tensor: false,
         };
         Ok(Self {
             inner: TwoStage {

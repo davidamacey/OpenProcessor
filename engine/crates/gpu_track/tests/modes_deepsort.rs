@@ -179,3 +179,29 @@ fn settings_and_files_the_mode_cannot_run_are_refused() {
         TrackerConfig::parse("%YAML:1.0\nDataAssociator:\n  associationMatcherType: 1\n").unwrap();
     assert!(DeepSort::new(&simple, params(), ids()).is_err());
 }
+
+#[test]
+fn with_the_reid_tensor_on_a_frame_reports_each_targets_feature_and_an_ended_targets_summary() {
+    let mut on = params();
+    on.output_tensor = true;
+    let mut t = settled(on);
+    let result = t.step(&[det(100.0)], &[Some(feature(1.0))]).unwrap();
+    assert_eq!(result.features, [(1, feature(1.0))]);
+    let mut ended = Vec::new();
+    for _ in 0..40 {
+        let result = t.step(&[], &[]).unwrap();
+        assert!(result.features.is_empty(), "no feature without a detection");
+        ended.extend(result.ended_appearance);
+    }
+    assert_eq!(ended, [(1, feature(1.0))]);
+}
+
+#[test]
+fn with_the_reid_tensor_off_nothing_of_appearance_is_reported() {
+    let mut t = settled(params());
+    let result = t.step(&[det(100.0)], &[Some(feature(1.0))]).unwrap();
+    assert!(result.features.is_empty());
+    for _ in 0..40 {
+        assert!(t.step(&[], &[]).unwrap().ended_appearance.is_empty());
+    }
+}
