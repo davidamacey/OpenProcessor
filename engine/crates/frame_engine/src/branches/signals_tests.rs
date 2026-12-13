@@ -174,3 +174,85 @@ fn the_grid_is_answered_as_an_int64_tensor_of_rows_cols_and_three() {
         }
     );
 }
+
+/// A `w x h` picture of grey pixels (r = g = b), whose grey is the value itself.
+fn greys(w: usize, values: &[u8]) -> (Vec<u8>, usize) {
+    (
+        values.iter().flat_map(|v| [*v; 3]).collect(),
+        values.len() / w,
+    )
+}
+
+#[test]
+fn a_rectangle_counts_the_greys_at_or_below_five_and_at_or_above_250_inside_it_only() {
+    // row 0: 0 5 6 128   row 1: 249 250 255 3
+    let (rgb, h) = greys(4, &[0, 5, 6, 128, 249, 250, 255, 3]);
+    let count = |rect| host_rect_exposure(&rgb, 4, h, rect).expect("counts");
+    assert_eq!(
+        count([0, 0, 4, 2]),
+        [3, 2],
+        "the whole picture: 0, 5, 3 and 250, 255"
+    );
+    assert_eq!(count([1, 0, 3, 2]), [1, 2], "5 | 6 | 250 | 255");
+    assert_eq!(count([2, 0, 3, 1]), [0, 0], "one pixel of 6");
+    assert_eq!(
+        count([1, 1, 2, 2]),
+        [0, 1],
+        "one pixel of 250: the bound counts"
+    );
+    assert_eq!(
+        count([1, 0, 2, 1]),
+        [1, 0],
+        "one pixel of 5: the bound counts"
+    );
+}
+
+#[test]
+fn the_grey_is_the_weighted_integer_one_so_the_bounds_fall_on_colours_too() {
+    // (0, 0, 44) is grey 5, (0, 0, 50) is 6; (255, 255, 207) is 250, (255, 255, 206) is 249
+    let rgb = [0, 0, 44, 0, 0, 50, 255, 255, 207, 255, 255, 206];
+    assert_eq!(grey([0, 0, 44]), 5);
+    assert_eq!(grey([255, 255, 207]), 250);
+    assert_eq!(
+        host_rect_exposure(&rgb, 4, 1, [0, 0, 4, 1]).expect("counts"),
+        [1, 1]
+    );
+}
+
+#[test]
+fn the_rectangle_of_the_whole_picture_counts_what_the_quality_sums_count() {
+    let (w, h) = (37, 23);
+    // channels drawn from values on both sides of the bounds, so colours land on and off them
+    let levels = [0, 5, 6, 128, 249, 250, 255];
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let rgb: Vec<u8> = (0..w * h * 3)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            levels[(state >> 33) as usize % levels.len()]
+        })
+        .collect();
+    let sums = host_sums(&rgb, w, h).expect("sums");
+    let got = host_rect_exposure(&rgb, w, h, [0, 0, w as i64, h as i64]).expect("counts");
+    assert_eq!(got, [sums[3], sums[4]]);
+    assert!(
+        got[0] > 0 && got[1] > 0,
+        "{got:?} must exercise both counts"
+    );
+}
+
+#[test]
+fn a_rectangle_outside_the_picture_or_empty_is_refused() {
+    let (rgb, h) = greys(2, &[0, 1, 2, 3]);
+    for rect in [
+        [0, 0, 3, 2],
+        [0, 0, 2, 3],
+        [-1, 0, 2, 2],
+        [1, 1, 1, 2],
+        [0, 2, 2, 1],
+    ] {
+        assert!(host_rect_exposure(&rgb, 2, h, rect).is_err(), "{rect:?}");
+    }
+    assert!(host_rect_exposure(&rgb[..11], 2, h, [0, 0, 2, 2]).is_err());
+}

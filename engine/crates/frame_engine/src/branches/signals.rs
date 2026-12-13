@@ -113,6 +113,42 @@ pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], Str
     Ok([pixels as i64, sum, squares, dark, bright])
 }
 
+/// `[dark, bright]` of the rectangle `x1, y1, x2, y2` (end exclusive) of a `w x h` interleaved RGB
+/// picture: the counts of `exposure_rects` of the device (`kernels/signals.cu`), on the CPU. A
+/// dark value is a grey at or below [`EXPOSURE_LOW`], a bright one at or above [`EXPOSURE_HIGH`].
+///
+/// # Errors
+///
+/// `rgb` is not `w * h * 3` bytes, or the rectangle is empty or not inside the picture.
+pub fn host_rect_exposure(
+    rgb: &[u8],
+    w: usize,
+    h: usize,
+    rect: [i64; 4],
+) -> Result<[i64; 2], String> {
+    if w.checked_mul(h).and_then(|p| p.checked_mul(3)) != Some(rgb.len()) {
+        return Err(format!(
+            "a {w} x {h} RGB picture is not {} bytes",
+            rgb.len()
+        ));
+    }
+    let [x1, y1, x2, y2] = rect;
+    let inside = |v: i64, edge: usize| (0..=edge as i64).contains(&v);
+    if !(inside(x1, w) && inside(x2, w) && inside(y1, h) && inside(y2, h) && x1 < x2 && y1 < y2) {
+        return Err(format!("{rect:?} is empty or not inside {w} x {h}"));
+    }
+    let (mut dark, mut bright) = (0_i64, 0_i64);
+    for y in y1 as usize..y2 as usize {
+        for x in x1 as usize..x2 as usize {
+            let at = (y * w + x) * 3;
+            let c = grey([rgb[at], rgb[at + 1], rgb[at + 2]]);
+            dark += i64::from(c <= EXPOSURE_LOW);
+            bright += i64::from(c >= EXPOSURE_HIGH);
+        }
+    }
+    Ok([dark, bright])
+}
+
 /// `(rows, cols)` of the grid of a `w x h` picture: [`GRID_LONG`] cells on the long side (at most one
 /// per pixel), `round(GRID_LONG * short / long)` on the short side, half up, at least 1 and at most
 /// one per pixel. A square has [`GRID_LONG`] each way; an empty picture has none.
