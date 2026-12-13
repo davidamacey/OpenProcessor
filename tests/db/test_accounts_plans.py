@@ -40,6 +40,7 @@ from _accounts_rows import person
 from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 
 pytestmark = pytest.mark.db
@@ -72,24 +73,46 @@ def _members(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    """A project with its owner member among ``MEMBERS`` other memberships, every table loaded."""
+    project = make_project(conn, f'acct-{uuid.uuid4().hex[:8]}')
+    owner = person(conn)
+    conn.execute(
+        "INSERT INTO project_members (project_id, user_key, role) VALUES (%s, %s, 'owner')",
+        (project, owner),
+    )
+    conn.execute('SET session_replication_role = replica')
+    for _table, loader in SEEDED:
+        loader(conn, project, 0)
+    conn.execute('RESET session_replication_role')
+    analyse(conn, *sorted({table for table, _ in SEEDED}))
+    return {'project': str(project), 'owner': owner}
+
+
+PG_SEED = Seed(
+    _seed,
+    defer_foreign_keys=(
+        'project_members',
+        'users',
+        'user_sessions',
+        'api_keys',
+        'auth_flows',
+        'audit_events',
+        'user_source_roots',
+        'passkeys',
+        'project_data_sizes',
+    ),
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: a project with its owner member among ``MEMBERS`` other memberships."""
+    handle = seed_handle(pg, PG_SEED)
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'acct-{uuid.uuid4().hex[:8]}')
-        owner = person(conn)
-        conn.execute(
-            "INSERT INTO project_members (project_id, user_key, role) VALUES (%s, %s, 'owner')",
-            (project, owner),
-        )
-        conn.execute('SET session_replication_role = replica')
-        for _table, loader in SEEDED:
-            loader(conn, project, 0)
-        conn.execute('RESET session_replication_role')
-        analyse(conn, *sorted({table for table, _ in SEEDED}))
-        yield conn, {'p': project, 'u': owner}
+        yield conn, {'p': uuid.UUID(handle['project']), 'u': handle['owner']}
 
 
 def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:

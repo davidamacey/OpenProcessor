@@ -27,6 +27,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import library, photos_only
 from _research_seed import make_project
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.library_filter import LibraryScope, capped_count_sql
 from src.db.queries.library_filter.folders import prefix_end
@@ -38,7 +39,8 @@ from src.services.library import query
 
 pytestmark = pytest.mark.db
 
-ROWS = int(os.environ.get('OP_FT_ROWS', '100000'))
+DEFAULT_ROWS = 100_000
+ROWS = int(os.environ.get('OP_FT_ROWS', str(DEFAULT_ROWS)))
 SMALL = 50
 LARGE = ('photos', 'photo_state')
 INDEX = 'ix_photos_storage_key_c'
@@ -66,21 +68,35 @@ def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
 
+def _load(conn: psycopg.Connection, rows: int) -> uuid.UUID:
+    with seed.unchecked_loading(conn):
+        project = make_project(conn, f'ft-{uuid.uuid4().hex[:8]}')
+        library(conn, project, rows)
+        seed.library_state(conn, project, rows)
+        other = seed.neighbour(conn)
+        photos_only(conn, other, rows * 2)
+        conn.execute(_NEIGHBOUR_STATE, {'p': other})
+        conn.execute(_KEYS, {'p': project, 'step': rows // SMALL})
+    seed.vacuum(conn, 'photos', 'photo_state')
+    return project
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, str]:
+    return {'project': str(_load(conn, DEFAULT_ROWS))}
+
+
+PG_SEED = Seed(_seed)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        with seed.unchecked_loading(conn):
-            project = make_project(conn, f'ft-{uuid.uuid4().hex[:8]}')
-            library(conn, project, ROWS)
-            seed.library_state(conn, project, ROWS)
-            other = seed.neighbour(conn)
-            photos_only(conn, other, ROWS * 2)
-            conn.execute(_NEIGHBOUR_STATE, {'p': other})
-            conn.execute(_KEYS, {'p': project, 'step': ROWS // SMALL})
-        seed.vacuum(conn, 'photos', 'photo_state')
-        yield conn, project
+        if ROWS == DEFAULT_ROWS:
+            yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+        else:  # a size the gate asks for is built in place, not cached
+            yield conn, _load(conn, ROWS)
 
 
 def _plan(conn: Any, project: Any, sql: str, params: dict[str, Any]) -> str:

@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from typing import Any
 
 import _library_people_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import exclusion_review as review, exclusion_sweep as sweep
 
@@ -75,64 +77,87 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
 )  # fmt: skip
 
 
+APP_ROLE = 'op_app'
+"""The application role the vector tables are granted to (``DatabaseSettings.app_user``'s default): a recipe
+holds a connection only, so the name is a constant and the ``planner`` fixture checks it against the
+server's settings."""
+
+
+def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+    people = seed.seed_people(conn, app_role=APP_ROLE)
+    project, person = people.project, people.person_keys[0]
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
+        'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO exclusion_rules (rule_key, project_id, subject_kind, subject, level, '
+        "revision) OVERRIDING SYSTEM VALUE VALUES (%s, %s, 'person', "
+        "jsonb_build_object('entity_key', %s::bigint), 'hide', 1)",
+        (_RULE, project, person),
+    )
+    conn.execute(
+        'INSERT INTO exclusion_candidates (project_id, rule_key, photo_key, face_key, evidence, score) '
+        "SELECT f.project_id, %s, f.photo_key, f.face_key, 'context', 0.26 + (f.face_key %% 40) / 100.0 "
+        'FROM faces f WHERE f.project_id = %s',
+        (_RULE, project),
+    )
+    conn.execute(
+        'INSERT INTO exclusion_audit (project_id, rule_key, n_photos_excluded, n_candidates, '
+        'n_reviewed, n_pending_faces, thresholds, face_model, sweep_state) SELECT %s, %s, 0, 0, 0, 0, '
+        "'{}'::jsonb, 'arcface_w600k_r50', 'done' FROM generate_series(1, %s)",
+        (project, _RULE, AUDITS),
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        "subject_face_id, subject_entity_key, payload) SELECT f.project_id, 'human', 'api', "
+        "'face_confirmed', 'face', f.photo_key, f.face_id, %s, '{}'::jsonb FROM faces f "
+        'WHERE f.project_id = %s ORDER BY f.face_key LIMIT 500',
+        (person, project),
+    )
+    # a library's ledger holds the decisions of every person, not only this one's
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        "subject_face_id, subject_entity_key, payload) SELECT f.project_id, 'human', 'api', "
+        "'face_confirmed', 'face', f.photo_key, f.face_id, fs.person_entity_key, '{}'::jsonb "
+        'FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
+        'WHERE f.project_id = %s AND fs.person_entity_key IS NOT NULL AND fs.person_entity_key <> %s '
+        'ORDER BY f.face_key LIMIT %s',
+        (project, person, OTHER_DECISIONS),
+    )
+    for table in ('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims'):
+        conn.execute(f'ANALYZE {table}')
+    return {
+        'project': str(project),
+        'person': person,
+        'photos': people.photo_keys[:200],
+        'faces': people.face_keys[:200],
+    }
+
+
+PG_SEED = Seed(
+    _seed, defer_foreign_keys=('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims')
+)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
+    assert pg.settings.user('app') == APP_ROLE
+    handle = seed_handle(pg, PG_SEED)
+    project, person = uuid.UUID(handle['project']), handle['person']
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
-        project, person = people.project, people.person_keys[0]
-        conn.execute(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
-            'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
-            (project,),
-        )
-        conn.execute(
-            'INSERT INTO exclusion_rules (rule_key, project_id, subject_kind, subject, level, '
-            "revision) OVERRIDING SYSTEM VALUE VALUES (%s, %s, 'person', "
-            "jsonb_build_object('entity_key', %s::bigint), 'hide', 1)",
-            (_RULE, project, person),
-        )
-        conn.execute(
-            'INSERT INTO exclusion_candidates (project_id, rule_key, photo_key, face_key, evidence, score) '
-            "SELECT f.project_id, %s, f.photo_key, f.face_key, 'context', 0.26 + (f.face_key %% 40) / 100.0 "
-            'FROM faces f WHERE f.project_id = %s',
-            (_RULE, project),
-        )
-        conn.execute(
-            'INSERT INTO exclusion_audit (project_id, rule_key, n_photos_excluded, n_candidates, '
-            'n_reviewed, n_pending_faces, thresholds, face_model, sweep_state) SELECT %s, %s, 0, 0, 0, 0, '
-            "'{}'::jsonb, 'arcface_w600k_r50', 'done' FROM generate_series(1, %s)",
-            (project, _RULE, AUDITS),
-        )
-        conn.execute(
-            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
-            "subject_face_id, subject_entity_key, payload) SELECT f.project_id, 'human', 'api', "
-            "'face_confirmed', 'face', f.photo_key, f.face_id, %s, '{}'::jsonb FROM faces f "
-            'WHERE f.project_id = %s ORDER BY f.face_key LIMIT 500',
-            (person, project),
-        )
-        # a library's ledger holds the decisions of every person, not only this one's
-        conn.execute(
-            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
-            "subject_face_id, subject_entity_key, payload) SELECT f.project_id, 'human', 'api', "
-            "'face_confirmed', 'face', f.photo_key, f.face_id, fs.person_entity_key, '{}'::jsonb "
-            'FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
-            'WHERE f.project_id = %s AND fs.person_entity_key IS NOT NULL AND fs.person_entity_key <> %s '
-            'ORDER BY f.face_key LIMIT %s',
-            (project, person, OTHER_DECISIONS),
-        )
-        for table in ('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims'):
-            conn.execute(f'ANALYZE {table}')
         yield (
             conn,
             {
                 'p': project,
                 'person': person,
                 'rule': _RULE,
-                'photos': people.photo_keys[:200],
-                'faces': people.face_keys[:200],
+                'photos': handle['photos'],
+                'faces': handle['faces'],
                 'evidence': ['context'] * 200,
                 'scores': [0.3] * 200,
                 'states': _STATES,
