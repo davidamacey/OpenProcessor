@@ -40,6 +40,8 @@ CLOSED_REASONS = frozenset(
         'not_a_picture_read',  # a label file, a model's config, labels and class map, a manifest, run files for a hash, an iPhone edit sidecar (AAE), the calendar key and client files, the maintenance state file
         'test_fixture_maker',  # draws test pictures for the live harness
         'probe_on_cut_crop',  # the in-process probe model runs on a crop the engine already cut
+        'cover_on_cut_frame',  # draws the blur or cover on a frame or crop the engine already cut, in a worker job
+        'scratch_file_rewrite',  # replaces a job's scratch file by what a function makes of its bytes; decodes nothing
     }
 )
 #: What a temporary entry is for (the stage B reasons of the interface file, section 6.1).
@@ -64,6 +66,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'scripts/curation/bakeoff/freeze.py': 'sidecar',
     'scripts/curation/ingest_upload.py': 'client_bytes',
     'scripts/curation/seed_live_harness.py': 'test_fixture_maker',
+    'src/clients/storage/scratch.py': 'scratch_file_rewrite',
     'src/core/upload_limits.py': 'client_bytes',
     'src/routers/analyze.py': 'client_bytes',
     'src/routers/curation/datasets.py': 'not_a_picture_upload',
@@ -104,6 +107,7 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/labeling/region_overlay.py': 'judge_sheet',
     'src/services/labeling/vlm_endpoint_probe.py': 'judge_sheet',
     'src/services/library/render/overlays.py': 'draws_on_empty_canvas',
+    'src/services/privacy/redaction_render.py': 'cover_on_cut_frame',
 }
 # fmt: on
 

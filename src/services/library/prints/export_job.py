@@ -35,13 +35,14 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from src.clients import print_engine
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathUnavailableError
 from src.clients.storage.roots import build_rooted_store
-from src.clients.storage.scratch import place_all
+from src.clients.storage.scratch import place_all, rewrite_each
 from src.config.job_kinds.library_print_export import EXPORT_SOFT_LIMIT_S
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths, store_is_bucket
@@ -283,11 +284,12 @@ async def _burn_inputs(run: _Run, needs: Sequence[render_document.SlotNeed], inp
 def _burn_files(
     burned: Sequence[tuple[render_document.SlotNeed, list[Covered]]], inputs: Path
 ) -> None:
-    for need, boxes in burned:
-        target = inputs / need.file
-        data = burn_crop(target.read_bytes(), in_crop(boxes, need.crop))
-        target.unlink()
-        target.write_bytes(data)
+    rewrite_each(
+        [
+            (inputs / need.file, partial(burn_crop, boxes=in_crop(boxes, need.crop)))
+            for need, boxes in burned
+        ]
+    )
 
 
 @asynccontextmanager
