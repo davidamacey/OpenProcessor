@@ -28,6 +28,7 @@ from src.config.project_context import current_project
 from src.db.repos import near_dup as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.edited_copies import EditedCopyCutMissingError
+from src.services.curation import processing_store
 from src.services.library import edited_copies
 from src.services.near_duplicates import profiles
 from src.services.periodic.runner import start_job_or_busy
@@ -46,8 +47,12 @@ REQUESTER: Final = 'library-stack-chain'
 
 
 async def needs_first_build(project_id: uuid.UUID) -> bool:
-    """``True`` when the project has no current image-level run and an active profile."""
+    """``True`` when the project runs ``near_duplicates``, has no current image-level run and has an
+    active profile. A library whose choice leaves the stage out gets no build: a run of nothing would be
+    a current run that never ran the stage, and the stage turned on later would find its stacks built."""
     async with async_session_factory()() as session, project_tx(session, project_id):
+        if not await processing_store.runs_stage(session, project_id, 'library', 'near_duplicates'):
+            return False
         if await repo.current_run(session, project_id, 'image') is not None:
             return False
         return await profiles.has_active_profile(session, project_id)

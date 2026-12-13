@@ -5,7 +5,8 @@ that names its members by wire id calls (curation ingest, re-embed, deletes, dat
 combine): the wire ids become member keys here, in one read; a wire id with no record row has no
 member to mark and is skipped. ``enqueue_keys`` takes the keys a writer already holds (a verdict,
 the item chain). A project whose processing choice has ``near_duplicates`` off marks nothing, and one with
-``embed_crops`` off marks no new item, in either function and so for every caller. The call goes
+``embed_crops`` off marks no new item and no item whose photo's group moved, in either function and so
+for every caller. The call goes
 before the write it describes: if the write then fails, the extra row costs one idempotent
 rescore; if the row were written after, a crash between the two would leave a stale group nobody
 knows about.
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
+NEEDS_CROP_VECTOR = frozenset({'added', 'group_changed'})
+
+
 class PendingError(ValueError):
     """The level or the reason is not one the pending table holds."""
 
@@ -48,13 +52,17 @@ async def _marks(session: AsyncSession, project: uuid.UUID, level: str, reason: 
     The ``image`` level reads frame vectors, so it follows ``near_duplicates``. The ``item`` level
     groups inside the image level's leak groups, so no image run, no item run: it follows the stage
     too. A *new* item (``added``) has a crop vector only while ``embed_crops`` runs; without it the
-    mark would wait for a vector that never comes. Other reasons name an item that has a vector or
-    was removed, so they stay. This is the one gate: every caller goes through the two functions
-    below."""
+    mark would wait for a vector that never comes. The same holds for an item marked because its
+    photo's group moved (``group_changed``, every item of the regrouped photos, chain.py): the item
+    of a photo stored while crop vectors were off has none. Other reasons name an item that has a
+    vector or was removed, so they stay. Items stored with a vector before ``embed_crops`` went off
+    keep their groups until the next full build, which the stage's backfill step offers. This is the
+    one gate: every caller goes through the two functions below."""
     settings = await settings_repo.get_settings(session, project)
     if not row_runs(settings, 'near_duplicates'):
         return False
-    return not (level == 'item' and reason == 'added') or row_runs(settings, 'embed_crops')
+    needs_crop_vector = level == 'item' and reason in NEEDS_CROP_VECTOR
+    return not needs_crop_vector or row_runs(settings, 'embed_crops')
 
 
 async def enqueue_keys(
