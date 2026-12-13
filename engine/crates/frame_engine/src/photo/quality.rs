@@ -42,6 +42,7 @@ impl<D: Device> Work<'_, D> {
             warps: Vec::new(),
             blur: Vec::new(),
             blur_stage: BLUR,
+            exposure: false,
             signals: Some(picture),
             request: Arc::clone(&self.request),
         };

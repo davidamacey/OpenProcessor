@@ -287,8 +287,8 @@ def test_branch_status_round_trips_one_entry_per_name() -> None:
 def test_expected_outputs_follow_the_branches() -> None:
     full = wire.parse_plan(_plan(), has_boxes=False)
     assert set(wire.expected_outputs(full)) == {
-        'det_boxes', 'det_scores', 'det_classes', 'letterbox', 'blur_sums', 'det_source',
-        'det_letterbox', 'detector_errors', 'whole_embedding', 'crop_embeddings', 'crop_embedded', 'crop_jpegs',
+        'det_boxes', 'det_scores', 'det_classes', 'letterbox', 'blur_sums', 'box_exposure',
+        'det_source', 'det_letterbox', 'detector_errors', 'whole_embedding', 'crop_embeddings', 'crop_embedded', 'crop_jpegs',
     }  # fmt: skip
     frame_only = wire.parse_plan(
         _plan(branches=['embed_frame'], detector=None, crops='none'), has_boxes=False
@@ -670,10 +670,13 @@ def test_every_detect_answer_carries_the_source_the_letterbox_rows_and_the_error
         'det_classes',
         'letterbox',
         'blur_sums',
+        'box_exposure',
         'det_source',
         'det_letterbox',
         'detector_errors',
     )
+    assert engine_out.BOX_EXPOSURE == 'box_exposure'
+    assert engine_out.OUTPUT_DATATYPES['box_exposure'] == 'INT64'
     assert engine_out.OUTPUT_DATATYPES['det_source'] == 'INT32'
     assert engine_out.OUTPUT_DATATYPES['det_letterbox'] == 'FP64'
     assert engine_out.OUTPUT_DATATYPES['detector_errors'] == 'BYTES'
@@ -693,14 +696,16 @@ def test_a_plan_with_no_branch_holds_no_detector_settings() -> None:
     [
         (
             {'branches': ['embed_crops'], 'detector': None, 'crops': 'none'},
-            ('crop_embeddings', 'crop_embedded', 'blur_sums'),
+            ('crop_embeddings', 'crop_embedded', 'blur_sums', 'box_exposure'),
         ),
         (
             {'branches': ['embed_frame', 'embed_crops'], 'detector': None},
-            ('whole_embedding', 'crop_embeddings', 'crop_embedded', 'blur_sums', 'crop_jpegs'),
+            ('whole_embedding', 'crop_embeddings', 'crop_embedded', 'blur_sums', 'box_exposure',
+             'crop_jpegs'),
         ),
         ({'branches': ['region'], 'detector': None, 'crops': 'inline', 'region_detector': REGION},
-         ('region_boxes', 'region_scores', 'region_classes', 'region_counts', 'blur_sums', 'crop_jpegs')),
+         ('region_boxes', 'region_scores', 'region_classes', 'region_counts', 'blur_sums',
+          'box_exposure', 'crop_jpegs')),
         ({'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': REGION},
          ('region_boxes', 'region_scores', 'region_classes', 'region_counts')),
     ],
@@ -715,6 +720,7 @@ def test_blur_sums_answer_the_given_boxes_of_a_plan_that_cuts_crops_from_them(
 def test_a_plan_with_detect_names_blur_sums_once() -> None:
     plan = wire.parse_plan(_plan(), has_boxes=False)
     assert wire.expected_outputs(plan).count('blur_sums') == 1
+    assert wire.expected_outputs(plan).count('box_exposure') == 1
 
 
 POSE = {'model': 'yolo26_small_pose', 'input_size': 640, 'letterbox_fill': 114}
@@ -754,6 +760,7 @@ def test_a_pose_plan_alone_cuts_crops_and_vectors_from_its_own_boxes() -> None:
     names = wire.expected_outputs(plan)
     assert names.index('pose_boxes') < names.index('crop_embeddings')
     assert names.count('blur_sums') == 1
+    assert names.count('box_exposure') == 1
     assert 'det_boxes' not in names
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
     jpegs_only = wire.parse_plan(_plan(branches=['pose'], detector=None, embed=None,
@@ -767,6 +774,7 @@ def test_the_crop_list_of_a_plan_with_pose_is_still_cut_from_the_detector() -> N
     names = wire.expected_outputs(plan)
     assert names.index('pose_boxes') < names.index('crop_embeddings')
     assert names.count('blur_sums') == 1
+    assert names.count('box_exposure') == 1
 
 
 @pytest.mark.parametrize(

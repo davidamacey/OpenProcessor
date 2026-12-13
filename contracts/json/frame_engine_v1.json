@@ -5,7 +5,8 @@
     "branch_status"
   ],
   "boxes_crops_outputs": [
-    "blur_sums"
+    "blur_sums",
+    "box_exposure"
   ],
   "boxes_zero_rows_allowed": true,
   "branch_error_reasons": [
@@ -21,6 +22,7 @@
       "det_classes",
       "letterbox",
       "blur_sums",
+      "box_exposure",
       "det_source",
       "det_letterbox",
       "detector_errors"
@@ -557,6 +559,14 @@
     {
       "datatype": "INT64",
       "name": "blur_sums",
+      "shape": [
+        -1,
+        3
+      ]
+    },
+    {
+      "datatype": "INT64",
+      "name": "box_exposure",
       "shape": [
         -1,
         3

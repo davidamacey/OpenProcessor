@@ -48,6 +48,9 @@ pub struct Detections {
     pub errors: Vec<DetectorError>,
     /// `[pixels, sum, sum of squares]` of the Laplacian: row 0 the whole frame, then one per box.
     pub blur_sums: Vec<[i64; 3]>,
+    /// `[pixels, dark, bright]`, the grey values at or below 5 and at or above 250: the rows of
+    /// `blur_sums`.
+    pub box_exposure: Vec<[i64; 3]>,
 }
 
 /// A later detector that failed (`detector_errors`); the boxes of the others are still answered.
@@ -151,12 +154,13 @@ pub struct TextLines {
     pub overflow: i32,
 }
 
-const DETECT: [&str; 8] = [
+const DETECT: [&str; 9] = [
     "det_boxes",
     "det_scores",
     "det_classes",
     "letterbox",
     "blur_sums",
+    "box_exposure",
     "det_source",
     "det_letterbox",
     "detector_errors",
@@ -175,7 +179,7 @@ const REGION: [&str; 4] = [
 ];
 const EMBED_FRAME: [&str; 1] = ["whole_embedding"];
 const EMBED_CROPS: [&str; 2] = ["crop_embeddings", "crop_embedded"];
-const BOXES_CROPS: [&str; 1] = ["blur_sums"];
+const BOXES_CROPS: [&str; 2] = ["blur_sums", "box_exposure"];
 const CROPS: [&str; 1] = ["crop_jpegs"];
 const FACES: [&str; 5] = [
     "face_boxes",
@@ -292,6 +296,9 @@ fn read_detections(t: &Outputs<'_>) -> Result<Detections, AnswerError> {
             name: "detector_errors",
             detail: e.to_string(),
         })?;
+    let blur_sums = t.rows::<i64, 3>("blur_sums")?;
+    let box_exposure = t.rows::<i64, 3>("box_exposure")?;
+    same_length("box_exposure", &[blur_sums.len(), box_exposure.len()])?;
     Ok(Detections {
         boxes,
         scores,
@@ -300,7 +307,8 @@ fn read_detections(t: &Outputs<'_>) -> Result<Detections, AnswerError> {
         letterbox,
         letterboxes,
         errors,
-        blur_sums: t.rows::<i64, 3>("blur_sums")?,
+        blur_sums,
+        box_exposure,
     })
 }
 
@@ -450,7 +458,13 @@ pub(super) fn read_into(
         })?;
     }
     if cuts_given_boxes(plan) {
-        answer.box_blur_sums = group(t, &BOXES_CROPS, || t.rows::<i64, 3>("blur_sums"))?;
+        let rows = group(t, &BOXES_CROPS, || {
+            let blur = t.rows::<i64, 3>("blur_sums")?;
+            let exposure = t.rows::<i64, 3>("box_exposure")?;
+            same_length("box_exposure", &[blur.len(), exposure.len()])?;
+            Ok((blur, exposure))
+        })?;
+        (answer.box_blur_sums, answer.box_exposure) = rows.unzip();
     }
     if plan.crops == CropsMode::Inline {
         answer.crop_jpegs = group(t, &CROPS, || t.byte_items("crop_jpegs"))?;

@@ -173,6 +173,40 @@ fn blur_sums_are_the_frame_then_each_detection_with_empty_ones_zero() {
     assert!(blur_sums(1000, 750, &clamped, &sums[..3]).is_err());
 }
 
+#[test]
+fn box_exposure_is_the_frame_then_each_detection_with_empty_ones_zero() {
+    let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
+    let mut d = settle(&answer(&ROWS), &lb, 1000, 750).expect("settle");
+    d.boxes.push([-50.0, 100.0, -10.0, 200.0]);
+    let (_, clamped) = blur_rects(&d, 1000, 750);
+    let counts = [[1, 2], [3, 4], [5, 6], [7, 8]];
+    let t = box_exposure(1000, 750, &clamped, &counts).expect("counts");
+    assert_eq!(
+        t,
+        Tensor::Int64 {
+            shape: vec![5, 3],
+            data: vec![
+                750_000,
+                1,
+                2,
+                312 * 418,
+                3,
+                4,
+                48 * 16,
+                5,
+                6,
+                62 * 94,
+                7,
+                8,
+                0,
+                0,
+                0
+            ]
+        }
+    );
+    assert!(box_exposure(1000, 750, &clamped, &counts[..3]).is_err());
+}
+
 fn found(input: u32, rows: &[[f32; 6]]) -> Detections {
     let lb = letterbox_geometry(1000, 750, i64::from(input)).expect("geometry");
     settle(&answer(rows), &lb, 1000, 750).expect("settle")

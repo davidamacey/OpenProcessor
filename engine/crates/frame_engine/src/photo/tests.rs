@@ -177,6 +177,11 @@ async fn the_ingest_plan_answers_every_output_in_wire_order_and_releases_everyth
     assert_eq!(shape(output(&answer, "det_boxes").expect("boxes")), [3, 4]);
     assert_eq!(shape(output(&answer, "blur_sums").expect("blur")), [4, 3]);
     assert_eq!(
+        shape(output(&answer, "box_exposure").expect("exposure")),
+        [4, 3],
+        "one exposure row for each blur row"
+    );
+    assert_eq!(
         shape(output(&answer, "whole_embedding").expect("vector")),
         [8]
     );

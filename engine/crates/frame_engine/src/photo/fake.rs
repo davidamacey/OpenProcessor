@@ -456,6 +456,11 @@ impl Device for Fake {
             }
             Ok(Launched {
                 blur: job.blur.iter().map(|[x1, _, x2, _]| [*x1, *x2]).collect(),
+                exposure: if job.exposure {
+                    job.blur.iter().map(|[x1, _, x2, _]| [*x2, *x1]).collect()
+                } else {
+                    Vec::new()
+                },
                 signals: job.signals.as_ref().map(|p| {
                     let pixels = i64::from(p.size.0) * i64::from(p.size.1);
                     let (x0, x1, y0, y1) = colour_names::centre_box(p.size.0, p.size.1);

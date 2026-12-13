@@ -36,6 +36,9 @@ WHOLE_EMBEDDING = 'whole_embedding'
 CROP_EMBEDDINGS = 'crop_embeddings'
 CROP_EMBEDDED = 'crop_embedded'
 BLUR_SUMS = 'blur_sums'
+#: ``[pixels, dark, bright]`` per row of ``blur_sums``, same rows: the grey values at or below 5 and
+#: at or above 250 inside the box (the frame's row first).
+BOX_EXPOSURE = 'box_exposure'
 CROP_JPEGS = 'crop_jpegs'
 FACE_BOXES = 'face_boxes'
 FACE_SCORES = 'face_scores'
@@ -106,6 +109,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     CROP_EMBEDDINGS: 'FP32',
     CROP_EMBEDDED: 'BOOL',
     BLUR_SUMS: 'INT64',
+    BOX_EXPOSURE: 'INT64',
     CROP_JPEGS: 'BYTES',
     FACE_BOXES: 'FP32',
     FACE_SCORES: 'FP32',
@@ -146,6 +150,7 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
         DET_CLASSES,
         LETTERBOX,
         BLUR_SUMS,
+        BOX_EXPOSURE,
         DET_SOURCE,
         DET_LETTERBOX,
         DETECTOR_ERRORS,
@@ -174,7 +179,7 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     'signals': (QUALITY_SUMS, COLOUR_COUNTS, SHARPNESS_GRID),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
-#: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by
-#: a plan that cuts crops from the request's ``boxes`` (it runs ``embed_crops`` or has ``crops:
-#: inline``, and not ``detect``, whose answer already holds ``blur_sums``).
-BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)
+#: The frame's blur and exposure rows, then one per given box in input order (``detect::blur_sums``,
+#: ``detect::box_exposure``), answered by a plan that cuts crops from the request's ``boxes`` (it runs
+#: ``embed_crops`` or has ``crops: inline``, and not ``detect``, whose answer already holds them).
+BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS, BOX_EXPOSURE)

@@ -105,6 +105,7 @@ impl<D: Device> Work<'_, D> {
                 crop_calls: Vec::new(),
                 picked: Vec::new(),
                 blur: None,
+                exposure: None,
                 jpegs: Vec::new(),
             },
         };

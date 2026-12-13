@@ -103,6 +103,8 @@ pub struct LaunchJob<F, I> {
     pub blur: Vec<[i64; 4]>,
     /// Stage the blur sums' seconds are counted under (`blur`, `face_blur`).
     pub blur_stage: &'static str,
+    /// Also count the dark and bright grey values of the `blur` rectangles (`box_exposure`).
+    pub exposure: bool,
     /// The picture whose `quality_sums` the job also answers (the `signals` branch), or `None`.
     pub signals: Option<Picture>,
     /// The request the job belongs to, for its stage and cancel state.
@@ -117,6 +119,9 @@ pub struct Launched<I> {
     pub warped: Vec<I>,
     /// `(sum, sum of squares)` of the Laplacian for each blur rectangle, in the order sent.
     pub blur: Vec<[i64; 2]>,
+    /// `(dark, bright)` grey counts for each blur rectangle, in the order sent; empty unless the
+    /// job asked for them.
+    pub exposure: Vec<[i64; 2]>,
     /// The sums and colour counts of the job's `signals` picture, when it had one.
     pub signals: Option<Signals>,
     /// Seconds per stage measured inside the job.

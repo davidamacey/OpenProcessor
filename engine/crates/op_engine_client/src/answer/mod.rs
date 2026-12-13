@@ -51,6 +51,9 @@ pub struct Answer {
     /// `detect`): `[pixels, sum, sum of squares]` of the Laplacian, row 0 the whole frame, then one
     /// row per given box in the request's order.
     pub box_blur_sums: Option<Vec<[i64; 3]>>,
+    /// The same plans: `[pixels, dark, bright]` of the grey values at or below 5 and at or above
+    /// 250, in the rows of `box_blur_sums`.
+    pub box_exposure: Option<Vec<[i64; 3]>>,
     /// `crops` inline: one JPEG per box, as slices of the response.
     pub crop_jpegs: Option<Vec<Bytes>>,
     /// `faces`: boxes, scores, landmarks and blur sums.
@@ -117,6 +120,7 @@ impl Answer {
             whole_embedding: None,
             crop_embeddings: None,
             box_blur_sums: None,
+            box_exposure: None,
             crop_jpegs: None,
             faces: None,
             face_embeddings: None,
