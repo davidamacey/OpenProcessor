@@ -5,7 +5,10 @@ document in :mod:`src.db.repos.search_copy`).
 They serve the purge, one chunk of photos at a time: the page of photos, the items of the purge's scope,
 the items that hold a reading, the delete of their ``box_texts`` rows and crop lines, and the count of
 every sink. The whole-photo copy-text lines are not plate text and no statement here touches them.
-Every statement names the project and runs in the caller's session; none commits. ``readings_left`` is the cheap project-wide question of the periodic check.
+Every statement names the project and runs in the caller's session; none commits. ``readings_left`` is the cheap
+project-wide question of the periodic check. The plate text of videos (readings of still boxes, the folded text of their
+boxes, alerts found by plate text and the known vehicles) has its own statements at the end, taken a limited number of
+rows at a time.
 """
 
 from __future__ import annotations
@@ -142,8 +145,9 @@ READINGS_LEFT: Final = text(
 
 
 async def readings_left(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
-    """Whether the project still holds a reading, per store (0 or 1 each): ``box_texts`` and the fragment
-    copy ``txt``. Read only, cheap at any size; the periodic purge check asks it of a library that is ``off``.
+    """Whether the project still holds a reading, per store (0 or 1 each): ``box_texts``, the fragment
+    copy ``txt`` and the plate text of videos (:data:`VIDEO_SINKS`). Read only, cheap at any size; the periodic purge
+    check asks it of a library that is ``off``.
     The readings of a library are in ``box_texts`` and the copy is built from the folded text of its boxes, so a
     reading that is gone from both has no other trace than a stale search document, which only the purge job
     counts."""
@@ -151,6 +155,7 @@ async def readings_left(session: AsyncSession, project: uuid.UUID) -> dict[str, 
     return {
         'box_texts': int(row.box_texts),
         'txt': await count_box_text(session, None, 1),
+        **await video_left(session, project),
     }
 
 
@@ -262,3 +267,180 @@ async def chunk_counts(
     found['txt'] = await count_box_text(session, items) if items else 0
     found['photo_search'] = await photos_holding_object_text(session, project, photos, items)
     return found
+
+
+# --- the plate text of videos, libraries only (plan 15 section 4.7) ----------------------------------------------
+# Readings sit in ``still_box_texts`` (one per still box and reader) and are folded onto the ``region`` row of
+# ``video_still_boxes``; the box stays, as a photo's box does, and loses its text columns (the generated keys follow).
+# Statements take ``:limit`` rows at a time so a chunk is one short transaction.
+
+VIDEO_SINKS: Final = ('still_box_texts', 'video_box_text', 'text_alerts', 'known_vehicles')
+"""The counted video sinks: readings, boxes that hold a folded text, alerts found by plate text, and the person's own
+list of known vehicles (their plate text)."""
+
+_CLEAR_BOX_TEXT = (
+    'UPDATE video_still_boxes SET text = NULL, text_fold = NULL, text_tier = NULL, text_choice = NULL, '
+    'text_disagreement = NULL, text_reader = NULL, text_conf_char_min = NULL '
+)
+
+# The first readings of the project by its index ``ix_still_box_texts_project_id``, deleted by the primary key.
+DELETE_VIDEO_READINGS: Final = text(
+    'DELETE FROM still_box_texts WHERE project_id = :project AND still_box_key IN '  # nosec B608
+    '(SELECT still_box_key FROM still_box_texts WHERE project_id = :project LIMIT :limit) '
+    'RETURNING still_box_key'
+)
+
+# The boxes whose readings are all older than :days: the oldest readings by ``ix_still_box_texts_read`` (project, read_at)
+# with no newer reading of the same box (the primary key). A box with one newer reading stays whole.
+VIDEO_BOXES_READ_BEFORE: Final = text(
+    'SELECT t.still_box_key FROM still_box_texts t WHERE t.project_id = :project '  # nosec B608
+    'AND t.read_at < now() - make_interval(days => :days) '
+    'AND NOT EXISTS (SELECT 1 FROM still_box_texts n WHERE n.still_box_key = t.still_box_key '
+    'AND n.read_at >= now() - make_interval(days => :days)) '
+    'ORDER BY t.read_at LIMIT :limit'
+)
+
+DELETE_READINGS_OF: Final = text(
+    'DELETE FROM still_box_texts WHERE project_id = :project AND still_box_key = ANY(:keys) '  # nosec B608
+    'RETURNING still_box_key'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+CLEAR_BOX_TEXT: Final = text(
+    f'{_CLEAR_BOX_TEXT}WHERE project_id = :project AND still_box_key = ANY(:keys) '  # nosec B608
+    'AND text_fold IS NOT NULL RETURNING still_box_key'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+# Boxes that hold a folded text with no reading behind it, by ``ix_video_still_boxes_text``.
+CLEAR_TEXT_BOXES: Final = text(
+    f'{_CLEAR_BOX_TEXT}WHERE still_box_key IN (SELECT still_box_key FROM video_still_boxes '  # nosec B608
+    'WHERE project_id = :project AND text_fold IS NOT NULL ORDER BY text_fold LIMIT :limit) '
+    'RETURNING still_box_key'
+)
+
+# Alerts found by plate text, by ``ix_following_alerts_text`` (project, updated_at); their sightings go by cascade.
+DELETE_TEXT_ALERTS: Final = text(
+    'DELETE FROM following_alerts WHERE project_id = :project AND alert_key IN '  # nosec B608
+    "(SELECT alert_key FROM following_alerts WHERE project_id = :project AND identity_kind = 'text' "
+    'LIMIT :limit) RETURNING alert_key'
+)
+DELETE_TEXT_ALERTS_BEFORE: Final = text(
+    'DELETE FROM following_alerts WHERE project_id = :project AND alert_key IN '  # nosec B608
+    "(SELECT alert_key FROM following_alerts WHERE project_id = :project AND identity_kind = 'text' "
+    'AND updated_at < now() - make_interval(days => :days) ORDER BY updated_at LIMIT :limit) '
+    'RETURNING alert_key'
+)
+
+# The person's known vehicles, by the primary key (project, text_fold).
+DELETE_KNOWN: Final = text(
+    'DELETE FROM following_known WHERE project_id = :project AND text_fold IN '  # nosec B608
+    '(SELECT text_fold FROM following_known WHERE project_id = :project LIMIT :limit) '
+    'RETURNING text_fold'
+)
+
+VIDEO_COUNTS: Final = text(
+    'SELECT (SELECT count(*) FROM still_box_texts WHERE project_id = :project) AS still_box_texts, '  # nosec B608
+    '(SELECT count(*) FROM video_still_boxes WHERE project_id = :project AND text_fold IS NOT NULL) '
+    'AS video_box_text, '
+    "(SELECT count(*) FROM following_alerts WHERE project_id = :project AND identity_kind = 'text') "
+    'AS text_alerts, '
+    '(SELECT count(*) FROM following_known WHERE project_id = :project) AS known_vehicles'
+)
+
+# Whether a video holds plate text, one ``LIMIT 1`` probe per store, each by an index that starts with the project:
+# ``ix_still_box_texts_project_id``, ``ix_video_still_boxes_text``, ``ix_following_alerts_text``, ``pk_following_known``.
+VIDEO_LEFT: Final = text(
+    'SELECT (SELECT count(*) FROM (SELECT 1 FROM still_box_texts WHERE project_id = :project LIMIT 1) a) '  # nosec B608
+    'AS still_box_texts, '
+    '(SELECT count(*) FROM (SELECT 1 FROM video_still_boxes WHERE project_id = :project '
+    'AND text_fold IS NOT NULL LIMIT 1) b) AS video_box_text, '
+    "(SELECT count(*) FROM (SELECT 1 FROM following_alerts WHERE project_id = :project AND identity_kind = 'text' "
+    'LIMIT 1) c) AS text_alerts, '
+    '(SELECT count(*) FROM (SELECT 1 FROM following_known WHERE project_id = :project LIMIT 1) d) '
+    'AS known_vehicles'
+)
+
+# Whether the project has a video reading, or a text alert, last touched more than :days ago: one row of the range of
+# ``ix_still_box_texts_read`` and of ``ix_following_alerts_text`` below the cutoff (the retention tick's cheap question).
+VIDEO_BEFORE: Final = text(
+    'SELECT EXISTS (SELECT 1 FROM still_box_texts WHERE project_id = :project '  # nosec B608
+    'AND read_at < now() - make_interval(days => :days)) '
+    "OR EXISTS (SELECT 1 FROM following_alerts WHERE project_id = :project AND identity_kind = 'text' "
+    'AND updated_at < now() - make_interval(days => :days)) AS found'
+)
+
+
+async def video_left(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
+    """Whether the project's videos still hold plate text, per store (0 or 1 each). Read only, cheap at any size."""
+    row = (await session.execute(VIDEO_LEFT, {'project': project})).one()
+    return {name: int(getattr(row, name)) for name in VIDEO_SINKS}
+
+
+async def video_counts(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
+    """What the project's videos hold per sink (:data:`VIDEO_SINKS`); read only, for the dry run."""
+    row = (await session.execute(VIDEO_COUNTS, {'project': project})).one()
+    return {name: int(getattr(row, name)) for name in VIDEO_SINKS}
+
+
+async def video_before(session: AsyncSession, project: uuid.UUID, days: int) -> bool:
+    """Whether a video reading or a text alert is older than ``days`` days (the retention tick's check)."""
+    return bool(
+        (await session.execute(VIDEO_BEFORE, {'project': project, 'days': days})).scalar_one()
+    )
+
+
+async def delete_video_readings(session: AsyncSession, project: uuid.UUID, limit: int) -> list[int]:
+    """Delete up to ``limit`` readings of the project's still boxes; the box keys they belonged to."""
+    rows = await session.execute(DELETE_VIDEO_READINGS, {'project': project, 'limit': limit})
+    return [r.still_box_key for r in rows]
+
+
+async def boxes_read_before(
+    session: AsyncSession, project: uuid.UUID, days: int, limit: int
+) -> list[int]:
+    """Up to ``limit`` still boxes whose readings are all older than ``days`` days, oldest first."""
+    rows = await session.execute(
+        VIDEO_BOXES_READ_BEFORE, {'project': project, 'days': days, 'limit': limit}
+    )
+    return sorted({r.still_box_key for r in rows})
+
+
+async def delete_readings_of(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> int:
+    """Delete every reading of the still boxes; how many went."""
+    if not keys:
+        return 0
+    rows = await session.execute(DELETE_READINGS_OF, {'project': project, 'keys': list(keys)})
+    return len(rows.all())
+
+
+async def clear_box_text(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> int:
+    """Clear the folded text of the still boxes (the boxes stay); how many held one."""
+    if not keys:
+        return 0
+    rows = await session.execute(CLEAR_BOX_TEXT, {'project': project, 'keys': list(keys)})
+    return len(rows.all())
+
+
+async def clear_text_boxes(session: AsyncSession, project: uuid.UUID, limit: int) -> int:
+    """Clear the folded text of up to ``limit`` still boxes that still hold one; how many went."""
+    rows = await session.execute(CLEAR_TEXT_BOXES, {'project': project, 'limit': limit})
+    return len(rows.all())
+
+
+async def delete_text_alerts(
+    session: AsyncSession, project: uuid.UUID, limit: int, days: int | None = None
+) -> int:
+    """Delete up to ``limit`` alerts found by plate text (with ``days``, those last touched more than that long ago);
+    how many went."""
+    if days is None:
+        rows = await session.execute(DELETE_TEXT_ALERTS, {'project': project, 'limit': limit})
+    else:
+        rows = await session.execute(
+            DELETE_TEXT_ALERTS_BEFORE, {'project': project, 'limit': limit, 'days': days}
+        )
+    return len(rows.all())
+
+
+async def delete_known(session: AsyncSession, project: uuid.UUID, limit: int) -> int:
+    """Delete up to ``limit`` of the person's known vehicles; how many went."""
+    rows = await session.execute(DELETE_KNOWN, {'project': project, 'limit': limit})
+    return len(rows.all())

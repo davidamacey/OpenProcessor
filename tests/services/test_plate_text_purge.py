@@ -253,6 +253,8 @@ def job(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         'row_state': erasure_repo.RUNNING,
         'chunk_error': None,
         'already_paused': False,
+        'video': [],
+        'video_calls': [],
     }
 
     @asynccontextmanager
@@ -285,6 +287,12 @@ def job(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         state.setdefault('retention', []).append(retention_days)
         return {'photos_seen': len(photos), 'before_box_texts': len(photos), 'after_box_texts': 0}
 
+    async def video_chunk(
+        _session: Any, _project: uuid.UUID, retention_days: int | None = None
+    ) -> dict[str, int]:
+        state['video_calls'].append(retention_days)
+        return state['video'].pop(0) if state['video'] else dict.fromkeys(purge.VIDEO_MOVES, 0)
+
     async def guard(_session: Any, row_id: uuid.UUID) -> None:
         assert row_id == ROW_ID
         state['guards'] += 1
@@ -315,6 +323,7 @@ def job(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     monkeypatch.setattr(purge.runner, 'open_row', open_row)
     monkeypatch.setattr(purge.rows, 'photo_page', page)
     monkeypatch.setattr(purge, 'purge_chunk', chunk)
+    monkeypatch.setattr(purge, 'purge_video_chunk', video_chunk)
     monkeypatch.setattr(purge.repo, 'set_guard', guard)
     monkeypatch.setattr(purge.repo, 'finish_chunk', store)
     monkeypatch.setattr(purge.runner, 'finish', finish)
@@ -625,3 +634,187 @@ async def test_the_project_count_adds_every_page_of_photos_for_the_scoped_items(
     assert job['after'] == [0, 2, 3]
     assert seen == [CLASSES, CLASSES]
     assert (total['box_texts'], total['crop_lines'], total['box_state']) == (3, 4, 0)
+
+
+def _video_moves(**over: int) -> dict[str, int]:
+    return {**dict.fromkeys(purge.VIDEO_MOVES, 0), **over}
+
+
+@pytest.mark.asyncio
+async def test_a_library_takes_its_videos_after_its_photos_until_a_chunk_takes_nothing(
+    job: dict[str, Any],
+) -> None:
+    job['video'] = [
+        _video_moves(video_readings_deleted=4, video_boxes_cleared=2),
+        _video_moves(text_alerts_deleted=1, known_deleted=3),
+    ]
+    with bind_project(_record('library')):
+        totals = await purge.run_purge_job(FakeJobContext())
+    assert job['video_calls'] == [None, None, None]
+    assert job['after'] == [0, 2, 3]  # the photos were walked first
+    assert (totals['video_readings_deleted'], totals['video_boxes_cleared']) == (4, 2)
+    assert (totals['text_alerts_deleted'], totals['known_deleted']) == (1, 3)
+    assert job['finished'] == [('plate_text', purge.NAMES)]
+    assert (
+        job['guards'] == 5
+    )  # two photo chunks and three video chunks, the last of which took nothing
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_holds_no_video_so_no_video_chunk_runs(job: dict[str, Any]) -> None:
+    await purge.run_purge_job(FakeJobContext())
+    assert job['video_calls'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_retention_run_passes_its_bound_to_the_video_chunks(job: dict[str, Any]) -> None:
+    job['mode'] = 'raw'
+    with bind_project(_record('library')):
+        await purge.run_purge_job(FakeJobContext(params={'retention_days': 30}))
+    assert job['video_calls'] == [30]
+
+
+@pytest.mark.asyncio
+async def test_a_video_chunk_still_refuses_unless_the_mode_is_off(
+    job: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mode is read again in every video chunk, as in every photo chunk."""
+    job['pages'] = [[]]
+    modes = iter(['off', 'off', 'raw'])
+
+    async def mode(_session: Any, _project: uuid.UUID) -> str:
+        return next(modes)
+
+    job['video'] = [_video_moves(video_readings_deleted=1)]
+    monkeypatch.setattr(purge, 'project_mode', mode)
+    with bind_project(_record('library')), pytest.raises(purge.PlateTextPurgeRefusedError):
+        await purge.run_purge_job(FakeJobContext())
+    assert job['failed'] == [('plate_text', purge.NAMES)]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_run_stops_between_video_chunks_and_audits_a_failed_row(
+    job: dict[str, Any],
+) -> None:
+    job['video'] = [_video_moves(video_readings_deleted=1)] * 5
+    ctx = FakeJobContext()
+    ctx.cancel_now()
+    with bind_project(_record('library')):
+        await purge.run_purge_job(ctx)
+    assert job['video_calls'] == []
+    assert job['failed'] == [('plate_text', purge.NAMES)]
+    assert job['finished'] == []
+
+
+@pytest.fixture
+def video_rows(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    log: list[tuple[Any, ...]] = []
+
+    def recorder(name: str, value: Any):
+        async def call(_session: Any, _project: uuid.UUID, *args: Any, **_k: Any) -> Any:
+            log.append((name, *args))
+            return value
+
+        return call
+
+    for name, value in (
+        ('delete_video_readings', [5, 5, 7]),
+        ('boxes_read_before', [5, 7]),
+        ('delete_readings_of', 3),
+        ('clear_box_text', 2),
+        ('clear_text_boxes', 1),
+        ('delete_text_alerts', 4),
+        ('delete_known', 6),
+    ):
+        monkeypatch.setattr(purge.rows, name, recorder(name, value))
+    return log
+
+
+@pytest.mark.asyncio
+async def test_a_purge_chunk_takes_every_video_store_including_the_known_vehicles(
+    video_rows: list[tuple[Any, ...]],
+) -> None:
+    moves = await purge.purge_video_chunk(None, PROJECT)  # type: ignore[arg-type]
+    assert moves == {
+        'video_readings_deleted': 3,
+        'video_boxes_cleared': 3,
+        'text_alerts_deleted': 4,
+        'known_deleted': 6,
+    }
+    assert ('clear_box_text', [5, 7]) in video_rows
+    assert ('delete_text_alerts', purge.VIDEO_CHUNK, None) in video_rows
+    assert ('delete_known', purge.VIDEO_CHUNK) in video_rows
+
+
+@pytest.mark.asyncio
+async def test_a_retention_chunk_takes_old_boxes_and_alerts_and_leaves_the_known_vehicles(
+    video_rows: list[tuple[Any, ...]],
+) -> None:
+    moves = await purge.purge_video_chunk(None, PROJECT, 30)  # type: ignore[arg-type]
+    assert moves == {
+        'video_readings_deleted': 3,
+        'video_boxes_cleared': 2,
+        'text_alerts_deleted': 4,
+        'known_deleted': 0,
+    }
+    names = [row[0] for row in video_rows]
+    assert 'delete_known' not in names
+    assert 'delete_video_readings' not in names
+    assert ('boxes_read_before', 30, purge.VIDEO_CHUNK) in video_rows
+    assert ('delete_text_alerts', purge.VIDEO_CHUNK, 30) in video_rows
+
+
+def test_the_video_moves_and_sinks_are_named_in_the_audit_row() -> None:
+    assert set(purge.VIDEO_MOVES) <= set(purge.NAMES)
+    assert purge.rows.VIDEO_SINKS == (
+        'still_box_texts',
+        'video_box_text',
+        'text_alerts',
+        'known_vehicles',
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_dry_run_counts_the_videos_of_a_library_only(
+    job: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def video_counts(*_a: Any, **_k: Any) -> dict[str, int]:
+        return {'still_box_texts': 8, 'video_box_text': 6, 'text_alerts': 2, 'known_vehicles': 1}
+
+    monkeypatch.setattr(purge.rows, 'video_counts', video_counts)
+    monkeypatch.setattr(purge.rows, 'photo_page', _returning([]))
+    workspace = await purge.count_project(None, PROJECT)  # type: ignore[arg-type]
+    assert 'still_box_texts' not in workspace
+    with bind_project(_record('library')):
+        library = await purge.count_project(None, PROJECT)  # type: ignore[arg-type]
+    assert (library['still_box_texts'], library['known_vehicles']) == (8, 1)
+
+
+@pytest.mark.asyncio
+async def test_what_a_library_has_left_names_its_videos(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Row(SimpleNamespace):
+        pass
+
+    class Session:
+        async def execute(self, statement: Any, _params: Any) -> Any:
+            row = (
+                Row(box_texts=0)
+                if statement is purge.rows.READINGS_LEFT
+                else Row(still_box_texts=1, video_box_text=0, text_alerts=0, known_vehicles=0)
+            )
+            return SimpleNamespace(one=lambda: row)
+
+    async def txt(*_a: Any, **_k: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(purge.rows, 'count_box_text', txt)
+    left = await purge.rows.readings_left(Session(), PROJECT)  # type: ignore[arg-type]
+    assert left == {
+        'box_texts': 0,
+        'txt': 0,
+        'still_box_texts': 1,
+        'video_box_text': 0,
+        'text_alerts': 0,
+        'known_vehicles': 0,
+    }
+    assert any(left.values())
