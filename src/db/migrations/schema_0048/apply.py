@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from alembic import op
 
-from src.db import phone_marks
 from src.db.migrations.schema_0010 import ddl, security
+from src.db.migrations.schema_0039 import phone_marks
 from src.db.migrations.schema_0048 import changes, tables
 
 

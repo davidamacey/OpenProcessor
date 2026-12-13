@@ -13,7 +13,7 @@ by this revision, and ``CREATE INDEX CONCURRENTLY`` cannot run inside the transa
 removed once made: the downgrade refuses, naming the count, while a ``locked_set`` claim exists, because
 dropping the flag would turn locked photos into ordinary hidden ones without saying so.
 
-The counted kind ``uploaded_originals`` (``src/db/size_counters.py``) puts the bytes of the stored originals
+The counted kind ``uploaded_originals`` (``schema_0019g/size_counters.py``) puts the bytes of the stored originals
 of a project, for a quota, on the same slot counters as ``items`` and ``text_lines``: the functions are
 replaced by their kind-aware form, the four triggers go on ``photos`` and the first count runs in the same
 transaction, so no row is missed or counted twice (the pattern of ``0019g_project_data_sizes``). Uploaded
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.db import size_counters
+from src.db.migrations.schema_0019g import size_counters
 
 
 PHOTO_STATE_STATEMENTS: Final[tuple[str, ...]] = (

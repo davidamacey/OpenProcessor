@@ -17,8 +17,8 @@ statement already reached by ``ix_photo_state_taken`` or its primary key.
 The column is ``NOT NULL DEFAULT false``: a constant default is a catalogue change only, PostgreSQL does not
 rewrite the table (PostgreSQL 18, ALTER TABLE, "ADD COLUMN":
 https://www.postgresql.org/docs/18/sql-altertable.html). The backfill is one set-based ``UPDATE ... FROM``
-(https://www.postgresql.org/docs/18/sql-update.html) that sets ``true`` on the photos the rule marks, built
-by ``src.db.queries.library_filter.utility_flag`` from the same patterns as the Python rule. The migration
+(https://www.postgresql.org/docs/18/sql-update.html) that sets ``true`` on the photos the rule marks, written
+out below as v0.7.0 built it from the same patterns as the Python rule. The migration
 role has ``BYPASSRLS`` (``src/db/roles.py``), so the project policies hide no row from it. A later change of
 the rule's patterns needs its own revision with the same statement. Alembic ``op.add_column`` /
 ``op.execute`` (https://alembic.sqlalchemy.org/en/latest/ops.html).
@@ -29,18 +29,19 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-from src.db.queries.library_filter.utility_flag import metadata_utility_test
-
 
 revision = '0020a_utility_by_metadata'
 down_revision = '0020_library_advanced'
 branch_labels = None
 depends_on = None
 
+# the rule as v0.7.0 built it (``metadata_utility_test('p', 'c')`` over the patterns of ``src/domain/utility_metadata.py``)
+UTILITY_TEST = r"""(c.software ~* '(snagit|greenshot|sharex|lightshot|snipping tool|screenshot|screen capture|camscanner|adobe scan|office lens|genius scan|scansnap|naps2|tiny scanner)' OR substring(p.source_identifier from '[^/\\]+$') ~* '(screenshot|screen[ _-]?shot|screen[ _-]?capture|camscanner|(^|[^a-z])scan[ _-]?[0-9]|(^|[^a-z])scanned)' OR (COALESCE(c.camera_make, '') = '' AND COALESCE(c.camera_model, '') = '' AND (substring(p.source_identifier from '[^/\\]+$') ~* '\.(png|webp)$' OR (p.width, p.height) IN ((828, 1792), (1080, 2280), (1080, 2340), (1080, 2400), (1080, 2412), (1125, 2436), (1170, 2532), (1179, 2556), (1206, 2622), (1242, 2688), (1260, 2736), (1284, 2778), (1290, 2796), (1320, 2868), (1440, 3088), (1440, 3120), (1440, 3200), (1792, 828), (2280, 1080), (2340, 1080), (2400, 1080), (2412, 1080), (2436, 1125), (2532, 1170), (2556, 1179), (2622, 1206), (2688, 1242), (2736, 1260), (2778, 1284), (2796, 1290), (2868, 1320), (3088, 1440), (3120, 1440), (3200, 1440)))))"""
+
 BACKFILL_SQL = (
     'UPDATE photo_state s SET utility_by_metadata = true '  # nosec B608  the patterns are constants
     'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
-    f'WHERE s.photo_key = p.photo_key AND {metadata_utility_test("p", "c")}'
+    f'WHERE s.photo_key = p.photo_key AND {UTILITY_TEST}'
 )
 
 

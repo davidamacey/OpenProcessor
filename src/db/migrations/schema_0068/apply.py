@@ -1,7 +1,7 @@
 """The step of revision 0068 (the revision file only calls it): make again the documents that hold plate lines.
 
 The whole-photo OCR line that lies on a stored box (a box of any state, at least half of the line inside it) is no
-longer part of ``photo_search.doc`` (:mod:`src.db.repos.search_copy`): plate text reaches the word search only
+longer part of ``photo_search.doc`` (``schema_0022/search_copy.py``): plate text reaches the word search only
 through the box reading, under its own weight, which the query leaves out while plate reading is off. A document
 stored before this revision still holds such a line, so the typed plate found its photo with plate reading off.
 This rebuilds exactly those documents with the current statement, as the owner role (which bypasses row security),
@@ -15,8 +15,7 @@ from typing import Final
 
 from alembic import op
 
-from src.db.repos.search_copy import rebuild_sql
-from src.db.search_config import SEARCH_CONFIG
+from src.db.migrations.schema_0022.search_copy import SEARCH_CONFIG, rebuild_sql
 
 
 WHERE_LINE_ON_BOX: Final = (

@@ -8,7 +8,7 @@ A data revision, no DDL. Every ``config_revisions`` row of a document of kind ``
 that still has the pair is rewritten in place in this one transaction: the former secondary gets
 ``"output": "raw"`` written out (the default of the new field is ``fused``, and a secondary always
 served the raw tensor), and ``body_sha256`` is recomputed with the function the config repository
-uses, so the digest of a row matches its body. A body already in the new shape is left alone, so a
+used at v0.7.0 (written out here), so the digest of a row matches its body. A body already in the new shape is left alone, so a
 rerun changes nothing. Forward only: ``downgrade`` leaves the data as it is, because no reader of
 the old pair exists any more.
 
@@ -24,13 +24,18 @@ Alembic ``op.get_bind`` and ``Connection.execute(text(...), [params])``
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
 
-from src.db.repos.config_base import body_sha256
+
+def body_sha256(body: Any) -> str:
+    """The digest stored with every revision, as v0.7.0 computed it: sha256 of the canonical JSON (sorted keys, no spaces)."""
+    canonical = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 revision = '0010b_ingest_profile_detectors'

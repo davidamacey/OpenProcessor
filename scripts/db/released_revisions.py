@@ -12,7 +12,7 @@ What the checksum cannot see is anything a revision reads from outside the packa
 released revision reads none: ``tests/storage/test_released_revisions_self_contained.py`` fails on an import of
 ``src`` code outside ``src.db.migrations`` that is not on its short, reasoned allow-list, and on a file read from
 outside the package. A list, pattern, bound, statement generator or SQL file a revision needs is written out in its
-own package (``schema_0034/backup_policy.py``, ``frozen/size_counters.py``, ``schema_0011/txt_search_v070.sql``).
+own package (``schema_0034/backup_policy.py``, ``schema_0019g/size_counters.py``, ``schema_0011/txt_search_v070.sql``).
 
 ``tests/storage/test_released_revisions.py`` compares the list in ``RELEASED_FILE`` with the tree.
 

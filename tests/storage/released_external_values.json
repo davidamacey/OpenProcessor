@@ -3,25 +3,5 @@
   "src.config.database",
   "CONNECT_TIMEOUT_S",
   "4a44dc15"
- ],
- [
-  "src.db.search_config",
-  "SEARCH_CONFIG",
-  "8d749026"
- ],
- [
-  "src.db.size_counters",
-  "DROP_FUNCTIONS",
-  "cacfb740"
- ],
- [
-  "src.db.size_counters",
-  "FUNCTIONS",
-  "98b14c86"
- ],
- [
-  "src.db.size_counters",
-  "ROW_SIZES",
-  "1036bd61"
  ]
 ]

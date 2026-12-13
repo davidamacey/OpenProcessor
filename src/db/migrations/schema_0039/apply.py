@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from alembic import op
 
-from src.db import phone_marks
 from src.db.migrations.schema_0010 import ddl, security
-from src.db.migrations.schema_0039 import changes, indexes, tables
+from src.db.migrations.schema_0039 import changes, indexes, phone_marks, tables
 
 
 def upgrade_all() -> None:

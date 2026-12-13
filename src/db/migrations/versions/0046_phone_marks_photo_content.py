@@ -8,7 +8,7 @@ photo reach a phone; the ``photo.v1`` row's ``content_etag`` changes instead, an
 again. This revision replaces the ``phone_marks_photos`` function (it now also handles ``UPDATE``, marking a photo
 whose ``content_sha256`` or ``imohash`` changed) and creates the ``phone_marks_update`` trigger on ``photos``.
 Both steps are repeatable, because a fresh database already gets them from revision 0039, which renders the
-current ``src/db/phone_marks.py``: ``CREATE OR REPLACE FUNCTION`` and ``DROP TRIGGER IF EXISTS`` then
+current ``schema_0039/phone_marks.py``: ``CREATE OR REPLACE FUNCTION`` and ``DROP TRIGGER IF EXISTS`` then
 ``CREATE TRIGGER``. No backfill: every photo already has its mark, and the next change of content bumps it.
 
 ``CREATE TRIGGER`` takes a ``SHARE ROW EXCLUSIVE`` lock on ``photos`` for the statement, a catalogue change that
@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from alembic import op
 
-from src.db import phone_marks
+from src.db.migrations.schema_0039 import phone_marks
 
 
 revision = '0046_phone_marks_photo_content'

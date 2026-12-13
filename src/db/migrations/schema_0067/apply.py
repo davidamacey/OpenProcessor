@@ -1,7 +1,7 @@
 """The steps of revision 0067 (the revision file only calls them): plate text in the word search is a weight.
 
 ``photo_search.doc`` keeps text read on objects (a plate) under the tsvector weight ``C``
-(``src.db.repos.search_copy.IDENTITY_TEXT_WEIGHT``); this revision gives the query side the way to leave it out:
+(``IDENTITY_TEXT_WEIGHT`` of ``schema_0022/search_copy.py``); this revision gives the query side the way to leave it out:
 
 * ``public.op_search_query(query, plates)``: with ``plates`` the query as it is, without it the same query with
   every lexeme restricted to the weights ``A``, ``B`` and ``D`` (tsquery weight labels,
@@ -34,9 +34,8 @@ from typing import Final
 
 from alembic import op
 
+from src.db.migrations.schema_0022.search_copy import SEARCH_CONFIG, rebuild_sql
 from src.db.migrations.schema_0024.definer_reads import FUNCTION_HEAD
-from src.db.repos.search_copy import rebuild_sql
-from src.db.search_config import SEARCH_CONFIG
 
 
 WHERE_OBJECT_TEXT: Final = (

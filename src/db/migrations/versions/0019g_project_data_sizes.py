@@ -7,7 +7,7 @@ Chapter 4 stage 3, fix lane FX-K1A (ruling M16). ``GET /query/stats`` reported s
 ``pg_total_relation_size`` of shared tables. This revision adds ``project_data_sizes(project_id, kind,
 slot, bytes, rows)`` and, on the shared tables ``items`` and ``text_lines``, statement-level triggers
 with transition tables that add the summed logical row size (``ROW_SIZES``) and the row count of every
-changed row to one of 16 slot rows (``src/db/size_counters.py``). The triggers are made first and the first count
+changed row to one of 16 slot rows (``schema_0019g/size_counters.py``). The triggers are made first and the first count
 runs in the same transaction: ``CREATE TRIGGER`` holds a lock that blocks writers until the commit, so
 no row is missed or counted twice. The vector tables are made by ``op_vector`` and get the same
 triggers when a space is made (``src/db/vector_ddl.py``) or, for a table that already exists, the next
@@ -27,7 +27,12 @@ from alembic import op
 
 from src.db.migrations.schema_0010 import ddl, security
 from src.db.migrations.schema_0011.summaries import BASE_STORAGE
-from src.db.size_counters import DROP_FUNCTIONS, FUNCTIONS, ROW_SIZES, trigger_statements
+from src.db.migrations.schema_0019g.size_counters import (
+    DROP_FUNCTIONS,
+    FUNCTIONS,
+    ROW_SIZES,
+    trigger_statements,
+)
 
 
 revision = '0019g_project_data_sizes'
