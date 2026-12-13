@@ -3,13 +3,14 @@
     python -m scripts.research.photo_quality.product_path collect cew --root CEW_DIR --out ROWS.json [--side 64]
     python -m scripts.research.photo_quality.product_path collect genki --root GENKI_DIR --out ROWS.json
     python -m scripts.research.photo_quality.product_path collect eyeblink8 --root FRAMES_DIR --out ROWS.json
-    python -m scripts.research.photo_quality.product_path collect mesh --root CEW_DIR --model M.task --out ROWS.json
+    python -m scripts.research.photo_quality.product_path collect mesh --root CEW_DIR --out ROWS.json
     python -m scripts.research.photo_quality.product_path score ROW SETTINGS ... --eyes-cut C --smile-cut S
 
 ``collect`` sends each image to the frame engine (``--grpc``, the engine's address) with the plan library ingest
-uses for faces plus the ``expressions`` branch, and keeps the largest face: found or not, its side in pixels,
-``eyes_closed`` and ``smile`` when the engine judged it, its yaw (``src.domain.face_geometry.yaw_deg`` on the
-SCRFD points) and its sharpness (``src.domain.quality_signals.face_sharpness``). Sets:
+uses for faces plus the ``expressions`` branch, and keeps the largest face: found or not, its box and five SCRFD
+points in pixels, its side, ``eyes_closed`` and ``smile`` when the engine judged it, its yaw
+(``src.domain.face_geometry.yaw_deg`` on the SCRFD points) and its sharpness
+(``src.domain.quality_signals.face_sharpness``). Sets:
 
 - ``cew``: each CEW image (in the order of ``eyes.cew_rows``, so Q0's rows line up) centred at native size on a
   320 x 320 mid-grey canvas; with ``--side 64|128|256`` resized to that side and centred on a 320, 320 or 640
@@ -19,15 +20,17 @@ SCRFD points) and its sharpness (``src.domain.quality_signals.face_sharpness``).
   <frame:06d>.jpg`` (decoded with ``ffmpeg -i X.avi -start_number 0 DIR/%06d.jpg``) and labelled from the video's
   ``.tag`` file in the same folder: closed when both eyes' fully-closed flags are ``C``, open when the frame is
   in no blink (blink id ``-1``), left out otherwise or when an eye's not-visible flag is not ``X``;
-- ``mesh`` (row A-C1): MediaPipe's own Face Landmarker (``mediapipe`` 1.3.0, CPU, ``--model`` the bundle) and the
-  engine's 478 points of the same face, both in image pixels. The engine side needs an output carrying the
-  points (``FACE_MESH`` in ``src/domain/frame_engine_wire.py``); without one the set is refused.
+- ``mesh`` (row A-C1): each CEW image as it is, through the engine (run at FP32 for the row). The engine puts
+  no landmark point on the wire, so ``mesh_parity`` adds MediaPipe's own side (``mediapipe``) and our 478 points
+  (the branch's crop of the SCRFD box and points kept here, the native landmarker on the card, the crop's map
+  back to image pixels), and scores the row.
 
 ``score`` holds the rows to the bars registered in plan 17 section 3.3, with the frozen cuts given on the command
 line (``EYES_CLOSED_CUT`` from R5c, 0.3456573486328125; ``SMILE_CUT`` from R5, 0.3236): nothing is fitted. A row
 that misses is reported, never re-run with another value. Q3 eyes scores, on each of the 10 scoring halves of
-Q0's splits (``--q0-rows``, the rows ``eyes_refit extract`` wrote), the faces the engine judged. The output is
-numbers only; the verdicts go into ``docs/research/photo_quality_eval.md`` (R5c).
+Q0's splits (``--q0-rows``, the rows ``eyes_refit extract`` wrote), the faces the engine judged. Rows A-R3,
+A-R4 and A-C1 are scored by ``mesh_parity``. The output is numbers only; the verdicts go into
+``docs/research/photo_quality_eval.md`` (R5c).
 
 Docs read: plan 17 sections 3.1 and 3.3; the Eyeblink8 ``.tag`` format (the authors' archive, 19 fields from the
 ``#start`` line); tritonclient 2.75 gRPC ``InferenceServerClient.infer``.
@@ -65,9 +68,6 @@ BAR_RECALL = 0.80
 BAR_NOT_FOUND = 0.10
 BAR_SMILE = 0.85
 BAR_BURST_OPEN = 0.95
-BAR_MESH_MEDIAN = 0.02
-BAR_MESH_P95 = 0.05
-BAR_MESH_DECISION = 0.98
 SEEDS = range(5)
 
 
@@ -189,6 +189,8 @@ def largest_face(outputs: Mapping[str, np.ndarray], width: int, height: int) -> 
     sums = np.asarray(outputs['face_blur_sums']).reshape(-1, 3)
     return {
         'found': True,
+        'box': boxes[i].tolist(),
+        'points': marks.tolist(),
         'side_px': float(sides[i]),
         'judged': judged,
         'eyes_closed': float(scores[i, 0]) if judged else None,
@@ -256,38 +258,13 @@ def collect(args: argparse.Namespace) -> list[dict[str, Any]]:
     plan_json = expression_plan().to_json().encode()
     face = ['face_boxes', 'face_landmarks', 'face_blur_sums']
     names = [*face, _wire_name('FACE_EXPRESSIONS'), _wire_name('FACE_EXPRESSED')]
-    mesh_name = _wire_name('FACE_MESH') if args.set == 'mesh' else None
-    reference = eyes.Landmarker(args.model) if args.set == 'mesh' else None
     client = grpcclient.InferenceServerClient(args.grpc)
     rows = []
-    try:
-        for head, image in _images(args):
-            h, w = image.shape[:2]
-            got = _ask(client, plan_json, image, names + ([mesh_name] if mesh_name else []))
-            row = {**head, **largest_face(got, w, h)}
-            if reference is not None and mesh_name is not None and row['found']:
-                row['mesh'] = _largest_mesh(got[mesh_name], got['face_boxes'])
-                row['mediapipe'] = _mediapipe_mesh(reference, image)
-            rows.append(row)
-    finally:
-        if reference is not None:
-            reference.close()
+    for head, image in _images(args):
+        h, w = image.shape[:2]
+        got = _ask(client, plan_json, image, names)
+        rows.append({**head, **largest_face(got, w, h)})
     return rows
-
-
-def _largest_mesh(mesh: np.ndarray, boxes: np.ndarray) -> list[list[float]]:
-    b = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
-    i = int(np.argmax(np.minimum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1])))
-    points: list[list[float]] = (
-        np.asarray(mesh, dtype=np.float64).reshape(len(b), -1, 2)[i].tolist()
-    )
-    return points
-
-
-def _mediapipe_mesh(lm: eyes.Landmarker, rgb: np.ndarray) -> dict[str, Any] | None:
-    """MediaPipe's own largest face: its 478 points in pixels and its closed score."""
-    faces = lm.detect(rgb, points=True)
-    return {'points': faces[0]['points'], 'closed': faces[0]['closed']} if faces else None
 
 
 # ----------------------------------------------------------------------------------------- score
@@ -432,32 +409,6 @@ def qb_bursts(rows: Sequence[Mapping[str, Any]], cut: float) -> dict[str, Any]:
     }
 
 
-def a_c1(rows: Sequence[Mapping[str, Any]], cut: float) -> dict[str, Any]:
-    """Crop parity: the 478 points against MediaPipe's own, normalised by the inter-ocular distance
-    (outer eye corners 33 and 263), and the eyes decision at the frozen cut, on faces both found."""
-    both = [r for r in rows if r.get('mesh') and r.get('mediapipe') and r.get('judged')]
-    errors, same = [], 0
-    for r in both:
-        ours, theirs = np.asarray(r['mesh']), np.asarray(r['mediapipe']['points'])
-        iod = float(np.linalg.norm(theirs[eyes.EYE_CORNERS[0]] - theirs[eyes.EYE_CORNERS[1]]))
-        errors.append(
-            float(np.linalg.norm(ours - theirs, axis=1).mean()) / iod if iod else math.inf
-        )
-        same += (r['eyes_closed'] >= cut) == (r['mediapipe']['closed'] >= cut)
-    median = float(np.median(errors)) if errors else math.inf
-    p95 = float(np.percentile(errors, 95)) if errors else math.inf
-    decision = same / len(both) if both else 0.0
-    return {
-        'faces': len(both),
-        'nme_median': median,
-        'nme_p95': p95,
-        'decision_agreement': decision,
-        'passes': median <= BAR_MESH_MEDIAN
-        and p95 <= BAR_MESH_P95
-        and decision >= BAR_MESH_DECISION,
-    }
-
-
 def score(args: argparse.Namespace) -> dict[str, Any]:
     rows = json.loads(args.rows.read_text())
     if args.row in ('q3-eyes', 'q3-sweep'):
@@ -468,9 +419,7 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
         return q3_smile(rows, args.smile_cut)
     if args.row == 'qb-frames':
         return qb_frames(rows, args.eyes_cut)
-    if args.row == 'qb-bursts':
-        return qb_bursts(rows, args.eyes_cut)
-    return a_c1(rows, args.eyes_cut)
+    return qb_bursts(rows, args.eyes_cut)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -481,12 +430,9 @@ def _parser() -> argparse.ArgumentParser:
     col.add_argument('--root', type=Path, required=True)
     col.add_argument('--out', type=Path, required=True)
     col.add_argument('--side', type=int, choices=sorted(SWEEP), default=None)
-    col.add_argument('--model', type=Path, default=None, help='face_landmarker.task (set mesh)')
     col.add_argument('--grpc', default='127.0.0.1:14613', help='the frame engine gRPC address')
     sc = sub.add_parser('score')
-    sc.add_argument(
-        'row', choices=('q3-eyes', 'q3-sweep', 'q3-smile', 'qb-frames', 'qb-bursts', 'a-c1')
-    )
+    sc.add_argument('row', choices=('q3-eyes', 'q3-sweep', 'q3-smile', 'qb-frames', 'qb-bursts'))
     sc.add_argument('rows', type=Path)
     sc.add_argument('--q0-rows', type=Path, default=None)
     sc.add_argument('--eyes-cut', type=float, required=True)
@@ -499,8 +445,6 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.cmd == 'collect':
-            if args.set == 'mesh' and args.model is None:
-                raise RowError('set mesh needs --model (the bundle MediaPipe runs)')
             result: Any = collect(args)
         else:
             result = score(args)

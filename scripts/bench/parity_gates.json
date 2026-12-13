@@ -261,6 +261,88 @@
         "embed.cosine_median",
         "ocr_rec.logits_max_abs_p99"
       ]
+    },
+    "expressions": {
+      "description": "Rows A-R3, A-R4 and A-C1 of plan 17 section 3.3 (the face landmarker and blendshape models of the expressions branch, and its landmarker crop), registered before scoring; judged by scripts/research/photo_quality/mesh_parity.py. Source: docs/design/v080_rust/17_culling_and_photo_quality_plan.md section 3.3 (registered 12 Dec 2026).",
+      "checks": [
+        {
+          "id": "A-R3-landmarks",
+          "metric": "r3.landmarks_max_abs",
+          "op": "<=",
+          "value": 0.001,
+          "note": "native FP32 FaceMesh V2 against the LiteRT FP32 reference on captured uint8 crops, landmark values, crop px"
+        },
+        {
+          "id": "A-R3-scores",
+          "metric": "r3.scores_max_abs",
+          "op": "<=",
+          "value": 0.0001,
+          "note": "native FP32 Blendshape V2 against LiteRT FP32, the 52 scores, same input points"
+        },
+        {
+          "id": "A-R3-bi1-batch",
+          "metric": "r3.batch_identical_share",
+          "op": ">=",
+          "value": 1.0,
+          "note": "both models, batch 8 against alone, bit-identical"
+        },
+        {
+          "id": "A-R3-bi1-repeat",
+          "metric": "r3.repeat_identical_share",
+          "op": ">=",
+          "value": 1.0,
+          "note": "both models, two runs bit-identical"
+        },
+        {
+          "id": "A-R4-eyes",
+          "metric": "r4.eyes_closed_max_abs",
+          "op": "<=",
+          "value": 0.01,
+          "note": "native FP16 against native FP32 on CEW and genki4k faces"
+        },
+        {
+          "id": "A-R4-smile",
+          "metric": "r4.smile_max_abs",
+          "op": "<=",
+          "value": 0.01,
+          "note": "native FP16 against native FP32 on CEW and genki4k faces"
+        },
+        {
+          "id": "A-R4-eyes-decision",
+          "metric": "r4.eyes_decision_identical_share",
+          "op": ">=",
+          "value": 0.995,
+          "note": "judged faces, at EYES_CLOSED_CUT"
+        },
+        {
+          "id": "A-R4-smile-decision",
+          "metric": "r4.smile_decision_identical_share",
+          "op": ">=",
+          "value": 0.995,
+          "note": "judged faces, at SMILE_CUT"
+        },
+        {
+          "id": "A-C1-nme-median",
+          "metric": "c1.nme_median",
+          "op": "<=",
+          "value": 0.02,
+          "note": "our 478 points (SCRFD, landmark_crop, native FP32) against MediaPipe 1.3.0 own pipeline, image px over the inter-ocular distance"
+        },
+        {
+          "id": "A-C1-nme-p95",
+          "metric": "c1.nme_p95",
+          "op": "<=",
+          "value": 0.05,
+          "note": "as A-C1-nme-median, 95th percentile"
+        },
+        {
+          "id": "A-C1-decision",
+          "metric": "c1.eyes_decision_identical_share",
+          "op": ">=",
+          "value": 0.98,
+          "note": "eyes_closed decision at the frozen cut, every CEW image both find"
+        }
+      ]
     }
   }
 }

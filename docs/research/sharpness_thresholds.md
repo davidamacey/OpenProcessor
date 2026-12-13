@@ -70,3 +70,39 @@ Stored values are on the scale of their analyser row (`long_edge` is part of the
 On the running stack: the library project holds 4,289 photos under the 2048 px row (the 1024 px row
 holds only its 200 videos), so these photos need the re-analysis; the thresholds above apply only to rows
 of the 1024 px analyser. Every other project that carries 2048 px rows is test data from earlier waves.
+
+## QD0: the `faces_soft` rule on WIDER FACE (13 December 2026, numbers only)
+
+Registered in the culling and photo-quality plan (`docs/design/v080_rust/17_culling_and_photo_quality_plan.md`,
+section 6, "Step QD0", 12 December 2026): the whole `faces_soft` rule, `SOFT_Q` fitted per half for the
+highest recall at precision at least 0.90, scored on the other half over 5 seeds and both directions; bar
+precision at least 0.85 and recall at least 0.50 on every scoring half; fewer than 100 positives in a half
+means the row cannot be scored and takes the fail branch.
+
+Data: WIDER FACE validation, 3,226 photos, the split's per-face labels (`wider_face_val_bbx_gt.txt`; blur 0
+clear, 1 normal, 2 heavy). Licence line on the dataset's page (http://shuoyang1213.me/WIDERFACE/, read
+13 December 2026): "License Creative Common License (cc by-nc-nd)". Measurement only; no image is committed.
+
+Truth, as registered (`scripts/research/photo_quality/focus_qd0.py truth`): faces counted when valid and not
+occluded; main faces at least half the side of the largest counted face and at least 64 px on the 1,024
+pixel picture; positive when every main face is blur 2 and another counted face of at least 32 px is blur 0;
+negatives (a) every main face blur 0, (b) every valid face blur 2.
+
+| Class | Photos |
+|---|---|
+| Positive (focus missed the faces) | 0 |
+| Negative (a), sharp main faces | 1,348 |
+| Negative (b), soft everywhere | 7 |
+| Left out (no main face, or none of the above) | 1,871 |
+
+Positives per half: 0, under the 100 the row needs. A looser reading (the other clear face may be occluded
+and of any size) also finds 0: of the 1,704 photos with a main face, 9 have every main face at blur 2 and
+none of them holds a clear face. **Verdict: the row cannot be scored, so it takes the fail branch.** The
+grid was not collected and no `SOFT_Q` was fitted. Per plan section 6, `faces_soft` is not a reject reason; the
+cause is served only as words on the focus overlay, and the bar is not moved.
+
+Reproduce (repository root, shared venv; `WIDER_DIR` holds `wider_face_split/` and `WIDER_val/images/`):
+
+```bash
+.venv/bin/python -m scripts.research.photo_quality.focus_qd0 truth --wider WIDER_DIR
+```
