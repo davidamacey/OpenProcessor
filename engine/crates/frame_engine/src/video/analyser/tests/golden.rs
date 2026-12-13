@@ -577,6 +577,7 @@ pub fn config(clip: &Clip) -> AnalyserConfig {
         interval: clip.interval,
         faces_interval: clip.interval,
         profile: Arc::new(profile),
+        encoders: Arc::default(),
         inputs: DetectorInputs::default(),
     }
 }

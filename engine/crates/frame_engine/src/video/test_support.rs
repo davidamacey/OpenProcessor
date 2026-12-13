@@ -10,10 +10,12 @@ use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
 use gpu_track::profile::Profile;
 
-use super::analyser::TrackCard;
+use super::analyser::{EmbedCall, TrackCard};
+use super::encoders::CallCut;
 use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::FrameSize;
 use super::service::AnalyseError;
+use super::stage::{Answer, Halt, StageError};
 
 /// Slots on the host: a shown frame is an RGB frame, a host reader needs no fence; the slots
 /// alive are counted, and slots and charges share a cap (unbounded by default).
@@ -237,11 +239,41 @@ pub fn held(slot: &Lease<HostSlots>) -> &RgbFrame {
     slot.buf().frame.as_ref().expect("a converted slot")
 }
 
+/// An appearance-encoder call as the host track side saw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbedSeen {
+    /// The encoder's name.
+    pub model: String,
+    /// The crops of the call.
+    pub rows: usize,
+    /// The frame rectangle each resampled crop is cut from (none for a face warp).
+    pub rois: Vec<[i64; 4]>,
+    /// The input shape.
+    pub shape: [i64; 4],
+}
+
+/// The calls the host track side's encoder stub got, in order.
+pub type EmbedLog = Arc<Mutex<Vec<EmbedSeen>>>;
+
 /// The track side's card on the host: the correlation filter's host backend over host slots. Each
-/// step releases its slot with a numbered fence, as the card's does with its event.
-#[derive(Debug, Default)]
+/// step releases its slot with a numbered fence, as the card's does with its event. Its encoder
+/// answers every crop with a unit vector of `width` values (row `r` is axis `r % width`) and notes
+/// the call in [`EmbedLog`]; each embed releases the slot with a fence of its own.
+#[derive(Debug)]
 pub struct HostTrack {
     fences: FenceLog,
+    embeds: EmbedLog,
+    width: usize,
+}
+
+impl Default for HostTrack {
+    fn default() -> Self {
+        Self {
+            fences: FenceLog::default(),
+            embeds: EmbedLog::default(),
+            width: 2,
+        }
+    }
 }
 
 impl HostTrack {
@@ -250,6 +282,18 @@ impl HostTrack {
     pub fn observed(fences: &FenceLog) -> Self {
         Self {
             fences: fences.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// A host track side whose encoder calls are noted in `log`, answering `width` values a crop,
+    /// and whose fences are numbered in `fences`.
+    #[must_use]
+    pub fn embedding(log: &EmbedLog, fences: &FenceLog, width: usize) -> Self {
+        Self {
+            fences: fences.clone(),
+            embeds: Arc::clone(log),
+            width,
         }
     }
 }
@@ -260,6 +304,39 @@ impl TrackCard for HostTrack {
 
     fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
         Ok(CpuBackend::new(params))
+    }
+
+    fn embed(
+        &mut self,
+        from: &mut Lease<HostSlots>,
+        calls: &[EmbedCall<'_>],
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
+        let mut seen = self.embeds.lock().expect("log");
+        let answers = calls
+            .iter()
+            .map(|call| {
+                let rows = usize::try_from(call.call.input.shape[0]).unwrap_or(0);
+                let rois = match &call.call.cut {
+                    CallCut::Resamples(resamples) => resamples.iter().map(|r| r.roi).collect(),
+                    CallCut::Warps(_) => Vec::new(),
+                };
+                seen.push(EmbedSeen {
+                    model: call.model.to_owned(),
+                    rows,
+                    rois,
+                    shape: call.call.input.shape,
+                });
+                let mut values = vec![0.0; rows * self.width];
+                for row in 0..rows {
+                    values[row * self.width + row % self.width] = 1.0;
+                }
+                let shape = [rows as i64, self.width as i64];
+                Answer::given(Ok(vec![tensor(call.outputs[0], &shape, &values)]))
+            })
+            .collect();
+        from.add_reader(Release::After(self.fences.issue()));
+        Ok(answers)
     }
 
     fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {

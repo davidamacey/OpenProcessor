@@ -281,6 +281,7 @@ fn config_with(interval: u32, faces_interval: u32) -> Arc<AnalyserConfig> {
         interval,
         faces_interval,
         profile: crate::video::test_support::profile("TargetManagement:\n  probationAge: 1\n"),
+        encoders: Arc::default(),
         inputs: crate::video::settings::DetectorInputs::default(),
     })
 }

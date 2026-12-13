@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use gpu_track::appearance::Feature;
+
 use super::*;
 
 const SHADOW_AGE: u32 = 30;
@@ -61,6 +63,7 @@ impl Rec {
                 .collect(),
             terminated: o_ids(&self.terminated),
             decode_errors: 0,
+            ..FrameObs::default()
         }
     }
 }
@@ -459,9 +462,9 @@ fn tracks_number_in_order_of_first_sight_and_end_once() {
     assert_eq!(book.observe(&sighting(&o, 5000, 0.0, true), 1), 1);
     assert_eq!(book.observe(&sighting(&o, 42, 0.0, true), 1), 2);
     assert_eq!(book.observe(&sighting(&o, 5000, 0.1, true), 2), 1);
-    assert!(book.end(42).is_some());
-    assert!(book.end(42).is_none());
-    assert!(book.end(999).is_none());
+    assert!(book.end(42, None).is_some());
+    assert!(book.end(42, None).is_none());
+    assert!(book.end(999, None).is_none());
 }
 
 #[test]
@@ -481,11 +484,29 @@ fn the_best_box_is_a_detection_away_from_the_edges() {
     book.observe(&sighting(&person(0.0), 7, 0.0, true), 1); // touches the left edge
     book.observe(&sighting(&person(500.0), 7, 1.0, true), 2); // inside
     book.observe(&sighting(&person(700.0), 7, 2.0, false), 3); // a tracker box, not a detection
-    let ended = book.end(7).expect("live");
+    let ended = book.end(7, None).expect("live");
     assert!((ended.best_t_s - 1.0).abs() < 1e-9);
     assert!((ended.best_box.expect("a best box").x1 - 500.0 / 1920.0).abs() < 1e-6);
     assert!((ended.score - 0.9).abs() < 1e-6);
     assert_eq!(ended.n_frames, 3);
+}
+
+#[test]
+fn an_ended_tracks_vector_is_the_trackers_summary_else_its_latest_feature_and_none_without() {
+    let feature = |x: f32, y: f32| Feature::new(vec![x, y], 2).expect("a feature");
+    let mut book = TrackBook::new(31, 30).expect("expiry above shadow age");
+    for target in [7, 8, 9] {
+        book.observe(&sighting(&person(100.0), target, 0.0, true), 1);
+    }
+    book.observe_feature(7, &feature(1.0, 0.0));
+    book.observe_feature(8, &feature(0.0, 1.0));
+    book.observe_feature(8, &feature(1.0, 1.0));
+    // the tracker's own summary wins over the latest feature; a target with none gives no vector
+    book.end(7, Some(feature(0.0, 1.0))).expect("live");
+    book.end(8, None).expect("live");
+    book.end(9, None).expect("live");
+    let vectors: Vec<(u32, Feature)> = std::mem::take(&mut book.vectors);
+    assert_eq!(vectors, [(1, feature(0.0, 1.0)), (2, feature(1.0, 1.0))]);
 }
 
 #[test]

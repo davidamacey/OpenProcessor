@@ -23,6 +23,7 @@ use super::analyser::{AnalyserConfig, FaceModel, ObjectModel, visual_params};
 use super::analysers::{Detectors, EngineAnalysers, OBJECT_FILL};
 use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
+use super::encoders::plan_profile;
 use super::metrics::VideoMetrics;
 use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
@@ -98,6 +99,8 @@ pub fn analyser_config(
         )));
     }
     let profile = tracker_profile(&s.tracker_profile, shipped).map_err(ModelFactsError::Invalid)?;
+    let encoders = plan_profile(&profile, root)
+        .map_err(|e| ModelFactsError::Invalid(format!("OP_VIDEO_TRACKER_PROFILE: {e}")))?;
     Ok(AnalyserConfig {
         objects: Some(ObjectModel {
             name: s.object_model.clone(),
@@ -124,6 +127,7 @@ pub fn analyser_config(
         interval: s.object_interval,
         faces_interval: s.object_interval,
         profile: Arc::new(profile),
+        encoders: Arc::new(encoders),
         inputs: s.inputs,
     })
 }
@@ -160,6 +164,9 @@ struct RepositoryDetectors {
     root: PathBuf,
     /// The names `LoadModel` was asked for and answered, in the order it first was.
     loaded: Mutex<Vec<String>>,
+    /// The appearance encoders the tracker profile names: the service is ready only while they
+    /// serve, and they load at start beside the detectors.
+    encoders: Vec<String>,
 }
 
 impl RepositoryDetectors {
@@ -210,7 +217,10 @@ fn facts(
     load_error: &Mutex<Option<String>>,
 ) -> Facts {
     let repository = &*detectors.repository;
-    let names = [&s.object_model, &s.face_model];
+    let names: Vec<&String> = [&s.object_model, &s.face_model]
+        .into_iter()
+        .chain(&detectors.encoders)
+        .collect();
     let built: Vec<bool> = names.iter().map(|n| repository.is_ready(n)).collect();
     let failure = load_error
         .lock()
@@ -252,8 +262,12 @@ fn facts(
 }
 
 /// Loads the two models the service needs; a refusal is kept for `Status`.
-async fn load_models(repository: &dyn ModelRepository, s: &VideoSettings) -> Option<String> {
-    for name in [&s.object_model, &s.face_model] {
+async fn load_models(
+    repository: &dyn ModelRepository,
+    s: &VideoSettings,
+    encoders: &[String],
+) -> Option<String> {
+    for name in [&s.object_model, &s.face_model].into_iter().chain(encoders) {
         if repository.is_ready(name) {
             continue;
         }
@@ -303,6 +317,12 @@ pub fn start<C: VideoCalls>(
 ) -> Result<VideoTask, String> {
     let config = analyser_config(&video, &res.model_dir, Path::new(SHIPPED_PROFILES))
         .map_err(|e| e.to_string())?;
+    let encoder_names: Vec<String> = config
+        .encoders
+        .models()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let visual = visual_params(&config.profile)?
         .iter()
         .any(Option::is_some)
@@ -316,6 +336,7 @@ pub fn start<C: VideoCalls>(
         repository: Arc::clone(&res.repository),
         root: res.model_dir.clone(),
         loaded: Mutex::new(Vec::new()),
+        encoders: encoder_names.clone(),
     });
     let facts = {
         let (detectors, video, load_error, precision) = (
@@ -356,7 +377,7 @@ pub fn start<C: VideoCalls>(
     // the models load beside the serving: `Status` answers "not ready" until they do
     let repository = res.repository;
     tokio::spawn(async move {
-        if let Some(why) = load_models(&*repository, &video).await {
+        if let Some(why) = load_models(&*repository, &video, &encoder_names).await {
             tracing::error!("{why}");
             *load_error.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
         }
@@ -505,6 +526,7 @@ mod tests {
             repository: Arc::clone(&repository) as Arc<dyn ModelRepository>,
             root: PathBuf::new(),
             loaded: Mutex::new(Vec::new()),
+            encoders: vec!["pe_crop_encoder".to_owned()],
         };
         (repository, detectors)
     }
@@ -527,9 +549,29 @@ mod tests {
         for name in [&s.object_model, &s.face_model] {
             repository.0.lock().expect("serving").insert(name.clone());
         }
+        let status = |detectors: &RepositoryDetectors| {
+            facts(
+                detectors,
+                &s,
+                "fp16",
+                &("card".into(), "uuid".into()),
+                &Mutex::new(None),
+            )
+        };
+        let waiting = status(&detectors);
+        assert!(
+            !waiting.ready && waiting.not_ready_reason == "model pe_crop_encoder is not loaded",
+            "the profile's encoder is not loaded: {}",
+            waiting.not_ready_reason
+        );
+        repository
+            .0
+            .lock()
+            .expect("serving")
+            .insert("pe_crop_encoder".to_owned());
         assert!(
             ready(&detectors),
-            "the service is ready on the two defaults alone"
+            "the service is ready on the two defaults and the profile's encoder"
         );
         let listed = |detectors: &RepositoryDetectors| {
             facts(
@@ -546,7 +588,11 @@ mod tests {
         };
         assert_eq!(
             listed(&detectors),
-            [s.object_model.clone(), s.face_model.clone()]
+            [
+                s.object_model.clone(),
+                s.face_model.clone(),
+                "pe_crop_encoder".to_owned()
+            ]
         );
         assert_eq!(detectors.load("second_detector").await, Ok(true));
         assert_eq!(
@@ -564,6 +610,7 @@ mod tests {
             [
                 s.object_model.clone(),
                 s.face_model.clone(),
+                "pe_crop_encoder".to_owned(),
                 "second_detector".to_owned()
             ]
         );

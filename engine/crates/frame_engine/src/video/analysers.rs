@@ -155,6 +155,16 @@ impl DetectorBook {
     }
 
     fn check(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal> {
+        if request.run_objects || request.want_faces {
+            // the appearance encoders of the profile serve every video that tracks
+            for model in self.shared.encoders.models() {
+                if !self.detectors.is_ready(model) {
+                    return Err(TaskRefusal::Precondition(format!(
+                        "model_not_loaded: {model}"
+                    )));
+                }
+            }
+        }
         if !request.run_objects {
             return self.check_profile(&[]);
         }
@@ -338,6 +348,7 @@ mod tests {
             profile: crate::video::test_support::profile(
                 "TargetManagement:\n  maxShadowTrackingAge: 51\n",
             ),
+            encoders: Arc::default(),
             inputs: crate::video::settings::DetectorInputs::default(),
         }
     }
@@ -481,6 +492,44 @@ mod tests {
                 if why.starts_with("tracker_profile_refused") && why.contains("face")),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn an_encoder_the_profile_names_that_is_not_loaded_refuses_analysis_naming_it() {
+        use crate::video::encoders::{Cut, EncoderKind, GroupEncoder, TrackEncoders};
+        let repository = Arc::new(Repository::default());
+        repository
+            .serving
+            .lock()
+            .expect("serving")
+            .push("objects".into());
+        let mut default = config(0, 0);
+        default.encoders = Arc::new(TrackEncoders::new(vec![Some(GroupEncoder {
+            model: "stub_encoder".to_owned(),
+            kind: EncoderKind::Pe,
+            cut: Cut::BoxRule,
+            input: (224, 224),
+            feature_size: 2,
+            batch: 32,
+        })]));
+        let book = DetectorBook::new(default, Arc::clone(&repository) as Arc<dyn Detectors>);
+        assert_eq!(
+            book.check(&request("objects")),
+            Err(TaskRefusal::Precondition(
+                "model_not_loaded: stub_encoder".into()
+            ))
+        );
+        assert_eq!(
+            book.check(&request("")),
+            Ok(()),
+            "a video that runs no detector tracks nothing"
+        );
+        repository
+            .serving
+            .lock()
+            .expect("serving")
+            .push("stub_encoder".into());
+        assert_eq!(book.check(&request("objects")), Ok(()));
     }
 
     #[test]

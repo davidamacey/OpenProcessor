@@ -339,6 +339,7 @@ fn analyser_config(visual: bool) -> AnalyserConfig {
         interval: 0,
         faces_interval: 0,
         profile: Arc::new(profile),
+        encoders: Arc::default(),
         inputs: DetectorInputs::default(),
     }
 }

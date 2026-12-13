@@ -648,6 +648,25 @@ where
     }
 }
 
+/// Every answer of a set of calls waited for together within `bound`, looking at `halt` every
+/// [`POLL`]: one host wait, the outputs in the calls' order.
+///
+/// # Errors
+///
+/// [`StageError::Halted`] once the run halts; else the first call's error in call order as a
+/// fault (no answer within `bound` is one).
+pub fn wait_answers(
+    answers: Vec<Answer>,
+    bound: Duration,
+    halt: &Halt,
+) -> Result<Vec<Vec<OutputTensor>>, StageError> {
+    let deadline = Instant::now() + bound;
+    answers
+        .iter()
+        .map(|answer| answer.wait_polled(deadline, halt))
+        .collect()
+}
+
 /// The calls of one detector frame and what settling them needs.
 #[derive(Debug, Default)]
 pub struct Answers {

@@ -11,6 +11,7 @@ use gpu_video::session::{DecodedFrame, ReadsDone};
 use super::AnalyseError;
 use crate::branches::InputSpec;
 use crate::kernels::Resample;
+use crate::video::encoders::CropCall;
 use crate::video::ring::{Lease, Release, SlotMemory};
 use crate::video::sampling::Geometry;
 use crate::video::stage::{Answer, Halt, StageError};
@@ -29,6 +30,18 @@ pub struct DeviceCall<'a> {
     pub resamples: &'a [Resample],
     /// The outputs to return.
     pub outputs: &'static [&'static str],
+}
+
+/// One appearance-encoder call on the resident frame: the model and the crops its input is written
+/// from.
+#[derive(Debug)]
+pub struct EmbedCall<'a> {
+    /// The encoder model's name.
+    pub model: &'a str,
+    /// The outputs to return.
+    pub outputs: &'static [&'static str],
+    /// The call's input and how it is written from the frame.
+    pub call: &'a CropCall,
 }
 
 /// The card on the decode side.
@@ -117,6 +130,23 @@ pub trait TrackCard: Send + 'static {
     ///
     /// [`AnalyseError`] when the wait fails: the tracker must not read the slot.
     fn await_convert(&self, slot: &Lease<Self::Memory>) -> Result<(), AnalyseError>;
+
+    /// Writes every call's input from the held slot `from` and submits the calls together through
+    /// the shared model queues, as the decode side's detector calls go; never waits for an answer.
+    /// The answers come back in the order of `calls`. The reads of the slot are given to it as a
+    /// release by event ([`Lease::add_reader`](crate::video::ring::Lease::add_reader)), so the
+    /// slot's next writer waits for them on the card and the host waits for nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`StageError::Busy`] when no input slot came free, [`StageError::Halted`] when the run
+    /// halted meanwhile, [`StageError::Fault`] when the card fails before a call goes out.
+    fn embed(
+        &mut self,
+        from: &mut Lease<Self::Memory>,
+        calls: &[EmbedCall<'_>],
+        halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError>;
 
     /// Runs `step` on the visual tracker's view of the held slot `slot`: the lease keeps the slot
     /// allocated and unwritten for the length of the step.

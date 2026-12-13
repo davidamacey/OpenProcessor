@@ -54,3 +54,14 @@ pub(super) fn clamp_box(b: BBox, shown: FrameSize) -> BBox {
     let bottom = (b.top + b.height).clamp(0.0, h);
     BBox::new(left, top, right - left, bottom - top)
 }
+
+/// A face box (`x1, y1, x2, y2`, frame pixels) as the rectangle of whole pixels that holds it,
+/// cut to the frame and at least one pixel on a side.
+pub(super) fn face_rect(b: &[f32; 4], shown: FrameSize) -> [i64; 4] {
+    let (w, h) = (i64::from(shown.width), i64::from(shown.height));
+    let x1 = (b[0].floor() as i64).clamp(0, (w - 1).max(0));
+    let y1 = (b[1].floor() as i64).clamp(0, (h - 1).max(0));
+    let x2 = (b[2].ceil() as i64).clamp(x1 + 1, w.max(x1 + 1));
+    let y2 = (b[3].ceil() as i64).clamp(y1 + 1, h.max(y1 + 1));
+    [x1, y1, x2, y2]
+}
