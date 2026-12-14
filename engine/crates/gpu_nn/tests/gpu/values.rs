@@ -48,10 +48,9 @@ fn upload(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_loads_the_values_of_every_image_byte_for_byte() -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let runner = Runner::load(&runtime).expect("the areas are built");
     for (rows, c) in SHAPES {
         let (p, weights) = program(rows, c);
@@ -74,11 +73,10 @@ fn the_device_loads_the_values_of_every_image_byte_for_byte() -> Result<(), cuda
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_form_loads_the_values_and_casts_them_for_the_convolution() -> Result<(), cudakit::Error>
 {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_convmma)
         .expect("the areas are built");

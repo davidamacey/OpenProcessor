@@ -137,9 +137,7 @@ fn session(
     poison: Option<(usize, f32)>,
     guard: bool,
 ) -> Result<Option<TrunkSession>, cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(None);
-    };
+    let runtime = open()?;
     let runtime = Arc::new(runtime);
     let stream = Arc::clone(runtime.stream());
     let b = stream.clone_htod(&map_b(poison)).expect("a source");
@@ -212,6 +210,7 @@ fn host_answer(batch: usize, a: &[f32], b: &[f32]) -> Vec<f32> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_replay_runs_the_engine_again_and_the_answer_follows_the_input()
 -> Result<(), cudakit::Error> {
     let Some(mut session) = session(None, false)? else {
@@ -246,6 +245,7 @@ fn every_replay_runs_the_engine_again_and_the_answer_follows_the_input()
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_nan_or_an_infinity_in_either_map_flags_its_image_alone() -> Result<(), cudakit::Error> {
     for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         // Map b is poisoned in image 1; map a is poisoned through the input in image 0 when asked.
@@ -274,6 +274,7 @@ fn a_nan_or_an_infinity_in_either_map_flags_its_image_alone() -> Result<(), cuda
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_batch_the_session_was_not_built_for_is_refused_and_the_session_still_runs()
 -> Result<(), cudakit::Error> {
     let Some(mut session) = session(None, false)? else {
@@ -337,6 +338,7 @@ fn on_card(session: &TrunkSession, a: &[f32]) -> (CudaSlice<u8>, Vec<DeviceSourc
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_compact_read_gathers_the_rows_at_or_above_the_floor_and_a_crowd_is_read_whole()
 -> Result<(), cudakit::Error> {
     let floor = 0.125;
@@ -385,6 +387,7 @@ fn a_compact_read_gathers_the_rows_at_or_above_the_floor_and_a_crowd_is_read_who
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_compact_read_leaves_a_flagged_image_unanswered_and_names_it() -> Result<(), cudakit::Error> {
     let spec = RowsReadSpec {
         width: C,
@@ -413,6 +416,7 @@ fn a_compact_read_leaves_a_flagged_image_unanswered_and_names_it() -> Result<(),
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_compact_read_asked_of_a_session_built_without_one_is_refused() -> Result<(), cudakit::Error> {
     let Some(mut session) = session(None, true)? else {
         return Ok(());
@@ -430,6 +434,7 @@ fn a_compact_read_asked_of_a_session_built_without_one_is_refused() -> Result<()
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_row_width_the_tails_output_is_not_whole_rows_of_is_refused_at_load()
 -> Result<(), cudakit::Error> {
     // 128 floats per image: a width of 7 does not divide it
@@ -448,6 +453,7 @@ fn a_row_width_the_tails_output_is_not_whole_rows_of_is_refused_at_load()
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_best_read_answers_each_rows_first_maximum_and_never_copies_the_rows()
 -> Result<(), cudakit::Error> {
     let Some(mut session) = session(None, false)? else {
@@ -485,6 +491,7 @@ fn a_best_read_answers_each_rows_first_maximum_and_never_copies_the_rows()
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_best_read_of_a_guarded_session_names_the_flagged_image_and_answers_the_others()
 -> Result<(), cudakit::Error> {
     // map `b` of image 1 holds a NaN: the guard flags that image alone, whose rows are no answer

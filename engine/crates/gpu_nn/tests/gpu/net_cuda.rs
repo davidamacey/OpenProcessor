@@ -17,10 +17,9 @@ use crate::device::open;
 use crate::net_programs::{BATCH, concat, faces, maxblur, transformer};
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (program, weights, arena) = concat();
     let input: Vec<u8> = (0..BATCH * 3 * 16).map(|i| (i * 37 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
@@ -56,11 +55,10 @@ fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), 
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_runner_matches_the_host_runner_on_a_transformer_block() -> Result<(), cudakit::Error>
 {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (program, weights, arena) = transformer();
     let want = host::run(&program, &weights, &arena, BATCH, &[]).expect("the host run");
     let runner = Runner::load(&runtime)
@@ -103,10 +101,9 @@ fn the_device_runner_matches_the_host_runner_on_a_transformer_block() -> Result<
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_runner_matches_the_host_runner_on_the_max_blur_pool() -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (program, weights, arena) = maxblur();
     let input: Vec<u8> = (0..BATCH * 3 * 54).map(|i| (i * 53 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
@@ -145,9 +142,7 @@ fn device_run(
     batch: usize,
     feed: impl FnOnce(&Runner, &Bound, &mut gpu_nn::net::cuda::DeviceInput),
 ) -> Result<Vec<f32>, cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(Vec::new());
-    };
+    let runtime = open()?;
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .and_then(Runner::with_clip)
@@ -173,6 +168,7 @@ fn device_run(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_runner_matches_the_host_runner_on_a_token_program() -> Result<(), cudakit::Error> {
     use crate::clip_programs::{arena_of, token_program};
     let (program, weights) = token_program(true);
@@ -197,7 +193,7 @@ fn the_device_runner_matches_the_host_runner_on_a_token_program() -> Result<(), 
         .fold(0.0_f32, f32::max);
     assert!(worst < 1e-4, "worst relative difference {worst}");
     // An id outside the vocabulary is refused before anything is queued.
-    let runtime = open()?.expect("a device");
+    let runtime = open()?;
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .and_then(Runner::with_clip)
@@ -214,10 +210,9 @@ fn the_device_runner_matches_the_host_runner_on_a_token_program() -> Result<(), 
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_runner_matches_the_host_runner_on_the_face_steps() -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (program, weights, arena) = faces();
     let input: Vec<u8> = (0..BATCH * 3 * 16).map(|i| (i * 53 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
@@ -323,10 +318,9 @@ fn windows() -> (
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_runner_matches_the_host_runner_on_the_window_pools() -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (program, weights, arena) = windows();
     let input: Vec<u8> = (0..BATCH * 3 * 54).map(|i| (i * 53 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");

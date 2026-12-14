@@ -1,8 +1,8 @@
 //! Time per image of a real SCRFD or ArcFace folder on the card, session variant by session variant
 //! (the captured graph at FP32 and at FP16), the variants interleaved round by round so a
-//! change of load on the shared card hits each of them alike. Not a pass/fail test: it skips unless
-//! `OP_REAL_KIND` (`scrfd` or `arcface`), `OP_REAL_MODEL_DIR`, `OP_REAL_HW` (`HxW`) and
-//! `CUDAKIT_REQUIRE_GPU=1` are set. `OP_SPEED_BATCHES` (default `1,8`), `OP_SPEED_ROUNDS` (default 7) and
+//! change of load on the shared card hits each of them alike. Not a pass/fail test: it is `#[ignore]`d
+//! and fails ("not run: missing input ...") unless `OP_REAL_KIND` (`scrfd` or `arcface`),
+//! `OP_REAL_MODEL_DIR`, `OP_REAL_HW` (`HxW`) and `CUDAKIT_REQUIRE_GPU=1` are set. `OP_SPEED_BATCHES` (default `1,8`), `OP_SPEED_ROUNDS` (default 7) and
 //! `OP_SPEED_ITERS` (runs per round, default 20) tune it.
 //!
 //! Each run is the whole `DeviceSession::run`: the input upload, the launches or the graph replay and the
@@ -22,10 +22,6 @@ use faces_rs::weights::{self, Checkpoint};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::ModelId;
-
-fn var(k: &str) -> Option<String> {
-    std::env::var(k).ok()
-}
 
 fn lowered(
     kind: &str,
@@ -51,33 +47,36 @@ struct Variant {
 }
 
 #[test]
+#[ignore = "needs a card, OP_REAL_KIND, OP_REAL_MODEL_DIR and OP_REAL_HW"]
 fn a_real_face_model_is_timed_per_session_variant() {
-    let (Some(kind), Some(dir), Some(hw)) = (
-        var("OP_REAL_KIND"),
-        var("OP_REAL_MODEL_DIR"),
-        var("OP_REAL_HW"),
-    ) else {
-        eprintln!("skipping: set OP_REAL_KIND, OP_REAL_MODEL_DIR, OP_REAL_HW");
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (kind, dir, hw) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_KIND",
+            "the kind of the model (scrfd, arcface, facemesh, blendshape, det, rec, image or text)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required("OP_REAL_HW", "the input size, HxW"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let (h, w) = hw.split_once('x').expect("HxW");
     let hw: (usize, usize) = (h.parse().expect("h"), w.parse().expect("w"));
-    let batches: Vec<usize> = var("OP_SPEED_BATCHES")
+    let batches: Vec<usize> = gpu_parity::inputs::optional("OP_SPEED_BATCHES")
         .unwrap_or_else(|| "1,8".into())
         .split(',')
         .map(|b| b.parse().expect("a batch size"))
         .collect();
-    let rounds: usize = var("OP_SPEED_ROUNDS").map_or(7, |v| v.parse().expect("rounds"));
-    let iters: usize = var("OP_SPEED_ITERS").map_or(20, |v| v.parse().expect("iters"));
+    let rounds: usize =
+        gpu_parity::inputs::optional("OP_SPEED_ROUNDS").map_or(7, |v| v.parse().expect("rounds"));
+    let iters: usize =
+        gpu_parity::inputs::optional("OP_SPEED_ITERS").map_or(20, |v| v.parse().expect("iters"));
     let max_batch = *batches.iter().max().expect("a batch");
 
     let dir = std::path::PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
-    let card = common::card().expect("CUDAKIT_REQUIRE_GPU=1 is set above");
+    let card = common::card();
     let (runtime, store) = (&card.runtime, &card.store);
 
     let mut variants: Vec<Variant> = Vec::new();

@@ -563,9 +563,13 @@ fn a_read_through_the_reader_answers_while_a_write_transaction_is_open() {
     );
 }
 
+/// The two hot reads over a hundred thousand photos return what they should and stay interactive.
+/// The bound is loose on purpose (it is not a benchmark; the reads take a few milliseconds): a read that fell back to scanning every
+/// photo of the library would take far longer; the exact figures are printed for a commit message.
 #[test]
-#[ignore = "a timing row for the commit message: run with --ignored --nocapture"]
-fn timing_of_the_two_hot_reads_over_a_hundred_thousand_photos() {
+#[ignore = "a hundred thousand photos: run with --ignored --nocapture"]
+fn the_two_hot_reads_over_a_hundred_thousand_photos_return_the_rows_and_stay_interactive() {
+    let bound = std::time::Duration::from_secs(1);
     let w = seed(100_000, 120, 99_970);
     let c = w.reader.conn();
     let started = Instant::now();
@@ -573,10 +577,19 @@ fn timing_of_the_two_hot_reads_over_a_hundred_thousand_photos() {
     let months_ms = started.elapsed();
     let started = Instant::now();
     let page = browse::timeline_page(c, &months[10].month, None, 200).unwrap();
+    let page_ms = started.elapsed();
     println!(
-        "100000 photos: months ({} rows) {months_ms:?}, a 200-row page ({} rows) {:?}",
+        "100000 photos: months ({} rows) {months_ms:?}, a 200-row page ({} rows) {page_ms:?}",
         months.len(),
         page.items.len(),
-        started.elapsed()
     );
+    let counted: u64 = months.iter().map(|m| m.count).sum();
+    assert_eq!(
+        counted,
+        100_000 - 2_000,
+        "every timeline photo (all but each 50th) is in exactly one month or the undated bucket"
+    );
+    assert_eq!(page.items.len(), 200, "a full page of the month");
+    assert!(months_ms < bound, "the months read took {months_ms:?}");
+    assert!(page_ms < bound, "the page read took {page_ms:?}");
 }

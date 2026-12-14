@@ -13,9 +13,7 @@ use gpu_video::VideoError;
 use gpu_video::demux::{Mp4Demuxer, PacketSource};
 
 fn root() -> PathBuf {
-    std::env::var_os("OP_VIDEO_SET_V")
-        .map(PathBuf::from)
-        .expect("set OP_VIDEO_SET_V to the folder of video set V")
+    gpu_parity::inputs::required_path("OP_VIDEO_SET_V", "the folder of video set V")
 }
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -55,6 +53,15 @@ fn every_mp4_and_mov_of_set_v_demuxes_or_is_refused_for_a_known_reason() {
     all.sort();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut slowest = std::time::Duration::ZERO;
+    // A file the demuxer fails on for a reason `outcome` has no name for is a defect, not a refusal.
+    let mut unknown: Vec<String> = Vec::new();
+    let mut known = |path: &Path, e: &VideoError| {
+        let name = outcome(e);
+        if matches!(name, "other" | "io") {
+            unknown.push(format!("{}: {e}", path.display()));
+        }
+        name
+    };
     for path in &all {
         let started = std::time::Instant::now();
         let key = match Mp4Demuxer::open(path) {
@@ -63,13 +70,13 @@ fn every_mp4_and_mov_of_set_v_demuxes_or_is_refused_for_a_known_reason() {
                 // Read the first packet: a sample table that points outside the file shows here.
                 match d.next_packet() {
                     Ok(_) => format!("ok {:?}", info.codec),
-                    Err(e) => format!("first packet: {}", outcome(&e)),
+                    Err(e) => format!("first packet: {}", known(path, &e)),
                 }
             }
             Err(e) => {
                 let detail = e.to_string();
                 let detail = detail.split(':').next().unwrap_or("").to_owned();
-                format!("{} [{detail}]", outcome(&e))
+                format!("{} [{detail}]", known(path, &e))
             }
         };
         slowest = slowest.max(started.elapsed());
@@ -83,12 +90,20 @@ fn every_mp4_and_mov_of_set_v_demuxes_or_is_refused_for_a_known_reason() {
     for (outcome, n) in &counts {
         println!("SPIKE demux {n:5}  {outcome}");
     }
+    assert!(
+        unknown.is_empty(),
+        "files that fail for no known reason: {unknown:#?}"
+    );
+    assert!(
+        counts.keys().any(|k| k.starts_with("ok ")),
+        "no file of the set demuxes: {counts:?}"
+    );
 }
 
 /// The demuxer's clock of each clip named in the file `OP_VIDEO_CLOCK_LIST` (one path a line), as
 /// `CLOCK<TAB>path<TAB>start_s<TAB>first_pts_s` lines: the container's presentation start, and the
 /// time the earliest shown frame gets from it. `scripts/research/video/clock_parity.py` compares
-/// them with `ffprobe`'s. A clip the demuxer refuses prints no line.
+/// them with `ffprobe`'s. A clip named in the list that the demuxer refuses fails the test.
 ///
 /// ```text
 /// OP_VIDEO_CLOCK_LIST=clips.txt cargo test -p gpu_video --test set_v_demux clock_dump -- --ignored --nocapture
@@ -96,14 +111,17 @@ fn every_mp4_and_mov_of_set_v_demuxes_or_is_refused_for_a_known_reason() {
 #[test]
 #[ignore = "needs a list of clips (OP_VIDEO_CLOCK_LIST)"]
 fn clock_dump() {
-    let list = std::env::var_os("OP_VIDEO_CLOCK_LIST")
-        .map(PathBuf::from)
-        .expect("set OP_VIDEO_CLOCK_LIST to a file with one clip path per line");
+    let list = gpu_parity::inputs::required_path(
+        "OP_VIDEO_CLOCK_LIST",
+        "a file with one clip path per line",
+    );
     let text = std::fs::read_to_string(&list).expect("the list is readable");
+    let mut clips = 0;
     for path in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let Ok(mut source) = gpu_video::demux::open(Path::new(path)) else {
-            continue;
-        };
+        // A clip named in the list that the demuxer refuses is a failure: it would print no line and
+        // the comparison with ffprobe would silently lose it.
+        let mut source = gpu_video::demux::open(Path::new(path))
+            .unwrap_or_else(|e| panic!("{path} is named in the list but does not open: {e}"));
         let start_s = source.info().start_s;
         // the earliest shown frame is among the first packets in decode order (reordering depth)
         let mut first_us = i64::MAX;
@@ -113,6 +131,13 @@ fn clock_dump() {
                 _ => break,
             }
         }
+        assert!(
+            start_s.is_finite(),
+            "{path}: the start time is not a number"
+        );
+        assert_ne!(first_us, i64::MAX, "{path}: the demuxer gave no packet");
         println!("CLOCK\t{path}\t{start_s:.6}\t{:.6}", first_us as f64 / 1e6);
+        clips += 1;
     }
+    assert!(clips > 0, "the list {} names no clip", list.display());
 }

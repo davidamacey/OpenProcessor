@@ -2,10 +2,11 @@
 //! `uint8` inputs; the rows are written for the parity gate (`scripts/native_parity/compare.py`) to
 //! judge against ONNX Runtime. Not a pass/fail test of its own: it needs
 //! `OP_REAL_MODEL_DIR` (the model folder), `OP_REAL_INPUT` (`n * 3 * h * w` bytes), `OP_REAL_OUT`
-//! (the prefix of the output files) and `CUDAKIT_REQUIRE_GPU=1`, and returns at once without them.
+//! (the prefix of the output files) and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and a missing one
+//! fails it ("not run: missing input ..."): a run that did nothing is never a pass.
 //!
 //! `OP_REAL_MODEL_DIR=... OP_REAL_INPUT=... OP_REAL_OUT=/tmp/yolo26s CUDAKIT_REQUIRE_GPU=1 \
-//!  cargo test -p yolors --features kernels --test real_model_gpu -- --nocapture`
+//!  cargo test -p yolors --features kernels --test real_model_gpu -- --ignored --nocapture`
 //!
 //! Files written: `<out>.fp32.f32` (rows `[n][300][6]`, zero padded, batch of 8), `<out>.fp32b1.f32`
 //! (the first image alone, for batch invariance), and with `OP_REAL_FP16=1` `<out>.fp16.f32`.
@@ -109,24 +110,25 @@ fn write_outputs(prefix: &str, outputs: &Outputs) {
 }
 
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn a_real_model_on_the_card_writes_its_rows() {
-    let (Some(dir), Some(input), Some(out)) = (
-        std::env::var_os("OP_REAL_MODEL_DIR"),
-        std::env::var_os("OP_REAL_INPUT"),
-        std::env::var("OP_REAL_OUT").ok(),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR, OP_REAL_INPUT and OP_REAL_OUT");
-        return;
-    };
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (dir, input, out) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+        gpu_parity::inputs::required("OP_REAL_OUT", "the prefix of the output files to write"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let dir = std::path::PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = Spec::from_manifest(&manifest).expect("the architecture");
-    let hw = std::env::var("OP_REAL_HW").map_or_else(
-        |_| manifest.input_hw().expect("the input size"),
+    let hw = gpu_parity::inputs::optional("OP_REAL_HW").map_or_else(
+        || manifest.input_hw().expect("the input size"),
         |v| {
             let (h, w) = v.split_once('x').expect("OP_REAL_HW is HxW");
             (h.parse().expect("a height"), w.parse().expect("a width"))
@@ -162,8 +164,7 @@ fn a_real_model_on_the_card_writes_its_rows() {
         manifest: &manifest,
         spec: &spec,
     };
-    let batch: usize = std::env::var("OP_REAL_BATCH")
-        .ok()
+    let batch: usize = gpu_parity::inputs::optional("OP_REAL_BATCH")
         .and_then(|v| v.parse().ok())
         .unwrap_or(8);
     let run = |precision: Precision, name: &str| {
@@ -192,7 +193,7 @@ fn a_real_model_on_the_card_writes_its_rows() {
     let (rows, alone) = run(Precision::Fp32, "real_fp32");
     write_outputs(&format!("{out}.fp32"), &rows);
     write_outputs(&format!("{out}.fp32b1"), &alone);
-    if std::env::var_os("OP_REAL_FP16").is_some_and(|v| v == "1") {
+    if gpu_parity::inputs::optional("OP_REAL_FP16").is_some_and(|v| v == "1") {
         let (rows16, alone16) = run(Precision::Fp16, "real_fp16");
         write_outputs(&format!("{out}.fp16"), &rows16);
         write_outputs(&format!("{out}.fp16b1"), &alone16);

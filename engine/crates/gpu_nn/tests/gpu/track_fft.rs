@@ -11,10 +11,9 @@ use crate::common::{cmp32, passes, round32, values};
 use crate::device::open;
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_transform_matches_the_oracle_and_inverts_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Track::load(&rt)?;
     let stream = rt.stream();
     for n in [16usize, 32] {

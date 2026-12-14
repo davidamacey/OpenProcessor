@@ -37,11 +37,8 @@ struct Card {
     store: Arc<WeightStore<CudaDevice>>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the device"));
     let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
@@ -65,7 +62,7 @@ fn card() -> Option<Card> {
         Duration::from_secs(5),
     ));
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
-    Some(Card { runtime, store })
+    Card { runtime, store }
 }
 
 fn bits(rows: &[f32]) -> Vec<u32> {
@@ -113,8 +110,9 @@ fn eager(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_detector_replays_the_bytes_of_the_eager_run_at_every_shape_and_batch() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (_, spec, ckpt) = tiny_det();
     let golden = Golden::open("tiny_det");
     let shapes = [(64, 96), (32, 32)];
@@ -157,8 +155,9 @@ fn the_detector_replays_the_bytes_of_the_eager_run_at_every_shape_and_batch() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_recogniser_replays_the_bytes_of_the_eager_run_and_reads_its_best_classes_on_the_card() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (_, spec, ckpt) = tiny_rec();
     let golden = Golden::open("tiny_rec");
     let widths = [72, 75];
@@ -212,8 +211,9 @@ fn the_recogniser_replays_the_bytes_of_the_eager_run_and_reads_its_best_classes_
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_shape_lowered_on_its_first_call_captures_its_own_graphs_then_and_none_after() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (_, spec, ckpt) = tiny_rec();
     let mut session = DeviceSession::rec(
         &card.runtime,

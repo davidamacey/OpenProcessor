@@ -82,8 +82,9 @@ fn compare(card: &Card, name: &str, dir: &Path, hw: (usize, usize), source: &[u8
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fused_rows_are_the_unfused_rows_on_the_tiny_detector() {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_scrfd");
     let g = Golden::open(&dir);
     let source: Vec<u8> = ["img0", "img1", "img2"]
@@ -94,16 +95,20 @@ fn the_fused_rows_are_the_unfused_rows_on_the_tiny_detector() {
 }
 
 #[test]
+#[ignore = "needs a card, OP_REAL_MODEL_DIR, OP_REAL_INPUT and OP_REAL_HW"]
 fn the_fused_rows_are_the_unfused_rows_on_a_real_detector() {
-    let (Some(dir), Some(input), Some(hw)) = (
-        std::env::var_os("OP_REAL_MODEL_DIR"),
-        std::env::var_os("OP_REAL_INPUT"),
-        std::env::var("OP_REAL_HW").ok(),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR, OP_REAL_INPUT and OP_REAL_HW");
-        return;
-    };
-    let Some(card) = card() else { return };
+    let (dir, input, hw) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+        gpu_parity::inputs::required("OP_REAL_HW", "the input size, HxW"),
+    );
+    let card = card();
     let (h, w) = hw.split_once('x').expect("OP_REAL_HW is HxW");
     let hw = (h.parse().expect("a height"), w.parse().expect("a width"));
     let source = std::fs::read(input).expect("the input file");

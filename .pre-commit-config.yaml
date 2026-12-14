@@ -192,6 +192,13 @@ repos:
         pass_filenames: false
         files: ^engine/(.*/)?Cargo\.toml$|^scripts/codegen/check_layering\.py$
 
+      - id: check-device-tests
+        name: Device tests never pass by not running (ignored, inputs through gpu_parity::inputs, no early return)
+        entry: python3 scripts/codegen/check_device_tests.py
+        language: system
+        pass_filenames: false
+        files: ^engine/crates/[^/]+/tests/.*\.rs$|^scripts/codegen/check_device_tests\.py$
+
       - id: check-crate-externals
         name: Crate externals (cudakit, cudarc, tonic, axum, extern "C" only where the v0.8.0 plan section 4.2 allows)
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_layering.py --crate-externals'

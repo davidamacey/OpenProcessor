@@ -55,7 +55,7 @@ impl MemoryProbe for Declared {
 /// Where the service's runs hand their stage totals: appended as JSON lines to
 /// `OP_GATE_METRICS_OUT` when it is set, else the engine's debug log.
 pub fn metrics_sink() -> RunSink {
-    let Ok(path) = std::env::var("OP_GATE_METRICS_OUT") else {
+    let Some(path) = gpu_parity::inputs::optional("OP_GATE_METRICS_OUT") else {
         return log_sink();
     };
     let file = std::sync::Mutex::new(
@@ -74,20 +74,24 @@ pub fn metrics_sink() -> RunSink {
 
 /// The videos the look-ahead counts as running (`OP_VIDEO_TEST_ACTIVE`, default 1).
 pub fn active_videos() -> u32 {
-    std::env::var("OP_VIDEO_TEST_ACTIVE")
-        .ok()
+    gpu_parity::inputs::optional("OP_VIDEO_TEST_ACTIVE")
         .and_then(|v| v.parse().ok())
         .unwrap_or(1)
 }
 
 pub fn models_dir() -> PathBuf {
-    PathBuf::from(std::env::var("OP_VIDEO_TEST_MODELS").expect("OP_VIDEO_TEST_MODELS"))
+    PathBuf::from(gpu_parity::inputs::required(
+        "OP_VIDEO_TEST_MODELS",
+        "the model repository with yolo26_small_trt and scrfd_10g_bnkps_uint8",
+    ))
 }
 
 pub fn clips() -> Vec<(PathBuf, i32)> {
-    let list =
-        std::fs::read_to_string(std::env::var("OP_VIDEO_TEST_CLIPS").expect("OP_VIDEO_TEST_CLIPS"))
-            .expect("the clip list");
+    let list = std::fs::read_to_string(gpu_parity::inputs::required(
+        "OP_VIDEO_TEST_CLIPS",
+        "a TSV of clip path and rotation",
+    ))
+    .expect("the clip list");
     list.lines()
         .filter(|l| !l.trim().is_empty())
         .map(|l| {
@@ -116,8 +120,7 @@ const POOL_PER_SLOT: u64 = 128 * MIB;
 /// The rig of `OP_GATE_SLOTS` videos (one when unset): the input arena holds what that many
 /// videos have in flight, not the photo engine's default.
 pub fn rig(models: &Path) -> Rig {
-    let slots = std::env::var("OP_GATE_SLOTS")
-        .ok()
+    let slots = gpu_parity::inputs::optional("OP_GATE_SLOTS")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(1)
         .max(1);
@@ -130,7 +133,7 @@ pub fn rig_for(models: &Path, slots: usize) -> Rig {
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the card"));
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
-    let precision = if std::env::var("OP_VIDEO_TEST_FP16").is_ok() {
+    let precision = if gpu_parity::inputs::optional("OP_VIDEO_TEST_FP16").is_some() {
         Precision::Fp16
     } else {
         Precision::Fp32
@@ -198,7 +201,9 @@ pub fn load_models(rt: &tokio::runtime::Runtime, rig: &Rig, settings: &VideoSett
 /// as the service reads them, so one arm of plan 06a F1 sets the rig's models and the analyser alike.
 pub fn inputs_from_env() -> DetectorInputs {
     VideoSettings::read(&|name| match name {
-        "OP_VIDEO_DETECTOR_SHAPES" | "OP_VIDEO_FACE_INPUT" => std::env::var(name).ok(),
+        "OP_VIDEO_DETECTOR_SHAPES" | "OP_VIDEO_FACE_INPUT" | "OP_VIDEO_TRACKER_PROFILE" => {
+            gpu_parity::inputs::optional(name)
+        }
         _ => None,
     })
     .expect("OP_VIDEO_DETECTOR_SHAPES and OP_VIDEO_FACE_INPUT")
@@ -215,7 +220,9 @@ pub fn settings_with(clips_root: &Path, slots: Option<u32>) -> VideoSettings {
     let root = clips_root.to_string_lossy().into_owned();
     let slots = slots.map(|s| s.to_string());
     VideoSettings::read(&|name| match name {
-        "OP_VIDEO_DETECTOR_SHAPES" | "OP_VIDEO_FACE_INPUT" => std::env::var(name).ok(),
+        "OP_VIDEO_DETECTOR_SHAPES" | "OP_VIDEO_FACE_INPUT" | "OP_VIDEO_TRACKER_PROFILE" => {
+            gpu_parity::inputs::optional(name)
+        }
         "OP_VIDEO_MEDIA_ROOTS" => Some(root.clone()),
         "OP_VIDEO_ENGINE_SLOTS" => slots.clone(),
         "OP_VIDEO_ENGINE_FRESH_SLOTS" => slots.as_ref().map(|_| "0".to_owned()),
@@ -252,7 +259,7 @@ fn with_key(text: &str, key: &str, value: &str) -> String {
 /// `level` (`featureImgSizeLevel`). The arm's tracker file is the shipped default group's with the
 /// keys changed, in one default group.
 pub fn apply_arm(config: &mut AnalyserConfig) {
-    let Ok(arm) = std::env::var("OP_GATE_ARM") else {
+    let Some(arm) = gpu_parity::inputs::optional("OP_GATE_ARM") else {
         return;
     };
     let shipped = shipped_profiles();

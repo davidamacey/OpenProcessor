@@ -257,10 +257,9 @@ fn row_tables<T: Host>(rt: &Rt, k: &Attn) -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_attn_and_l2_kernels_agree_with_the_oracle() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (attn, norm) = (Attn::load(&runtime)?, Norm::load(&runtime)?);
     l2_rows::<u16>(&runtime, &norm)?;
     l2_rows::<f32>(&runtime, &norm)?;

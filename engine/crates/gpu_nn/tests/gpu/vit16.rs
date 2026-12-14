@@ -205,11 +205,8 @@ fn oracle(
 }
 
 fn run(case: &Case) -> Result<(), Error> {
-    let Some(rt) = open()? else { return Ok(()) };
-    let Ok(kernel) = Vit16::load(&rt) else {
-        eprintln!("skipping: the vit16 kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let rt = open()?;
+    let kernel = Vit16::load(&rt)?;
     let c = case.heads * case.head_dim;
     let shape = SdpaShape {
         batch: case.batch,
@@ -259,6 +256,7 @@ fn run(case: &Case) -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_head_of_64_attends_over_a_fused_qkv_buffer_on_the_device() -> Result<(), Error> {
     // 70 queries (a block owns 64) over 70 keys (a tile holds 64): a partial block and a partial tile.
     run(&Case {
@@ -285,6 +283,7 @@ fn the_head_of_64_attends_over_a_fused_qkv_buffer_on_the_device() -> Result<(), 
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_head_of_64_pools_one_query_over_keys_and_values_of_their_own_on_the_device()
 -> Result<(), Error> {
     run(&Case {
@@ -300,6 +299,7 @@ fn the_head_of_64_pools_one_query_over_keys_and_values_of_their_own_on_the_devic
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_head_of_32_and_a_wider_output_are_exact_on_the_device() -> Result<(), Error> {
     run(&Case {
         batch: 2,

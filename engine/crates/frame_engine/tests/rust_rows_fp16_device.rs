@@ -189,10 +189,7 @@ fn the_tiny_pe_model_loaded_under_auto_runs_fp16_and_agrees_with_fp32() {
 #[test]
 #[ignore = "needs a card and OP_FP16_PE_DIR"]
 fn the_real_pe_model_loaded_under_auto_runs_fp16_and_agrees_with_fp32() {
-    let Some(dir) = std::env::var_os("OP_FP16_PE_DIR") else {
-        eprintln!("skipping: needs OP_FP16_PE_DIR");
-        return;
-    };
+    let dir = gpu_parity::inputs::required("OP_FP16_PE_DIR", "a converted PE folder");
     let card = card();
     agree(&card, Path::new(&dir), 336);
 }

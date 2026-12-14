@@ -174,8 +174,13 @@ fn the_ocr_detectors_fp16_map_binarises_to_the_fp32_mask() {
     let rig = rig();
     let name = model_name("OP_TRT_TEST_OCR_DET", "paddleocr_det_trt_uint8");
     let (mut fp16, mut fp32) = pair(&rig, Family::Ocr, &name, Rows::Map);
-    let hw = (640, 640);
-    assert!(fp16.shapes.contains(&hw), "{name} is not built at {hw:?}");
+    // The engines are built for the shapes the product serves (`default_ocr_shapes`), not a fixed square:
+    // the smallest built shape keeps the photos' work short.
+    let hw = *fp16
+        .shapes
+        .iter()
+        .min_by_key(|(h, w)| h * w)
+        .unwrap_or_else(|| panic!("{name} is built at no shape"));
     let mut worst = 1.0f32;
     // Where the bar is missed and by how many pixels: a mask of a few dozen pixels moves a quarter
     // of its IoU with one flipped pixel at the threshold, which two FP32 engines (one with TF32,

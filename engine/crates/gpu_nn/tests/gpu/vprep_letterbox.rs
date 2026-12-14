@@ -93,10 +93,9 @@ fn launch(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_kernel_reproduces_every_canvas_of_the_old_cubin() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Vprep::load(&runtime)?;
     for (n, c) in cases().iter().enumerate() {
         let frame = noise(c.frame_size.0 * c.frame_size.1 * 3, c.seed);
@@ -112,10 +111,9 @@ fn the_kernel_reproduces_every_canvas_of_the_old_cubin() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn eight_canvases_of_one_launch_equal_the_host_form() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Vprep::load(&runtime)?;
     let all = cases();
     assert_eq!(all.len(), MAX_CANVASES);
@@ -133,11 +131,10 @@ fn eight_canvases_of_one_launch_equal_the_host_form() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_launch_with_a_window_outside_its_canvas_or_too_many_canvases_is_refused() -> Result<(), Error>
 {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Vprep::load(&runtime)?;
     let all = cases();
     let c = &all[0];

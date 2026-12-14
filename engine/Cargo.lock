@@ -1304,6 +1304,7 @@ version = "0.7.0"
 dependencies = [
  "cudakit",
  "gpu_nn",
+ "gpu_parity",
  "gpu_runtime",
  "safetensors",
  "serde",
@@ -1482,6 +1483,7 @@ dependencies = [
  "frame_engine_cubins",
  "gpu_frame",
  "gpu_nn",
+ "gpu_parity",
  "gpu_runtime",
  "gpu_sched",
  "gpu_track",
@@ -1863,6 +1865,7 @@ dependencies = [
  "base64 0.23.1",
  "cudakit",
  "gpu_nn",
+ "gpu_parity",
  "half",
  "nalgebra",
  "pathfinding",
@@ -1890,6 +1893,7 @@ version = "0.7.0"
 dependencies = [
  "cudakit",
  "gpu_ctx_gate",
+ "gpu_parity",
  "libloading 0.9.1",
  "matroska-demuxer",
  "mp4-atom",
@@ -4062,6 +4066,7 @@ version = "0.7.0"
 dependencies = [
  "cudakit",
  "gpu_nn",
+ "gpu_parity",
  "gpu_runtime",
  "libm",
  "safetensors",
@@ -6359,6 +6364,7 @@ version = "0.7.0"
 dependencies = [
  "cudakit",
  "gpu_nn",
+ "gpu_parity",
  "gpu_runtime",
  "libm",
  "safetensors",
@@ -6878,6 +6884,7 @@ dependencies = [
  "clap",
  "cudakit",
  "gpu_nn",
+ "gpu_parity",
  "gpu_runtime",
  "half",
  "safetensors",

@@ -24,7 +24,7 @@ pub fn tolerance(kernel: &str) -> Tolerance {
 }
 
 pub fn measuring() -> bool {
-    std::env::var_os("OP_NUMERICS_MEASURE").is_some_and(|value| value == "1")
+    gpu_parity::inputs::optional("OP_NUMERICS_MEASURE").is_some_and(|value| value == "1")
 }
 
 /// Prints the figures and checks the kernel's row.

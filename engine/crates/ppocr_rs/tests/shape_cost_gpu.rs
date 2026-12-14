@@ -1,8 +1,8 @@
 //! What a new input shape costs a real OCR session on a card: host lowering, memory plan, the
 //! first call (bind and run) against the steady call, and the card memory the sessions take. Not a
 //! pass/fail test: it prints the numbers. Needs `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` (converted
-//! PP-OCRv6 `model.json` + `model.safetensors` folders) and `CUDAKIT_REQUIRE_GPU=1`; returns at once
-//! without them. `OP_DET_LOAD` (`736x992;992x736`) and `OP_REC_LOAD` (`320,640`) name shapes lowered
+//! PP-OCRv6 `model.json` + `model.safetensors` folders) and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails
+//! ("not run: missing input ...") without them. `OP_DET_LOAD` (`736x992;992x736`) and `OP_REC_LOAD` (`320,640`) name shapes lowered
 //! at load, `OP_REC_BATCH` the recogniser's batch (16). `OP_PRECISION` (`fp32`, `fp16`; default
 //! `fp32`) picks the session's path, as the engine's `rows` precision does; `OP_DET_SHAPES`
 //! (`736x992;416x640`) the detector shapes timed and `OP_DET_BATCH` the detector's batch (1).
@@ -10,7 +10,9 @@
 //! `CUDA_VISIBLE_DEVICES` numbers cards fastest first unless `CUDA_DEVICE_ORDER=PCI_BUS_ID` is set:
 //!
 //! `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_DET_DIR=.. \
-//!  OP_REAL_REC_DIR=.. cargo test -p ppocr_rs --features kernels --release --test shape_cost_gpu -- --nocapture`
+//!  OP_REAL_REC_DIR=.. cargo test -p ppocr_rs --features kernels --release --test shape_cost_gpu -- --ignored --nocapture`
+
+mod common;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -89,12 +91,8 @@ impl Card {
     }
 }
 
-fn var(k: &str) -> Option<String> {
-    std::env::var(k).ok()
-}
-
 fn precision() -> Precision {
-    match var("OP_PRECISION").as_deref() {
+    match gpu_parity::inputs::optional("OP_PRECISION").as_deref() {
         None | Some("fp32") => Precision::Fp32,
         Some("fp16") => Precision::Fp16,
         Some(other) => panic!("OP_PRECISION {other:?}: fp32 or fp16"),
@@ -113,15 +111,13 @@ fn hw_list(text: &str) -> Vec<(usize, usize)> {
 }
 
 #[test]
+#[ignore = "needs a card, OP_REAL_DET_DIR and OP_REAL_REC_DIR"]
 fn what_a_new_shape_costs() {
-    let (Some(det_dir), Some(rec_dir)) = (var("OP_REAL_DET_DIR"), var("OP_REAL_REC_DIR")) else {
-        eprintln!("skipping: set OP_REAL_DET_DIR and OP_REAL_REC_DIR");
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1");
-        return;
-    }
+    let (det_dir, rec_dir) = (
+        gpu_parity::inputs::required("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
+        gpu_parity::inputs::required("OP_REAL_REC_DIR", "a converted PP-OCR recogniser folder"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let card = Card::open();
     detector(&card, Path::new(&det_dir));
     recogniser(&card, Path::new(&rec_dir));
@@ -132,8 +128,9 @@ fn detector(card: &Card, dir: &Path) {
     let dspec = DetSpec::from_manifest(&dm).expect("det spec");
     let dckpt = weights::read(dir, &dm, &det_tensors(&dspec)).expect("det weights");
     let t = Instant::now();
-    let det_shapes = var("OP_DET_LOAD").map_or_default(|s| hw_list(&s));
-    let det_batch: usize = var("OP_DET_BATCH").map_or(1, |v| v.parse().expect("batch"));
+    let det_shapes = gpu_parity::inputs::optional("OP_DET_LOAD").map_or_default(|s| hw_list(&s));
+    let det_batch: usize =
+        gpu_parity::inputs::optional("OP_DET_BATCH").map_or(1, |v| v.parse().expect("batch"));
     let mut det = DeviceSession::det_with_precision(
         &card.runtime,
         (&card.store, &ModelId::new("det")),
@@ -148,7 +145,7 @@ fn detector(card: &Card, dir: &Path) {
         ms(t.elapsed())
     );
     card.used("after det load");
-    let timed = var("OP_DET_SHAPES").map_or_else(
+    let timed = gpu_parity::inputs::optional("OP_DET_SHAPES").map_or_else(
         || vec![(736, 992), (736, 1088), (992, 736), (736, 1312)],
         |s| hw_list(&s),
     );
@@ -209,8 +206,9 @@ fn recogniser(card: &Card, dir: &Path) {
     let rm = Manifest::read(dir).expect("rec model.json");
     let rspec = RecSpec::from_manifest(&rm).expect("rec spec");
     let rckpt = weights::read(dir, &rm, &rec_tensors(&rspec)).expect("rec weights");
-    let rec_batch: usize = var("OP_REC_BATCH").map_or(16, |v| v.parse().expect("batch"));
-    let rec_load: Vec<usize> = var("OP_REC_LOAD").map_or_default(|s| {
+    let rec_batch: usize =
+        gpu_parity::inputs::optional("OP_REC_BATCH").map_or(16, |v| v.parse().expect("batch"));
+    let rec_load: Vec<usize> = gpu_parity::inputs::optional("OP_REC_LOAD").map_or_default(|s| {
         s.split(',')
             .filter(|x| !x.is_empty())
             .map(|x| x.parse().expect("w"))

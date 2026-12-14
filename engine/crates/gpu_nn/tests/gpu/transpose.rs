@@ -53,11 +53,10 @@ fn upload(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_transposes_every_shape_of_the_blendshape_model_byte_for_byte()
 -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .and_then(Runner::with_clip)
@@ -88,11 +87,10 @@ fn the_device_transposes_every_shape_of_the_blendshape_model_byte_for_byte()
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_form_transposes_every_shape_of_the_blendshape_model_byte_for_byte()
 -> Result<(), cudakit::Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .and_then(Runner::with_convmma)

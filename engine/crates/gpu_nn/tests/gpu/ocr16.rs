@@ -43,10 +43,9 @@ fn unstride(wide_buffer: &[f16], pixels: usize, c: usize, pad: usize) -> Vec<f16
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_window_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Ocr16::load(&rt)?;
     let stream = rt.stream();
     let base = WindowShape {
@@ -127,10 +126,9 @@ fn the_window_matches_the_oracle_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_global_pool_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Ocr16::load(&rt)?;
     let stream = rt.stream();
     // 40 channels (one tile and a part), 400 pixels (two groups), a 5-pixel map and a 1-pixel map.
@@ -161,10 +159,9 @@ fn the_global_pool_matches_the_oracle_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_gate_product_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Ocr16::load(&rt)?;
     let stream = rt.stream();
     let shape = MapShape {

@@ -15,7 +15,7 @@ use faces_rs::exec::{CompactRows, DeviceSession};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
-use gpu_nn::net::cuda::ImageRows;
+use gpu_nn::net::cuda::{ImageRows, PrecisionError};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::ModelId;
@@ -152,7 +152,7 @@ fn assert_kept(label: &str, got: &ImageRows, image: &[f32], floor: f32) {
 }
 
 fn compact_equals_full(precision: Precision) {
-    let Some(card) = card() else { return };
+    let card = card();
     let s = setup();
     let tag = format!("{precision:?}");
     for hw in SHAPES {
@@ -220,18 +220,21 @@ fn compact_equals_full(precision: Precision) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_compact_read_gathers_exactly_the_cells_above_the_floor_in_fp32_at_every_shape() {
     compact_equals_full(Precision::Fp32);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_compact_read_gathers_exactly_the_cells_above_the_floor_in_fp16_at_every_shape() {
     compact_equals_full(Precision::Fp16);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_image_with_more_cells_than_the_cap_is_read_whole_and_the_others_stay_compact() {
-    let Some(card) = card() else { return };
+    let card = card();
     let s = setup();
     for (n, precision) in [Precision::Fp32, Precision::Fp16].into_iter().enumerate() {
         let hw = (64, 64);
@@ -291,8 +294,9 @@ fn an_image_with_more_cells_than_the_cap_is_read_whole_and_the_others_stay_compa
 }
 
 #[test]
-fn an_fp32_request_on_an_fp16_session_is_answered_whole() {
-    let Some(card) = card() else { return };
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn an_fp32_request_on_an_fp16_session_is_refused_and_no_image_reruns() {
+    let card = card();
     let s = setup();
     let hw = (64, 64);
     let input = input(hw);
@@ -301,27 +305,29 @@ fn an_fp32_request_on_an_fp16_session_is_answered_whole() {
         &s,
         (hw, Precision::Fp16),
         (0.5, 8),
-        "eager_fp32_on_fp16",
+        "refused_fp32_on_fp16",
     );
-    let out = sess
-        .run_compact_at(Precision::Fp32, BATCH, &input)
-        .expect("compact read");
-    let full = sess
-        .run_at(Precision::Fp32, BATCH, &input)
-        .expect("full read")
-        .rows;
-    let per = full.len() / BATCH;
-    for (i, got) in out.images.iter().enumerate() {
-        let ImageRows::Whole(rows) = got else {
-            panic!("image {i}: expected a whole read");
-        };
-        assert_eq!(rows[..], full[i * per..(i + 1) * per], "image {i}");
+    // A model serves one precision (commit 3290a6881a): both reads refuse an FP32 request.
+    for refused in [
+        sess.run_compact_at(Precision::Fp32, BATCH, &input)
+            .expect_err("the compact read is refused"),
+        sess.run_at(Precision::Fp32, BATCH, &input)
+            .expect_err("the full read is refused"),
+    ] {
+        assert!(
+            matches!(
+                &refused,
+                faces_rs::exec::DeviceError::Session(PrecisionError::Batch(why)) if why.contains("serves fp16 only")
+            ),
+            "{refused:?}"
+        );
     }
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_session_without_a_compact_read_refuses_to_answer_one() {
-    let Some(card) = card() else { return };
+    let card = card();
     let s = setup();
     let hw = (64, 64);
     let mut plain = DeviceSession::with_precision(

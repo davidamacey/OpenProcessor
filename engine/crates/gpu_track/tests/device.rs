@@ -37,12 +37,9 @@ fn params(max_targets: u32) -> DcfParams {
     DcfParams::from_config(&config).expect("the config selects the correlation filter")
 }
 
-/// The kernels and a stream of the same card to upload frames on; `None` without the switch.
-fn card() -> Option<(Arc<DcfKernels>, Arc<CudaStream>)> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+/// The kernels and a stream of the same card to upload frames on; a failure without the switch.
+fn card() -> (Arc<DcfKernels>, Arc<CudaStream>) {
+    gpu_parity::inputs::require_gpu_switch();
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let stream = runtime
         .gpu()
@@ -50,7 +47,7 @@ fn card() -> Option<(Arc<DcfKernels>, Arc<CudaStream>)> {
         .new_stream()
         .expect("a stream for the uploads");
     let shared = Arc::new(DcfKernels::load(runtime).expect("the track area"));
-    Some((shared, stream))
+    (shared, stream)
 }
 
 /// A frame uploaded to the card, and the view of it the backend takes.
@@ -119,10 +116,9 @@ fn updates(frame: usize) -> Vec<Update> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_backend_follows_the_host_through_learns_and_moved_frames() {
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let (shared, stream) = card();
     let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
     let mut host = CpuBackend::new(params(8));
     let mut worst = 0.0_f32;
@@ -157,10 +153,9 @@ fn the_device_backend_follows_the_host_through_learns_and_moved_frames() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_target_without_a_filter_or_off_the_frame_is_not_localized_and_slots_come_back() {
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let (shared, stream) = card();
     let mut device = GpuBackend::new(&shared, params(2)).expect("the device backend");
     let frame = upload(&stream, &frame_of(0));
     let learn = |device: &mut GpuBackend, id: u64, left: f32| {
@@ -248,13 +243,12 @@ fn recorded_answers(shared: &Arc<DcfKernels>, stream: &Arc<CudaStream>) -> Vec<S
 /// the same kernels on the same inputs, so every bit equal. `OP_TRACK_GOLDEN=write` records them
 /// again (only after a change of the kernels or of the scene).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_answers_equal_the_recorded_ones_bit_for_bit() {
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let (shared, stream) = card();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/device_answers.txt");
     let now = recorded_answers(&shared, &stream).join("\n") + "\n";
-    if std::env::var_os("OP_TRACK_GOLDEN").is_some_and(|v| v == "write") {
+    if gpu_parity::inputs::optional("OP_TRACK_GOLDEN").is_some_and(|v| v == "write") {
         std::fs::write(&path, &now).expect("the answers are written");
         return;
     }
@@ -263,18 +257,19 @@ fn the_answers_equal_the_recorded_ones_bit_for_bit() {
 }
 
 /// Rounds of one `learn` and one `localize` on three targets, for the driver-call counts below.
-/// Does nothing unless `OP_TRACK_ROUNDS` says how many; the parent test runs it under nsys.
+/// The child of `a_steady_state_round_creates_no_event_and_waits_for_its_stream_once`: that test runs it
+/// under nsys with `OP_TRACK_ROUNDS` set, so it is not run on its own (the device runner leaves it out by
+/// name); run without the count it fails as a missing input.
 #[test]
+#[ignore = "child of a_steady_state_round_creates_no_event_and_waits_for_its_stream_once, run by it under nsys"]
 fn driver_call_rounds() {
-    let Some(rounds) = std::env::var("OP_TRACK_ROUNDS")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-    else {
-        return;
-    };
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let rounds: usize = gpu_parity::inputs::required(
+        "OP_TRACK_ROUNDS",
+        "the number of rounds the parent test asks of this child",
+    )
+    .parse()
+    .expect("OP_TRACK_ROUNDS is a number");
+    let (shared, stream) = card();
     let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
     let frame = upload(&stream, &frame_of(0));
     let asks: Vec<Request> = updates(0)
@@ -314,7 +309,12 @@ fn driver_calls_of(rounds: usize, scratch: &Path) -> Option<ApiCalls> {
         ])
         .arg(&report)
         .arg(std::env::current_exe().expect("this test binary"))
-        .args(["--exact", "driver_call_rounds", "--nocapture"])
+        .args([
+            "--exact",
+            "driver_call_rounds",
+            "--include-ignored",
+            "--nocapture",
+        ])
         .env("OP_TRACK_ROUNDS", rounds.to_string())
         .output()
         .expect("nsys runs");
@@ -368,18 +368,15 @@ fn per_round(short: &ApiCalls, long: &ApiCalls, name: &str, extra_rounds: usize)
 /// Counts, not times: the driver API calls of a short and of a long run are compared, so the
 /// setup (module load, the first allocations) cancels out. Needs `nsys` and a card.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_steady_state_round_creates_no_event_and_waits_for_its_stream_once() {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    gpu_parity::inputs::require_gpu_switch();
     let scratch = std::env::temp_dir().join(format!("op-track-calls-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).expect("a scratch folder");
     let (short, long) = (driver_calls_of(5, &scratch), driver_calls_of(45, &scratch));
     std::fs::remove_dir_all(&scratch).ok();
     let (Some(short), Some(long)) = (short, long) else {
-        eprintln!("skipping: nsys is not installed");
-        return;
+        panic!("missing input nsys: the Nsight Systems command line tool, on the PATH");
     };
     let rate = |name: &str| per_round(&short, &long, name, 40);
     eprintln!(
@@ -435,10 +432,9 @@ fn a_steady_state_round_creates_no_event_and_waits_for_its_stream_once() {
 /// each copy; the fence recorded on the backend's stream after the last learn is what the
 /// frame's next writer waits for.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn learns_back_to_back_never_rewrite_the_upload_block_under_a_copy() {
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let (shared, stream) = card();
     let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
     let mut host = CpuBackend::new(params(8));
     let frames: Vec<RgbFrame> = (0..24).map(frame_of).collect();
@@ -522,10 +518,9 @@ fn open_gate(gate: &Gate) {
 /// the filters both learns leave are the host emulation's. A guard that does not wait lets the
 /// second call return at once, whatever the size of the copy.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_learn_waits_for_the_copy_that_reads_the_pinned_block_before_it_writes_it_again() {
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let (shared, stream) = card();
     let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
     let mut host = CpuBackend::new(params(8));
     let (first, second) = (frame_of(0), frame_of(1));
@@ -577,10 +572,9 @@ fn a_learn_waits_for_the_copy_that_reads_the_pinned_block_before_it_writes_it_ag
 /// in flight never reads a pinned block the next call writes: with the stream held back, a
 /// localize that asks for more targets than the pool holds does not return until the gate opens.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_failed_call_drains_the_stream_before_it_returns() {
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let (shared, stream) = card();
     let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
     let learned = upload(&stream, &frame_of(0));
     device
@@ -623,14 +617,10 @@ fn a_failed_call_drains_the_stream_before_it_returns() {
 /// `CUDAKIT_REQUIRE_GPU=1`, as every device test). Run a before and an after build back to back:
 /// `OP_TRACK_BENCH=1 CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_track --features gpu-tests --test device -- --nocapture --exact the_device_backend_call_time`
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_backend_call_time() {
-    if std::env::var_os("OP_TRACK_BENCH").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set OP_TRACK_BENCH=1 to time the calls");
-        return;
-    }
-    let Some((shared, stream)) = card() else {
-        return;
-    };
+    let _ = gpu_parity::inputs::required("OP_TRACK_BENCH", "1 to time the calls (a measurement)");
+    let (shared, stream) = card();
     let big = (1280, 720);
     let data = background(big.0, big.1);
     let uploaded = stream.clone_htod(&data).expect("upload");

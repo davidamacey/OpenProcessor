@@ -88,10 +88,9 @@ fn weights(shape: &ConvShape, wc: usize, seed: u32) -> Vec<f32> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_dense_conv_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernel = Conv::load(&runtime)?;
     for (n, case) in cases().iter().enumerate() {
@@ -230,10 +229,9 @@ fn unit_sum_on_the_device(runtime: &NnRuntime, src: &[f32]) -> Result<f32, Error
 /// emulation's, 16 channels to a block sum and 16 block sums to a group sum (a sequential sum gives
 /// 16 777 216 in both).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_dense_conv_adds_in_blocks_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let mut blocks = vec![1.0f32; 40];
     blocks[0] = 16_777_216.0;
     assert_eq!(unit_sum_on_the_device(&runtime, &blocks)?, 16_777_240.0);
@@ -247,10 +245,9 @@ fn the_dense_conv_adds_in_blocks_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_first_layer_matches_the_oracle_on_the_device_plain_and_centred() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernel = Conv::load(&runtime)?;
     let shape = ConvShape {
@@ -306,11 +303,10 @@ fn the_first_layer_matches_the_oracle_on_the_device_plain_and_centred() -> Resul
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_depthwise_conv_matches_the_oracle_on_the_device_with_and_without_a_multiplier()
 -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernel = Conv::load(&runtime)?;
     for (c_in, mult, stride, pad, act, name) in [
@@ -411,10 +407,9 @@ fn the_depthwise_conv_matches_the_oracle_on_the_device_with_and_without_a_multip
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_dfl_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernel = Yolo::load(&runtime)?;
     let shape = MapShape {
@@ -454,10 +449,9 @@ fn the_dfl_matches_the_oracle_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_attention_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernel = Yolo::load(&runtime)?;
     let shape = AttnShape {

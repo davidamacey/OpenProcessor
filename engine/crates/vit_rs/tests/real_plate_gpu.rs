@@ -1,9 +1,11 @@
 //! A converted real plate reader (`cct`) on a card over planar `uint8` crops; the logits are written for
-//! `scripts/native_parity/real_compare.py` to judge against ONNX Runtime. Not a pass/fail test: it skips
-//! unless `OP_REAL_MODEL_DIR`, `OP_REAL_INPUT` (`n * 3 * 64 * 128` bytes), `OP_REAL_OUT` and
-//! `CUDAKIT_REQUIRE_GPU=1` are set.
+//! `scripts/native_parity/real_compare.py` to judge against ONNX Runtime. Not a pass/fail test: it is
+//! `#[ignore]`d and fails ("not run: missing input ...") unless `OP_REAL_MODEL_DIR`, `OP_REAL_INPUT`
+//! (`n * 3 * 64 * 128` bytes), `OP_REAL_OUT` and `CUDAKIT_REQUIRE_GPU=1` are set.
 //!
 //! Files written: `<out>.f32` (logits `[n][slots][classes]`, batches of 8) and `<out>.b1.f32` (alone).
+
+mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,20 +29,20 @@ fn write(path: &str, values: &[f32]) {
 }
 
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn a_real_plate_reader_on_the_card_writes_its_logits() {
-    let var = |k: &str| std::env::var(k).ok();
-    let (Some(dir), Some(input), Some(out)) = (
-        var("OP_REAL_MODEL_DIR"),
-        var("OP_REAL_INPUT"),
-        var("OP_REAL_OUT"),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR, OP_REAL_INPUT, OP_REAL_OUT");
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (dir, input, out) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+        gpu_parity::inputs::required("OP_REAL_OUT", "the prefix of the output files to write"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let dir = std::path::PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = CctSpec::from_manifest(&manifest).expect("the architecture");

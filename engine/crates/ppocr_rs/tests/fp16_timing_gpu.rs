@@ -3,15 +3,17 @@
 //! `PrecisionSessions` (the FP32 graph and the FP16 graph of the same program and weights), the
 //! replay timed with CUDA events on the session's stream ([`PrecisionSessions::time_replay`]), the
 //! median of 30 replays after 5 warm-ups. Not a pass/fail test of its own: it prints the rows. Needs
-//! `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` and `CUDAKIT_REQUIRE_GPU=1`; returns at once without them.
+//! `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails
+//! ("not run: missing input ...") without them.
 //! `OP_TIME_DET` (`736x992:1,736x992:4`, shape `HxW:batch`) and `OP_TIME_REC` (`2048:16,320:16`,
 //! `width:batch`) name the rows.
 //!
 //! `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_DET_DIR=.. \
 //!  OP_REAL_REC_DIR=.. cargo test -p ppocr_rs --features kernels --release --test fp16_timing_gpu \
-//!  -- --nocapture`
+//!  -- --ignored --nocapture`
 
-use std::path::PathBuf;
+mod common;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -109,10 +111,6 @@ fn time(
     )
 }
 
-fn var(key: &str) -> Option<PathBuf> {
-    std::env::var(key).ok().map(PathBuf::from)
-}
-
 fn rows(spec: &str) -> Vec<(Vec<usize>, usize)> {
     spec.split(',')
         .map(|row| {
@@ -129,17 +127,16 @@ fn rows(spec: &str) -> Vec<(Vec<usize>, usize)> {
 }
 
 #[test]
+#[ignore = "needs a card, OP_REAL_DET_DIR and OP_REAL_REC_DIR"]
 fn the_device_time_of_the_ocr_networks_at_fp32_and_fp16() {
-    let (Some(det_dir), Some(rec_dir)) = (var("OP_REAL_DET_DIR"), var("OP_REAL_REC_DIR")) else {
-        eprintln!("skipping: set OP_REAL_DET_DIR and OP_REAL_REC_DIR");
-        return;
-    };
-    if std::env::var("CUDAKIT_REQUIRE_GPU").is_ok_and(|v| v != "1")
-        || std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none()
-    {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (det_dir, rec_dir) = (
+        gpu_parity::inputs::required_path("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
+        gpu_parity::inputs::required_path(
+            "OP_REAL_REC_DIR",
+            "a converted PP-OCR recogniser folder",
+        ),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let (runtime, store) = card();
     let on = (&runtime, &store);
     eprintln!("stage      shape           batch   FP32 ms   FP16 ms   speed-up");
@@ -147,7 +144,8 @@ fn the_device_time_of_the_ocr_networks_at_fp32_and_fp16() {
     let manifest = Manifest::read(&det_dir).expect("model.json");
     let spec = DetSpec::from_manifest(&manifest).expect("the detector's spec");
     let ckpt = weights::read(&det_dir, &manifest, &det_tensors(&spec)).expect("the weights");
-    let det_rows = std::env::var("OP_TIME_DET").unwrap_or_else(|_| "736x992:1,736x992:4".into());
+    let det_rows =
+        gpu_parity::inputs::optional("OP_TIME_DET").unwrap_or_else(|| "736x992:1,736x992:4".into());
     for (hw, batch) in rows(&det_rows) {
         let (a, b) = (
             lower_det_at(&spec, (hw[0], hw[1]), Precision::Fp32).expect("a bucket"),
@@ -170,7 +168,8 @@ fn the_device_time_of_the_ocr_networks_at_fp32_and_fp16() {
     let manifest = Manifest::read(&rec_dir).expect("model.json");
     let spec = RecSpec::from_manifest(&manifest).expect("the recogniser's spec");
     let ckpt = weights::read(&rec_dir, &manifest, &rec_tensors(&spec)).expect("the weights");
-    let rec_rows = std::env::var("OP_TIME_REC").unwrap_or_else(|_| "2048:16,320:16".into());
+    let rec_rows =
+        gpu_parity::inputs::optional("OP_TIME_REC").unwrap_or_else(|| "2048:16,320:16".into());
     for (w, batch) in rows(&rec_rows) {
         let (a, b) = (
             lower_rec_at(&spec, w[0], Precision::Fp32).expect("a bucket"),

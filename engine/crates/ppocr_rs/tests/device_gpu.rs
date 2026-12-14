@@ -27,12 +27,9 @@ struct Card {
     store: Arc<WeightStore<CudaDevice>>,
 }
 
-/// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+/// The card and its weight store, or a failure unless `CUDAKIT_REQUIRE_GPU=1`.
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the device"));
     let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
@@ -56,12 +53,13 @@ fn card() -> Option<Card> {
         Duration::from_secs(5),
     ));
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
-    Some(Card { runtime, store })
+    Card { runtime, store }
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_detector_on_the_card_matches_the_host_at_two_shapes_and_in_a_batch() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (_, spec, ckpt) = tiny_det();
     let golden = Golden::open("tiny_det");
     let owner = ModelId::new("tiny_det");
@@ -99,8 +97,9 @@ fn the_detector_on_the_card_matches_the_host_at_two_shapes_and_in_a_batch() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_recogniser_on_the_card_reads_what_the_host_reads_at_two_widths() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (_, spec, ckpt) = tiny_rec();
     let golden = Golden::open("tiny_rec");
     let owner = ModelId::new("tiny_rec");
@@ -129,8 +128,9 @@ fn the_recogniser_on_the_card_reads_what_the_host_reads_at_two_widths() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_batch_the_session_was_not_built_for_is_refused_and_a_new_shape_is_lowered_on_its_first_call() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (_, spec, ckpt) = tiny_rec();
     let owner = ModelId::new("tiny_rec_refusal");
     let mut session = DeviceSession::rec(

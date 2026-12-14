@@ -4,7 +4,8 @@
 //!
 //! Pending wave run: needs `--features kernels` and `CUDAKIT_REQUIRE_GPU=1`; without the switch it
 //! returns at once. `OP_REAL_MODEL_DIR` and `OP_REAL_INPUT` (`n * 3 * h * w` planar `uint8` bytes, `OP_REAL_HW`
-//! as `HxW` when not the manifest's) add a converted real model to the tiny fixtures.
+//! as `HxW` when not the manifest's) add a converted real model to the tiny fixtures: that test is
+//! `#[ignore]`d and a missing input fails it ("not run: missing input ...").
 //! `CUDAKIT_REQUIRE_GPU=1 CUDA_VISIBLE_DEVICES=1 cargo test -p yolors --features kernels --test device_fusion_gpu`
 
 mod common;
@@ -62,8 +63,7 @@ fn compare(
     source: &[u8],
 ) {
     let hw = manifest.input_hw().expect("an input size");
-    let hw = std::env::var("OP_REAL_HW")
-        .ok()
+    let hw = gpu_parity::inputs::optional("OP_REAL_HW")
         .filter(|_| name == "real")
         .map_or(hw, |v| {
             let (h, w) = v.split_once('x').expect("OP_REAL_HW is HxW");
@@ -115,8 +115,9 @@ fn compare(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fused_rows_are_the_unfused_rows_on_the_tiny_models() {
-    let Some(card) = card() else { return };
+    let card = card();
     let image = 3 * 64 * 64;
     for name in ["tiny_detect8", "tiny_detect5u", "tiny_detect11"] {
         let model = task_model(name);
@@ -135,15 +136,19 @@ fn the_fused_rows_are_the_unfused_rows_on_the_tiny_models() {
 }
 
 #[test]
+#[ignore = "needs a card, OP_REAL_MODEL_DIR and OP_REAL_INPUT"]
 fn the_fused_rows_are_the_unfused_rows_on_a_real_model() {
-    let (Some(dir), Some(input)) = (
-        std::env::var_os("OP_REAL_MODEL_DIR"),
-        std::env::var_os("OP_REAL_INPUT"),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR and OP_REAL_INPUT");
-        return;
-    };
-    let Some(card) = card() else { return };
+    let (dir, input) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+    );
+    let card = card();
     let dir = std::path::PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = Spec::from_manifest(&manifest).expect("the architecture");

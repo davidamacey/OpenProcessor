@@ -11,8 +11,9 @@ use crate::common::{cmp32, passes, values, wide32};
 use crate::device::open;
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_decode_on_the_device_equals_the_oracle_and_the_emulation() -> Result<(), Error> {
-    let Some(rt) = open()? else { return Ok(()) };
+    let rt = open()?;
     let kernel = Anchor::load(&rt)?;
     let stream = rt.stream();
     for seed in [3, 17, 91] {

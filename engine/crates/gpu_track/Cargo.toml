@@ -35,6 +35,8 @@ serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 
 [dev-dependencies]
+# How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
+gpu_parity = { path = "../gpu_parity" }
 base64.workspace = true
 # FP16 features of the capture format (replay example).
 half.workspace = true

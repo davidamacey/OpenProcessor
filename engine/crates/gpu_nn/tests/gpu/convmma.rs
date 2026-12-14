@@ -282,14 +282,10 @@ fn tile_outputs(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_tile_of_the_tensor_core_conv_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(kernel) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let kernel = ConvMma::load(&runtime)?;
     for (n, case) in cases().iter().enumerate() {
         let operands = data(case, 11 + 10 * n as u32);
         let (want, bound) = conv_want(case, &operands);
@@ -325,14 +321,10 @@ fn every_tile_of_the_tensor_core_conv_matches_the_oracle_on_the_device() -> Resu
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn on_integer_data_every_tile_matches_the_oracle_bit_for_bit_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(kernel) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let kernel = ConvMma::load(&runtime)?;
     for (n, case) in cases().iter().enumerate() {
         let case = Case {
             act: Activation::None,
@@ -354,14 +346,10 @@ fn on_integer_data_every_tile_matches_the_oracle_bit_for_bit_on_the_device() -> 
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fused_attention_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(kernel) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let kernel = ConvMma::load(&runtime)?;
     let stream = runtime.stream();
     let shape = AttnShape {
         batch: 2,
@@ -421,10 +409,9 @@ fn byte_values(len: usize, seed: u32) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_first_layer_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let layers = Layers::load(&runtime)?;
     let s = shape(2, (11, 9), (3, 16), (3, 2, 1));
@@ -485,10 +472,9 @@ fn the_fp16_first_layer_matches_the_oracle_on_the_device() -> Result<(), Error> 
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_depthwise_conv_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let layers = Layers::load(&runtime)?;
     for (name, c_in, c_out, residual, pad) in [
@@ -566,10 +552,9 @@ fn the_fp16_depthwise_conv_matches_the_oracle_on_the_device() -> Result<(), Erro
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_casts_are_exact_and_the_flag_names_an_overflow_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let layers = Layers::load(&runtime)?;
     let m = MapShape {
@@ -645,11 +630,10 @@ fn the_casts_are_exact_and_the_flag_names_an_overflow_on_the_device() -> Result<
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_max_blur_matches_the_oracle_on_the_device() -> Result<(), Error> {
     use gpu_nn::reference::conv::max_blur as max_blur_oracle;
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let layers = Layers::load(&runtime)?;
     for (name, h, w, c) in [("even", 20, 24, 56), ("odd", 9, 11, 16)] {
@@ -689,10 +673,9 @@ fn the_fp16_max_blur_matches_the_oracle_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_prelu_matches_the_emulation_bit_for_bit_on_the_device() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let layers = Layers::load(&runtime)?;
     let m = MapShape {

@@ -14,6 +14,7 @@ use faces_rs::exec::{DeviceSession, HostSession};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
+use gpu_nn::net::cuda::PrecisionError;
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::ModelId;
@@ -37,8 +38,9 @@ fn assert_same(label: &str, got: &[f32], want: &[f32]) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_detector_on_the_card_is_the_detector_on_the_host() {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_scrfd");
     let manifest = Manifest::read(&dir).expect("manifest");
     let spec = ScrfdSpec::from_manifest(&manifest).expect("spec");
@@ -63,8 +65,9 @@ fn the_detector_on_the_card_is_the_detector_on_the_host() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_recogniser_on_the_card_is_the_recogniser_on_the_host() {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_arcface");
     let manifest = Manifest::read(&dir).expect("manifest");
     let spec = ArcfaceSpec::from_manifest(&manifest).expect("spec");
@@ -90,7 +93,7 @@ fn the_recogniser_on_the_card_is_the_recogniser_on_the_host() {
 /// An FP16 session of a tiny network on the card against the host's FP16 run of the same program
 /// (the emulations of the kernels), and each image alone against the same image in a batch.
 fn fp16_on_the_card(folder: &str, hw: (usize, usize), detector: bool) {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture(folder);
     let manifest = Manifest::read(&dir).expect("manifest");
     let (lowered, ckpt): (faces_rs::Lowered, Checkpoint) = if detector {
@@ -150,21 +153,28 @@ fn fp16_on_the_card(folder: &str, hw: (usize, usize), detector: bool) {
             .rows;
         assert_eq!(alone, run.rows[i * rows..(i + 1) * rows], "image {i}");
     }
-    // An FP32 request on the FP16 session runs eagerly in FP32 and is the host's FP32 run.
-    let fp32 = device
+    // A model serves one precision (commit 3290a6881a): an FP32 request on the FP16 session is refused, and
+    // no image is rerun at another precision.
+    let refused = device
         .run_at(Precision::Fp32, 3, &input)
-        .expect("fp32 eager");
-    assert_eq!(fp32.precision, Precision::Fp32);
-    let host32 = host.run(3, &input).expect("host");
-    assert!(relative(&host32, &fp32.rows) < 1e-4);
+        .expect_err("an FP32 request on an FP16 session is refused");
+    assert!(
+        matches!(
+            &refused,
+            faces_rs::exec::DeviceError::Session(PrecisionError::Batch(why)) if why.contains("serves fp16 only")
+        ),
+        "{folder}: {refused:?}"
+    );
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_detector_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
     fp16_on_the_card("tiny_scrfd", (64, 64), true);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_recogniser_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
     fp16_on_the_card("tiny_arcface", (32, 32), false);
 }
@@ -172,8 +182,9 @@ fn the_fp16_recogniser_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
 /// The detector at the three fixed shapes of the rect set in one arena: each shape's output is the
 /// host session's at that shape, and an image alone is an image in a batch.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_detector_shape_set_in_one_arena_gives_each_shape_the_host_output_and_batch_invariant_bits() {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_scrfd");
     let manifest = Manifest::read(&dir).expect("manifest");
     let spec = ScrfdSpec::from_manifest(&manifest).expect("spec");

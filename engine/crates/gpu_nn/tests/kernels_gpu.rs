@@ -10,11 +10,9 @@ use cudakit::cudarc::driver::{LaunchConfig, PushKernelArg};
 use gpu_nn::kernels::{COPY_U32, NnKernels, open_runtime};
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_copy_kernel_copies_every_word_bit_for_bit() -> Result<(), cudakit::Error> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|value| value != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return Ok(());
-    }
+    gpu_parity::inputs::require_gpu_switch();
     let runtime = open_runtime(0, Options::default())?;
     let function = runtime.load_embedded(NnKernels::Copy)?.function(COPY_U32)?;
     let stream = runtime.stream();

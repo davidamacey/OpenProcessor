@@ -37,8 +37,9 @@ fn session(card: &Card, max_batch: usize) -> DeviceSession {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_rows_are_the_host_rows_on_the_tiny_model() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (manifest, spec) = tiny();
     let image = bytes(golden().get("small/input"));
     let lowered = lower(&spec, (64, 64)).expect("lowers");
@@ -53,8 +54,9 @@ fn the_device_rows_are_the_host_rows_on_the_tiny_model() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_image_alone_or_in_a_batch_gives_the_same_bits_on_the_device() {
-    let Some(card) = card() else { return };
+    let card = card();
     let image = bytes(golden().get("small/input"));
     let one = image.len() / 2;
     let mut device = session(&card, 2);
@@ -65,8 +67,9 @@ fn an_image_alone_or_in_a_batch_gives_the_same_bits_on_the_device() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_session_refuses_a_batch_it_was_not_built_for() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut device = session(&card, 1);
     assert!(device.run(0, &[]).is_err());
     assert!(device.run(2, &vec![0; 2 * 3 * 64 * 64]).is_err());
@@ -77,8 +80,9 @@ fn a_session_refuses_a_batch_it_was_not_built_for() {
 /// classifier's probabilities within the product's summation order, its ranking the same; an
 /// oriented model's keep set and rows the same), and an image alone is an image in a batch.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_answers_are_the_host_answers_for_the_oriented_and_classification_models() {
-    let Some(card) = card() else { return };
+    let card = card();
     for name in ["tiny_obb26", "tiny_obb11", "tiny_cls26", "tiny_cls11"] {
         let (manifest, spec) = task_model(name);
         let image = bytes(common::task_golden(name).get("small/input"));
@@ -142,8 +146,9 @@ fn the_device_answers_are_the_host_answers_for_the_oriented_and_classification_m
 /// coefficients and keypoints within the product's summation order, the masks but for the pixels a fused
 /// multiply-add may flip), and an image alone is an image in a batch.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_answers_are_the_host_answers_for_the_segmentation_and_pose_models() {
-    let Some(card) = card() else { return };
+    let card = card();
     for name in ["tiny_seg26", "tiny_pose26"] {
         let (manifest, spec) = task_model(name);
         let image = bytes(common::task_golden(name).get("small/input"));
@@ -203,8 +208,9 @@ fn the_device_answers_are_the_host_answers_for_the_segmentation_and_pose_models(
 /// capability 8.0 or newer and `CUDAKIT_REQUIRE_GPU=1`. The overflow on a card is
 /// `device_planted_overflow_gpu`.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (manifest, spec) = common::tiny_w8();
     let dir = common::tiny_w8_dir();
     let lowered = lower(&spec, (64, 64)).expect("lowers");
@@ -278,12 +284,13 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
     use cudakit::cudarc::driver::DevicePtr;
     use gpu_nn::net::cuda::DeviceSource;
     use gpu_runtime::DeviceSelection;
 
-    let Some(card) = card() else { return };
+    let card = card();
     let image = bytes(golden().get("small/input"));
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = CudaDevice::open(&selected).expect("the device");
@@ -316,6 +323,7 @@ fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 #[expect(
     unsafe_code,
     reason = "the writer's CUevent handle is given to the runner as a ReadyEvent"
@@ -325,7 +333,7 @@ fn a_range_handed_off_by_event_is_read_after_its_writer_and_reports_its_read() {
     use gpu_nn::net::cuda::{Consumed, DeviceSource, ReadyEvent};
     use gpu_runtime::DeviceSelection;
 
-    let Some(card) = card() else { return };
+    let card = card();
     let image = bytes(golden().get("small/input"));
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = CudaDevice::open(&selected).expect("the device");
@@ -376,8 +384,9 @@ fn pattern(hw: (usize, usize), batch: usize) -> Vec<u8> {
 /// shape's rows are the host session's at that shape, an image alone is an image in a batch, and the
 /// shapes in any order do not change each other's bytes.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_shape_set_in_one_arena_gives_each_shape_the_host_rows_and_batch_invariant_bits() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (manifest, spec) = tiny();
     let shapes = [(64, 64), (64, 96), (96, 64)];
     let tuned = TuneTable::new();

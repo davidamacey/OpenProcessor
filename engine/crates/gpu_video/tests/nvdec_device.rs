@@ -18,9 +18,7 @@ use gpu_video::demux::{Mp4Demuxer, PacketSource};
 use gpu_video::session::{DecodedFrame, Decoder, FrameSink, NvdecFactory, PixelFormat, ReadsDone};
 
 fn root() -> PathBuf {
-    std::env::var_os("OP_VIDEO_SET_V")
-        .map(PathBuf::from)
-        .expect("set OP_VIDEO_SET_V to the folder of video set V")
+    gpu_parity::inputs::required_path("OP_VIDEO_SET_V", "the folder of video set V")
 }
 
 /// The smallest file of a folder of the set, so a run stays short.
@@ -125,6 +123,7 @@ fn setup() -> (NvdecFactory, Arc<CudaContext>) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn each_codec_of_set_v_decodes_into_device_frames() {
     let (factory, ctx) = setup();
     let cases = [
@@ -139,7 +138,7 @@ fn each_codec_of_set_v_decodes_into_device_frames() {
     for (label, dir) in cases {
         let path = smallest(dir);
         let mut sink = Counting::default();
-        if let Some(dir) = std::env::var_os("GPU_VIDEO_DUMP_DIR") {
+        if let Some(dir) = gpu_parity::inputs::optional("GPU_VIDEO_DUMP_DIR") {
             let name = format!("{}.luma", label.replace(' ', "_"));
             sink.dump = Some((30, PathBuf::from(dir).join(name)));
         }
@@ -166,6 +165,7 @@ fn each_codec_of_set_v_decodes_into_device_frames() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_seek_resumes_at_a_key_frame_and_decodes() {
     let (factory, _ctx) = setup();
     let path = smallest("derived/phone_h264");
@@ -190,6 +190,7 @@ fn a_seek_resumes_at_a_key_frame_and_decodes() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn vram_per_decode_slot() {
     let (factory, ctx) = setup();
     let path = smallest("derived/phone_h264");
@@ -217,6 +218,7 @@ fn vram_per_decode_slot() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn prores_is_refused_before_any_decode() {
     let path = root().join("existing/derived_prores422hq_1080p.mov");
     let err = Mp4Demuxer::open(&path).expect_err("ProRes is not an NVDEC codec");
@@ -226,6 +228,7 @@ fn prores_is_refused_before_any_decode() {
 /// The containers the crate demuxes besides plain MP4 (`tests/fixtures/card_*`, 256x192, 20 frames,
 /// made by FFmpeg): each decodes to 20 device frames, the 10-bit one as P016.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn webm_matroska_and_fragmented_files_decode_into_device_frames() {
     let (factory, ctx) = setup();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -339,6 +342,7 @@ fn read_frames(
 /// picture before the sink sees it (NVDEC's `cuvidMapVideoFrame` runs it on
 /// `CUVIDPROCPARAMS::output_stream`).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_mapped_frame_is_complete_for_a_reader_on_its_own_stream() {
     let (factory, ctx) = setup();
     let path = smallest("derived/phone_h264");
@@ -425,6 +429,7 @@ fn decode_all(
 /// made by FFmpeg: x264 with a B pyramid (`seq_b`), x264 with two B frames (`bf2_30fps`), a
 /// variable-rate clip with B frames (`vfr_bframes`) and x265 with B frames (`card_hevc`).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn frames_come_out_in_presentation_order_one_for_every_sample() {
     let (factory, ctx) = setup();
     for name in [
@@ -451,6 +456,7 @@ fn frames_come_out_in_presentation_order_one_for_every_sample() {
 /// reference; `seq_b`: a B pyramid, eight references; both 320x240) gets a decoder made for it,
 /// not the first one kept: every frame of both comes out and nothing is refused.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_mid_stream_sequence_change_of_the_same_size_decodes() {
     let (factory, ctx) = setup();
     let mut sink = Counting::default();
@@ -472,6 +478,7 @@ fn a_mid_stream_sequence_change_of_the_same_size_decodes() {
 /// frame in. The row-difference ratio of a frame is printed for the wave to read: adjacent rows
 /// differ about as much as rows two apart in a clean frame, and far more in a combed one.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_interlaced_clip_decodes_to_one_deinterlaced_frame_each() {
     let (factory, ctx) = setup();
     let mut sink = Counting {
@@ -541,6 +548,7 @@ fn record(factory: &NvdecFactory, name: &str) -> Vec<(i64, u64)> {
 /// same order as delay 0, on clips with B frames and on a mid-stream sequence change (NVDEC
 /// Programming Guide 4.1.1: the delay only lets the decoder run ahead).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_display_delay_shows_the_same_frames_in_the_same_order() {
     let (plain, _ctx) = setup();
     let delayed = NvdecFactory::open_with_display_delay(0, 2).expect("NVDEC");
@@ -557,8 +565,10 @@ fn a_display_delay_shows_the_same_frames_in_the_same_order() {
 /// `OP_VIDEO_SET_V/<OP_DELAY_ROW_DIR, default derived/phone_h264>`. Correctness only is asserted;
 /// read the `DELAYROW` lines.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn decode_rate_and_decoder_memory_at_delay_0_and_2() {
-    let dir = std::env::var("OP_DELAY_ROW_DIR").unwrap_or_else(|_| "derived/phone_h264".into());
+    let dir = gpu_parity::inputs::optional("OP_DELAY_ROW_DIR")
+        .unwrap_or_else(|| "derived/phone_h264".into());
     let path = smallest(&dir);
     let ctx = CudaContext::new(0).expect("CUDA context");
     for delay in [0_u32, 2, 0, 2] {
@@ -696,6 +706,7 @@ impl FrameSink for Deferred {
 /// queued when the next pictures are mapped. 8-bit, 10-bit, B frames, an interlaced
 /// clip and a mid-stream sequence change (the decoder is rebuilt with frames held).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn frames_held_mapped_for_a_deferred_read_equal_the_settled_reads() {
     let (factory, ctx) = setup();
     ctx.bind_to_thread().expect("bind");

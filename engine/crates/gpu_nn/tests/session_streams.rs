@@ -47,11 +47,8 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let turn = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -74,11 +71,11 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    Some(Card {
+    Card {
         _turn: turn,
         runtime,
         store,
-    })
+    }
 }
 
 fn view(buf: u32, c: usize) -> View {
@@ -222,8 +219,9 @@ fn non_finite(run: Result<gpu_nn::net::cuda::Outcome, PrecisionError>) -> Vec<us
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn only_the_overflowing_image_fails_and_the_others_keep_their_fp16_bytes() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut fp16 = open(&card, "overflow", true, SCALE);
     let (dark, other, bright) = (flat(2), flat(9), flat(255));
 
@@ -248,8 +246,9 @@ fn only_the_overflowing_image_fails_and_the_others_keep_their_fp16_bytes() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_flagged_image_of_a_batch_is_named_and_an_fp32_request_is_refused() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut fp16 = open(&card, "overflow_many", true, SCALE);
     let (dark, bright) = (flat(2), flat(255));
     let layout = [true, false, false, true, true];
@@ -268,8 +267,9 @@ fn every_flagged_image_of_a_batch_is_named_and_an_fp32_request_is_refused() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
-    let Some(card) = card() else { return };
+    let card = card();
     let captured_before_load = gpu_nn::net::cuda::graphs_captured();
     let mut fp16 = open(&card, "captures16", true, SCALE);
     let captured_at_load = gpu_nn::net::cuda::graphs_captured();
@@ -320,6 +320,7 @@ fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
     assert_eq!(report.shape.precision, Precision::Fp32);
 }
 
+// not a device test: the arena is planned on the host
 #[test]
 fn the_fp16_arena_is_planned_for_fp16_not_for_the_larger_of_both() {
     let fp16 = session_arena_bytes(&chain(), true, MAX_BATCH).expect("fp16 plan");
@@ -347,12 +348,13 @@ unsafe extern "C" fn wait_for_gate(arg: *mut c_void) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 #[expect(
     unsafe_code,
     reason = "a host function that holds a stream back, and the writer's CUevent given as a ReadyEvent"
 )]
 fn a_pending_hand_off_on_one_session_does_not_delay_the_batch_of_another() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut waiting = open(&card, "waits", true, SCALE);
     let mut free = open(&card, "free", true, SCALE);
     assert_ne!(
@@ -448,8 +450,9 @@ fn release(gate: &Gate) {
 /// (the driver synchronises for module loads and allocations), which a pending hand-off ends within
 /// a batch.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn unloading_a_session_does_not_wait_for_a_stream_held_back() {
-    let Some(card) = card() else { return };
+    let card = card();
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
     let transient = open_on(&card, &runtime, "transient", true, SCALE);
     let writer = card
@@ -477,12 +480,13 @@ fn unloading_a_session_does_not_wait_for_a_stream_held_back() {
 /// part names a null event to wait for, which the driver refuses, so the call fails after the first
 /// copy was queued.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 #[expect(
     unsafe_code,
     reason = "a host function that holds a stream back, and the writer's CUevent given as a ReadyEvent"
 )]
 fn a_failed_call_waits_for_the_read_it_queued_before_it_returns() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut session = open(&card, "fails", true, SCALE);
     let image = flat(2);
     let writer = card
@@ -568,8 +572,9 @@ fn picture(hw: (usize, usize), seed: usize) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_shape_set_shares_one_arena_captures_only_at_load_and_holds_its_weights_once() {
-    let Some(card) = card() else { return };
+    let card = card();
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
     let programs: Vec<Program> = SHAPES.iter().map(|&hw| chain_at(hw)).collect();
     let refs: Vec<&Program> = programs.iter().collect();
@@ -657,8 +662,9 @@ fn serve_every_shape_twice(sessions: &mut [PrecisionSessions]) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_shape_larger_than_the_arena_it_is_given_is_refused() {
-    let Some(card) = card() else { return };
+    let card = card();
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
     let small = chain_at(SHAPES[0]);
     let arena = PrecisionSessions::shared_arena(&runtime, &[&small], (MAX_BATCH, true))
@@ -682,8 +688,9 @@ fn a_shape_larger_than_the_arena_it_is_given_is_refused() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another() {
-    let Some(card) = card() else { return };
+    let card = card();
     for fp16 in [true, false] {
         let name = if fp16 { "bi16" } else { "bi32" };
         let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
@@ -741,8 +748,9 @@ fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another()
 /// after the next batch has been queued; it fails naming exactly the images the one-at-a-time run
 /// names, and a batch with no flagged image answers the same bytes, at every batch size.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_launched_batch_names_its_overflowing_images_behind_the_next_batch() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut fp16 = open(&card, "launch_overflow", true, SCALE);
     let stream = card.runtime.stream();
     for batch in [1, 3, MAX_BATCH] {

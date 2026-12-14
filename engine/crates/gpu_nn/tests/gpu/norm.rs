@@ -225,10 +225,9 @@ fn selection(runtime: &Rt) -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_norm_kernels_agree_with_the_oracle_in_both_precisions() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     rows::<u16>(&runtime)?;
     rows::<f32>(&runtime)?;
     selection(&runtime)

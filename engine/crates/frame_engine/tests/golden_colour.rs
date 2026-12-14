@@ -87,7 +87,8 @@ fn every_golden_profile_is_classified_and_converted_as_python_does() {
 #[test]
 #[ignore = "needs the COCO profile corpus, kept out of the tree: set OP_TEST_ICC_CORPUS=DIR:RECORD"]
 fn the_coco_corpus_is_classified_and_converted_as_python_does() {
-    let spec = std::env::var("OP_TEST_ICC_CORPUS").expect("OP_TEST_ICC_CORPUS=DIR:RECORD");
+    let spec =
+        gpu_parity::inputs::required("OP_TEST_ICC_CORPUS", "DIR:RECORD of the ICC photo corpus");
     let (dir, record) = spec.split_once(':').expect("DIR:RECORD");
     let golden: Value =
         serde_json::from_str(&std::fs::read_to_string(record).expect("record")).expect("json");

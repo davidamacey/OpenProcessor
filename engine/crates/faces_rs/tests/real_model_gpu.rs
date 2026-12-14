@@ -1,7 +1,7 @@
 //! A converted real SCRFD, ArcFace, FaceMesh V2 or Blendshape V2 folder on the card over a file of
 //! inputs; the outputs are written for the parity gate to judge against the FP32 reference off the
 //! card (ONNX Runtime for the detector and recogniser, LiteRT for the two landmark models). Not a
-//! pass/fail test: it skips unless `OP_REAL_KIND` (`scrfd`, `arcface`, `facemesh` or `blendshape`),
+//! pass/fail test: it is `#[ignore]`d and fails ("not run: missing input ...") unless `OP_REAL_KIND` (`scrfd`, `arcface`, `facemesh` or `blendshape`),
 //! `OP_REAL_MODEL_DIR`, `OP_REAL_INPUT`, `OP_REAL_HW` (`HxW`), `OP_REAL_OUT` and
 //! `CUDAKIT_REQUIRE_GPU=1` are set; `OP_REAL_PRECISION` (`fp32`, the default, or `fp16`) picks the session.
 //!
@@ -95,24 +95,24 @@ fn write(path: String, values: &[f32]) {
 }
 
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn a_real_face_model_on_the_card_writes_its_outputs() {
-    let var = |k: &str| std::env::var(k).ok();
-    let (Some(kind), Some(dir), Some(input), Some(hw), Some(out)) = (
-        var("OP_REAL_KIND"),
-        var("OP_REAL_MODEL_DIR"),
-        var("OP_REAL_INPUT"),
-        var("OP_REAL_HW"),
-        var("OP_REAL_OUT"),
-    ) else {
-        eprintln!(
-            "skipping: set OP_REAL_KIND, OP_REAL_MODEL_DIR, OP_REAL_INPUT, OP_REAL_HW, OP_REAL_OUT"
-        );
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (kind, dir, input, hw, out) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_KIND",
+            "the kind of the model (scrfd, arcface, facemesh, blendshape, det, rec, image or text)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+        gpu_parity::inputs::required("OP_REAL_HW", "the input size, HxW"),
+        gpu_parity::inputs::required("OP_REAL_OUT", "the prefix of the output files to write"),
+    );
     let (h, w) = hw.split_once('x').expect("HxW");
     let hw: (usize, usize) = (h.parse().expect("h"), w.parse().expect("w"));
     let dir = std::path::PathBuf::from(dir);
@@ -126,11 +126,11 @@ fn a_real_face_model_on_the_card_writes_its_outputs() {
     let n = bytes.len() / pixels;
     assert_eq!(bytes.len(), n * pixels, "whole inputs");
 
-    let card = common::card().expect("CUDAKIT_REQUIRE_GPU=1 is set above");
+    let card = common::card();
     let (runtime, store) = (&card.runtime, &card.store);
     let batch = 8usize;
     let (lowered, ckpt, scrfd_spec) = lowered_and_ckpt(&kind, &dir, &manifest, hw);
-    let precision = match var("OP_REAL_PRECISION").as_deref() {
+    let precision = match gpu_parity::inputs::optional("OP_REAL_PRECISION").as_deref() {
         None | Some("fp32") => Precision::Fp32,
         Some("fp16") => Precision::Fp16,
         Some(other) => panic!("OP_REAL_PRECISION={other}: fp32 or fp16"),

@@ -19,10 +19,9 @@ fn wide(v: &[f32]) -> Vec<f64> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_gate_product_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Clip::load(&rt)?;
     let stream = rt.stream();
     let shape = MapShape {
@@ -65,10 +64,9 @@ fn the_gate_product_matches_the_oracle_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_gather_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Clip::load(&rt)?;
     let stream = rt.stream();
     let gshape = GatherShape {
@@ -100,10 +98,9 @@ fn the_gather_matches_the_oracle_on_the_device() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_end_of_text_pooling_matches_the_oracle_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Clip::load(&rt)?;
     let stream = rt.stream();
     let eshape = EotShape {
@@ -147,10 +144,9 @@ fn the_end_of_text_pooling_matches_the_oracle_on_the_device() -> Result<(), Erro
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_causal_attention_matches_the_oracle_and_the_emulation_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let attn = Attn::load(&rt)?;
     let stream = rt.stream();
     // 19 tokens: one block, one key tile. 77: three blocks of query rows, the last partial, and

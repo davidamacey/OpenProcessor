@@ -41,6 +41,8 @@ name = "fp16_timing_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
+gpu_parity = { path = "../gpu_parity" }
 # The real-model harness puts an input on the card for the served read (`tests/real_model_gpu.rs`).
 cudakit.workspace = true
 safetensors.workspace = true

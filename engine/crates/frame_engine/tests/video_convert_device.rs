@@ -126,6 +126,7 @@ fn nv12(coded: (u32, u32), pad: usize, crop: (u32, u32, u32, u32), rotation: i32
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_rotation_of_a_padded_nv12_frame_matches_the_host() {
     for rotation in [0, 90, 180, 270] {
         let d = max_difference(&nv12((100, 70), 28, (0, 0, 100, 70), rotation));
@@ -134,6 +135,7 @@ fn every_rotation_of_a_padded_nv12_frame_matches_the_host() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn crops_and_odd_sizes_match_the_host() {
     for (coded, crop) in [
         ((101, 57), (0, 0, 101, 57)),
@@ -151,6 +153,7 @@ fn crops_and_odd_sizes_match_the_host() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn p016_frames_match_the_host() {
     for rotation in [0, 90] {
         let d = max_difference(&Case {
@@ -166,6 +169,7 @@ fn p016_frames_match_the_host() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn each_matrix_and_range_matches_the_host() {
     for matrix in [Matrix::Bt601, Matrix::Bt709, Matrix::Bt2020] {
         for full_range in [false, true] {

@@ -41,11 +41,8 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
@@ -65,7 +62,7 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(60));
-    Some(Card { store })
+    Card { store }
 }
 
 fn weights(program: &Program) -> Vec<Vec<f32>> {
@@ -187,8 +184,9 @@ fn replay_equals_eager(card: &Card, program: &Program, name: &str, options: Sess
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_transformer_program_replays_the_bytes_of_the_eager_run_at_every_size() {
-    let Some(card) = card() else { return };
+    let card = card();
     let program = seq_programs::attention();
     for (name, read) in [
         ("attention_pinned", ReadMode::Pinned),
@@ -204,14 +202,15 @@ fn the_transformer_program_replays_the_bytes_of_the_eager_run_at_every_size() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn tf32_products_replay_the_bytes_of_the_eager_tf32_run() {
-    let Some(card) = card() else { return };
+    let card = card();
     let runtime = NnRuntime::open(0, Options::default()).expect("a runtime");
     let capability = runtime.gpu().compute_capability();
-    if capability.major < 8 {
-        eprintln!("skipping: TF32 needs compute capability 8.0");
-        return;
-    }
+    assert!(
+        !(capability.major < 8),
+        "missing input: TF32 needs compute capability 8.0"
+    );
     let options = SessionOptions {
         math: Math::Tf32,
         read: ReadMode::Pinned,
@@ -221,8 +220,9 @@ fn tf32_products_replay_the_bytes_of_the_eager_tf32_run() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_squeeze_excite_block_replays_the_bytes_of_the_eager_run_at_every_size() {
-    let Some(card) = card() else { return };
+    let card = card();
     replay_equals_eager(
         &card,
         &seq_programs::block(),
@@ -232,8 +232,9 @@ fn the_squeeze_excite_block_replays_the_bytes_of_the_eager_run_at_every_size() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_best_class_read_on_the_card_is_the_first_maximum_of_the_rows() {
-    let Some(card) = card() else { return };
+    let card = card();
     let program = seq_programs::attention();
     let options = SessionOptions {
         math: Math::Fp32,
@@ -278,8 +279,9 @@ fn the_best_class_read_on_the_card_is_the_first_maximum_of_the_rows() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_fp16_session_takes_neither_pageable_reads_nor_tf32_products() {
-    let Some(card) = card() else { return };
+    let card = card();
     let program = seq_programs::attention();
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
     let names = labels(&program, "refused");

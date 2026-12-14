@@ -120,7 +120,7 @@ fn run_clip(
     let mut rec = Recorder {
         labels: &config.labels,
         lines: Vec::new(),
-        stills: std::env::var_os("OP_VIDEO_TEST_STILLS").map(PathBuf::from),
+        stills: gpu_parity::inputs::optional("OP_VIDEO_TEST_STILLS").map(PathBuf::from),
         clip_no,
         frames: 0,
         inferred: 0,
@@ -128,8 +128,7 @@ fn run_clip(
         still_bytes: 0,
     };
     let started = Instant::now();
-    let cap: usize = std::env::var("OP_VIDEO_TEST_MAX_PACKETS")
-        .ok()
+    let cap: usize = gpu_parity::inputs::optional("OP_VIDEO_TEST_MAX_PACKETS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(usize::MAX);
     drive(
@@ -180,7 +179,7 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
     load_models(&rt, &rig, &video);
     // OP_VIDEO_TEST_DCF=0 runs the same clips on the tracker without the visual part: the shipped
     // sort profile
-    let profile = if std::env::var("OP_VIDEO_TEST_DCF").is_ok_and(|v| v == "0") {
+    let profile = if gpu_parity::inputs::optional("OP_VIDEO_TEST_DCF").is_some_and(|v| v == "0") {
         "sort"
     } else {
         "default"
@@ -203,7 +202,7 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
     for (i, (path, rotation)) in clips().iter().enumerate() {
         run_clip(&card, &config, path, *rotation, &mut lines, i);
     }
-    if let Ok(out) = std::env::var("OP_VIDEO_TEST_OUT") {
+    if let Some(out) = gpu_parity::inputs::optional("OP_VIDEO_TEST_OUT") {
         std::fs::write(out, lines.join("\n")).expect("write the lines");
     }
     let found = lines.iter().filter(|l| l.contains("\"id\":")).count();
