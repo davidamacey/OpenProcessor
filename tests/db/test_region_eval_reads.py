@@ -14,11 +14,10 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event
-from sqlalchemy.dialects import postgresql
 
 from src.db.engine import current_async_engine
 from src.db.repos.region_eval_reads import frames_statement, item_keys_statement
@@ -80,14 +79,6 @@ def _photos(pg: Any, project: uuid.UUID, limit: int) -> list[tuple[uuid.UUID, st
                 (project, limit),
             )
         ]
-
-
-def _plan(pg: Any, statement: Any) -> str:
-    sql = statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('ANALYZE photos')
-        conn.execute('ANALYZE item_state')
-        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {sql}'))
 
 
 class _Counter:
@@ -157,10 +148,11 @@ async def test_the_statements_do_not_grow_with_the_cohort(world: Any, counted: _
 def test_the_frames_are_read_by_the_unique_keys_without_a_scan(world: Any) -> None:
     pg, project = world
     photos = _photos(pg, project, 500)
-    plan = _plan(
-        pg,
-        frames_statement(project, [i for i, _p in photos[:250]], [p for _i, p in photos[250:]]),
+    statement = frames_statement(
+        project, [i for i, _p in photos[:250]], [p for _i, p in photos[250:]]
     )
+    with connect(pg) as conn:
+        plan = plan_of(conn, statement)
     assert 'Seq Scan on photos' not in plan, plan
     assert 'uq_photos_image_id' in plan, plan
     assert 'ix_photos_storage_key' in plan, plan
@@ -176,6 +168,7 @@ def test_the_items_of_the_frames_are_read_by_the_photo_index_without_a_scan(worl
                 (project,),
             )
         ]
-    plan = _plan(pg, item_keys_statement(project, keys))
+    with connect(pg) as conn:
+        plan = plan_of(conn, item_keys_statement(project, keys))
     assert 'Seq Scan on item_state' not in plan, plan
     assert 'ix_item_state_photo_rank' in plan, plan

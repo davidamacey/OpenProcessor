@@ -18,16 +18,16 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import connect, plan_of
 from _vector_world import WORLD_TABLES, fill_vectors, search_world_seed, service_env
 from fixtures.seed_cache import Seed
+from sqlalchemy import text
 
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.vector_stream import (
     FrameBlock,
     VectorBlock,
     VectorStreamError,
-    client_side,
     frame_stream_sql,
     item_stream_sql,
     stream_frame_vectors,
@@ -146,9 +146,8 @@ def test_under_another_projects_scope_nothing_arrives(search_world: World) -> No
 def _item_plan(pg: PgDatabase, search_world: World, where: str) -> str:
     sql = item_stream_sql(search_world.item_space.vector_table, where=where, limit=False)
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
-    statement, values = client_side(inner, {'stream_project': search_world.project})
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
+    with connect(pg) as conn:
+        return plan_of(conn, text(inner), {'stream_project': search_world.project})
 
 
 def test_the_statement_walks_the_vector_key_and_holds_no_sort(
@@ -260,14 +259,12 @@ def test_a_project_without_the_frame_space_is_refused(search_world: World) -> No
 def test_the_frame_stream_walks_the_primary_key_with_no_join_and_no_sort(
     pg: PgDatabase, search_world: World, frame_space: SpaceRow
 ) -> None:
-    statement, values = client_side(
-        frame_stream_sql(frame_space.vector_table)[
-            len('COPY (') : -len(') TO STDOUT (FORMAT BINARY)')
-        ],
-        {'stream_project': search_world.project, 'stream_after': 0, 'stream_limit': 300},
-    )
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
+    inner = frame_stream_sql(frame_space.vector_table)[
+        len('COPY (') : -len(') TO STDOUT (FORMAT BINARY)')
+    ]
+    values = {'stream_project': search_world.project, 'stream_after': 0, 'stream_limit': 300}
+    with connect(pg) as conn:
+        plan = plan_of(conn, text(inner), values)
     table = frame_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert 'Sort' not in plan, plan

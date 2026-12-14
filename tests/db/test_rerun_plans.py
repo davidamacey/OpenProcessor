@@ -17,11 +17,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
-from sqlalchemy.dialects import postgresql
 
 from src.config import RegionStatus
 from src.db.queries.rerun_locks import locked_count_statement
@@ -93,12 +92,6 @@ def planned(pg):
         yield Planned(conn, project, det)
 
 
-def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    values = {**compiled.params, **params}
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), values).fetchall())
-
-
 def photo_keys(p: Planned, n: int = BATCH) -> list[int]:
     return [
         r[0]
@@ -120,7 +113,7 @@ def item_keys(p: Planned, n: int = 500) -> list[int]:
 
 
 def test_the_delete_of_a_photos_earlier_detections_reads_the_photo_index(planned: Planned) -> None:
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         rerun_writes._DELETE,
         {'keys': photo_keys(planned), 'ids': [planned.det], 'keep': []},
@@ -130,7 +123,7 @@ def test_the_delete_of_a_photos_earlier_detections_reads_the_photo_index(planned
 
 
 def test_the_reset_of_region_results_writes_by_the_primary_key(planned: Planned) -> None:
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         rerun_writes._RESET,
         {
@@ -145,7 +138,7 @@ def test_the_reset_of_region_results_writes_by_the_primary_key(planned: Planned)
 
 
 def test_the_open_vocabulary_drain_reads_the_open_ledger_entries(planned: Planned) -> None:
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM analysis_ledger l '
@@ -172,7 +165,7 @@ def test_the_photo_lookup_by_wire_id_reads_the_unique_index(planned: Planned) ->
             'SELECT image_id FROM photos WHERE project_id = %s LIMIT %s', (planned.project, BATCH)
         )
     ]
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM photos p '
@@ -188,7 +181,7 @@ def test_the_photo_lookup_by_wire_id_reads_the_unique_index(planned: Planned) ->
 def test_the_locked_count_of_a_scope_reads_the_items_of_the_photos_by_their_index(
     planned: Planned,
 ) -> None:
-    plan = explain(planned.conn, locked_count_statement(), {'keys': photo_keys(planned)})
+    plan = plan_of(planned.conn, locked_count_statement(), {'keys': photo_keys(planned)})
     assert 'ix_item_state_photo_rank' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
 
@@ -196,7 +189,7 @@ def test_the_locked_count_of_a_scope_reads_the_items_of_the_photos_by_their_inde
 def test_the_items_of_a_photo_for_an_open_vocabulary_pass_read_the_photo_index(
     planned: Planned,
 ) -> None:
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         text(rerun_reads._ITEMS_OF_PHOTO),
         {'photo': photo_keys(planned, 1)[0], 'set': 'street'},

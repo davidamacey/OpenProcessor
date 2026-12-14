@@ -9,8 +9,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, compiled, plan_nodes
 
 from src.db.repos.serving_reports import MODEL_STATES
 
@@ -19,10 +18,7 @@ pytestmark = pytest.mark.db
 
 
 def test_the_model_states_read_is_one_small_table_scan(pg: Any) -> None:
-    sql = str(
-        MODEL_STATES.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
-    )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = app_explain(conn, f'EXPLAIN (FORMAT JSON) {sql}').fetchall()[0][0][0]['Plan']
+        plan = plan_nodes(conn, Statement(*compiled(MODEL_STATES)), None)[0]
     assert 'serving_reports' in str(plan)
     assert plan['Node Type'] in {'Aggregate', 'HashAggregate', 'Unique', 'Seq Scan', 'Sort'}

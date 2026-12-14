@@ -19,12 +19,11 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_ROWS, ROWS, analyse, library, neighbour, training_exports
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.photos import Photo
 from src.db.repos.training_protection import (
@@ -62,14 +61,6 @@ def world(pg: Any) -> Any:
         yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['import_id'])
 
 
-def _plan(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    rows = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 def _keys(conn: Any, project: uuid.UUID) -> list[int]:
     rows = conn.execute(
         'SELECT photo_key FROM photos WHERE project_id = %s AND photo_key %% 97 = 0 LIMIT %s',
@@ -84,7 +75,7 @@ def test_the_image_id_to_key_read_uses_the_unique_index(world: Any) -> None:
         'SELECT image_id FROM photos WHERE project_id = %s LIMIT %s', (project, IDS)
     )
     wanted = [r[0] for r in rows]
-    plan = _plan(
+    plan = plan_of(
         conn,
         select(Photo.image_id, Photo.photo_key).where(
             Photo.project_id == project, any_of(Photo.image_id, wanted)
@@ -96,7 +87,7 @@ def test_the_image_id_to_key_read_uses_the_unique_index(world: Any) -> None:
 
 def test_the_protecting_models_read_starts_at_the_photo_key_index(world: Any) -> None:
     conn, project, _ = world
-    plan = _plan(conn, models_protecting_statement(project, _keys(conn, project)))
+    plan = plan_of(conn, models_protecting_statement(project, _keys(conn, project)))
     assert 'ix_dataset_export_photos_photo_key' in plan, plan
     assert 'ix_training_runs_dataset_export_id' in plan, plan
     assert 'Seq Scan on dataset_export_photos' not in plan, plan
@@ -104,7 +95,7 @@ def test_the_protecting_models_read_starts_at_the_photo_key_index(world: Any) ->
 
 def test_the_import_protection_read_starts_at_the_import_index(world: Any) -> None:
     conn, project, import_id = world
-    plan = _plan(conn, models_protecting_import_statement(project, import_id))
+    plan = plan_of(conn, models_protecting_import_statement(project, import_id))
     assert 'ix_photo_provenance_import_id' in plan or 'ix_photo_provenance_import_walk' in plan, (
         plan
     )

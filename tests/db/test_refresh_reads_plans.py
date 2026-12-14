@@ -16,10 +16,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, library, neighbour, photos_only
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import compiled, plan_of
 
 from src.db.repos.photos import photo_added_since_statement
 
@@ -55,16 +54,9 @@ def planner(pg):
         yield conn, project
 
 
-def _compiled(statement: Any) -> Any:
-    return statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-
-
 def test_the_recent_photo_read_uses_the_time_index_and_no_sequential_scan(planner: Any) -> None:
     conn, project = planner
-    compiled = _compiled(photo_added_since_statement(project, SETTLE_S))
-    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params))
+    plan = plan_of(conn, photo_added_since_statement(project, SETTLE_S))
     assert 'ix_photos_created_brin' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 
@@ -78,8 +70,8 @@ def test_only_the_projects_own_recent_photos_count(planner: Any) -> None:
     quiet = make_project(conn, f'ref-{uuid.uuid4().hex[:8]}')
 
     def recent(who: uuid.UUID, seconds: int) -> bool:
-        compiled = _compiled(photo_added_since_statement(who, seconds))
-        return bool(conn.execute(str(compiled), compiled.params).fetchone()[0])
+        sql, values = compiled(photo_added_since_statement(who, seconds))
+        return bool(conn.execute(sql, values).fetchone()[0])
 
     assert recent(other, SETTLE_S) is True
     assert recent(quiet, SETTLE_S) is False

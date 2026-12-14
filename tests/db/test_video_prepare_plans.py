@@ -12,13 +12,12 @@ day, as a year and a half of picks is: a day's pick is a handful of rows, not ev
 from __future__ import annotations
 
 import datetime as dt
-import re
 from typing import Any
 
 import _library_seed as seed
 import pytest
 import test_library_index_plans as library_plans
-from _app_plan import app_explain
+from _site_plan import plan_of
 
 from src.db.repos import video_prepare_reads as reads
 from src.domain.video_analysis import STORYBOARD_VERSION
@@ -27,11 +26,6 @@ from src.domain.video_analysis import STORYBOARD_VERSION
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
-
-
-def sql_of(statement: Any) -> str:
-    """The repository statement with psycopg's parameter style."""
-    return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', statement.text)
 
 
 def _seeded_plan(
@@ -67,13 +61,12 @@ def _seeded_plan(
                     (STORYBOARD_VERSION, project),
                 )
         conn.execute('ANALYZE featured_log, video_highlights, photo_state, photos, library_videos')
-        rows = app_explain(
+        return plan_of(
             conn,
-            'EXPLAIN ' + sql_of(statement),
+            statement.text,
             {'project': project, 'n': 50, 'version': STORYBOARD_VERSION, **extra},
             project=project,
-        ).fetchall()
-    return '\n'.join(r[0] for r in rows)
+        )
 
 
 def test_todays_pick_is_read_by_the_primary_key_of_the_featured_log(planner) -> None:
@@ -123,13 +116,12 @@ def test_the_live_clips_of_today_are_read_by_the_featured_log_the_clip_key_and_t
                 (project,),
             )
         conn.execute('ANALYZE featured_log, motion_clips')
-        rows = app_explain(
+        plan = plan_of(
             conn,
-            'EXPLAIN ' + sql_of(reads.TODAYS_LIVE_SQL),
+            reads.TODAYS_LIVE_SQL.text,
             {'project': project, 'n': 50, 'day': dt.datetime.now(dt.UTC).date()},
             project=project,
-        ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+        )
     # the log by its key or by its photo index (the planner takes either for a day's two hundred rows)
     assert 'pk_featured_log' in plan or 'ix_featured_log_photo' in plan, plan
     assert 'pk_motion_clips' in plan, plan
@@ -165,16 +157,15 @@ def test_the_storyboard_attempts_are_read_by_the_idempotency_key_index(planner) 
             (project,),
         )
         conn.execute('ANALYZE jobs')
-        rows = app_explain(
+        plan = plan_of(
             conn,
-            'EXPLAIN ' + sql_of(reads.STORYBOARD_ATTEMPTS_SQL),
+            reads.STORYBOARD_ATTEMPTS_SQL.text,
             {
                 'project': project,
                 'kind': 'library_video_storyboard',
                 'keys': [f'video-storyboard:{n}:abc:0' for n in range(500)],
             },
             project=project,
-        ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+        )
     assert 'uq_jobs_idempotency' in plan, plan
     assert 'Seq Scan on jobs' not in plan, plan

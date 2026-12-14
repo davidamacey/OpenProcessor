@@ -18,11 +18,10 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import PLAN_ROWS, new_project, seed_items
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.item_state import BoxStateRow, ItemStateRow
 from src.db.models.photos import Photo
@@ -103,12 +102,6 @@ def planner(pg):
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def explain(conn: Any, statement: Any, params: dict[str, Any] | None = None) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def assert_indexed(plan: str, index: str) -> None:
     assert index in plan, plan
     assert 'Seq Scan' not in plan, plan
@@ -116,7 +109,7 @@ def assert_indexed(plan: str, index: str) -> None:
 
 def test_the_item_upsert_arbitrates_on_the_primary_key(planner) -> None:
     conn, project = planner
-    plan = explain(  # the statement upsert_returning sends for every chunk of item_state rows
+    plan = plan_of(  # the statement upsert_returning sends for every chunk of item_state rows
         conn,
         upserts.returning_statement(
             ItemStateRow,
@@ -132,7 +125,7 @@ def test_the_item_upsert_arbitrates_on_the_primary_key(planner) -> None:
 
 def test_the_box_upsert_arbitrates_on_the_item_and_box_key(planner) -> None:
     conn, project = planner
-    plan = explain(
+    plan = plan_of(
         conn,
         upserts.returning_statement(
             BoxStateRow,
@@ -149,18 +142,18 @@ def test_the_box_upsert_arbitrates_on_the_item_and_box_key(planner) -> None:
 def test_the_tally_context_reads_photos_by_primary_key(planner) -> None:
     conn, _project = planner
     statement = select(Photo.photo_key, Photo.source).where(any_of(Photo.photo_key, [1, 2, 3]))
-    assert_indexed(explain(conn, statement), 'pk_photos')
+    assert_indexed(plan_of(conn, statement), 'pk_photos')
 
 
 def test_the_sort_column_sync_updates_items_by_primary_key(planner) -> None:
     conn, _project = planner
-    plan = explain(conn, state_repo._SYNC_SORT, {'keys': [1, 2], 'areas': [1, 2], 'ranks': [1, 1]})
+    plan = plan_of(conn, state_repo._SYNC_SORT, {'keys': [1, 2], 'areas': [1, 2], 'ranks': [1, 1]})
     assert 'pk_items' in plan, plan
 
 
 def test_stale_boxes_are_found_through_the_item_and_box_key(planner) -> None:
     conn, _project = planner
-    plan = explain(
+    plan = plan_of(
         conn, state_repo._STALE_BOXES, {'items': [1], 'keep_items': [1], 'keep_boxes': ['b1']}
     )
     assert 'uq_box_state_item_box' in plan, plan
@@ -169,12 +162,12 @@ def test_stale_boxes_are_found_through_the_item_and_box_key(planner) -> None:
 def test_the_vanished_items_of_a_photo_are_found_by_the_photo_index(planner) -> None:
     conn, _project = planner
     statement = select(ItemStateRow.item_key).where(any_of(ItemStateRow.photo_key, [1, 2]))
-    assert_indexed(explain(conn, statement), 'ix_item_state_photo_rank')
+    assert_indexed(plan_of(conn, statement), 'ix_item_state_photo_rank')
 
 
 def test_the_one_delta_insert_reads_no_table(planner) -> None:
     conn, project = planner
-    plan = explain(
+    plan = plan_of(
         conn,
         state_repo._INSERT_DELTAS,
         {
@@ -196,12 +189,12 @@ def test_objects_of_a_detector_use_the_detector_index(planner) -> None:
     statement = select(ItemStateRow.item_key).where(
         ItemStateRow.project_id == project, ItemStateRow.detector_analyser_id == detector
     )
-    assert_indexed(explain(conn, statement), 'ix_item_state_detector')
+    assert_indexed(plan_of(conn, statement), 'ix_item_state_detector')
 
 
 def test_the_compactors_batch_read_uses_the_delta_primary_key(planner) -> None:
     conn, project = planner
-    plan = explain(
+    plan = plan_of(
         conn,
         sum_compact_batch_read(),
         {'p': project, 'batch': 10},
@@ -222,7 +215,7 @@ def test_a_backlog_that_is_most_of_the_delta_log_is_still_read_by_the_primary_ke
         (backlog,),
     )
     conn.execute('ANALYZE sum_deltas')
-    plan = explain(conn, sum_compact_batch_read(), {'p': backlog, 'batch': 10_000})
+    plan = plan_of(conn, sum_compact_batch_read(), {'p': backlog, 'batch': 10_000})
     assert_indexed(plan, 'pk_sum_deltas')
 
 

@@ -11,16 +11,14 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import Any
 
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import fill_item_summary, seed_plan_world
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.config import ProjectSettings
 from src.db.repos import training_set as repo
@@ -91,33 +89,23 @@ def planner(pg):
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
-
-
 def test_the_settings_row_is_read_by_its_primary_key(planner) -> None:
     conn, project = planner
-    compiled = (
-        select(ProjectSettings)
-        .where(ProjectSettings.project_id == project)
-        .compile(dialect=postgresql.psycopg.dialect())
-    )
-    plan = explain(conn, str(compiled), compiled.params)
+    plan = plan_of(conn, select(ProjectSettings).where(ProjectSettings.project_id == project))
     assert 'project_settings_pkey' in plan or 'pk_project_settings' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
 
 def test_the_detector_list_reads_the_detector_index_and_no_table_scan(planner) -> None:
     conn, project = planner
-    sql = str(repo._DETECTORS).replace(':project_id', '%(project_id)s').replace(':cap', '%(cap)s')
-    plan = explain(conn, sql, {'project_id': project, 'cap': CAP})
+    plan = plan_of(conn, str(repo._DETECTORS), {'project_id': project, 'cap': CAP})
     assert 'ix_item_state_detector' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
 
 
 def test_the_left_out_list_walks_the_left_out_index_in_order(planner) -> None:
     conn, project = planner
-    plan = explain(
+    plan = plan_of(
         conn,
         f'SELECT * FROM item_state WHERE project_id = %(p)s AND {LEFT_OUT} '
         'ORDER BY updated_at DESC, crop_id DESC LIMIT 50',
@@ -130,7 +118,7 @@ def test_the_left_out_list_walks_the_left_out_index_in_order(planner) -> None:
 
 def test_the_left_out_count_reads_one_short_range_of_the_left_out_index(planner) -> None:
     conn, project = planner
-    plan = explain(
+    plan = plan_of(
         conn,
         'SELECT count(*) FROM (SELECT 1 FROM item_state WHERE project_id = %(p)s '
         f'AND {LEFT_OUT} LIMIT %(cap)s) t',

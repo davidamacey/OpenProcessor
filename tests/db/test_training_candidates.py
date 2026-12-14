@@ -16,9 +16,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _candidate_world import PROFILE, build_world
 from _item_read_support import PLAN_ROWS, new_project, seed_items, seeded_project
+from _site_plan import plan_of
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -199,12 +199,6 @@ PG_SEED = Seed(
 )
 
 
-def _explain(conn: Any, sql: str, params: dict[str, Any], project: uuid.UUID) -> str:
-    sql = re.sub(r'(?<!:):([A-Za-z_]\w*)', r'%(\1)s', sql)
-    rows = app_explain(conn, 'EXPLAIN ' + sql, {**params, 'flt_project': project}).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 @pytest.mark.parametrize(
     ('mode', 'index'),
     [
@@ -222,7 +216,7 @@ def test_a_box_mode_page_is_an_ordered_range_of_its_box_index(
     binder = Binder(prefix='bx')
     sql = box_items_statement(spec.boxes, where.where, binder, after=None, limit=51)
 
-    plan = _explain(conn, sql, {**where.params, **binder.params}, project)
+    plan = plan_of(conn, sql, {**where.params, **binder.params, 'flt_project': project})
 
     assert index in plan, plan
     assert 'Seq Scan on box_state' not in plan, plan
@@ -238,7 +232,7 @@ def test_an_item_mode_page_reads_the_items_by_their_key_and_the_chain_by_item_ke
     binder = Binder(prefix='bx')
     sql = items_only_statement(where.where, binder, after=None, limit=51)
 
-    plan = _explain(conn, sql, {**where.params, **binder.params}, project)
+    plan = plan_of(conn, sql, {**where.params, **binder.params, 'flt_project': project})
 
     # the page is newest first by item_key: the project's items (``ix_item_state_project_key``, revision
     # 0055: its own key range, not every project's) and their region results are read in key order and

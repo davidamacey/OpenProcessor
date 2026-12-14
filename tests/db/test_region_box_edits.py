@@ -19,10 +19,11 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import APP_ROLE, app_explain
+from _app_plan import APP_ROLE
 from _plan_seed import boxes, claims, detections_and_results, library, neighbour
 from _records_world import project_lock_key
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.core.exceptions import RequestRejectedError
@@ -244,14 +245,6 @@ def test_a_box_drawn_by_the_person_has_no_vector_subject(edited: Edited) -> None
 # --- plans -------------------------------------------------------------------------------------
 
 
-def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    named = sql
-    for name in params:
-        named = named.replace(f':{name}', f'%({name})s')
-    named = named.replace('CAST(%(items)s AS bigint[])', '%(items)s::bigint[]')
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + named, params).fetchall())
-
-
 PLAN_SCRATCH = 'public.zz_plan_box_vectors'
 
 
@@ -328,9 +321,11 @@ def planner(pg: Any) -> Any:
 
 def test_the_missing_vector_read_uses_the_item_and_primary_key_indexes(planner) -> None:
     conn, project, item_key, _photo, _crop = planner
-    plan = _plan(
+    plan = plan_of(
         conn,
-        boxes_without_current_vector_sql(PLAN_SCRATCH),
+        boxes_without_current_vector_sql(PLAN_SCRATCH).replace(
+            'CAST(:items AS bigint[])', ':items::bigint[]'
+        ),
         {'project': project, 'items': [item_key], 'states': list(EMBEDDED_BOX_STATES)},
     )
     assert 'uq_box_state_item_box' in plan, plan
@@ -340,7 +335,7 @@ def test_the_missing_vector_read_uses_the_item_and_primary_key_indexes(planner) 
 
 def test_the_drop_of_dropped_boxes_reaches_boxes_by_item_and_vectors_by_key(planner) -> None:
     conn, _project, item_key, _photo, _crop = planner
-    plan = _plan(
+    plan = plan_of(
         conn,
         drop_vectors_of_dropped_boxes_sql(PLAN_SCRATCH),
         {'items': [item_key], 'states': list(EMBEDDED_BOX_STATES)},
@@ -357,12 +352,5 @@ def test_the_edit_s_own_reads_hold_no_scan_of_items_or_claims(planner) -> None:
         'SELECT region_revision FROM item_state WHERE item_key = ANY(%(i)s::bigint[])',
         'SELECT claim_id FROM claims WHERE photo_key = ANY(%(ph)s::bigint[]) ORDER BY claim_id',
     ):
-        plan = '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn,
-                'EXPLAIN ' + sql,
-                {'p': project, 'k': [crop], 'i': [item_key], 'ph': [photo_key]},
-            ).fetchall()
-        )
+        plan = plan_of(conn, sql, {'p': project, 'k': [crop], 'i': [item_key], 'ph': [photo_key]})
         assert 'Seq Scan' not in plan, f'{sql}\n{plan}'
