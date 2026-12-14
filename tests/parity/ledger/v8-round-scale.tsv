@@ -1,0 +1,1 @@
+tests/scripts/test_round_real.py::test_the_preflight_names_a_tier_input_that_is_not_set	gone: db-scale no longer needs the input OP_R3_SCALE_DATABASE_URL, the round starts its own database; replaced by test_db_scale_needs_no_input_the_round_starts_its_own_database (lane v8-round-scale)

@@ -22,6 +22,7 @@ _stack_exports() {
     # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392)
     [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true'
     [[ $overlays == *compose.s3.yml* ]] && printf ' S3TEST_PORT=%s' "$((base + 2))"
+    [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
     return 0
 }
 
@@ -30,14 +31,15 @@ _stack_args='mapfile -t F < <("'"$PY"'" -c '"'"'import os, sys; sys.path.insert(
 from live.conftest import compose_file_args, compose_profile_args
 sys.stdout.writelines(a + "\n" for a in [*compose_file_args(os.environ), *compose_profile_args(os.environ)])'"'"')'
 
-# _stack_up NAME BASE OVERLAYS [GPU_ID]: the stack, waited healthy (compose --wait), its data folder fresh. The recipe
-# that takes it down is written first (register_down), so a failed `up`, an interrupt or a crash still tears it down.
+# _stack_up NAME BASE OVERLAYS [GPU_ID] [SERVICES] [AFTER]: the stack, waited healthy (compose --wait), its data folder
+# fresh. SERVICES (words) limit what `up` starts, AFTER is shell text that must succeed once it is up. The recipe that
+# takes it down is written first (register_down), so a failed `up`, an interrupt or a crash still tears it down.
 _stack_up() {
-    local name=$1 base=$2 overlays=$3 gpu=${4:-}
+    local name=$1 base=$2 overlays=$3 gpu=${4:-} services=${5:-} after=${6:-}
     local gpu_env=''
     [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)");"
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
-    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; docker compose -p $name \"\${F[@]}\" up -d --no-build --wait --wait-timeout 1800"
+    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; docker compose -p $name \"\${F[@]}\" up -d --no-build --wait --wait-timeout 1800 $services${after:+; $after}"
 }
 
 _stack_down_text() {
@@ -215,17 +217,48 @@ track_image() { tier_run py-image; }
 
 # -- db-scale ------------------------------------------------------------------------------------------------
 
-# The chapter 2 gate at one million photos (scripts/validation/ch2_gate.sh): seed, rebuild, load, plans, schema, in
-# its own harness database (compose project op-r3-scale) that the superuser URL OP_R3_SCALE_DATABASE_URL names. The
-# round does not start that server: someone brings it up and the preflight checks that it answers. The bound is the sum
-# of the gate's own part bounds (7200 + 14400 + 3600 + 7200 + 300 s, ch2_gate.sh) and a margin. The gate takes no
-# host lock (its header leaves that to the caller): a hold of this length is not allowed (no lock over about 10 minutes),
-# and it measures plans and counts, never time.
+# The chapter 2 gate at one million photos (scripts/validation/ch2_gate.sh): seed, rebuild, load, plans, schema. It runs
+# against a throwaway migrated database the round starts itself: the harness's verify-data-init, postgres and
+# db-migrate as compose project op-r3-scale (compose.scale-db.yml publishes postgres on loopback, SCALE_PG_PORT, picked
+# free by the preflight and kept in <out>/.bases). The seed, rebuild and load parts connect through DatabaseSettings
+# (OP_DB_* host, port and password files), the plans part reads OP_TEST_DATABASE_URL, the schema part execs into the
+# compose project; all three point at the harness's throwaway passwords, which are never printed.
+# The bound is the sum of the gate's own part bounds (7200 + 14400 + 3600 + 7200 + 300 s, ch2_gate.sh) and a margin.
+# The gate takes no host lock (its header leaves that to the caller): a hold of this length is not allowed (no lock
+# over about 10 minutes), and it measures plans and counts, never time.
+SCALE_STACK=op-r3-scale
+SCALE_OVERLAY=compose.scale-db.yml
+SCALE_PG_PORT=${SCALE_PG_PORT:-14790}
 DB_SCALE_BOUND_S=33300
+
+# The postgres of the stack is answered, and its migrations have run to the end, before the gate starts.
+_scale_up() {
+    _stack_up "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY" '' 'verify-data-init postgres db-migrate' \
+        '[[ $(docker compose -p '"$SCALE_STACK"' "${F[@]}" ps -a --format "{{.ExitCode}}" db-migrate) == 0 ]]'
+}
+_scale_down() { _stack_down "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY"; }
+
+# The environment of the gate, as shell text: the variables DatabaseSettings reads (src/config/database.py) and the
+# superuser URL of the plans part, from the stack's own password files.
+_scale_gate_env() {
+    local dir role
+    dir=$(printf '%q' "$OUT/stacks/$SCALE_STACK/secrets/postgres")
+    printf 'export OP_DB_HOST=127.0.0.1 OP_DB_PORT=%s' "$SCALE_PG_PORT"
+    for role in app owner super vector; do
+        printf ' OP_DB_%s_PASSWORD_FILE=%s/%s_password' "${role^^}" "$dir" "$role"
+    done
+    printf '; export OP_TEST_DATABASE_URL="postgresql://op_super:$(< %s/super_password)@127.0.0.1:%s/openprocessor"; ' "$dir" "$SCALE_PG_PORT"
+}
+
 tier_db_scale() {
-    step_sh_pinned gate "$DB_SCALE_BOUND_S" "export OP_TEST_DATABASE_URL=\"\$OP_R3_SCALE_DATABASE_URL\"; exec scripts/validation/ch2_gate.sh --project r3-scale --rows 1000000 --compose-project op-r3-scale"
+    step_sh_pinned gate "$DB_SCALE_BOUND_S" "$(_scale_gate_env)exec scripts/validation/ch2_gate.sh --project r3-scale --rows 1000000 --compose-project $SCALE_STACK"
     junit_steps
 }
 
-# Its own track: it runs for hours beside phases 1 to 3 and phase 4 waits for it (DETACHED_TRACKS).
-track_scale() { tier_run db-scale; }
+# Its own track: it runs for hours beside phases 1 to 3 and phase 4 waits for it (DETACHED_TRACKS). The database is
+# taken down as soon as the gate is done.
+track_scale() {
+    stage_run stack-scale-up _scale_up "$SCALE_STACK"
+    tier_run db-scale
+    stage_run stack-scale-down _scale_down
+}
