@@ -56,6 +56,7 @@ for _git_var in (
 pytest_plugins = [
     'fixtures.postgres',
     'fixtures.seed_timeout',
+    'fixtures.timeout_budgets',
     'fixtures.db_marker_policy',
     'fixtures.db_xdist_grouping',
     'fixtures.event_capture',
