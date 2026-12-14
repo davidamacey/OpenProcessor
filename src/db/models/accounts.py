@@ -375,7 +375,13 @@ class AuditEvent(Base):
         check('detail_len', 'octet_length(detail::text) <= 2048'),
         check('user_agent_len', 'octet_length(user_agent) <= 512'),
         # A12: the audit log, newest first, optionally by person or kind
-        Index('ix_audit_events_at', text('at DESC'), text('event_key DESC')),
+        # the INCLUDE column is the one the read policy tests, so the index answers the policy alone (0096)
+        Index(
+            'ix_audit_events_at',
+            text('at DESC'),
+            text('event_key DESC'),
+            postgresql_include=['subject_user_key'],
+        ),
         Index(
             'ix_audit_events_subject',
             'subject_user_key',
