@@ -1,0 +1,2 @@
+# Lane v8-ti-py (test integrity, plan 20): script-style checks and copies removed or moved.
+tests/test_scale_run.py::test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file	python: tests/bench/test_footprint_sample.py::test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file
