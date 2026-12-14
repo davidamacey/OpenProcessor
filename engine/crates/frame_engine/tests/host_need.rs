@@ -42,6 +42,7 @@ fn status_kib(key: &str) -> u64 {
 }
 
 /// The child: decode one file and print what the kernel saw.
+// child of a test: it prints the measurement its parent test reads and judges
 #[test]
 fn measure_child() {
     let (Ok(path), Ok(cap)) = (std::env::var(FILE_ENV), std::env::var(CAP_ENV)) else {

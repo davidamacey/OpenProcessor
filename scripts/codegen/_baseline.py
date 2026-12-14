@@ -99,6 +99,32 @@ def tighten(path: Path, current: dict[str, int], baseline: dict[str, Entry]) -> 
     return changed
 
 
+def shared_reasons(baseline: dict[str, Entry]) -> list[str]:
+    """Error lines for baseline entries that give the same reason as another entry.
+
+    A reason shared by several lines is a generic excuse; the guards that ask for it make each line say
+    why that one violation stays."""
+    by_reason: dict[str, list[str]] = {}
+    for key, entry in baseline.items():
+        by_reason.setdefault(entry.reason, []).append(key)
+    return [
+        f'{key}: reason shared with {len(keys) - 1} other line(s); write the reason of this one'
+        for keys in by_reason.values()
+        if len(keys) > 1
+        for key in sorted(keys)
+    ]
+
+
+@dataclass(frozen=True)
+class Scoped:
+    """How a ratchet narrows to the files pre-commit hands it: ``reads(path)`` says the guard reads that file,
+    ``scan(root, files)`` scans only those, ``file_of_key(key)`` names the file a baseline key belongs to."""
+
+    reads: Callable[[str], bool]
+    scan: Callable[[Path, set[str]], tuple[dict[str, int], list[str]]]
+    file_of_key: Callable[[str], str]
+
+
 def run_scan_ratchet(
     argv: list[str] | None,
     *,
@@ -109,20 +135,42 @@ def run_scan_ratchet(
     unit: str,
     unreadable: str,
     failure: str,
+    unique_reasons: bool = False,
+    scoped: Scoped | None = None,
 ) -> int:
     """The shared ``main`` of the scan-and-compare ratchets: ``scan(root)`` returns
     ``(found, unreadable files)``; ``unreadable`` is the per-file message suffix; those errors
-    stay under ``--tighten``."""
+    stay under ``--tighten``. ``unique_reasons`` also fails a baseline in which two lines share a reason.
+    ``scoped`` lets pre-commit hand over the staged files: when every file name is one the guard reads, only those files
+    are scanned and compared to their baseline lines (a full run, the CI one, still catches a stale line)."""
     parser = argparse.ArgumentParser(description=doc)
+    if scoped is not None:
+        parser.add_argument(
+            'files', nargs='*', help='Staged files; with only test files, scan just those.'
+        )
     parser.add_argument('--baseline', type=Path, default=baseline_path)
     parser.add_argument('--tighten', action='store_true', help='Lower baseline values, drop stale.')
     parser.add_argument('--root', type=Path, default=repo_root)
     args = parser.parse_args(argv)
 
-    found, broken = scan(args.root)
+    files = set(getattr(args, 'files', []))
+    only = (
+        scoped is not None
+        and not args.tighten
+        and bool(files)
+        and all(scoped.reads(f) for f in files)
+    )
+    if only and scoped is not None:
+        found, broken = scoped.scan(args.root, files)
+    else:
+        found, broken = scan(args.root)
     baseline = load(args.baseline)
+    if only and scoped is not None:
+        baseline = {k: v for k, v in baseline.items() if scoped.file_of_key(k) in files}
     errors = [f'{rel}: {unreadable}' for rel in broken]
     errors += compare(found, baseline, unit=unit)
+    if unique_reasons:
+        errors += shared_reasons(baseline)
     if args.tighten:
         changed = tighten(args.baseline, found, baseline)
         sys.stderr.write(f'tightened {changed} baseline line(s)\n')
