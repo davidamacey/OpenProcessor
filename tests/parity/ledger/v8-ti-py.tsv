@@ -3,3 +3,19 @@ tests/test_scale_run.py::test_io_stall_fields_read_cumulative_seconds_from_the_p
 tests/schemas/test_wire_examples.py::test_example_validates_and_is_complete	python: tests/schemas/test_wire_examples.py::test_example_is_complete
 tests/differential/test_stacks.py::test_every_operation_has_cases	python: tests/differential/test_operation_cases.py::test_every_operation_has_cases
 tests/differential/test_stacks.py::test_a_read_only_run_leaves_out_the_family_that_only_has_posts	python: tests/differential/test_operation_cases.py::test_a_read_only_run_leaves_out_the_family_that_only_has_posts
+tests/test_full_system.py::test_health_checks	python: tests/live/test_control_plane_smoke.py::test_step1_bring_up_database_and_queue_ready_and_migration_exited_zero
+tests/test_full_system.py::test_detection	python: tests/live/test_live_generic_detector.py::test_detections_summary_matches_the_stats_and_its_suggestion_posts
+tests/test_full_system.py::test_faces	python: tests/gpu/test_gpu_core_routes.py::test_face_recognize_gives_one_embedding_per_face
+tests/test_full_system.py::test_embeddings	python: tests/gpu/test_gpu_core_routes.py::test_image_and_text_embeddings_share_one_space
+tests/test_full_system.py::test_ocr	python: tests/live/test_live_ocr.py::test_ocr_predict_returns_the_pipeline_text_and_boxes
+tests/test_full_system.py::test_analyze	python: tests/gpu/test_gpu_core_routes.py::test_analyze_agrees_with_its_own_parts
+tests/test_full_system.py::test_ingest_single	python: tests/live/test_live_ingest.py::test_upload_stores_images_and_items_and_dedups_by_content
+tests/test_full_system.py::test_ingest_directory	python: tests/live/test_live_ingest.py::test_bulk_folder_reports_an_unreadable_entry_and_streams_progress
+tests/test_full_system.py::test_query_stats	python: tests/gpu/test_gpu_core_routes.py::test_query_stats_totals_are_the_sum_of_the_indexes
+tests/test_full_system.py::test_image_search	python: tests/live/test_live_search.py::test_image_search_finds_the_same_picture_first
+tests/test_full_system.py::test_text_search	python: tests/live/test_live_search.py::test_text_search_is_scoped_ordered_and_paged
+tests/validate_visual_results.py::test_detection_visual	gone: a renderer tool now (scripts/validation/render_visual_results.py), not a test; it asserted nothing
+tests/validate_visual_results.py::test_faces_visual	gone: a renderer tool now (scripts/validation/render_visual_results.py), not a test; it asserted nothing
+tests/validate_visual_results.py::test_ocr_visual	gone: a renderer tool now (scripts/validation/render_visual_results.py), not a test; it asserted nothing
+tests/validate_visual_results.py::test_analyze_visual	gone: a renderer tool now (scripts/validation/render_visual_results.py), not a test; it asserted nothing
+tests/test_full_system.py::test_endpoint	gone: a request helper of the script, not a test; the replacement tests call the routes directly
