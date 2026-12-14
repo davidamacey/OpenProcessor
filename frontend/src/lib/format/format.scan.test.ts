@@ -4,23 +4,16 @@
  * printed the same ETA three different ways).
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FORMAT_DIR = path.join(SRC, 'lib', 'format');
 
 const DECLARATION =
   /\b(?:function|const|let)\s+(formatDuration|fmtBytes|formatBytes|formatTime|fmtEta)\b/;
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return sourceFiles(full);
-    return /\.(ts|svelte)$/.test(name) && !name.endsWith('.test.ts') ? [full] : [];
-  });
-}
 
 describe('formatters', () => {
   it('the pattern catches each declaration spelling (negative control)', () => {
@@ -34,7 +27,7 @@ describe('formatters', () => {
   });
 
   it('are declared only under lib/format/', () => {
-    const offenders = sourceFiles(SRC).flatMap((f) => {
+    const offenders = sourceFiles(SRC, 'app').flatMap((f) => {
       if (f.startsWith(FORMAT_DIR + path.sep)) return [];
       const rel = path.relative(SRC, f);
       return readFileSync(f, 'utf-8')

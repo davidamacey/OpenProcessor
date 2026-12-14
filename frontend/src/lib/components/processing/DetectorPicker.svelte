@@ -33,7 +33,7 @@
 </script>
 
 <div class="flex flex-col gap-2" data-testid="detector-picker">
-  <label class="text-body text-fg-1" for={selectId}>Detector</label>
+  <label class="self-start text-body text-fg-1" for={selectId}>Detector</label>
   <select
     id={selectId}
     class="select-sm self-start"

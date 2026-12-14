@@ -5,17 +5,9 @@
  * The labelled scroller takes `tabindex="0"`; `Section` content with its own controls is not
  * affected, because only a named scroller is scanned.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-
-function svelteFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return svelteFiles(path);
-    return name.endsWith('.svelte') ? [path] : [];
-  });
-}
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 // A listbox or menu handles its own keys (arrows), so it is not a plain scroller.
 const OWN_KEYS = /\brole="(?:listbox|menu|tree|grid)"/;
@@ -23,7 +15,7 @@ const OPENING_TAG = /<(?:section|div)\b[^<>]*\boverflow-[xy]-auto\b[^<>]*>/g;
 
 function scrollerTags(): { file: string; tag: string }[] {
   const root = new URL('.', import.meta.url).pathname.replace(/\/lib\/$/, '/');
-  return svelteFiles(root).flatMap((file) =>
+  return sourceFiles(root, 'svelte').flatMap((file) =>
     (readFileSync(file, 'utf8').match(OPENING_TAG) ?? [])
       .filter((tag) => !OWN_KEYS.test(tag))
       .map((tag) => ({ file: file.slice(root.length), tag: tag.replace(/\s+/g, ' ') })),
@@ -55,7 +47,7 @@ describe('named scroll regions', () => {
 describe('scrollers that hold text', () => {
   it('are not bare <pre> boxes', () => {
     const root = new URL('.', import.meta.url).pathname.replace(/\/lib\/$/, '/');
-    const bare = svelteFiles(root).flatMap((file) =>
+    const bare = sourceFiles(root, 'svelte').flatMap((file) =>
       (
         readFileSync(file, 'utf8').match(
           /<pre\b[^<>]*\boverflow-(?:x-|y-)?auto\b[^<>]*>/g,

@@ -4,9 +4,10 @@
  * "API 503 /curation/projects/... - <detail>", which leaks the URL into toasts.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -19,14 +20,6 @@ const RAW_ERROR_TEXT = [
 
 // The helper itself, and the chunk-load recovery hook (no ApiError, no UI text).
 const ALLOWED = new Set(['lib/api_errors.ts', 'lib/chunkRecovery.ts']);
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return sourceFiles(full);
-    return /\.(ts|svelte)$/.test(name) && !name.endsWith('.test.ts') ? [full] : [];
-  });
-}
 
 const hit = (line: string): boolean => RAW_ERROR_TEXT.some((re) => re.test(line));
 
@@ -41,7 +34,7 @@ describe('error text', () => {
   });
 
   it('is never composed from a raw Error message in product code', () => {
-    const offenders = sourceFiles(SRC).flatMap((f) => {
+    const offenders = sourceFiles(SRC, 'app').flatMap((f) => {
       const rel = path.relative(SRC, f);
       if (ALLOWED.has(rel)) return [];
       return readFileSync(f, 'utf-8')

@@ -108,6 +108,16 @@ def tile(key: str, i: int, label: str) -> dict[str, Any]:
         if dated
         else f'Photo without a date in {place}',
         'stack_size': None,
+        # the fields the wire always serves, at the value of an ordinary photo
+        'motion_url': None,
+        'panorama': None,
+        'media_kind': 'photo',
+        'analysis_words': None,
+        'duration_s': None,
+        'duration_words': None,
+        'preview_url': None,
+        'redact': [],
+        'redact_pending': False,
     }
 
 
