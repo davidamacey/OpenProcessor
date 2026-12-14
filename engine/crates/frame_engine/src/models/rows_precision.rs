@@ -51,12 +51,27 @@ impl RowsNet {
 }
 
 impl RowsNet {
-    /// Whether `auto` keeps this network FP32 on every executor (`rust` and `tensorrt` alike): the
-    /// recogniser, whose FP16 form reads fewer lines the same than the 99 % bar (97.98 % on the `rust`
-    /// executor, 96.88 % as a TensorRT engine); `fp16` runs it FP16 anyway. The one place the rule lives.
+    /// Why `auto` keeps this network FP32 on every executor (`rust` and `tensorrt` alike), `None` for a network
+    /// whose FP16 form meets its bar: an FP16 form that misses its bar in `engine/kernels/precision_bars.toml` is no
+    /// switch (plan 00 section 9.3, bar B10); `fp16` runs it FP16 anyway. The one place the rule lives, held to the
+    /// `[auto]` table of that file by a test.
+    #[must_use]
+    pub fn auto_fp32_reason(self) -> Option<&'static str> {
+        match self {
+            Self::OcrRec => Some(
+                "its FP16 form reads 97.98% of lines the same, below the 99% bar (96.88% as a TensorRT engine)",
+            ),
+            Self::OcrDet => Some(
+                "its FP16 map binarises to the FP32 mask at 0.889 IoU at worst (TensorRT engine), below the 0.95 bar",
+            ),
+            Self::Pe | Self::ClipImage | Self::Plate => None,
+        }
+    }
+
+    /// Whether `auto` keeps this network FP32 ([`Self::auto_fp32_reason`]).
     #[must_use]
     pub fn auto_stays_fp32(self) -> bool {
-        self == Self::OcrRec
+        self.auto_fp32_reason().is_some()
     }
 }
 
@@ -103,8 +118,8 @@ impl RowsPrecisions {
             PrecisionChoice::Auto if net.auto_stays_fp32() => (
                 Precision::Fp32,
                 format!(
-                    "its FP16 form reads 97.98% of lines the same, below the 99% bar; \
-                     {setting}=fp16 runs it FP16 anyway"
+                    "{}; {setting}=fp16 runs it FP16 anyway",
+                    net.auto_fp32_reason().unwrap_or_default()
                 ),
             ),
             PrecisionChoice::Auto => (
@@ -142,9 +157,9 @@ mod tests {
     }
 
     #[test]
-    fn auto_on_an_8_0_card_runs_fp16_except_the_ocr_recogniser() {
+    fn auto_on_an_8_0_card_runs_fp16_except_the_two_ocr_networks() {
         for net in ALL {
-            let want = if net == RowsNet::OcrRec {
+            let want = if matches!(net, RowsNet::OcrDet | RowsNet::OcrRec) {
                 Precision::Fp32
             } else {
                 Precision::Fp16
@@ -160,19 +175,52 @@ mod tests {
     }
 
     #[test]
-    fn only_the_recogniser_stays_fp32_under_auto_whatever_executor_runs_it() {
+    fn only_the_ocr_networks_stay_fp32_under_auto_whatever_executor_runs_it() {
         for net in ALL {
-            assert_eq!(net.auto_stays_fp32(), net == RowsNet::OcrRec, "{net:?}");
+            assert_eq!(
+                net.auto_stays_fp32(),
+                matches!(net, RowsNet::OcrDet | RowsNet::OcrRec),
+                "{net:?}"
+            );
+        }
+    }
+
+    /// The table of `engine/kernels/precision_bars.toml` is the decision the measurements force: a network is
+    /// FP32 under `auto` exactly where its FP16 form misses its bar. The device tests and the real-weights judges
+    /// read the same table, so a network cannot be FP16 in the product and FP32 in its judge.
+    #[test]
+    fn auto_follows_the_auto_table_of_the_precision_bars() {
+        use gpu_parity::bars::{AutoPrecision, precision_bars};
+        let table = precision_bars().auto;
+        for (net, want) in [
+            (RowsNet::Pe, table.pe),
+            (RowsNet::ClipImage, table.mobileclip),
+            (RowsNet::Plate, table.plate_reader),
+            (RowsNet::OcrDet, table.ocr_det),
+            (RowsNet::OcrRec, table.ocr_rec),
+        ] {
+            assert_eq!(
+                net.auto_stays_fp32(),
+                want == AutoPrecision::Fp32,
+                "{net:?}: the product and the [auto] table disagree"
+            );
         }
     }
 
     #[test]
-    fn the_recogniser_says_why_it_stays_fp32() {
-        let why = RowsPrecisions::default()
-            .on_rust(RowsNet::OcrRec, AMPERE)
-            .expect("runs")
-            .why;
-        assert!(why.contains("97.98") && why.contains("99%"), "{why}");
+    fn each_ocr_network_says_why_it_stays_fp32() {
+        for (net, figures) in [
+            (RowsNet::OcrRec, ["97.98", "99%"]),
+            (RowsNet::OcrDet, ["0.889", "0.95"]),
+        ] {
+            let why = RowsPrecisions::default()
+                .on_rust(net, AMPERE)
+                .expect("runs")
+                .why;
+            for figure in figures {
+                assert!(why.contains(figure), "{net:?}: {why}");
+            }
+        }
     }
 
     #[test]
@@ -191,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn a_named_fp16_runs_every_network_fp16_including_the_recogniser() {
+    fn a_named_fp16_runs_every_network_fp16_including_the_ocr_networks() {
         for net in ALL {
             assert_eq!(
                 at(net, PrecisionChoice::Fp16, AMPERE),
@@ -231,9 +279,7 @@ mod tests {
             Ok(Precision::Fp32)
         );
         assert_eq!(
-            encoder
-                .on_rust(RowsNet::OcrDet, AMPERE)
-                .map(|r| r.precision),
+            encoder.on_rust(RowsNet::Plate, AMPERE).map(|r| r.precision),
             Ok(Precision::Fp16)
         );
         let ocr = RowsPrecisions {

@@ -905,7 +905,7 @@ fn the_encoder_setting_does_not_choose_the_ocr_or_plate_precision() {
 }
 
 #[test]
-fn the_recogniser_stays_fp32_under_auto_as_on_the_rust_executor_and_the_detector_does_not() {
+fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor() {
     let f = fixture_card();
     let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
     let place = |s: &ExecutorSessions<FakeDevice>, role: &str, kind: Rows| {
@@ -926,8 +926,8 @@ fn the_recogniser_stays_fp32_under_auto_as_on_the_rust_executor_and_the_detector
     );
     assert_eq!(
         place(&auto, "map", Rows::Map),
-        ("fp16".to_owned(), true),
-        "the detector's FP16 engine, guarded"
+        ("fp32".to_owned(), false),
+        "its FP16 map misses the 0.95 mask IoU bar: auto serves the FP32 engine, with no guard"
     );
     let (named, _) = sessions_at(
         &f,
@@ -938,11 +938,13 @@ fn the_recogniser_stays_fp32_under_auto_as_on_the_rust_executor_and_the_detector
             ..RowsPrecisions::default()
         },
     );
-    assert_eq!(
-        place(&named, "probabilities", Rows::Probabilities),
-        ("fp16".to_owned(), true),
-        "a named fp16 runs the recogniser FP16 anyway"
-    );
+    for (role, kind) in [("probabilities", Rows::Probabilities), ("map", Rows::Map)] {
+        assert_eq!(
+            place(&named, role, kind),
+            ("fp16".to_owned(), true),
+            "a named fp16 runs the {role} network FP16 anyway"
+        );
+    }
 }
 
 #[test]
