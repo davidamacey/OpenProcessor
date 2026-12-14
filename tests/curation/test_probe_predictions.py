@@ -282,8 +282,8 @@ def test_raw_preds_accepts_arbitrary_attributes() -> None:
     # deliberately not declared anywhere on the class; the point of the
     # fix is that assigning an *unanticipated* name still works at
     # runtime (a real attribute-defined check would defeat the test).
-    setattr(preds, 'save_dir', '/tmp/whatever')  # noqa: B010
-    assert getattr(preds, 'save_dir') == '/tmp/whatever'  # noqa: B009
+    setattr(preds, 'save_dir', '/tmp/whatever')  # noqa: B010  # the attribute is deliberately undeclared; see the comment above
+    assert getattr(preds, 'save_dir') == '/tmp/whatever'  # noqa: B009  # same undeclared attribute, read dynamically
     assert preds.tensor.shape == (9, 1)
 
 

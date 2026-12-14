@@ -1,65 +1,61 @@
-docker/test/fake_vlm.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-docker/trainer/augment.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-export/preflight.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-frontend/e2e/stubbed/test_bulk_ingest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/bench/gpu_decode_kernels.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/bench/ingest_transport_bench.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/bench/vectordb/adapters/base.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/bench/vectordb/adapters/faiss_flat.py	4	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/bench/vectordb/adapters/lancedb.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/curation/bakeoff/backends/registry.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/curation/worker/client.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-scripts/docs/check_docs_vs_code.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/app/factory.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/clients/pe_encoder.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/clients/task_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/clients/model_pool.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/config/project_context.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/config/region_state.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/db/migrations/env.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/db/repos/events.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/db/repos/records.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/db/schema_check.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/domain/embedding_spaces.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/__init__.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/_mounting.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/export.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/ingest_profiles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/models.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/open_vocab.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/region_profiles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/train/catalog.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/embed.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/search/__init__.py	4	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/schemas/models.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/clustering/run.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/assist_loop/evaluate.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/axis_copy.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/bulk_ingest/sender.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/dataset_import/upload.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/edit_history.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/item_scores/mistakenness.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/item_scores/uniqueness.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/strategy_defaults.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/worker_liveness.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/detection/profile_registry.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/labeling/vlm_endpoint_probe.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/labeling/vlm_models.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/labeling/vlm_pinning.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/labeling/vlm_prompts.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/projects/lifecycle.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/projects/registry.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/bakeoff/test_bakeoff_start_job.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/bench/test_run_baseline.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/conftest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/assist_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/dataset_import/test_op_export.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/test_probe_predictions.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/test_resolve_effective_default.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/db/test_config_repo.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/fixtures/postgres.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/projects/test_no_frozen_project_config.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/projects/test_project_delete_batched.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/projects/test_projects_list.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/projects/test_route_scoping.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/release/test_acceptance_run.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
+docker/test/fake_vlm.py	1	in fake_vlm.py: A002 overrides BaseHTTPRequestHandler.log_message
+docker/trainer/augment.py	1	in augment.py: N812 conventional alias
+export/preflight.py	1	in preflight.py: F401 availability probe only
+frontend/e2e/stubbed/test_bulk_ingest.py	1	in test_bulk_ingest.py: F401 shared stub set
+scripts/bench/gpu_decode_kernels.py	1	in gpu_decode_kernels.py: N812 conventional alias
+scripts/bench/ingest_transport_bench.py	1	in ingest_transport_bench.py: B008 FastAPI File() default
+scripts/bench/vectordb/adapters/base.py	2	in base.py: B027 optional hook, empty by design
+scripts/bench/vectordb/adapters/faiss_flat.py	4	in faiss_flat.py: ARG002 interface method; this implementation does not need the argument
+scripts/bench/vectordb/adapters/lancedb.py	1	in lancedb.py: ARG002 interface method; this implementation does not need the argument
+scripts/curation/bakeoff/backends/registry.py	1	in registry.py: F401 import registers the built-in backends
+scripts/curation/worker/client.py	1	in client.py: N818 named for the state, not as an error class
+src/app/factory.py	1	in factory.py: F401 import registers the metrics on the default registry
+src/clients/pe_encoder.py	1	in pe_encoder.py: N818 names the state, not an error class
+src/clients/task_queue.py	1	in task_queue.py: N818 name fixed by the job plan (02b section 2.2)
+src/config/project_context.py	1	in project_context.py: N818 name fixed by the projects plan (§2.4/§3.3)
+src/config/region_state.py	1	in region_state.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
+src/db/migrations/env.py	1	in env.py: F401 registers every table on Base.metadata
+src/db/repos/events.py	2	in events.py: A002 the column's name; the signature is fixed by the job-runtime lane; A002 the signature is fixed by the job-runtime lane
+src/db/repos/records.py	1	in records.py: N818 named for the condition, like the 409 it becomes
+src/db/schema_check.py	1	in schema_check.py: N818 a probe's verdict, not an error class
+src/domain/embedding_spaces.py	1	in embedding_spaces.py: N818 names the broken invariant, like the plan
+src/routers/curation/__init__.py	1	in __init__.py: F401 side-effect import
+src/routers/curation/_mounting.py	1	in _mounting.py: F401 registers /vlm/endpoints* on global_router
+src/routers/curation/export.py	1	in export.py: ARG001 kept for call-site parity with the reference handler
+src/routers/curation/ingest_profiles.py	1	in ingest_profiles.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
+src/routers/curation/models.py	1	in models.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
+src/routers/curation/open_vocab.py	1	in open_vocab.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
+src/routers/curation/region_profiles.py	1	in region_profiles.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
+src/routers/curation/train/catalog.py	1	in catalog.py: RUF001 intentional display glyph
+src/routers/embed.py	1	in embed.py: ARG001 parameter kept for the documented signature
+src/routers/search/__init__.py	4	in __init__.py: F401 importing the module registers its routes
+src/schemas/models.py	1	in models.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
+src/services/clustering/run.py	1	in run.py: N818 a refusal, not a fault
+src/services/curation/assist_loop/evaluate.py	1	in evaluate.py: N818 a control-flow signal, not an error
+src/services/curation/axis_copy.py	1	in axis_copy.py: F401 import triggers the cascade detector env resolution
+src/services/curation/bulk_ingest/sender.py	1	in sender.py: ARG002 interface method; this implementation does not need the argument
+src/services/curation/dataset_import/upload.py	1	in upload.py: SIM115 closed below
+src/services/curation/edit_history.py	1	in edit_history.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
+src/services/curation/item_scores/mistakenness.py	2	in mistakenness.py: ARG002 protocol uniformity; not embedding-based; ARG002 protocol uniformity
+src/services/curation/item_scores/uniqueness.py	2	in uniqueness.py: ARG002 protocol uniformity
+src/services/curation/strategy_defaults.py	2	in strategy_defaults.py: F401 registers the profile
+src/services/curation/worker_liveness.py	1	in worker_liveness.py: TID251 stdlib-only healthcheck CLI
+src/services/detection/profile_registry.py	3	in profile_registry.py: PLW0603 module-level registry, mirrors CurationConfig's singleton pattern; PLW0603 module-level cache set lazily
+src/services/labeling/vlm_endpoint_probe.py	1	in vlm_endpoint_probe.py: N818 internal control flow, not an error type
+src/services/labeling/vlm_models.py	1	in vlm_models.py: N818 documented public symbol
+src/services/labeling/vlm_pinning.py	3	in vlm_pinning.py: ARG002 protocol signature
+src/services/labeling/vlm_prompts.py	1	in vlm_prompts.py: E402 bottom-of-module import breaks a circular import
+src/services/projects/lifecycle.py	1	in lifecycle.py: E402 cycle with clone.py
+src/services/projects/registry.py	2	in registry.py: PLW0603 lazily-built module singleton
+tests/bench/test_run_baseline.py	1	in test_run_baseline.py: PLR0911 a fake HTTP handler: one return per route
+tests/conftest.py	1	in conftest.py: F401 bind the real functions first
+tests/curation/assist_queue.py	1	in assist_queue.py: B010 read by the usage test
+tests/curation/dataset_import/test_op_export.py	1	in test_op_export.py: B018 lock written above stays; now break a label
+tests/curation/test_probe_predictions.py	2	in test_probe_predictions.py: B010 the attribute is deliberately undeclared; see the comment above; B009 same undeclared attribute, read dynamically
+tests/curation/test_resolve_effective_default.py	1	in test_resolve_effective_default.py: F401 registers the profile
+tests/db/test_config_repo.py	1	in test_config_repo.py: B017,PT011 the unique constraint, whichever driver class wraps it
+tests/fixtures/postgres.py	1	in postgres.py: N818 named for the condition, not as an error class
+tests/projects/test_no_frozen_project_config.py	1	in test_no_frozen_project_config.py: PERF401 the append sits inside a multi-condition AST walk, not a plain filter
+tests/projects/test_project_delete_batched.py	1	in test_project_delete_batched.py: N818 a test double for a worker that dies mid-table
+tests/projects/test_route_scoping.py	1	in test_route_scoping.py: F401 assembling the app registers the global routes
+tests/release/test_acceptance_run.py	1	in test_acceptance_run.py: N815 http.server dispatches on these exact method names

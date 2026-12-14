@@ -213,9 +213,9 @@ def test_get_project_missing_raises_404(monkeypatch: pytest.MonkeyPatch) -> None
     reg = _registry_with(_record('cars'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
-    with pytest.raises(Exception) as excinfo:  # noqa: PT011 - HTTPException from api_error
+    with pytest.raises(HTTPException) as excinfo:
         _get('missing')
-    detail = excinfo.value.detail  # type: ignore[attr-defined]
+    detail = excinfo.value.detail
     parsed = ConfigErrorDetail.model_validate(detail)
     assert parsed.error == 'project_not_found'
 
