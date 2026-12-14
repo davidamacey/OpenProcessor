@@ -77,13 +77,21 @@ def test_the_revision_rewrites_stored_profiles_once_and_changes_nothing_else(
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for doc, expected in (
             (main_only, {'detectors': [MAIN]}),
-            (pair, {'detectors': [MAIN, {**SECOND, 'output': 'raw'}]}),
+            # 0010b writes the second detector as ``raw``; 0094 removes the key at the head of the chain
+            (pair, {'detectors': [MAIN, SECOND]}),
             (listed, {'detectors': [MAIN]}),
         ):
             body, sha = _row(conn, doc)
             assert body == expected
             assert sha == body_sha256(expected)
         assert _row(conn, other) == (pack_body, body_sha256(pack_body))
+        row = conn.execute(
+            'SELECT description FROM config_revisions WHERE config_id = %s', (pair,)
+        ).fetchone()
+        assert row is not None
+        note = row[0]
+        assert note is not None
+        assert 'removed from detector 2' in note
         # the append-only trigger is back on
         with pytest.raises(errors.IntegrityConstraintViolation, match='config_revision_immutable'):
             conn.execute(
