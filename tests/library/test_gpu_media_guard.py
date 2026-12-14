@@ -125,10 +125,10 @@ def test_every_module_that_runs_ffmpeg_is_classified() -> None:
     )
 
 
-@pytest.mark.parametrize(('path', 'kind'), sorted(USERS.items()))
+@pytest.mark.parametrize(
+    ('path', 'kind'), sorted((p, k) for p, k in USERS.items() if k != 'runner')
+)
 def test_each_caller_carries_the_evidence_of_its_kind(path: Path, kind: str) -> None:
-    if kind == 'runner':
-        return
     assert EVIDENCE[kind] in path.read_text(encoding='utf-8'), (
         f'{path.relative_to(SRC)} is classified {kind!r} but has no {EVIDENCE[kind]!r}'
     )

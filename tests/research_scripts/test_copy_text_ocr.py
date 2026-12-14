@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -9,11 +10,11 @@ from typing import Any
 import pytest
 
 
-HERE = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parents[2] / 'scripts' / 'research' / 'copy_text_ocr'
 sys.path.insert(0, str(HERE))
 
-import merge
-import score
+merge = importlib.import_module('merge')
+score = importlib.import_module('score')
 
 
 W, H = 1000, 1000

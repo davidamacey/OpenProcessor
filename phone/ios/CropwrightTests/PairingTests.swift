@@ -152,7 +152,7 @@ import Testing
     rig.model.cancelPairing()
     await waiting.value
     let seen = rig.directory.polls.count
-    try await Task.sleep(nanoseconds: 80_000_000)
+    try await Task.sleep(nanoseconds: 80_000_000)  // settle: a cancelled pairing polls no more
     #expect(rig.directory.polls.count == seen)
     #expect(rig.model.connect == .empty)
     #expect(rig.model.address.isEmpty)

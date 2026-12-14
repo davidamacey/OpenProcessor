@@ -270,10 +270,10 @@ describe('directUpload', () => {
     const ctl = new AbortController();
 
     const run = directUpload(mkReq(a, b), ctl.signal);
-    const settled = expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    const settled = run.catch((e: unknown) => e);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     ctl.abort();
-    await settled;
+    expect(await settled).toMatchObject({ name: 'AbortError' });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(finishDirectUpload).not.toHaveBeenCalled();

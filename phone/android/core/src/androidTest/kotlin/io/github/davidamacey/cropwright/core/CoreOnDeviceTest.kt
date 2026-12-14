@@ -54,6 +54,7 @@ class CoreOnDeviceTest {
 
   @Test
   fun installingTheVerifierTwiceChangesNothing() {
+    // smoke: a second install of the verifier does not throw
     PlatformVerifier.install(context)
     PlatformVerifier.install(context)
   }

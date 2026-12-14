@@ -73,11 +73,9 @@ def test_an_isolated_module_uses_no_stack_acting_helper(module: str) -> None:
 @pytest.mark.parametrize('module', sorted(classes.STACK_ACTING))
 def test_a_stack_acting_module_really_uses_one(module: str) -> None:
     source = (LIVE_DIR / f'{module}.py').read_text()
-    if stack_acting_uses(source):
-        return
     # Stack-wide assertions without a helper (all exports, the whole queue, the swap of the library's database
     # by a restore, the maintenance state a backup holds) are named here.
-    assert module in {
+    assert stack_acting_uses(source) or module in {
         'test_live_backup_cli',
         'test_live_models_promote',
         'test_live_restore',

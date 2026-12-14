@@ -126,6 +126,7 @@ _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test loo
 _.CLASS_SCOPES  # src/domain/access.py: the scope rule of each route class; read by tests/domain/test_access_catalogue.py (vulture scans without tests)
 _.ROUTE_CLASSES  # src/domain/access.py: the closed list of route classes; read by tests/domain/test_access_catalogue.py and tests/auth/test_route_access.py (vulture scans without tests)
 _.SESSION_REVOKED_LABELS  # src/domain/account_words.py: the served words of each session end reason; tests/domain/test_account_words.py checks that every reason has one (vulture scans without tests)
+_.pytest_collection_finish  # scripts/codegen/check_tier_matrix.py: the pytest plugin hook of its --ids collection; pytest calls it by name (-p check_tier_matrix)
 _.auth_flow  # src/services/curation/bulk_ingest/sender.py: httpx.Auth hook the HTTP client calls by name
 _.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source; tests/schemas/test_library_video_analysis_wire.py checks that every `ClipSource` has one (vulture scans without tests)
 _.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind; tests/schemas/test_library_video_analysis_wire.py checks that every `MediaKind` has one (vulture scans without tests)

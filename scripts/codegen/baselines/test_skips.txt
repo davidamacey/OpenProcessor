@@ -1,0 +1,80 @@
+# Skipped, xfailed and ignored tests (plan 20, G7): one line per file, the reason of its own sites; only shrinks.
+engine/crates/frame_engine/tests/golden_colour.rs	1	golden colour: ignored: needs the COCO profile corpus, kept out of the tree: set OP_TEST_ICC_CORPUS=DIR:RECORD
+engine/crates/frame_engine/tests/golden_linear_renditions.rs	3	golden linear renditions: ignored: ignored without a reason; owed to the wave: needs a GPU; owed to the wave: needs a GPU and OP_LINEAR_PHOTO_REFS made by frame_engine_pixel_goldens.py --photos
+engine/crates/frame_engine/tests/host_jpeg_extraneous.rs	1	host jpeg extraneous: ignored: needs a Samsung DNG preview named by OP_TEST_SAMSUNG_PREVIEW
+engine/crates/frame_engine/tests/linear_host.rs	1	linear host: ignored: owed to the wave: needs OP_LINEAR_PHOTO_REFS made by frame_engine_pixel_goldens.py --photos
+engine/crates/frame_engine/tests/poster_jpeg_header.rs	1	poster jpeg header: ignored: ignored without a reason; needs a CUDA card
+engine/crates/gpu_frame/src/cuda/tests.rs	5	tests: ignored: needs a card
+engine/crates/gpu_video/tests/set_v_demux.rs	1	set v demux: ignored: needs video set V on disk (OP_VIDEO_SET_V)
+frontend/e2e/live/test_data_agreement.py	7	data agreement: skips when: the live project has no clusters yet; nothing to agree on; backend serves no filter_specs for the regions tab right now; backend serves no enum filter_specs for the regions tab right now (and more)
+frontend/e2e/live/test_deep_link.py	1	deep link: skips when: no verify_rejected items in the live dataset right now
+frontend/e2e/live/test_live_video_on_map.py	1	live video on map: skips when: pytest.skip(f'project {live_library['slug']} has no video')
+frontend/e2e/live/test_live_video_page.py	1	live video page: skips when: pytest.skip(f'project {live_library['slug']} has no video')
+frontend/e2e/live/test_live_video_range.py	1	live video range: skips when: pytest.skip(f'project {live_library['slug']} has no video')
+frontend/e2e/live/test_map_renders.py	1	map renders: skips when: the project has no served map (no GPS photos, or a drop location policy)
+frontend/e2e/live/test_passkeys_live.py	1	passkeys live: skips when: pytest.skip(f'{name} is not set: run this file through scripts/bench/accounts_ev
+frontend/e2e/live/test_route_sweep.py	3	route sweep: skips when: this deployment serves no region profile; the project has no served map (no GPS photos, or a drop location policy); pytest.skip(f'{pattern}: {route.reason}')
+frontend/e2e/live/test_ui_label_train.py	1	ui label train: skips when: pytest.skip(f'set OP_UI_ACCEPTANCE_STAGE={stage} (and OP_UI_ACCEPTANCE_RUN) to r
+frontend/e2e/stubbed/library/test_video_on_map.py	1	video on map: skips when: MediaSource.isTypeSupported("video/mp4; codecs=avc1.640028") is false in this browser build (no H.264): run wi
+phone/ios/CropwrightUITests/HDR/HdrUITests.swift	1	HdrUITests: skip site of swift test
+phone/ios/CropwrightUITests/HDR/LiveTextUITests.swift	1	LiveTextUITests: skip site of swift test
+tests/bench/test_eval_api_exif.py	1	eval api exif: skips when: exiftool is not installed
+tests/bench/test_gpu_decode_kernels.py	1	gpu decode kernels: skips when: torch
+tests/bench/test_library_eval_video.py	3	library eval video: skips when: needs the ffmpeg CLI on the PATH; needs the ffprobe CLI on the PATH; webvtt
+tests/bench/test_library_eval_video_poster.py	6	library eval video poster: skips when: needs the ffmpeg CLI on the PATH; numpy; PIL.Image
+tests/bench/test_sqlaudit_load_plan.py	1	sqlaudit load plan: skips when: locust is a bench-only package (requirements-bench.txt)
+tests/codegen/test_cargo_affected.py	1	cargo affected: skips when: no cargo toolchain on this host
+tests/codegen/test_check_duplication.py	1	check duplication: skips when: frontend npm ci not run
+tests/codegen/test_check_frontend_complexity.py	1	check frontend complexity: skips when: frontend npm ci not run
+tests/compose/test_app_member_env.py	1	app member env: skips when: docker CLI not installed
+tests/compose/test_app_run_script_inputs.py	1	app run script inputs: skips when: docker CLI not installed
+tests/compose/test_db_secret_mounts.py	2	db secret mounts: skips when: docker CLI not installed
+tests/compose/test_harness_s3_overlay.py	1	harness s3 overlay: skips when: docker CLI not installed
+tests/compose/test_home_overlay.py	1	home overlay: skips when: docker CLI not installed
+tests/compose/test_images_build_and_overlays.py	3	images build and overlays: skips when: no docker CLI; no make; docker compose plugin unavailable
+tests/compose/test_init_process.py	1	init process: skips when: docker CLI not installed
+tests/compose/test_local_s3_profile.py	1	local s3 profile: skips when: docker CLI not installed
+tests/compose/test_overlay_render.py	2	overlay render: skips when: docker CLI not installed; docker compose plugin unavailable
+tests/compose/test_scale_render.py	1	scale render: skips when: docker CLI not installed
+tests/compose/test_vlm_service_command.py	2	vlm service command: skips when: no docker CLI; docker compose plugin unavailable
+tests/curation/test_export_dataset_golden.py	1	export dataset golden: skips when: golden regenerated
+tests/curation/test_probe_head_selection.py	1	probe head selection: skips when: torch
+tests/curation/test_region_eval_evaluate_golden.py	1	region eval evaluate golden: skips when: golden regenerated
+tests/db/test_field_presence_plans.py	1	field presence plans: skips when: the gate reads one project as it is
+tests/db/test_label_op_reads_plans.py	1	label op reads plans: skips when: the gate reads one project as it is
+tests/db/test_refresh_reads_plans.py	1	refresh reads plans: skips when: the gate reads one project as it is
+tests/deploy/test_helm_chart.py	1	helm chart: skips when: helm is not installed (the hook fails without it)
+tests/deploy/test_listings.py	1	listings: skips when: packer is not installed (the hook fails without it)
+tests/domain/test_query_language.py	1	query language: skips when: lingua
+tests/domain/test_query_sentence.py	1	query sentence: skips when: dateparser
+tests/installer/test_compose_config_parse.py	2	compose config parse: skips when: docker CLI not installed; pytest.skip(f'docker compose config unavailable: {result.stderr[:200]}')
+tests/installer/test_data_dir.py	2	data dir: skips when: docker CLI not installed; docker compose plugin unavailable
+tests/installer/test_image_names.py	1	image names: skips when: needs the docker CLI
+tests/installer/test_model_cache_option.py	1	model cache option: skips when: root can write anywhere
+tests/library/test_render_clips.py	1	render clips: skips when: no ffmpeg on this host
+tests/library/test_render_graph_ffmpeg.py	1	render graph ffmpeg: skips when: no ffmpeg on this host
+tests/library/test_render_job.py	1	render job: skips when: no ffmpeg on this host
+tests/library/test_render_music.py	1	render music: skips when: needs ffmpeg and setpriv (the render image has both)
+tests/library/test_render_on_bucket.py	1	render on bucket: skips when: no ffmpeg on this host
+tests/library/test_search_text.py	1	search text: skips when: lingua
+tests/library/test_storyboard_job.py	2	storyboard job: skips when: needs the ffmpeg CLI on the PATH
+tests/library/test_understand_language.py	1	understand language: skips when: lingua
+tests/live/test_live_embedding_state.py	1	live embedding state: skips when: diverse ordering is not enabled on this harness
+tests/live/test_live_generic_detector.py	3	live generic detector: skips when: no region profile is active on this harness; no region rows seeded; pytest.skip(f'region edit refused on this harness: {r.status_code}')
+tests/live/test_live_served_facts.py	1	live served facts: skips when: projection disabled (OP_VIZ_PROJECTION_ENABLED unset)
+tests/models/test_pt_structural_check.py	1	pt structural check: skips when: torch
+tests/research_scripts/test_bench3_overlay.py	2	bench3 overlay: skips when: pytest.mark.skipif(_tag_triton_command() is None, reason=f'tag {TAG} is not in t
+tests/research_scripts/test_cluster_growth_replay.py	1	cluster growth replay: skips when: tritonclient
+tests/research_scripts/test_idle_captions.py	1	idle captions: skips when: PIL
+tests/research_scripts/test_plate_detector.py	1	plate detector: skips when: scipy
+tests/research_scripts/test_reid_screen.py	5	reid screen: skips when: torch
+tests/research_scripts/test_scan_privlib_bursts.py	1	scan privlib bursts: skips when: exiftool is not installed
+tests/research_scripts/test_sentence_parser.py	3	sentence parser: skips when: dateparser
+tests/scripts/test_print_rules.py	2	print rules: skips when: no TrueType font on this host: pdfium cannot extract text without one
+tests/test_compose_gateway.py	1	compose gateway: skips when: docker CLI not installed
+tests/test_compose_ui_bind.py	1	compose ui bind: skips when: docker CLI not installed
+tests/test_export_scrfd_onnx.py	2	export scrfd onnx: skips when: onnx; onnxruntime
+tests/test_job_kinds_contract.py	1	job kinds contract: skips when: an OP_JOB_* variable is set; the hook runs the generator with a clean env
+tests/test_monitoring_config.py	2	monitoring config: skips when: docker CLI not installed; docker compose plugin unavailable
+tests/test_pe_download_weights.py	1	pe download weights: skips when: huggingface_hub
+tests/test_validate_pytorch_model_restricted.py	2	validate pytorch model restricted: skips when: torch; ultralytics

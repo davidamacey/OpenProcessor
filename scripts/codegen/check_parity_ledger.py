@@ -15,6 +15,11 @@ The replacement says what now proves the behaviour, in one of five forms:
 * ``python: <test id>``  a Python test that exists: the test was renamed, or another test took
   its assertions over (the id must name a test function that is in the tree)
 
+A replacement that names a test must name one that RUNS (plan 20, G11): a ``rust:`` target that is
+``#[ignore]``d outside a card device file, or sits in a test target whose cargo feature no tier of
+``scripts/test/tiers.toml`` switches on, and a ``python:`` target whose markers put it in no tier, are
+refused: a row that points at a test nothing runs is a proof that never executes.
+
 Which tests were deleted comes from git: the staged change by default, or two commits
 (``--between A B``, for a sweep over a merged range). A test counts as deleted when its
 ``(class, function)`` is gone from its file; moving a file with the names unchanged is not a deletion.
@@ -27,11 +32,13 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import functools
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -56,10 +63,16 @@ def git(root: Path, *args: str) -> str:
     return done.stdout
 
 
+@functools.cache
+def parsed(source: str, path: str) -> ast.Module:
+    """One parse per module text: a ledger of thousands of rows names a few hundred files."""
+    return ast.parse(source, filename=path)
+
+
 def test_ids_in(source: str, path: str) -> set[tuple[str, str]]:
     """``(class, function)`` of every test function in a module; class is '' at module level."""
     found: set[tuple[str, str]] = set()
-    tree = ast.parse(source, filename=path)
+    tree = parsed(source, path)
 
     def walk(body: list[ast.stmt], owner: str) -> None:
         for node in body:
@@ -150,7 +163,7 @@ def defined(root: Path, test_id: str) -> bool:
         return False
 
 
-def check_replacement(root: Path, row: Row) -> str | None:
+def check_replacement(root: Path, row: Row, view: TierView) -> str | None:
     text = row.replacement
     if not text.startswith(FORMS):
         return f'{row.where}: replacement must start with one of {", ".join(FORMS)}'
@@ -159,18 +172,162 @@ def check_replacement(root: Path, row: Row) -> str | None:
     if not body:
         return f'{row.where}: "{form}:" needs content'
     if form == 'rust':
-        path, _, name = body.partition('::')
-        file = root / path
-        if not name or not file.is_file() or f'fn {name}' not in file.read_text(encoding='utf-8'):
-            return f'{row.where}: no Rust test {body} (want <path>::<name> of a file holding `fn <name>`)'
-    elif form == 'contract':
-        if not (root / body.split()[0]).is_file():
-            return f'{row.where}: {body.split()[0]} is not a contract file in the tree'
-    elif form == 'diff':
+        return check_rust(root, row, body, view)
+    if form == 'contract' and not (root / body.split()[0]).is_file():
+        return f'{row.where}: {body.split()[0]} is not a contract file in the tree'
+    if form == 'diff':
         return check_diff(root, row, body)
-    elif form == 'python' and not defined(root, body):
-        return f'{row.where}: no Python test {body} in the tree (want <path>::<name>)'
+    if form == 'python':
+        return check_python(root, row, body, view)
     return None
+
+
+def check_rust(root: Path, row: Row, body: str, view: TierView) -> str | None:
+    path, _, name = body.partition('::')
+    file = root / path
+    if not name or not file.is_file() or f'fn {name}' not in file.read_text(encoding='utf-8'):
+        return (
+            f'{row.where}: no Rust test {body} (want <path>::<name> of a file holding `fn <name>`)'
+        )
+    return rust_target_problem(view, row, path, name)
+
+
+def check_python(root: Path, row: Row, body: str, view: TierView) -> str | None:
+    if not defined(root, body):
+        return f'{row.where}: no Python test {body} in the tree (want <path>::<name>)'
+    if view.available:
+        path = body.partition('::')[0]
+        view.python_marks[body] = (row.where, python_target_markers(view.text(path), path, body))
+    return None
+
+
+class TierView:
+    """What the tiers run, read once per check (a ledger has thousands of rows).
+
+    ``available`` is false in a tree with no tier list (a scratch tree of a test), where nothing is checked."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.tiers_path = root / 'scripts' / 'test' / 'tiers.toml'
+        self.available = self.tiers_path.is_file() and (root / 'pyproject.toml').is_file()
+        self._features: tuple[Any, set[tuple[str, str]]] | None = None
+        self._texts: dict[str, str] = {}
+        self.python_marks: dict[str, tuple[str, list[str]]] = {}
+
+    def text(self, rel: str) -> str:
+        if rel not in self._texts:
+            self._texts[rel] = (self.root / rel).read_text(encoding='utf-8')
+        return self._texts[rel]
+
+    def features(self) -> tuple[Any, set[tuple[str, str]]]:
+        """The cargo workspace and the ``(crate, feature)`` pairs some tier switches on."""
+        if self._features is None:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            sys.path.insert(0, str(REPO_ROOT / 'scripts' / 'test'))
+            import _rust_features
+            import tiers as tier_list
+
+            workspace = _rust_features.Workspace(self.root)
+            tiers = tier_list.load(self.tiers_path)
+            self._features = (
+                workspace,
+                workspace.closure(_rust_features.features_of_tiers(self.root, tiers)),
+            )
+        return self._features
+
+    def unselected_python(self) -> list[str]:
+        """Problems for the ``python:`` targets whose markers no tier selects (one pass over all of them)."""
+        if not self.python_marks:
+            return []
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import check_tier_matrix
+
+        tiers = check_tier_matrix.tier_list.load(self.tiers_path)
+        orphans, _ = check_tier_matrix.assign_ids(
+            self.root, tiers, {test_id: marks for test_id, (_, marks) in self.python_marks.items()}
+        )
+        return [
+            f'{self.python_marks[test_id][0]}: {test_id} carries the markers '
+            f'{self.python_marks[test_id][1] or "none"}, which no tier of scripts/test/tiers.toml '
+            'selects, so nothing runs it'
+            for test_id in orphans
+        ]
+
+
+def _attributes_above(text: str, name: str) -> str:
+    """The attribute lines directly above ``fn <name>`` (``#[test]``, ``#[ignore = ...]``, doc comments)."""
+    lines = text.splitlines()
+    index = next(i for i, line in enumerate(lines) if re.search(rf'\bfn {re.escape(name)}\b', line))
+    above: list[str] = []
+    for line in reversed(lines[:index]):
+        if not line.strip().startswith(('#[', '//')):
+            break
+        above.append(line)
+    return '\n'.join(above)
+
+
+def rust_target_problem(view: TierView, row: Row, path: str, name: str) -> str | None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _rust_features
+    import check_device_tests
+
+    text = view.text(path)
+    if '#[ignore' in _attributes_above(text, name) and not check_device_tests.uses_card(text):
+        return (
+            f'{row.where}: {path}::{name} is #[ignore]d and {path} is no card device file, '
+            'so no tier runs it'
+        )
+    parts = path.split('/')
+    if (
+        not view.available
+        or len(parts) < 5
+        or parts[3] not in {'tests', 'benches'}
+        or not (view.root / _rust_features.CRATES_DIR / parts[2] / 'Cargo.toml').is_file()
+    ):
+        return None
+    workspace, on = view.features()
+    crate = parts[2]
+    needed = _rust_features.features_gating_test(
+        workspace, crate, '/'.join(parts[3:]), text
+    ) | _rust_features.cfg_features(text)
+    missing = sorted(f for f in needed if (crate, f) not in on)
+    if missing:
+        return (
+            f'{row.where}: {path}::{name} needs the cargo feature(s) {", ".join(missing)} of {crate}, '
+            'which no tier of scripts/test/tiers.toml switches on'
+        )
+    return None
+
+
+def _marker_names(node: ast.AST) -> set[str]:
+    return {
+        n.attr
+        for n in ast.walk(node)
+        if isinstance(n, ast.Attribute) and ast.unparse(n.value) in {'pytest.mark', 'mark'}
+    }
+
+
+def python_target_markers(source: str, path: str, test_id: str) -> list[str]:
+    """The pytest marker names a test carries in its own source: the module's ``pytestmark``, its classes, itself."""
+    *owners, function = test_id.partition('::')[2].split('::')
+    body: list[ast.stmt] = parsed(source, path).body
+    names: set[str] = set()
+    for node in body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == 'pytestmark' for t in node.targets
+        ):
+            names |= _marker_names(node.value)
+    for owner in owners:
+        cls = next(n for n in body if isinstance(n, ast.ClassDef) and n.name == owner)
+        names |= {m for d in cls.decorator_list for m in _marker_names(d)}
+        body = cls.body
+    func = next(
+        n
+        for n in body
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == function
+    )
+    names |= {m for d in func.decorator_list for m in _marker_names(d)}
+    return sorted(names)
 
 
 def check_diff(root: Path, row: Row, body: str) -> str | None:
@@ -191,6 +348,7 @@ def check_diff(root: Path, row: Row, body: str) -> str | None:
 
 def ledger_problems(root: Path) -> tuple[list[Row], list[str]]:
     rows, problems = read_rows(root)
+    view = TierView(root)
     seen: dict[str, str] = {}
     for row in rows:
         if row.test_id in seen:
@@ -198,10 +356,10 @@ def ledger_problems(root: Path) -> tuple[list[Row], list[str]]:
         seen[row.test_id] = row.where
         if defined(root, row.test_id):
             problems.append(f'{row.where}: {row.test_id} still exists, so it needs no row')
-        replacement_problem = check_replacement(root, row)
+        replacement_problem = check_replacement(root, row, view)
         if replacement_problem:
             problems.append(replacement_problem)
-    return rows, problems
+    return rows, problems + view.unselected_python()
 
 
 def main(argv: list[str] | None = None) -> int:

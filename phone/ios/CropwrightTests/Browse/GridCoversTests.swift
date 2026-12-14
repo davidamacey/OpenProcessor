@@ -87,7 +87,7 @@ private final class ScriptedCovers: CoverSource, @unchecked Sendable {
     source.pending = false
     #expect(await eventually { !grid.coverOf("a").coversWhole })
     let settledAt = source.calls.count
-    try await Task.sleep(for: .milliseconds(100))
+    try await Task.sleep(for: .milliseconds(100))  // settle: a settled answer is not asked again
     #expect(source.calls.count == settledAt)
   }
 

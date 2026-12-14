@@ -61,6 +61,7 @@ class ConfirmBridgeTest {
 
   @Test
   fun anAnswerWithNoQuestionIsIgnored() {
+    // smoke: delivering an answer nobody asked for does not throw
     ConfirmBridge().deliver(true)
   }
 }

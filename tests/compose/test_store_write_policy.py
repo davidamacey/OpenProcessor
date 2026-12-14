@@ -143,11 +143,9 @@ def test_every_consumer_of_a_store_writing_kind_mounts_the_store_read_write(kind
     )
 
 
-@pytest.mark.parametrize('kind', sorted(k for k in KINDS if k in _handlers()))
+@pytest.mark.parametrize('kind', sorted(k for k in KINDS if k in _handlers() and _writes(k)))
 def test_a_kind_that_writes_through_the_rooted_store_declares_where(kind: str) -> None:
     writes = _writes(kind)
-    if not writes:
-        return
     assert KINDS[kind].writes_store or kind in PROJECTS_ROOT_WRITERS, (
         f'{kind} calls {sorted(writes)}: set writes_store=True on its JobKind (it writes the store), or '
         'list it in PROJECTS_ROOT_WRITERS with the folder it writes'
