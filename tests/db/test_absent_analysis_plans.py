@@ -13,11 +13,9 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, ledger, library, neighbour
-from sqlalchemy.dialects import postgresql
+from _site_plan import assert_plan, connect, plan_of
 
 from src.db.repos import absent_analysis
 from src.domain.staged_analysis import STAGE_OFF_REASON
@@ -39,9 +37,7 @@ def planned(pg):
     from _research_seed import make_project
     from _storage_seed import analyser
 
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         project = make_project(conn, f'ab-{uuid.uuid4().hex[:8]}')
         library(conn, project)
         det = analyser(conn, 'face_detector')
@@ -62,12 +58,6 @@ def planned(pg):
         yield Planned(conn, project)
 
 
-def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    values = {**compiled.params, **params}
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), values).fetchall())
-
-
 def photo_keys(p: Planned) -> list[int]:
     return [
         r[0]
@@ -86,21 +76,21 @@ def test_a_statement_is_planned_for_every_kind_that_has_a_basis() -> None:
 def test_the_page_of_photos_with_no_row_reads_the_photos_in_key_order_and_the_ledger_by_key(
     planned: Planned, kind: str
 ) -> None:
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         absent_analysis.PAGES[kind],
         {'project': planned.project, 'kind': kind, 'after': 0, 'n': 5_000},
     )
-    assert 'ix_photos_project_photo' in plan or 'pk_photos' in plan, plan
-    assert 'pk_analysis_ledger' in plan, plan
-    assert 'Seq Scan on analysis_ledger' not in plan, plan
-    assert 'Seq Scan on photo_signals' not in plan, plan
-    assert 'JIT' not in plan, plan
+    assert_plan(
+        plan,
+        ('ix_photos_project_photo|pk_photos', 'pk_analysis_ledger'),
+        never_scanned=('analysis_ledger', 'photo_signals'),
+    )
 
 
 @pytest.mark.parametrize('kind', ['face_expressions', 'focus_grid'])
 def test_the_lookup_of_a_chunk_reads_the_ledger_by_key(planned: Planned, kind: str) -> None:
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         absent_analysis.AMONG[kind],
         {
@@ -110,6 +100,4 @@ def test_the_lookup_of_a_chunk_reads_the_ledger_by_key(planned: Planned, kind: s
             'stage_off': STAGE_OFF_REASON,
         },
     )
-    assert 'pk_analysis_ledger' in plan, plan
-    assert 'Seq Scan on analysis_ledger' not in plan, plan
-    assert 'Seq Scan on photo_signals' not in plan, plan
+    assert_plan(plan, ('pk_analysis_ledger',), never_scanned=('analysis_ledger', 'photo_signals'))

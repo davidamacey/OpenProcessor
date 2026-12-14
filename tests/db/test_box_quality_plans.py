@@ -7,14 +7,12 @@ a sequential scan.
 
 from __future__ import annotations
 
-import re
 import uuid
 from typing import Any
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
+from _site_plan import assert_plan, connect, plan_of
 from _storage_seed import analyser
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -28,7 +26,7 @@ ROWS = 20_000
 
 @pytest.fixture(scope='module')
 def plan_project(pg: Any) -> Any:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         project = new_project(conn)
         seed_items(conn, project, rows=ROWS)
         detector = analyser(conn, 'detector', 'plans.boxes', '1')
@@ -46,12 +44,10 @@ def plan_project(pg: Any) -> Any:
 def _plan(pg: Any, project: uuid.UUID, **fields: object) -> str:
     sql = item_filter_sql(ItemFilter(**fields), FilterScope())
     statement = (
-        'EXPLAIN SELECT s.item_key FROM item_state s WHERE s.project_id = %(flt_project)s AND '
-        + re.sub(r':([A-Za-z_]\w*)', r'%(\1)s', sql.where)
+        'SELECT s.item_key FROM item_state s WHERE s.project_id = :flt_project AND ' + sql.where
     )
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        rows = app_explain(conn, statement, {**sql.params, 'flt_project': project}).fetchall()
-    return '\n'.join(r[0] for r in rows)
+    with connect(pg) as conn:
+        return plan_of(conn, statement, {**sql.params, 'flt_project': project})
 
 
 @pytest.mark.parametrize(
@@ -61,4 +57,4 @@ def test_a_box_quality_filter_never_scans_detections_sequentially(
     pg: Any, plan_project: Any, field: str, value: float
 ) -> None:
     plan = _plan(pg, plan_project, **{field: value})
-    assert 'Seq Scan on detections' not in plan, plan
+    assert_plan(plan, never_scanned=('detections',))
