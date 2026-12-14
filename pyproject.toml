@@ -537,10 +537,16 @@ addopts = [
 # that the default becomes "function"; every async fixture here is function-scoped, so pin it
 # (https://pytest-asyncio.readthedocs.io/en/stable/reference/configuration.html).
 asyncio_default_fixture_loop_scope = "function"
-# Seconds per test: three times the slowest offline test (124 s measured under 6 parallel workers).
-timeout = 400
-# The signal timeout above reports only the main thread; a test still running at 300 s also dumps
-# every thread's stack (once, nothing is killed), so a hang names the frame it waits in.
+# Seconds per test for a Docker-free unit test, setup and teardown included: the slowest of them took 95 s
+# at 16 workers on a host at load 80 to 100 (13 Dec). The tiers and the tests that need more get 400 s
+# from tests/fixtures/timeout_budgets.py (a tier marker, the installer folder) or a `timeout` marker of
+# their own; a stuck test ends in two minutes, by name, instead of holding a worker for nearly seven.
+timeout = 120
+# The signal method (the default where SIGALRM exists) fails the test where it stands and the worker goes
+# on; stated here because the thread method would end the whole worker. pytest-timeout README, "Signal".
+timeout_method = "signal"
+# A test of the 400 s budget still running at 300 s also dumps every thread's stack (once, nothing is
+# killed), so a hang names the frame it waits in.
 faulthandler_timeout = 300
 markers = [
     "integration: tests that exercise several components together (no live stack required)",
