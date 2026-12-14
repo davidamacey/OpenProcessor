@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
 
 from scripts.bench import scale_run as sr
 from scripts.bench.footprint import sample as fs
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def test_stop_count_is_absolute_from_final_total() -> None:
@@ -89,21 +83,14 @@ def test_the_sampler_exists_once_in_the_footprint_package() -> None:
     assert not hasattr(sr, 'io_stall_fields')
 
 
-def test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file(tmp_path: Path) -> None:
-    f = tmp_path / 'io'
-    f.write_text(
-        'some avg10=1.00 avg60=0.50 avg300=0.10 total=2500000\n'
-        'full avg10=0.00 avg60=0.00 avg300=0.00 total=500000\n'
-    )
-    assert fs.io_stall_fields(f) == {'io_some_stall_s': 2.5, 'io_full_stall_s': 0.5}
-
-
 def test_markdown_table_has_the_run_numbers() -> None:
     s = sr.summarize(
         [{'ingested': 10, 'failed': 0, 'wall_s': 5.0}], [], total=10, baseline_img_s=2.0
     )
     md = sr.render_markdown('lbl', s, cluster_pass_s=42.0, db_bytes=2 * 1024**3)
-    assert '| lbl |' in md or 'lbl' in md
+    assert md.startswith('### lbl\n')
+    assert '| Measure | Value |\n|---|---|\n' in md
+    assert '| Throughput | 2.00 img/s' in md
     assert '2.00 img/s' in md
     assert '100 % of baseline' in md
     assert '42' in md

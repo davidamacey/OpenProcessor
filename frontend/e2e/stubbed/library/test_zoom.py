@@ -9,6 +9,7 @@ import re
 
 from browse_stub import serve_browse
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -84,9 +85,9 @@ def test_a_trackpad_pinch_zooms_and_the_browser_page_does_not(stub, page, app_ur
 def test_the_photo_on_screen_stays_in_view_when_the_zoom_changes(stub, page, app_url):
     live = _open(stub, page, app_url)
     first = page.get_by_test_id('photo-tile').first.get_attribute('data-image-id')
-    page.get_by_test_id('timeline-zoom').get_by_role('radio', name='Days').click()
+    with expect_handled(page, lambda r: '/library/timeline/locate' in r.url):
+        page.get_by_test_id('timeline-zoom').get_by_role('radio', name='Days').click()
     page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
-    page.wait_for_timeout(300)
     assert live.locates, 'the new zoom never asked where the photo on screen is'
     assert live.locates[-1]['image_id'] == [first]
     assert live.locates[-1]['granularity'] == ['day']

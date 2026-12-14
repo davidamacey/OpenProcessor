@@ -46,5 +46,9 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "syn
 tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
 tokio-stream = { workspace = true }
 
+[[bench]]
+name = "browse_hot_reads"
+harness = false
+
 [lints]
 workspace = true

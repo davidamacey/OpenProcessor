@@ -244,7 +244,6 @@ def _two_cliques(per_class: int = 8) -> tuple[np.ndarray, np.ndarray]:
 
 
 def test_leiden_cpm_separates_two_cliques_and_drops_a_lone_vector() -> None:
-    pytest.importorskip('leidenalg')
     x, _ = _two_cliques()
     x = np.vstack([x, dg.l2_normalize(np.array([[0, 0, 1.0, 1.0]]))])  # a vector near nobody
     part = dg.leiden_cpm_partition(x @ x.T, k=7, fraction=0.3)  # k = clique size - 1
@@ -256,7 +255,6 @@ def test_leiden_cpm_separates_two_cliques_and_drops_a_lone_vector() -> None:
 
 
 def test_ecg_separates_two_cliques_and_is_repeatable() -> None:
-    pytest.importorskip('igraph')
     x, _ = _two_cliques()
     first = pt.ecg_partition(x @ x.T, k=5, n_runs=8)
     assert len(set(first[:8])) == 1
@@ -268,7 +266,6 @@ def test_ecg_separates_two_cliques_and_is_repeatable() -> None:
 def test_ecg_is_repeatable_on_overlapping_blobs() -> None:
     # Louvain breaks ties with igraph's random number generator; unseeded, two runs on blobs
     # that overlap differ. The seed argument must fix them.
-    pytest.importorskip('igraph')
     rng = np.random.default_rng(2)
     x = dg.l2_normalize(rng.standard_normal((120, 6)) + np.repeat(np.eye(6)[:3], 40, axis=0) * 1.2)
     runs = [pt.ecg_partition(x @ x.T, k=10, n_runs=6, seed=4) for _ in range(4)]

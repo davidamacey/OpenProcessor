@@ -40,8 +40,9 @@ binary path.
 ## Running the offline test suite
 
 ```bash
-# The Docker-free tier: everything except the `live`, `families`, `db` and `native` markers (no Docker, no GPU)
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'
+# The Docker-free tier: everything except the `live`, `families`, `db` and `native` markers (no Docker, no GPU).
+# In parallel, as `make test` runs it: one worker per core, `--dist worksteal` (see "Parallel runs" below)
+.venv/bin/python -m pytest tests/ -q --no-cov -n 16 --dist worksteal -m 'not live and not families and not db and not native and not differential'
 
 # With coverage (also run in CI)
 .venv/bin/python -m pytest tests/ -q -m 'not live and not families and not db and not native and not differential' --cov=src --cov=scripts \
@@ -53,6 +54,25 @@ binary path.
 
 `pyproject.toml`'s `addopts` deselects the `live`, `families`, `db` and `native` markers by default, so
 a plain `pytest tests/` never touches Docker or the network.
+
+**Parallel runs.** Use `-n` equal to the cores you can give the run (`make test` takes `TEST_WORKERS`, default 16)
+and `--dist worksteal` (pytest-xdist 3.8,
+[Running tests across multiple CPUs](https://pytest-xdist.readthedocs.io/en/stable/distribution.html):
+tests start out spread evenly over the workers, and a worker that is nearly done steals queued tests from the
+others; the docs name it for tests of widely varying duration). The offline tier is that case: 45,000 tests, most under a millisecond, and 1,800 installer
+tests that each run the real installer script for seconds. The default `load` mode hands each worker a
+contiguous block of the collection and cannot take a block back, so the installer folder ended up on two
+workers while the other fourteen were idle; one run took 86 minutes at `-n 16` and was still going, replaying
+the schedulers on its per-test times gives 4,562 s for `load` against 2,260 s for `worksteal` (2,117 s is the
+floor, total test seconds over workers). Measured on a 16-core slice of the tier, `-n 16` was as fast as `-n 24` and
+`-n 8` took about 1.7 times longer, so give a worker to every core and no more: each extra worker collects the
+whole tree again (about two minutes of CPU) before it runs a test. Do not use `worksteal` with `-m db`: it splits
+a module over workers, and each rebuilds the module's seed (the db tier keeps `loadfile` on its own, see below).
+
+**Time limits.** A unit test has `timeout = 120` seconds (`pyproject.toml`, pytest-timeout's `signal` method: the
+test fails where it stands, the report names it and the worker goes on). The db, live, families, native, differential
+and gpu tiers, `tests/installer/` and `tests/export/` have 400 s, set once in `tests/fixtures/timeout_budgets.py`;
+one test that needs more carries its own `@pytest.mark.timeout(n)`, which that module never overrides.
 
 ### Test tiers
 
@@ -302,8 +322,8 @@ the choices.
 | Language | Formatter | Linter | Unused code | Config |
 |---|---|---|---|---|
 | Python | ruff format | ruff, mypy, bandit | vulture (`check_vulture.py`) | `pyproject.toml` |
-| TypeScript, Svelte | prettier | eslint, svelte-check | knip | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json` |
-| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` under `-D warnings`; cargo-shear for dependencies and unlinked files | `engine/rustfmt.toml`, `engine/Cargo.toml` (`[workspace.lints]`), `engine/clippy.toml`, `engine/deny.toml` |
+| TypeScript, Svelte | prettier | eslint, svelte-check (`noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false` in `tsconfig.json`) | knip, and `knip --production` for exports and files only tests use | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json`, `frontend/knip.production.jsonc` |
+| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` under `-D warnings`; `check_rust_unused_pub.py` for `pub` items nothing names; cargo-shear for dependencies and unlinked files | `engine/rustfmt.toml`, `engine/Cargo.toml` (`[workspace.lints]`), `engine/clippy.toml`, `engine/deny.toml` |
 | Swift | swift-format | SwiftLint | Periphery (Mac build host) | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
 | Kotlin | ktlint | Android Lint, compiler warnings as errors (detekt waits for a stable Kotlin 2.4 release) | the compiler, Android Lint | `phone/android/gradle/libs.versions.toml` |
 | C++ | clang-format | clang-tidy (image build) | none | `engine/video_engine/.clang-format`, `.clang-tidy` |
@@ -353,6 +373,10 @@ Never add a line to hide a new finding; fix it.
 | `frontend-prettier`, `frontend-eslint` | staged files under `frontend/` pass the app's own prettier and eslint (through `frontend/node_modules`; run `npm ci` in `frontend/` first, a missing install fails the hook instead of passing). svelte-check and vitest stay in CI and the gate |
 | ruff on `frontend/**/*.py` | the Playwright e2e suite and the docs-screenshot scripts are linted and formatted by the same ruff hooks as `src/`, with a short `per-file-ignores` block for test idioms (`pyproject.toml`) |
 | `frontend-knip` | no unused file, export or dependency in `frontend/` (whole-project, so it takes no file names; it runs `svelte-kit sync` first because the config extends the generated tsconfig) |
+| `frontend-knip-production` | `knip --production -c knip.production.jsonc`: with only the code that ships counted, no export or file that only tests use. A test seam production also calls is tagged `/** @internal */`; test support files are listed with `!` negations in `knip.production.jsonc`, and each exception there carries its reason |
+| `check_rust_unused_pub.py` | no `pub` Rust item that nothing under `engine/` (or, for the phone core's UniFFI surface, `phone/` Kotlin and Swift) names: rustc's `dead_code` cannot see a `pub` item of a library crate. Delete it, or make it private if only its own file uses it; `baselines/rust_unused_pub.txt` only shrinks. Not scanned: `engine/kernels/` (offline device crates), the bindgen output `libraw_sys/src/bindings.rs`, `engine/video_engine/` |
+| `check_unreferenced_files.py` | every tracked file of the resource areas (`scripts docs docker examples deploy monitoring config_templates tools pytorch_models data benchmarks export`) is named by a file that is itself reached, starting from source, tests, the Makefile, CI and the root configs. A tool or loader that reaches a file without its name (a Helm chart, a `.gitkeep`) is listed in `unreferenced_allowlist.txt` with the reason; the list only shrinks. `docs/benchmarks/` and `scripts/research/` are never scanned (research and benchmark data stay) |
+| `advisories-pip`, `advisories-npm` | at push (network): `pip-audit` over the pinned requirements files and `npm audit --audit-level=high` over the frontend and docs-site lock files, through `scripts/dev/audit_advisories.sh`, the same command as the `advisories` job of the Security Scan workflow (weekly too). An accepted vulnerability goes in `scripts/release/pip-audit-allowlist.txt` with its reason |
 | ruff `TID251` | `src/` reads the environment only through `src/config/env.py` (`env_str`, `env_int`, `env_float`, `env_bool`, `env_path`); a malformed value raises naming the variable |
 | `noqa-needs-reason` | every `# noqa: CODE` ends with `# <why>` |
 

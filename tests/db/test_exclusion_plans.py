@@ -33,12 +33,28 @@ from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
+    ALBUM_KEY_SQL,
+    AUDIT_SQL,
     DECIDED_PHOTOS_SQL,
+    DELETE_ALL_RULES_SQL,
+    DELETE_PERSON_RULES_SQL,
+    DELETE_RULE_SQL,
+    ENTITY_ID_SQL,
+    ENTITY_NAMES_SQL,
+    INSERT_RULE_SQL,
+    PERSON_MERGES_SQL,
+    RULE_COUNT_SQL,
     RULE_TALLIES_SQL,
+    UPDATE_RULE_SQL,
+    VIEW_REVISIONS_SQL,
     hidden_count_sql,
     hidden_months_sql,
+    hidden_photos_sql,
+    left_out_fingerprint_sql,
     rule_counts_sql,
+    shared_left_out_keys_sql,
     subset_sql,
+    tests_sql,
 )
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.queries.library_filter.time import grouped_buckets_sql
@@ -108,6 +124,12 @@ _HIDDEN = _hidden(_scope(2))
 _COUNTS, _DATE_COUNT = Binder(prefix='xr'), Binder(prefix='xd')
 _YEARLY = ActiveRule(_RULE_KEYS[2], 'annual_date', 'hide', {'month': 6, 'day': 5, 'span_days': 0})
 _YEARLY_COUNT = Binder(prefix='xy')
+_SHARED = Binder(prefix='xs')
+_LEFT_OUT = shared_left_out_keys_sql(_rules(2), _scope(2), _SHARED)
+_WRITTEN = {
+    'subject_kind': 'person', 'subject': '{}', 'level': 'hide', 'enabled': True, 'note': None,
+    'revision': 1, 'rule_id': None,
+}  # fmt: skip
 """The binders of the rule-count cases (``rule_counts_sql`` binds its values through them)."""
 
 
@@ -172,6 +194,30 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
     ('a face photo in view (the core face filter)', 'pk_photo_state',
      _built('SELECT f.face_key FROM faces f WHERE f.photo_key = ANY(CAST(%(keys)s AS bigint[])) AND '
             + _VIEW.on('f.photo_key')[0], dict(_VIEW.params))),
+    # the rules' own rows (200 of a library, so the project's unique key reads them) and the entities they name
+    # a library holds at most 200 rules: one page, read by the project's key or in one pass
+    ('rule count', '', _built(RULE_COUNT_SQL, {})),
+    ('view revisions of the enabled rules', 'uq_exclusion_rules_rule_id',
+     _built(VIEW_REVISIONS_SQL, {'levels': ['hide', 'block']})),
+    ('fingerprint of the person merges', 'ix_entity_state_list', _built(PERSON_MERGES_SQL, {})),
+    ('a new rule', '', _built(INSERT_RULE_SQL, _WRITTEN)),
+    ('an edited rule', 'pk_exclusion_rules',
+     _built(UPDATE_RULE_SQL, {'level': 'hide', 'enabled': True, 'note': None, 'rule_key': _RULE_KEYS[0], 'expected': 1})),
+    ('a deleted rule', 'pk_exclusion_rules', _built(DELETE_RULE_SQL, {'rule_key': _RULE_KEYS[0]})),
+    ('every rule deleted', '', _built(DELETE_ALL_RULES_SQL, {})),
+    ('the rules of the merged persons deleted', '',
+     _built(DELETE_PERSON_RULES_SQL, {'keys': [_PERSON]})),
+    ('audit of one rule', 'ix_exclusion_audit_rule', _built(AUDIT_SQL, {'rule_key': _RULE_KEYS[0], 'limit': 20})),
+    ('an album key by its wire id', 'uq_entities_entity_id',
+     _built(ALBUM_KEY_SQL, {'album_id': str(uuid.UUID(int=9))})),
+    ('the wire id of an entity', 'pk_entities', _built(ENTITY_ID_SQL, {'key': _PERSON})),
+    ('the names of entities', 'pk_entity_state', _built(ENTITY_NAMES_SQL, {'keys': [_PERSON]})),
+    ('the tests of one photo', 'pk_photo_state', _built(tests_sql(_VIEW.where[:2]), {**_VIEW.params, 'photo_key': 1})),
+    ('hidden photo keys of the candidates', 'ix_face_state_person_entity_key',
+     _built(hidden_photos_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
+    ('photo keys a share may leave out', 'ix_face_state_person_entity_key', _built(_LEFT_OUT, _SHARED.params)),
+    ('fingerprint of what a share leaves out', 'ix_face_state_person_entity_key',
+     _built(left_out_fingerprint_sql(_LEFT_OUT), _SHARED.params)),
 )  # fmt: skip
 
 

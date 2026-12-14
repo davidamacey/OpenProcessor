@@ -81,7 +81,8 @@ export function defaultSectionFor(kind: ProjectKind): ProjectSection {
 }
 
 /** The header's primary navigation of a workspace project, in order: the sections that have a
- *  nav entry. */
+ *  nav entry. The navigation spec pins the order.
+ *  @internal */
 export const PRIMARY_NAV: ReadonlyArray<{ section: ProjectSection; label: string }> =
   SECTION_TABLE.filter((r) => inNav(r, 'workspace')).map(({ section, label }) => ({
     section,

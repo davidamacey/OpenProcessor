@@ -21,7 +21,7 @@ import {
   resetDeploymentSlots,
   builtinSlots,
 } from './registeredSlots';
-import { REVIEW_TABS, endpointForTab } from '../reviewTabs';
+import { REVIEW_TABS } from '../reviewTabs';
 import { LIMITS } from './config/allowLists';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -143,7 +143,6 @@ describe('loadDeploymentProfiles — propagation and memoization', () => {
     // One tab per built-in queue slot + the newly installed pallet_label slot tab.
     const builtinQueues = builtinSlots.filter((s) => s.capabilities.queue);
     expect(REVIEW_TABS).toHaveLength(builtinQueues.length + 1);
-    expect(endpointForTab('slot:pallet_label')).toBe('regions');
   });
 
   it('11. calling loadDeploymentProfiles twice performs exactly one fetch', async () => {

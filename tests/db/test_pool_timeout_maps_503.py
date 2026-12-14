@@ -18,7 +18,7 @@ from src.db.session import async_session_factory
 pytestmark = pytest.mark.db
 
 
-def _app() -> FastAPI:
+def _app(holding: asyncio.Event | None = None) -> FastAPI:
     app = FastAPI()
     install_database_error_handlers(app)
     factory = async_session_factory()
@@ -27,6 +27,8 @@ def _app() -> FastAPI:
     async def hold() -> dict[str, str]:
         async with factory() as session:
             await session.execute(text('SELECT 1'))
+            if holding is not None:
+                holding.set()
             await asyncio.sleep(POOL_TIMEOUT_S + 3)
         return {'held': 'yes'}
 
@@ -44,10 +46,11 @@ async def test_an_exhausted_pool_answers_503_database_busy_within_the_timeout(
 ) -> None:
     monkeypatch.setenv('OP_DB_API_CONNECTIONS_TOTAL', '1')
     monkeypatch.setenv('WEB_CONCURRENCY', '1')
-    transport = httpx.ASGITransport(app=_app())
+    holding = asyncio.Event()
+    transport = httpx.ASGITransport(app=_app(holding))
     async with httpx.AsyncClient(transport=transport, base_url='http://t') as client:
         holder = asyncio.create_task(client.get('/hold'))
-        await asyncio.sleep(0.5)  # let the holder take the only connection
+        await asyncio.wait_for(holding.wait(), timeout=10)  # the holder has the only connection
         started = time.monotonic()
         response = await client.get('/query')
         waited = time.monotonic() - started
