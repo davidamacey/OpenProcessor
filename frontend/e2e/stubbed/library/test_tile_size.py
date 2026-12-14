@@ -1,6 +1,7 @@
 """The tile-size slider of every grid: it makes the tiles bigger and smaller without remounting, keeps
 the page small at the smallest size, asks for a stored rendition that is sharp at the tile's size (never
-the original), and the size is the person's, served: it survives a reload."""
+the original), and the size is the person's, served: it survives a reload. What a screen of tiles costs in
+bytes is measured by hand with `scripts/bench/tile_size_perf.py`, not here."""
 
 from __future__ import annotations
 

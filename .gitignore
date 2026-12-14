@@ -424,3 +424,6 @@ phone/ios/Generated/
 
 # The ONNX asset set an installed bundle carries (scripts/release/build_deploy_bundle.sh).
 /onnx_assets/
+
+# The host's real paths for the test round and the device tests (scripts/test/test_inputs.env.example names each).
+scripts/test/test_inputs.env

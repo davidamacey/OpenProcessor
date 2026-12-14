@@ -21,11 +21,6 @@ if TYPE_CHECKING:
 
 STORE_BUCKET = 'op-store-test'
 OVERLAYS = ('compose.s3.yml', 'compose.store-s3.yml')
-OVERLAYS_MISSING = (
-    'needs both S3 overlays: VERIFY_COMPOSE_OVERLAYS must name compose.s3.yml and '
-    'compose.store-s3.yml, so the stack keeps its store in the bucket '
-    '(docker/test/README.md, "The S3 overlay")'
-)
 
 
 def overlays_named(env: Mapping[str, str] | None = None) -> bool:

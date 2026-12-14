@@ -5,22 +5,13 @@
  * "Load older", "Show 7 more"), so a click-to-load control cannot come back. A plain sentence
  * that is not a control ("to see more suggestions") is not matched.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { stripComments } from '$lib/testing/sourceScan';
+import { sourceFiles, stripComments } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return sourceFiles(full);
-    if (/\.test\.ts$/.test(name) || !/\.(svelte|ts)$/.test(name)) return [];
-    return [full];
-  });
-}
 
 const ASKS_TO_LOAD =
   /\b(show|load|see)\s+more\b|\bload\s+older\b|\bshow\s+(\d+|\{[^}]*\}|\$\{[^}]*\})\s+more\b/i;
@@ -57,7 +48,7 @@ describe('no click-to-load control', () => {
   });
 
   it('has none in the product source', () => {
-    const found = sourceFiles(SRC).flatMap((file) =>
+    const found = sourceFiles(SRC, 'app').flatMap((file) =>
       clickToLoadControls(stripComments(readFileSync(file, 'utf-8'))).map(
         (c) => `${path.relative(SRC, file)}: ${c.replace(/\s+/g, ' ').slice(0, 100)}`,
       ),

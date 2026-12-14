@@ -23,7 +23,7 @@ timm==1.0.31  # required by open-clip-torch (MobileCLIP architecture)
 # The MediaPipe face landmarker converter (export/weights/face_landmarker.py, tflite_graph.py): LiteRT's generated
 # reader of the TFLite schema (ai_edge_litert.schema_py_generated) and its interpreter as the numeric reference.
 # No TensorFlow; its protobuf requirement is unconstrained, so protobuf==6.33.6 (requirements.txt) holds, and
-# ml_dtypes comes from the runtime set through onnx.
+# ml_dtypes comes from the runtime set through onnx. Its flatbuffers requirement is unpinned too: the ML set pins it
+# (requirements-ml.txt), so the export set must not repeat it.
 ai-edge-litert==2.4.1
-flatbuffers==25.12.19  # the schema reader's runtime; the version onnxruntime-gpu resolves in the ML set
 backports.strenum==1.2.8  # required by ai-edge-litert, pinned exact like the rest of the image

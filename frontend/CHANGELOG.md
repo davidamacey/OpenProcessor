@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Detector label on the processing screen no longer spans the whole row (its press area was 22 px high, under the 24 px target); only the words are pressed.
+
 - A Live Photo that cannot play says why in the server's own words (not "could not be played"), and pressing Live again asks
   the server again. A contract test now sends the first playback request through the real request builder and checks it
   against the served route, which fails while the route requires a `supported` list the empty first call cannot send.

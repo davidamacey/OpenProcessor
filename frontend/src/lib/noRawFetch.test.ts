@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 /**
  * Every network call goes through the API modules (`$lib/api*.ts`), which
@@ -10,17 +11,9 @@ import { describe, expect, it } from 'vitest';
  */
 const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return sourceFiles(full);
-    return /\.(ts|svelte)$/.test(name) && !/\.test\.ts$/.test(name) ? [full] : [];
-  });
-}
-
 describe('raw fetch', () => {
   it('is used only by the API modules', () => {
-    const offenders = sourceFiles(srcRoot)
+    const offenders = sourceFiles(srcRoot, 'app')
       .filter((f) => !/[\\/]lib[\\/]api[^\\/]*\.ts$/.test(f))
       .filter((f) => /\bfetch\(/.test(readFileSync(f, 'utf-8')))
       .map((f) => path.relative(srcRoot, f));

@@ -87,13 +87,23 @@ UNSURE = frozenset(
     }
 )
 
-# Needs the S3 overlay (docker/test/compose.s3.yml: a MinIO beside the stack and the OP_S3_*
-# settings on the services that read it). Unless ``VERIFY_COMPOSE_OVERLAYS`` names compose.s3.yml the module is
-# skipped by ``conftest.pytest_collection_modifyitems`` with that reason; it is classified in one
-# of the sets above as well.
+# Needs the S3 overlay (docker/test/compose.s3.yml: a MinIO beside the stack and the OP_S3_* settings on the
+# services that read it); the two bucket modules need the bucket store as well (compose.store-s3.yml). The
+# conftest marks each ``live_s3``: tier ``py-live-s3`` selects them, tier ``py-live`` deselects them, so no
+# module skips for want of the overlay. Each is classified in one of the sets above as well.
 NEEDS_S3_OVERLAY = frozenset(
-    {'test_live_s3_combine', 'test_live_s3_library', 'test_live_s3_sources'}
+    {
+        'test_live_bucket_media',
+        'test_live_bucket_store',
+        'test_live_s3_combine',
+        'test_live_s3_library',
+        'test_live_s3_sources',
+    }
 )
+
+# Needs direct upload on top of both S3 overlays (OP_UPLOAD_DIRECT=true and a public S3 address the test host
+# reaches). The conftest marks it ``live_direct``; tier ``py-live-s3`` selects it with the S3 modules.
+NEEDS_DIRECT_UPLOAD = frozenset({'test_live_direct_upload'})
 
 # Names whose use makes a module stack-acting: they stop, restart or kill a service, switch the
 # fake engine's mode, change replica or worker counts, or switch the fake VLM's mode.

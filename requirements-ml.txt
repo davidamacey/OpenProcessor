@@ -8,6 +8,7 @@
 # Mirrors the [project.optional-dependencies] `ml` extra in pyproject.toml.
 # Packages these pull in (polars, ultralytics-thop, ultralytics-platform, the CUDA libraries) are
 # not listed: pip resolves them and the stage's freeze records them.
+flatbuffers==26.12.11  # required, unpinned, by onnxruntime-gpu 1.30.0 and by ai-edge-litert 2.4.1 (requirements-export.txt): pinned here so the ML freeze names the release the export set builds on, and requirements-test.txt and the export image use the same one
 matplotlib==3.11.2  # required by Ultralytics and MLflow; scripts/curation/seed_docs_run_results.py
 onnxruntime-gpu==1.30.0  # probe_models.py, the bake-off; nvidia-modelopt 0.48 requires onnxruntime-gpu>=1.29,<1.31, so the ml and export images resolve one version
 opencv-python-headless==5.1.0.95  # the bake-off; Ultralytics needs OpenCV: the headless wheel, never the GUI one (see ultralytics-opencv-headless)
