@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies, binds_settings, rows_read
-from _library9_frame import LIBRARY_TABLES, library_frame, seed_library
+from _library9_frame import LIBRARY_TABLES, explain, library_frame, seed_library
 from _library_extras_seed import seed_extras
 from fixtures.seed_cache import Seed
 from psycopg.types.json import Jsonb
@@ -310,6 +310,16 @@ def assert_plan(
         assert re.search(rf'(?:{index})\b', plan), f'{index} is not in the plan:\n{plan}'
     for table in never_scanned:
         assert f'Seq Scan on {table}' not in plan, f'{table} is read in full:\n{plan}'
+
+
+def assert_statement_plan(
+    conn: Any, params: dict[str, Any], statement: str, table: str, index: str
+) -> None:
+    """:func:`assert_plan` of ``statement`` explained with ``params`` (``params['p']`` is the project it is bound
+    to): ``index`` (``a|b``: either) is read and ``table`` is never scanned."""
+    assert_plan(
+        explain(conn, statement, params, project=params['p']), (index,), never_scanned=(table,)
+    )
 
 
 # --- the function really runs, in a transaction that is rolled back (captured) ---

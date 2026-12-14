@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 import test_video_plans as video_plans
-from _library9_frame import assert_plan, explain, named
+from _library9_frame import explain, named
+from _site_plan import assert_statement_plan
 from fixtures.seed_cache import Seed
 
 from src.db.repos import analysers, video_track_places as places
@@ -69,7 +70,7 @@ def test_the_work_list_stays_on_the_key_index_when_most_videos_are_done(world) -
 def test_one_videos_clock_is_read_and_locked_by_the_unique_photo_key(world) -> None:
     """``places.lock_analysed_video``: one row by ``uq_library_videos_photo``."""
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {'photo': params['video'], 'project': params['p'], 'p': params['p']},
         named(places._CLOCK),
@@ -121,7 +122,7 @@ def test_the_ledger_rows_a_reset_forgets_are_deleted_by_their_primary_key(world)
         'keys': params['videos'][:10],
         'kinds': ['video_track_places', 'video_object_reads'],
     }
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         named(analysers._FORGET_KINDS),

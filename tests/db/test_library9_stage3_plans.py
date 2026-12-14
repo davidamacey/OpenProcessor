@@ -17,7 +17,6 @@ import pytest
 from _library9_frame import (
     LIBRARY_TABLES,
     SEED_PROJECT,
-    assert_plan,
     explain,
     explain_sql as _explain,
     library_frame,
@@ -28,6 +27,7 @@ from _library9_frame import (
     seeded_registry,
 )
 from _plan_seed import analyse
+from _site_plan import assert_statement_plan
 from fixtures.seed_cache import Seed
 
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts
@@ -103,7 +103,7 @@ def test_i1_the_undo_of_a_batch_finds_its_items_by_operation(planner) -> None:
 
     conn, params = planner
     named = {**params, 'project': params['p'], 'op': uuid.uuid4()}
-    assert_plan(
+    assert_statement_plan(
         conn, named, _named(FORGET_SQL), 'library_import_items', 'ix_library_import_items_op'
     )
 
@@ -187,7 +187,7 @@ def test_i1_what_the_library_serves_is_read_by_the_photo_state_primary_key(plann
 
     conn, params = planner
     named = {**params, 'keys': list(range(1, 400))}
-    assert_plan(conn, named, _named(SERVED_SQL), 'photo_state', 'pk_photo_state')
+    assert_statement_plan(conn, named, _named(SERVED_SQL), 'photo_state', 'pk_photo_state')
 
 
 POINTS = 4_417_512

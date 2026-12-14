@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE, app_explain, rows_read
-from _library9_frame import assert_plan, explain, named, planner_frame, psycopg_style, seed_planner
+from _library9_frame import explain, named, planner_frame, psycopg_style, seed_planner
+from _site_plan import assert_statement_plan
 from _storage_seed import analyser
 from _video_world import SEEDED
 from fixtures.seed_cache import Seed
@@ -71,7 +72,7 @@ def world(planner: tuple[Any, dict[str, Any]]) -> tuple[Any, dict[str, Any]]:
 
 def test_statement_1_the_videos_view_reads_the_partial_timeline_index_of_the_videos(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         "SELECT photo_key FROM photo_state WHERE project_id = %(p)s AND media_kind = 'video' "
@@ -85,7 +86,7 @@ def test_statement_2_the_video_facts_of_a_page_of_photos_are_read_by_their_uniqu
     world,
 ) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT photo_key, analysed_at, poster_t_s, duration_s FROM library_videos '
@@ -97,7 +98,7 @@ def test_statement_2_the_video_facts_of_a_page_of_photos_are_read_by_their_uniqu
 
 def test_statement_3_a_videos_frames_in_time_order_are_one_range_of_the_unique_index(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT video_frame_key, t_s, quality FROM video_frames WHERE photo_key = %(video)s '
@@ -109,7 +110,7 @@ def test_statement_3_a_videos_frames_in_time_order_are_one_range_of_the_unique_i
 
 def test_statement_5_the_text_lines_of_a_set_of_moments_are_read_by_their_frame_key(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT line_key, video_frame_key, text FROM text_lines WHERE video_frame_key = ANY(%(text_frames)s)',
@@ -120,7 +121,7 @@ def test_statement_5_the_text_lines_of_a_set_of_moments_are_read_by_their_frame_
 
 def test_statement_6_the_tracks_of_a_video_are_read_by_the_primary_key(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT track_no, start_s, end_s, exemplar_face_key, n_faces FROM video_face_tracks '
@@ -134,7 +135,7 @@ def test_statement_7_from_a_persons_faces_to_their_video_spans_reads_the_exempla
     world,
 ) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT photo_key, track_no, start_s, end_s FROM video_face_tracks '
@@ -153,7 +154,7 @@ def test_statement_8_the_caption_tracks_of_a_video_are_read_by_the_unique_key(wo
     conn, params = world
     for min_cues in (0, 1):
         bound = {**params, 'project': params['p'], 'photo': params['video'], 'min_cues': min_cues}
-        assert_plan(
+        assert_statement_plan(
             conn,
             bound,
             _own(video_captions.TRACKS_SQL),
@@ -161,7 +162,7 @@ def test_statement_8_the_caption_tracks_of_a_video_are_read_by_the_unique_key(wo
             'uq_video_captions_track',
         )
     ids = {**params, 'project': params['p'], 'keys': params['videos']}
-    assert_plan(conn, ids, _own(video_captions.IMAGE_IDS_SQL), 'photos', 'pk_photos')
+    assert_statement_plan(conn, ids, _own(video_captions.IMAGE_IDS_SQL), 'photos', 'pk_photos')
 
 
 def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_key(world) -> None:
@@ -169,7 +170,7 @@ def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_k
     from src.db.repos import video_highlight_reads
 
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'project': params['p'], 'keys': params['videos']},
         named(video_highlight_reads.SPANS_SQL),
@@ -183,7 +184,7 @@ def test_the_highlight_job_reads_a_videos_frames_as_one_range_of_the_unique_inde
     from src.db.repos import video_signal_reads
 
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'project': params['p'], 'photo': params['video'], 'cap': 50_000},
         _own(video_signal_reads.FRAMES_SQL),
@@ -199,7 +200,7 @@ def test_the_highlight_job_reads_a_videos_faces_by_the_photo_key_index(world) ->
     from src.domain.face_expressions import EYES_CLOSED_CUT
 
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'project': params['p'], 'photo': params['video'], 'cut': EYES_CLOSED_CUT},
         _own(video_signal_reads.FACES_SQL),
@@ -214,7 +215,7 @@ def test_the_highlight_job_reads_a_videos_caption_cues_through_the_track_index(w
     from src.db.repos import video_signal_reads
 
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'project': params['p'], 'photo': params['video'], 'cap': 50_000},
         _own(video_signal_reads.CUES_SQL),
@@ -239,10 +240,10 @@ def test_a_highlight_is_written_and_dropped_by_the_primary_key(world) -> None:
         'reasons': ['faces'],
         'method': 'rubric_v1',
     }
-    assert_plan(
+    assert_statement_plan(
         conn, bound, _own(video_highlights.SAVE_SQL), 'video_highlights', 'pk_video_highlights'
     )
-    assert_plan(
+    assert_statement_plan(
         conn, bound, _own(video_highlights.DROP_SQL), 'video_highlights', 'pk_video_highlights'
     )
 
@@ -261,7 +262,9 @@ def test_the_state_of_a_saved_copy_reads_the_newest_clip_job_of_the_video_by_the
         'scope': 'a' * 32,
         'window': video_clip_reads.WINDOW_S,
     }
-    assert_plan(conn, bound, _own(video_clip_reads.LATEST_SQL), 'jobs', 'ix_jobs_project_recent')
+    assert_statement_plan(
+        conn, bound, _own(video_clip_reads.LATEST_SQL), 'jobs', 'ix_jobs_project_recent'
+    )
 
 
 def test_the_trim_of_a_video_is_read_from_its_photo_state_by_the_primary_key(world) -> None:
@@ -326,7 +329,7 @@ def test_statement_12_a_video_frame_space_is_a_frame_space_and_its_exact_search_
 
 def test_statement_18_the_videos_with_a_class_are_a_keyset_page_of_the_class_index(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT DISTINCT photo_key FROM video_object_tracks WHERE project_id = %(p)s '
@@ -338,7 +341,7 @@ def test_statement_18_the_videos_with_a_class_are_a_keyset_page_of_the_class_ind
 
 def test_statement_19_the_object_tracks_of_a_video_are_read_by_the_primary_key(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT track_no, class_name, start_s, end_s, best_t_s, best_box, score FROM video_object_tracks '
@@ -352,7 +355,7 @@ def test_statement_20_the_kept_stills_of_a_video_and_of_a_set_of_faces_use_the_u
     world,
 ) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT video_frame_key, t_s, still_key FROM video_frames WHERE photo_key = %(video)s '
@@ -360,7 +363,7 @@ def test_statement_20_the_kept_stills_of_a_video_and_of_a_set_of_faces_use_the_u
         'video_frames',
         'uq_video_frames_time',
     )
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT video_frame_key, still_key FROM video_frames WHERE video_frame_key = ANY(%(frames)s)',
@@ -374,7 +377,7 @@ def test_statement_21_the_videos_along_a_track_walk_the_time_index_and_join_the_
 ) -> None:
     """V14: the wire id is the photo's ``image_id``, the trash is the photo's state, both by primary key."""
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT vp.image_id, v.path, v.start_utc, v.duration_s FROM library_videos v '
@@ -396,7 +399,7 @@ def test_statement_22_a_video_route_resolves_its_image_id_by_the_unique_photo_ke
     image = conn.execute(
         'SELECT image_id FROM photos WHERE project_id = %s LIMIT 1', (params['p'],)
     ).fetchone()
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'image': image[0] if image else uuid.uuid4()},
         'SELECT v.video_key, v.photo_key, ph.image_id, v.path FROM photos ph '
@@ -413,7 +416,7 @@ def test_statement_23_the_duration_of_a_page_of_tiles_is_read_by_the_unique_phot
 ) -> None:
     """The tile builder's left join to the video facts."""
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         params,
         'SELECT s.photo_key, lv.duration_s FROM photo_state s '
@@ -444,8 +447,8 @@ def test_v13_the_large_videos_list_walks_the_size_index_and_reads_each_trash_by_
         'cu_up': 'store/%',
         'cu_fold': 'source/%',
     }
-    assert_plan(conn, bound, _own(_VIDEOS), 'library_videos', 'ix_library_videos_size')
-    assert_plan(conn, bound, _own(_VIDEOS), 'photo_state', 'pk_photo_state')
+    assert_statement_plan(conn, bound, _own(_VIDEOS), 'library_videos', 'ix_library_videos_size')
+    assert_statement_plan(conn, bound, _own(_VIDEOS), 'photo_state', 'pk_photo_state')
 
 
 def test_v15_the_statistics_read_the_videos_through_their_photo_state_index(world) -> None:
@@ -453,9 +456,13 @@ def test_v15_the_statistics_read_the_videos_through_their_photo_state_index(worl
 
     conn, params = world
     bound = {**params, 'project': params['p']}
-    assert_plan(conn, bound, _own(VIDEOS_SQL), 'photo_state', 'ix_photo_state_videos')
-    assert_plan(conn, bound, _own(VIDEOS_SQL), 'library_videos', 'uq_library_videos_photo')
-    assert_plan(conn, bound, _own(SHOWN_VIDEOS_SQL), 'photo_state', 'ix_photo_state_videos')
+    assert_statement_plan(conn, bound, _own(VIDEOS_SQL), 'photo_state', 'ix_photo_state_videos')
+    assert_statement_plan(
+        conn, bound, _own(VIDEOS_SQL), 'library_videos', 'uq_library_videos_photo'
+    )
+    assert_statement_plan(
+        conn, bound, _own(SHOWN_VIDEOS_SQL), 'photo_state', 'ix_photo_state_videos'
+    )
 
 
 def test_v16_the_trash_counts_of_an_empty_read_the_trashed_photos_and_their_videos_by_index(
@@ -469,9 +476,9 @@ def test_v16_the_trash_counts_of_an_empty_read_the_trashed_photos_and_their_vide
     conn, params = world
     bound = {**params, 'w': dt.datetime.now(dt.UTC), 'watermark': dt.datetime.now(dt.UTC)}
     bound['cutoff'] = bound['w']
-    assert_plan(conn, bound, _own(_COUNTS), 'photo_state', 'ix_photo_state_trashed')
-    assert_plan(conn, bound, _own(PHOTO_COUNTS), 'photo_state', 'ix_photo_state_trashed')
-    assert_plan(conn, bound, _own(_EXPIRED), 'photo_state', 'ix_photo_state_trashed')
+    assert_statement_plan(conn, bound, _own(_COUNTS), 'photo_state', 'ix_photo_state_trashed')
+    assert_statement_plan(conn, bound, _own(PHOTO_COUNTS), 'photo_state', 'ix_photo_state_trashed')
+    assert_statement_plan(conn, bound, _own(_EXPIRED), 'photo_state', 'ix_photo_state_trashed')
 
 
 # --- V17: the statements that gained ``media_kind = 'photo'`` (lane L-VI1c) ---------------------------------
@@ -497,7 +504,9 @@ def test_statement_17_the_work_list_of_a_kind_pages_the_photos_by_the_project_ke
         'after': 0,
         'n': 100,
     }
-    assert_plan(conn, given, named(analysers._WORK_LIST), 'photos', 'ix_photos_project_photo')
+    assert_statement_plan(
+        conn, given, named(analysers._WORK_LIST), 'photos', 'ix_photos_project_photo'
+    )
 
 
 def test_statement_17_the_rerun_page_of_every_photo_walks_the_project_key_index(world) -> None:
@@ -507,7 +516,7 @@ def test_statement_17_the_rerun_page_of_every_photo_walks_the_project_key_index(
         "WHERE p.project_id = %(p)s AND p.media_kind = 'photo' AND p.photo_key > 0 "
         'ORDER BY p.photo_key LIMIT 200'
     )
-    assert_plan(conn, params, sql, 'photos', 'ix_photos_project_photo')
+    assert_statement_plan(conn, params, sql, 'photos', 'ix_photos_project_photo')
 
 
 def test_statement_17_the_rerun_page_of_failed_ledger_rows_starts_at_the_open_index(world) -> None:
@@ -518,7 +527,7 @@ def test_statement_17_the_rerun_page_of_failed_ledger_rows_starts_at_the_open_in
         "WHERE l.project_id = %(p)s AND l.kind = 'face_detector' AND l.state = ANY(ARRAY['failed']) "
         'AND l.photo_key > 0 ORDER BY l.photo_key LIMIT 200'
     )
-    assert_plan(conn, params, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_statement_plan(conn, params, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
 
 
 def test_statement_17_the_frame_reindex_total_counts_the_videos_by_the_project_index(world) -> None:
@@ -539,13 +548,13 @@ def test_v25_the_window_upsert_reads_its_frame_keys_and_the_track_base_by_key(wo
     conn, params = world
     bound = {**params, 'photo': params['video'], 'times': [1.0, 2.0, 3.0]}
     keys = _own(video_frames._FRAME_KEYS)
-    assert_plan(conn, bound, keys, 'video_frames', 'uq_video_frames_time')
+    assert_statement_plan(conn, bound, keys, 'video_frames', 'uq_video_frames_time')
     base = _own(video_frames._TRACK_BASE)
-    assert_plan(conn, bound, base, 'faces', 'ix_faces_video_track')
-    assert_plan(conn, bound, base, 'video_object_tracks', 'pk_video_object_tracks')
-    assert_plan(conn, bound, base, 'video_face_tracks', 'pk_video_face_tracks')
+    assert_statement_plan(conn, bound, base, 'faces', 'ix_faces_video_track')
+    assert_statement_plan(conn, bound, base, 'video_object_tracks', 'pk_video_object_tracks')
+    assert_statement_plan(conn, bound, base, 'video_face_tracks', 'pk_video_face_tracks')
     segment = _own(video_frames._SEGMENT_NEXT)
-    assert_plan(conn, bound, segment, 'video_frames', 'uq_video_frames_time')
+    assert_statement_plan(conn, bound, segment, 'video_frames', 'uq_video_frames_time')
 
 
 def test_v21_the_fresh_work_list_walks_the_open_ledger_backwards_and_reads_the_photo_by_key(
@@ -558,14 +567,15 @@ def test_v21_the_fresh_work_list_walks_the_open_ledger_backwards_and_reads_the_p
     conn, params = world
     bound = {**params, 'project': params['p'], 'before': 1 << 62, 'n': 50}
     sql = _own(reads.FRESH_SQL)
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
-    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
-    assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_statement_plan(conn, bound, sql, 'photos', 'pk_photos')
+    assert_statement_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
     # a waiting row is held back only while its copy's job is live: the copy row by its photo and mode, the job by
     # its key or among the open jobs (``ix_jobs_open``, revision 0055: only the queued, running, paused and
-    # interrupted rows, a few where the table holds every finished job)
-    assert_plan(conn, bound, sql, 'video_playables', 'uq_video_playables_photo_mode')
-    assert_plan(conn, bound, sql, 'jobs', 'pk_jobs|ix_jobs_open')
+    # interrupted rows, a few where the table holds every finished job) or ``ix_jobs_active`` (0097: the queued,
+    # running, paused and cancelling rows, the same few)
+    assert_statement_plan(conn, bound, sql, 'video_playables', 'uq_video_playables_photo_mode')
+    assert_statement_plan(conn, bound, sql, 'jobs', 'pk_jobs|ix_jobs_open|ix_jobs_active')
 
 
 def test_v21b_the_recheck_of_analysed_videos_walks_the_ledger_by_key_and_reads_each_video_and_photo_by_key(
@@ -585,8 +595,8 @@ def test_v21b_the_recheck_of_analysed_videos_walks_the_ledger_by_key_and_reads_e
         'max_side': MAX_FRAME_SIDE_PX,
     }
     sql = _own(reads.REFUSABLE_DONE_SQL)
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
-    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, bound, sql, 'photos', 'pk_photos')
 
 
 def test_v22_the_backlog_work_list_walks_the_videos_by_capture_time_and_reads_the_ledger_by_key(
@@ -605,10 +615,12 @@ def test_v22_the_backlog_work_list_walks_the_videos_by_capture_time_and_reads_th
         'n': 50,
     }
     sql = _own(reads.BACKLOG_SQL)
-    assert_plan(conn, dated, sql, 'photo_state', 'ix_photo_state_videos')
-    assert_plan(conn, dated, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, dated, sql, 'photo_state', 'ix_photo_state_videos')
+    assert_statement_plan(conn, dated, sql, 'analysis_ledger', 'pk_analysis_ledger')
     undated = {**params, 'project': params['p'], 'after_key': 1 << 62, 'n': 50}
-    assert_plan(conn, undated, _own(reads.UNDATED_SQL), 'photo_state', 'ix_photo_state_videos')
+    assert_statement_plan(
+        conn, undated, _own(reads.UNDATED_SQL), 'photo_state', 'ix_photo_state_videos'
+    )
 
 
 def test_v23_the_counts_read_the_videos_and_the_open_ledger_by_index(world) -> None:
@@ -619,8 +631,8 @@ def test_v23_the_counts_read_the_videos_and_the_open_ledger_by_index(world) -> N
     conn, params = world
     bound = {**params, 'project': params['p']}
     sql = _own(reads.COUNTS_SQL)
-    assert_plan(conn, bound, sql, 'photo_state', 'ix_photo_state_videos')
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_statement_plan(conn, bound, sql, 'photo_state', 'ix_photo_state_videos')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
 
 
 def test_v24_the_rate_and_the_live_jobs_read_the_recent_jobs_of_the_kind_by_index(world) -> None:
@@ -631,8 +643,8 @@ def test_v24_the_rate_and_the_live_jobs_read_the_recent_jobs_of_the_kind_by_inde
 
     conn, params = world
     bound = {**params, 'project': params['p'], 'n': 1000}
-    assert_plan(conn, bound, _own(reads.RATE_SQL), 'jobs', 'ix_jobs_project_recent')
-    assert_plan(conn, bound, _own(reads.LIVE_SQL), 'jobs', 'ix_jobs_open')
+    assert_statement_plan(conn, bound, _own(reads.RATE_SQL), 'jobs', 'ix_jobs_project_recent')
+    assert_statement_plan(conn, bound, _own(reads.LIVE_SQL), 'jobs', 'ix_jobs_open|ix_jobs_active')
 
 
 def test_v26_a_videos_analysis_is_read_by_key(world) -> None:
@@ -646,8 +658,8 @@ def test_v26_a_videos_analysis_is_read_by_key(world) -> None:
     ).fetchone()
     one = {**params, 'project': params['p'], 'image_id': row[0]}
     sql = _own(reads.ANALYSIS_SQL)
-    assert_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
-    assert_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
+    assert_statement_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
 
 
 def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_project_indexes(
@@ -705,7 +717,7 @@ def test_v28_the_tracks_of_a_video_page_are_read_by_the_primary_key(world) -> No
         'photo': params['video'],
         'cap': reads.TRACKS_MAX,
     }
-    assert_plan(
+    assert_statement_plan(
         conn, bound, _own(reads.TRACKS_SQL), 'video_object_tracks', 'pk_video_object_tracks'
     )
 
@@ -783,12 +795,8 @@ def test_v31_a_class_rule_reads_the_videos_with_the_class_by_the_class_index(wor
     rule = ActiveRule(rule_key=1, subject_kind='class', level='hide', subject={'class_name': 'car'})
     b = Binder()
     sql = psycopg_style(hidden_keys_sql([rule], scope, b))
-    assert_plan(
-        conn,
-        {**params, **b.params},
-        sql,
-        'video_object_tracks',
-        'ix_video_object_tracks_class',
+    assert_statement_plan(
+        conn, {**params, **b.params}, sql, 'video_object_tracks', 'ix_video_object_tracks_class'
     )
 
 
@@ -809,7 +817,7 @@ def _moment_params(params: dict[str, Any], words: str) -> dict[str, Any]:
 
 def test_statement_3_the_frames_of_a_set_of_hits_are_read_by_the_primary_key(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'project': params['p'], 'keys': params['frames']},
         psycopg_style(moment_reads._FRAMES_OF.text),
@@ -927,8 +935,8 @@ def test_the_other_faces_of_a_purged_persons_tracks_are_read_by_the_exemplar_and
     conn, params = world
     sql = _own(erasure._TRACK_MATES)
     bound = {**params, 'exemplars': params['faces']}
-    assert_plan(conn, bound, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
-    assert_plan(conn, bound, sql, 'faces', 'ix_faces_video_track')
+    assert_statement_plan(conn, bound, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
+    assert_statement_plan(conn, bound, sql, 'faces', 'ix_faces_video_track')
 
 
 def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exemplar_state_by_key(
@@ -939,13 +947,13 @@ def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exempl
 
     conn, params = world
     spans = {**params, 'photo': params['video'], 'states': ['assigned', 'confirmed'], 'cap': 200}
-    assert_plan(
+    assert_statement_plan(
         conn, spans, _own(video_people_reads._SPANS), 'video_face_tracks', 'pk_video_face_tracks'
     )
-    assert_plan(conn, spans, _own(video_people_reads._SPANS), 'faces', 'pk_faces')
+    assert_statement_plan(conn, spans, _own(video_people_reads._SPANS), 'faces', 'pk_faces')
     track_of = {**params, 'faces': params['faces']}
-    assert_plan(conn, track_of, _own(video_face_tracks._TRACK_OF), 'faces', 'pk_faces')
-    assert_plan(
+    assert_statement_plan(conn, track_of, _own(video_face_tracks._TRACK_OF), 'faces', 'pk_faces')
+    assert_statement_plan(
         conn,
         track_of,
         _own(video_face_tracks._TRACK_OF),
@@ -970,11 +978,11 @@ def test_the_face_tracks_of_a_video_are_one_range_of_the_primary_key_in_track_or
             'hidden': hidden,
             'limit': 51,
         }
-        assert_plan(conn, bound, sql, 'video_face_tracks', 'pk_video_face_tracks')
-        assert_plan(conn, bound, sql, 'faces', 'pk_faces')
-        assert_plan(conn, bound, sql, 'face_state', 'pk_face_state')
-        assert_plan(conn, bound, sql, 'entity_state', 'pk_entity_state')
-        assert_plan(conn, bound, sql, 'entities', 'pk_entities')
+        assert_statement_plan(conn, bound, sql, 'video_face_tracks', 'pk_video_face_tracks')
+        assert_statement_plan(conn, bound, sql, 'faces', 'pk_faces')
+        assert_statement_plan(conn, bound, sql, 'face_state', 'pk_face_state')
+        assert_statement_plan(conn, bound, sql, 'entity_state', 'pk_entity_state')
+        assert_statement_plan(conn, bound, sql, 'entities', 'pk_entities')
         assert 'Sort' not in explain(conn, sql, bound, project=params['p']), (
             'the page is read in key order'
         )
@@ -995,9 +1003,9 @@ def test_v34_the_video_of_a_transcript_job_is_read_by_its_unique_image_id_then_i
     ).fetchone()
     bound = {**params, 'project': params['p'], 'image_id': row[0]}
     sql = _own(repo._VIDEO)
-    assert_plan(conn, bound, sql, 'photos', 'uq_photos_image_id')
-    assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
-    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert_statement_plan(conn, bound, sql, 'photos', 'uq_photos_image_id')
+    assert_statement_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
 
 
 def test_v35_a_videos_ledger_row_speech_row_and_page_read_use_their_keys(world) -> None:
@@ -1007,11 +1015,13 @@ def test_v35_a_videos_ledger_row_speech_row_and_page_read_use_their_keys(world) 
 
     conn, params = world
     bound = {**params, 'photo': params['video'], 'kind': 'video_transcript'}
-    assert_plan(conn, bound, _own(repo._LEDGER), 'analysis_ledger', 'pk_analysis_ledger')
-    assert_plan(conn, bound, _own(repo._SPEECH), 'video_captions', 'uq_video_captions_track')
+    assert_statement_plan(conn, bound, _own(repo._LEDGER), 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(
+        conn, bound, _own(repo._SPEECH), 'video_captions', 'uq_video_captions_track'
+    )
     detail = _own(repo._DETAIL)
-    assert_plan(conn, bound, detail, 'analysis_ledger', 'pk_analysis_ledger')
-    assert_plan(conn, bound, detail, 'video_captions', 'uq_video_captions_track')
+    assert_statement_plan(conn, bound, detail, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, bound, detail, 'video_captions', 'uq_video_captions_track')
 
 
 def test_v36_the_files_waiting_for_opentranscribe_walk_the_open_ledger_index(world) -> None:
@@ -1022,9 +1032,9 @@ def test_v36_the_files_waiting_for_opentranscribe_walk_the_open_ledger_index(wor
     conn, params = world
     bound = {**params, 'project': params['p'], 'n': 200}
     sql = psycopg_style(repo.WAITING_SQL)
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
-    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
-    assert_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_statement_plan(conn, bound, sql, 'photos', 'pk_photos')
+    assert_statement_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
 
 
 PAGE = 200
@@ -1058,9 +1068,9 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
         'n': 200,
     }
     sql = psycopg_style(repo.TO_SEND_SQL)
-    assert_plan(conn, bound, sql, 'library_videos', 'ix_library_videos_recent')
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
-    assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'ix_library_videos_recent')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
     # an index scan that filters every video still "uses the index": the page reads a page of videos
     plan = _analysed(conn, bound, sql)
     assert int(plan['Actual Rows']) == PAGE
@@ -1082,8 +1092,8 @@ def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_in
         'n': 200,
     }
     sql = psycopg_style(repo.TO_RETRY_SQL)
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
-    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
     assert rows_read(_analysed(conn, bound, sql), 'library_videos') <= 2 * PAGE
 
 
@@ -1104,8 +1114,8 @@ def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world
         'n': 200,
     }
     sql = psycopg_style(repo.TO_REFRESH_SQL)
-    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_speech')
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_speech')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
     plan = _analysed(conn, bound, sql)
     assert int(plan['Actual Rows']) == PAGE
     assert rows_read(plan, 'video_captions') <= 2 * PAGE, plan
@@ -1118,8 +1128,8 @@ def test_v39_the_speakers_of_a_video_read_its_speech_rows_and_their_cues_by_key(
     conn, params = world
     bound = {**params, 'photo': params['video'], 'n': 50}
     sql = _own(repo._SPEAKERS)
-    assert_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
-    assert_plan(conn, bound, sql, 'video_caption_text', 'pk_video_caption_text')
+    assert_statement_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
+    assert_statement_plan(conn, bound, sql, 'video_caption_text', 'pk_video_caption_text')
 
 
 def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(world) -> None:
@@ -1129,9 +1139,11 @@ def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(wo
 
     conn, params = world
     refs = {**params, 'project': params['p'], 'keys': params['videos']}
-    assert_plan(conn, refs, named(repo._SPEECH_REFS), 'video_captions', 'uq_video_captions_track')
+    assert_statement_plan(
+        conn, refs, named(repo._SPEECH_REFS), 'video_captions', 'uq_video_captions_track'
+    )
     leftovers = {**params, 'project': params['p'], 'n': 200}
-    assert_plan(
+    assert_statement_plan(
         conn,
         leftovers,
         psycopg_style(repo.PENDING_ROWS_SQL).replace('%', '%%').replace('%%(', '%('),
@@ -1146,7 +1158,9 @@ def test_v42_the_ledger_rows_a_reanalysis_forgets_are_deleted_by_the_primary_key
 
     conn, params = world
     bound = {**params, 'project': params['p'], 'kind': 'face_grouping', 'keys': params['videos']}
-    assert_plan(conn, bound, named(analysers._FORGET), 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(
+        conn, bound, named(analysers._FORGET), 'analysis_ledger', 'pk_analysis_ledger'
+    )
 
 
 def test_v43_the_face_of_a_video_is_cut_from_its_frame_read_by_the_primary_key(world) -> None:
@@ -1160,8 +1174,8 @@ def test_v43_the_face_of_a_video_is_cut_from_its_frame_read_by_the_primary_key(w
     ).fetchone()[0]
     bound = {**params, 'id': face_id}
     sql = psycopg_style(reads._FACE_FOR_CROP)
-    assert_plan(conn, bound, sql, 'faces', 'uq_faces_face_id')
-    assert_plan(conn, bound, sql, 'video_frames', 'pk_video_frames')
+    assert_statement_plan(conn, bound, sql, 'faces', 'uq_faces_face_id')
+    assert_statement_plan(conn, bound, sql, 'video_frames', 'pk_video_frames')
 
 
 def test_the_registry_class_of_typed_words_is_read_by_its_active_name_and_its_merged_classes_by_key(
@@ -1174,8 +1188,8 @@ def test_the_registry_class_of_typed_words_is_read_by_its_active_name_and_its_me
     conn, params = world
     bound = {**params, 'project': params['p'], 'key': 'dog', 'cap': reads.FAMILY_MAX}
     sql = named(reads.FAMILY_SQL)
-    assert_plan(conn, bound, sql, 'project_classes', 'uq_project_classes_active_name')
-    assert_plan(conn, bound, sql, 'project_classes', 'pk_project_classes')
+    assert_statement_plan(conn, bound, sql, 'project_classes', 'uq_project_classes_active_name')
+    assert_statement_plan(conn, bound, sql, 'project_classes', 'pk_project_classes')
 
 
 def test_v44_the_videos_an_older_analysis_made_are_read_by_their_unique_photo_key(world) -> None:
@@ -1187,8 +1201,8 @@ def test_v44_the_videos_an_older_analysis_made_are_read_by_their_unique_photo_ke
     conn, params = world
     bound = {**params, 'project': params['p'], 'version': '2', 'after': 0, 'n': 50}
     sql = _own(reads.OUTDATED_SQL)
-    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
-    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert_statement_plan(conn, bound, sql, 'photos', 'pk_photos')
 
 
 def seed_video_world(conn: Any) -> dict[str, str]:

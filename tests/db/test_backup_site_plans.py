@@ -10,12 +10,13 @@ repository instead; the catalogue reads and the advisory-lock calls plan as a re
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
 import test_backup_plans as world
 from _app_plan import app_explain
-from _site_plan import assert_plan, plan_of, plan_of_call
+from _site_plan import assert_plan, plan_of, plan_of_call, queued_backlog
 from psycopg.types.json import Jsonb
 
 from src.db.repos import backup_databases, backup_runs as runs, backup_targets as targets
@@ -122,14 +123,20 @@ STATEMENTS: tuple[tuple[str, Any, dict[str, Any], tuple[str, ...], tuple[str, ..
 )
 
 
+BESIDE_A_BACKLOG = frozenset({'expire leases'})
+
+
 @pytest.mark.parametrize(
     ('case', 'statement', 'values', 'uses', 'never'),
     STATEMENTS,
     ids=[s[0] for s in STATEMENTS],
 )
 def test_a_backup_statement_reads_its_index(planner, case, statement, values, uses, never) -> None:
-    conn, _ = planner
-    plan = plan_of(conn, statement, values, small=case in TARGETS_ONLY)
+    conn, params = planner
+    # the restored jobs that say they run are read beside a busy queue (see ``queued_backlog``)
+    backlog = queued_backlog(conn, params['p']) if case in BESIDE_A_BACKLOG else nullcontext()
+    with backlog:
+        plan = plan_of(conn, statement, values, small=case in TARGETS_ONLY)
     assert_plan(plan, uses, never_scanned=never)
 
 
