@@ -21,8 +21,8 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import nodes as plan_tree
 from fixtures.seed_cache import Seed, seed_handle
-from test_memory_plans import _nodes
 
 from src.db.repos import calendar_albums, library_tradition_reads as repo
 from src.db.session import async_session_factory, project_tx
@@ -95,7 +95,7 @@ def calendar(pg):
 def _plan(conn: Any, statement: str, params: dict[str, Any]) -> list[dict[str, Any]]:
     plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
-    return list(_nodes(plan[0]['Plan']))
+    return plan_tree(plan[0]['Plan'])
 
 
 def _problems(name: str, nodes: list[dict[str, Any]]) -> list[str]:

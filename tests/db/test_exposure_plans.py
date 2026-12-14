@@ -9,16 +9,12 @@ hold no photo shown or opened since the cutoff and spread over the years.
 from __future__ import annotations
 
 import datetime as dt
-import json
-from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
-from test_memory_plans import _check
+from _site_plan import capturing, check_captured, undone_session
+from test_memory_plans import LARGE
 
 from src.config.project_context import bind_project
 from src.db.queries.library_filter.visibility import visibility_clause
@@ -60,36 +56,9 @@ def library(pg):
         yield conn, project
 
 
-def _arbiters(conn: Any, statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    return list(plan[0]['Plan'].get('Conflict Arbiter Indexes', []))
-
-
 async def test_the_exposure_statements_name_their_index_and_scan_no_large_table(library) -> None:
     conn, project = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        verb = statement.lstrip().upper().split(' ', 1)[0]
-        if label['name'] and verb in ('SELECT', 'INSERT') and not binds_settings(statement):
-            captured.append((label['name'], statement, parameters))
-
-    expected: dict[str, str] = {}
-
-    async def step(name: str, index: str, call: Any) -> Any:
-        label['name'] = name
-        expected[name] = index
-        try:
-            return await call
-        finally:
-            label['name'] = ''
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
+    with capturing() as capture:
         ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
         with bind_project(record_from_row(await get_row(slug))):
             async with async_session_factory()() as session:
@@ -101,38 +70,19 @@ async def test_the_exposure_statements_name_their_index_and_scan_no_large_table(
                 (project,),
             ).fetchall()
         ]
-        async with async_session_factory()() as session, project_tx(session, project):
-            await step('mark shown', ARBITER, repo.mark_shown(session, project, keys, NOW))
-            await step('mark opened', ARBITER, repo.mark_opened(session, project, keys, NOW))
-            await step(
+        async with undone_session(project) as session:
+            await capture.read('mark shown', ARBITER, repo.mark_shown(session, project, keys, NOW))
+            await capture.read(
+                'mark opened', ARBITER, repo.mark_opened(session, project, keys, NOW)
+            )
+            await capture.read(
                 'unseen candidates',
-                'ix_photo_state_taken',
+                ['ix_photo_state_taken', ARBITER],
                 repo.unseen_candidates(
                     session, project, BEFORE, CUTOFF, e.where, e.params, PER_YEAR, YEARS
                 ),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems = [
-        f'{name}: no statement was captured'
-        for name in expected
-        if name not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name not in expected:
-            continue
-        if statement.lstrip().upper().startswith('INSERT'):
-            arbiters = _arbiters(conn, statement, parameters)
-            if expected[name] not in arbiters:
-                problems.append(f'{name}: the arbiter is {arbiters}, not {expected[name]}')
-        else:
-            problems += _check(conn, name, expected[name], statement, parameters)
-            plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, parameters).fetchone()[0]
-            text = json.dumps(plan)
-            if f'"Index Name": "{ARBITER}"' not in text:
-                problems.append(f'{name}: the plan does not probe {ARBITER}')
-    assert not problems, '\n'.join(problems)
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 async def test_unseen_candidates_hold_nothing_recent_and_spread_over_the_years(library) -> None:

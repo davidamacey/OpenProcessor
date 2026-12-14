@@ -1,7 +1,7 @@
 """Plans of the four statements behind the facts of a month or a year (pending the wave run: needs PostgreSQL
 18 and the seeded library of 200,000 photos, about 28,000 of them in one year, beside a neighbour's rows).
 
-Each statement is captured from the code that runs it, then explained as the owner role with the planner at
+Each statement is captured from the code that runs it, then planned as the application role under row-level security with the planner at
 its defaults: the range walks ``ix_photo_state_taken`` (the days, people and places) or
 ``ix_event_details_range`` (the trips), and no large table is read whole. The grouped aggregates read every
 eligible photo of the range once, which is what they count; they are bounded by the range, never the library.
@@ -10,22 +10,17 @@ eligible photo of the range once, which is what they count; they are bounded by 
 from __future__ import annotations
 
 import datetime as dt
-import json
-from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
-from _site_plan import Capture, check_captured
+from _site_plan import Capture, capturing, check_captured, undone_session
 from _storage_seed import analyser
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
 
 from src.config.project_context import bind_project
 from src.db.repos import library_memory_facts as reads, library_memory_title_facts as title_reads
 from src.db.repos.library_memory_reads import OWNING
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
@@ -104,49 +99,8 @@ def library(pg):
         yield conn, project
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    problems = []
-    if not used & set(index.split('|')):
-        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]} (plan rows {n.get("Plan Rows")}, '
-        f'filter {n.get("Filter")}); the plan used {sorted(map(str, used))}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_facts_statement_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _x: Any, _m: Any) -> None:
-        verb = statement.lstrip().upper().split(' ', 1)[0]
-        if label['name'] and verb in ('SELECT', 'WITH') and not binds_settings(statement):
-            captured.append((label['name'], statement, parameters))
-
-    expected: dict[str, str] = {}
-
-    async def step(name: str, index: str, call: Any) -> Any:
-        label['name'] = name
-        expected[name] = index
-        try:
-            return await call
-        finally:
-            label['name'] = ''
-
     ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
     ((year,),) = conn.execute(
         'SELECT date_part(%s, min(taken_local))::int FROM photo_state WHERE project_id = %s',
@@ -154,32 +108,24 @@ async def test_every_facts_statement_names_its_index_and_scans_no_large_table(li
     ).fetchall()
     lo = dt.datetime.combine(dt.date(year + 1, 1, 1), dt.time.min)
     hi = dt.datetime.combine(dt.date(year + 2, 1, 1), dt.time.min)
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
+    with capturing() as capture:
         with bind_project(record_from_row(await get_row(slug))):
             async with async_session_factory()() as session:
                 e = await eligibility(session, project)
-        async with async_session_factory()() as session, project_tx(session, project):
+        async with undone_session(project) as session:
             args = (session, project, lo, hi, e.where, e.params)
-            days = await step('days of range', 'ix_photo_state_taken', reads.days_of_range(*args))
-            await step('top people', 'ix_photo_state_taken', reads.top_people(*args))
-            await step('top places', 'ix_photo_state_taken', reads.top_places(*args))
-            await step(
+            days = await capture.read(
+                'days of range', 'ix_photo_state_taken', reads.days_of_range(*args)
+            )
+            await capture.read('top people', 'ix_photo_state_taken', reads.top_people(*args))
+            await capture.read('top places', 'ix_photo_state_taken', reads.top_places(*args))
+            await capture.read(
                 'trips in range',
                 'ix_event_details_range',
                 reads.trips_in_range(session, project, lo, hi),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
     assert days, 'the seeded year holds eligible photos'
-    problems = [
-        f'{n}: no statement was captured' for n in expected if n not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
-    assert not problems, '\n'.join(problems)
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 MEMORIES = 20
@@ -226,38 +172,28 @@ async def test_the_title_facts_of_a_page_of_memories_are_one_statement_each_on_t
     memories,
 ) -> None:
     conn, project, keys = memories
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _x: Any, _m: Any) -> None:
-        verb = statement.lstrip().upper().split(' ', 1)[0]
-        if label['name'] and verb in ('SELECT', 'WITH') and not binds_settings(statement):
-            captured.append((label['name'], statement, parameters))
-
     ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
+    with capturing() as capture:
         with bind_project(record_from_row(await get_row(slug))):
             async with async_session_factory()() as session:
                 e = await eligibility(session, project)
-        async with async_session_factory()() as session, project_tx(session, project):
-            label['name'] = 'places of memories'
-            places = await title_reads.places_of(session, project, keys, e.where, e.params)
-            label['name'] = 'people of memories'
-            await title_reads.people_of(session, project, keys, e.where, e.params)
-            label['name'] = ''
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
+        async with undone_session(project) as session:
+            places = await capture.read(
+                'places of memories',
+                'pk_membership_state|ix_membership_state_weight',
+                title_reads.places_of(session, project, keys, e.where, e.params),
+            )
+            await capture.read(
+                'people of memories',
+                'pk_membership_state|ix_membership_state_weight',
+                title_reads.people_of(session, project, keys, e.where, e.params),
+            )
 
     assert places, 'the seeded memories hold eligible photos with places'
-    assert {c[0] for c in captured} == {'places of memories', 'people of memories'}
-    assert len(captured) == 2, 'one statement per kind for the whole page'
-    problems = []
-    for name, statement, parameters in captured:
-        problems += _check(
-            conn, name, 'pk_membership_state|ix_membership_state_weight', statement, parameters
-        )
-    assert not problems, '\n'.join(problems)
+    assert all(len(found) == 1 for found in capture.steps.values()), (
+        'one statement per kind for the whole page'
+    )
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 async def test_the_two_fact_builders_read_the_member_keys_and_the_face_keys(memories) -> None:

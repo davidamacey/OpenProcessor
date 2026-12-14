@@ -156,14 +156,6 @@ def explain(conn: Any, statement: str, params: dict[str, Any], *, project: uuid.
     return '\n'.join(r[0] for r in rows.fetchall())
 
 
-def assert_plan(conn: Any, params: dict[str, Any], statement: str, table: str, index: str) -> None:
-    """``index`` is read (``a|b``: either one) and ``table`` is never scanned."""
-    found = explain(conn, statement, params, project=params['p'])
-    assert any(name in found for name in index.split('|')), f'{index} is not used:\n{found}'
-    assert f'Seq Scan on {table}' not in found, found
-    assert f'Parallel Seq Scan on {table}' not in found, found
-
-
 def psycopg_style(statement: Any) -> str:
     """A compiled statement's ``:name`` binds as the driver's ``%(name)s`` style."""
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))

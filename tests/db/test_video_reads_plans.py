@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 import test_video_plans as video_plans
-from _library9_frame import assert_plan, explain, named
+from _library9_frame import explain, named
+from _site_plan import assert_statement_plan
 from fixtures.seed_cache import Seed
 
 from src.db.repos import (
@@ -41,12 +42,8 @@ def test_the_frames_a_window_supersedes_are_cleared_by_the_videos_frame_index(wo
     ``photo_key`` prefix of ``uq_video_frames_time`` (a video has at most 900 frames), never by a scan."""
     conn, params = world
     bound = {'p': params['p'], 'photo': params['video'], 'keys': ['a/k1.jpg', 'a/k2.jpg']}
-    assert_plan(
-        conn,
-        bound,
-        named(video_frames._CLEAR_STILLS),
-        'video_frames',
-        'uq_video_frames_time',
+    assert_statement_plan(
+        conn, bound, named(video_frames._CLEAR_STILLS), 'video_frames', 'uq_video_frames_time'
     )
 
 
@@ -54,12 +51,8 @@ def test_the_frame_of_a_final_pick_is_read_by_the_videos_frame_index(world) -> N
     """``video_frames._FRAME_KEYS`` for the frames of the picks: ``(photo_key, t_s)`` of ``uq_video_frames_time``."""
     conn, params = world
     bound = {'p': params['p'], 'photo': params['video'], 'times': [1.0, 3.0]}
-    assert_plan(
-        conn,
-        bound,
-        named(video_frames._FRAME_KEYS),
-        'video_frames',
-        'uq_video_frames_time',
+    assert_statement_plan(
+        conn, bound, named(video_frames._FRAME_KEYS), 'video_frames', 'uq_video_frames_time'
     )
 
 
@@ -68,7 +61,7 @@ def test_the_object_boxes_of_the_picks_are_read_back_by_their_frames(world) -> N
     ``(video_frame_key, source, ordinal)`` index."""
     conn, params = world
     bound = {'p': params['p'], 'frames': params['frames'][:5]}
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         named(video_still_boxes._OBJECT_KEYS),
@@ -122,7 +115,7 @@ def test_the_vehicle_boxes_a_write_locks_are_read_by_their_primary_key(world) ->
     """``reads.lock_parents``: a key set on the primary key of ``video_still_boxes``, ``FOR SHARE``."""
     conn, params = world
     bound = {'keys': [1, 2, 3], 'p': params['p']}
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         named(reads._PARENTS),
@@ -136,7 +129,7 @@ def test_the_privacy_row_is_locked_by_its_primary_key(world) -> None:
     """``reads.plate_mode_for_share``: one row by ``pk_privacy_policies``, ``FOR SHARE``."""
     conn, params = world
     bound = {'p': params['p']}
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         'SELECT plate_mode FROM privacy_policies WHERE project_id = %(p)s FOR SHARE',
@@ -151,7 +144,7 @@ def test_the_plates_a_video_is_read_again_for_are_dropped_by_the_parent_index(wo
     ``ix_video_still_boxes_parent``."""
     conn, params = world
     bound = {'parents': [1, 2, 3], 'p': params['p']}
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         named(video_still_boxes._DROP_REGIONS),

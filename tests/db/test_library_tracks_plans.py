@@ -2,7 +2,7 @@
 needs PostgreSQL 18 and a library of about 100,000 photos with its tracks).
 
 Each statement is captured from the repository function that runs it (so this test reads the SQL the
-product sends, not a copy), then explained as the owner role with the planner at its defaults: the plan
+product sends, not a copy), then planned as the application role under row-level security with the planner at its defaults: the plan
 must name the index of the statement and hold no sequential scan of a large table. The tables are those of
 ``_library_seed.seed_library``: a library beside a neighbour that holds more rows of every table.
 """
@@ -10,16 +10,11 @@ must name the index of the statement and hold no sequential scan of a large tabl
 from __future__ import annotations
 
 import datetime as dt
-import json
-from typing import Any
 
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies, binds_settings
-from _site_plan import capturing, check_captured, undone_session
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from _site_plan import Statement, capturing, check, check_captured, undone_session
 
 from src.db.repos import (
     library_files,
@@ -28,7 +23,6 @@ from src.db.repos import (
     library_trash,
     library_videos,
 )
-from src.db.session import async_session_factory, project_tx
 from src.domain.geo_box import GeoBox
 
 
@@ -68,57 +62,11 @@ def library(pg):
         yield conn, project, track, storage_key[0], video[0]
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _check_with_bodies(
-    conn: Any, name: str, index: str, statement: str, params: Any, project: Any
-) -> list[str]:
-    """``_check`` of a statement that calls a definer function: its body reads the index for the bound
-    project (``schema_0024/definer_reads.py``), so the body's plan is read with the statement's."""
-    plan = app_plan_with_bodies(conn, statement, params, project=project)
-    problems = [] if index in plan else [f'{name}: the plan does not use {index}']
-    problems += [f'{name}: sequential scan of {t}' for t in LARGE if f'Seq Scan on {t} ' in plan]
-    return problems
-
-
-def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    problems = []
-    if index not in {n.get('Index Name') for n in nodes}:
-        problems.append(
-            f'{name}: the plan does not use {index} (uses {sorted(i for i in {n.get("Index Name") for n in nodes} if i)})'
-        )
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_statement_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project, track, storage_key, content_key = library
     track_key, track_id, video_key, west, south, east, north, start, end = track
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if statement.lstrip().upper().startswith(('SELECT', 'DELETE')) and not binds_settings(
-            statement
-        ):
-            captured.append((label['name'], statement, parameters))
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+    with capturing() as capture:
+        async with undone_session(project) as session:
             steps = [
                 (
                     'tracks first page',
@@ -215,25 +163,9 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                     library_track_reads.cards_by_keys(session, project, [track_key]),
                 ),
             ]
-            expected = {}
             for name, index, call in steps:
-                label['name'] = name
-                expected[name] = index
-                await call
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems: list[str] = []
-    seen = {name for name, _, _ in captured}
-    problems += [f'{name}: no statement was captured' for name in expected if name not in seen]
-    for name, statement, parameters in captured:
-        if name in expected and 'public.op_' in statement:
-            problems += _check_with_bodies(
-                conn, name, expected[name], statement, parameters, project
-            )
-        elif name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
-    assert problems == []
+                await capture.read(name, index, call)
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 NEIGHBOUR_TRACKS = 200_000
@@ -260,18 +192,14 @@ async def test_the_library_map_reads_its_tracks_by_the_project_index_beside_a_bi
     )
     conn.execute('ANALYZE media_tracks')
     statement = library_track_reads.LOCATED_TRACKS.replace(':project', '%(project)s')
-    problems = _check(
-        conn, 'tracks of the library map', 'ix_media_tracks_start', statement, {'project': project}
-    )
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, {'project': project}).fetchone()[
-        0
-    ]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    used = {n.get('Index Name') for n in _nodes(plan[0]['Plan'])}
     # the unique (project_id, track_id) index also leads with the project: either reaches its rows
-    if used & {'uq_media_tracks_track_id'}:
-        problems = [p for p in problems if 'does not use' not in p]
-    assert problems == [], f'indexes used: {used}'
+    check(
+        conn,
+        [Statement(statement, {'project': project})],
+        project,
+        never_scanned=tuple(sorted(LARGE)),
+        indexes=('ix_media_tracks_start|uq_media_tracks_track_id',),
+    )
 
 
 def _new_track(video_key: int | None = None) -> library_tracks.NewTrack:

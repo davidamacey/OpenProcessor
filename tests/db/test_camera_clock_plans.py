@@ -3,7 +3,7 @@ and the library of ``_library_seed.seed_library``: 100,000 photos beside a neigh
 and a model on 90).
 
 Each statement is captured from the repository function that runs it (the SQL the product sends, not a copy), then
-explained as the application role under row-level security (``_app_plan.app_explain``). The cameras list is a loose scan of
+planned as the application role under row-level security (``_site_plan``). The cameras list is a loose scan of
 ``ix_photo_capture_camera_digest`` and the count of a body an index-only read of it, so no plan reads the photos of the
 library or holds a sequential scan of a large table.
 """
@@ -11,17 +11,14 @@ library or holds a sequential scan of a large table.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from _app_plan import app_explain
+from _site_plan import capturing, check_captured, undone_session
 
 from src.db.repos import camera_clocks as repo
-from src.db.session import async_session_factory, project_tx
 from src.domain import camera_clock as clock
 
 
@@ -48,82 +45,36 @@ def library(pg):
         yield conn, project, row[0], row[1]
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _problems(conn: Any, name: str, indexes: set[str], statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    unmet = sorted(i for i in indexes if not any(u in used for u in i.split('|')))
-    problems = [f'{name}: the plan does not use {unmet}'] if unmet else []
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_read_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project, digest, image_id = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if statement.lstrip().upper().startswith(('SELECT', 'WITH')) and not binds_settings(
-            statement
-        ):
-            captured.append((label['name'], statement, parameters))
-
     key = clock.camera_key_of('SN0', 'Make0', 'Model0') or ''
     reads = [
-        ('cameras list', {DIGEST}, lambda s: repo.bodies_after(s, project, '', CAPPED)),
+        ('cameras list', DIGEST, lambda s: repo.bodies_after(s, project, '', CAPPED)),
         (
             'cameras list, next page',
-            {DIGEST},
+            DIGEST,
             lambda s: repo.bodies_after(s, project, digest, CAPPED),
         ),
-        ('body by digest', {DIGEST}, lambda s: repo.body_of(s, project, digest)),
-        ('count of a body', {DIGEST}, lambda s: repo.photo_count(s, project, digest)),
-        ('photos with their own time', {DIGEST}, lambda s: repo.own_time_count(s, project, digest)),
-        ('chunk of a body', {DIGEST}, lambda s: repo.photo_keys_after(s, project, digest, 0, 500)),
-        (
-            'photo of a pair',
-            {'uq_photos_image_id'},
-            lambda s: repo.photo_times(s, project, image_id),
-        ),
-        ('clocks of the library', set(), lambda s: repo.clocks_of_library(s, project)),
-        ('clocks of bodies', set(), lambda s: repo.clocks_for_keys(s, project, [key])),
-        ('times of a chunk', {'pk_photo_state'}, lambda s: repo.taken_of(s, [1, 2, 3])),
+        ('body by digest', DIGEST, lambda s: repo.body_of(s, project, digest)),
+        ('count of a body', DIGEST, lambda s: repo.photo_count(s, project, digest)),
+        ('photos with their own time', DIGEST, lambda s: repo.own_time_count(s, project, digest)),
+        ('chunk of a body', DIGEST, lambda s: repo.photo_keys_after(s, project, digest, 0, 500)),
+        ('photo of a pair', 'uq_photos_image_id', lambda s: repo.photo_times(s, project, image_id)),
+        ('clocks of the library', None, lambda s: repo.clocks_of_library(s, project)),
+        ('clocks of bodies', None, lambda s: repo.clocks_for_keys(s, project, [key])),
+        ('times of a chunk', 'pk_photo_state', lambda s: repo.taken_of(s, [1, 2, 3])),
     ]
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
-            for name, _indexes, call in reads:
-                label['name'] = name
-                await call(session)
-            label['name'] = ''  # the lock and the writes below are no read of the list
+    with capturing() as capture:
+        async with undone_session(project) as session:
+            for name, index, call in reads:
+                await capture.read(name, index, call(session))
+            # the lock and the writes are no read of the list: they send statements under no step, so none is planned
             await repo.lock_clocks(session, project)
             await repo.replace_segments(
                 session, project, key, [clock.Segment(None, None, 60)], created_by='plan'
             )
             await repo.replace_segments(session, project, key, [], created_by='plan')
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-    expected = {name: indexes for name, indexes, _ in reads}
-    seen = {name for name, _, _ in captured}
-    problems = [f'{name}: no statement was captured' for name in expected if name not in seen]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _problems(conn, name, expected[name], statement, parameters)
-    assert problems == []
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 async def test_the_cameras_list_is_a_loose_scan_that_reads_a_few_buffers(library) -> None:
@@ -131,23 +82,15 @@ async def test_the_cameras_list_is_a_loose_scan_that_reads_a_few_buffers(library
     from _app_plan import buffers_touched
 
     conn, project, _digest, _image = library
-    captured: list[tuple[str, Any]] = []
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if statement.lstrip().upper().startswith('WITH RECURSIVE'):
-            captured.append((statement, parameters))
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+    with capturing() as capture:
+        capture.step('cameras list', None)
+        async with undone_session(project) as session:
             await repo.bodies_after(session, project, '', CAPPED)
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-    [(statement, parameters)] = captured
+    [statement] = [
+        s for s in capture.statements if s.text.lstrip().upper().startswith('WITH RECURSIVE')
+    ]
     explained = app_explain(
-        conn, 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + statement, parameters
+        conn, 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + statement.text, statement.params
     ).fetchone()[0]
     explained = explained if isinstance(explained, list) else json.loads(explained)
     touched = buffers_touched(explained[0]['Plan'])

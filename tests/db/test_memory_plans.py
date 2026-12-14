@@ -2,8 +2,8 @@
 100,000 photos with 2,000 memories, 300 events and 100 people beside a neighbour's rows).
 
 Every statement of ``library_memory_reads``, ``library_memory_person_reads``, ``library_memory_writes`` and
-``library_memory_views`` is captured from the code that runs it, then explained as the owner role with the
-planner at its defaults: the plan must name the index of the statement (``a|b``: either; ``None``: the
+``library_memory_views`` is captured from the code that runs it, then planned as the application role under
+row-level security with the planner at its defaults: the plan must name the index of the statement (``a|b``: either; ``None``: the
 statement reads every row of a small table of its project) and hold no sequential scan of a large table.
 The one whole-library aggregate, the months with photos, reads every photo once whatever the plan; it is
 named in ``WHOLE_LIBRARY`` and runs in the nightly build only.
@@ -12,17 +12,13 @@ named in ``WHOLE_LIBRARY`` and runs in the nightly build only.
 from __future__ import annotations
 
 import datetime as dt
-import json
 import uuid
-from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
+from _site_plan import capturing, check_captured, undone_session
 from _storage_seed import analyser
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
 
 from src.config.project_context import bind_project
 from src.db.repos import (
@@ -193,60 +189,9 @@ def library(pg):
         yield conn, project
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _check(conn: Any, name: str, index: str | None, statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    problems = []
-    if index is not None and not used & set(index.split('|')):
-        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
-    allowed = WHOLE_LIBRARY.get(name, set())
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]} (plan rows {n.get("Plan Rows")}, '
-        f'filter {n.get("Filter")}); the plan used {sorted(map(str, used))}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan'
-        and n.get('Relation Name') in LARGE
-        and n.get('Relation Name') not in allowed
-    ]
-    return problems
-
-
 async def test_every_memory_statement_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        verb = statement.lstrip().upper().split(' ', 1)[0]
-        if (
-            label['name']
-            and verb in ('SELECT', 'WITH', 'UPDATE', 'DELETE')
-            and not binds_settings(statement)
-        ):
-            captured.append((label['name'], statement, parameters))
-
-    expected: dict[str, str | None] = {}
-
-    async def step(name: str, index: str | None, call: Any) -> Any:
-        label['name'] = name
-        expected[name] = index
-        try:
-            return await call
-        finally:
-            label['name'] = ''
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
+    with capturing() as capture:
         ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
         # eligibility reads the library's meanings document, a config-store read of the bound project
         with bind_project(record_from_row(await get_row(slug))):
@@ -255,7 +200,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
         photos = list(range(1_000, 1_100))
         first = dt.datetime.combine(dt.date(2020, 3, 1), dt.time.min)
         window = [(first, first + dt.timedelta(days=7))]
-        async with async_session_factory()() as session, project_tx(session, project):
+        async with undone_session(project) as session:
             keys = [
                 r[0]
                 for r in conn.execute(
@@ -277,94 +222,100 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             ).fetchone()[0]
             where, params = e.where, e.params
             members_where = e.member_where  # how every read of a memory's members applies the rules
-            await step(
+            await capture.read(
                 'eligible counts',
                 MEMBERS_OF_ENTITY,
                 reads.eligible_counts(session, project, keys, members_where, params),
             )
-            await step(
+            await capture.read(
                 'utility counts',
                 MEMBERS_OF_ENTITY,
                 reads.utility_counts(session, project, events),
             )
-            await step(
+            await capture.read(
                 'eligible members',
                 MEMBERS_OF_ENTITY,
                 reads.eligible_members(session, project, events[:1], where, params, 5_000),
             )
-            await step(
+            await capture.read(
                 'photos in ranges',
                 'ix_photo_state_taken',
                 reads.photos_in_ranges(session, project, window, where, params, 5_000),
             )
-            await step('month counts', None, reads.month_counts(session, project, where, params))
-            await step('taken bounds', 'ix_photo_state_taken', reads.taken_bounds(session, project))
-            page = await step(
+            await capture.read(
+                'month counts', None, reads.month_counts(session, project, where, params)
+            )
+            await capture.read(
+                'taken bounds', 'ix_photo_state_taken', reads.taken_bounds(session, project)
+            )
+            page = await capture.read(
                 'event rows',
                 'ix_event_details_range|pk_event_details',
                 reads.event_rows(session, project, 'event', None, 500),
             )
-            await step(
+            await capture.read(
                 'event rows after a key',
                 'ix_event_details_range',
                 reads.event_rows(
                     session, project, 'event', (page[-1].start_local, page[-1].entity_key), 500
                 ),
             )
-            await step('taken years', 'pk_photo_state', reads.taken_years(session, project, photos))
-            await step('median event size', None, reads.median_event_size(session, project))
-            await step(
+            await capture.read(
+                'taken years', 'pk_photo_state', reads.taken_years(session, project, photos)
+            )
+            await capture.read('median event size', None, reads.median_event_size(session, project))
+            await capture.read(
                 'photo facts',
                 'pk_photos|pk_photo_state|pk_photo_signals',
                 reads.photo_facts(session, project, photos),
             )
-            await step(
+            await capture.read(
                 'face traits',
                 'pk_photo_face_traits',
                 reads.face_traits(session, project, photos),
             )
-            await step(
+            await capture.read(
                 'photo weights',
                 'pk_photo_state|ix_photo_state_added',
                 reads.photo_weights(session, project, e.weight_sql, params, photos),
             )
-            await step(
+            await capture.read(
                 'eligible among',
                 # equality on both columns is served by pk_photo_state and by ix_photo_state_added
                 # (project_id, photo_key DESC); the planner picks either, as for 'photo weights'
                 'pk_photo_state|ix_photo_state_added',
                 reads.eligible_among(session, project, photos, where, params),
             )
-            await step(
+            await capture.read(
                 "eligible among a memory's members",
                 'pk_photo_state|ix_photo_state_added',
                 reads.eligible_among(
                     session, project, photos, members_where, params, memory_key=keys[0]
                 ),
             )
-            await step(
+            await capture.read(
                 'eligible render members',
                 None,
                 reads.eligible_render_members(session, project, [1, 2], members_where, params),
             )
-            await step(
+            await capture.read(
                 'people of photos',
                 'ix_faces_photo_key',
                 reads.people_of_photos(session, project, photos),
             )
-            important = await step(
+            important = await capture.read(
                 'important people',
                 'ix_entity_state_list',
                 person_reads.important_people(session, project, 200, 3),
             )
-            await step(
+            await capture.read(
                 'person photos',
                 'ix_face_state_person_entity_key',
                 person_reads.person_photos(
                     session, project, important[0].person_key, where, params, 5_000
                 ),
             )
-            await step(
+            await capture.read(
                 'person photos at an event',
                 'ix_faces_photo_key',
                 person_reads.person_photos_at(
@@ -373,7 +324,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             )
             # the fixture holds no gathering, so no index is named: the statement is held to scanning no
             # large table (the gathered_at rows of a group, then the faces of their photos by photo)
-            await step(
+            await capture.read(
                 'group photos',
                 None,
                 person_reads.group_photos(
@@ -386,7 +337,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     5_000,
                 ),
             )
-            await step(
+            await capture.read(
                 'events spanned',
                 'ix_membership_state_subject',
                 person_reads.events_spanned(session, project, photos),
@@ -398,24 +349,24 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     (project,),
                 ).fetchall()
             ]
-            await step(
+            await capture.read(
                 'people of events',
                 None,
                 person_reads.people_of_events(session, project, every_event, 2),
             )
             # G1: a chunk of the graph build's presence read; five events are about 1.6% of the photos, so the
             # faces are read through their photo index, not by a scan
-            await step(
+            await capture.read(
                 'presence chunk',
                 'ix_faces_photo_key',
                 graph_reads.presence_chunk(session, project, 0, 5),
             )
-            stored = await step(
+            stored = await capture.read(
                 'stored page',
                 'ix_memory_details_period',
                 writes.stored_page(session, project, 'period', None, 500),
             )
-            await step(
+            await capture.read(
                 'stored page after a key',
                 'ix_memory_details_period',
                 writes.stored_page(
@@ -427,33 +378,39 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 ),
             )
             now = dt.datetime.now(dt.UTC)
-            await step('kind history', None, writes.kind_history(session, project, 'period'))
-            await step('kept photo sets', None, writes.kept_photo_sets(session, project, now))
-            await step(
+            await capture.read(
+                'kind history', None, writes.kind_history(session, project, 'period')
+            )
+            await capture.read(
+                'kept photo sets', None, writes.kept_photo_sets(session, project, now)
+            )
+            await capture.read(
                 'mark seen', 'pk_memory_details', writes.mark_seen(session, project, keys, now)
             )
-            await step('edge photos', 'pk_entity_edges', writes.edge_photos(session, keys[0]))
-            await step(
+            await capture.read(
+                'edge photos', 'pk_entity_edges', writes.edge_photos(session, keys[0])
+            )
+            await capture.read(
                 'delete edges except',
                 'pk_entity_edges',
                 writes.delete_edges_except(session, keys[0], 1, {1, 2}),
             )
-            await step(
+            await capture.read(
                 'rename machine',
                 'entities_pkey|pk_entities',
                 writes.rename_machine(session, keys[0], 'x'),
             )
-            await step(
+            await capture.read(
                 'replace chapters',
                 'pk_memory_chapters',
                 writes.replace_chapters(session, project, keys[:1], []),
             )
-            await step(
+            await capture.read(
                 'replace members',
                 'pk_memory_member_details',
                 writes.replace_members(session, project, keys[:1], []),
             )
-            await step(
+            await capture.read(
                 'list page',
                 'ix_memory_details_period',
                 views.list_page(
@@ -468,7 +425,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 ),
             )
             # a title query: the keys come from the word index through ``op_collections_matching``
-            await step(
+            await capture.read(
                 'list page by title',
                 'ix_memory_details_period|pk_entity_state',
                 views.list_page(
@@ -486,7 +443,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             # memory_details holds only this project's memories in the fixture, so its project predicate
             # keeps every row and the plan reads them up to the cap of the LIMIT (no index to name on it);
             # the index the statement is held to is the probe per memory for an eligible photo
-            await step(
+            await capture.read(
                 'list total',
                 MEMBERS_OF_ENTITY,
                 views.total(
@@ -500,7 +457,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     excluded=EXCLUDED,
                 ),
             )
-            await step(
+            await capture.read(
                 'list total by title',
                 MEMBERS_OF_ENTITY,
                 views.total(
@@ -515,7 +472,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     title_q=title_prefix_query('n1'),
                 ),
             )
-            await step(
+            await capture.read(
                 'list kinds',
                 MEMBERS_OF_ENTITY,
                 views.kind_counts(
@@ -528,7 +485,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     excluded=EXCLUDED,
                 ),
             )
-            await step(
+            await capture.read(
                 'list total of a state',
                 MEMBERS_OF_ENTITY,
                 views.total(
@@ -542,38 +499,38 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     excluded=EXCLUDED,
                 ),
             )
-            await step(
+            await capture.read(
                 'memory by its id',
                 'uq_entities_entity_id',
                 views.memory_row(session, project, memory_id, EXCLUDED),
             )
-            await step('chapters', 'pk_memory_chapters', views.chapters(session, keys[0]))
-            await step(
+            await capture.read('chapters', 'pk_memory_chapters', views.chapters(session, keys[0]))
+            await capture.read(
                 'member page',
                 'pk_membership_state',
                 views.member_page(session, project, keys[0], members_where, params, 500),
             )
-            await step(
+            await capture.read(
                 'members among',
                 MEMBERS_OF_ENTITY,
                 views.members_among(session, keys[0], photos),
             )
-            await step(
+            await capture.read(
                 'eligible covers',
                 'pk_membership_state',
                 views.eligible_covers(session, project, keys, members_where, params),
             )
-            await step(
+            await capture.read(
                 'added count',
                 MEMBERS_OF_ENTITY,
                 views.added_count(session, project, keys[0], e.added_where, params),
             )
-            await step(
+            await capture.read(
                 'member days',
                 MEMBERS_OF_ENTITY,
                 views.member_days(session, project, keys[0]),
             )
-            candidates = await step(
+            candidates = await capture.read(
                 'candidate page',
                 'ix_photo_state_taken',
                 views.candidate_page(
@@ -588,7 +545,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     limit=201,
                 ),
             )
-            await step(
+            await capture.read(
                 'candidate page after a key',
                 'ix_photo_state_taken',
                 views.candidate_page(
@@ -605,35 +562,24 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     limit=201,
                 ),
             )
-            await step(
+            await capture.read(
                 'mark ready',
                 'pk_memory_details',
                 writes.mark_ready(session, project, keys[0], dt.datetime.now(dt.UTC)),
             )
-            await step(
+            await capture.read(
                 'set new photo count',
                 'pk_memory_details',
                 writes.set_new_photo_count(session, project, keys[0], 3),
             )
-            await step(
+            await capture.read(
                 'photos that arrived after a build',
                 'pk_photos|ix_photos_project_photo',
                 reads.arrived_after(
                     session, project, photos, dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
                 ),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems = [
-        f'{name}: no statement was captured'
-        for name in expected
-        if name not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
-    assert not problems, '\n'.join(problems)
+    check_captured(conn, capture, project=project, large=LARGE, allowed=WHOLE_LIBRARY)
 
 
 async def test_a_memory_read_never_returns_another_projects_rows(library) -> None:

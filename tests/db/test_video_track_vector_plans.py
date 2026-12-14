@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 from _app_plan import APP_ROLE
 from _library9_frame import (
-    assert_plan,
     explain,
     named,
     planner_frame,
@@ -25,6 +24,7 @@ from _library9_frame import (
     seed_planner,
     seeded_registry,
 )
+from _site_plan import assert_statement_plan
 from fixtures.seed_cache import Seed
 
 from src.db import vector_ddl
@@ -110,7 +110,7 @@ def world(planner: tuple[Any, dict[str, Any]]) -> tuple[Any, dict[str, Any]]:
 
 def test_the_track_keys_of_a_video_are_read_by_the_primary_key(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'photo': params['video'], 'numbers': [1, 2, 3]},
         named(video_track_vectors._TRACK_KEYS),
@@ -121,7 +121,7 @@ def test_the_track_keys_of_a_video_are_read_by_the_primary_key(world) -> None:
 
 def test_the_track_keys_of_a_set_of_videos_are_read_by_the_primary_key(world) -> None:
     conn, params = world
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'photos': params['videos']},
         named(video_track_vectors._KEYS_OF_VIDEOS),
