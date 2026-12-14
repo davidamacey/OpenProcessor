@@ -4,19 +4,83 @@ Thanks for contributing. This document covers dev setup, how to run the
 test suites, the pre-commit guards and baselines, and the commit/merge
 conventions this repo uses.
 
-## Dev setup
+## Set up a development checkout
 
-```bash
-git clone https://github.com/davidamacey/OpenProcessor.git
-cd OpenProcessor
-python3 -m venv .venv
-.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-.venv/bin/pip install -r requirements-test.txt pre-commit
-.venv/bin/pre-commit install
-```
+A fresh clone sets up with the steps below, in this order. The same steps are on the developer page
+[Set up a development checkout](docs-site/docs/developer-guide/setup.mdx). The offline suite needs no Docker and no
+GPU; the other tiers (see "Test tiers") add what their row names.
 
-The install line sets up all three hook types (pre-commit, commit-msg, pre-push) from
-`default_install_hook_types`. Frontend hooks also need `npm ci` in `frontend/`. Commit-time
+1. **System packages** (Ubuntu or Debian; the CI jobs `pytest` and `native` in `.github/workflows/ci.yml` install the same):
+
+   ```bash
+   sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+       git curl perl tar ffmpeg nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d
+   ```
+
+   Then, from the clone (step 2), `sudo docker/buildlib/install_exiftool.sh` installs the one pinned ExifTool
+   (`docker/buildlib/exiftool.pin`; a distro package prints other values). `ffmpeg` is for the media tests, `nasm`
+   assembles the JPEG code the native engine builds, and `libheif-dev` with the two plugins decodes HEIC and AVIF.
+   Python 3.12 or newer (`requires-python` in `pyproject.toml`; CI runs 3.12), Node 26 (`frontend/.nvmrc`,
+   `docs-site/.nvmrc`) and a C toolchain with `pkg-config` (the CI runner image has them; `libheif-sys` finds
+   libheif through `pkg-config`) are assumed. Docker is needed only by the database, live and image tiers.
+
+2. **Python environment** (never `pip install` outside this venv, never `source` it;
+   [venv](https://docs.python.org/3/library/venv.html)):
+
+   ```bash
+   git clone https://github.com/davidamacey/OpenProcessor.git
+   cd OpenProcessor
+   python3 -m venv .venv
+   .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
+   .venv/bin/pip install -r requirements-test.txt pre-commit
+   .venv/bin/python -c "import src.main"
+   ```
+
+   The last line is the import sanity check; it prints nothing when the environment is right.
+
+3. **Node packages**, one install per lockfile. `npm ci` deletes `node_modules` and installs exactly what
+   `package-lock.json` says, and fails when the lockfile and `package.json` disagree
+   ([npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci)):
+
+   ```bash
+   (cd frontend && npm ci)
+   (cd docs-site && npm ci)
+   ```
+
+4. **Rust toolchain.** rustup reads `engine/rust-toolchain.toml` and fetches the pinned compiler, with `rustfmt`
+   and `clippy`, the first time cargo runs in `engine/`
+   ([rustup: installation](https://rust-lang.github.io/rustup/installation/index.html),
+   [overrides](https://rust-lang.github.io/rustup/overrides.html)). The install line is the one the repo's builder
+   image uses (`docker/kernel-builder/Dockerfile`); the toolchain line is the one CI uses (job `native`):
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+   . "$HOME/.cargo/env"          # puts cargo on this shell's PATH (a new shell does it by itself)
+   (cd engine && rustup show active-toolchain || rustup toolchain install)
+   cargo install --locked cargo-deny@0.20.2 cargo-shear@1.14.1
+   ```
+
+   The two cargo tools are the versions CI installs. Run cargo from `engine/`; "The native engine (Rust)" below
+   says why, and where the build goes.
+
+5. **Hooks.** `.venv/bin/pre-commit install` sets up all three hook types (pre-commit, commit-msg, pre-push) from
+   `default_install_hook_types`. The frontend hooks need step 3; the Rust hooks need step 4.
+
+6. **Check the checkout.** Run the offline suite ("Running the offline test suite" below), then the native tier:
+
+   ```bash
+   (cd engine && cargo test --workspace --locked)             # Rust unit tests, no GPU, no network
+   (cd engine && cargo build --release --locked)              # the binary tests/native/ runs
+   .venv/bin/python -m pytest tests/ -q --no-cov -m native    # needs the release binary above
+   ```
+
+   The round runs every tier once on a merged tree: `scripts/test/round.sh --help` names every option and tier,
+   `--dry-run` prints each command and runs nothing, and `--preflight` checks tools, ports, disk and inputs (it also
+   needs `docker`, `jq` and `cargo-nextest` at the version in `engine/.config/nextest.toml`, installed as
+   [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) describes). The round is the coordinator's
+   once-per-wave sweep, not a per-commit step.
+
+Commit-time
 gates include the duplication and frontend complexity ratchets; `svelte-check` (about 30 s)
 runs at pre-push. Both ratchets have baselines in `scripts/codegen/baselines/` that only shrink.
 

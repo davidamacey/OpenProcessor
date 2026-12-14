@@ -1,0 +1,99 @@
+---
+sidebar_position: 0
+title: Set up a development checkout
+---
+
+# Set up a development checkout
+
+A fresh clone sets up with the steps below, in this order. The offline suite needs no Docker and no GPU; the other
+tiers add what their row on [Testing and gates](./testing.mdx) names. Call the venv binaries directly
+(`.venv/bin/python`, `.venv/bin/pre-commit`) and never `source` the environment. The same steps, with the reasons
+for each pin, are in `CONTRIBUTING.md` ("Set up a development checkout").
+
+## 1. System packages
+
+Ubuntu or Debian, the packages the CI jobs `pytest` and `native` install:
+
+```bash
+sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+    git curl perl tar ffmpeg nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d
+```
+
+`ffmpeg` is for the media tests, `nasm` assembles the JPEG code the native engine builds, and `libheif-dev` with the
+two plugins decodes HEIC and AVIF. Python 3.12 or newer (`requires-python` in `pyproject.toml`), Node 26
+(`frontend/.nvmrc`, `docs-site/.nvmrc`) and a C toolchain with `pkg-config` are assumed. Docker is needed only by the
+database, live and image tiers.
+
+## 2. The clone, the Python environment and ExifTool
+
+```bash
+git clone https://github.com/davidamacey/OpenProcessor.git
+cd OpenProcessor
+sudo docker/buildlib/install_exiftool.sh
+python3 -m venv .venv
+.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
+.venv/bin/pip install -r requirements-test.txt pre-commit
+.venv/bin/python -c "import src.main"
+```
+
+`install_exiftool.sh` installs the one pinned ExifTool (`docker/buildlib/exiftool.pin`); a distro package prints
+other values. Install `requirements-test.txt` only: `requirements.txt` is the container image's list and its
+`faiss-gpu-cu12` breaks the CPU `faiss-cpu`. The last line is the import sanity check and prints nothing when the
+environment is right. Reference: [venv](https://docs.python.org/3/library/venv.html).
+
+## 3. Node packages
+
+```bash
+(cd frontend && npm ci)
+(cd docs-site && npm ci)
+```
+
+`npm ci` installs exactly what `package-lock.json` says and fails when it and `package.json` disagree
+([npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci)). In a git worktree link the main checkout's `.venv` and
+`node_modules` instead of installing.
+
+## 4. The Rust toolchain and cargo tools
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+. "$HOME/.cargo/env"
+(cd engine && rustup show active-toolchain || rustup toolchain install)
+cargo install --locked cargo-deny@0.20.2 cargo-shear@1.14.1
+```
+
+rustup reads `engine/rust-toolchain.toml` (an exact version, with `rustfmt` and `clippy`) when cargo runs in
+`engine/`; that is why every cargo command runs from `engine/` or through `scripts/dev/native_cargo.sh`. Docs:
+[rustup installation](https://rust-lang.github.io/rustup/installation/index.html) and
+[overrides](https://rust-lang.github.io/rustup/overrides.html). The two cargo tools are the versions CI installs.
+
+## 5. The commit hooks
+
+```bash
+.venv/bin/pre-commit install
+```
+
+This sets up the pre-commit, commit-msg and pre-push hooks. The frontend hooks need step 3 and the Rust hooks
+need step 4. `.venv/bin/pre-commit run --all-files` runs every hook once; see [Code quality gates](./code-quality.md).
+
+## 6. Check the checkout
+
+The offline suite, as `make test` runs it (`-n` is the number of cores you can give; `--dist worksteal` is the
+[pytest-xdist](https://pytest-xdist.readthedocs.io/en/stable/distribution.html) mode that moves queued tests to idle
+workers):
+
+```bash
+.venv/bin/python -m pytest tests/ -q --no-cov -n 16 --dist worksteal -m 'not live and not families and not db and not native and not differential'
+```
+
+The native tier:
+
+```bash
+(cd engine && cargo test --workspace --locked)
+(cd engine && cargo build --release --locked)
+.venv/bin/python -m pytest tests/ -q --no-cov -m native
+```
+
+The round runs every tier once on a merged tree; it is the sweep of a wave, not a per-commit step.
+`scripts/test/round.sh --help` lists its options and tiers, `--dry-run` prints each command and runs nothing, and
+`--preflight` checks tools, ports, disk and inputs. The round also needs `docker`, `jq` and `cargo-nextest` at the
+version in `engine/.config/nextest.toml` ([nextest installation](https://nexte.st/docs/installation/pre-built-binaries/)).
