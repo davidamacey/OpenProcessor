@@ -96,21 +96,28 @@ pub struct State {
     pub since: Option<String>,
 }
 
-/// The restore's journal. The front only checks that it is well formed: a file Python would call
-/// unreadable is unreadable here too.
+/// The restore's journal. The front only checks that it is well formed (every field present and of
+/// its type, no unknown key): a file Python would call unreadable is unreadable here too. Only `step`
+/// is read; the other fields are named with a leading underscore because the parse checks them and
+/// nothing else uses them.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(dead_code, reason = "read to be validated, never used")]
 struct Journal {
-    run_id: String,
-    target_id: String,
-    stamp: String,
+    #[serde(rename = "run_id")]
+    _run_id: String,
+    #[serde(rename = "target_id")]
+    _target_id: String,
+    #[serde(rename = "stamp")]
+    _stamp: String,
     step: u8,
-    restore_db: String,
-    before_db: String,
-    updated_at: String,
-    #[serde(default)]
-    error: Option<String>,
+    #[serde(rename = "restore_db")]
+    _restore_db: String,
+    #[serde(rename = "before_db")]
+    _before_db: String,
+    #[serde(rename = "updated_at")]
+    _updated_at: String,
+    #[serde(default, rename = "error")]
+    _error: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -467,4 +474,35 @@ pub fn apply(router: Router, gate_state: &Arc<Gate>) -> Router {
         Arc::clone(gate_state),
         gate,
     ))
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::parse;
+
+    fn file(journal: &str) -> Vec<u8> {
+        format!(r#"{{"journal": {journal}}}"#).into_bytes()
+    }
+
+    const FULL: &str = r#"{"run_id":"r","target_id":"t","stamp":"s","step":3,"restore_db":"a","before_db":"b","updated_at":"u"}"#;
+
+    #[test]
+    fn a_well_formed_journal_is_accepted() {
+        assert!(parse(&file(FULL), 5).is_ok());
+    }
+
+    #[test]
+    fn a_journal_step_past_the_last_is_refused() {
+        assert!(parse(&file(FULL), 2).is_err());
+    }
+
+    #[test]
+    fn a_journal_missing_a_field_or_with_a_wrong_type_or_extra_key_is_refused() {
+        let missing = FULL.replace(r#""stamp":"s","#, "");
+        let wrong = FULL.replace(r#""run_id":"r""#, r#""run_id":7"#);
+        let extra = FULL.replace('}', r#","surprise":1}"#);
+        for bad in [missing, wrong, extra] {
+            assert!(parse(&file(&bad), 5).is_err(), "{bad}");
+        }
+    }
 }
