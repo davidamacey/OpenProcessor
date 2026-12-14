@@ -131,6 +131,10 @@ sim_create() {
     udid=$(xcrun simctl create "$OP_SIM_PREFIX-$tag" "$type" "$runtime")
     xcrun simctl boot "$udid" > /dev/null 2>&1 || true
     xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true
+    # A fixed status bar (time, battery, signal): the screen pictures compare against references, and the clock moves.
+    # `xcrun simctl help status_bar`
+    xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+        --cellularMode active --cellularBars 4 --operatorName "" --batteryState charged --batteryLevel 100 > /dev/null
     echo "$udid"
 }
 
@@ -170,18 +174,8 @@ ensure_periphery() {
     echo "$dir/periphery"
 }
 
-# The UI tests that skip on a simulator by design: each asserts something only a phone shows (the HDR display, the
-# Live Text analyzer) and is a device row of the gate (HdrUITests, LiveTextUITests). A simulator run allows these
-# skips and no other; a device run allows none.
-DEVICE_ONLY_SKIPS=(
-    HdrUITests/testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange
-    HdrUITests/testAnHdrSampleOnAMeteredNetworkWaitsForTheAsk
-    HdrUITests/testThePhonesOwnCopyShowsWithoutAskingEvenOnAMeteredNetwork
-    LiveTextUITests/testTextInAPhotoCanBeSelectedAndCopied
-)
-
 # skipped_tests <tests.json>: the Class/test name of each test case skipped in the document that
-# `xcresulttool get test-results tests` writes, one per line.
+# `xcrun xcresulttool get test-results tests` writes, one per line.
 skipped_tests() {
     python3 - "$1" << 'PY'
 import json
@@ -200,36 +194,41 @@ for name in walk(json.load(open(sys.argv[1])).get("testNodes", [])):
 PY
 }
 
-# unexpected_skips <tests.json> <skipped count>: how many of the skipped tests are not a named device-only skip. A skip
-# the document does not name counts as unexpected.
-unexpected_skips() {
-    local allowed=0 name known
-    while read -r name; do
-        for known in "${DEVICE_ONLY_SKIPS[@]}"; do
-            [[ $name == "$known" ]] && allowed=$((allowed + 1))
-        done
-    done < <(skipped_tests "$1")
-    echo $(($2 - allowed))
+# sim_info <udid> <device name> <file>: the simulator's device name and runtime, as JSON, next to the pictures it took.
+# The pictures compare only against references of the same device and runtime (scripts/dev/compare_screens.py reads it).
+sim_info() {
+    xcrun simctl list -j devices runtimes | python3 -c '
+import json
+import sys
+
+listing, udid, name = json.load(sys.stdin), sys.argv[1], sys.argv[2]
+runtimes = {r["identifier"]: r for r in listing["runtimes"]}
+for runtime_id, devices in listing["devices"].items():
+    if any(device["udid"] == udid for device in devices):
+        runtime = runtimes[runtime_id]
+        print(json.dumps({"device": name, "runtime": runtime["name"], "build": runtime["buildversion"]}, indent=2))
+' "$1" "$2" > "$3"
 }
 
-# summarise <xcresult> <label> [simulator]: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
-# and the console; returns 1 unless something ran, nothing failed and nothing was skipped. With "simulator" the
-# DEVICE_ONLY_SKIPS may be skipped; any other skip still fails the run.
+# summarise <xcresult> <label> [simulator]: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json and the
+# console, and the test list (every test with its result and duration) into $OP_RESULTS_DIR/<label>.tests.json, for a
+# simulator and a device run alike. Returns 1 unless something ran and nothing failed. A skipped test is named in the
+# summary; a simulator run may skip (the device-only tests are judged by the gate verdict: a skip passes only when
+# gate_skips.txt lists it as covered by the device run), a device run allows none.
 summarise() {
-    local bundle=$1 label=$2 where=${3:-} json="$OP_RESULTS_DIR/$2.json" total passed failed skipped unexpected
+    local bundle=$1 label=$2 where=${3:-} json="$OP_RESULTS_DIR/$2.json" total passed failed skipped name
     xcrun xcresulttool get test-results summary --path "$bundle" > "$json" 2> /dev/null \
         || die "no test summary in $bundle" 6
+    xcrun xcresulttool get test-results tests --path "$bundle" > "$OP_RESULTS_DIR/$label.tests.json" 2> /dev/null \
+        || die "no test list in $bundle" 6
     total=$(plutil -extract totalTestCount raw -o - "$json" 2> /dev/null || echo 0)
     passed=$(plutil -extract passedTests raw -o - "$json" 2> /dev/null || echo 0)
     failed=$(plutil -extract failedTests raw -o - "$json" 2> /dev/null || echo 0)
     skipped=$(plutil -extract skippedTests raw -o - "$json" 2> /dev/null || echo 0)
-    unexpected=$skipped
-    if [[ $where == simulator && $skipped -gt 0 ]]; then
-        xcrun xcresulttool get test-results tests --path "$bundle" > "$OP_RESULTS_DIR/$label.tests.json" 2> /dev/null \
-            || die "no test list in $bundle" 6
-        unexpected=$(unexpected_skips "$OP_RESULTS_DIR/$label.tests.json" "$skipped")
-    fi
-    echo "$label: total $total, passed $passed, failed $failed, skipped $skipped (device-only $((skipped - unexpected)), unexpected $unexpected)" \
-        | tee -a "$OP_RESULTS_DIR/summary.txt"
-    [[ $total -gt 0 && $failed -eq 0 && $unexpected -eq 0 ]]
+    echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
+    while read -r name; do
+        [[ -n $name ]] && echo "$label: skipped $name" | tee -a "$OP_RESULTS_DIR/summary.txt"
+    done < <(skipped_tests "$OP_RESULTS_DIR/$label.tests.json")
+    [[ $total -gt 0 && $failed -eq 0 ]] || return 1
+    [[ $where == simulator || $skipped -eq 0 ]]
 }

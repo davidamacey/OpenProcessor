@@ -1,7 +1,7 @@
 import XCTest
 
 /// The space, deleting and status screens in each state, at the default and the largest text size, in
-/// portrait and landscape. Run by `scripts/screens.sh`; the files go to `OP_SHOT_DIR`.
+/// portrait and landscape. Run by `scripts/screens.sh` and `scripts/test.sh`; the files go to `OP_SHOT_DIR`.
 @MainActor
 final class SpaceScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
@@ -11,49 +11,52 @@ final class SpaceScreenshotTests: ScreenshotUITestCase {
     var prepare: @MainActor (CropwrightUITestCase, XCUIApplication) -> Void = { _, _ in }
   }
 
+  /// The button that frees the space, scrolled into view: at the largest text size it is not in the accessibility tree
+  /// until the list is scrolled near it, so the screen is waited for by its count first.
+  private static func revealFree(_ test: CropwrightUITestCase, _ app: XCUIApplication) -> XCUIElement {
+    test.expectShown(test.element(app, "space.count"), "space.count", timeout: 40)
+    let free = test.element(app, "space.free")
+    test.reveal(free, in: app)
+    return free
+  }
+
   private static var shots: [Shot] {
     let full = BackupStub.full
     return [
       Shot(name: "status-card", arguments: full, link: "") { test, app in
-        _ = test.element(app, "status.last").waitForExistence(timeout: 40)
+        test.expectShown(test.element(app, "status.last"), "status.last", timeout: 40)
       },
       Shot(name: "space-loading", arguments: full + ["-stub-space", "loading"], link: "space.link") { test, app in
-        _ = test.element(app, "space.loading").waitForExistence(timeout: 10)
+        test.expectShown(test.element(app, "space.loading"), "space.loading", timeout: 10)
       },
       Shot(name: "space-offer", arguments: full, link: "space.link") { test, app in
-        _ = test.element(app, "space.count").waitForExistence(timeout: 40)
+        test.expectShown(test.element(app, "space.count"), "space.count", timeout: 40)
       },
       Shot(name: "space-confirm", arguments: full, link: "space.link") { test, app in
-        let free = test.element(app, "space.free")
-        _ = free.waitForExistence(timeout: 40)
-        test.reveal(free, in: app)
+        let free = Self.revealFree(test, app)
         free.tap()
-        _ = app.buttons["Delete 3 photos"].waitForExistence(timeout: 5)
+        test.expectShown(app.buttons["Delete 3 photos"], "the confirmation to delete 3 photos", timeout: 5)
       },
       Shot(name: "space-done", arguments: full, link: "space.link") { test, app in
-        let free = test.element(app, "space.free")
-        _ = free.waitForExistence(timeout: 40)
-        test.reveal(free, in: app)
+        let free = Self.revealFree(test, app)
         free.tap()
         app.buttons["Delete 3 photos"].tap()
-        _ = test.element(app, "space.done").waitForExistence(timeout: 20)
+        test.expectShown(test.element(app, "space.done"), "space.done", timeout: 20)
       },
       Shot(name: "space-empty", arguments: full, link: "space.link") { test, app in
-        let free = test.element(app, "space.free")
-        _ = free.waitForExistence(timeout: 40)
-        test.reveal(free, in: app)
+        let free = Self.revealFree(test, app)
         free.tap()
         app.buttons["Delete 3 photos"].tap()
         let again = test.element(app, "space.again")
-        _ = again.waitForExistence(timeout: 20)
+        test.expectShown(again, "space.again", timeout: 20)
         again.tap()
-        _ = test.element(app, "space.empty").waitForExistence(timeout: 20)
+        test.expectShown(test.element(app, "space.empty"), "space.empty", timeout: 20)
       },
       Shot(name: "space-failed", arguments: full + ["-stub-space", "refusing"], link: "space.link") { test, app in
-        _ = test.element(app, "space.error").waitForExistence(timeout: 40)
+        test.expectShown(test.element(app, "space.error"), "space.error", timeout: 40)
       },
       Shot(name: "deleting-off", arguments: full, link: "deleting.link") { test, app in
-        _ = test.element(app, "deleting.empty").waitForExistence(timeout: 10)
+        test.reveal(test.element(app, "deleting.empty"), in: app)
       },
     ]
   }
@@ -70,7 +73,7 @@ final class SpaceScreenshotTests: ScreenshotUITestCase {
         XCUIDevice.shared.orientation = .portrait
         if !shot.link.isEmpty {
           let link = element(app, shot.link)
-          _ = link.waitForExistence(timeout: 40)
+          expectShown(element(app, "status.last"), "the Backup screen has loaded", timeout: 40)
           reveal(link, in: app)
           link.tap()
         }

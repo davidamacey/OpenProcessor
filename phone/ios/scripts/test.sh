@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # The iOS app's checks, run on the Mac build host through tools/mac_build.sh:
 #
-#   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only] [--ui-class <Name>]... [--device-udid <udid> --team <id>]
+#   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only] [--ui-class <Name>]... [--only <state prefix>] [--device-udid <udid> --team <id>]
 #
 # Steps: SwiftLint and swift-format run over the app; the core and project are built; Periphery scans the
 # app for unused code; then the unit tests and the stub-mode UI tests run on a simulator named with $OP_SIM_PREFIX. Honours the variables of
 # mac_build.sh (OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR, TMPDIR).
-# Results: $OP_RESULTS_DIR/summary.txt (counts per group) and one JSON summary per group. A simulator run passes with
-# the four device-only skips of lib.sh (DEVICE_ONLY_SKIPS: HDR display, Live Text) and fails on any other skip; a device
-# run allows no skip.
+# Results: $OP_RESULTS_DIR/summary.txt (counts per group, and the name of every skipped test), one JSON summary per
+# group and, for every group of a simulator or a device run, <group>.tests.json (`xcrun xcresulttool get test-results
+# tests`: every test with its result and duration), which the gate verdict reads. A simulator run reports a skip by name
+# and the verdict judges it (the HDR display and Live Text tests skip there by design and are covered by the device run,
+# gate_skips.txt); a device run allows none.
+# The screen sweep (every `*ScreenshotTests` class) writes its pictures to $OP_RESULTS_DIR/screens/<device>/ on a
+# simulator run, with simulator.json (device and runtime); `python3 scripts/dev/compare_screens.py` compares them with
+# phone/ios/screens/reference/ on the Linux host, after mac_build.sh copied them back.
 # Every test is bounded: xcodebuild runs with test timeouts on, so a test that stalls fails by name after
 # $OP_TEST_ALLOWANCE_S seconds (default 300; a class may ask for more with `executionTimeAllowance`, up to
 # $OP_TEST_MAX_ALLOWANCE_S, default 1800). The log of each group is streamed one line per test while it runs and kept
@@ -20,6 +25,7 @@
 #   --skip-screens  the unit tests and the UI tests except the screen-generating classes (every `*ScreenshotTests`)
 #   --screens-only  only the screen-generating UI test classes: no lint, Periphery scan or unit tests (the CI job that
 #                 runs them beside the one that runs --skip-screens; together they run every test once)
+#   --only        with the screen sweep, only the states whose name starts with the prefix (for example `settings`)
 #   --ui-class    only these UI test classes (for example SpaceUITests, or Class/testMethod), and no unit tests; repeatable
 #   --device-udid run the UI tests on the phone with this UDID (cabled, unlocked, Developer Mode on; `xcrun devicectl
 #                 list devices`) instead of a simulator; needs --team, the Apple development team that signs the build.
@@ -33,7 +39,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-PROBE=0 LINT_ONLY=0 DEAD_CODE_ONLY=0 UNIT_ONLY=0 SKIP_SCREENS=0 SCREENS_ONLY=0 UI_CLASSES=() DEVICE_UDID="" TEAM=""
+PROBE=0 LINT_ONLY=0 DEAD_CODE_ONLY=0 UNIT_ONLY=0 SKIP_SCREENS=0 SCREENS_ONLY=0 UI_CLASSES=() DEVICE_UDID="" TEAM="" ONLY=""
 while [[ $# -gt 0 ]]; do
     arg=$1
     shift
@@ -44,6 +50,7 @@ while [[ $# -gt 0 ]]; do
         --unit-only) UNIT_ONLY=1 ;;
         --skip-screens) SKIP_SCREENS=1 ;;
         --screens-only) SCREENS_ONLY=1 ;;
+        --only) ONLY=${1:?--only needs a state prefix} && shift ;;
         --ui-class) UI_CLASSES+=("CropwrightUITests/${1:?--ui-class needs a test class}") && shift ;;
         --device-udid) DEVICE_UDID=${1:?--device-udid needs a UDID} && shift ;;
         --team) TEAM=${1:?--team needs a team id} && shift ;;
@@ -57,6 +64,7 @@ done
 require_mac
 [[ -z $DEVICE_UDID || -n $TEAM ]] || die "--device-udid needs --team" 2
 [[ -z $DEVICE_UDID || $UNIT_ONLY == 0 ]] || die "--device-udid runs UI tests only" 2
+[[ -z $DEVICE_UDID || -z $ONLY ]] || die "--only belongs to the screen sweep, which a device run leaves out" 2
 [[ $SKIP_SCREENS == 0 || $SCREENS_ONLY == 0 ]] || die "--skip-screens and --screens-only exclude each other" 2
 [[ $SKIP_SCREENS == 0 && $SCREENS_ONLY == 0 || (${#UI_CLASSES[@]} -eq 0 && $UNIT_ONLY == 0 && -z $DEVICE_UDID) ]] \
     || die "--skip-screens and --screens-only stand alone (no --ui-class, --unit-only or --device-udid)" 2
@@ -106,11 +114,19 @@ dead_code() {
 [[ $SCREENS_ONLY == 1 ]] || dead_code
 [[ $DEAD_CODE_ONLY == 1 ]] && exit 0
 trap sims_remove EXIT
+SIM_DEVICE="iPhone 17"
 if [[ -n $DEVICE_UDID ]]; then
     UDID=$DEVICE_UDID
     SIGNING=(-allowProvisioningUpdates "OP_DEVELOPMENT_TEAM=$TEAM")
 else
-    UDID=$(sim_create unit "iPhone 17")
+    UDID=$(sim_create unit "$SIM_DEVICE")
+    # The sweep's pictures go where screens.sh puts them for this device; the test fails without the folder. xcodebuild
+    # hands a variable named TEST_RUNNER_<name> to the test runner as <name>.
+    SHOTS="$OP_RESULTS_DIR/screens/$(echo "$SIM_DEVICE" | tr -c 'A-Za-z0-9\n' '-' | sed 's/-*$//')"
+    rm -rf "$SHOTS"
+    mkdir -p "$SHOTS"
+    sim_info "$UDID" "$SIM_DEVICE" "$SHOTS/simulator.json"
+    export TEST_RUNNER_OP_SHOT_DIR="$SHOTS" TEST_RUNNER_OP_SHOT_ONLY="$ONLY"
 fi
 
 # Test timeouts: https://developer.apple.com/documentation/xctest/xctestcase/executiontimeallowance (see `man
@@ -154,7 +170,10 @@ if [[ -n $DEVICE_UDID && ${#UI_CLASSES[@]} -eq 0 ]]; then
 fi
 if [[ ${#UI_CLASSES[@]} -gt 0 ]]; then
     only=()
-    for class in "${UI_CLASSES[@]}"; do only+=("-only-testing:$class"); done
+    for class in "${UI_CLASSES[@]}"; do
+        [[ -z $DEVICE_UDID || $class != *ScreenshotTests* ]] || die "$class is the screen sweep: it runs on simulators only" 2
+        only+=("-only-testing:$class")
+    done
     run_group ui CropwrightUITests "${only[@]}" || STATUS=1
     exit "$STATUS"
 fi

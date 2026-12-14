@@ -22,6 +22,7 @@ import io.github.davidamacey.cropwright.browse.InfoBody
 import io.github.davidamacey.cropwright.browse.InfoState
 import io.github.davidamacey.cropwright.browse.OriginalState
 import io.github.davidamacey.cropwright.browse.PagedList
+import io.github.davidamacey.cropwright.browse.PhotoCover
 import io.github.davidamacey.cropwright.browse.SharedAlbumContent
 import io.github.davidamacey.cropwright.browse.ViewerChrome
 import io.github.davidamacey.cropwright.browse.ViewerState

@@ -109,45 +109,96 @@ def _skip_document(tmp_path: Path, skipped: list[str]) -> Path:
     return path
 
 
-def _unexpected_skips(tmp_path: Path, skipped: list[str], counted: int) -> int:
+def test_the_skipped_tests_are_named_from_the_result_document(tmp_path: Path) -> None:
+    named = ['HdrUITests/testOne', 'LiveTextUITests/testTwo']
+    document = _skip_document(tmp_path, named)
+    assert _lib(f'skipped_tests "{document}"', tmp_path) == named
+
+
+FAKE_XCRUN = """#!/usr/bin/env python3
+import json
+import os
+import sys
+
+kind = sys.argv[4]  # xcrun xcresulttool get test-results <summary|tests> --path <bundle>
+if kind == 'summary':
+    print(json.dumps(json.loads(os.environ['FAKE_SUMMARY'])))
+else:
+    print(open(os.environ['FAKE_TESTS']).read())
+"""
+
+FAKE_PLUTIL = """#!/usr/bin/env python3
+import json
+import sys
+
+# plutil -extract <key> raw -o - <file>
+print(json.load(open(sys.argv[-1]))[sys.argv[2]])
+"""
+
+
+def _summarise(
+    tmp_path: Path, *, skipped: list[str], failed: int = 0, where: str = ''
+) -> tuple[int, str, Path]:
+    """Runs ``summarise`` of lib.sh against a fake ``xcrun`` and ``plutil`` that serve one result document."""
+    tools = tmp_path / 'bin'
+    tools.mkdir(exist_ok=True)
+    for name, body in (('xcrun', FAKE_XCRUN), ('plutil', FAKE_PLUTIL)):
+        (tools / name).write_text(body)
+        (tools / name).chmod(0o755)
     document = _skip_document(tmp_path, skipped)
-    return int(_lib(f'unexpected_skips "{document}" {counted}', tmp_path)[0])
-
-
-def _device_only_skips(tmp_path: Path) -> list[str]:
-    return _lib('printf "%s\\n" "${DEVICE_ONLY_SKIPS[@]}"', tmp_path)
-
-
-def test_the_four_device_only_skips_are_named_and_exist_in_the_swift_sources(
-    tmp_path: Path,
-) -> None:
-    named = _device_only_skips(tmp_path)
-    assert len(named) == 4
-    skipping_files = [p for p in UI_TESTS.rglob('*.swift') if 'XCTSkip' in p.read_text()]
-    declared = {
-        f'{p.stem}/{test}'
-        for p in skipping_files
-        for test in re.findall(r'func (test\w+)\(\) throws', p.read_text())
+    summary = {
+        'totalTestCount': 5,
+        'passedTests': 5 - failed - len(skipped),
+        'failedTests': failed,
+        'skippedTests': len(skipped),
     }
-    assert set(named) <= declared, set(named) - declared
+    results = tmp_path / 'results'
+    done = subprocess.run(
+        ['bash', '-c', f'source "{SCRIPTS / "lib.sh"}"; summarise bundle.xcresult ui {where}'],
+        env={
+            'PATH': f'{tools}:/usr/bin:/bin',
+            'OP_DERIVED_DATA': str(tmp_path / 'derived'),
+            'OP_RESULTS_DIR': str(results),
+            'FAKE_SUMMARY': json.dumps(summary),
+            'FAKE_TESTS': str(document),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    return done.returncode, done.stdout, results
 
 
-def test_the_named_device_only_skips_are_no_unexpected_skip_on_a_simulator(tmp_path: Path) -> None:
-    named = _device_only_skips(tmp_path)
-    assert _unexpected_skips(tmp_path, named, 4) == 0
+@pytest.mark.parametrize('where', ['', 'simulator'])
+def test_every_run_writes_its_test_list_for_the_verdict(tmp_path: Path, where: str) -> None:
+    code, _, results = _summarise(tmp_path, skipped=[], where=where)
+    assert code == 0
+    assert json.loads((results / 'ui.tests.json').read_text())['testNodes']
 
 
-def test_any_other_skip_stays_a_failure(tmp_path: Path) -> None:
-    named = _device_only_skips(tmp_path)
-    assert _unexpected_skips(tmp_path, [*named, 'BackupUITests/testSomething'], 5) == 1
-    assert _unexpected_skips(tmp_path, ['BackupUITests/testSomething'], 1) == 1
-
-
-def test_a_skip_the_document_does_not_name_is_unexpected(tmp_path: Path) -> None:
-    named = _device_only_skips(tmp_path)
-    assert _unexpected_skips(tmp_path, named[:3], 4) == 1, 'one skip is counted but not named'
+def test_a_simulator_run_names_each_skip_for_the_verdict(tmp_path: Path) -> None:
+    code, out, _ = _summarise(tmp_path, skipped=['HdrUITests/testOne'], where='simulator')
+    assert code == 0
+    assert 'ui: skipped HdrUITests/testOne' in out
 
 
 def test_a_device_run_allows_no_skip(tmp_path: Path) -> None:
+    code, out, _ = _summarise(tmp_path, skipped=['HdrUITests/testOne'])
+    assert code == 1
+    assert 'ui: skipped HdrUITests/testOne' in out
+
+
+@pytest.mark.parametrize('where', ['', 'simulator'])
+def test_a_failed_test_fails_the_run_on_a_simulator_and_a_device(
+    tmp_path: Path, where: str
+) -> None:
+    code, _, _ = _summarise(tmp_path, skipped=[], failed=1, where=where)
+    assert code == 1
+
+
+def test_the_simulator_run_writes_its_pictures_where_the_test_needs_them() -> None:
     runner = (SCRIPTS / 'test.sh').read_text()
-    assert '"$([[ -n $DEVICE_UDID ]] || echo simulator)"' in runner
+    simulator_branch = runner.split('UDID=$(sim_create unit', 1)[1].split('\nfi\n', 1)[0]
+    assert 'export TEST_RUNNER_OP_SHOT_DIR="$SHOTS"' in simulator_branch
+    assert 'sim_info "$UDID"' in simulator_branch

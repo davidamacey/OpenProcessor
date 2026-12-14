@@ -1,0 +1,14 @@
+{
+  "device": "iPhone 17",
+  "runtime": "iOS 27.2",
+  "build": "24B8117",
+  "scroll_dependent": [
+    "settings-bottom",
+    "settings-signout-dialog",
+    "backup-limited_text-xxxl",
+    "space-confirm_text-xxxl",
+    "space-done_text-xxxl",
+    "space-empty_text-xxxl",
+    "deleting-off_text-xxxl"
+  ]
+}

@@ -34,8 +34,8 @@ extension CropwrightUITestCase {
 
   func openViewer(_ app: XCUIApplication) {
     let tile = firstTile(app)
-    _ = tile.waitForExistence(timeout: 30)
+    expectShown(tile, "the first photo of the grid", timeout: 30)
     tile.tap()
-    _ = app.buttons["viewer.close"].waitForExistence(timeout: 15)
+    expectShown(app.buttons["viewer.close"], "the viewer opens", timeout: 15)
   }
 }

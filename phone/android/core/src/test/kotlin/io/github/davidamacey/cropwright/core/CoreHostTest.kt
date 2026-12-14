@@ -4,7 +4,6 @@ import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -13,7 +12,7 @@ import org.junit.rules.TemporaryFolder
 /**
  * The generated bindings against the Linux build of the core (JVM unit test, no emulator):
  * `phone/android/scripts/build_core.sh --host` builds the library into core/generated/host, and
- * Gradle points JNA at it. Skipped when that library is not there.
+ * Gradle points JNA at it. `scripts/test.sh` builds it first; a run without it fails with the command to run.
  */
 class CoreHostTest {
   @get:Rule val folder = TemporaryFolder()
@@ -21,7 +20,10 @@ class CoreHostTest {
   @Before
   fun hostLibraryIsBuilt() {
     val dir = System.getProperty("jna.library.path").orEmpty()
-    assumeTrue("build_core.sh --host has not run", File(dir, "libop_phone_ffi.so").isFile)
+    // The library of this machine: .so on Linux, .dylib on the Mac build host.
+    check(listOf("libop_phone_ffi.so", "libop_phone_ffi.dylib").any { File(dir, it).isFile }) {
+      "no host core library in '$dir': run phone/android/scripts/build_core.sh --host --debug"
+    }
   }
 
   private fun stubCore(scenario: StubScenario = StubScenario.FULL): Core =

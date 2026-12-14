@@ -8,7 +8,9 @@
 # largest accessibility text size, in portrait and landscape; `BrowseScreenshotTests` does the same for the
 # browse screens, `BackupScreenshotTests` for the Backup tab and its album picker, `HdrScreenshotTests` for the
 # viewer of an HDR photo and `SpaceScreenshotTests` for the status card, free up space and the deleting review.
-# Output: $OP_RESULTS_DIR/screens/<device>/<state>_<text size>_<orientation>.png, plus a count per device.
+# Output: $OP_RESULTS_DIR/screens/<device>/<state>_<text size>_<orientation>.png, simulator.json (the device and runtime
+# the pictures came from) and a count per device. `python3 scripts/dev/compare_screens.py` compares a device's folder
+# with phone/ios/screens/reference/ on the Linux host once mac_build.sh copied the results back.
 #   --device <name>   one simulator (its Xcode device name) instead of all three
 #   --only <prefix>   only the states whose name starts with it (for example `settings`)
 set -euo pipefail
@@ -57,6 +59,7 @@ for device in "${DEVICES[@]}"; do
     mkdir -p "$shots"
     say "screens: $device"
     udid=$(sim_create "$tag" "$device")
+    sim_info "$udid" "$device" "$shots/simulator.json"
     status=0
     TEST_RUNNER_OP_SHOT_DIR="$shots" TEST_RUNNER_OP_SHOT_ONLY="$ONLY" \
         xcodebuild test-without-building -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \

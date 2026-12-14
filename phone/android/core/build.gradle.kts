@@ -62,12 +62,28 @@ android {
 
   sourceSets.getByName("main") { kotlin.directories.add("generated/kotlin") }
 
-  testOptions { unitTests.isReturnDefaultValues = true }
+  testOptions {
+    unitTests.isReturnDefaultValues = true
+    // The instrumented tests of the core run on the same emulator as the app's (scripts/test.sh --device).
+    // https://developer.android.com/studio/test/gradle-managed-devices
+    managedDevices {
+      localDevices {
+        create("pixel6api36") {
+          device = "Pixel 6"
+          apiLevel = 36
+          systemImageSource = "google"
+        }
+      }
+    }
+  }
 }
 
 // The JVM unit tests call the Linux build of the core (`build_core.sh --host`) through JNA.
 tasks.withType<Test>().configureEach {
-  systemProperty("jna.library.path", layout.projectDirectory.dir("generated/host").asFile.path)
+  val hostLibrary = layout.projectDirectory.dir("generated/host")
+  systemProperty("jna.library.path", hostLibrary.asFile.path)
+  // The library is an input: a run after it was removed or rebuilt must not be taken from the up-to-date check.
+  inputs.files(fileTree(hostLibrary)).withPropertyName("hostCoreLibrary").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencies {
