@@ -11,6 +11,7 @@ stack of one lineage id, the picks of a stack and the ``stack_size`` of a page o
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import uuid
@@ -19,18 +20,27 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, as_app, binds_settings
+from _app_plan import APP_ROLE, app_explain, as_app, binds_settings
 from _plan_seed import analyse
-from _research_seed import make_profile
+from _research_seed import make_job, make_profile
+from _site_plan import capturing, check_captured, undone_session
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
+from src.db import vector_ddl
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import stacks
 from src.db.queries.library_filter.objects import LibraryScope
-from src.db.repos import library_culling as culling, library_stacks as repo
+from src.db.repos import (
+    library_culling as culling,
+    library_stacks,
+    library_stacks as repo,
+    near_dup,
+    near_dup_holdout,
+    near_dup_pending,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
@@ -97,6 +107,61 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     sizes = (OLDER_GROUPS, OLDER_GROUPS, CURRENT_GROUPS)
     for run, groups in zip(runs, sizes, strict=True):
         _groups(conn, project, run, groups, ranked=run == runs[-1])
+    conn.execute(
+        'INSERT INTO near_dup_edges (project_id, level, space, a_id, b_id, kind, score) '
+        "SELECT %s, 'image', 'frame', photo_key, photo_key + 1, 'embedding', 0.95 FROM photos "
+        'WHERE project_id = %s ORDER BY photo_key LIMIT 50000',
+        (project, project),
+    )
+    conn.execute(
+        'INSERT INTO near_dup_pending (project_id, level, member_id, reason) '
+        "SELECT %s, 'image', photo_key, 'added' FROM photos WHERE project_id = %s "
+        'ORDER BY photo_key LIMIT 5000',
+        (project, project),
+    )
+    lock_row = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
+    assert lock_row is not None
+    lock_key = lock_row[0]
+    for statement in vector_ddl.create_statements(
+        lock_key, 'frame', 'plan_frames', 8, app_role=APP_ROLE
+    ):
+        conn.execute(statement)
+    conn.execute(
+        f'INSERT INTO {vector_ddl.qualified(lock_key, "frame", "plan_frames")} '  # nosec B608  validated name
+        '(subject_key, project_id, input_rev, embedding) SELECT photo_key, project_id, 0, '
+        "('[' || array_to_string(ARRAY(SELECT ((photo_key * k) %% 97) / 97.0 FROM generate_series(1, 8) k), "
+        "',') || ']')::halfvec FROM photos WHERE project_id = %s AND photo_key %% 2 = 0",
+        (project,),
+    )
+    conn.execute(f'ANALYZE {vector_ddl.qualified(lock_key, "frame", "plan_frames")}')  # nosec B608
+    # the neighbour holds more rows of each table, so the project is a minority of every one
+    other = conn.execute(
+        'SELECT DISTINCT project_id FROM photos WHERE project_id <> %s LIMIT 1', (project,)
+    ).fetchone()
+    assert other is not None
+    neighbour = other[0]
+    conn.execute(
+        'INSERT INTO near_dup_edges (project_id, level, space, a_id, b_id, kind, score) '
+        "SELECT %s, 'image', 'frame', photo_key, photo_key + 1, 'embedding', 0.95 FROM photos "
+        'WHERE project_id = %s ORDER BY photo_key LIMIT 150000',
+        (neighbour, neighbour),
+    )
+    conn.execute(
+        'INSERT INTO near_dup_pending (project_id, level, member_id, reason) '
+        "SELECT %s, 'image', photo_key, 'added' FROM photos WHERE project_id = %s "
+        'ORDER BY photo_key LIMIT 20000',
+        (neighbour, neighbour),
+    )
+    conn.execute(
+        'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+        'algorithm_version, profile_config_id, profile_revision, finished_at) SELECT %s, '
+        "'image', 'full', 'superseded', '{}'::jsonb, 'frame', 'v1', %s, %s, now() "
+        'FROM generate_series(1, 3000)',
+        (neighbour, *profile),
+    )
+    conn.execute('ANALYZE near_dup_runs')
+    conn.execute('ANALYZE near_dup_edges')
+    conn.execute('ANALYZE near_dup_pending')
     det = analyser(conn, 'signals', 'signals', '1')
     with seed.seed.unchecked_loading(conn):
         conn.execute(
@@ -425,3 +490,139 @@ async def test_a_stack_read_never_returns_another_projects_groups(library) -> No
         )
         assert found.scalar_one() == 0, 'row-level security hides the neighbor'
         assert await repo.group_of_lineage(session, run, run) is None
+
+
+async def test_the_stack_writers_reach_their_groups_by_primary_key(library) -> None:
+    """``set_auto_tops``, ``groups_snapshot`` and ``delete_groups`` of a page of groups, in a rolled-back
+    transaction: each reads the groups of the current run by ``pk_near_dup_groups`` (the members by
+    ``ix_near_dup_members_group``) and scans none of the large tables."""
+    conn, project, run = library
+    groups = [
+        r[0]
+        for r in conn.execute(
+            'SELECT id, member_count FROM near_dup_groups WHERE run_id = %s ORDER BY id LIMIT 20',
+            (run,),
+        )
+    ]
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step(
+                'set automatic tops', ('pk_near_dup_groups', 'uq_near_dup_groups_id_project_id')
+            )
+            await library_stacks.set_auto_tops(session, dict.fromkeys(groups, 1))
+            recorder.step('snapshot of groups', ['pk_near_dup_groups', 'ix_near_dup_members_group'])
+            await library_stacks.groups_snapshot(session, groups)
+            recorder.step('delete groups', 'pk_near_dup_groups')
+            await library_stacks.delete_groups(session, groups)
+    check_captured(conn, recorder, project=project, large=LARGE)
+
+
+async def test_the_near_duplicate_repository_reads_and_writes_by_its_indexes(library) -> None:
+    """The run, group, member, edge and pending functions of ``near_dup``, ``near_dup_pending`` and
+    ``near_dup_holdout`` run in a rolled-back transaction beside the stack seed (three runs, 70,000
+    groups, 50,000 edges and 5,000 pending members); each statement is explained as the application
+    role."""
+    conn, project, run = library
+    members = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 40',
+            (project,),
+        )
+    ]
+    spare = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key '
+            'OFFSET 60000 LIMIT 2',
+            (project,),
+        )
+    ]
+    lineages = [
+        r[0]
+        for r in conn.execute(
+            'SELECT lineage_id FROM near_dup_groups WHERE run_id = %s ORDER BY id LIMIT 20', (run,)
+        )
+    ]
+    lock_key = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()[0]
+    table = vector_ddl.qualified(lock_key, 'frame', 'plan_frames')
+    job = make_job(conn, project)
+    with capturing() as recorder:
+        recorder.statement(
+            'photos without a vector, as the statement',
+            ('photos_pkey', 'ix_photos_project_photo'),
+            f'SELECT count(*) FROM ({near_dup.without_vector_sql("image", table)}) c',
+            {'project': project, 'cap': 500},
+        )
+        async with undone_session(project) as session:
+            recorder.step('image keys of members', ('pk_photos', 'ix_photos_project_photo'))
+            await near_dup.member_photo_keys(session, project, 'image', members)
+            recorder.step('item keys of members', ('pk_items', 'items_pkey'))
+            await near_dup.member_photo_keys(session, project, 'item', members)
+            recorder.step('members of lineages', 'ix_near_dup_groups_lineage')
+            await near_dup.lineage_members(session, run, lineages, 'dedup')
+            recorder.step('uuids for groups', None)
+            await near_dup.new_ids(session, 3)
+            recorder.step('replace edges', ('uq_near_dup_edges_pair', 'ix_near_dup_edges_b'))
+            await near_dup.replace_edges(
+                session, project, 'image', 'frame', members[:5], [(members[0], members[1], 0.9)]
+            )
+            recorder.step('clear edges', ('uq_near_dup_edges_pair', 'ix_near_dup_edges_b'))
+            await near_dup.clear_edges(session, project, 'image', 'frame')
+            recorder.step('load edges', ('uq_near_dup_edges_pair', 'ix_near_dup_edges_b'))
+            await near_dup.load_edges(session, project, 'image', 'frame', min_score=0.9)
+            recorder.step('load edges touching', ('uq_near_dup_edges_pair', 'ix_near_dup_edges_b'))
+            await near_dup.load_edges(
+                session, project, 'image', 'frame', min_score=0.9, touching=members
+            )
+            recorder.step('current run', 'uq_near_dup_runs_current')
+            current = await near_dup.current_run(session, project, 'image')
+            recorder.step('list runs', 'ix_near_dup_runs_recent')
+            await near_dup.list_runs(session, project, 'image', 10)
+            recorder.step('discard the building run', 'uq_near_dup_runs_building')
+            await near_dup.discard_building(session, project, 'image')
+            recorder.step('load groups', 'ix_near_dup_groups_run')
+            await near_dup.load_groups(session, run, 'dedup')
+            recorder.step('write groups', None)
+            await near_dup.write_groups(
+                session,
+                run,
+                'dedup',
+                [
+                    near_dup.GroupToWrite(
+                        uuid.uuid4(), spare[0], spare, {spare[0]: 1.0, spare[1]: 0.99}, 0.99, 0.99
+                    )
+                ],
+            )
+            recorder.step('finish a run', ('pk_near_dup_runs', 'uq_near_dup_runs_id_project_id'))
+            await near_dup.finish_run(session, run, {'members_scored': 5}, status='current')
+            recorder.step('flip the current run', 'uq_near_dup_runs_current')
+            assert current is not None
+            await near_dup.flip_current(session, current, {'members_scored': 5})
+            recorder.step('photos without a vector', ('photos_pkey', 'ix_photos_project_photo'))
+            await near_dup.count_without_vector(session, project, 'image', table, cap=500)
+            recorder.step('pending count', 'ix_near_dup_pending_age')
+            await near_dup.pending_count(session, project, 'image')
+            recorder.step('enqueue pending', 'uq_near_dup_pending_member')
+            await near_dup_pending.enqueue_pending(session, project, 'image', members, 'added')
+            recorder.step('claim pending', 'ix_near_dup_pending_age')
+            await near_dup_pending.claim_pending(session, project, 'image', job, 20)
+            recorder.step('drain claimed', None)
+            await near_dup_pending.drain_claimed(session, job, members)
+            recorder.step('expire claimed', None)
+            await near_dup_pending.expire_claimed(session, job, members, dt.timedelta(hours=1))
+            recorder.step('queue on the project', 'pk_projects')
+            await near_dup_holdout.queue_on_project(session, project)
+            recorder.step('hold a freeze', None)
+            await near_dup_holdout.hold_freeze(session, uuid.uuid4())
+            recorder.step('stamp a freeze', None)
+            await near_dup_holdout.stamp_freeze(
+                session, uuid.uuid4(), image_run_id=run, item_run_id=None, moved=1
+            )
+    large = LARGE | {
+        'near_dup_runs',
+        'near_dup_edges',
+        'near_dup_pending',
+        vector_ddl.table_name(lock_key, 'frame', 'plan_frames'),
+    }
+    check_captured(conn, recorder, project=project, large=large)

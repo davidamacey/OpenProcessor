@@ -14,6 +14,7 @@ from typing import Any
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _site_plan import capturing, check_captured, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -472,3 +473,299 @@ def test_up_the_device_of_an_upload_is_found_by_its_wire_id_key(phone_seed) -> N
     found = _phone_plan(conn, project, _named(str(BY_ID_SQL)), {'device': uuid.uuid4()})
     assert 'uq_phone_devices_device_id' in found, found
     assert 'Seq Scan on phone_devices' not in found, found
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_device_checkpoint_floor_and_prune_statements_read_their_keys(phone_seed) -> None:
+    """The repository's device, horizon, floor, checkpoint and prune statements, once as the constant the
+    module holds (explained with bound values) and once through the function that sends it, in a
+    rolled-back transaction, as the application role."""
+    from src.db.repos import phone_sync
+
+    conn, project, device = phone_seed
+    device_id = conn.execute(
+        'SELECT device_id FROM phone_devices WHERE device_key = %s', (device,)
+    ).fetchone()[0]
+    large = {'phone_sync_marks', 'phone_sync_checkpoints', 'phone_devices', 'photos', 'photo_state'}
+    with capturing() as recorder:
+        recorder.statement(
+            'device constant',
+            'uq_phone_devices_device_id',
+            phone_sync.DEVICE_SQL,
+            {'project': project, 'device_id': str(device_id)},
+        )
+        recorder.statement('horizon constant', None, phone_sync.HORIZON_SQL, {})
+        recorder.statement(
+            'floor constant', 'pk_phone_sync_floors', phone_sync.FLOOR_SQL, {'project': project}
+        )
+        recorder.statement(
+            'checkpoints constant',
+            'pk_phone_sync_checkpoints',
+            phone_sync.S5_READ,
+            {'device': device},
+        )
+        recorder.statement(
+            'drop some checkpoints', 'pk_phone_sync_checkpoints', phone_sync.S5_DROP,
+            {'device': device, 'kinds': [1, 2]},
+        )  # fmt: skip
+        recorder.statement(
+            'drop every checkpoint', 'pk_phone_sync_checkpoints', phone_sync.S5_DROP_ALL,
+            {'device': device},
+        )  # fmt: skip
+        recorder.statement(
+            'is a library', 'pk_projects', phone_sync.IS_LIBRARY_SQL, {'project': project}
+        )
+        recorder.statement(
+            'raise the floor', None, phone_sync.S8_FLOOR, {'project': project, 'cutoff': '9000'}
+        )
+        recorder.statement(
+            'expire connect codes', None, phone_sync.CONNECT_CODES_EXPIRE,
+            {'project': project, 'batch': 100},
+        )  # fmt: skip
+        recorder.statement(
+            'hide rules', None, phone_sync.HIDE_RULE_SQL, {'project': project, 'levels': ['hide']}
+        )
+        recorder.statement(
+            'bump an album', None, phone_sync.BUMP_ALBUM, {'project': project, 'album': 1}
+        )
+        async with undone_session(project) as session:
+            recorder.step('device', 'uq_phone_devices_device_id')
+            await phone_sync.device(session, project, str(device_id))
+            recorder.step('horizon', None)
+            await phone_sync.horizon(session)
+            recorder.step('floor', None)
+            await phone_sync.floor(session, project)
+            recorder.step('checkpoints', 'pk_phone_sync_checkpoints')
+            await phone_sync.checkpoints(session, device)
+            recorder.step('store an ack', 'pk_phone_sync_checkpoints')
+            await phone_sync.store_ack(session, project, device, 1, (9000, 1, 0))
+            recorder.step('drop checkpoints of kinds', 'pk_phone_sync_checkpoints')
+            await phone_sync.drop_checkpoints(session, device, [1])
+            recorder.step('drop every checkpoint of a device', 'pk_phone_sync_checkpoints')
+            await phone_sync.drop_checkpoints(session, device)
+            recorder.step('is a library function', 'pk_projects')
+            await phone_sync.is_library(session, project)
+            recorder.step('prune cutoff', None)
+            await phone_sync.prune_cutoff(session, project, 60)
+            recorder.step('prune a batch', 'ix_phone_sync_marks_pruned')
+            await phone_sync.prune_batch(session, project, 9000)
+            recorder.step('expire the connect codes', None)
+            await phone_sync.expire_connect_codes(session, project)
+            recorder.step('has a hide rule', None)
+            await phone_sync.has_hide_rule(session, project, ['hide'])
+            recorder.step('mark an album', None)
+            await phone_sync.mark_album(session, project, 1)
+    check_captured(conn, recorder, project=project, large=large)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_feed_page_extras_members_marks_and_stacks_read_their_keys(feed_seed) -> None:
+    """The functions of ``phone_sync`` over the library seed (100,000 photos, their marks, albums and two
+    near-duplicate runs), each run in a rolled-back transaction as the application role."""
+    from src.db.repos import phone_sync
+
+    conn, project = feed_seed
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 200',
+            (project,),
+        )
+    ]
+    pairs = [
+        (r[0], r[1])
+        for r in conn.execute(
+            'SELECT entity_key, subject_key FROM membership_state WHERE project_id = %s '
+            "AND subject_kind = 'photo' ORDER BY entity_key, subject_key LIMIT 50",
+            (project,),
+        )
+    ]
+    previous, current = conn.near_dup_runs
+    large = {'phone_sync_marks', 'photos', 'photo_state', 'near_dup_members', 'membership_state'}
+    with capturing() as recorder:
+        recorder.statement(
+            'updated times of albums', 'pk_entity_state', phone_sync.S3_UPDATED,
+            {'keys': [a for a, _ in pairs]},
+        )  # fmt: skip
+        async with undone_session(project) as session:
+            recorder.step('feed page', 'ix_phone_sync_marks_feed')
+            await phone_sync.page(session, project, 1, (1000, 0, 0), 10**6, 100)
+            recorder.step('photo extras', 'pk_photo_state')
+            await phone_sync.photo_extras(session, project, keys, uuid.UUID(str(current)))
+            recorder.step('album updated', 'pk_entity_state')
+            await phone_sync.album_updated(session, [a for a, _ in pairs])
+            recorder.step('members', 'pk_membership_state')
+            await phone_sync.members(session, pairs)
+            recorder.step('file names', ('pk_photos', 'ix_photos_project_photo'))
+            await phone_sync.file_name_parts(session, project, keys)
+            recorder.step('covered keys', ('pk_photo_state', 'ix_photo_state_added'))
+            await phone_sync.covered_keys(session, project, ['s.hidden'], {}, 0, 100)
+            recorder.step('mark photos', 'pk_photos')
+            await phone_sync.mark_photos(session, project, keys)
+            recorder.step('stack changes', 'pk_near_dup_members')
+            await phone_sync.stack_changes(
+                session, uuid.UUID(str(current)), uuid.UUID(str(previous))
+            )
+    check_captured(conn, recorder, project=project, large=large)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_shared_marks_and_the_restore_settle_statements_have_a_plan(phone_seed) -> None:
+    """``op_phone_shared_marks`` answers the system actor in deployment scope and reads the marks of every
+    library the person may read; the three settle statements are the restore's whole-table reset of every
+    library (one pass by design, so a scan of the marks is not a defect there)."""
+    from src.db.repos import phone_sync
+
+    conn, _project, _device = phone_seed
+    with capturing() as recorder:
+        recorder.statement(
+            'shared marks', ('ix_phone_sync_marks_feed', 'pk_phone_sync_marks'), phone_sync.H6_SHARED_MARKS,
+            {'person': 1, 'xid': '1000', 'key1': 0, 'key2': 0, 'horizon': '1000000', 'limit': 100},
+        )  # fmt: skip
+    check_captured(conn, recorder, project=None, large={'phone_sync_marks'})
+    with capturing() as settle:
+        for name, statement in (
+            ('settle marks', phone_sync.SETTLE_MARKS),
+            ('settle checkpoints', phone_sync.SETTLE_CHECKPOINTS),
+            ('settle floors', phone_sync.SETTLE_FLOORS),
+        ):
+            settle.statement(name, None, statement, {'settled': '9000'})
+    check_captured(conn, settle, project=None, large=set())
+
+
+def test_the_device_pairing_and_connect_statements_read_their_indexes(pg, phone_seed) -> None:
+    """The statements of ``phone_devices``, ``phone_pairing`` and ``phone_connect`` held as constants,
+    explained as the application role with bound values on a client-side-binding connection (the
+    plan of an ``INSERT`` or an ``UPDATE`` is explained and rolled back)."""
+    import datetime as dt
+    import json
+
+    from src.db.repos import phone_connect, phone_devices, phone_pairing
+
+    _conn, project, device = phone_seed
+    now = dt.datetime.now(dt.UTC)
+    digest = bytes(range(32))
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        found = conn.execute(
+            'SELECT device_id FROM phone_devices WHERE device_key = %s', (device,)
+        ).fetchone()
+        assert found is not None
+        device_id = found[0]
+        large = {'phone_devices', 'photos', 'photo_state', 'phone_sync_marks'}
+        with capturing() as recorder:
+            recorder.statement(
+                'upsert a device', ('uq_phone_devices_device_id', 'pk_phone_devices'),
+                phone_devices.UPSERT_SQL,
+                {
+                    'project': project, 'device': device_id, 'credential': uuid.uuid4(),
+                    'name': 'plan', 'platform': 'ios', 'os': '26', 'app': '1', 'last_backup': None,
+                    'backed_up': 0, 'waiting': 0, 'failed': 0, 'last_error': None,
+                    'settings': json.dumps({}), 'in_flight': 0, 'pass_total': 0,
+                    'pass_state': 'idle', 'pass_started': None,
+                },
+            )  # fmt: skip
+            recorder.statement(
+                'delete a device', 'uq_phone_devices_device_id', phone_devices.DELETE_SQL,
+                {'project': project, 'device': device_id},
+            )  # fmt: skip
+            recorder.statement(
+                'page of devices', 'ix_phone_devices_seen', phone_devices.PAGE_SQL,
+                {'project': project, 'seen': now, 'after': 2**62, 'n': 50},
+            )  # fmt: skip
+            recorder.statement(
+                'count devices', None, phone_devices.COUNT_SQL, {'project': project, 'cap': 1000}
+            )
+            recorder.statement(
+                'photos present', 'uq_photos_image_id', phone_devices.PRESENT_SQL,
+                {'project': project, 'ids': [uuid.uuid4()]},
+            )  # fmt: skip
+            recorder.statement(
+                'photos to verify', 'uq_photos_image_id', phone_devices.VERIFY_SQL,
+                {'project': project, 'ids': [uuid.uuid4()]},
+            )  # fmt: skip
+            recorder.statement('lag of the horizon', None, phone_devices.LAG_SQL, {})
+            recorder.statement(
+                'insert a pairing code', None, phone_pairing.INSERT_SQL,
+                {
+                    'digest': digest, 'user': 1, 'project': project, 'pairing': uuid.uuid4(),
+                    'expires_at': now,
+                },
+            )  # fmt: skip
+            code = {'digest': digest, 'now': now}
+            pairing = {'pairing': uuid.uuid4(), 'user': 1, 'now': now}
+            recorder.statement('preview a pairing', None, phone_pairing.PREVIEW_SQL, code)
+            recorder.statement(
+                'claim a pairing', None, phone_pairing.CLAIM_SQL,
+                {**code, 'device_name': 'phone', 'platform': 'ios', 'challenge': 'c'},
+            )  # fmt: skip
+            recorder.statement('status of a pairing', None, phone_pairing.STATUS_SQL, pairing)
+            recorder.statement('approve a pairing', None, phone_pairing.APPROVE_SQL, pairing)
+            recorder.statement('deny a pairing', None, phone_pairing.DENY_SQL, pairing)
+            recorder.statement('lock a pairing', None, phone_pairing.LOCK_SQL, {'digest': digest})
+            recorder.statement('a pairing was polled', None, phone_pairing.POLLED_SQL, code)
+            recorder.statement(
+                'insert a connect code', None, phone_connect.INSERT_SQL,
+                {
+                    'digest': digest, 'user': 1, 'project': project, 'device_name': 'phone',
+                    'platform': 'ios', 'challenge': 'c', 'state': 's', 'expires_at': now,
+                },
+            )  # fmt: skip
+        check_captured(conn, recorder, project=project, large=large)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_hint_and_draft_statements_read_their_keys(phone_seed) -> None:
+    """The hint and title-draft statements of ``phone_hints``: the hints table leads its primary key with
+    the photo, so a page of photos is one probe each. The seed holds photos and devices and no hints or
+    drafts, so the tables of those are small here; what the test holds is that no statement scans the
+    large photo and device tables and that each function sends the statement it names."""
+    from src.db.repos import phone_hints
+
+    conn, project, device = phone_seed
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 50',
+            (project,),
+        )
+    ]
+    large = {'photos', 'photo_state', 'phone_devices', 'phone_sync_marks'}
+    row = {'photo_key': keys[0], 'kind': 'labels', 'model': 'm', 'payload': {}}
+    with capturing() as deployment:
+        deployment.statement(
+            'projects holding hints',
+            None,
+            phone_hints.PROJECTS_HOLDING_KINDS,
+            {'kinds': ['labels']},
+        )
+    check_captured(conn, deployment, project=None, large=large)
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('hints of photos', None)
+            await phone_hints.hints_of(session, keys)
+            recorder.step('device names', ('pk_phone_devices', 'phone_devices_pkey'))
+            await phone_hints.device_names(session, [device])
+            recorder.step('upsert hints', None)
+            await phone_hints.upsert_hints(session, project, device, [row])
+            recorder.step('delete the hints of kinds', None)
+            await phone_hints.delete_kinds(session, project, ['labels'], 100)
+            recorder.step('memories wanting drafts', None)
+            await phone_hints.memories_wanting_drafts(session, project, 0, 20)
+            recorder.step('draft of a memory', None)
+            await phone_hints.draft_of(session, 1)
+            recorder.step('store drafts', None)
+            await phone_hints.store_drafts(
+                session,
+                project,
+                device,
+                [{'memory_id': str(uuid.uuid4()), 'draft': 'd', 'revision': 1}],
+            )
+            recorder.step('set the state of a draft', None)
+            await phone_hints.set_draft_state(session, 1, 'used')
+    check_captured(conn, recorder, project=project, large=large)
