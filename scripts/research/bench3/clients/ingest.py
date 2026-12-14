@@ -8,7 +8,7 @@ project and never measures the same-photo refresh or dedup path of a library tha
 finding 10). ``raw`` carries the report's ingest block and the project slug.
 
     python -m scripts.research.bench3.clients.ingest --worktree <bench-x> --python <venv python> \\
-        --api-url http://127.0.0.1:4803 --manifest list.json --path-map HOST=/bench-data/set \\
+        --api-url http://127.0.0.1:6803 --manifest list.json --path-map HOST=/bench-data/set \\
         --prefix b3a [--api-key KEY | $OP_API_KEY] -- <extra run_baseline.py arguments>
 
 A project that could not be deleted is an error (the stack's volumes grow pass by pass, and an unequal database is

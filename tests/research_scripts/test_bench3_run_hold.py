@@ -75,7 +75,7 @@ class FakeHost:
 
     def run(self, argv: list[str], timeout_s: float, warmup: bool = False) -> run_hold.RunResult:
         stack = 'ABC'[
-            int(argv[2].split(':')[1]) // 100 - 47
+            int(argv[2].split(':')[1]) // 100 - 67
         ]  # the endpoint's port block names the stack
         self.log.append([stack, 'warm' if warmup else argv[1]])
         self.t += 10.0
@@ -109,7 +109,7 @@ def _row_dict(**kw: Any) -> dict[str, Any]:
         'pass_s': 20,
         'timeout_s': 600,
         'commands': {
-            s: ['client', 'go', f'127.0.0.1:{4700 + 100 * i}'] for i, s in enumerate('ABC')
+            s: ['client', 'go', f'127.0.0.1:{6700 + 100 * i}'] for i, s in enumerate('ABC')
         },
     }
     return {**base, **kw}
@@ -245,7 +245,7 @@ def test_a_command_that_fails_raises_and_names_the_stack_and_stderr(
     original = host.run
 
     def failing(argv: list[str], timeout_s: float, warmup: bool = False) -> run_hold.RunResult:
-        if argv[2].endswith(':4900') and not warmup:
+        if argv[2].endswith(':6900') and not warmup:
             return run_hold.RunResult(3, '', 'boom: model missing')
         return original(argv, timeout_s, warmup)
 
@@ -325,7 +325,7 @@ def test_video_rows_of_stack_b_are_private_in_the_record(tmp_path: Path, out: Pa
         rows=[
             _row_dict(
                 kind='video', level='L4', set_name='video_set_v', unit='video hours per wall hour',
-                commands={s: ['client', 'go', f'127.0.0.1:{p}'] for s, p in (('B', 4806), ('C', 4906))},
+                commands={s: ['client', 'go', f'127.0.0.1:{p}'] for s, p in (('B', 6806), ('C', 6906))},
             )
         ],
     )  # fmt: skip

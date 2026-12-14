@@ -16,7 +16,7 @@ MODELS = ['yolov11_small_trt_end2end', 'scrfd_10g_bnkps_uint8', 'arcface_w600k_r
 TAG = 'baseline-python-before-rust'
 
 
-def _load(stack: str, base: int = 4700) -> dict[str, dict]:
+def _load(stack: str, base: int = 6700) -> dict[str, dict]:
     text = overlay.render(stack, base_port=base, models=MODELS, datasets_dir=DATASETS)
     return yaml.safe_load(text)['services']
 
@@ -53,12 +53,12 @@ def test_the_tag_really_hard_codes_more_models_than_the_plan() -> None:
 
 @pytest.mark.parametrize('stack', ['a', 'b', 'c'])
 def test_the_frame_engine_grpc_is_published_on_loopback_at_base_plus_five(stack: str) -> None:
-    ports = _load(stack, 4800)['frame-engine']['ports']
-    assert ports == ['127.0.0.1:4805:8001']
+    ports = _load(stack, 6800)['frame-engine']['ports']
+    assert ports == ['127.0.0.1:6805:8001']
 
 
 def test_only_b_publishes_the_video_engine_grpc() -> None:
-    assert _load('b', 4800)['video-engine-0']['ports'] == ['127.0.0.1:4806:50051']
+    assert _load('b', 6800)['video-engine-0']['ports'] == ['127.0.0.1:6806:50051']
     assert 'video-engine-0' not in _load('c')
     assert 'video-engine-0' not in _load('a')
 
@@ -72,7 +72,7 @@ def test_every_reader_mounts_the_datasets_read_only_at_one_path(stack: str) -> N
 
 def test_a_relative_datasets_folder_is_refused() -> None:
     with pytest.raises(ValueError, match='absolute'):
-        overlay.render('a', base_port=4700, models=MODELS, datasets_dir=Path('datasets'))
+        overlay.render('a', base_port=6700, models=MODELS, datasets_dir=Path('datasets'))
 
 
 @pytest.mark.parametrize('bad', [[], [''], ['a b'], ['a=b']])
@@ -90,7 +90,7 @@ def test_main_writes_the_file(tmp_path: Path) -> None:
     out = tmp_path / 'sub' / 'o.yml'
     code = overlay.main(
         [
-            '--stack', 'c', '--base-port', '4900', '--models', ','.join(MODELS),
+            '--stack', 'c', '--base-port', '6900', '--models', ','.join(MODELS),
             '--datasets-dir', str(DATASETS), '--out', str(out),
         ]
     )  # fmt: skip

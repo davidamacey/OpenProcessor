@@ -67,7 +67,7 @@ def test_stack_b_video_engine_only_with_the_flag() -> None:
 
 
 def test_env_file_pins_gpu_zero_loopback_and_local_tags() -> None:
-    for stack, port in (('a', 4700), ('b', 4800), ('c', 4900)):
+    for stack, port in (('a', 6700), ('b', 6800), ('c', 6900)):
         out = _run('--dry-run', 'env', stack).stdout
         assert 'TRITON_GPU_ID=0' in out
         assert 'FRAME_ENGINE_GPU_ID=0' in out
@@ -159,7 +159,7 @@ def test_the_bed_overlay_is_the_last_compose_file_of_every_run_call(stack: str) 
             assert files[-1].endswith(f'/worktrees/bench-{stack}/.claude/tmp/bench.overlay.yml')
 
 
-@pytest.mark.parametrize(('stack', 'base'), [('a', 4700), ('b', 4800), ('c', 4900)])
+@pytest.mark.parametrize(('stack', 'base'), [('a', 6700), ('b', 6800), ('c', 6900)])
 def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
     stack: str, base: int
 ) -> None:
@@ -175,7 +175,7 @@ def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
 
 
 def test_stack_a_opensearch_port_is_offset_into_its_block() -> None:
-    assert 'OPENSEARCH_PORT=4707' in _run('--dry-run', 'env', 'a').stdout
+    assert 'OPENSEARCH_PORT=6707' in _run('--dry-run', 'env', 'a').stdout
 
 
 def test_digests_inspects_every_published_repository_and_fills_the_config() -> None:

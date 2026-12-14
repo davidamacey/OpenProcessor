@@ -67,7 +67,7 @@ def test_loadgen_wrapper_prints_the_row_whole_under_raw(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = _script(tmp_path, 'op-fe-loadgen', f"echo progress >&2\necho '{json.dumps(ROW)}'\n")
-    assert loadgen.main(['--binary', str(fake), '--', 'engine', '--url', '127.0.0.1:4905']) == 0
+    assert loadgen.main(['--binary', str(fake), '--', 'engine', '--url', '127.0.0.1:6905']) == 0
     line = _last(capsys)
     assert (line['value'], line['unit']) == (412.5, 'photos/s')
     assert line['raw'] == ROW
@@ -95,7 +95,7 @@ def test_loadgen_wrapper_fails_without_a_number_when_the_client_fails(
 def _ingest_args(tmp_path: Path, **kw: Any) -> Namespace:
     base: dict[str, Any] = {
         'python': 'py',
-        'api_url': 'http://127.0.0.1:4903',
+        'api_url': 'http://127.0.0.1:6903',
         'manifest': tmp_path / 'm.json',
         'prefix': 'b3a',
         'path_map': ['/data/x=/bench-data/x'],
