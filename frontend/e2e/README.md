@@ -129,6 +129,12 @@ The tooling's own tests are `audit/test_*.py` (fixture pages, the view registry,
 run in the same `npm run test:e2e` as `stubbed/`: with no argument `scripts/run-e2e.mjs` runs
 `e2e/stubbed` and `e2e/audit`; give targets to run others.
 
+## Manual measurements
+
+`scripts/bench/tile_size_perf.py` is not a test: it measures what a screen of tiles costs (tiles, images, stored
+renditions and bytes) at the smallest, middle and largest tile size, and asserts nothing. It borrows this
+harness (`stub`, `page`, `app_url`); its docstring has the command.
+
 ## Visual references
 
 `stubbed/visual/` compares the browser look of the screens a person reads (processing, skip-stages, models and
