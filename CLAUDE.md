@@ -26,7 +26,7 @@ the next release,
 .venv/bin/pre-commit run mypy --all-files
 ```
 
-- Correct: `.venv/bin/python tests/test_full_system.py`
+- Correct: `.venv/bin/python scripts/validation/render_visual_results.py`
 - Wrong: `source .venv/bin/activate && python ...` (some harnesses flag it)
 - Wrong: bare `python` or `python3` (system Python, missing dependencies)
 
@@ -300,8 +300,8 @@ are still checked.
 ```bash
 .venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
 .venv/bin/python -m pytest tests/native/ -q --no-cov -m native   # needs the built native engine binary (no GPU)
-.venv/bin/python tests/test_full_system.py                     # needs the running stack
-.venv/bin/python tests/validate_visual_results.py              # annotated images in test_results/
+OP_API=... OP_API_KEY=... OP_TEST_FACE_IMAGES=... .venv/bin/python -m pytest tests/gpu/test_gpu_core_routes.py -q --no-cov -m gpu   # needs the running stack
+.venv/bin/python scripts/validation/render_visual_results.py   # annotated images in test_results/
 make test-db                                                   # the db tier, -n $(DB_WORKERS) (default 12); needs Docker, no GPU
 make test-seed-server                                          # opt-in: the persistent seed server (port 4620, compose project op-test-seed)
 make test-seed-warm                                            # build every seed on it, run no test
