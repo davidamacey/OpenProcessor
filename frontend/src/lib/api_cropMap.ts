@@ -233,7 +233,7 @@ type _RawCropKeysExhaustive =
         'RAW_CROP_KEYS is missing',
         Exclude<keyof RawCrop, (typeof RAW_CROP_KEYS)[number]>,
       ];
-const _rawCropKeysExhaustive: _RawCropKeysExhaustive = true;
+true satisfies _RawCropKeysExhaustive;
 
 /** Parses the wire `ItemTextLine[]` tolerantly — a malformed/absent entry
  *  is dropped rather than throwing, since this is OCR output the backend

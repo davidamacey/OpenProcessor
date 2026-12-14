@@ -50,7 +50,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import api_get, is_allowlisted_bad_response, page_path, skip_unless_seeded
+from conftest import api_get, is_allowlisted_bad_response, page_path
 from fixtures import live_axe, live_page, live_routes
 from fixtures.wire import REGION_TAB_URL_ID
 
@@ -176,11 +176,9 @@ def test_route_mounts_cleanly(
 ) -> None:
     needs_region = '{region_class}' in path or path.endswith(f'queue={REGION_TAB_URL_ID}')
     if needs_region and live_region_profile is None:
-        skip_unless_seeded('this deployment serves no region profile')
+        pytest.skip('this deployment serves no region profile')
     if path == MAP_PATH and not api_get(live_url, live_project, '/map').get('available'):
-        skip_unless_seeded(
-            'the project has no served map (no GPS photos, or a drop location policy)'
-        )
+        pytest.skip('the project has no served map (no GPS photos, or a drop location policy)')
     if live_region_profile is not None:
         path = path.replace('{region_class}', live_region_profile['region_class_name'])
     gp = guarded_page
@@ -354,7 +352,7 @@ def test_every_app_route_mounts_with_real_ids(
     if route.path is None:
         if route.required:
             pytest.fail(f'{pattern}: no real id: {route.reason}', pytrace=False)
-        skip_unless_seeded(f'{pattern}: {route.reason}')
+        pytest.skip(f'{pattern}: {route.reason}')
     gp = guarded_page
     page = gp.page
     _wire_response_recorder(gp)

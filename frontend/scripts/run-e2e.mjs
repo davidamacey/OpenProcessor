@@ -14,6 +14,9 @@
  * only-on-failure` so a failure leaves a screenshot in
  * artifacts_local/cw-live/live-tier/ instead of nothing.
  *
+ * With no argument it runs `e2e/stubbed` and `e2e/audit` (the audit tooling's own tests: the view
+ * registry, the route coverage, the gate-skip policy); any targets given replace that list.
+ *
  * See the test audit, recommendation 5, and CLAUDE.md's
  * "Development" section.
  */
@@ -79,9 +82,17 @@ if (!hasChromium) {
   run(VENV_PY, ['-m', 'playwright', 'install', 'chromium']);
 }
 
-const target = process.argv[2] || 'e2e/stubbed';
-const isLive = target === 'e2e/live';
-const pytestArgs = ['-c', 'e2e/pytest.ini', target, '-v'];
+// The stubbed screens and the audit tooling's own tests are one run; `e2e/live` is a run of its own.
+const targets =
+  process.argv.length > 2 ? process.argv.slice(2) : ['e2e/stubbed', 'e2e/audit'];
+const isLive = targets.includes('e2e/live');
+if (isLive && targets.length > 1) {
+  console.error(
+    '[test:e2e] e2e/live needs a deployment and runs alone; give it as the only target',
+  );
+  process.exit(2);
+}
+const pytestArgs = ['-c', 'e2e/pytest.ini', ...targets, '-v'];
 if (isLive) {
   pytestArgs.push(
     '--screenshot=only-on-failure',
@@ -91,7 +102,7 @@ if (isLive) {
 }
 
 if (isLive || process.env.E2E_APP_URL) {
-  console.log(`[test:e2e] running pytest ${target} …`);
+  console.log(`[test:e2e] running pytest ${targets.join(' ')} …`);
   run(VENV_PYTEST, pytestArgs);
 } else {
   // Build and serve once here, then fan the stubbed suite out across xdist
@@ -129,7 +140,7 @@ if (isLive || process.env.E2E_APP_URL) {
     process.env.E2E_WORKERS ??
     String(Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2))));
   console.log(
-    `[test:e2e] running pytest ${target} with ${workers} workers against ${url} …`,
+    `[test:e2e] running pytest ${targets.join(' ')} with ${workers} workers against ${url} …`,
   );
   // Async (not spawnSync) so signal handlers can run while pytest is going.
   pytest = spawnGroup(VENV_PYTEST, [...pytestArgs, '-n', workers, '--dist', 'loadfile'], {

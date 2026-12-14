@@ -138,7 +138,8 @@ export async function loadDeploymentProfiles(fetchImpl?: typeof fetch): Promise<
 }
 
 /** Test-only: clears the memo so a later test can drive a different
- *  branch in the same file. */
+ *  branch in the same file.
+ *  @internal */
 export function resetDeploymentProfileLoad(): void {
   settled = false;
   inflight = null;

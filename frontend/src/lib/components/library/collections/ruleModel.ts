@@ -176,12 +176,6 @@ export function setValue(rule: LibraryRule, path: RulePath, value: Value): Libra
   return editCondition(rule, path, (c) => ({ ...c, value }));
 }
 
-/** The test at `path`, or null when the path names a group or nothing. */
-export function conditionAt(rule: LibraryRule, path: RulePath): RuleCondition | null {
-  const node = groupAt(rule, path.slice(0, -1)).rules[path[path.length - 1]!];
-  return node && !isGroup(node) ? node : null;
-}
-
 /** Whether every test has a value the server can take: a rule with an empty list or a
  *  half-filled range is not sent. */
 export function isComplete(rule: LibraryRule): boolean {

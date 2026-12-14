@@ -6,13 +6,11 @@ listed with its reason, one per line, sorted by path. A module that matches and 
 and so does a listed module that no longer matches, so a lane that cleans a module removes its line.
 
 A reason is one of ``CLOSED_REASONS``, ``deleted_by:<lane>``, or while stage D of chapter 1 is not
-done ``temporary:<why>:<lane>``, where ``<lane>`` is the lane that removes the entry. The chapter
-gate sets ``GUARD_FINAL=1``: then any ``temporary:`` entry fails.
+done ``temporary:<why>:<lane>``, where ``<lane>`` is the lane that removes the entry. Any ``temporary:`` entry fails.
 """
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -161,9 +159,6 @@ def test_picture_libraries_are_listed_with_a_reason() -> None:
     assert problems(modules_matching(ROOT, PICTURE_LIBRARIES), PICTURE_LIBRARY_MODULES) == []
 
 
-@pytest.mark.skipif(
-    os.environ.get('GUARD_FINAL') != '1', reason='the chapter gate sets GUARD_FINAL=1'
-)
 def test_no_temporary_entry_is_left_at_the_end_of_the_chapter() -> None:
     left = [
         m

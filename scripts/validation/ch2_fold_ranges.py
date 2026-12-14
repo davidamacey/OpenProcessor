@@ -276,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     project_arg, after, through, label = args.fold_range
     _die_with_the_parent()
+    seed.bind_gate_actor('fold a key range of the gate rows')
     from src.db.engine import run_with_engine
 
     outcome = asyncio.run(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tests.backup import test_restore_live as live
+from tests.live import test_live_restore as live
 
 
 if TYPE_CHECKING:

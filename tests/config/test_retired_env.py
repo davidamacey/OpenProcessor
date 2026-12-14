@@ -36,7 +36,9 @@ def test_each_retired_name_raises_naming_its_replacement(
         reject_retired_env()
 
 
-def test_no_retired_names_set_is_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_retired_names_set_is_a_noop(  # smoke: the check returns when no retired name is set
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     for name in RETIRED_ENV:
         monkeypatch.delenv(name, raising=False)
     reject_retired_env()  # must not raise

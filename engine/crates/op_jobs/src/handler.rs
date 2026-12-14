@@ -73,7 +73,6 @@ struct Inner<S: JobStore> {
     params: Value,
     resume_from: Option<Value>,
     watch: LeaseWatch,
-    started: Instant,
     progress_min_interval: Duration,
     outage_budget: Duration,
     progress: Mutex<ProgressState>,
@@ -114,7 +113,6 @@ impl<S: JobStore> JobContext<S> {
                 params: parts.params,
                 resume_from: parts.resume_from,
                 watch: parts.watch,
-                started: Instant::now(),
                 progress_min_interval: parts.progress_min_interval,
                 outage_budget: parts.outage_budget,
                 progress: Mutex::new(ProgressState {
@@ -184,15 +182,6 @@ impl<S: JobStore> JobContext<S> {
     #[must_use]
     pub fn may_write(&self) -> bool {
         self.inner.watch.may_write()
-    }
-
-    /// True once this run lasted the kind's `slice_s`: return [`Outcome::Yield`].
-    #[must_use]
-    pub fn slice_due(&self) -> bool {
-        self.inner
-            .kind
-            .slice()
-            .is_some_and(|slice| self.inner.started.elapsed() >= slice)
     }
 
     /// Ask for this job's own pause (`audit`, `budget`, ...), then return [`Outcome::Paused`] at

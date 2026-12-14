@@ -121,8 +121,6 @@ def test_planted_wrong_tensor_fails_the_numeric_check(
     pt_path: Path, tmp_path: Path, name: str
 ) -> None:
     src = yolo.load_pt(pt_path, URL)
-    if name not in src.tensors:
-        pytest.skip(f'{name} is not in this architecture')
     bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
     with pytest.raises(common.VerificationError, match='above rtol'):
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
@@ -481,6 +479,20 @@ _TASK_CASES = [
     ('yolo11n-cls.yaml', ClassificationModel, 'classify', 'Classify', None, None),
 ]
 _TASK_IDS = [c[0].removesuffix('.yaml') for c in _TASK_CASES]
+_TASK_BY_ID = dict(zip(_TASK_IDS, _TASK_CASES, strict=True))
+_OBB_CASES = [c for c in _TASK_CASES if c[2] == 'obb']
+_OBB_IDS = [c[0].removesuffix('.yaml') for c in _OBB_CASES]
+# the head tensors each architecture has, by case id (a tensor an architecture lacks has no case)
+_HEAD_TENSOR_CASES = [
+    pytest.param(_TASK_BY_ID[case], suffix, id=f'{case}-{suffix}')
+    for case, suffixes in {
+        'yolo26n-obb': ['cv4.0.2.weight'],
+        'yolo11n-obb': ['cv4.0.2.weight'],
+        'yolo26n-cls': ['linear.weight', 'conv.conv.weight'],
+        'yolo11n-cls': ['linear.weight', 'conv.conv.weight'],
+    }.items()
+    for suffix in suffixes
+]
 
 
 @pytest.fixture(scope='module', params=_TASK_CASES, ids=_TASK_IDS)
@@ -530,12 +542,13 @@ def test_manifest_of_every_task_matches_the_schema(
     )
 
 
+@pytest.mark.parametrize(
+    'task_pt', _OBB_CASES, indirect=True, ids=_OBB_IDS
+)  # classification has no rows
 def test_the_served_rows_of_an_oriented_model_are_not_an_empty_comparison(
     task_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path
 ) -> None:
-    pt, (_, _, task, *_) = task_pt
-    if task != 'obb':
-        pytest.skip('classification has no rows')
+    pt, _ = task_pt
     src = yolo.load_pt(pt, URL)
     yolo.convert(src, tmp_path, 'tiny', 1)
     out = yolo_numpy.YoloNumpy(src.spec, yolo._file_tensors(tmp_path)).run(_images()['img1'])
@@ -666,12 +679,18 @@ def test_a_corrupted_weight_still_fails_on_an_onnx_that_detects_nothing(
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
 
 
+# A raw head export serves the head itself: it has nothing to rewrite, so only the end2end exports.
+@pytest.mark.parametrize(
+    'silent_onnx',
+    [('yolo26n', False), ('yolo11n', True)],
+    indirect=True,
+    ids=['end2end_topk', 'end2end_nms'],
+)
 def test_an_onnx_without_a_reachable_head_tensor_names_the_check_images_option(
     silent_onnx: Path, tmp_path: Path
 ) -> None:
     proto = onnx.load(str(silent_onnx))
-    if not any(n.op_type in ('TopK', 'NonMaxSuppression') for n in proto.graph.node):
-        pytest.skip('a raw head export serves the head itself: nothing to rewrite')
+    assert any(n.op_type in ('TopK', 'NonMaxSuppression') for n in proto.graph.node)
     for node in proto.graph.node:  # a graph rewritten after export: the head's own sigmoid renamed
         if node.op_type == 'Sigmoid' and node.name.endswith('model.23/Sigmoid'):
             node.name += '_renamed'
@@ -705,15 +724,13 @@ def _head_tensor(src: yolo.Loaded, suffix: str) -> str:
     return next(n for n in src.tensors if n.endswith(suffix))
 
 
-@pytest.mark.parametrize('suffix', ['linear.weight', 'conv.conv.weight', 'cv4.0.2.weight'])
+@pytest.mark.parametrize(('task_pt', 'suffix'), _HEAD_TENSOR_CASES, indirect=['task_pt'])
 def test_planted_wrong_head_tensor_fails_the_numeric_check(
     task_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path, suffix: str
 ) -> None:
     src = yolo.load_pt(task_pt[0], URL)
     names = [n for n in src.tensors if n.endswith(suffix) and n.startswith('model.')]
     names = [n for n in names if n.split('.')[1] == str(len(src.spec['layers']) - 1)]
-    if not names:
-        pytest.skip(f'{suffix} is not in this head')
     bad = {**src.tensors, names[0]: src.tensors[names[0]] * np.float32(1.5)}
     with pytest.raises(common.VerificationError, match='above rtol'):
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
@@ -884,6 +901,20 @@ _HEAD_CASES = [
     ('yolo11n-pose.yaml', PoseModel, 'pose', 'Pose', {'data_kpt_shape': (4, 2)}),
 ]
 _HEAD_IDS = [c[0].removesuffix('.yaml') for c in _HEAD_CASES]
+_HEAD_BY_ID = dict(zip(_HEAD_IDS, _HEAD_CASES, strict=True))
+_PROTO = ['proto.cv3.conv.weight', 'proto.upsample.weight']
+_REFINE = ['proto.feat_refine.0.conv.weight', 'proto.feat_fuse.conv.weight']
+# the tensors each architecture has, by case id (a tensor an architecture lacks has no case)
+_SEG_POSE_TENSOR_CASES = [
+    pytest.param(_HEAD_BY_ID[case], suffix, id=f'{case}-{suffix}')
+    for case, suffixes in {
+        'yolo26n-seg': ['cv4.0.2.weight', *_PROTO, *_REFINE],
+        'yolo11n-seg': ['cv4.0.2.weight', *_PROTO],
+        'yolo26n-pose': ['cv4_kpts.0.weight'],
+        'yolo11n-pose': ['cv4.0.2.weight'],
+    }.items()
+    for suffix in suffixes
+]
 
 
 @pytest.fixture(scope='module', params=_HEAD_CASES, ids=_HEAD_IDS)
@@ -957,19 +988,13 @@ def test_the_served_rows_of_segment_and_pose_carry_their_extras(
         assert np.abs(rows[0, :3, 6:]).max() > 0
 
 
-@pytest.mark.parametrize(
-    'suffix',
-    ['cv4.0.2.weight', 'cv4_kpts.0.weight', 'proto.cv3.conv.weight', 'proto.upsample.weight',
-     'proto.feat_refine.0.conv.weight', 'proto.feat_fuse.conv.weight'],
-)  # fmt: skip
+@pytest.mark.parametrize(('head_pt', 'suffix'), _SEG_POSE_TENSOR_CASES, indirect=['head_pt'])
 def test_planted_wrong_segment_or_pose_tensor_fails_the_numeric_check(
     head_pt: tuple[Path, tuple[Any, ...]], tmp_path: Path, suffix: str
 ) -> None:
     src = yolo.load_pt(head_pt[0], URL)
     last = str(len(src.spec['layers']) - 1)
     names = [n for n in src.tensors if n.endswith(suffix) and n.split('.')[1] == last]
-    if not names:
-        pytest.skip(f'{suffix} is not in this head')
     bad = {**src.tensors, names[0]: src.tensors[names[0]] * np.float32(1.5)}
     with pytest.raises(common.VerificationError, match='above rtol'):
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
@@ -1195,6 +1220,20 @@ _LEGACY = [
 ]
 
 
+_LEGACY_BY_FAMILY = {c[1]: c for c in _LEGACY}
+_LEGACY_TENSOR_CASES = [
+    pytest.param(_LEGACY_BY_FAMILY[family], name, id=f'{family}-{name}')
+    for family, names in {
+        'yolov8': ['model.0.conv.weight', 'model.22.cv3.2.1.conv.bias'],
+        'yolov5u': ['model.0.conv.weight'],
+        'yolov8-p6': ['model.0.conv.weight'],
+        'yolov5u-p6': ['model.0.conv.weight'],
+    }.items()
+    for name in names
+]
+_P6_CASES = [c for c in _LEGACY if c[1].endswith('-p6')]
+
+
 @pytest.fixture(scope='module', params=_LEGACY, ids=[c[1] for c in _LEGACY])
 def legacy(request: pytest.FixtureRequest, work: Path) -> tuple[Path, str]:
     stem, family, cfg = request.param
@@ -1274,25 +1313,24 @@ def test_a_scale_that_is_none_of_the_familys_is_refused(work: Path) -> None:
         yolo.load_pt(path, URL)
 
 
-@pytest.mark.parametrize('name', ['model.0.conv.weight', 'model.22.cv3.2.1.conv.bias'])
+@pytest.mark.parametrize(('legacy', 'name'), _LEGACY_TENSOR_CASES, indirect=['legacy'])
 def test_a_planted_wrong_legacy_tensor_fails_the_numeric_check(
     legacy: tuple[Path, str], tmp_path: Path, name: str
 ) -> None:
     src = yolo.load_pt(legacy[0], URL)
-    if name not in src.tensors:
-        pytest.skip(f'{name} is not in this architecture')
     bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
     with pytest.raises(common.VerificationError, match='above rtol'):
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
 
 
+@pytest.mark.parametrize(
+    'legacy', _P6_CASES, indirect=True, ids=[c[1] for c in _P6_CASES]
+)  # only a P6 model has a fourth level
 @pytest.mark.parametrize('branch', ['cv2', 'cv3'])
 def test_a_planted_wrong_tensor_of_the_fourth_level_fails_the_numeric_check(
     legacy: tuple[Path, str], tmp_path: Path, branch: str
 ) -> None:
-    pt, family = legacy
-    if not family.endswith('-p6'):
-        pytest.skip('only a P6 model has a fourth level')
+    pt, _ = legacy
     src = yolo.load_pt(pt, URL)
     head = len(src.spec['layers']) - 1
     name = f'model.{head}.{branch}.3.1.conv.weight'
