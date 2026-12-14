@@ -10,7 +10,7 @@ name: Phone iOS
 # Every test runs once. A stalled test fails by name after its time allowance (phone/ios/scripts/test.sh).
 on:
   push:
-    branches: [main]
+    branches: [main, 'int/**']
     paths: &paths
       - 'phone/ios/**'
       - 'engine/crates/op_phone_core/**'

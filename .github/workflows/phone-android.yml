@@ -8,7 +8,7 @@ name: Phone Android
 # (phone/android/fastlane/), run by hand on the owner's word.
 on:
   push:
-    branches: [main]
+    branches: [main, 'int/**']
     paths: &paths
       - 'phone/android/**'
       - 'engine/crates/op_phone_core/**'

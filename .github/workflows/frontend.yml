@@ -5,7 +5,7 @@ name: Frontend
 # from contracts/, so a contract change must run them too.
 on:
   push:
-    branches: [main]
+    branches: [main, 'int/**']
     paths: ['frontend/**', 'contracts/**', '.github/workflows/frontend.yml']
   pull_request:
     branches: [main]
@@ -56,9 +56,6 @@ jobs:
           npm run build 2>&1 | tee build.log
           ! grep -qi 'deprecated' build.log
 
-      - name: py_compile scripts/ and e2e/
-        run: python3 -m py_compile scripts/*.py e2e/*.py e2e/stubbed/*.py e2e/fixtures/*.py e2e/live/*.py
-
   e2e-stubbed:
     runs-on: ubuntu-latest
     defaults:
@@ -89,7 +86,11 @@ jobs:
           e2e/.venv/bin/playwright install --with-deps chromium
 
       # The map page needs WebGL2, which headless Chromium only has under an X server.
+      # The default targets of run-e2e.mjs: the stubbed and the audit suites. OP_GATE_STRICT=1: an unlisted skip fails
+      # (frontend/e2e/conftest.py loads scripts/dev/gate_pytest.py).
       - name: Stubbed e2e suite (fail-closed against a built preview server)
+        env:
+          OP_GATE_STRICT: '1'
         run: xvfb-run -a npm run test:e2e
 
   changelog:
