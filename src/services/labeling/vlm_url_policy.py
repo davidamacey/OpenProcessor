@@ -91,6 +91,7 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'cluster-worker',
         'library-worker',
         'library-scan-worker',
+        'phone-ingest-worker',
         'backup-worker',
         'backup-verify-db',
         'media-remux-worker',
