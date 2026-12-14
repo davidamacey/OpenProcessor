@@ -1,4 +1,8 @@
-"""Offline project records of each kind, bound the way a request binds its project."""
+"""Offline project records of each kind, bound the way a request binds its project.
+
+The tests marked ``host_data`` need data only the round host holds (video set V) and run only when ``-m host_data``
+asks (``tests/_tiers.py``).
+"""
 
 from __future__ import annotations
 
@@ -7,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _exclusion_worlds import make_world
+from _tiers import deselect_unless_asked
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
@@ -111,3 +116,7 @@ def job_registry(monkeypatch: pytest.MonkeyPatch, library_record: ProjectRecord)
 def bound_workspace(workspace_record: ProjectRecord) -> Iterator[ProjectRecord]:
     with bind_project(workspace_record):
         yield workspace_record
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    deselect_unless_asked(config, items, 'host_data')

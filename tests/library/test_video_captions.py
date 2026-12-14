@@ -432,7 +432,7 @@ def test_a_run_that_fails_for_itself_ends_the_job_with_its_closed_reason(
 
 
 SET_V = Path(os.environ.get('VIDEO_SET_V_ROOT', '/nonexistent'))
-"""Video set V (chapter 14's public clips), where the set's own script puts it; the test skips without it."""
+"""Video set V (chapter 14's public clips), where the set's own script puts it (``VIDEO_SET_V_ROOT``); the test carries the ``host_data`` marker."""
 
 
 def _set_v_clip(name: str) -> Path | None:
@@ -457,16 +457,13 @@ def _host_ffmpeg(argv: list[str], **_: Any) -> ffmpeg.RunResult:
     return ffmpeg.RunResult(done.returncode, done.stderr, False, False)
 
 
-@pytest.mark.skipif(
-    shutil.which('ffmpeg') is None or _set_v_clip('sintel_00') is None,
-    reason='needs ffmpeg and video set V',
-)
+@pytest.mark.host_data
 @pytest.mark.usefixtures('scratch')
 def test_an_embedded_track_of_the_video_set_equals_its_source_subtitle_file(
     tmp_path: Path, store: RootedStore
 ) -> None:
     clip = _set_v_clip('sintel_00')
-    assert clip is not None
+    assert clip is not None, 'the host_data tier needs VIDEO_SET_V_ROOT: the video set V folder'
     shutil.copy(clip, store.local_path_for('source/photos/clip.mp4'))
     found = Gathered()
     context = FakeJobContext(uuid.uuid4(), uuid.uuid4(), {})

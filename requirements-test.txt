@@ -116,8 +116,17 @@ onnx==1.21.0
 onnxconverter-common==1.16.0
 # tests/export/test_face_landmarker.py: LiteRT's TFLite schema reader and interpreter (the export image's
 # requirements-export.txt pins the same releases); the stand-in models are packed with flatbuffers' Builder.
+# flatbuffers is the release the ML freeze holds (requirements-ml.txt); ai-edge-litert and onnxruntime require it unpinned.
 ai-edge-litert==2.4.1
-flatbuffers==25.12.19
+flatbuffers==26.12.11
+
+# tests/research_scripts/: the clustering libraries of scripts/research/ (scripts/research/requirements.txt pins the same
+# releases). Test-only: no image ships them. leidenalg requires igraph>=1.0,<2; finch-clust is the module `finch`;
+# faiss.contrib.e_means is in faiss-cpu 1.16 (pinned below).
+igraph==1.0.0
+leidenalg==0.12.0
+finch-clust==0.2.3
+chinese-whispers==0.9.0
 
 # Lazy-imported by src/, but exercised by tests that are not marked live.
 faiss-cpu==1.16.0
