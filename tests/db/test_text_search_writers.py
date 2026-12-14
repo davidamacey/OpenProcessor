@@ -25,6 +25,7 @@ from src.domain.region_text import (
     TRIGRAM_MIN_KEY,
     distance1_variants,
     kept_folds,
+    lookalike_key,
     trigram_threshold,
     word_similarity,
 )
@@ -162,7 +163,8 @@ def test_pg_trgm_best_extent_agrees_when_the_target_is_longer_than_the_key(pg_en
 async def test_the_trigram_form_finds_every_stored_text_at_distance_one(
     pg_env: Any, world: uuid.UUID
 ) -> None:
-    key = 'AB12CD'
+    # the trigram form searches the look-alike key of the typed text (the copy holds keys), and keeps by key
+    key = lookalike_key('AB12CD')
     near = {'AB12QD', 'AB12CXD', 'AB2CD', 'BA12CD', 'AB12CD'}
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         det = analyser(conn, name='primary')
