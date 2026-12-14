@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -102,6 +103,14 @@ def _with_class_words(node: Any) -> Any:
     if adequacy in ADEQUACY_WORDS and 'aug_target' in out and not out.get('adequacy_label'):
         out['adequacy_label'] = ADEQUACY_WORDS[adequacy]
     return out
+
+
+# The same file `src/lib/test/fixtures` serves the unit tests, so a stub and a test never disagree on the view.
+_WORKSPACE_PROCESSING = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / 'src/lib/test/fixtures/processingServed.json'
+    ).read_text()
+)['workspace_detect_cluster_label']
 
 
 class Stub:
@@ -299,6 +308,9 @@ class Stub:
             ),
         )
         self.on('POST', r'/selection/summary$', self._selection_summary)
+        # What the project processes, which the shell reads to say what a stage that is off costs: the
+        # served view of a workspace, the backend's own answer (the file the vitest fixtures read).
+        self.on('GET', r'/processing$', _WORKSPACE_PROCESSING)
         self.on(
             'GET',
             r'/regions/statuses(\?|$)',

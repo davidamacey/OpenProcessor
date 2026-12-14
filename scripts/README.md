@@ -112,7 +112,7 @@ Public, license-filtered sample data. No dataset ships in the repo.
 
 ## `scripts/bench/`, `scripts/research/`, `scripts/validation/`
 
-Measurement and research tools, not part of the product. `bench/` holds the baseline and ingest profile drivers (`run_baseline.py`, `ingest_profile.py`), the cluster evaluation harness, `gpu_prep_parity.py` and the retrieval evaluation; `research/` the clustering research scripts behind [`docs/research/`](../docs/research/README.md); `validation/` the model validation CLI (`validate_models.py`). Each script has a usage header.
+Measurement and research tools, not part of the product. `bench/` holds the baseline and ingest profile drivers (`run_baseline.py`, `ingest_profile.py`), the cluster evaluation harness, `gpu_prep_parity.py`, the retrieval evaluation and `tile_size_perf.py` (what a screen of tiles costs, by hand); `research/` the clustering research scripts behind [`docs/research/`](../docs/research/README.md); `validation/` the model validation CLI (`validate_models.py`) and `render_visual_results.py` (annotated images of detections, faces and text for a look). Each script has a usage header.
 
 ## `scripts/examples/`
 

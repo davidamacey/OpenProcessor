@@ -8,7 +8,7 @@ recorded LiteRT output on a committed tiny input; the written folder verifies ag
 the 52 blendshape names are the model's in MediaPipe's order; the verifier fails closed on a missing or an extra
 tensor; a graph with an output name other than the pinned ones or an unknown builtin operator is refused by
 name; and the bundle is refused unless its SHA-256 (and each member's) is the pinned one. The real bundle is
-also converted when it is on this machine (``FACE_LANDMARKER_TASK``); without it that test skips.
+also converted when it is on this machine (``FACE_LANDMARKER_TASK``); that test carries the ``export`` marker and runs in the export image.
 """
 
 # ruff: noqa: E402
@@ -277,7 +277,7 @@ def test_the_written_folder_verifies_against_litert_at_every_tensor(
     common.require_loadable(out)
 
 
-@pytest.mark.skipif(not REAL_TASK.is_file(), reason='the published bundle is not on this machine')
+@pytest.mark.export
 @pytest.mark.parametrize('model', ['landmarker', 'blendshapes'])
 def test_the_published_bundle_converts_and_verifies(tmp_path: Path, model: str) -> None:
     src = fl.load_source(REAL_TASK, model, fl.BUNDLE_URL)

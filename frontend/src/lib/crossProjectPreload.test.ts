@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 /**
  * The project binding happens in the `/p/[project]` layout `load`, and
@@ -10,14 +11,6 @@ import { describe, expect, it } from 'vitest';
  * background, on mere hover. Such links preload on tap only.
  */
 const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function svelteFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return svelteFiles(full);
-    return name.endsWith('.svelte') ? [full] : [];
-  });
-}
 
 const CROSS_PROJECT_HREF = /projectHref\(\s*(?:'[^']*'|`[^`]*`)\s*,\s*[\w.]+\s*\)/;
 const TAP = 'data-sveltekit-preload-data="tap"';
@@ -43,7 +36,7 @@ describe('cross-project links', () => {
   });
 
   it('no page or component links to another project with hover preload', () => {
-    const offenders = svelteFiles(srcRoot).filter(
+    const offenders = sourceFiles(srcRoot, 'svelte').filter(
       (f) => hoverPreloadingCrossProjectAnchors(readFileSync(f, 'utf-8')).length > 0,
     );
     expect(offenders.map((f) => path.relative(srcRoot, f))).toEqual([]);

@@ -1,0 +1,5 @@
+# Lane v8-stale-refs: the input check of the deleted full-system script now belongs to the GPU route tests.
+tests/test_full_system_inputs.py::test_a_failed_download_raises_naming_the_missing_images	gone: the script and its download are deleted; the GPU route tests fail by name on a missing OP_TEST_FACE_IMAGES
+tests/test_full_system_inputs.py::test_the_run_stops_with_failure_before_any_check	python: tests/test_gpu_core_routes_inputs.py::test_an_unset_or_empty_image_directory_fails_naming_the_variable
+tests/test_full_system_inputs.py::test_an_existing_image_needs_no_download	gone: the script and its download are deleted
+tests/test_full_system_inputs.py::test_a_mounted_ingest_directory_that_is_missing_fails	gone: the script and its ingest check are deleted; tests/live/test_live_ingest.py covers ingest

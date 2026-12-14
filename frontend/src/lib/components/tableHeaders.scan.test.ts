@@ -4,20 +4,13 @@
  * carries a visually hidden label instead.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EMPTY_TH = /<th\b[^>]*>\s*<\/th>/g;
-
-function svelteFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return svelteFiles(full);
-    return name.endsWith('.svelte') ? [full] : [];
-  });
-}
 
 describe('table headers', () => {
   it('the pattern catches an empty header (negative control)', () => {
@@ -26,7 +19,7 @@ describe('table headers', () => {
   });
 
   it('no <th> is empty', () => {
-    const offenders = svelteFiles(SRC).flatMap((f) =>
+    const offenders = sourceFiles(SRC, 'svelte').flatMap((f) =>
       (readFileSync(f, 'utf-8').match(EMPTY_TH) ?? []).map(
         (m) => `${path.relative(SRC, f)}: ${m}`,
       ),

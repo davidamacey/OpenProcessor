@@ -131,12 +131,12 @@ export = [
     "open-clip-torch==4.2.2",
     "timm==1.0.31",
     "ai-edge-litert==2.4.1",
-    "flatbuffers==25.12.19",
     "backports.strenum==1.2.8",
 ]
 # The CUDA machine-learning set: image-only (requirements-ml.txt), installed under the runtime set
 # into the ml-base layer that the ml, export and trainer images share.
 ml = [
+    "flatbuffers==26.12.11",
     "matplotlib==3.11.2",
     "onnxruntime-gpu==1.30.0",
     "opencv-python-headless==5.1.0.95",
@@ -561,6 +561,10 @@ markers = [
     "differential: runs of tests/differential/ against a reference stack and a candidate stack (OP_DIFF_REFERENCE_URL, OP_DIFF_CANDIDATE_URL), plus the dry run that every operation has cases; the sweep's: pytest tests/differential/test_stacks.py -m differential",
     "real_auth: a test of the sign-in itself: the autouse owner principal of tests/conftest.py is not installed, so the test builds its own app with create_app() and meets authenticate",
     "slow: a test that waits out real time for more than a minute (an idle channel's keepalive pings); with -m native it runs once",
+    "export: tests that need the packages and real weights of the export image (perception_models, mobileclip, onnxscript, the converters' source models); selected only by -m export, run inside the built export image (tests/_tiers.py)",
+    "image: tests that run inside a built image named by OP_LIBRARY_RENDER_IMAGE, OP_API_IMAGE or OP_TRAINER_IMAGE; selected only by -m image (tests/_tiers.py); with the variable unset they fail",
+    "host_data: tests that need data only the round host holds (video set V, VIDEO_SET_V_ROOT); selected only by -m host_data (tests/_tiers.py)",
+    "not_at_scale: db tests that build their own data and do not apply to a seeded project of gate size; every -m db run keeps them, the scale gate (scripts/validation/ch2_gate.sh) selects -m 'db and not not_at_scale'",
 ]
 
 # =============================================================================

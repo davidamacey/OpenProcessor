@@ -259,7 +259,7 @@ def test_a_read_that_fails_leaves_only_that_route_unresolved():
 
 
 def test_an_id_that_exists_only_after_a_user_act_is_a_note_not_a_failure():
-    routes = ['/projects/combine/[job_id]', '/p/[project]/ingest/imports/[id]']
+    routes = ['/p/[project]/ingest/imports/[id]']
     found = resolve(routes, {'/curation/projects/ws/datasets/imports': {'items': []}})
     assert not any(r.resolved or r.required for r in found.values())
     assert live_routes.unresolved_failures(list(found.values())) == []
@@ -470,7 +470,8 @@ def test_a_live_run_sends_the_session_resolves_ids_from_the_api_and_writes_nothi
     assert site.writes() == []
 
 
-def test_a_live_run_without_an_address_refuses_to_start(tmp_path):
+def test_a_live_run_without_an_address_refuses_to_start(tmp_path, monkeypatch):
+    monkeypatch.delenv('E2E_APP_URL', raising=False)  # run-e2e.mjs sets it for every run
     with pytest.raises(SystemExit, match='--app-url'):
         collect_controls.main([str(tmp_path / 'out'), '--live'])
 

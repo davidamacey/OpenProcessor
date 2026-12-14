@@ -1,7 +1,7 @@
 """Pytest configuration for the test suite.
 
 Some files under ``tests/`` are standalone smoke-test *scripts* meant to be
-run against a live deployment (``python tests/test_full_system.py``), not
+run against a live deployment (``python scripts/validation/render_visual_results.py``), not
 pytest suites. They define helper functions named ``test_*(name, ...)`` that
 pytest would otherwise miscollect as test cases — failing with
 ``fixture 'name' not found``. Exclude them from collection here; run them
@@ -618,12 +618,6 @@ def vlm_env_active(vlm_env: str, monkeypatch: pytest.MonkeyPatch) -> str:
 
     project_opts_in_to_env_vlm(monkeypatch)
     return vlm_env
-
-
-collect_ignore = [
-    'test_full_system.py',
-    'validate_visual_results.py',
-]
 
 
 @pytest.fixture

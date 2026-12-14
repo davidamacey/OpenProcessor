@@ -3,8 +3,9 @@ extra packages are exact pins that repeat nothing the parent pins, and the Docke
 Beat This! checkpoint against a hash.
 
 The first group reads the files (no Docker). The second runs ``ffmpeg -buildconf`` inside the built
-image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` (the render image) or ``OP_API_IMAGE`` (the
-api image, which carries the same binary) names a built image (the gate's image step sets them).
+image; those tests carry the ``image`` marker (``pytest -m image tests/docker``), which the image tier
+selects with ``OP_LIBRARY_RENDER_IMAGE`` (the render image) and ``OP_API_IMAGE`` (the api image, which
+carries the same binary) naming built images; with the variable unset an image test fails.
 """
 
 from __future__ import annotations
@@ -22,23 +23,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / 'Dockerfile'
 REQUIREMENTS = REPO_ROOT / 'docker' / 'library-render' / 'requirements.txt'
 PARENT_REQUIREMENTS = (REPO_ROOT / 'requirements.txt', REPO_ROOT / 'requirements-ml.txt')
-IMAGE = os.environ.get('OP_LIBRARY_RENDER_IMAGE')
-API_IMAGE = os.environ.get('OP_API_IMAGE')
-needs_image = pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<built image tag>')
+RENDER_IMAGE_VARIABLE = 'OP_LIBRARY_RENDER_IMAGE'
+needs_image = pytest.mark.image
 # The FFmpeg of the api and render images is one binary: both are checked for what it links.
 BUILT_IMAGES = pytest.mark.parametrize(
-    'image',
+    'variable',
     [
-        pytest.param(
-            IMAGE,
-            id='render',
-            marks=pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<tag>'),
-        ),
-        pytest.param(
-            API_IMAGE,
-            id='api',
-            marks=pytest.mark.skipif(not API_IMAGE, reason='set OP_API_IMAGE=<tag>'),
-        ),
+        pytest.param(RENDER_IMAGE_VARIABLE, id='render', marks=pytest.mark.image),
+        pytest.param('OP_API_IMAGE', id='api', marks=pytest.mark.image),
     ],
 )
 # External libraries whose licence cannot ship in an AGPL image beside a GPL FFmpeg: the Fraunhofer
@@ -192,9 +184,24 @@ def test_a_checkpoint_that_does_not_match_the_hash_stops_the_build() -> None:
     assert '|| true' not in run
 
 
-def _in_image(*argv: str, image: str | None = None) -> str:
+def _built_image(variable: str) -> str:
+    tag = os.environ.get(variable)
+    if not tag:
+        pytest.fail(f'the image tier needs {variable}=<built image tag>')
+    return tag
+
+
+def _in_image(*argv: str, variable: str = RENDER_IMAGE_VARIABLE) -> str:
     done = subprocess.run(  # nosec B603 B607 - fixed docker argv
-        ['docker', 'run', '--rm', '--entrypoint', '/opt/ffmpeg/ffmpeg', str(image or IMAGE), *argv],
+        [
+            'docker',
+            'run',
+            '--rm',
+            '--entrypoint',
+            '/opt/ffmpeg/ffmpeg',
+            _built_image(variable),
+            *argv,
+        ],
         capture_output=True,
         text=True,
         timeout=DOCKER_TIMEOUT_S,
@@ -213,13 +220,13 @@ def test_the_images_ffmpeg_is_not_a_nonfree_build() -> None:
 
 
 @BUILT_IMAGES
-def test_the_images_ffmpeg_links_no_library_the_agpl_cannot_ship(image: str) -> None:
-    facts = licence_facts(_in_image('-hide_banner', '-buildconf', image=image))
+def test_the_images_ffmpeg_links_no_library_the_agpl_cannot_ship(variable: str) -> None:
+    facts = licence_facts(_in_image('-hide_banner', '-buildconf', variable=variable))
     assert not AGPL_INCOMPATIBLE & set(facts.libraries), sorted(
         AGPL_INCOMPATIBLE & set(facts.libraries)
     )
-    assert 'libfdk_aac' not in _in_image('-hide_banner', '-encoders', image=image)
-    assert re.search(r'\baac\b', _in_image('-hide_banner', '-encoders', image=image)), (
+    assert 'libfdk_aac' not in _in_image('-hide_banner', '-encoders', variable=variable)
+    assert re.search(r'\baac\b', _in_image('-hide_banner', '-encoders', variable=variable)), (
         'the native AAC encoder is the one the remux and the render use'
     )
 

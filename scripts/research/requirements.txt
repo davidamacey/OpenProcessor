@@ -2,7 +2,7 @@
 # product and not in requirements.txt. Install into a venv outside the repo, on top of
 # requirements-test.txt:  pip install -r scripts/research/requirements.txt
 # (The fine-grained benchmark has its own list: fine_grained_requirements.txt.)
-igraph
-leidenalg
+igraph==1.0.0
+leidenalg==0.12.0
 finch-clust==0.2.3
 chinese-whispers==0.9.0

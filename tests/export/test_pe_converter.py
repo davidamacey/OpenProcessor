@@ -7,7 +7,8 @@ architecture and tensors are read from the live module, the NumPy forward built 
 stage in both buckets, the verifier fails closed on a planted wrong tensor, a wrong shape and a missing or an
 extra tensor, a form of the model the engine does not build is refused by name, and the resampling of the
 position embedding and the rotary tables are PyTorch's. ``perception_models`` is a checkout (set
-``PERCEPTION_MODELS_PATH``) or the installed package of the export image; without either the tests skip, saying so.
+``PERCEPTION_MODELS_PATH``) or the installed package of the export image. The tests that build the model carry the
+``export`` marker: they run in the export image (``pytest -m export tests/export``), where a missing package is a failure.
 """
 
 from __future__ import annotations
@@ -43,10 +44,7 @@ BUCKETS = (24, 16)
 
 
 def _pe_module() -> Any:
-    try:
-        return pe.import_pe(CHECKOUT)
-    except ModuleNotFoundError as exc:
-        pytest.skip(f'perception_models is not importable ({exc}); set PERCEPTION_MODELS_PATH')
+    return pe.import_pe(CHECKOUT)
 
 
 def _synthetic(seed: int = 0, **overrides: Any) -> Any:
@@ -92,6 +90,7 @@ def _convert_and_verify(loaded: pe.Loaded, folder: Path) -> common.ModelManifest
     return pe.verify(folder, loaded, 'tiny-pe', 1, _images())
 
 
+@pytest.mark.export
 def test_converts_and_verifies(src: pe.Loaded, tmp_path: Path) -> None:
     done = _convert_and_verify(src, tmp_path)
     assert done.verification.passed
@@ -112,6 +111,7 @@ def test_converts_and_verifies(src: pe.Loaded, tmp_path: Path) -> None:
     assert len(done.verification.outputs) == 4
 
 
+@pytest.mark.export
 def test_manifest_matches_the_schema(src: pe.Loaded, tmp_path: Path) -> None:
     _convert_and_verify(src, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
@@ -120,12 +120,14 @@ def test_manifest_matches_the_schema(src: pe.Loaded, tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.export
 def test_numpy_forward_reproduces_pytorch_per_stage(src: pe.Loaded, tmp_path: Path) -> None:
     pe.convert(src, tmp_path, 'tiny-pe', 1)
     modules, outputs = pe.numeric_checks(tmp_path, src, _images())
     assert max([*modules.values(), *outputs.values()]) < reference.RTOL
 
 
+@pytest.mark.export
 def test_the_numeric_check_judges_against_a_float64_reference(
     src: pe.Loaded, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -146,6 +148,7 @@ def test_the_numeric_check_judges_against_a_float64_reference(
     assert next(src.model.parameters()).dtype == torch.float32  # the live model is not converted
 
 
+@pytest.mark.export
 def test_the_float64_reference_is_a_copy_of_the_same_weights(src: pe.Loaded) -> None:
     exact = pe.reference_model(src.model)
     assert exact is not src.model
@@ -156,6 +159,7 @@ def test_the_float64_reference_is_a_copy_of_the_same_weights(src: pe.Loaded) -> 
             assert torch.equal(mine, theirs.double()), name
 
 
+@pytest.mark.export
 @pytest.mark.parametrize(
     'name',
     [
@@ -174,6 +178,7 @@ def test_planted_wrong_tensor_fails_the_numeric_check(
     assert not common.load_manifest(tmp_path).verification.passed
 
 
+@pytest.mark.export
 def test_planted_wrong_shape_fails_the_structure_check(src: pe.Loaded, tmp_path: Path) -> None:
     name = 'proj'
     bad = {**src.tensors, name: src.tensors[name][:, :-1].copy()}
@@ -181,6 +186,7 @@ def test_planted_wrong_shape_fails_the_structure_check(src: pe.Loaded, tmp_path:
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
 
 
+@pytest.mark.export
 def test_missing_and_extra_tensors_fail_the_structure_check(src: pe.Loaded, tmp_path: Path) -> None:
     fewer = {k: v for k, v in src.tensors.items() if k != 'ln_post.bias'}
     with pytest.raises(
@@ -192,11 +198,13 @@ def test_missing_and_extra_tensors_fail_the_structure_check(src: pe.Loaded, tmp_
         _convert_and_verify(dataclasses.replace(src, tensors=more), tmp_path / 'b')
 
 
+@pytest.mark.export
 def test_a_bucket_that_is_not_whole_patches_is_refused() -> None:
     with pytest.raises(common.ConversionError, match='whole numbers of patches'):
         _source(_synthetic(), (24, 18))
 
 
+@pytest.mark.export
 @pytest.mark.parametrize(
     ('overrides', 'match'),
     [
@@ -229,6 +237,7 @@ def test_position_embedding_resampling_is_pytorchs(g_in: int, g_out: int) -> Non
     np.testing.assert_allclose(pe_numpy.interpolate_grid(table, g_out), want, atol=1e-6)
 
 
+@pytest.mark.export
 @pytest.mark.parametrize('grid', [4, 6, 16])
 def test_rotary_tables_are_pytorchs_in_the_shipped_channel_order(grid: int) -> None:
     model = _synthetic()

@@ -1021,21 +1021,6 @@ def test_psycopg_c_has_a_compiler_and_libpq_in_the_image_chain(target: str) -> N
     assert 'libpq5' in _apt_packages('base')
 
 
-def test_psycopg_c_is_the_loaded_implementation_where_it_is_installed() -> None:
-    import importlib.util
-    import sys
-
-    if importlib.util.find_spec('psycopg_c') is None:
-        pytest.skip('psycopg_c is not installed in this interpreter (CI uses the binary wheel)')
-    out = subprocess.run(
-        [sys.executable, '-I', '-c', 'import psycopg; print(psycopg.pq.__impl__)'],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert out.stdout.strip() == 'c'
-
-
 def _stage_dockerfiles() -> list[str]:
     return [d for d in _dockerfiles() if (REPO_ROOT / d).is_file()]
 

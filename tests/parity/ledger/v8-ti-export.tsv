@@ -1,0 +1,2 @@
+# Lane v8-ti-export (plan 20, P-B6): the psycopg C-build check ran in the host interpreter and skipped without psycopg_c; it now asks the built api image (image tier, tests/docker/).
+tests/test_dockerfile_hygiene.py::test_psycopg_c_is_the_loaded_implementation_where_it_is_installed	python: tests/docker/test_api_image_psycopg.py::test_inside_the_api_image_psycopg_is_the_c_build

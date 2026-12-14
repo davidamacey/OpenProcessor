@@ -9,21 +9,13 @@
  * (ids, hashes and paths are written as `<code>`), and every page title goes through
  * `ui/PageHeader.svelte`. Each exception below carries its reason.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return sourceFiles(full);
-    if (/\.test\.ts$/.test(name) || /\.(svelte|ts)$/.test(name) === false) return [];
-    return [full];
-  });
-}
 
 /** Block and line comments and HTML comments out; a `//` only starts a comment after
  *  whitespace or at the line start, so URLs survive. */
@@ -34,7 +26,7 @@ export function stripComments(src: string): string {
     .replace(/(^|\s)\/\/.*$/gm, '$1');
 }
 
-const FILES = sourceFiles(SRC)
+const FILES = sourceFiles(SRC, 'app')
   .map((f) => ({
     rel: path.relative(SRC, f),
     code: stripComments(readFileSync(f, 'utf-8')),

@@ -389,36 +389,39 @@ def create_project(
     assert next(p for p in listed if p['slug'] == slug)['status'] == 'active', listed
 
 
-S3_OVERLAY_MISSING = (
-    'needs the S3 overlay: VERIFY_COMPOSE_OVERLAYS does not name compose.s3.yml, so this stack '
-    'carries no S3 settings; start it with -f docker/test/compose.s3.yml --profile s3test and set '
-    'the variable (docker/test/README.md, "The S3 overlay")'
-)
-
-
-def s3_overlay_named(env: Mapping[str, str]) -> bool:
-    """Whether the stack under test carries the S3 overlay, as the harness says (the same variable
-    every compose call takes its files from). A port probe would answer for any stack on the host
-    that happens to run a MinIO."""
-    return 'compose.s3.yml' in compose_overlay_names(env)
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        'markers',
+        'live_s3: live tests that need the S3 overlays of docker/test (compose.s3.yml, and for the bucket '
+        'store compose.store-s3.yml); set by tests/live/conftest.py from _classes.NEEDS_S3_OVERLAY; tier '
+        "py-live-s3 selects them with live_direct, tier py-live runs -m 'live and not live_s3 and not live_direct'",
+    )
+    config.addinivalue_line(
+        'markers',
+        'live_direct: live tests of direct upload into the bucket store (OP_UPLOAD_DIRECT=true, a public S3 '
+        'address); set by tests/live/conftest.py from _classes.NEEDS_DIRECT_UPLOAD; run by tier py-live-s3',
+    )
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark every live test whose module is not classified isolated ``live_serial``.
+    """Mark every live test whose module is not classified isolated ``live_serial``, and the modules that
+    need an S3 stack ``live_s3`` or ``live_direct``.
 
     ``-m 'live and not live_serial'`` is the part that may run on several xdist workers; see
-    ``_classes.py``. Runs first so the ``-m`` expression sees the marker.
+    ``_classes.py``. Runs first so the ``-m`` expression sees the markers. A module that needs a stack
+    the run lacks is deselected by its tier's expression, never skipped.
     """
-    from tests.live._classes import ISOLATED, NEEDS_S3_OVERLAY
+    from tests.live._classes import ISOLATED, NEEDS_DIRECT_UPLOAD, NEEDS_S3_OVERLAY
 
-    no_s3 = pytest.mark.skip(reason=S3_OVERLAY_MISSING)
     live_dir = Path(__file__).parent
     for item in items:
         if item.path.parent == live_dir and item.path.stem not in ISOLATED:
             item.add_marker(pytest.mark.live_serial)
-        if item.path.stem in NEEDS_S3_OVERLAY and not s3_overlay_named(os.environ):
-            item.add_marker(no_s3)
+        if item.path.stem in NEEDS_S3_OVERLAY:
+            item.add_marker(pytest.mark.live_s3)
+        if item.path.stem in NEEDS_DIRECT_UPLOAD:
+            item.add_marker(pytest.mark.live_direct)
 
 
 @pytest.fixture(scope='session', autouse=True)

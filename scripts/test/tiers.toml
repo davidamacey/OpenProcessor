@@ -1,0 +1,451 @@
+# The tiers of a test round (plan docs/design/v080_rust/20_test_integrity_plan.md, G6). One [[tier]] per
+# tier; the only reader is scripts/test/tiers.py. scripts/test/round.sh runs each tier once on the track it
+# names (`round`), scripts/dev/gate_verdict.py judges the junit files, the tier matrix check
+# (scripts/codegen/check_tier_matrix.py) proves every test belongs to a tier.
+#
+#   name          unique; the tier's function in scripts/test/lib/round_*.sh is tier_<name with _>
+#   kind          pytest | nextest | ctest | vitest | playwright | xcode | gradle | script
+#   select        pytest: a -m expression, or "pyproject" (the one in pyproject.toml addopts);
+#                 nextest: profile=<profile of engine/.config/nextest.toml> [features=<pkg/feature,...>];
+#                 other kinds: a label for what the tier runs
+#   paths         where its tests live
+#   round         the round.sh track (build, cpu-a..cpu-d, gpu0, mac, stack-gpu, stack-live, image, inst) or "none: <reason>"
+#   ci            "<workflow>#<job>" or "none: <reason>" (a tier with `round = none` must name a job)
+#   needs         images | archive:<name> | harness:<project> | install:<project> | gpu:<n> | input:<NAME> | mac
+#   junit         the file the tier writes into the round folder
+#   covers_hooks  pre-commit hooks the round skips because this tier does their work
+#
+
+
+# Phase 0: its own docker build (docker/video-engine/Dockerfile, target test-results); the file is ctest's own JUnit.
+[[tier]]
+name = "video-engine-ctest"
+kind = "ctest"
+select = "all"
+paths = ["engine/video_engine/tests"]
+round = "build"
+ci = "none: DeepStream base licence; tests/compose/test_image_policy.py forbids any workflow naming the video engine"
+needs = []
+junit = "video-engine-ctest.xml"
+covers_hooks = []
+
+# Phase 1 track A. The guard tests of the standards-guard-tests hook are part of tests/.
+[[tier]]
+name = "py-offline"
+kind = "pytest"
+select = "pyproject"
+paths = ["tests/"]
+round = "cpu-a"
+ci = "ci.yml#pytest"
+needs = []
+junit = "py-offline.xml"
+covers_hooks = ["standards-guard-tests"]
+
+[[tier]]
+name = "py-db"
+kind = "pytest"
+select = "db and not events_server"
+paths = ["tests/"]
+round = "cpu-b"
+ci = "ci.yml#db"
+needs = ["archive:postgres-image"]
+junit = "py-db.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-db-events"
+kind = "pytest"
+select = "events_server"
+paths = ["tests/"]
+round = "cpu-b"
+ci = "ci.yml#db"
+needs = ["archive:postgres-image"]
+junit = "py-db-events.xml"
+covers_hooks = []
+
+[[tier]]
+name = "rust-db"
+kind = "nextest"
+select = "profile=db features=op_db/db,op_jobs/db"
+paths = ["engine/"]
+round = "cpu-b"
+ci = "ci.yml#rust-db"
+needs = ["archive:db", "archive:postgres-image"]
+junit = "rust-db.xml"
+covers_hooks = []
+
+[[tier]]
+name = "db-scale"
+kind = "script"
+select = "all"
+paths = ["scripts/validation/ch2_gate.sh"]
+round = "cpu-b"
+ci = "none: a seed of one million photos takes hours; the round only"
+needs = ["input:OP_R3_SCALE_DATABASE_URL"]
+junit = "db-scale.xml"
+covers_hooks = []
+
+# All hooks on all files, then the pre-push stage; SKIP is the covers_hooks of the selected tiers.
+[[tier]]
+name = "precommit"
+kind = "script"
+select = "all"
+paths = [".pre-commit-config.yaml"]
+round = "cpu-c"
+ci = "ci.yml#pre-commit"
+needs = []
+junit = "precommit.xml"
+covers_hooks = []
+
+[[tier]]
+name = "rust-host"
+kind = "nextest"
+select = "profile=host"
+paths = ["engine/"]
+round = "cpu-c"
+ci = "ci.yml#native"
+needs = ["archive:default"]
+junit = "rust-host.xml"
+covers_hooks = ["cargo-fmt", "cargo-clippy", "cargo-doc", "cargo-test", "cargo-deny", "cargo-shear", "cargo-deny-advisories"]
+
+[[tier]]
+name = "rust-host-data"
+kind = "nextest"
+select = "profile=host-data features=op_media/host-data,op_api/host-data"
+paths = ["engine/"]
+round = "cpu-c"
+ci = "none: reads private photos and sample files only the round host has"
+needs = ["archive:host-data"]
+junit = "rust-host-data.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-native"
+kind = "pytest"
+select = "native"
+paths = ["tests/"]
+round = "cpu-c"
+ci = "ci.yml#native"
+needs = ["archive:native-bin"]
+junit = "py-native.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-families"
+kind = "pytest"
+select = "families"
+paths = ["tests/"]
+round = "cpu-c"
+ci = "ci.yml#families"
+needs = []
+junit = "py-families.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-host-data"
+kind = "pytest"
+select = "host_data"
+paths = ["tests/"]
+round = "cpu-c"
+ci = "none: data only the round host has"
+needs = []
+junit = "py-host-data.xml"
+covers_hooks = []
+
+[[tier]]
+name = "release-checks"
+kind = "script"
+select = "all"
+paths = ["scripts/release/check_release_ancestry.py", "scripts/db/released_revisions.py", "docs-site/"]
+round = "cpu-c"
+ci = "none: tag ancestry and released revisions are release-time checks; the docs site builds in docs.yml"
+needs = []
+junit = "release-checks.xml"
+covers_hooks = ["release-ancestry"]
+
+[[tier]]
+name = "fe-unit"
+kind = "vitest"
+select = "all"
+paths = ["frontend/src/"]
+round = "cpu-d"
+ci = "frontend.yml#check"
+needs = []
+junit = "fe-unit.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fe-e2e"
+kind = "playwright"
+select = "all"
+paths = ["frontend/e2e/stubbed/", "frontend/e2e/audit/"]
+round = "cpu-d"
+ci = "frontend.yml#e2e-stubbed"
+needs = []
+junit = "fe-e2e.xml"
+covers_hooks = []
+
+[[tier]]
+name = "rust-gpu-device"
+kind = "nextest"
+select = "profile=gpu-device"
+paths = ["engine/"]
+round = "gpu0"
+ci = "none: needs a card"
+needs = ["archive:gpu", "gpu:0", "input:OP_TRT_TEST_MODELS"]
+junit = "rust-gpu-device.xml"
+covers_hooks = ["cargo-check-device-tests"]
+
+[[tier]]
+name = "native-parity-real"
+kind = "script"
+select = "all"
+paths = ["scripts/native_parity/"]
+round = "gpu0"
+ci = "none: needs a card and the real weights"
+needs = ["archive:gpu", "gpu:0"]
+junit = "native-parity-real.xml"
+covers_hooks = []
+
+[[tier]]
+name = "ios-unit-ui"
+kind = "xcode"
+select = "all"
+paths = ["phone/ios/"]
+round = "mac"
+ci = "phone-ios.yml#test"
+needs = ["mac"]
+junit = "ios-unit-ui.xml"
+covers_hooks = []
+
+[[tier]]
+name = "ios-screens"
+kind = "xcode"
+select = "screens"
+paths = ["phone/ios/"]
+round = "mac"
+ci = "phone-ios.yml#screens"
+needs = ["mac"]
+junit = "ios-screens.xml"
+covers_hooks = []
+
+[[tier]]
+name = "ios-device"
+kind = "xcode"
+select = "device"
+paths = ["phone/ios/"]
+round = "mac"
+ci = "none: needs the cabled phone"
+needs = ["mac"]
+junit = "ios-device.xml"
+covers_hooks = []
+
+[[tier]]
+name = "android-unit-core-device"
+kind = "gradle"
+select = "all"
+paths = ["phone/android/"]
+round = "mac"
+ci = "phone-android.yml#test"
+needs = ["mac"]
+junit = "android-unit-core-device.xml"
+covers_hooks = []
+
+[[tier]]
+name = "android-screens"
+kind = "gradle"
+select = "screens"
+paths = ["phone/android/"]
+round = "mac"
+ci = "phone-android.yml#test"
+needs = ["mac"]
+junit = "android-screens.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-gpu"
+kind = "pytest"
+select = "gpu"
+paths = ["tests/gpu"]
+round = "stack-gpu"
+ci = "none: needs a card"
+needs = ["images", "harness:op-r3-gpu", "gpu:1"]
+junit = "py-gpu.xml"
+covers_hooks = []
+
+[[tier]]
+name = "rust-stack"
+kind = "nextest"
+select = "profile=stack-tests features=op_engine_client/stack-tests"
+paths = ["engine/"]
+round = "stack-gpu"
+ci = "none: needs the real-engine stack on a card"
+needs = ["archive:stack-tests", "harness:op-r3-gpu", "input:OP_R1E_URL"]
+junit = "rust-stack.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-export"
+kind = "pytest"
+select = "export"
+paths = ["tests/export"]
+round = "stack-gpu"
+ci = "none: needs the export image, a card and the real weights"
+needs = ["images", "gpu:1"]
+junit = "py-export.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-live"
+kind = "pytest"
+select = "live and not live_s3 and not live_direct and not live_serial"
+paths = ["tests/live"]
+round = "stack-live"
+ci = "none: the harness runs the release images, which CI does not build"
+needs = ["images", "harness:op-r3-live"]
+junit = "py-live.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-live-serial"
+kind = "pytest"
+select = "live and live_serial and not live_s3 and not live_direct"
+paths = ["tests/live"]
+round = "stack-live"
+ci = "none: the harness runs the release images, which CI does not build"
+needs = ["images", "harness:op-r3-live"]
+junit = "py-live-serial.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-live-s3"
+kind = "pytest"
+select = "live_s3 or live_direct"
+paths = ["tests/live"]
+round = "stack-live"
+ci = "none: the harness runs the release images, which CI does not build"
+needs = ["images", "harness:op-r3-s3"]
+junit = "py-live-s3.xml"
+covers_hooks = []
+
+[[tier]]
+name = "rust-s3"
+kind = "nextest"
+select = "profile=s3-tests features=op_storage/s3-tests"
+paths = ["engine/"]
+round = "stack-live"
+ci = "ci.yml#rust-s3"
+needs = ["archive:s3-tests", "harness:op-r3-s3"]
+junit = "rust-s3.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-image"
+kind = "pytest"
+select = "image"
+paths = ["tests/"]
+round = "image"
+ci = "none: reads the round's built images"
+needs = ["images"]
+junit = "py-image.xml"
+covers_hooks = []
+
+[[tier]]
+name = "py-differential"
+kind = "pytest"
+select = "differential"
+paths = ["tests/differential/"]
+round = "inst"
+ci = "none: needs the 0.7.0 install as reference"
+needs = ["install:op-r3-v070", "install:op-r3-inst"]
+junit = "py-differential.xml"
+covers_hooks = []
+
+# acceptance_run.sh --strict on the fresh install; the report is acceptance.json.
+[[tier]]
+name = "acceptance"
+kind = "script"
+select = "all"
+paths = ["scripts/release/acceptance_run.sh"]
+round = "inst"
+ci = "none: installs the product and trains a model"
+needs = ["install:op-r3-inst", "input:OP_API_KEY"]
+junit = "acceptance.xml"
+covers_hooks = []
+
+[[tier]]
+name = "acceptance-upgrade"
+kind = "script"
+select = "all"
+paths = ["scripts/release/acceptance_run.sh"]
+round = "inst"
+ci = "none: installs the product and trains a model"
+needs = ["install:op-r3-v070", "input:OP_API_KEY"]
+junit = "acceptance-upgrade.xml"
+covers_hooks = []
+
+[[tier]]
+name = "install-trt"
+kind = "script"
+select = "all"
+paths = ["setup-openprocessor.sh"]
+round = "inst"
+ci = "none: builds TensorRT engines on a card"
+needs = ["install:op-r3-inst"]
+junit = "install-trt.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fe-live"
+kind = "playwright"
+select = "not writes and not ui_acceptance"
+paths = ["frontend/e2e/live/"]
+round = "inst"
+ci = "none: needs the fresh install"
+needs = ["install:op-r3-inst", "input:OP_API_KEY"]
+junit = "fe-live.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fe-live-writes"
+kind = "playwright"
+select = "writes"
+paths = ["frontend/e2e/live/"]
+round = "inst"
+ci = "none: needs the fresh install"
+needs = ["install:op-r3-inst", "input:OP_API_KEY"]
+junit = "fe-live-writes.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fe-passkeys"
+kind = "script"
+select = "all"
+paths = ["frontend/e2e/live/test_passkeys_live.py", "scripts/bench/accounts_eval.py"]
+round = "inst"
+ci = "none: needs the fresh install on https"
+needs = ["install:op-r3-inst"]
+junit = "fe-passkeys.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fe-ui-acceptance"
+kind = "playwright"
+select = "ui_acceptance"
+paths = ["frontend/e2e/live/test_ui_label_train.py"]
+round = "inst"
+ci = "none: labels and trains through the real screens; the verdicts are written by the coordinator"
+needs = ["install:op-r3-inst", "input:OP_API_KEY", "input:OP_UI_ACCEPTANCE_DATA_ROOT"]
+junit = "fe-ui-acceptance.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fe-mutation"
+kind = "script"
+select = "all"
+paths = ["frontend/"]
+round = "none: a mutation score is a trend, not a pass/fail tier"
+ci = "frontend-mutation.yml#mutation (weekly)"
+needs = []
+junit = "fe-mutation.xml"
+covers_hooks = []
