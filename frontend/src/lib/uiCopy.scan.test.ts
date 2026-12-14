@@ -4,20 +4,13 @@
  * .svelte file with <script>/<style> blocks and HTML comments stripped.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TICKET_ID = /\bBA-\d+\b/;
-
-function svelteFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return svelteFiles(full);
-    return name.endsWith('.svelte') ? [full] : [];
-  });
-}
 
 function markupOnly(source: string): string {
   return source
@@ -28,7 +21,7 @@ function markupOnly(source: string): string {
 
 describe('rendered UI copy', () => {
   it('carries no internal planning ids', () => {
-    const offenders = svelteFiles(SRC).flatMap((f) =>
+    const offenders = sourceFiles(SRC, 'svelte').flatMap((f) =>
       markupOnly(readFileSync(f, 'utf-8'))
         .split('\n')
         .filter((line) => TICKET_ID.test(line))

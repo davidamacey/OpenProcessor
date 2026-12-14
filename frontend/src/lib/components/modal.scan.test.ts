@@ -6,9 +6,10 @@
  * keeps the click on a screen-reader-hidden layer.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFiles } from '$lib/testing/sourceScan';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -17,14 +18,6 @@ const HAND_ROLLED = [
   /role="(?:alert)?dialog"/,
   /\bfixed inset-0\b/,
 ];
-
-function svelteFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return svelteFiles(full);
-    return name.endsWith('.svelte') ? [full] : [];
-  });
-}
 
 const hit = (line: string): boolean => HAND_ROLLED.some((re) => re.test(line));
 
@@ -37,7 +30,7 @@ describe('modal dialogs', () => {
   });
 
   it('are built only by Modal.svelte', () => {
-    const offenders = svelteFiles(SRC).flatMap((f) => {
+    const offenders = sourceFiles(SRC, 'svelte').flatMap((f) => {
       const rel = path.relative(SRC, f);
       if (rel === path.join('lib', 'components', 'Modal.svelte')) return [];
       return readFileSync(f, 'utf-8')

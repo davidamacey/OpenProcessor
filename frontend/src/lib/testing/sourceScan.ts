@@ -13,6 +13,31 @@
  * its own.
  */
 
+import { readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Every file under `dir` a tree-scan reads: `'app'` is the app's `.ts` and `.svelte` sources without
+ * `*.test.ts`, `'svelte'` only the components. It throws when the tree holds none, so a moved folder or a
+ * changed extension fails the scan instead of letting it pass over nothing.
+ */
+export function sourceFiles(dir: string, kind: 'app' | 'svelte'): string[] {
+  const accept =
+    kind === 'svelte'
+      ? (name: string) => name.endsWith('.svelte')
+      : (name: string) => /\.(ts|svelte)$/.test(name) && !name.endsWith('.test.ts');
+  const walk = (current: string): string[] =>
+    readdirSync(current).flatMap((name) => {
+      const full = path.join(current, name);
+      if (statSync(full).isDirectory()) return walk(full);
+      return accept(name) ? [full] : [];
+    });
+  const found = walk(dir);
+  if (found.length === 0)
+    throw new Error(`a source scan found no ${kind} files under ${dir}`);
+  return found;
+}
+
 /** Strip block comments, HTML comments and line comments (but not a
  *  `://` inside a URL) before scanning source text. */
 export function stripComments(src: string): string {
