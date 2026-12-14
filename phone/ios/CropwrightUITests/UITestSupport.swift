@@ -63,6 +63,11 @@ class CropwrightUITestCase: XCTestCase {
     XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed, "\(toggle.identifier) did not flip")
   }
 
+  /// Fails with `what` unless the element appears: the anchor of a state, so a picture of the wrong screen is no pass.
+  func expectShown(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 20) {
+    XCTAssertTrue(element.waitForExistence(timeout: timeout), what)
+  }
+
   func openSettings(_ app: XCUIApplication) {
     let tab = app.tabBars.buttons["Settings"]
     XCTAssertTrue(tab.waitForExistence(timeout: 15), "the Settings tab")
@@ -79,40 +84,40 @@ class ScreenshotUITestCase: CropwrightUITestCase {
   override func setUp() async throws {
     try await super.setUp()
     executionTimeAllowance = 1800
+    // One run names every state whose screen is not the expected one, not just the first.
+    continueAfterFailure = true
   }
-
-  /// The first screenshot request of a cold simulator can time out inside XCTest's own screenshot service ("Timed out
-  /// while requesting screenshot"), before any assertion of ours. Warm the service once per process, after the app is
-  /// in the foreground, and expect only that one infrastructure issue on the warm-up; every other issue still fails.
-  /// https://developer.apple.com/documentation/xctest/xcuiapplication/wait(for:timeout:)
-  /// https://developer.apple.com/documentation/xctest/xctexpectfailure(_:options:failingblock:)
-  private static var screenshotServiceWarm = false
 
   override func launch(_ arguments: [String], reset: Bool = true) -> XCUIApplication {
     let app = super.launch(arguments, reset: reset)
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "the app in the foreground")
-    if !Self.screenshotServiceWarm {
-      Self.screenshotServiceWarm = true
-      let options = XCTExpectedFailure.Options()
-      options.isStrict = false
-      options.issueMatcher = { $0.compactDescription.contains("Timed out while requesting screenshot") }
-      XCTExpectFailure("the first screenshot request of a cold simulator may time out", options: options) {
-        _ = app.screenshot()
-      }
-    }
+    // The first screenshot request of a cold simulator can time out ("Timed out while requesting screenshot") while
+    // the app is still drawing its first frames. A query for the window makes XCTest read the app's hierarchy, which it
+    // does only once the app is idle, so the request that follows meets a settled app.
+    // https://developer.apple.com/documentation/xctest/xcuielement/waitforexistence(timeout:)
+    expectShown(app.windows.firstMatch, "the app's window", timeout: 30)
     return app
   }
 
-  /// Attaches the screenshot to the result and, when `OP_SHOT_DIR` is set, writes it there as `<name>.png`.
+  /// Attaches the screenshot to the result and writes it to `OP_SHOT_DIR` as `<name>.png`. The folder is the
+  /// picture's whole purpose (`scripts/test.sh` and `scripts/screens.sh` set it, `scripts/dev/compare_screens.py`
+  /// reads it), so a run that has none, or cannot write there, fails.
   func save(_ app: XCUIApplication, _ name: String) {
     let screenshot = app.screenshot()
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
+    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else {
+      XCTFail("OP_SHOT_DIR is not set: the screen walk writes its pictures there (test.sh, screens.sh)")
+      return
+    }
     let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
+    do {
+      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+      try screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
+    } catch {
+      XCTFail("the picture \(name) could not be written to \(folder): \(error)")
+    }
   }
 }

@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Backup screen and the album picker in each state, at the default and the largest text size, in
-/// portrait and landscape. Run by `scripts/screens.sh`; the files go to `OP_SHOT_DIR`.
+/// portrait and landscape. Run by `scripts/screens.sh` and `scripts/test.sh`; the files go to `OP_SHOT_DIR`.
 @MainActor
 final class BackupScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
@@ -10,36 +10,41 @@ final class BackupScreenshotTests: ScreenshotUITestCase {
     var prepare: @MainActor (CropwrightUITestCase, XCUIApplication) -> Void = { _, _ in }
   }
 
+  /// A row far down the screen is not in the accessibility tree until the list is scrolled near it (the largest text
+  /// size), so the screen is waited for by its top card and the row is then scrolled to.
+  private static func revealWhenLoaded(_ id: String, _ test: CropwrightUITestCase, _ app: XCUIApplication) {
+    test.expectShown(test.element(app, "status.last"), "the Backup screen has loaded", timeout: 30)
+    test.reveal(test.element(app, id), in: app)
+  }
+
   private static var shots: [Shot] {
     let full = BackupStub.full
     return [
       Shot(name: "backup-loading", arguments: full + ["-stub-delay", "30"]) { test, app in
-        _ = test.element(app, "backup.loading").waitForExistence(timeout: 10)
+        test.expectShown(test.element(app, "backup.loading"), "backup.loading", timeout: 10)
       },
       Shot(name: "backup-empty", arguments: ["-stub", "empty", "-stub-start", "tabs"]) { test, app in
-        _ = test.element(app, "backup.empty").waitForExistence(timeout: 20)
+        test.expectShown(test.element(app, "backup.empty"), "backup.empty", timeout: 20)
       },
       Shot(name: "backup-access", arguments: full + ["-stub-photos", "undetermined"]) { test, app in
-        _ = test.element(app, "backup.allow").waitForExistence(timeout: 15)
+        test.expectShown(test.element(app, "backup.allow"), "backup.allow", timeout: 15)
       },
       Shot(
         name: "backup-failed",
         arguments: ["-stub", "refusing", "-stub-stage", "register", "-stub-start", "tabs"]
-      ) { _, app in
-        _ = app.staticTexts["backup.error"].waitForExistence(timeout: 30)
+      ) { test, app in
+        test.expectShown(app.staticTexts["backup.error"], "backup.error", timeout: 30)
       },
       Shot(name: "backup-full", arguments: full) { test, app in
-        _ = test.element(app, "backup.count.backedUp").waitForExistence(timeout: 30)
+        revealWhenLoaded("backup.count.backedUp", test, app)
       },
       Shot(name: "backup-limited", arguments: full + ["-stub-photos", "limited"]) { test, app in
-        _ = test.element(app, "backup.limited").waitForExistence(timeout: 30)
+        revealWhenLoaded("backup.limited", test, app)
       },
       Shot(name: "backup-albums", arguments: full) { test, app in
-        let scope = test.element(app, "backup.scope")
-        _ = scope.waitForExistence(timeout: 30)
-        test.reveal(scope, in: app)
-        scope.tap()
-        _ = test.element(app, "album.row.stub-album-trips").waitForExistence(timeout: 10)
+        revealWhenLoaded("backup.scope", test, app)
+        test.element(app, "backup.scope").tap()
+        test.expectShown(test.element(app, "album.row.stub-album-trips"), "album.row.stub-album-trips", timeout: 10)
       },
     ]
   }
