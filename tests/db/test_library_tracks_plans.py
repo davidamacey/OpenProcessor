@@ -17,10 +17,17 @@ import _library_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies, binds_settings
+from _site_plan import capturing, check_captured, undone_session
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
-from src.db.repos import library_files, library_track_reads, library_tracks, library_videos
+from src.db.repos import (
+    library_files,
+    library_track_reads,
+    library_tracks,
+    library_trash,
+    library_videos,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.geo_box import GeoBox
 
@@ -84,7 +91,9 @@ def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> lis
     nodes = list(_nodes(plan[0]['Plan']))
     problems = []
     if index not in {n.get('Index Name') for n in nodes}:
-        problems.append(f'{name}: the plan does not use {index}')
+        problems.append(
+            f'{name}: the plan does not use {index} (uses {sorted(i for i in {n.get("Index Name") for n in nodes} if i)})'
+        )
     problems += [
         f'{name}: sequential scan of {n["Relation Name"]}'
         for n in nodes
@@ -110,19 +119,18 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
     event.listen(Engine, 'before_cursor_execute', capture)
     try:
         async with async_session_factory()() as session, project_tx(session, project):
-            reads = library_track_reads
             steps = [
                 (
                     'tracks first page',
                     'ix_media_tracks_start',
-                    reads.tracks_page(
+                    library_track_reads.tracks_page(
                         session, project, time_from=None, time_to=None, after=None, limit=101
                     ),
                 ),
                 (
                     'tracks next page',
                     'ix_media_tracks_start',
-                    reads.tracks_page(
+                    library_track_reads.tracks_page(
                         session,
                         project,
                         time_from=None,
@@ -134,7 +142,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 (
                     'map routes in a viewport',
                     'ix_media_tracks_start',
-                    reads.map_routes(
+                    library_track_reads.map_routes(
                         session,
                         project,
                         time_from=None,
@@ -146,17 +154,17 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 (
                     'track by id',
                     'uq_media_tracks_track_id',
-                    reads.track_by_id(session, project, track_id),
+                    library_track_reads.track_by_id(session, project, track_id),
                 ),
                 (
                     'points page',
                     'pk_media_track_points',
-                    reads.points_page(session, track_key, after_seq=-1, limit=501),
+                    library_track_reads.points_page(session, track_key, after_seq=-1, limit=501),
                 ),
                 (
                     'photos along',
                     'ix_photo_state_location',
-                    reads.photos_along(
+                    library_track_reads.photos_along(
                         session,
                         project,
                         box=(west, south, east, north),
@@ -167,12 +175,12 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 (
                     'videos page',
                     'ix_library_videos_recent',
-                    reads.videos_page(session, project, after=None, limit=101),
+                    library_track_reads.videos_page(session, project, after=None, limit=101),
                 ),
                 (
                     'videos next page',
                     'ix_library_videos_recent',
-                    reads.videos_page(session, project, after=[10**9], limit=101),
+                    library_track_reads.videos_page(session, project, after=[10**9], limit=101),
                 ),
                 (
                     'known videos',
@@ -200,6 +208,11 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                     library_tracks.tracks_to_coarsen(
                         session, project, (dt.datetime(2099, 1, 1, tzinfo=dt.UTC), 10**9), 20
                     ),
+                ),
+                (
+                    'cards of stored tracks',
+                    'pk_media_tracks',
+                    library_track_reads.cards_by_keys(session, project, [track_key]),
                 ),
             ]
             expected = {}
@@ -259,3 +272,107 @@ async def test_the_library_map_reads_its_tracks_by_the_project_index_beside_a_bi
     if used & {'uq_media_tracks_track_id'}:
         problems = [p for p in problems if 'does not use' not in p]
     assert problems == [], f'indexes used: {used}'
+
+
+def _new_track(video_key: int | None = None) -> library_tracks.NewTrack:
+    start = dt.datetime(2031, 1, 1, tzinfo=dt.UTC)
+    return library_tracks.NewTrack(
+        source_kind='gpx_file',
+        video_key=video_key,
+        file_name='plan.gpx',
+        device=None,
+        start_utc=start,
+        end_utc=start + dt.timedelta(minutes=2),
+        n_points=2,
+        bbox=(10.0, 40.0, 10.1, 40.1),
+        simplified={},
+        policy_applied='store',
+    )
+
+
+def _new_video(content_key: str) -> library_videos.NewVideo:
+    return library_videos.NewVideo(
+        content_key=content_key, path='plan.mp4', size_bytes=1, duration_s=1.0, codec=None,
+        width=None, height=None, capture=None, has_track=False, start_utc=None, end_utc=None,
+        container=None, codec_string=None, audio_codec=None, bit_depth=None, transfer=None,
+        frame_rate=None, rotation_deg=None, start_offset_s=None, tracks_reader='none',
+    )  # fmt: skip
+
+
+def _points() -> list[library_tracks.NewPoint]:
+    start = dt.datetime(2031, 1, 1, tzinfo=dt.UTC)
+    return [
+        library_tracks.NewPoint(start, 40.0, 10.0, None, None, None, None),
+        library_tracks.NewPoint(
+            start + dt.timedelta(minutes=2), 40.1, 10.1, None, None, None, None
+        ),
+    ]
+
+
+async def test_the_track_writers_and_the_video_writers_read_their_keys(library) -> None:
+    """The writers of tracks and videos run in a rolled-back transaction; each statement is explained as
+    the application role."""
+    conn, project, track, _storage_key, content_key = library
+    track_key = track[0]
+    start = dt.datetime(2031, 1, 1, tzinfo=dt.UTC)
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('insert tracks', None)
+            keys = await library_tracks.insert_tracks(session, project, [(_new_track(), _points())])
+            recorder.step('delete file segments', 'ix_media_tracks_start')
+            await library_tracks.delete_file_segments(
+                session, project, source_kind='gpx_file', file_name='plan.gpx', start_utcs=[start]
+            )
+            recorder.step('points of a track', 'pk_media_track_points')
+            await library_tracks.points_of(session, track_key)
+            recorder.step('replace points', 'ix_media_track_points_time')
+            await library_tracks.replace_points(
+                session, project, track_key, _new_track(), _points()
+            )
+            recorder.step('delete tracks', 'pk_media_tracks')
+            await library_tracks.delete_tracks(session, keys)
+            recorder.step(
+                'delete all tracks', ('ix_media_tracks_start', 'uq_media_tracks_track_id')
+            )
+            await library_tracks.delete_all_tracks(session, project)
+            recorder.step('set storyboard', ('pk_library_videos', 'ix_library_videos_recent'))
+            video_key = conn.execute(
+                'SELECT video_key FROM library_videos WHERE project_id = %s LIMIT 1', (project,)
+            ).fetchone()[0]
+            await library_videos.set_storyboard(session, project, video_key, None)
+            recorder.step('upsert videos', None)
+            existing = conn.execute(
+                'SELECT photo_key FROM library_videos WHERE video_key = %s', (video_key,)
+            ).fetchone()[0]
+            await library_videos.upsert_videos(
+                session, project, [(existing, _new_video(content_key))]
+            )
+    check_captured(conn, recorder, project=project, large=LARGE)
+
+
+async def test_the_trash_read_and_the_whole_project_counts_stay_off_the_photo_tables_by_scan(
+    library,
+) -> None:
+    """The counts of every visible track and video read all of a project's rows, capped: the seed holds
+    500 tracks and 2,000 videos, so a scan of those two is the cheapest plan (the track table at scale
+    is read by ``test_the_library_map_reads_its_tracks_by_the_project_index_beside_a_big_neighbour``);
+    what must stay off a scan are the photo tables the counts join."""
+    conn, project, *_ = library
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('trashed photos', ('pk_photo_state', 'ix_photo_state_added'))
+            photo_keys = [
+                r[0]
+                for r in conn.execute(
+                    'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 3',
+                    (project,),
+                )
+            ]
+            await library_trash.trashed_at_of(session, project, photo_keys)
+            recorder.step('track total', None)
+            await library_track_reads.track_total(session, project, None, None)
+            recorder.step('located tracks', None)
+            await library_track_reads.located_tracks(session, project)
+            recorder.step('video total', None)
+            await library_track_reads.video_total(session, project)
+    check_captured(conn, recorder, project=project, large={'photos', 'photo_state'})

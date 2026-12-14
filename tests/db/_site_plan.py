@@ -6,19 +6,42 @@ dialect, https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlal
 and explains it as the application role through ``_app_plan.app_explain``, under row-level security. A changed
 statement is therefore the one planned. ``assert_plan`` then names the index a plan must use and the large
 tables it must not read in full.
+
+``capturing`` is the other way to the same plans, for a function that must really run (a lock, a savepoint, a
+read of its own writes): ``undone_session`` runs it in a rolled-back project transaction, the ``Capture`` keeps
+the statements SQLAlchemy sends under a label, and ``check_captured`` explains each one as the application role
+(an ``INSERT`` or ``UPDATE`` is only explained, and rolled back). A step names the index its statements must
+read (a tuple: one of them; a list: all of them; ``None``: none is expected, as for an insert of literal rows),
+and no statement may scan a table of ``large`` in full. A statement a module holds as a constant, or builds in
+a pure function, is added with ``Capture.statement``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import re
 import types
-from typing import Any
+import uuid
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies, binds_settings
 from psycopg.types.json import Jsonb
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import psycopg as pg_psycopg
+from sqlalchemy.engine import Engine
+
+from src.db.session import async_session_factory, project_tx
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterator
+
+    import psycopg
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class _Rows:
@@ -224,3 +247,141 @@ def assert_plan(
         assert re.search(rf'(?:{index})\b', plan), f'{index} is not in the plan:\n{plan}'
     for table in never_scanned:
         assert f'Seq Scan on {table}' not in plan, f'{table} is read in full:\n{plan}'
+
+
+_DEFINER_CALL = re.compile(r'\bop_\w+\(')
+_VERBS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'WITH')
+
+
+class _RollBackError(Exception):
+    """Raised at the end of a block to roll its transaction back."""
+
+
+@dataclass
+class Capture:
+    """The statements captured per labelled step."""
+
+    steps: dict[str, list[tuple[str, Any]]] = field(default_factory=dict)
+    expected: dict[str, str | tuple[str, ...] | list[str] | None] = field(default_factory=dict)
+    _label: str | None = None
+
+    def step(self, name: str, index: str | tuple[str, ...] | list[str] | None) -> None:
+        """Statements sent from now on belong to ``name``, which must read ``index``."""
+        self._label = name
+        self.expected[name] = index
+        self.steps.setdefault(name, [])
+
+    def statement(
+        self, name: str, index: str | tuple[str, ...] | list[str] | None, sql: Any, params: Any
+    ) -> None:
+        """A statement the module holds as a constant or builds in a pure function (``text(...)`` or its
+        string, ``:name`` binds), explained as it is with ``params``."""
+        self.step(name, index)
+        self.steps[name].append(compiled(str(sql).replace('%', '%%'), params))
+
+    def _capture(
+        self, _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
+    ) -> None:
+        if self._label is None or binds_settings(statement):
+            return
+        if not statement.lstrip().upper().startswith(_VERBS):
+            return
+        if isinstance(parameters, list | tuple) and parameters and isinstance(parameters[0], dict):
+            parameters = parameters[0]
+        self.steps[self._label].append((statement, parameters))
+
+
+@contextmanager
+def capturing() -> Iterator[Capture]:
+    capture = Capture()
+    event.listen(Engine, 'before_cursor_execute', capture._capture)
+    try:
+        yield capture
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture._capture)
+
+
+@asynccontextmanager
+async def undone_session(project: uuid.UUID) -> AsyncIterator[AsyncSession]:
+    """A session in ``project``'s transaction that is rolled back at the end of the block: a writer
+    runs for its statements and leaves the seeded rows as they were."""
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            yield session
+            raise _RollBackError
+    except _RollBackError:
+        return
+
+
+def _nodes(plan: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    yield plan
+    for child in plan.get('Plans', []):
+        yield from _nodes(child)
+
+
+def explain_problems(
+    conn: psycopg.Connection[Any],
+    capture: Capture,
+    *,
+    project: uuid.UUID | None,
+    large: set[str],
+) -> list[str]:
+    """What is wrong with the plans of the recorded statements, as lines (empty: none)."""
+    found: list[str] = []
+    for name, index in capture.expected.items():
+        statements = capture.steps[name]
+        if not statements:
+            found.append(f'{name}: no statement was captured')
+            continue
+        used: set[str] = set()
+        for statement, params in statements:
+            if _DEFINER_CALL.search(statement):
+                plan = app_plan_with_bodies(conn, statement, params, project=project)
+                used |= _index_names(plan)
+                found += [
+                    f'{name}: sequential scan of {t}' for t in large if f'Seq Scan on {t} ' in plan
+                ]
+                continue
+            rows = app_explain(
+                conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
+            ).fetchone()[0]
+            rows = rows if isinstance(rows, list) else json.loads(rows)
+            nodes = list(_nodes(rows[0]['Plan']))
+            used |= {n['Index Name'] for n in nodes if n.get('Index Name')}
+            for node in nodes:
+                used |= set(node.get('Conflict Arbiter Indexes', []))
+            found += [
+                f'{name}: sequential scan of {n["Relation Name"]}'
+                for n in nodes
+                if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in large
+            ]
+        if isinstance(index, list):
+            found += [
+                f'{name}: no plan uses {i} (used {sorted(used)})' for i in index if i not in used
+            ]
+        elif index is not None:
+            wanted = (index,) if isinstance(index, str) else index
+            if not used & set(wanted):
+                found.append(f'{name}: no plan uses {" or ".join(wanted)} (used {sorted(used)})')
+    return found
+
+
+def _index_names(plan_text: str) -> set[str]:
+    names: set[str] = set()
+    for line in plan_text.splitlines():
+        for marker in ('Index Scan using ', 'Index Only Scan using ', 'Bitmap Index Scan on '):
+            if marker in line:
+                names.add(line.split(marker, 1)[1].split()[0])
+    return names
+
+
+def check_captured(
+    conn: psycopg.Connection[Any],
+    capture: Capture,
+    *,
+    project: uuid.UUID | None,
+    large: set[str],
+) -> None:
+    """Fail with every problem of :func:`explain_problems`, one per line."""
+    found = explain_problems(conn, capture, project=project, large=large)
+    assert not found, '\n' + '\n'.join(found)

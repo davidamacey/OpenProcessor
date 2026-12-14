@@ -16,10 +16,18 @@ import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
 from _item_read_support import sorted_rows
+from _site_plan import capturing, check_captured, undone_session
 
 from src.db.queries.item_filter.photos import PhotoBinder, in_box
+from src.db.queries.keyset import SortKey, SortSpec
 from src.db.repos import photo_reads
-from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
+from src.db.repos.photo_reads import (
+    PageFilter,
+    PageSegment,
+    PhotoFilterSql,
+    map_grid_statement,
+    page_statement,
+)
 from src.domain.geo_box import GeoBox
 
 
@@ -298,3 +306,70 @@ def test_the_file_routes_look_up_by_a_unique_index(world, sql: str, index: str) 
     conn, project = world
     plan = _plan(conn, sql, {'project': project, 'id': project, 'item': 1, 'box': 'b1'})
     assert index in plan, plan
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_every_read_function_of_the_module_reads_its_index_as_the_application(world) -> None:
+    """Each function runs in a rolled-back transaction and its statements are explained as the
+    application role. The seed holds photos, captures and card counts (the project among a filler
+    fifty times larger); the tables of items, boxes and summaries are empty here, so their reads
+    are checked for the statement they send and a scan of no photo table."""
+    conn, project = world
+    rows = conn.execute(
+        'SELECT photo_key, image_id, storage_key FROM photos WHERE project_id = %s '
+        'ORDER BY photo_key LIMIT 3',
+        (project,),
+    ).fetchall()
+    keys = [r[0] for r in rows]
+    images = [r[1] for r in rows]
+    segment, _ = SEGMENTS['indexed_at']
+    sort = SortSpec('indexed_at', (SortKey('p.photo_key', 'bigint', 'desc'),))
+    large = {'photos', 'photo_capture', 'photo_counts'}
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('page rows', ('ix_photos_project_photo', 'pk_photos'))
+            await photo_reads.page_rows(
+                session, segment, PageFilter(), project_id=project, limit=61, include_test=False
+            )
+            recorder.step(
+                'count photos',
+                ('ix_photos_project_photo', 'ix_photos_storage_key', 'uq_photos_image_id'),
+            )
+            await photo_reads.count_photos(session, project, PageFilter(), cap=1000)
+            recorder.step('locate a photo', 'uq_photos_image_id')
+            await photo_reads.locate_photo(
+                session, project, images[1], sort, PageFilter(), cap=1000
+            )
+            recorder.step('analyser names', 'pk_analysers')
+            await photo_reads.analyser_names(session, [1, 2])
+            recorder.step('map grid', 'ix_photo_capture_location')
+            await photo_reads.map_grid(
+                session,
+                project,
+                zoom=8,
+                flt=PhotoFilterSql([], '', {}),
+                box=GeoBox(west=20.0, south=10.0, east=22.0, north=12.0),
+                coarse=False,
+                with_pin=False,
+                cells=5000,
+            )
+            recorder.step('media kinds of pins', 'pk_photos')
+            await photo_reads.pin_media_kinds(session, keys)
+            recorder.step('image ids of pins', 'pk_photos')
+            await photo_reads.pin_image_ids(session, keys)
+            recorder.step('photo totals', None)
+            await photo_reads.photo_totals(session, project)
+            recorder.step('map extent', None)
+            await photo_reads.map_extent(session, project)
+            recorder.step('photo source', 'uq_photos_image_id')
+            await photo_reads.photo_source(session, project, uuid.uuid4())
+            recorder.step('storage keys of photos', 'uq_photos_image_id')
+            await photo_reads.photo_storage_keys(session, project, [uuid.uuid4().hex])
+            recorder.step('crops of photos', None)
+            await photo_reads.crops_of_photos(session, project, [uuid.uuid4().hex])
+            recorder.step('boxes of items', None)
+            await photo_reads.box_bboxes(session, keys)
+            recorder.step('one box', None)
+            await photo_reads.region_bbox(session, keys[0], 'b1')
+    check_captured(conn, recorder, project=project, large=large)
