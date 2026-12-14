@@ -22,6 +22,8 @@ tonic-prost = { workspace = true }
 tracing = "=0.1.44"
 
 [dev-dependencies]
+# The inputs of the test that needs the real engine (feature `stack-tests`).
+gpu_parity = { path = "../gpu_parity" }
 base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 # the engine's own front and stub pipeline, in this process: the round-trip tests (no GPU)
 frame_engine = { path = "../frame_engine" }
@@ -34,6 +36,10 @@ tonic = { workspace = true, features = ["router", "server"] }
 [build-dependencies]
 protox = { workspace = true }
 tonic-prost-build = { workspace = true }
+
+[features]
+# `tests/engine/native_engine.rs`: the client against the real engine on a card (tier rust-stack).
+stack-tests = []
 
 [lints]
 workspace = true

@@ -3,11 +3,7 @@
 //! (`docs/design/large_photo_decode_plan.md` section 12, item 2). The same construction as
 //! `reduced_decode.rs` at full size, progressive and baseline: frame 7500 x 11250 at 3/4, the photo
 //! 9999 x 14999, the square within one frame pixel of its place. About 1.5 GB of host memory and
-//! seconds of work, so it is owed to the sweep:
-//!
-//! ```text
-//! cargo test -p frame_engine --release --test large_photo -- --ignored --nocapture
-//! ```
+//! seconds of work; the host has the memory and the 16 GB of a CI runner is enough.
 //!
 //! The peak resident set of the process is printed (`VmHWM`) for the record.
 
@@ -58,7 +54,6 @@ fn decide(photo: &Bytes) -> source::Source {
 }
 
 #[test]
-#[ignore = "owed to the sweep: about 1.5 GB of host memory and seconds of work"]
 fn a_150_megapixel_photo_decodes_reduced_and_keeps_the_square_in_place() {
     let rgb = support::picture(PHOTO.0 as usize, PHOTO.1 as usize);
     for (name, progressive, route_name) in [

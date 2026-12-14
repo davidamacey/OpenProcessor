@@ -19,8 +19,19 @@ tracing = { workspace = true }
 unicode-general-category = { workspace = true }
 
 [dev-dependencies]
+# The inputs of the tests that read files outside the repository (feature `host-data`).
+gpu_parity = { path = "../gpu_parity" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[features]
+# The tests of `tests/exiftool_inputs.rs`: the real ExifTool on photo lists and RAW samples that are not in the
+# repository (tier rust-host-data).
+host-data = []
+
+[[test]]
+name = "exiftool_inputs"
+required-features = ["host-data"]
 
 [lints]
 workspace = true

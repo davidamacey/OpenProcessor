@@ -252,6 +252,9 @@ pub struct EmbedSeen {
     pub shape: [i64; 4],
 }
 
+/// The longest the first encoder call waits for the ring to grow ([`HostTrack::first_embed_waits_for_slots_past`]).
+const FIRST_EMBED_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// The calls the host track side's encoder stub got, in order.
 pub type EmbedLog = Arc<Mutex<Vec<EmbedSeen>>>;
 
@@ -268,6 +271,8 @@ pub struct HostTrack {
     widths: Vec<(String, usize)>,
     delay: std::time::Duration,
     first_delay: std::time::Duration,
+    /// The first encoder call waits until this many slots have been live at once.
+    first_waits_for: Option<(Arc<AtomicUsize>, usize)>,
     output: EmbedOutput,
 }
 
@@ -292,6 +297,7 @@ impl Default for HostTrack {
             widths: Vec::new(),
             delay: std::time::Duration::ZERO,
             first_delay: std::time::Duration::ZERO,
+            first_waits_for: None,
             output: EmbedOutput::default(),
         }
     }
@@ -340,6 +346,20 @@ impl HostTrack {
         self
     }
 
+    /// The same track side whose first encoder call waits until `peak` (a ring's most live slots) is past
+    /// `slots`: the decode side is then ahead of the track side by a fact the test reads, not by a pause the
+    /// scheduler may stretch. The wait is bounded; when it runs out the call goes on and the test's own
+    /// assertion on the peak fails.
+    #[must_use]
+    pub fn first_embed_waits_for_slots_past(
+        mut self,
+        peak: &Arc<AtomicUsize>,
+        slots: usize,
+    ) -> Self {
+        self.first_waits_for = Some((Arc::clone(peak), slots));
+        self
+    }
+
     /// The same track side whose encoder answers `output` for every crop.
     #[must_use]
     pub fn answering(mut self, output: EmbedOutput) -> Self {
@@ -363,6 +383,12 @@ impl TrackCard for HostTrack {
         _halt: &Halt,
     ) -> Result<Vec<Answer>, StageError> {
         let mut seen = self.embeds.lock().expect("log");
+        if let (true, Some((peak, slots))) = (seen.is_empty(), &self.first_waits_for) {
+            let deadline = std::time::Instant::now() + FIRST_EMBED_WAIT;
+            while peak.load(Ordering::SeqCst) <= *slots && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
         std::thread::sleep(if seen.is_empty() {
             self.first_delay + self.delay
         } else {

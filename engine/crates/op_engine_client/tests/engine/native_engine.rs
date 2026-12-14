@@ -1,10 +1,11 @@
-//! Owed to the sweep: the Rust client against the native engine on a card, photo by photo, equal
-//! to what the Python client read from the same engine
-//! (`scripts/bench/frame_engine_client_answers.py` writes the Python side).
+//! The Rust client against the native engine on a card, photo by photo, equal to what the Python client read
+//! from the same engine (`scripts/bench/frame_engine_client_answers.py` writes the Python side). Compiled only
+//! with the cargo feature `stack-tests` (tier `rust-stack`, nextest profile `stack-tests`), against the
+//! real-engine harness stack.
 //!
 //! ```text
-//! OP_R1E_URL=127.0.0.1:8001 OP_R1E_LIST=<coco2k list> OP_R1E_EXPECTED=<jsonl of the script> \
-//!   cargo test -p op_engine_client --locked --test engine native_engine -- --ignored
+//! OP_R1E_URL=127.0.0.1:8001 OP_R1E_EXPECTED=<jsonl of the script> \
+//!   cargo nextest run -p op_engine_client --features op_engine_client/stack-tests --profile stack-tests
 //! ```
 //!
 //! Pass rule: every photo equal, no photo without an answer, and the plan text equal to the one
@@ -12,6 +13,7 @@
 
 use std::path::PathBuf;
 
+use gpu_parity::inputs;
 use op_config::Env;
 use op_engine_client::{
     CropVectors, DetectorSpec, EncoderModels, EngineClient, EnginePlan, EngineSettings, IngestPlan,
@@ -24,12 +26,14 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-#[ignore = "needs the native engine on a card, a photo list and the Python client's answers for it"]
 #[tokio::test]
 async fn native_engine_answers_equal_the_python_clients() {
     let env = Env::from_process();
-    let url: String = env.require("OP_R1E_URL").unwrap();
-    let expected_path: String = env.require("OP_R1E_EXPECTED").unwrap();
+    let url = inputs::required("OP_R1E_URL", "the real engine's address, host:port");
+    let expected_path = inputs::required(
+        "OP_R1E_EXPECTED",
+        "the JSON lines the Python client wrote for the photo list",
+    );
     let text = read(&expected_path);
     let mut lines = text.lines();
     let header: Value = serde_json::from_str(lines.next().unwrap()).unwrap();

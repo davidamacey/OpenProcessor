@@ -151,14 +151,17 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # The key rule, the canonical-prefix resolve and the content claim the server and the engine
     # share (plan 17 N2): no dependency on a server crate, so the engine can use it.
     'op_local_file': frozenset(),
-    'op_storage': frozenset({'op_config', 'op_local_file'}),
-    'op_media': frozenset({'op_config', 'op_local_file'}),
+    # `gpu_parity` (CUDA-free) is a dev-dependency of the crates whose tests read real inputs through
+    # `gpu_parity::inputs` (a missing input fails the test): the S3 server of `op_storage`, the sample files of
+    # `op_media` and `op_api`, the engine stack of `op_engine_client`.
+    'op_storage': frozenset({'op_config', 'op_local_file', 'gpu_parity'}),
+    'op_media': frozenset({'op_config', 'op_local_file', 'gpu_parity'}),
     # LibRaw 0.22.3 built from its unmodified source and its bindings (plan 08 section 4.1): a
     # leaf, no workspace crate.
     'libraw_sys': frozenset(),
     # The print PDF writer reads a document and files it is given: no workspace crate.
     'op_print': frozenset(),
-    'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file'}),
+    'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file', 'gpu_parity'}),
     # The phone app's core (chapter 16): the content key through the one imohash port, no server crate.
     'op_phone_core': frozenset({'op_local_file'}),
     'op_phone_ffi': frozenset({'op_phone_core'}),
@@ -189,6 +192,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'op_ingest',
             'op_jobs',
             'op_store',
+            'gpu_parity',
         }
     ),
     'op_server': frozenset(
