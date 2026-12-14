@@ -29,6 +29,9 @@ class BrowseEnvironment(
 ) : AutoCloseable {
   private val browse get() = hub.browse
 
+  /** What to draw over every thumbnail the grids and the album covers show. */
+  val covers: GridCovers by lazy { GridCovers(browse, hub, hub.newCancel, scope, hub.io) }
+
   val timeline: GridModel by lazy {
     GridModel(hub, scope, hub.io) {
       MonthSections.specs(browse.months(), Locale.getDefault()) { month ->

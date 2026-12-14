@@ -65,7 +65,14 @@ data class ViewerState(
   val closed: Boolean = false,
   /** The window should be in HDR colour mode (an HDR original is on screen). */
   val hdrWindow: Boolean = false,
+  /** What the server said to draw over each photo the viewer has read, by image id. */
+  val covers: Map<String, PhotoCover> = emptyMap(),
 )
+
+/** What to draw over a photo's picture: the covers read for it, else [PhotoCover.Unknown], which covers it whole. */
+fun ViewerState.coverOf(imageId: String): PhotoCover = covers[imageId] ?: PhotoCover.Unknown
+
+private fun PhotoInfo.cover() = PhotoCover.Served(redact, redactPending)
 
 private fun ViewerState.of(part: MediaPart): OriginalState = if (part == MediaPart.MOTION) motion else original
 
@@ -92,6 +99,7 @@ class ViewerModel(
 
   private val fetches = mutableMapOf<MediaPart, Job>()
   private var infoJob: Job? = null
+  private val coverJobs = mutableMapOf<String, Job>()
 
   init {
     scope.launch { session.changes.collect { followTheStore() } }
@@ -120,8 +128,27 @@ class ViewerModel(
     fetches.values.forEach { it.cancel() }
     fetches.clear()
     infoJob?.cancel()
-    set { ViewerState(photo = photo) }
+    set { ViewerState(photo = photo, covers = it.covers) }
+    ensureCover(photo.imageId)
     if (HdrWindow.opensOriginalByItself(photo.hdrKind, connectivity.isUnmetered())) showOriginal()
+  }
+
+  /**
+   * Reads what to draw over [imageId]'s picture from the photo's detail. A photo whose analysis had not settled when
+   * it was read is read again; a read that failed leaves the picture covered whole until the next call.
+   */
+  fun ensureCover(imageId: String) {
+    val held = mutableState.value.covers[imageId]
+    if ((held as? PhotoCover.Served)?.pending == false || coverJobs[imageId]?.isActive == true) return
+    coverJobs[imageId] =
+      scope.launch {
+        try {
+          val info = withContext(io) { withCancelToken(newCancel) { browse.detail(imageId, it) } }
+          set { it.copy(covers = it.covers + (imageId to info.cover())) }
+        } catch (error: PhoneException) {
+          set { it.copy(covers = it.covers - imageId) }
+        }
+      }
   }
 
   fun toggleFavourite() {
@@ -197,7 +224,7 @@ class ViewerModel(
       scope.launch {
         try {
           val info = withContext(io) { withCancelToken(newCancel) { browse.detail(photo.imageId, it) } }
-          set { it.copy(info = InfoState.Loaded(info)) }
+          set { it.copy(info = InfoState.Loaded(info), covers = it.covers + (photo.imageId to info.cover())) }
         } catch (error: PhoneException) {
           set { it.copy(info = InfoState.Failed(AppModel.sentence(error))) }
         }

@@ -53,9 +53,10 @@ use op_phone_core::wire::{
 pub use backup::Backup;
 pub use browse::{Browse, decode_thumbhash};
 pub use browse_records::{
-    Album, AlbumPage, AlbumRef, HttpHeader, MediaKind, MediaPart, MediaRequest, MonthCount,
-    ObjectCount, OriginalFile, Photo, PhotoFile, PhotoHdr, PhotoHint, PhotoInfo, PhotoMedia,
-    PhotoPage, PhotoPerson, Placeholder, StoreChange, StoreObserver, TransferListener,
+    Album, AlbumPage, AlbumRef, CellCover, CoverBox, CoverKind, CoverStyle, HttpHeader, MediaKind,
+    MediaPart, MediaRequest, MonthCount, ObjectCount, OriginalFile, Photo, PhotoFile, PhotoHdr,
+    PhotoHint, PhotoInfo, PhotoMedia, PhotoPage, PhotoPerson, Placeholder, StoreChange,
+    StoreObserver, TransferListener,
 };
 pub use device_records::{DeviceInfo, DevicePlatform, DeviceStatus, PassState, SettingValue};
 pub use error::PhoneError;

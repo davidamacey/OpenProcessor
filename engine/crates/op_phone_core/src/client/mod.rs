@@ -23,6 +23,7 @@ use serde::de::DeserializeOwned;
 use crate::wire::SyncStreamRequest;
 
 pub mod backup;
+pub mod covers;
 pub mod devices;
 pub mod directory;
 pub mod download;
@@ -146,6 +147,8 @@ pub enum Route<'a> {
     ForgetDevice,
     /// `POST {L}/phone/hints`.
     Hints,
+    /// `POST {L}/phone/photos/redaction`: what to draw over the thumbnails of a grid.
+    PhotoCovers,
     /// `GET {L}/phone/title_requests?device_id=&cursor=`.
     TitleRequests {
         /// The device asking.
@@ -159,7 +162,7 @@ pub enum Route<'a> {
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
-    pub const FIXED: [Route<'static>; 20] = [
+    pub const FIXED: [Route<'static>; 21] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -176,6 +179,7 @@ impl Route<'_> {
         Route::ListProjects(None),
         Route::ForgetDevice,
         Route::Hints,
+        Route::PhotoCovers,
         Route::TitleDrafts,
         Route::Annotate,
         Route::Trash,
@@ -192,6 +196,7 @@ impl Route<'_> {
             | Self::BackupVerify
             | Self::ImportBatch
             | Self::Hints
+            | Self::PhotoCovers
             | Self::TitleDrafts
             | Self::Annotate
             | Self::Trash
@@ -257,6 +262,7 @@ impl Route<'_> {
             Self::BackupVerify => format!("{base}/phone/backup/verify"),
             Self::ImportBatch => format!("{base}/imports/phone/batch"),
             Self::Hints => format!("{base}/phone/hints"),
+            Self::PhotoCovers => format!("{base}/phone/photos/redaction"),
             Self::TitleRequests { .. } => format!("{base}/phone/title_requests"),
             Self::TitleDrafts => format!("{base}/phone/title_drafts"),
             Self::PhotoDetail(id) => format!("{base}/photos/{id}"),

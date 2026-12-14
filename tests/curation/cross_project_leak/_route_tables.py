@@ -776,6 +776,9 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
             'items': [{'memory_id': p['memory_id'], 'facts_revision': 1, 'draft': 'Sweep title'}],
         }
     },
+    ('POST', '/library/phone/photos/redaction'): lambda p: {
+        'json': {'image_ids': [p['member_image_id']]}
+    },
     ('POST', '/library/phone/backup/check'): lambda p: {
         'json': {
             'device_id': p['sync_device_id'],
@@ -997,6 +1000,10 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
         '/library/automations/{rule_id}/preview',
     ): 'a read with a rule in its body (READ_ONLY_POST)',
     ('POST', '/library/phone/sync/stream'): 'a read: the feed since the last acknowledgement',
+    (
+        'POST',
+        '/library/phone/photos/redaction',
+    ): 'a read: what to draw over the thumbnails of a grid',
     ('POST', '/library/points/install'): (
         'queues a deployment-wide job (a row with no project), which no library owns; the install is in '
         'tests/library/test_points_install_guard.py'

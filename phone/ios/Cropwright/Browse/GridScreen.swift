@@ -92,7 +92,8 @@ struct GridScreen: View {
   private var grid: some View {
     PhotoGrid(
       sections: model.sections, photos: model.photos, changed: model.changed, showsHeaders: showsHeaders,
-      loader: hub.loader, onOpen: { opened = OpenedPhoto(id: $0) }, onNearEnd: { model.loadMore() },
+      loader: hub.loader, covers: hub.covers, coverRevision: hub.covers.revision,
+      onOpen: { opened = OpenedPhoto(id: $0) }, onNearEnd: { model.loadMore() },
       onRefresh: { await hub.refresh() }, onPictureFailed: { pictureNote = $0 })
   }
 

@@ -78,7 +78,7 @@ fun Viewer(
       sequence().photoAt(page)?.imageId
         ?: page
     }) { page ->
-      sequence().photoAt(page)?.let { photo -> ViewerPage(photo, state, loader) }
+      sequence().photoAt(page)?.let { photo -> ViewerPage(photo, state, loader, onNeedCover = model::ensureCover) }
     }
     ViewerChrome(
       state = state,
@@ -100,12 +100,33 @@ private fun ViewerPage(
   photo: Photo,
   state: ViewerState,
   loader: PictureLoader,
+  onNeedCover: (String) -> Unit,
 ) {
+  LaunchedEffect(photo.imageId) { onNeedCover(photo.imageId) }
+  val cover = state.coverOf(photo.imageId)
   val onThisPhoto = state.photo?.imageId == photo.imageId
   val original = (state.original as? OriginalState.Ready)?.takeIf { onThisPhoto }
   val motion = (state.motion as? OriginalState.Ready)?.takeIf { onThisPhoto }
   val zoom = remember(photo.imageId) { ZoomState() }
   Box(Modifier.fillMaxSize().zoomable(zoom).testTag("viewer.page")) {
+    // A video's original is played, never decoded as a picture; a Live Photo plays its motion clip over its still.
+    // A clip has no boxes of its own here, so it is played only while nothing of the photo is covered.
+    val clip = (if (photo.media == PhotoMedia.VIDEO) original else motion)?.takeIf { !cover.coversAnything }
+    CoveredPicture(cover, photo.aspect, Modifier.fillMaxSize()) {
+      PhotoStill(photo, original?.takeIf { clip == null && photo.media != PhotoMedia.VIDEO }, loader)
+    }
+    if (clip != null) VideoPlayer(clip.path, Modifier.fillMaxSize().testTag("viewer.player"))
+  }
+}
+
+/** A photo's picture: its preview, and over it the stored original once that has been fetched. */
+@Composable
+private fun PhotoStill(
+  photo: Photo,
+  original: OriginalState.Ready?,
+  loader: PictureLoader,
+) {
+  Box(Modifier.fillMaxSize()) {
     PictureLayers(
       imageId = photo.imageId,
       thumbhash = photo.thumbhash,
@@ -116,11 +137,7 @@ private fun ViewerPage(
       fallback = PictureKind.THUMBNAIL,
       showFailure = true,
     )
-    // A video's original is played, never decoded as a picture; a Live Photo plays its motion clip over its still.
-    val clip = if (photo.media == PhotoMedia.VIDEO) original else motion
-    if (clip != null) {
-      VideoPlayer(clip.path, Modifier.fillMaxSize().testTag("viewer.player"))
-    } else if (original != null && photo.media != PhotoMedia.VIDEO) {
+    if (original != null) {
       val bitmap by produceState<Bitmap?>(null, original.path) { value = loader.open(original.path) }
       bitmap?.let {
         Image(
@@ -193,10 +210,13 @@ private fun OriginalBar(
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     state.issue?.let { Text(it.resolve(), color = Color.White, modifier = Modifier.testTag("viewer.issue")) }
+    val clipsWithheld = state.photo?.let { state.coverOf(it.imageId).coversAnything } == true
     when (val original = state.original) {
       OriginalState.Idle -> {
         val info = state.info as? InfoState.Loaded
-        if (state.photo?.media == PhotoMedia.VIDEO) {
+        if (state.photo?.media == PhotoMedia.VIDEO && clipsWithheld) {
+          ClipsWithheld()
+        } else if (state.photo?.media == PhotoMedia.VIDEO) {
           Button(onClick = onShowOriginal, modifier = Modifier.testTag("viewer.play")) {
             Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null)
             Text(stringResource(R.string.viewer_play_video), Modifier.padding(start = 8.dp))
@@ -266,8 +286,20 @@ private fun OriginalBar(
         Button(onClick = onShowOriginal) { Text(stringResource(R.string.try_again)) }
       }
     }
-    if (state.photo?.media == PhotoMedia.LIVE) MotionBar(state.motion, onPlayMotion)
+    if (state.photo?.media == PhotoMedia.LIVE) {
+      if (clipsWithheld) ClipsWithheld() else MotionBar(state.motion, onPlayMotion)
+    }
   }
+}
+
+/** Why there is no play button: the clip has no boxes of its own, so it is not played while something is covered. */
+@Composable
+private fun ClipsWithheld() {
+  Text(
+    stringResource(R.string.viewer_clips_withheld),
+    color = Color.White,
+    modifier = Modifier.testTag("viewer.clips.withheld"),
+  )
 }
 
 /** A Live Photo's motion clip: the button that fetches and plays it, its progress, or why it did not come. */

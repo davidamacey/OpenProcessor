@@ -8,8 +8,8 @@ use op_phone_core::changes::{Observer, StoreChange as CoreChange};
 use op_phone_core::store::{Reader, albums, browse, photos};
 
 use crate::browse_records::{
-    Album, AlbumPage, MediaPart, MediaRequest, MonthCount, OriginalFile, Photo, PhotoInfo,
-    PhotoPage, Placeholder, StoreChange, StoreObserver, TransferListener,
+    Album, AlbumPage, CellCover, MediaPart, MediaRequest, MonthCount, OriginalFile, Photo,
+    PhotoInfo, PhotoPage, Placeholder, StoreChange, StoreObserver, TransferListener,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -155,6 +155,21 @@ impl Browse {
             .detail(&image_id, &cancel.inner)
             .await?
             .into())
+    }
+
+    /// What to draw over the thumbnails of the photos of the cells on screen, one answer per distinct id in
+    /// the order first given. The core asks the server in batches and keeps a settled answer while the photo's
+    /// row is unchanged and the answer is young; it never fails: a photo the phone does not hold, an id the
+    /// server leaves out and a call that failed are all `redact_pending` (the whole picture is covered), and
+    /// are asked again next time.
+    pub async fn covers(&self, image_ids: Vec<String>, cancel: Arc<CancelToken>) -> Vec<CellCover> {
+        self.shared
+            .photos
+            .covers(&image_ids, &cancel.inner)
+            .await
+            .into_iter()
+            .map(Into::into)
+            .collect()
     }
 
     /// A stored original or a member of a Live Photo as a file: from the originals cache, else

@@ -124,6 +124,24 @@ nothing is erased from the library by it. Photos deleted on one side wait in the
 The Status screen lists what is backed up, waiting and failed, the last backup, what space was freed so far
 and the photos deleted on one side only.
 
+### Hidden faces and plates
+
+The viewer draws what you chose to hide in the library (Privacy, "In the app": blur or hide) over the picture, as the
+web app does: the library says which boxes, the phone only draws them. A blur is a blurred copy of the picture in the
+box (Android before version 12 draws an opaque fill instead), a hidden box is an opaque fill. While the library has not
+settled where the boxes are, or the phone has not been able to ask, the picture is replaced by a placeholder. A video
+or a Live Photo's clip is not played while anything of the photo is covered, and Live Text does not read a covered
+photo.
+
+The grids (the timeline, the favourites, an album) and the album covers draw the same covers over their thumbnails.
+The sync feed carries no boxes, because they would go stale when you change the setting or an analysis finishes, so
+the cells on screen are asked for as a batch (`POST /library/phone/photos/redaction`, up to 200 photos). The phone
+keeps an answer for a minute while the photo is unchanged, asks again when the photo changes, and takes the
+viewer's own read of a photo as the newest answer. A cell with no answer yet, a photo the library says nothing
+about (not in your view, not held, or the call failed) and a photo whose analysis has not settled show the
+placeholder instead of the picture, and are asked again every few seconds while they are on screen. Albums shared
+with you are not covered here: their pictures are made by their owner's library.
+
 ### iPhone extras
 
 - **HDR.** A photo or video with HDR shows with its HDR rendering; "Show HDR original" opens the stored file.

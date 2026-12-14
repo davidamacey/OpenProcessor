@@ -11,13 +11,16 @@ struct PhotoGrid: UIViewControllerRepresentable {
   let changed: Set<String>
   let showsHeaders: Bool
   let loader: ImageLoader
+  /// What to draw over each tile's thumbnail, and how many answers it has taken so far: a new answer redraws the tiles.
+  let covers: GridCovers
+  let coverRevision: Int
   let onOpen: (String) -> Void
   let onNearEnd: () -> Void
   let onRefresh: () async -> Void
   let onPictureFailed: (String) -> Void
 
   func makeUIViewController(context: Context) -> PhotoGridController {
-    PhotoGridController(loader: loader, showsHeaders: showsHeaders)
+    PhotoGridController(loader: loader, covers: covers, showsHeaders: showsHeaders)
   }
 
   func updateUIViewController(_ controller: PhotoGridController, context: Context) {
@@ -26,6 +29,7 @@ struct PhotoGrid: UIViewControllerRepresentable {
     controller.onRefresh = onRefresh
     controller.onPictureFailed = onPictureFailed
     controller.apply(sections: sections, photos: photos, changed: changed)
+    controller.coversChanged(coverRevision)
   }
 }
 
@@ -36,6 +40,8 @@ final class PhotoGridController: UIViewController, UICollectionViewDelegate {
   var onPictureFailed: (String) -> Void = { _ in }
 
   private let loader: ImageLoader
+  private let covers: GridCovers
+  private var coverRevision = 0
   private let collection: UICollectionView
   private var photos: [String: Photo] = [:]
   private var titles: [String: String] = [:]
@@ -44,8 +50,9 @@ final class PhotoGridController: UIViewController, UICollectionViewDelegate {
   private var lastWindow: Range<Int> = 0..<0
   private lazy var data = makeDataSource()
 
-  init(loader: ImageLoader, showsHeaders: Bool) {
+  init(loader: ImageLoader, covers: GridCovers, showsHeaders: Bool) {
     self.loader = loader
+    self.covers = covers
     collection = UICollectionView(frame: .zero, collectionViewLayout: Self.layout(showsHeaders: showsHeaders))
     super.init(nibName: nil, bundle: nil)
   }
@@ -99,7 +106,8 @@ final class PhotoGridController: UIViewController, UICollectionViewDelegate {
   private func makeDataSource() -> UICollectionViewDiffableDataSource<String, String> {
     let tile = UICollectionView.CellRegistration<PhotoTileCell, String> { [weak self] cell, _, imageId in
       guard let self, let photo = self.photos[imageId] else { return }
-      cell.show(photo, loader: self.loader, onFailure: self.onPictureFailed)
+      cell.show(
+        photo, loader: self.loader, cover: self.covers.coverOf(imageId), onFailure: self.onPictureFailed)
     }
     typealias Source = UICollectionViewDiffableDataSource<String, String>
     let source = Source(collectionView: collection) { view, path, imageId in
@@ -134,7 +142,29 @@ final class PhotoGridController: UIViewController, UICollectionViewDelegate {
     updatePrefetch()
   }
 
+  /// A new answer of the cover read: the tiles on screen are drawn again.
+  func coversChanged(_ revision: Int) {
+    guard revision != coverRevision else { return }
+    coverRevision = revision
+    var snapshot = data.snapshot()
+    let visible = collection.indexPathsForVisibleItems.compactMap { data.itemIdentifier(for: $0) }
+    snapshot.reconfigureItems(visible)
+    data.apply(snapshot, animatingDifferences: false)
+  }
+
   // MARK: Delegate
+
+  func collectionView(
+    _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+  ) {
+    if let imageId = data.itemIdentifier(for: indexPath) { covers.show(imageId) }
+  }
+
+  func collectionView(
+    _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+  ) {
+    if let imageId = data.itemIdentifier(for: indexPath) { covers.hide(imageId) }
+  }
 
   func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
     if let imageId = data.itemIdentifier(for: indexPath) { onOpen(imageId) }
@@ -168,9 +198,11 @@ final class PhotoGridController: UIViewController, UICollectionViewDelegate {
   }
 }
 
-/// One tile: the photo's ThumbHash at once, then its thumbnail from the cache or the server.
+/// One tile: the photo's ThumbHash at once, then its thumbnail from the cache or the server, and over them what the
+/// server said to cover (the whole tile while that is unknown or pending).
 final class PhotoTileCell: UICollectionViewCell {
   private let picture = UIImageView()
+  private let cover = TileCoverView()
   private let favourite = UIImageView(image: UIImage(systemName: "heart.fill"))
   private let kind = UIImageView()
   private let duration = UILabel()
@@ -191,7 +223,7 @@ final class PhotoTileCell: UICollectionViewCell {
     duration.textColor = .white
     let corner = UIStackView(arrangedSubviews: [kind, duration])
     corner.spacing = 4
-    for subview in [picture, favourite, corner] {
+    for subview in [picture, cover, favourite, corner] {
       subview.translatesAutoresizingMaskIntoConstraints = false
       contentView.addSubview(subview)
     }
@@ -200,6 +232,10 @@ final class PhotoTileCell: UICollectionViewCell {
       picture.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
       picture.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
       picture.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      cover.topAnchor.constraint(equalTo: contentView.topAnchor),
+      cover.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      cover.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      cover.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
       favourite.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
       favourite.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
       favourite.widthAnchor.constraint(equalToConstant: 14),
@@ -220,9 +256,10 @@ final class PhotoTileCell: UICollectionViewCell {
     picture.image = nil
   }
 
-  func show(_ photo: Photo, loader: ImageLoader, onFailure: @escaping (String) -> Void) {
+  func show(_ photo: Photo, loader: ImageLoader, cover: PictureCover, onFailure: @escaping (String) -> Void) {
     loading?.cancel()
     shown = photo.imageId
+    self.cover.show(cover, aspect: photo.aspect)
     accessibilityLabel = photo.alt
     accessibilityIdentifier = "tile." + photo.imageId
     favourite.isHidden = !photo.favourite

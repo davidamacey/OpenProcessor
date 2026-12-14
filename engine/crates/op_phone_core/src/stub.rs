@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::client::{ByteStream, Request, Response, Route, TransportError};
 use crate::wire::{BackupCheckRequest, SyncStreamRequest, VerifyRequest};
+use crate::wire_covers::PhoneCoverRequest;
 use crate::wire_detail::TrashRequest;
 use crate::wire_shared::{KIND_SHARED_ALBUM, KIND_SHARED_ALBUM_MEMBER};
 
@@ -253,6 +254,15 @@ impl StubTransport {
             Route::AuthStatus => Self::json(200, &self.auth_status()),
             Route::ListProjects(_) => Self::json(200, &self.projects()),
             Route::Hints => Self::json(200, &self.example("HintBatchAnswer")),
+            Route::PhotoCovers => {
+                let asked: PhoneCoverRequest = parse(body)?;
+                let items: Vec<Value> = asked
+                    .image_ids
+                    .iter()
+                    .map(|id| json!({"image_id": id, "redact": [], "redact_pending": false}))
+                    .collect();
+                Self::json(200, &json!({"items": items}))
+            }
             Route::TitleRequests { .. } => Self::json(200, &self.title_requests()),
             Route::TitleDrafts => Self::json(200, &self.example("TitleDraftAnswer")),
         })

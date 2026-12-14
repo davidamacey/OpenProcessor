@@ -3288,6 +3288,20 @@ export interface PhoneConnect {
   pin: string | null;
 }
 
+export interface PhoneCover {
+  redact: RedactBox[];
+  redact_pending: boolean;
+  image_id: string;
+}
+
+export interface PhoneCoverAnswer {
+  items: PhoneCover[];
+}
+
+export interface PhoneCoverRequest {
+  image_ids: string[];
+}
+
 export interface PhoneDevice {
   device_id: string;
   name: string;

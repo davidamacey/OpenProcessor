@@ -398,6 +398,17 @@
         }
       }
     },
+    "Clips are not played while something in this photo is covered.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clips are not played while something in this photo is covered."
+          }
+        }
+      }
+    },
     "Connect": {
       "extractionState": "manual",
       "localizations": {
@@ -1198,6 +1209,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This photo is shown in high dynamic range"
+          }
+        }
+      }
+    },
+    "This picture is covered": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This picture is covered"
           }
         }
       }
