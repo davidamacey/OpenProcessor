@@ -8,6 +8,7 @@ scratch git repository so the plant never touches the checkout.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tomllib
@@ -88,6 +89,13 @@ def full_plan(tmp_path_factory: pytest.TempPathFactory) -> str:
 def test_the_dry_run_plans_every_tier_of_a_round_once(full_plan: str) -> None:
     assert sorted(tier_headers(full_plan)) == sorted(t['name'] for t in ROUND_TIERS)
     assert len(tier_headers(full_plan)) == len(set(tier_headers(full_plan)))
+
+
+def test_every_step_of_the_plan_has_a_numeric_timeout(full_plan: str) -> None:
+    """GNU timeout exits 125 on a bad duration, which would make the tier NOT RUN every time."""
+    for line in command_lines(full_plan):
+        command = line.split(' && ', 1)[1]
+        assert re.match(r'timeout --kill-after=60 [0-9]+ ', command), line
 
 
 def test_the_dry_run_prints_no_command_line_twice(full_plan: str) -> None:
