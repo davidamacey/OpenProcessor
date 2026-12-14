@@ -27,7 +27,9 @@ async def lock_core_ensure(session: AsyncSession) -> None:
 
 
 async def project_has_photos(session: AsyncSession, project_id: uuid.UUID) -> bool:
-    """Whether the project holds any photo (``ix_photos_project_photo``, one index probe)."""
+    """Whether the project holds any photo: an ``EXISTS``. For a project that holds photos the planner starts a
+    scan of ``photos`` and stops at the first match (a handful of rows read); for a project with none it reads
+    ``ix_photos_added_xid`` (``tests/db/test_core_library_site_plans.py`` reads both plans)."""
     return bool(await session.scalar(select(exists().where(Photo.project_id == project_id))))
 
 
