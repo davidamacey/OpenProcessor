@@ -15,8 +15,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project
+from _site_plan import connect, plan_of
 
 from src.db.repos import dataset_exports as repo
 from src.db.session import async_session_factory, project_tx
@@ -152,30 +152,21 @@ async def test_deleting_an_export_takes_its_members_and_no_others(world: Any) ->
     assert _count(pg, 'SELECT count(*) FROM dataset_export_photos WHERE export_id = %s', kept) == 30
 
 
-def _plan(pg: Any, sql: str, *params: Any) -> str:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {sql}', params))
-
-
 def test_the_member_insert_arbitrates_on_the_primary_key(world: Any) -> None:
     pg, project, keys, exports = world
-    # the product's own statement, its named parameters in the order the helper binds them
-    statement = str(repo._INSERT_MEMBERS)
-    for name in (':export_id', ':project_id', ':keys'):
-        statement = statement.replace(name, '%s', 1)
-    plan = _plan(
-        pg,
-        statement,
-        exports[0],
-        project,
-        keys[:100],
-    )
+    with connect(pg) as conn:
+        plan = plan_of(
+            conn,
+            str(repo._INSERT_MEMBERS),
+            {'export_id': exports[0], 'project_id': project, 'keys': keys[:100]},
+        )
     assert 'pk_dataset_export_photos' in plan, plan
 
 
 def test_delete_export_reaches_its_row_by_the_primary_key(world: Any) -> None:
     pg, _project, _keys, exports = world
-    plan = _plan(pg, 'DELETE FROM dataset_exports WHERE id = %s', exports[0])
+    with connect(pg) as conn:
+        plan = plan_of(conn, 'DELETE FROM dataset_exports WHERE id = :id', {'id': exports[0]})
     assert 'pk_dataset_exports' in plan, plan
     assert 'Seq Scan on dataset_exports' not in plan, plan
 
@@ -184,7 +175,10 @@ def test_the_member_cascade_reaches_the_rows_by_the_primary_key(world: Any) -> N
     """The statement PostgreSQL runs for ``ON DELETE CASCADE`` is a delete by ``export_id``, the
     first column of the primary key."""
     pg, _project, _keys, exports = world
-    plan = _plan(pg, 'DELETE FROM dataset_export_photos WHERE export_id = %s', exports[0])
+    with connect(pg) as conn:
+        plan = plan_of(
+            conn, 'DELETE FROM dataset_export_photos WHERE export_id = :id', {'id': exports[0]}
+        )
     assert 'pk_dataset_export_photos' in plan, plan
     assert 'Seq Scan on dataset_export_photos' not in plan, plan
 
@@ -204,11 +198,11 @@ async def test_get_export_reads_the_kind_and_time_of_one_row(world: Any) -> None
 
 def test_get_export_reaches_its_row_by_the_primary_key(world: Any) -> None:
     pg, project, _keys, exports = world
-    plan = _plan(
-        pg,
-        'SELECT kind, created_at FROM dataset_exports WHERE id = %s AND project_id = %s',
-        exports[0],
-        project,
-    )
+    with connect(pg) as conn:
+        plan = plan_of(
+            conn,
+            'SELECT kind, created_at FROM dataset_exports WHERE id = :id AND project_id = :project',
+            {'id': exports[0], 'project': project},
+        )
     assert 'pk_dataset_exports' in plan, plan
     assert 'Seq Scan on dataset_exports' not in plan, plan

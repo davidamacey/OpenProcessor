@@ -16,14 +16,13 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 import _library_query_seed as seed
-import psycopg
 import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import compiled, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import ARRAY, Text, and_, func, literal
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.library_advanced import CalendarEvent
 from src.db.queries.library_filter.collections import (
@@ -39,6 +38,7 @@ from src.services.library.smart_albums import SMART_ALBUM_PAGE_BUDGET_MS, page_s
 
 
 if TYPE_CHECKING:
+    import psycopg
     from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.db
@@ -49,14 +49,6 @@ ENTRY = str(uuid.uuid4())
 LO = dt.datetime(2022, 6, 14, 12, tzinfo=dt.UTC).replace(tzinfo=None)
 HI = LO + dt.timedelta(days=2)
 ID = 'entry-album'
-
-
-def _psycopg(sql: str) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
-
-
-def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params).fetchall())
 
 
 def _seed(conn: psycopg.Connection) -> dict[str, Any]:
@@ -96,9 +88,7 @@ PG_SEED = Seed(_seed, defer_foreign_keys=('smart_albums', 'smart_album_overrides
 def planner(pg):
     """``(connection, project, the key of an album that holds overrides)``."""
     handle = seed_handle(pg, PG_SEED)
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield conn, uuid.UUID(handle['project']), handle['album_key']
 
 
@@ -140,7 +130,7 @@ def _album_where(project: Any, album_key: int) -> tuple[list[str], dict[str, Any
 def test_the_albums_list_walks_the_capture_time_index_and_probes_overrides_by_key(planner) -> None:
     conn, project, album = planner
     sql, params = _album_statement(project, album)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert 'ix_photo_state_taken' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
@@ -157,7 +147,7 @@ def test_the_window_count_has_no_sequential_scan_of_photo_state(planner) -> None
         ),
         query.ListSpec(LibraryFilterSpec(smart_album=ID)),
     )
-    plan = explain(
+    plan = plan_of(
         conn, repo.counts_sql([where.where, where.where]), {**where.params, 'cap0': 8, 'cap1': 8}
     )
     assert 'ix_photo_state_taken' in plan, plan
@@ -169,13 +159,13 @@ def test_the_idempotent_upsert_of_an_entrys_album_uses_its_unique_index(planner)
     params = {
         'project': project, 'title': 't', 'rule': '{}', 'rule_version': 1, 'mode': 'sync', 'key': 1,
     }  # fmt: skip
-    plan = explain(conn, repo.MAKE_SAVED.text, params)
+    plan = plan_of(conn, repo.MAKE_SAVED.text, params)
     assert 'uq_smart_albums_calendar_event' in plan, plan
     many = {
         'project': project, 'rule_version': 1, 'keys': [1, 2], 'titles': ['a', 'b'], 'rules': ['{}', '{}'],
         'states': ['suggested', 'suggested'],
     }  # fmt: skip
-    plan = explain(conn, repo.INSERT_MANY.text, many)
+    plan = plan_of(conn, repo.INSERT_MANY.text, many)
     assert 'uq_smart_albums_calendar_event' in plan, plan
 
 
@@ -187,7 +177,7 @@ def test_the_suggestions_and_their_cap_read_the_state_index(planner) -> None:
         (repo.SUGGESTED_COUNT_SQL, {'project': project}),
         (SMART_ALBUM_COUNT_SQL, {'project': project}),
     ):
-        plan = explain(conn, sql, params)
+        plan = plan_of(conn, sql, params)
         assert 'ix_smart_albums_state' in plan, plan
         assert 'Seq Scan on smart_albums' not in plan, plan
 
@@ -302,11 +292,8 @@ def calendars(planner):
 def _plan_of(conn: Any, recorded: _Recorder) -> str:
     statement = recorded.statement
     if hasattr(statement, 'compile') and not hasattr(statement, 'text'):
-        sql = str(
-            statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
-        )
-        return explain(conn, sql.replace('%', '%%'), {})
-    return explain(conn, str(statement), recorded.params)
+        return plan_of(conn, statement)
+    return plan_of(conn, str(statement), recorded.params)
 
 
 def _by_entry_key(plan: str) -> bool:
@@ -415,7 +402,7 @@ def test_the_candidates_list_walks_the_capture_time_index_and_probes_overrides_b
     )
     built = query.build(scope, query.ListSpec(LibraryFilterSpec(smart_album='candidates:' + ID)))
     sql, params = built.statement('v', None, 201)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert 'ix_photo_state_taken' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
@@ -424,11 +411,11 @@ def test_the_candidates_list_walks_the_capture_time_index_and_probes_overrides_b
 def test_the_marks_of_a_page_and_the_take_out_statements_use_the_primary_keys(planner) -> None:
     conn, project, album = planner
     keys = {'album': album, 'keys': [1, 2, 3]}
-    plan = explain(conn, repo.candidate_marks_sql(meanings_on=True), {**keys, 'project': project})
+    plan = plan_of(conn, repo.candidate_marks_sql(meanings_on=True), {**keys, 'project': project})
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
     for statement in (repo._OVERRIDES_OF, repo._RESTORE_ADDED, repo._CLEAR_REMOVED):
-        plan = explain(conn, statement.text, keys)
+        plan = plan_of(conn, statement.text, keys)
         assert 'Seq Scan on smart_album_overrides' not in plan, plan
         assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
 
@@ -498,10 +485,9 @@ def page(planner):
     return conn, project, sql, params
 
 
-def _page_plan(page_, options: str = '') -> str:
+def _page_plan(page_) -> str:
     conn, project, sql, params = page_
-    statement = f'EXPLAIN {options} {_psycopg(sql)}'
-    return '\n'.join(r[0] for r in app_explain(conn, statement, params, project=project).fetchall())
+    return plan_of(conn, sql, params, project=project)
 
 
 def test_the_counts_and_covers_of_a_page_of_albums_read_no_photo_outside_the_albums(page) -> None:
@@ -514,6 +500,11 @@ def test_the_counts_and_covers_of_a_page_of_albums_read_no_photo_outside_the_alb
 def test_a_page_of_albums_is_counted_and_covered_inside_the_budget_as_the_application_role(
     page,
 ) -> None:
-    plan = _page_plan(page, '(ANALYZE, TIMING OFF)')
+    conn, project, sql, params = page
+    text, values = compiled(sql, params)
+    rows = app_explain(
+        conn, 'EXPLAIN (ANALYZE, TIMING OFF) ' + text, values, project=project
+    ).fetchall()
+    plan = '\n'.join(r[0] for r in rows)
     took = sum(float(m) for m in re.findall(r'(?:Planning|Execution) Time: ([0-9.]+) ms', plan))
     assert took < SMART_ALBUM_PAGE_BUDGET_MS / 2, f'{took} ms\n{plan}'

@@ -14,13 +14,11 @@ import re
 import uuid
 from typing import Any
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import connect, plan_of
 from _storage_seed import analyser
-from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import calendar
@@ -222,9 +220,7 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
 
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         det = analyser(conn)
         project = make_project(conn, f'cal-{uuid.uuid4().hex[:8]}')
         other = make_project(conn, f'cal-{uuid.uuid4().hex[:8]}')
@@ -296,10 +292,6 @@ def planner(pg):
         )  # fmt: skip
 
 
-def _explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
-
-
 @pytest.mark.parametrize(
     ('index', 'table', 'statement'), CASES, ids=[c[0] + str(i) for i, c in enumerate(CASES)]
 )
@@ -308,12 +300,9 @@ def test_each_calendar_matching_statement_uses_its_index_and_never_scans_its_tab
 ) -> None:
     conn, params = planner
     if statement == '__tick__':
-        compiled = library_calendar.syncable_statement(params['p']).compile(
-            dialect=postgresql.dialect(), compile_kwargs={'render_postcompile': True}
-        )
-        found = _explain(conn, str(compiled), compiled.params)
+        found = plan_of(conn, library_calendar.syncable_statement(params['p']))
     else:
-        found = _explain(conn, statement, params)
+        found = plan_of(conn, statement, params)
     assert any(name in found for name in index.split('|')) or (
         index == 'pk_event_details' and 'event_details_pkey' in found
     ), found
@@ -325,7 +314,7 @@ def test_the_candidate_events_floor_is_an_index_condition_not_a_filter(planner) 
     """``start_local >= lo - make_interval(..)`` is not leakproof, so under row-level security it was a filter
     after the range scan; computed beside the window it is a plain comparison and part of the index condition."""
     conn, params = planner
-    found = _explain(conn, _sql(repo._CANDIDATE_EVENTS), params)
+    found = plan_of(conn, _sql(repo._CANDIDATE_EVENTS), params)
     cond = next(
         line for line in found.splitlines() if 'Index Cond' in line and 'start_local <' in line
     )
@@ -340,7 +329,7 @@ def test_the_calendar_event_rule_reads_the_accepted_matches_by_the_entry_id(plan
     keys = calendar._accepted_events(
         'in', [str(i) for i in params['entry_ids']], LibraryScope(project_id=params['p']), binder
     )
-    found = _explain(conn, f'SELECT {_sql(keys)}', {**binder.params})
+    found = plan_of(conn, f'SELECT {_sql(keys)}', {**binder.params})
     assert 'uq_calendar_events_event_id' in found, found
     assert 'Seq Scan on calendar_events' not in found, found
     assert 'Seq Scan on calendar_matches' not in found, found
@@ -353,7 +342,7 @@ def test_the_people_on_a_pairs_photos_are_read_by_keys_with_no_scan_of_the_large
     photos by the primary key of ``membership_state``, their photo rows and faces by their keys
     (the weight index leads with the same ``entity_key`` and covers the read, as in the ``shares`` case above)."""
     conn, params = planner
-    found = _explain(conn, PEOPLE_PRESENT, params)
+    found = plan_of(conn, PEOPLE_PRESENT, params)
     for table in ('membership_state', 'photo_state', 'faces', 'face_state'):
         assert f'Seq Scan on {table}' not in found, found
         assert f'Parallel Seq Scan on {table}' not in found, found

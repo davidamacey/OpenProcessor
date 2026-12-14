@@ -16,11 +16,9 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _library_people_seed import PeopleWorld, new_people_world
-from sqlalchemy.dialects import postgresql
+from _site_plan import connect, plan_of
 
 from src.db.repos import library_calendar as repo
 from src.db.session import async_session_factory, project_tx
@@ -297,10 +295,7 @@ def test_the_counts_of_one_account_use_the_source_index_not_a_scan_of_the_entrie
     account_key = w.sql(
         'SELECT min(account_key) FROM calendar_accounts WHERE project_id = %s', w.project
     )[0][0]
-    compiled = repo.counts_statement(w.project, account_key).compile(dialect=postgresql.dialect())
-    with psycopg.connect(w.pg.conninfo('super')) as conn:
-        plan = '\n'.join(
-            r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
-        )
+    with connect(w.pg) as conn:
+        plan = plan_of(conn, repo.counts_statement(w.project, account_key))
     assert 'Seq Scan on calendar_events' not in plan, plan
     assert 'uq_calendar_events_source_external' in plan, plan

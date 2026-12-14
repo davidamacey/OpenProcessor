@@ -15,15 +15,15 @@ from __future__ import annotations
 import re
 import secrets
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _cluster_world as cw
 import _library_people_seed as seed
-import psycopg
 import pytest
-from _app_plan import app_explain, as_app
+from _app_plan import as_app
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_project, primary_field
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.library_filter.objects import LibraryScope
@@ -36,6 +36,10 @@ from src.db.repos import (
 from src.db.repos.person_faces import OWNING
 from src.domain.library_visibility import ActiveRule
 from src.services.library.exclusion_filters import view_filter_of
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -102,9 +106,7 @@ def planner(pg):
     assert pg.settings.user('app') == APP_ROLE
     people = people_from_handle(seed_handle(pg, PG_SEED))
     project = people.project
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield (
             conn,
             {
@@ -122,16 +124,12 @@ def planner(pg):
         )
 
 
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
-
-
 @pytest.mark.parametrize(('case', 'index', 'tables', 'statement'), CASES, ids=[c[0] for c in CASES])
 def test_each_core_people_statement_uses_its_index_and_never_scans_its_table(
     planner, case: str, index: str, tables: tuple[str, ...], statement: str
 ) -> None:
     conn, params = planner
-    plan = explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
@@ -148,9 +146,7 @@ CLUSTER_PAGE = 50
 def cluster_planner(pg):
     """A project whose served run holds ``MEMBERS`` items in ``CLUSTERS`` clusters, beside neighbour
     runs, memberships and activations of other projects; ``(connection, parameters)``."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
         world = cw.seed_cluster_world(conn, project)
         field = primary_field(conn, project)
@@ -345,7 +341,7 @@ def test_each_cluster_read_uses_its_index_and_never_scans_its_table(
     cluster_planner, case: str, index: str, tables: tuple[str, ...], statement: str
 ) -> None:
     conn, params = cluster_planner
-    plan = explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
@@ -368,7 +364,7 @@ def test_the_cluster_sizes_in_view_cost_what_the_rule_hides(cluster_planner) -> 
         ('the live items of a category in view', cluster_reads._hidden_items(view.left_out)),
     )  # fmt: skip
     for case, statement in cases:
-        plan = explain(conn, _psycopg(statement), {**params, **view.params})
+        plan = plan_of(conn, _psycopg(statement), {**params, **view.params})
         assert 'ix_photo_state_taken' in plan, f'{case}:\n{plan}'
         for table in ('cluster_memberships', 'item_state', 'photo_state', 'sum_cluster_class'):
             assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'

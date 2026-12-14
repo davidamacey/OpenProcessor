@@ -14,18 +14,22 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import _library_people_seed as seed
-import psycopg
 import pytest
-from _app_plan import APP_ROLE, app_explain, app_plan_with_bodies
+from _app_plan import APP_ROLE, app_plan_with_bodies
 from _people_handle import people_from_handle, people_handle
 from _research_seed import make_project
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import core_reads, project_sizes, vector_search
 from src.domain.embedding_spaces import Target
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -183,14 +187,8 @@ keys under ``session_replication_role = replica`` (they name no face or photo); 
 @pytest.fixture(scope='module')
 def planner(pg):
     people = people_from_handle(seed_handle(pg, PG_SEED))
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield conn, people
-
-
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(
@@ -201,7 +199,7 @@ def test_each_face_search_statement_uses_its_index_and_never_scans_a_large_table
 ) -> None:
     conn, people = planner
     sql, values = _sql(lambda session: build(people.face_table)(session, people.project))
-    plan = explain(conn, sql, values)
+    plan = plan_of(conn, sql, values)
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
@@ -311,7 +309,7 @@ def test_each_core_read_uses_its_index_and_never_scans_a_large_table(planner, ca
         # the word search's matches come from a definer function: its body's plan is read too
         plan = app_plan_with_bodies(conn, sql, bound, project=people.project)
     else:
-        plan = explain(conn, sql, bound)
+        plan = plan_of(conn, sql, bound)
     assert any(i in plan for i in index.split('|')), f'{name}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{name}:\n{plan}'
@@ -336,6 +334,6 @@ def test_the_reconcile_recount_reads_a_range_of_the_key_and_the_key_span_two_ind
         ),
     ):
         sql, values = _sql(lambda session, call=call: call(session, people.project))
-        plan = explain(conn, sql, values)
+        plan = plan_of(conn, sql, values)
         assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
         assert 'Seq Scan on text_lines' not in plan, f'{case}:\n{plan}'

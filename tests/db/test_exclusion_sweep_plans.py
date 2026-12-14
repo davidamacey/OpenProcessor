@@ -13,18 +13,19 @@ chapter 2's ``vector_index.search`` (its own plan tests).
 
 from __future__ import annotations
 
-import json
-import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_people_seed as seed
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _site_plan import Statement, compiled, connect, plan_nodes, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import exclusion_review as review, exclusion_sweep as sweep
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -47,33 +48,29 @@ OTHER_DECISIONS = 50_000
 """Decisions of other persons beside the rule's person: the claims table is not the person's alone."""
 
 
-def _psycopg(statement: Any) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
-
-
 # (case, index alternatives, statement, bound values beside the planner's)
 CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
     ('the seed faces of a person', 'ix_face_state_person_entity_key',
-     _psycopg(sweep._SEEDS), {'limit': 201}),
+     str(sweep._SEEDS), {'limit': 201}),
     ('the prototype faces of a person', 'pk_entity_edges|entity_edges_pkey',
-     _psycopg(sweep._PROTOTYPES), {'limit': 200}),
+     str(sweep._PROTOTYPES), {'limit': 200}),
     # a person with few faces: the planner may start from the person's faces (the person index) and
     # test each against the photo; the many-faces case below pins the capture-time range
     ('the photos with the person close by in time',
      'ix_photo_state_taken|ix_face_state_person_entity_key',
-     _psycopg(sweep._CONTEXT_LINKED), {'window': 600}),
+     str(sweep._CONTEXT_LINKED), {'window': 600}),
     ('the candidate write', 'uq_exclusion_candidates_rule_photo_evidence_face',
      'EXPLAIN-INSERT', {}),
     ('the review list of a rule', 'ix_exclusion_candidates_review',
-     _psycopg(review._page_statement('')), {'limit': 51}),
+     str(review._page_statement('')), {'limit': 51}),
     # the photo index leads with the page's keys and the rule is a filter on the few rows of each photo
     ('the candidate rows of a page of photos',
      'uq_exclusion_candidates_rule_photo_evidence_face|ix_exclusion_candidates_photo',
-     _psycopg(review._ROWS_OF_PHOTOS), {}),
+     str(review._ROWS_OF_PHOTOS), {}),
     ('the newest audit of each rule', 'ix_exclusion_audit_rule',
-     _psycopg(review._LAST_AUDIT), {}),
+     str(review._LAST_AUDIT), {}),
     ('the rules whose person has decided since the last audit', 'ix_claims_entity',
-     _psycopg(sweep._CHANGED_RULES), {}),
+     str(sweep._CHANGED_RULES), {}),
 )  # fmt: skip
 
 
@@ -150,9 +147,7 @@ def planner(pg):
     handle = seed_handle(pg, PG_SEED)
     people = people_from_handle(handle)
     project, person = people.project, people.person_keys[0]
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield (
             conn,
             {
@@ -175,7 +170,7 @@ def planner(pg):
 
 
 def _insert_statement() -> str:
-    return _psycopg(sweep._UPSERT)
+    return str(sweep._UPSERT)
 
 
 @pytest.mark.parametrize(('case', 'index', 'statement', 'extra'), CASES, ids=[c[0] for c in CASES])
@@ -185,7 +180,7 @@ def test_each_sweep_statement_uses_its_index_and_never_scans_a_probed_table(
     conn, base = planner
     sql = _insert_statement() if statement == 'EXPLAIN-INSERT' else statement
     params = {**base, **extra}
-    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
+    plan = plan_of(conn, sql, params)
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in _PROBED:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
@@ -209,12 +204,6 @@ def crowded(planner):
     return conn, {**base, 'person': person}
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 def test_a_person_with_many_faces_is_found_by_the_capture_time_range(crowded) -> None:
     """As an ``EXISTS`` the statement let the planner start from the person's own faces
     (``ix_face_state_person_entity_key``) and match them against the page's photos: cheap for a person
@@ -224,13 +213,7 @@ def test_a_person_with_many_faces_is_found_by_the_capture_time_range(crowded) ->
     column, which is not leakproof and would be a filter), and the person's face in a photo found there
     read by ``ix_faces_photo_key``."""
     conn, params = crowded
-    rows = app_explain(
-        conn,
-        'EXPLAIN (FORMAT JSON) ' + _psycopg(sweep._CONTEXT_LINKED),
-        params,
-        project=params['p'],
-    ).fetchone()[0]
-    nodes = list(_nodes((rows if isinstance(rows, list) else json.loads(rows))[0]['Plan']))
+    nodes = plan_nodes(conn, Statement(*compiled(str(sweep._CONTEXT_LINKED), params)), params['p'])
     ranges = [n for n in nodes if n.get('Index Name') == 'ix_photo_state_taken']
     summary = [(n['Node Type'], n.get('Relation Name'), n.get('Index Name')) for n in nodes]
     assert ranges, f'the capture-time range is not read: {summary}'

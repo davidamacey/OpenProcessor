@@ -11,18 +11,20 @@ large table.
 
 from __future__ import annotations
 
-import re
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_gf_seed as seed
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _library_seed import unchecked_loading
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import erasure, erasure_purges
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -32,32 +34,28 @@ TEXT_LINES = 2_000
 PERSON_EVERY = 5
 
 
-def _psycopg(statement: Any) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
-
-
 # (case, index that must appear, large table, statement)
 CASES: tuple[tuple[str, str, str, str], ...] = (
-    ('trash page', 'ix_photo_state_trashed', 'photo_state', _psycopg(erasure._TRASHED_PAGE)),
-    ('still trashed', 'ix_photo_state_trashed', 'photo_state', _psycopg(erasure._STILL_TRASHED)),
-    ('lock photos', 'pk_photos', 'photos', _psycopg(erasure._LOCK_PHOTOS)),
-    ('chunk rows', 'pk_photo_files', 'photo_files', _psycopg(erasure._CHUNK_ROWS)),
-    ('edges of the chunk', 'ix_entity_edges_subject', 'entity_edges', _psycopg(erasure._EXPLICIT['entity_edges'])),
-    ('source files of the chunk', 'ix_ingest_source_files_image', 'ingest_source_files', _psycopg(erasure._EXPLICIT['ingest_source_files'])),
-    ('duplicate verdicts', 'ix_claims_dup_verdict', 'claims', _psycopg(erasure._EXPLICIT['claims'])),
-    ('rows naming an original (photos)', 'uq_photos_sha256', 'photos', _psycopg(erasure._ROWS_NAMING_ORIGINAL)),
-    ('rows naming an original (files)', 'ix_photo_files_sha256', 'photo_files', _psycopg(erasure._ROWS_NAMING_ORIGINAL)),
-    ('faces of the person set', 'ix_face_state_person_entity_key', 'face_state', _psycopg(erasure._PERSON_FACE_PAGE)),
-    ('a face still names the set', 'ix_face_state_person_entity_key', 'face_state', _psycopg(erasure._SET_HAS_FACES)),
-    ('claims on the faces', 'ix_claims_photo', 'claims', _psycopg(erasure._FACE_CLAIMS)),
-    ('person operations', 'ix_claims_entity', 'claims', _psycopg(erasure._PERSON_OPERATIONS)),
-    ('first faces of a purge', 'uq_faces_face_id', 'faces', _psycopg(erasure_purges._LOCK_FIRST_FACES)),
-    ('person page of a purge', 'ix_entity_state_list', 'entity_state', _psycopg(erasure_purges._PERSON_PAGE)),
-    ('text lines of a purge', 'ix_text_lines_project_id', 'text_lines', _psycopg(erasure_purges._DELETE_TEXT_LINES)),
-    ('text-read rows of a purge', 'pk_analysis_ledger', 'analysis_ledger', _psycopg(erasure_purges._CLEAR_TEXT_READ)),
-    ('photos an undo erases (ledger)', 'ix_dataset_import_images_photo_key', 'dataset_import_images', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
-    ('photos an undo erases (provenance)', 'uq_photo_provenance_source', 'photo_provenance', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
-    ('photos an undo erases (claims)', 'ix_claims_photo', 'claims', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
+    ('trash page', 'ix_photo_state_trashed', 'photo_state', str(erasure._TRASHED_PAGE)),
+    ('still trashed', 'ix_photo_state_trashed', 'photo_state', str(erasure._STILL_TRASHED)),
+    ('lock photos', 'pk_photos', 'photos', str(erasure._LOCK_PHOTOS)),
+    ('chunk rows', 'pk_photo_files', 'photo_files', str(erasure._CHUNK_ROWS)),
+    ('edges of the chunk', 'ix_entity_edges_subject', 'entity_edges', str(erasure._EXPLICIT['entity_edges'])),
+    ('source files of the chunk', 'ix_ingest_source_files_image', 'ingest_source_files', str(erasure._EXPLICIT['ingest_source_files'])),
+    ('duplicate verdicts', 'ix_claims_dup_verdict', 'claims', str(erasure._EXPLICIT['claims'])),
+    ('rows naming an original (photos)', 'uq_photos_sha256', 'photos', str(erasure._ROWS_NAMING_ORIGINAL)),
+    ('rows naming an original (files)', 'ix_photo_files_sha256', 'photo_files', str(erasure._ROWS_NAMING_ORIGINAL)),
+    ('faces of the person set', 'ix_face_state_person_entity_key', 'face_state', str(erasure._PERSON_FACE_PAGE)),
+    ('a face still names the set', 'ix_face_state_person_entity_key', 'face_state', str(erasure._SET_HAS_FACES)),
+    ('claims on the faces', 'ix_claims_photo', 'claims', str(erasure._FACE_CLAIMS)),
+    ('person operations', 'ix_claims_entity', 'claims', str(erasure._PERSON_OPERATIONS)),
+    ('first faces of a purge', 'uq_faces_face_id', 'faces', str(erasure_purges._LOCK_FIRST_FACES)),
+    ('person page of a purge', 'ix_entity_state_list', 'entity_state', str(erasure_purges._PERSON_PAGE)),
+    ('text lines of a purge', 'ix_text_lines_project_id', 'text_lines', str(erasure_purges._DELETE_TEXT_LINES)),
+    ('text-read rows of a purge', 'pk_analysis_ledger', 'analysis_ledger', str(erasure_purges._CLEAR_TEXT_READ)),
+    ('photos an undo erases (ledger)', 'ix_dataset_import_images_photo_key', 'dataset_import_images', str(erasure._IMPORT_PHOTOS_TO_ERASE)),
+    ('photos an undo erases (provenance)', 'uq_photo_provenance_source', 'photo_provenance', str(erasure._IMPORT_PHOTOS_TO_ERASE)),
+    ('photos an undo erases (claims)', 'ix_claims_photo', 'claims', str(erasure._IMPORT_PHOTOS_TO_ERASE)),
 )  # fmt: skip
 
 
@@ -154,9 +152,7 @@ PG_SEED = Seed(_seed)
 def planner(pg):
     handle = seed_handle(pg, PG_SEED)
     project = uuid.UUID(handle['project'])
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         photos = handle['photos']
         rows = conn.execute(
             'SELECT image_id FROM photos WHERE photo_key = ANY(%s)', (photos,)
@@ -198,16 +194,12 @@ def planner(pg):
         )
 
 
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
-
-
 @pytest.mark.parametrize(('case', 'index', 'table', 'statement'), CASES, ids=[c[0] for c in CASES])
 def test_each_erasure_statement_uses_its_index_and_never_scans_its_table(
     planner, case: str, index: str, table: str, statement: str
 ) -> None:
     conn, params = planner
-    plan = explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert index in plan, f'{case}: {index} is not used:\n{plan}'
     assert f'Seq Scan on {table}' not in plan, plan
 
@@ -218,7 +210,7 @@ def test_the_person_set_reads_the_projects_persons_by_their_list_index(planner) 
         "SELECT min(entity_key) FROM entities WHERE project_id = %s AND kind = 'person'",
         (params['p'],),
     ).fetchone()[0]
-    plan = explain(conn, _psycopg(erasure._PERSON_SET), {'p': params['p'], 'k': key})
+    plan = plan_of(conn, str(erasure._PERSON_SET), {'p': params['p'], 'k': key})
     assert 'Seq Scan on entity_state' not in plan, plan
     assert 'Seq Scan on entities' not in plan, plan
     assert uuid.UUID(str(params['p']))

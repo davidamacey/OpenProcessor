@@ -21,12 +21,12 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project, seed_plan_world
 from _library_gf_seed import builder_for, library_photos, library_project
 from _research_seed import make_project
+from _site_plan import Statement, capturing, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy import event, text
+from sqlalchemy import text
 
 from src.db.repos.photo_state import store_photo_states
 from src.db.session import async_session_factory, project_tx
@@ -282,9 +282,7 @@ PG_SEED = Seed(_seed)
 def planner(pg: PgDatabase) -> Any:
     """``(connection, project id)``: the harness project of the gate, or one of 100,000 objects
     beside another's."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         if SEED_PROJECT:
             row = conn.execute(
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
@@ -296,27 +294,19 @@ def planner(pg: PgDatabase) -> Any:
         yield conn, uuid.UUID(handle['project'])
 
 
-async def _captured_chunk(project: uuid.UUID) -> list[tuple[str, Any]]:
+async def _captured_chunk(project: uuid.UUID) -> list[Statement]:
     """Every statement one chunk of the rebuild sends (the transaction is rolled back)."""
-    seen: list[tuple[str, Any]] = []
 
     @asynccontextmanager
     async def rolled_back() -> AsyncIterator[Any]:
         async with _session(project) as session:
-            engine = session.bind.sync_engine
+            yield session
+            await session.rollback()
 
-            def record(_c: Any, _cur: Any, statement: str, parameters: Any, *_a: Any) -> None:
-                seen.append((statement, parameters))
-
-            event.listen(engine, 'before_cursor_execute', record)
-            try:
-                yield session
-                await session.rollback()
-            finally:
-                event.remove(engine, 'before_cursor_execute', record)
-
-    await rebuild_states(rolled_back, project, CONTEXT, stop=_once())
-    return seen
+    with capturing() as capture:
+        capture.step('chunk', None)
+        await rebuild_states(rolled_back, project, CONTEXT, stop=_once())
+    return capture.statements
 
 
 def _once() -> Any:
@@ -332,9 +322,7 @@ async def test_the_chunk_reads_items_by_key_range_and_the_families_by_item_key(
     reads = [(s, p) for s, p in statements if s.lstrip().upper().startswith('SELECT')]
     assert any('FROM items' in s and 'item_key >' in s for s, _ in reads)
     for statement, parameters in reads:
-        plan = '\n'.join(
-            r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, parameters).fetchall()
-        )
+        plan = plan_of(conn, statement, parameters)
         # a scan of a small control table (the analyser catalog, a project's cluster activation) is
         # right; any table of more than 1,000 estimated rows is read through an index
         scans = re.findall(r'Seq Scan on (\w+)\s+\(cost=[\d.]+\.\.[\d.]+ rows=(\d+)', plan)

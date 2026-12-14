@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
 from _research_seed import add_cluster, make_identity, make_partition, primary_field
+from _site_plan import connect, plan_of
 from _vector_world import _seed_boxes
 from fixtures.job_rows import create_default_vector_tables
 from fixtures.seed_cache import Seed, seed_handle
@@ -244,7 +244,7 @@ async def test_the_clusters_are_read_once_per_chunk_of_items_never_per_box(
 
 def test_the_box_cluster_read_walks_the_membership_key_without_a_scan(world: Any) -> None:
     pg, project, serving, *_ = world
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         keys = [
             r[0]
             for r in conn.execute(
@@ -253,10 +253,7 @@ def test_the_box_cluster_read_walks_the_membership_key_without_a_scan(world: Any
                 (project, repo.MANIFEST_CHUNK),
             )
         ]
-        sql = str(reads._BOX_CLUSTERS).replace(':parts', '%(parts)s').replace(':keys', '%(keys)s')
-        plan = '\n'.join(
-            r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, {'parts': [serving], 'keys': keys})
-        )
+        plan = plan_of(conn, str(reads._BOX_CLUSTERS), {'parts': [serving], 'keys': keys})
     # Two keyed plans serve this read, 11% apart in cost, and the visibility map picks between them:
     # the primary key (partition, subject) with a filter on the cluster (603 buffers), or, once the
     # table is vacuumed, an index-only skip scan of ``ix_cluster_memberships_cluster`` (32 buffers, no
@@ -355,7 +352,7 @@ def test_the_item_cluster_read_walks_the_membership_key_without_a_scan(
     world: Any, item_world: Any
 ) -> None:
     pg, project, *_ = world
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         keys = [
             r[0]
             for r in conn.execute(
@@ -363,11 +360,6 @@ def test_the_item_cluster_read_walks_the_membership_key_without_a_scan(
                 (project, repo.MANIFEST_CHUNK),
             )
         ]
-        sql = (
-            str(reads._ITEM_CLUSTERS).replace(':flt_project', '%(p)s').replace(':keys', '%(keys)s')
-        )
-        plan = '\n'.join(
-            r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, {'p': project, 'keys': keys})
-        )
+        plan = plan_of(conn, str(reads._ITEM_CLUSTERS), {'flt_project': project, 'keys': keys})
     assert 'Seq Scan on cluster_memberships' not in plan, plan
     assert 'pk_cluster_memberships' in plan, plan
