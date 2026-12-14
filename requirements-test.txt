@@ -57,6 +57,11 @@ pi-heif==1.4.0
 
 numpy==2.5.5
 scipy==1.18.1
+# The real-weights parity tier (scripts/native_parity/run_real.py, round tier native-parity-real) makes its
+# inputs on the host: real_inputs.py reads the OCR word crops from a parquet file (pyarrow) and
+# scripts/bench/ocr_precision_accuracy.py reads the OCR accuracy set with polars.
+pyarrow==26.0.1
+polars==2.2.0
 pyyaml==6.0.4
 rapidfuzz==3.14.6
 requests==2.34.2
