@@ -2,9 +2,10 @@
 """Write ``engine/crates/op_db/schema/head.sql``: the schema the Rust database tests load.
 
 Alembic owns the schema until the Rust server takes the migrations over (plan 18, section 3.2). The
-Rust database tier (``op_db::testing``) starts a bare PostgreSQL, loads this dump, and applies every
-``src/db/migrations/sql/00NN_*.sql`` newer than the revision on the dump's first line, so a Rust
-test needs no Python install and no migrated database of its own.
+Rust database tier (``op_db::testing``) starts a bare PostgreSQL and loads this dump, so a Rust test
+needs no Python install and no migrated database of its own. The dump must be at the schema head:
+regenerate it with this script after every migration (``tests/codegen/test_schema_dump_at_head.py``
+fails offline while it is behind).
 
 The dump is ``pg_dump --schema-only --no-owner --no-privileges`` of a database that ``db-migrate``
 has brought to head (the live harness's, by default), run as the container's superuser ``op_super``
