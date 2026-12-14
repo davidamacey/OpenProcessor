@@ -471,6 +471,12 @@ jobs:
         working-directory: engine
         run: cargo deny check advisories
 
+      # The engine-kernels hook: committed PTX and cubins match their sources and manifests by hash (reads files,
+      # no GPU). The hooks job skips it so the toolchain and the build are paid for once, here.
+      - name: Kernel sources, cubins and manifests agree
+        working-directory: engine
+        run: cargo xtask kernels check
+
       - name: Release build
         working-directory: engine
         run: cargo build --workspace --release --locked
@@ -584,10 +590,15 @@ jobs:
         run: docker logs op-ci-s3 || true
 
   pre-commit:
-    name: pre-commit (all hooks)
+    name: pre-commit (all hooks, both stages)
     runs-on: ubuntu-latest
+    env:
+      SKIP: cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-check-device-tests,cargo-deny,cargo-deny-advisories,cargo-shear,engine-kernels,standards-guard-tests,ktlint-android
     steps:
+      # Full history: the gitleaks-history hook scans every commit, and release-ancestry reads the tags.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
@@ -648,6 +659,9 @@ jobs:
         run: npm ci
         working-directory: frontend
 
+      # packer-templates (`language: system`) fails when packer is missing.
+      - uses: hashicorp/setup-packer@v3
+
       - name: Cache pre-commit environments
         uses: actions/cache@v6
         with:
@@ -674,11 +688,15 @@ jobs:
           restore-keys: |
             mypy-${{ runner.os }}-${{ hashFiles('requirements-test.txt', 'pyproject.toml') }}-
 
-      # The cargo hooks run once, in the `native` job.
-      - name: Run all hooks
-        env:
-          SKIP: cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-check-device-tests,cargo-deny,cargo-deny-advisories,cargo-shear
+      # Both stages run on every file (https://pre-commit.com/#pre-commit-run: --all-files, --hook-stage), so CI
+      # checks what a commit and a push check. A hook in SKIP runs in another job: the cargo hooks and the
+      # kernel check in `native` (tier rust-host), the standards guard tests in `pytest` (tier py-offline) and the
+      # Android lint in phone-android.yml. tests/codegen/test_hook_config.py proves each name is run there.
+      - name: Run all hooks, commit stage
         run: pre-commit run --all-files --show-diff-on-failure
+
+      - name: Run all hooks, pre-push stage
+        run: pre-commit run --all-files --hook-stage pre-push --show-diff-on-failure
 
   changelog:
     name: CHANGELOG entry for backend changes

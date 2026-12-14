@@ -108,7 +108,7 @@ round = "cpu-c"
 ci = "ci.yml#native"
 needs = ["archive:cpu"]
 junit = "rust-host.xml"
-covers_hooks = ["cargo-fmt", "cargo-clippy", "cargo-doc", "cargo-test", "cargo-deny", "cargo-shear", "cargo-deny-advisories"]
+covers_hooks = ["cargo-fmt", "cargo-clippy", "cargo-doc", "cargo-test", "cargo-deny", "cargo-shear", "cargo-deny-advisories", "engine-kernels"]
 
 [[tier]]
 name = "rust-host-data"
@@ -251,7 +251,7 @@ round = "mac"
 ci = "phone-android.yml#test"
 needs = ["mac"]
 junit = "android-unit-core-device.xml"
-covers_hooks = []
+covers_hooks = ["ktlint-android"]
 
 [[tier]]
 name = "android-screens"

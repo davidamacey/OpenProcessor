@@ -87,6 +87,7 @@ tier_rust_host() {
     step deny 1800 cargo deny check licenses bans sources
     step shear 1800 cargo shear --deny-warnings --locked
     step deny-advisories 1800 cargo deny check advisories
+    step kernels 1800 cargo xtask kernels check
     junit_nextest host
 }
 
