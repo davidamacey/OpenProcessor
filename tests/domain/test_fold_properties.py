@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import random
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
@@ -48,6 +49,10 @@ from tests.domain.world_acts import HUMAN_ACTS, random_act
 
 
 SEEDS = range(400)
+# Run counts of the seeded histories that meet each test's precondition (asserted at collection).
+EXPECTED_PINNED = 351
+EXPECTED_UNDO = 345
+EXPECTED_REBUILD = 98
 HUMAN_ONLY = tuple(a for a in HUMAN_ACTS if a != 'region_write')
 CLASS_NAMES = ('car', 'truck', 'bus', 'van')
 
@@ -87,12 +92,15 @@ def comparable(fold):
 
 
 # ---- B1 -----------------------------------------------------------------------------------
-@pytest.mark.parametrize('seed', SEEDS)
+PINNED_SEEDS = [seed for seed in SEEDS if human_world(seed).fold().state.geometry_pinned]
+assert len(PINNED_SEEDS) == EXPECTED_PINNED, 'the seeded histories no longer pin the box as often'
+
+
+@pytest.mark.parametrize('seed', PINNED_SEEDS)
 def test_pin_survives_machine_writes_b1(seed: int) -> None:
     world = human_world(seed)
     before = world.fold().state
-    if not before.geometry_pinned:
-        pytest.skip('nothing pins the box in this history')
+    assert before.geometry_pinned
     machine_writes(world, seed)
     after = world.fold().state
     assert after.bbox == before.bbox  # the box the person saw, whatever re-detected
@@ -278,16 +286,35 @@ def test_box_deleted_never_creates_a_box_b3() -> None:
 
 
 # ---- B4 -----------------------------------------------------------------------------------
-@pytest.mark.parametrize('seed', SEEDS)
-def test_undo_of_any_subset_in_any_chunking_equals_the_fold_without_those_claims_b4(
-    seed: int,
-) -> None:
+def _undo_choice(seed: int) -> tuple[FoldWorld, list[Any], random.Random] | None:
+    """The history and the claims withdrawn for ``seed``; ``None`` when it has too few claims to pick
+    from or keeps a freeze (which holds a withdrawn class claim on purpose, M1 tests it apart)."""
     rng = random.Random(seed)
     world = human_world(seed, length=7)
     claims = [c for c in world.log.claims if c.kind is not ClaimKind.WITHDRAW]
     if len(claims) < 2:
-        pytest.skip('too short')
+        return None
     chosen = rng.sample(claims, rng.randrange(1, len(claims) + 1))
+    if any(
+        c.kind is ClaimKind.HOLDOUT_FROZEN
+        for c in world.log.claims
+        if c.claim_id not in {x.claim_id for x in chosen}
+    ):
+        return None
+    return world, chosen, rng
+
+
+UNDO_SEEDS = [seed for seed in SEEDS if _undo_choice(seed) is not None]
+assert len(UNDO_SEEDS) == EXPECTED_UNDO, 'the seeded undo histories changed'
+
+
+@pytest.mark.parametrize('seed', UNDO_SEEDS)
+def test_undo_of_any_subset_in_any_chunking_equals_the_fold_without_those_claims_b4(
+    seed: int,
+) -> None:
+    choice = _undo_choice(seed)
+    assert choice is not None
+    world, chosen, rng = choice
     # the withdraws land in random chunks; the item is folded after every chunk
     log = Log(list(world.log.claims), clock=world.log.clock)
     pending = list(chosen)
@@ -303,17 +330,11 @@ def test_undo_of_any_subset_in_any_chunking_equals_the_fold_without_those_claims
             )
         )
     without = [c for c in world.log.claims if c.claim_id not in {x.claim_id for x in chosen}]
-    expect = fold_item(
-        dataclasses.replace(world.inputs(), claims=tuple(without)), REGISTRY, SETTINGS
-    )
-    last, want = results[-1], expect
+    want = fold_item(dataclasses.replace(world.inputs(), claims=tuple(without)), REGISTRY, SETTINGS)
+    last = results[-1]
     assert (want is None) == (last is None)
-    if want is None or last is None:
-        return
-    holdout_kept = any(c.kind is ClaimKind.HOLDOUT_FROZEN for c in without)
-    if holdout_kept:
-        pytest.skip('a freeze keeps a withdrawn class claim on purpose (M1, tested apart)')
-    assert comparable(last) == comparable(want)
+    if want is not None and last is not None:
+        assert comparable(last) == comparable(want)
 
 
 # ---- M2 -----------------------------------------------------------------------------------
@@ -479,10 +500,20 @@ def test_machine_results_order_independence(seed: int) -> None:
         assert fold_item(shuffled, REGISTRY, SETTINGS) == expect
 
 
-@pytest.mark.parametrize('seed', range(120))
-def test_fold_of_a_rebuilt_result_set_equals_the_incremental_one(seed: int) -> None:
+def _rebuild_world(seed: int) -> FoldWorld:
     world = human_world(seed, length=5)
     machine_writes(world, seed, count=5)
+    return world
+
+
+# A frozen class is recorded in the claim, compared in the M1 tests.
+REBUILD_SEEDS = [seed for seed in range(120) if not _rebuild_world(seed).fold().state.holdout]
+assert len(REBUILD_SEEDS) == EXPECTED_REBUILD, 'the seeded rebuild histories changed'
+
+
+@pytest.mark.parametrize('seed', REBUILD_SEEDS)
+def test_fold_of_a_rebuilt_result_set_equals_the_incremental_one(seed: int) -> None:
+    world = _rebuild_world(seed)
     incremental = world.fold()
     # empty every rebuildable result and run the analysers again, in another order and later
     rebuilt = dataclasses.replace(
@@ -498,8 +529,6 @@ def test_fold_of_a_rebuilt_result_set_equals_the_incremental_one(seed: int) -> N
     )
     again = fold_item(rebuilt, REGISTRY, SETTINGS)
     assert again is not None
-    if world.fold().state.holdout:
-        pytest.skip('a frozen class is recorded in the claim, compared in the M1 tests')
     assert comparable(again) == comparable(incremental)
 
 
