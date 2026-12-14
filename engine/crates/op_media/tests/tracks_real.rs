@@ -387,11 +387,9 @@ async fn a_sample_with_no_gps_lock_gives_no_fix_and_a_clip_without_a_lock_has_no
 }
 
 /// 64 samples of 3,000 fixes one second apart is 192,000 points after thinning: 54 segments, more
-/// than the 50 a track may have. ExifTool needs about a minute for the file, so this runs in the
-/// sweep, not in the quick suite:
-/// `cargo test -p op_media --test tracks_real -- --ignored`.
+/// than the 50 a track may have. ExifTool needs about a minute for the file; the test runs in the
+/// default suite (it needs no outside file).
 #[tokio::test]
-#[ignore = "owed to the sweep: ExifTool takes about a minute to read 192,000 fixes"]
 async fn a_track_of_more_than_fifty_segments_is_refused() {
     let samples: Vec<Vec<u8>> = (0..64).map(|i| gpmd_sample(10 + i, 3_000)).collect();
     let dir = tempfile::tempdir().unwrap();
