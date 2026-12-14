@@ -23,10 +23,8 @@ src/db/repos/analysers.py	1	no test under tests/db names these sites yet; exact 
 src/db/repos/assist_answers.py	1	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/assist_loop_record.py	16	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/automation_runs.py	5	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
-src/db/repos/backup_accounts.py	22	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
-src/db/repos/backup_databases.py	5	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
-src/db/repos/backup_runs.py	37	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
-src/db/repos/backup_targets.py	7	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
+src/db/repos/backup_databases.py	1	create_statement is CREATE DATABASE, a utility statement EXPLAIN refuses; no plan exists to test
+src/db/repos/backup_runs.py	7	utility statements EXPLAIN refuses (ALTER DATABASE in set_allow_connections and swap_databases, DROP DATABASE, TRUNCATE, ALTER TABLE ... TRIGGER, GRANT and REVOKE in apply_grants); no plan exists to test
 src/db/repos/bakeoff.py	2	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/box_vector_sync.py	2	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
 src/db/repos/calendar_albums.py	8	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
