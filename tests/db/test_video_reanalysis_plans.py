@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 import test_video_plans as video_plans
-from _library9_frame import assert_plan
+from _site_plan import assert_statement_plan
 from _storage_seed import analyser
 from fixtures.postgres import point_settings_at
 from fixtures.seed_cache import Seed
@@ -56,7 +56,7 @@ def pg_env(pg_module_own: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -
 def test_the_stored_choice_of_a_set_of_videos_is_read_by_their_key(world) -> None:
     conn, params = world
     bound = {**params, 'project': params['p'], 'keys': params['videos']}
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         video_plans._own(reads._CHOICES_OF),
@@ -79,8 +79,10 @@ def test_the_videos_that_lack_a_stage_walk_the_videos_by_key_and_read_each_ledge
         'n': 1_001,
     }
     sql = video_plans._own(reads._MISSING_STAGE)
-    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
-    assert_plan(conn, bound, sql, 'analysis_ledger', 'analysis_ledger_pkey|pk_analysis_ledger')
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert_statement_plan(
+        conn, bound, sql, 'analysis_ledger', 'analysis_ledger_pkey|pk_analysis_ledger'
+    )
 
 
 @pytest.mark.parametrize('kind', [reads.ANALYSIS_KIND, reads.SKIPPED_KIND])
@@ -93,7 +95,7 @@ def test_the_refusals_a_night_may_open_are_read_by_the_partial_index(world, kind
         'after': 0,
         'n': 100,
     }
-    assert_plan(
+    assert_statement_plan(
         conn, bound, video_plans._own(reads._REOPEN), 'analysis_ledger', 'ix_analysis_ledger_reopen'
     )
 
@@ -105,7 +107,7 @@ def test_the_videos_waiting_on_a_refusal_are_counted_from_the_same_index(world) 
         'project': params['p'],
         'kinds': [reads.ANALYSIS_KIND, reads.SKIPPED_KIND],
     }
-    assert_plan(
+    assert_statement_plan(
         conn,
         bound,
         video_plans._own(reads._WAITING),
@@ -118,7 +120,7 @@ def test_the_sample_step_of_a_frame_is_one_probe_of_the_videos_unique_key(world)
     """The spacing joins: ``step_of`` is a scalar probe of ``uq_library_videos_photo`` per returned row."""
     conn, params = world
     sql = f'SELECT f.video_frame_key, {video_moment_reads.step_of("f.photo_key")} FROM video_frames f WHERE f.photo_key = %(video)s LIMIT 5'
-    assert_plan(conn, params, sql, 'library_videos', 'uq_library_videos_photo')
+    assert_statement_plan(conn, params, sql, 'library_videos', 'uq_library_videos_photo')
 
 
 def _keys_of(conn: Any, project: uuid.UUID) -> set[int]:

@@ -2,7 +2,7 @@
 photos, one album of 40,000 of them).
 
 Every statement is captured from the code that runs it (``query.page_keys`` and ``query.count``, the album
-repository), then explained as the owner role with the planner at its defaults: the plan must name the
+repository), then planned as the application role under row-level security with the planner at its defaults: the plan must name the
 index of the statement (``a|b``: either) and hold no sequential scan of a large table. An album page in the
 person's order must walk ``ix_membership_state_position`` with no sort node: the album is large, so a
 bounded in-memory sort is not an option. A page after a cursor deep in the album must hold the cursor as an
@@ -13,19 +13,15 @@ member: that needs every operator of the keyset to be leakproof under row-level 
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from _site_plan import capturing, check_captured, plan_nodes, undone_session
 
 from src.db.repos import library_albums as repo
-from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.title_words import title_prefix_query
 from src.services.curation.list_cursor import cursor_for_row
@@ -70,12 +66,6 @@ def library(pg):
         yield conn, project, album, str(album_id)
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 def _range_problems(name: str, nodes: list[dict[str, Any]], index: str, column: str) -> list[str]:
     """The scans of ``index`` whose cursor comparison on ``column`` is not an index condition: a
     comparison in the filter reads the album from its first member and drops the rows before the cursor
@@ -93,65 +83,26 @@ def _range_problems(name: str, nodes: list[dict[str, Any]], index: str, column: 
     return problems
 
 
-def _check(
-    conn: Any,
-    project: Any,
-    name: str,
-    index: str,
-    statement: str,
-    params: Any,
-    *,
-    sorts: bool,
-    ranged: str | None,
-) -> list[str]:
-    plan = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
-    ).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    problems = []
-    if not used & set(index.split('|')):
-        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    if not sorts:
-        problems += [f'{name}: the plan sorts' for n in nodes if n['Node Type'] == 'Sort']
-    if ranged is not None:
-        problems += _range_problems(name, nodes, index, ranged)
-    return problems
-
-
 async def test_every_album_read_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project, album, album_id = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
+    sorting: set[str] = set()
+    ranged_columns: dict[str, str] = {}
 
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if statement.lstrip().upper().startswith('SELECT') and not binds_settings(statement):
-            captured.append((label['name'], statement, parameters))
+    with capturing() as capture:
+        # ``sorts=True``: the album list re-sorts the 51 rows its limited inner query read from the index; a
+        # date order over an album's photos is a top-N over the album's own members (the planner reads them by
+        # the primary key of ``membership_state``), so its cost follows the album's size, never the library's.
+        # ``ranged``: a column the plan must hold in the index condition of the named index.
+        async def step(
+            name: str, index: str, call: Any, *, sorts: bool = False, ranged: str | None = None
+        ) -> Any:
+            if sorts:
+                sorting.add(name)
+            if ranged:
+                ranged_columns[name] = ranged
+            return await capture.read(name, index, call)
 
-    event.listen(Engine, 'before_cursor_execute', capture)
-    expected: dict[str, tuple[str, bool, str | None]] = {}
-
-    # ``sorts=True``: the album list re-sorts the 51 rows its limited inner query read from the index; a date
-    # order over an album's photos is a top-N over the album's own members (the planner reads them by the
-    # primary key of ``membership_state``), so its cost follows the album's size, never the library's.
-    # ``ranged``: a column the plan must hold in the index condition of the named index.
-    async def step(
-        name: str, index: str, call: Any, *, sorts: bool = False, ranged: str | None = None
-    ) -> Any:
-        label['name'] = name
-        expected[name] = (index, sorts, ranged)
-        return await call
-
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+        async with undone_session(project) as session:
             scope = await query.library_scope(session, project)
             by_hand = query.ListSpec(LibraryFilterSpec(), 'album_position', order_key=album)
             first = await step(
@@ -259,18 +210,12 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
                 'ix_membership_state_position',
                 repo.members_in_order(session, album),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems = [
-        f'{name}: no statement was captured'
-        for name in expected
-        if name not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name in expected:
-            index, sorts, ranged = expected[name]
-            problems += _check(
-                conn, project, name, index, statement, parameters, sorts=sorts, ranged=ranged
-            )
-    assert problems == []
+    check_captured(conn, capture, project=project, large=LARGE)
+    for name, index in capture.expected.items():
+        for statement in capture.steps[name]:
+            nodes = plan_nodes(conn, statement, project)
+            if name not in sorting:
+                assert not [n for n in nodes if n['Node Type'] == 'Sort'], f'{name}: the plan sorts'
+            if name in ranged_columns:
+                problems = _range_problems(name, nodes, index, ranged_columns[name])
+                assert not problems, problems

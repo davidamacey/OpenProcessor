@@ -53,11 +53,15 @@ pub enum Rows {
 }
 
 impl Rows {
-    /// Whether `auto` keeps this network FP32 ([`RowsNet::auto_stays_fp32`]): the recogniser's rows
-    /// are the only probabilities of the one-network families.
+    /// Whether `auto` keeps this network FP32 ([`RowsNet::auto_stays_fp32`]): the detector's rows are the
+    /// only maps and the recogniser's the only probabilities of the one-network families.
     #[must_use]
     pub fn auto_stays_fp32(self) -> bool {
-        self == Self::Probabilities && RowsNet::OcrRec.auto_stays_fp32()
+        match self {
+            Self::Map => RowsNet::OcrDet.auto_stays_fp32(),
+            Self::Probabilities => RowsNet::OcrRec.auto_stays_fp32(),
+            Self::Embedding | Self::Slots => false,
+        }
     }
 
     /// The role the engine's output has in `engine.json`.

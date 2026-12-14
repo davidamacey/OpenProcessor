@@ -3,8 +3,8 @@ seeded library of ``_library_query_seed``, whose current image run holds 3,000 p
 (3% of its 200,000 photos), beside a folder source of 20,000 files of which every tenth repeats a stored
 photo). The near-copy count has a 200 ms budget and serves ``count_unknown`` above it, as 9,000 matches do.
 
-Every statement is captured from the code that runs it and explained as the application role under
-row-level security (``_app_plan``): the plan must name its index (``a|b``: either), have no JIT section
+Every statement is captured from the code that runs it and planned as the application role under
+row-level security (``_site_plan``): the plan must name its index (``a|b``: either), have no JIT section
 and hold no sequential scan of a large table. Covered: CU1 near copies, CU2 utility, CU4 blurry (the one
 builder's conjuncts), CU3 large videos (``ix_library_videos_size``), the duplicate files page and its
 count (``ix_ingest_source_files_image`` and ``uq_photos_image_id``).
@@ -19,12 +19,10 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
 from _plan_seed import analyse
 from _research_seed import make_profile
+from _site_plan import Statement, capturing, check, check_captured, undone_session
 from _storage_seed import analyser
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
 
 from src.db.repos.library_statistics import FOLDER_PREFIX
 from src.db.session import async_session_factory
@@ -174,30 +172,15 @@ def library(pg):
         yield conn, project
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 def _check(
-    conn: Any, project: Any, name: str, index: str, statement: str, params: Any
-) -> list[str]:
-    plan = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
-    ).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    problems = []
-    if not used & set(index.split('|')):
-        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
+    conn: Any, project: Any, name: str, statements: list[Statement], index: str | list[str]
+) -> None:
+    """The statements read ``index`` (a list: every index of it) and scan no large table."""
+    wanted = tuple(index) if isinstance(index, list) else (index,)
+    try:
+        check(conn, statements, project, never_scanned=tuple(sorted(LARGE)), indexes=wanted)
+    except AssertionError as problem:
+        raise AssertionError(f'{name}: {problem}') from problem
 
 
 STATEMENTS = (
@@ -223,83 +206,57 @@ async def test_every_cleanup_read_names_its_index_and_scans_no_large_table(
     # asserts by name below, not the latency: the budget is lifted to a bound only a runaway statement misses.
     monkeypatch.setattr(cleanup, 'CATEGORY_BUDGET_MS', 5_000)
     conn, project = library
-    captured: list[tuple[str, Any]] = []
-
-    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _ctx: Any, _m: Any) -> None:
-        if statement.lstrip().upper().startswith(('SELECT', 'WITH')) and not binds_settings(
-            statement
-        ):
-            captured.append((statement, parameters))
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
+    with capturing() as capture:
+        capture.step('cleanup page', None)
         async with async_session_factory()() as session:
             page = await cleanup.get_cleanup(session, project)
+            capture.step('duplicate files', None)
             dup = await cleanup.duplicate_files(session, project, cursor=None, limit=100)
-            pages = [captured[:]]
+            capture.step('duplicate files after a cursor', None)
             await cleanup.duplicate_files(session, project, cursor=dup.next_cursor, limit=100)
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
     assert not any(c.count_unknown for c in page.categories), 'a category ran over its budget'
     assert dup.total > 0
     assert dup.next_cursor is not None
-    problems: list[str] = []
+    first = capture.steps['cleanup page'] + capture.steps['duplicate files']
     for name, index, table in STATEMENTS:
-        found = [(s, p) for s, p in pages[0] if f' {table} ' in s or f'FROM {table}' in s]
+        found = [s for s in first if f' {table} ' in s.text or f'FROM {table}' in s.text]
         assert found, f'{name}: no statement read {table}'
-        statement, params = found[0]
-        problems += _check(conn, project, name, index, statement, params)
-    for name, (statement, params) in (
-        ('duplicate files page', captured[-2]),
-        ('duplicate files page after a cursor', captured[-1]),
+        _check(conn, project, name, found[:1], index)
+    for name, statement in (
+        ('duplicate files page', capture.steps['duplicate files'][-1]),
+        ('duplicate files page after a cursor', capture.steps['duplicate files after a cursor'][0]),
     ):
-        problems += _check(conn, project, name, 'ix_ingest_source_files_image', statement, params)
-        problems += _check(conn, project, name, 'uq_photos_image_id', statement, params)
-    assert not problems, '\n'.join(problems)
+        _check(
+            conn, project, name, [statement], ['ix_ingest_source_files_image', 'uq_photos_image_id']
+        )
 
 
 async def test_every_merge_read_names_its_index(library) -> None:
     from src.db.repos import library_cleanup as repo
-    from src.db.session import project_tx
     from src.services.library import cleanup_merge
 
     conn, project = library
-    captured: list[tuple[str, Any]] = []
-
-    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _ctx: Any, _m: Any) -> None:
-        if statement.lstrip().upper().startswith('SELECT') and not binds_settings(statement):
-            captured.append((statement, parameters))
-
-    async with async_session_factory()() as session, project_tx(session, project):
+    async with undone_session(project) as session:
         lists = await cleanup_merge._lists(session, project)
         assert lists.run is not None
-        event.listen(Engine, 'before_cursor_execute', capture)
-        try:
+        with capturing() as capture:
+            capture.step('near-copy groups', 'ix_near_dup_groups_run')
             rows = await repo.near_copy_groups(
                 session, project, lists.run, lists.spares.where, lists.spares.params, None, 200
             )
+            capture.step('groups of lineages', 'ix_near_dup_groups_run|ix_near_dup_groups_lineage')
             groups = await repo.groups_of_lineages(
                 session, project, lists.run, [r[1] for r in rows]
             )
             keys = sorted({k for g in groups for k in g.members})
+            capture.step('spares among keys', 'pk_photo_state|ix_photo_state_added')
             await repo.keys_kept(session, project, keys, lists.spares.where, lists.spares.params)
+            capture.step('marks of members', 'pk_photo_state|ix_photo_state_added')
             await repo.member_marks(session, project, keys)
+            capture.step('albums and keywords of members', 'ix_membership_state_subject')
             await repo.member_collections(session, project, keys)
+            capture.step('lock of a group', 'pk_near_dup_groups|uq_near_dup_groups_id_project_id')
             await repo.lock_group(session, project, groups[0].group_id)
+            capture.step('stacks changed after the merge', 'uq_claims_op_subject|ix_claims_photo')
             await repo.changed_after(session, project, uuid.uuid4(), 6)
-        finally:
-            event.remove(Engine, 'before_cursor_execute', capture)
-    expected = (
-        ('near-copy groups', 'ix_near_dup_groups_run'),
-        ('groups of lineages', 'ix_near_dup_groups_run|ix_near_dup_groups_lineage'),
-        ('spares among keys', 'pk_photo_state|ix_photo_state_added'),
-        ('marks of members', 'pk_photo_state|ix_photo_state_added'),
-        ('albums and keywords of members', 'ix_membership_state_subject'),
-        ('lock of a group', 'pk_near_dup_groups|uq_near_dup_groups_id_project_id'),
-        ('stacks changed after the merge', 'uq_claims_op_subject|ix_claims_photo'),
-    )
-    assert len(captured) == len(expected)
-    problems: list[str] = []
-    for (name, index), (statement, params) in zip(expected, captured, strict=True):
-        problems += _check(conn, project, name, index, statement, params)
-    assert not problems, '\n'.join(problems)
+    check_captured(conn, capture, project=project, large=LARGE)

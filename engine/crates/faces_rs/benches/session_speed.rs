@@ -1,14 +1,20 @@
 //! Time per image of a real SCRFD or ArcFace folder on the card, session variant by session variant
 //! (the captured graph at FP32 and at FP16), the variants interleaved round by round so a
-//! change of load on the shared card hits each of them alike. Not a pass/fail test: it is `#[ignore]`d
-//! and fails ("not run: missing input ...") unless `OP_REAL_KIND` (`scrfd` or `arcface`),
-//! `OP_REAL_MODEL_DIR`, `OP_REAL_HW` (`HxW`) and `CUDAKIT_REQUIRE_GPU=1` are set. `OP_SPEED_BATCHES` (default `1,8`), `OP_SPEED_ROUNDS` (default 7) and
-//! `OP_SPEED_ITERS` (runs per round, default 20) tune it.
+//! change of load on the shared card hits each of them alike. A plain `main` (`harness = false`), as the
+//! cargo book describes for a benchmark target
+//! (<https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-harness-field>): it prints times and
+//! asserts nothing. It needs `OP_REAL_KIND` (`scrfd` or `arcface`), `OP_REAL_MODEL_DIR`, `OP_REAL_HW` (`HxW`)
+//! and `CUDAKIT_REQUIRE_GPU=1`, and fails without them. `OP_SPEED_BATCHES` (default `1,8`), `OP_SPEED_ROUNDS`
+//! (default 7) and `OP_SPEED_ITERS` (runs per round, default 20) tune it.
+//!
+//! `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_KIND=scrfd \
+//!  OP_REAL_MODEL_DIR=.. OP_REAL_HW=640x640 cargo bench -p faces_rs --features kernels --bench session_speed`
 //!
 //! Each run is the whole `DeviceSession::run`: the input upload, the launches or the graph replay and the
 //! read back, which is the cost the engine pays per batch. A line per variant and batch: the median, the
 //! minimum and the maximum of the rounds, in milliseconds per image.
 
+#[path = "../tests/common/mod.rs"]
 mod common;
 
 use std::time::Instant;
@@ -46,9 +52,7 @@ struct Variant {
     precision: Precision,
 }
 
-#[test]
-#[ignore = "needs a card, OP_REAL_KIND, OP_REAL_MODEL_DIR and OP_REAL_HW"]
-fn a_real_face_model_is_timed_per_session_variant() {
+fn main() {
     let (kind, dir, hw) = (
         gpu_parity::inputs::required(
             "OP_REAL_KIND",

@@ -119,3 +119,37 @@ def test_the_reports_merge_into_one_file_of_the_packages_own_suites(tmp_path):
         (s.get('name'), c.get('name')) for s in ET.parse(out).getroot().iter('testsuite') for c in s
     }
     assert cases == {('p::x', 'a'), ('q::y', 'b')}
+
+
+_HOST = '<skipped message="Skipped: test does not match the run-ignored option"/>'
+
+
+def test_a_host_test_the_run_leaves_to_the_host_tier_is_not_a_finding(tmp_path):
+    suites = _device(f'<testcase name="host">{_HOST}</testcase><testcase name="a"/>')
+    done = _run(tmp_path, suites)
+    assert done.returncode == 0, done.stdout
+    assert '1 test(s)' in done.stdout
+
+
+def test_a_skip_that_is_not_the_run_ignored_choice_is_still_a_finding(tmp_path):
+    suites = _device(
+        '<testcase name="a"/><testcase name="b"><skipped message="filtered"/></testcase>'
+    )
+    done = _run(tmp_path, suites)
+    assert done.returncode == 1
+    assert 'SKIPPED (not run): zz::t b' in done.stdout
+
+
+def test_the_merged_report_names_neither_the_carved_tests_nor_the_host_tests(tmp_path):
+    suites = _device(
+        f'<testcase name="host">{_HOST}</testcase>'
+        '<testcase name="writer"><skipped/></testcase>'
+        '<testcase name="a"/><testcase name="b"/>'
+    )
+    out = tmp_path / 'merged.xml'
+    done = _run(tmp_path, suites, 'zz', '--carved', 'writer', '--merge-out', str(out))
+    assert done.returncode == 0, done.stdout
+    names = [c.get('name') for c in ET.parse(out).getroot().iter('testcase')]
+    assert names == ['a', 'b']
+    suite = next(ET.parse(out).getroot().iter('testsuite'))
+    assert (suite.get('tests'), suite.get('skipped')) == ('2', '0')

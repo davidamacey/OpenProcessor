@@ -39,7 +39,6 @@ import pytest
 from _app_plan import app_explain
 from _library9_frame import (
     LIBRARY_TABLES,
-    assert_plan,
     explain,
     explain_sql as _explain,
     library_frame,
@@ -53,6 +52,7 @@ from _library9_frame import (
 from _library9_people_frame import count_and_name_people, settle_entity_state
 from _library_people_seed import SEED_TIMEOUT_S, seed_people
 from _plan_seed import analyse
+from _site_plan import assert_statement_plan, queued_backlog
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed
 
@@ -146,7 +146,7 @@ predicate and order, so it reads ``ix_person_details_pinned``)."""
 
 def test_pp1_the_pinned_people_use_the_pinned_index(planner) -> None:
     conn, params = planner
-    assert_plan(conn, params, PINNED_PEOPLE, 'person_details', 'ix_person_details_pinned')
+    assert_statement_plan(conn, params, PINNED_PEOPLE, 'person_details', 'ix_person_details_pinned')
 
 
 MAP_PHOTOS = 100_000
@@ -210,7 +210,7 @@ def test_s1_the_snapshot_is_read_by_its_primary_key(planner) -> None:
 
     conn, params = planner
     statement = SNAPSHOT_SQL.text.replace(':project', '%(p)s')
-    assert_plan(conn, params, statement, 'library_statistics', 'pk_library_statistics')
+    assert_statement_plan(conn, params, statement, 'library_statistics', 'pk_library_statistics')
 
 
 def test_s1_the_photo_bytes_use_the_project_index_and_no_sequential_scan(planner) -> None:
@@ -244,7 +244,7 @@ def test_s1_the_motion_and_raw_counts_use_the_project_index(planner) -> None:
 
     conn, params = planner
     statement = FILE_ROLES_SQL.text.replace(':project', '%(p)s')
-    assert_plan(conn, params, statement, 'photo_files', 'ix_photo_files_project_id')
+    assert_statement_plan(conn, params, statement, 'photo_files', 'ix_photo_files_project_id')
 
 
 def test_a_size_range_walks_the_timeline_index_and_probes_photos_by_key(library_planner) -> None:
@@ -422,13 +422,15 @@ def test_j1_the_status_counts_use_the_project_and_kind_index(planner) -> None:
     conn, params = planner
     kinds = ['library_places', 'library_render', 'library_people_assign']
     named = {**params, 'project': params['p'], 'kinds': kinds, 'statuses': ['queued', 'failed']}
-    assert_plan(conn, named, _named(queue_controls._COUNTS), 'jobs', 'ix_jobs_project_recent')
+    assert_statement_plan(
+        conn, named, _named(queue_controls._COUNTS), 'jobs', 'ix_jobs_project_recent'
+    )
 
 
 def test_j1_the_open_ledger_rows_of_a_stage_use_the_open_index(planner) -> None:
     conn, params = planner
     named = {**params, 'project': params['p'], 'kinds': ['geocoder']}
-    assert_plan(
+    assert_statement_plan(
         conn, named, _named(library_stage_runs._OPEN), 'analysis_ledger', 'ix_analysis_ledger_open'
     )
 
@@ -442,12 +444,20 @@ def test_j1_the_claim_reads_the_row_by_key_and_the_hold_by_its_key(planner) -> N
     assert 'Seq Scan on jobs' not in found, found
 
 
+def _deployment_plan(conn: Any, statement: Any, values: dict[str, Any]) -> str:
+    """The plan of a job statement that acts for every library: the application role in deployment scope."""
+    rows = app_explain(conn, 'EXPLAIN ' + _named(statement), values, project=None)
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
 @pytest.mark.parametrize('rule', ['_SELECT_UNDISPATCHED', '_FAIL_QUEUE_WAIT'])
 def test_j1_the_reaper_rules_c_and_d_read_the_queued_index(planner, rule: str) -> None:
     conn, params = planner
     named = {**params, 'after': 120, 'batch': 200, 'exempt': ['library_erasure']}
-    rows = app_explain(conn, 'EXPLAIN ' + _named(getattr(jobs_reaper, rule)), named, project=None)
-    found = '\n'.join(r[0] for r in rows.fetchall())  # the reaper runs in deployment scope
+    with queued_backlog(conn, params['p']):
+        found = _deployment_plan(
+            conn, getattr(jobs_reaper, rule), named
+        )  # the reaper acts for every library
     assert 'ix_jobs_queued' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
@@ -487,24 +497,18 @@ def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
 
 
 def test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_the_queued_index(planner) -> None:
-    conn, _params = planner
-    rows = app_explain(
-        conn, 'EXPLAIN ' + _named(queue_controls._RESTART_WAITS), {'queue': 'library'}, project=None
-    )  # a resume acts for every library: deployment scope
-    found = '\n'.join(r[0] for r in rows.fetchall())
+    conn, params = planner
+    with queued_backlog(conn, params['p']):
+        found = _deployment_plan(conn, queue_controls._RESTART_WAITS, {'queue': 'library'})
     assert 'ix_jobs_queued' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
 
 def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) -> None:
     conn, _params = planner
-    rows = app_explain(
-        conn,
-        'EXPLAIN ' + _named(queue_controls._RUNNING),
-        {'queue': 'library', 'cap': queue_controls.RUNNING_CAP},
-        project=None,
+    found = _deployment_plan(
+        conn, queue_controls._RUNNING, {'queue': 'library', 'cap': queue_controls.RUNNING_CAP}
     )
-    found = '\n'.join(r[0] for r in rows.fetchall())
     assert 'ix_jobs_live' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
@@ -609,7 +613,7 @@ def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each
     assert 'Seq Scan on person_details' not in plan, plan
 
 
-def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner) -> None:
+def test_the_running_faces_purge_probe_reads_the_active_jobs_of_the_kind(planner) -> None:
     from src.db.repos import erasure_purges
 
     conn, params = planner
@@ -619,7 +623,8 @@ def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner)
         'active': ['queued', 'running', 'paused', 'cancelling'],
     }
     found = explain(conn, _named(erasure_purges._PURGE_RUNNING), named, project=params['p'])
-    assert 'ix_jobs_project_recent' in found, found
+    # the project's jobs of the kind (``ix_jobs_project_recent``) or the active jobs of the kind (0097)
+    assert 'ix_jobs_project_recent' in found or 'ix_jobs_active' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
 
@@ -936,7 +941,7 @@ def test_q1_the_quarantine_list_walks_the_quarantine_index_newest_first(planner)
 
     conn, params = planner
     first = {**params, 'n': 201}
-    assert_plan(
+    assert_statement_plan(
         conn,
         first,
         _named(repo._QUARANTINE_FIRST),
@@ -944,7 +949,7 @@ def test_q1_the_quarantine_list_walks_the_quarantine_index_newest_first(planner)
         'ix_erased_originals_quarantine',
     )
     after = {**params, 'n': 201, 'at': dt.datetime.now(dt.UTC), 'sha': b'\xff' * 32}
-    assert_plan(
+    assert_statement_plan(
         conn,
         after,
         _named(repo._QUARANTINE_AFTER),
@@ -957,7 +962,7 @@ def test_q1_the_capped_count_reads_the_quarantine_index_only(planner) -> None:
     from src.db.repos import erased_originals as repo
 
     conn, params = planner
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'cap': 10_001},
         _named(repo._QUARANTINE_COUNT),
@@ -970,7 +975,7 @@ def test_r1_the_refused_moves_use_the_refused_index(planner) -> None:
     from src.db.repos import erased_originals as repo
 
     conn, params = planner
-    assert_plan(
+    assert_statement_plan(
         conn,
         {**params, 'n': 20},
         _named(repo._REFUSED),
@@ -1075,7 +1080,7 @@ def test_h1_the_next_photos_to_check_walk_the_checked_index_in_its_own_order(pla
     conn, params = planner
     for away in ("'{}'", "'{source/archive/Trips/}'"):
         statement = _health(H1_NEXT_TO_CHECK_SQL, skip="'{}'", n='500', away=away)
-        assert_plan(conn, params, statement, 'photos', 'ix_photos_checked')
+        assert_statement_plan(conn, params, statement, 'photos', 'ix_photos_checked')
         assert 'Sort' not in explain(conn, statement, params, project=params['p'])
 
 
@@ -1084,7 +1089,7 @@ def test_h3_the_open_paths_of_one_kind_read_the_target_index(planner) -> None:
 
     conn, params = planner
     statement = _health(H3_OPEN_PATHS_SQL, kind="'root_unmounted'")
-    assert_plan(
+    assert_statement_plan(
         conn, params, statement, 'library_health_findings', 'uq_library_health_findings_target'
     )
 
@@ -1094,7 +1099,7 @@ def test_h1_the_photos_checked_lately_are_a_range_of_the_checked_index(planner) 
 
     conn, params = planner
     statement = _health(H1_CHECKED_SINCE_SQL, since="now() - interval '30 days'")
-    assert_plan(conn, params, statement, 'photos', 'ix_photos_checked')
+    assert_statement_plan(conn, params, statement, 'photos', 'ix_photos_checked')
 
 
 def test_h1_the_photo_count_uses_the_project_index(planner) -> None:
@@ -1109,7 +1114,9 @@ def test_h2_the_open_findings_page_reads_the_open_index_newest_first(planner) ->
 
     conn, params = planner
     statement = _health(H2_OPEN_SQL, after='9223372036854775807', n='51')
-    assert_plan(conn, params, statement, 'library_health_findings', 'ix_library_health_open')
+    assert_statement_plan(
+        conn, params, statement, 'library_health_findings', 'ix_library_health_open'
+    )
     assert 'Sort' not in explain(conn, statement, params, project=params['p']).split('Subquery')[0]
 
 
@@ -1132,7 +1139,9 @@ def test_h2_the_capped_counts_stop_at_the_cap_through_their_index(planner) -> No
         (H2_COUNT_OPEN_SQL, 'ix_library_health_open'),
         (H2_COUNT_CLOSED_SQL, 'ix_library_health_closed'),
     ):
-        assert_plan(conn, params, _health(statement, cap='10001'), 'library_health_findings', index)
+        assert_statement_plan(
+            conn, params, _health(statement, cap='10001'), 'library_health_findings', index
+        )
 
 
 def test_h2_a_dismiss_is_a_primary_key_update(planner) -> None:
@@ -1140,7 +1149,9 @@ def test_h2_a_dismiss_is_a_primary_key_update(planner) -> None:
 
     conn, params = planner
     statement = _health(H2_DISMISS_SQL, dismissed='true', key='1')
-    assert_plan(conn, params, statement, 'library_health_findings', 'pk_library_health_findings')
+    assert_statement_plan(
+        conn, params, statement, 'library_health_findings', 'pk_library_health_findings'
+    )
 
 
 def test_h3_the_upsert_arbitrates_on_the_target_index(planner) -> None:
@@ -1187,7 +1198,7 @@ def test_h5_the_ingest_records_of_listed_files_are_read_by_the_primary_key(plann
         {'p': params['p'], 'n': 'l9-health'},
     ).fetchone()[0]
     statement = _health(H5_INGEST_KNOWN_SQL, source=f"'{source}'", keys="'{/photos/1\\x1f1:1}'")
-    assert_plan(conn, params, statement, 'ingest_source_files', 'pk_ingest_source_files')
+    assert_statement_plan(conn, params, statement, 'ingest_source_files', 'pk_ingest_source_files')
 
 
 # --- lane L-FR: face regions of files (the library of ``seed_people``) -------------------------------

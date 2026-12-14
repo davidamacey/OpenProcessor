@@ -12,7 +12,6 @@ stack of one lineage id, the picks of a stack and the ``stack_size`` of a page o
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import uuid
 from typing import Any
@@ -20,14 +19,13 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import APP_ROLE, app_explain, as_app, binds_settings
+from _app_plan import APP_ROLE, as_app
 from _plan_seed import analyse
 from _research_seed import make_job, make_profile
 from _site_plan import capturing, check_captured, undone_session
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy import event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
 
 from src.db import vector_ddl
 from src.db.queries.item_filter.scope import Binder
@@ -205,83 +203,30 @@ def library(pg):
         yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['run'])
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _check(
-    conn: Any, project: Any, name: str, index: str, statement: str, params: Any
-) -> list[str]:
-    plan = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
-    ).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    problems = []
-    if not used & set(index.split('|')):
-        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_stack_read_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project, run = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': '', 'only': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if (
-            label['name']
-            and label['only'] in statement
-            and statement.lstrip().upper().startswith(('SELECT', 'WITH'))
-            and not binds_settings(statement)
-        ):
-            captured.append((label['name'], statement, parameters))
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    expected: dict[str, str] = {}
-
-    async def step(name: str, index: str, call: Any, *, only: str = '') -> Any:
-        """Run ``call`` and check every SELECT it runs (those containing ``only``, when given) uses ``index``."""
-        label['name'] = name
-        label['only'] = only
-        expected[name] = index
-        try:
-            return await call
-        finally:
-            label['name'] = ''
-
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+    with capturing() as capture:
+        async with undone_session(project) as session:
             scope = await query.library_scope(session, project, positions=False)
             assert scope.stack_run_id == run
             plain = query.build(scope, query.ListSpec(LibraryFilterSpec()))
             collapsed = query.ListSpec(LibraryFilterSpec(collapse_stacks=True))
-            page = await step(
+            page = await capture.read(
                 'collapsed timeline page',
                 'ix_photo_state_taken',
                 query.page_keys(session, scope, collapsed, cursor=None, limit=200),
             )
-            await step(
+            await capture.read(
                 'collapsed timeline page after a cursor',
                 'ix_photo_state_taken',
                 query.page_keys(session, scope, collapsed, cursor=page.next_cursor, limit=200),
             )
-            await step(
+            await capture.read(
                 'collapsed count',
                 'ix_photo_state_taken|ix_near_dup_groups_run|pk_near_dup_members',
                 query.count(session, scope, collapsed),
             )
-            await step(
+            await capture.read(
                 'low quality page',
                 'ix_photo_signals_blur|pk_photo_signals',
                 query.page_keys(
@@ -292,12 +237,12 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                     limit=200,
                 ),
             )
-            rows = await step(
+            rows = await capture.read(
                 'stacks page',
                 'ix_near_dup_groups_run',
                 repo.stack_page(session, run, plain.where, plain.params, None, 51),
             )
-            await step(
+            await capture.read(
                 'stacks page after a cursor',
                 'ix_near_dup_groups_run',
                 repo.stack_page(
@@ -309,71 +254,69 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                     51,
                 ),
             )
-            await step(
+            await capture.read(
                 'stacks count',
                 'ix_near_dup_groups_run',
                 repo.count_stacks(session, run, plain.where, plain.params, 1_001),
             )
             groups = [r.group_id for r in rows[:50]]
-            tops = await step(
+            tops = await capture.read(
                 'shown tops of a page',
                 'pk_near_dup_groups|ix_near_dup_members_group',
                 repo.shown_tops(session, groups, plain.where, plain.params),
             )
-            await step(
+            await capture.read(
                 'stack of a lineage id',
                 'ix_near_dup_groups_lineage',
                 repo.group_of_lineage(session, run, rows[0].lineage_id),
             )
-            await step(
+            await capture.read(
                 'members of a group',
                 'ix_near_dup_members_group',
                 repo.group_members(session, groups[0]),
             )
             members = await repo.group_members(session, groups[0])
-            await step(
+            await capture.read(
                 'facts of the members',
                 PHOTO_STATE_BY_KEYS,
                 repo.member_facts(session, members, plain.where, plain.params),
             )
-            await step(
+            await capture.read(
                 'facts of the members with the expression counts',
                 'pk_photo_face_traits',
                 repo.member_facts(session, members, plain.where, plain.params, traits=True),
             )
-            await step(
+            await capture.read(
                 'groups needing a top',
                 'ix_near_dup_groups_run',
                 repo.groups_needing_a_top(session, run, None, 500),
             )
-            await step(
+            await capture.read(
                 'picked photos of a stack',
                 'pk_photo_state',
                 repo.picked_photos(session, members, rows[0].lineage_id),
             )
-            await step(
+            await capture.read(
                 'groups holding photos',
                 'pk_near_dup_members',
                 repo.groups_holding(session, run, members),
             )
-            await step(
+            await capture.read(
                 'stack_size of a page of tiles',
                 'pk_photo_state',
                 keyed_tiles_for(session, scope, [t.photo_key for t in tops.values()]),
-                # the call also reads the project's privacy settings (their own statement and plan test)
-                only='FROM photo_state s',
             )
-            await step(
+            await capture.read(
                 'revision of a stack',
                 'pk_photo_state',
                 repo.members_revision(session, members),
             )
-            blurry = await step(
+            blurry = await capture.read(
                 'culling: blurry photos',
                 'ix_photo_signals_blur',
                 culling.blurry_page(session, project, 30.0, None, plain.where, plain.params, 51),
             )
-            await step(
+            await capture.read(
                 'culling: blurry photos after a cursor',
                 'ix_photo_signals_blur',
                 culling.blurry_page(
@@ -386,43 +329,35 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                     51,
                 ),
             )
-            await step(
+            await capture.read(
                 'culling: unmarked photos among asked',
                 PHOTO_STATE_BY_KEYS,
                 culling.free_in_view(session, members, plain.where, plain.params),
             )
-            await step(
+            await capture.read(
                 'culling: signals of photos',
                 'pk_photo_signals',
                 culling.signals_of(session, members),
             )
-            await step(
+            await capture.read(
                 'culling: focus grids of photos',
                 'pk_photo_focus_grids',
                 culling.focus_grids_of(session, members),
             )
-            await step(
+            await capture.read(
                 'culling: groups of photos',
                 'pk_near_dup_members',
                 culling.groups_of_members(session, run, members),
             )
-            await step(
+            await capture.read(
                 'culling: members of a page of groups',
                 'ix_near_dup_members_group',
                 culling.members_of_groups(session, groups, plain.where, plain.params),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems = [
-        f'{name}: no statement was captured'
-        for name in expected
-        if name not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _check(conn, project, name, expected[name], statement, parameters)
-    assert not problems, '\n'.join(problems)
+    # the tiles call also reads the project's privacy settings (their own statement and plan test)
+    tiles = 'stack_size of a page of tiles'
+    capture.steps[tiles] = [s for s in capture.steps[tiles] if 'FROM photo_state s' in s.text]
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 def _psycopg(sql: str) -> str:

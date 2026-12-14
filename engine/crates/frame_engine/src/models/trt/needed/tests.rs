@@ -360,15 +360,15 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
         )
     };
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
-    // the recogniser stays FP32 under `auto` (its FP16 form misses the 99 % same-reading bar, as on the `rust`
-    // executor): one engine
-    assert_eq!(counts(&auto), ([2, 2], [2, 1, 2]));
+    // the detector and the recogniser stay FP32 under `auto` (their FP16 forms miss the 0.95 mask IoU and the 99 %
+    // same-reading bars, as on the `rust` executor): one engine each
+    assert_eq!(counts(&auto), ([2, 2], [1, 1, 2]));
     // fp32 asks for the one FP32 engine, of its families only
     let encoder_fp32 = NativeSettings {
         encoder_precision: PrecisionChoice::Fp32,
         ..auto.clone()
     };
-    assert_eq!(counts(&encoder_fp32), ([1, 1], [2, 1, 2]));
+    assert_eq!(counts(&encoder_fp32), ([1, 1], [1, 1, 2]));
     let ocr_fp32 = NativeSettings {
         ocr_precision: PrecisionChoice::Fp32,
         ..auto.clone()
@@ -391,7 +391,7 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
         faces_precision: PrecisionChoice::Fp32,
         ..auto
     };
-    assert_eq!(counts(&others), ([2, 2], [2, 1, 2]));
+    assert_eq!(counts(&others), ([2, 2], [1, 1, 2]));
 }
 
 #[test]
@@ -402,8 +402,13 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
     let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
     assert_eq!(
         (det.len(), rec.len()),
-        (2, 1),
-        "the detector's FP16 engine and FP32 one; the recogniser's FP32 one (an FP16 engine only when named)"
+        (1, 1),
+        "the FP32 engine of each OCR network (an FP16 engine only when named)"
+    );
+    assert!(
+        det.iter()
+            .chain(&rec)
+            .all(|n| n.precision == Precision::Fp32)
     );
     let named = NativeSettings {
         ocr_precision: PrecisionChoice::Fp16,
@@ -415,7 +420,6 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
         [Precision::Fp16],
         "a named fp16 builds no FP32 engine to rerun on"
     );
-    let (det, rec) = (&det[..1], &rec[..1]);
     assert_eq!(det[0].family, Family::Ocr);
     // the live plan's shapes of common photos (`default_ocr_shapes`) and the narrowest batch
     assert!(det[0].shapes.contains(&(736, 992)) && det[0].shapes.len() == 15);

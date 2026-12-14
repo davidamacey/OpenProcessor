@@ -23,7 +23,6 @@ mod clip_programs;
 #[path = "../common/mod.rs"]
 mod common;
 mod conv;
-mod conv_speed;
 mod convmma;
 mod convmma_tiles;
 mod device;
@@ -55,7 +54,6 @@ mod segpose;
 mod selection_none;
 mod track;
 mod track_fft;
-mod track_speed;
 mod transpose;
 #[path = "../transpose_programs/mod.rs"]
 mod transpose_programs;

@@ -35,6 +35,12 @@ required-features = ["kernels"]
 name = "device_launch_gpu"
 required-features = ["kernels"]
 
+# Timing of a real session per variant: a measurement, not a test (`benches/session_speed.rs`).
+[[bench]]
+name = "session_speed"
+harness = false
+required-features = ["kernels"]
+
 [dev-dependencies]
 # How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
 gpu_parity = { path = "../gpu_parity" }

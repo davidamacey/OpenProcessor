@@ -28,6 +28,10 @@ LATER = NOW + dt.timedelta(hours=1)
 PUBLIC = uuid.uuid4()
 DIGEST = b'\x01' * 32
 USER = 1_000_000 + 7
+PERSON_KEYS = 'ix_api_keys_user_created|ix_api_keys_user_live'
+"""A person's live keys are reached by the person's key either through the ordered person-key index or, since 0097,
+through the live-key index (job keys too: a few, they expire); a person holds at most ``MAX_KEYS_PER_PERSON`` (50)
+live keys, so either read is bounded, and on the seeded person's one key the planner counts them equal."""
 SESSION = 150_000
 SESSIONS = 'user_sessions'
 USERS = 'users'
@@ -334,13 +338,13 @@ CASES: tuple[tuple[str, Any, tuple[str, ...], tuple[str, ...]], ...] = (
     (
         'list_person_keys',
         lambda s: api_keys.list_person_keys(s, USER, after=None, limit=20),
-        ('ix_api_keys_user_created',),
+        (PERSON_KEYS,),
         ('api_keys',),
     ),
     (
         'count_person_keys',
         lambda s: api_keys.count_person_keys(s, USER),
-        ('ix_api_keys_user_created',),
+        (PERSON_KEYS,),
         ('api_keys',),
     ),
     (
@@ -358,7 +362,7 @@ CASES: tuple[tuple[str, Any, tuple[str, ...], tuple[str, ...]], ...] = (
     (
         'revoke_person_key',
         lambda s: api_keys.revoke_person_key(s, USER, PUBLIC, NOW),
-        ('uq_api_keys_id|ix_api_keys_user_created',),
+        (f'uq_api_keys_id|{PERSON_KEYS}',),
         ('api_keys',),
     ),
     (

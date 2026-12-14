@@ -1,0 +1,285 @@
+# The real-weights rows of the tier `native-parity-real` (plan 20 decision 12, row R-P1), read by run_real.py.
+#
+# One [[model]] is one real model run through its writer (a `#[ignore = "writer: ..."]` test of the Rust engine, run
+# from the one nextest archive of the round by scripts/test/gpu_device_tests.sh --harnesses-only --writer ...) and
+# judged: the FP32 reference of real_oracle.py (or real_faces.py), then real_compare.py with the bars of the `native`
+# profile of scripts/bench/parity_gates.json and engine/kernels/precision_bars.toml. The row's junit case fails on a
+# failed writer, a missing input, an oracle that did not run, or a judge that exits 1 (a bar missed) or 2 (an unusable
+# input); nothing is skipped. Public inputs only (COCO val2017, Open Images plates, COCO-Text, SVT).
+#
+# Host inputs, named in the `[native_parity]` section of scripts/test/test_inputs.env (scripts/test/
+# test_inputs.env.example): OP_PARITY_MODELS (converted model folders, <name>/1/model.json), OP_PARITY_SOURCES (the
+# original .pt and .onnx files the converters read), OP_PARITY_COCO, OP_PARITY_PLATES, OP_PARITY_TEXT_PHOTOS,
+# OP_PARITY_WORDS. Placeholders in the strings below: {OP_PARITY_*} host inputs, {repo}, {models}, {sources},
+# {model_dir} (the row's folder), {inputs} (the folder of the row's input), {input_base} and {input_file} (its
+# `.u8`), {out} (the writer's output prefix; {out_<variant>} of a row with `variants`), {ref} (the reference file).
+#
+# Fields of a [[model]]:
+#   name       the junit case (and the work files)
+#   package, writer   the crate and the writer test (names of WRITERS of scripts/test/gpu_device_tests.sh)
+#   model      folder under {models} holding model.json and model.safetensors (the row fails as NOT RUN without it)
+#   input      the id of an [input.*] table
+#   env        the writer's environment (OP_REAL_*), after the placeholders
+#   source     the original weights under {sources} the reference reads (the row fails as NOT RUN without it)
+#   oracle     [tool, args...]: tool is real_oracle or real_faces; it writes the reference to {ref}
+#   judges     [[label, tool, args...], ...]: real_compare.py (or another judge) per figure; one junit case each
+#   needs      more files the row reads, each a NOT RUN when absent
+#   variants   run the writer once per name, with `variant_env` added and {out} ending in `.<name>`
+
+# ---- inputs: planar uint8 files made by real_inputs.py from public photos (cached in the work folder) ------------
+
+[input.letterbox640]
+family = "letterbox640"
+count = 16
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json"]
+produces = ["letterbox640.u8", "letterbox640.json"]
+
+# The host runner emulates the kernels on the CPU (minutes an image): two photos.
+[input.letterbox640_host]
+family = "letterbox640"
+count = 2
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json"]
+produces = ["letterbox640.u8", "letterbox640.json"]
+
+[input.squares112]
+family = "squares"
+count = 16
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json", "--side", "112"]
+produces = ["squares112.u8", "squares112.json"]
+
+[input.squares256]
+family = "squares"
+count = 16
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json", "--side", "256"]
+produces = ["squares256.u8", "squares256.json"]
+
+[input.squares336]
+family = "squares"
+count = 8
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json", "--side", "336"]
+produces = ["squares336.u8", "squares336.json"]
+
+[input.cropped_plates]
+family = "cropped_plates"
+count = 32
+args = ["--plates", "{OP_PARITY_PLATES}"]
+produces = ["cropped_plates.u8", "cropped_plates.json"]
+
+[input.ocr_det]
+family = "ocr_det"
+count = 16
+args = ["--text-photos", "{OP_PARITY_TEXT_PHOTOS}"]
+produces = ["ocr_det_640x640.u8", "ocr_det_640x640.json", "ocr_det_736x960.u8", "ocr_det_736x960.json"]
+
+[input.ocr_rec]
+family = "ocr_rec"
+count = 32
+args = ["--words", "{OP_PARITY_WORDS}"]
+produces = ["ocr_rec_48x160.u8", "ocr_rec_48x160.json", "ocr_rec_48x320.u8", "ocr_rec_48x320.json"]
+
+# Both detector shapes and both recogniser widths with their manifest.json: the check set of the FP16 writer.
+[input.ocr_fp16_set]
+family = "ocr_fp16_set"
+count = 128
+args = ["--text-photos", "{OP_PARITY_TEXT_PHOTOS}", "--words", "{OP_PARITY_WORDS}"]
+produces = ["manifest.json"]
+
+# ---- YOLO: detect, pose, segment (FP32, batch of 8 and the first image alone) --------------------------------------
+
+[[model]]
+name = "yolo11s-detect"
+package = "yolors"
+writer = "a_real_model_on_the_card_writes_its_rows"
+model = "yolo11s/1"
+input = "letterbox640"
+source = "yolo11s.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo11s.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "detect"]]
+
+[[model]]
+name = "yolo26s-detect"
+package = "yolors"
+writer = "a_real_model_on_the_card_writes_its_rows"
+model = "yolo26_small_trt/1"
+input = "letterbox640"
+source = "yolo26s.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "detect"]]
+
+[[model]]
+name = "yolo26s-pose"
+package = "yolors"
+writer = "a_real_model_on_the_card_writes_its_rows"
+model = "yolo26_small_pose/1"
+input = "letterbox640"
+source = "yolo26s-pose.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-pose.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "pose"]]
+
+[[model]]
+name = "yolo26s-segment"
+package = "yolors"
+writer = "a_real_model_on_the_card_writes_its_rows"
+model = "yolo26_small_seg/1"
+input = "letterbox640"
+source = "yolo26s-seg.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-seg.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "segment"]]
+
+# The host runner (the kernels emulated on the CPU), for a model whose kernels are not built: the first two photos.
+[[model]]
+name = "yolo11s-detect-host"
+package = "yolors"
+writer = "a_real_model_on_the_host_writes_its_rows"
+model = "yolo11s/1"
+input = "letterbox640_host"
+source = "yolo11s.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo11s.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "detect"]]
+
+# ---- faces ----------------------------------------------------------------------------------------------------------
+
+[[model]]
+name = "scrfd-10g"
+package = "faces_rs"
+writer = "a_real_face_model_on_the_card_writes_its_outputs"
+model = "scrfd_10g_bnkps_uint8/1"
+input = "letterbox640"
+source = "scrfd_10g_bnkps.onnx"
+env = { OP_REAL_KIND = "scrfd", OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_HW = "640x640", OP_REAL_OUT = "{out}" }
+oracle = ["real_faces", "ort-scrfd", "--model", "{sources}/scrfd_10g_bnkps.onnx", "--input", "{input_base}", "--out", "{ref}"]
+judges = [["heads", "real_compare", "scrfd", "--ref", "{ref}", "--cand", "{out}", "--hw", "640x640"]]
+
+[[model]]
+name = "arcface-r50"
+package = "faces_rs"
+writer = "a_real_face_model_on_the_card_writes_its_outputs"
+model = "arcface_w600k_r50_uint8/1"
+input = "squares112"
+source = "arcface_w600k_r50.onnx"
+env = { OP_REAL_KIND = "arcface", OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_HW = "112x112", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "onnx", "--model", "{sources}/arcface_w600k_r50.onnx", "--input", "{input_base}", "--mean", "0.5", "0.5", "0.5", "--std", "0.5", "0.5", "0.5", "--out", "{ref}"]
+judges = [["embeddings", "real_compare", "embed", "--ref", "{ref}", "--cand", "{out}.b8.f32", "--alone", "{out}.b1.f32", "--dim", "512"]]
+
+# ---- image encoders ------------------------------------------------------------------------------------------------
+
+[[model]]
+name = "pe-core-l14-336"
+package = "vit_rs"
+writer = "a_real_pe_model_on_the_card_writes_its_embeddings"
+model = "pe_image_encoder/1"
+input = "squares336"
+source = "pe_image_encoder.onnx"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUTS = "336:{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "onnx", "--model", "{sources}/pe_image_encoder.onnx", "--input", "{input_base}", "--mean", "0.5", "0.5", "0.5", "--std", "0.5", "0.5", "0.5", "--batch", "2", "--out", "{ref}"]
+judges = [["embeddings", "real_compare", "embed", "--ref", "{ref}", "--cand", "{out}.336.b2.f32", "--alone", "{out}.336.b1.f32", "--dim", "1024"]]
+
+[[model]]
+name = "mobileclip2-s2-image"
+package = "vit_rs"
+writer = "a_real_clip_tower_on_the_card_writes_its_embeddings"
+model = "mobileclip2_s2_image_encoder/1"
+input = "squares256"
+source = "mobileclip2_s2_image_encoder.onnx"
+env = { OP_REAL_KIND = "image", OP_REAL_SIDE = "256", OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "onnx", "--model", "{sources}/mobileclip2_s2_image_encoder.onnx", "--input", "{input_base}", "--mean", "0", "0", "0", "--std", "1", "1", "1", "--out", "{ref}"]
+judges = [["embeddings", "real_compare", "embed", "--ref", "{ref}", "--cand", "{out}.f32", "--alone", "{out}.b1.f32", "--dim", "512"]]
+
+# ---- plate reader ---------------------------------------------------------------------------------------------------
+
+[[model]]
+name = "plate-reader"
+package = "vit_rs"
+writer = "a_real_plate_reader_on_the_card_writes_its_logits"
+model = "plate_reader/1"
+input = "cropped_plates"
+source = "cct_s_v2_global.onnx"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "onnx", "--model", "{sources}/cct_s_v2_global.onnx", "--input", "{input_base}", "--nhwc", "--out", "{ref}"]
+judges = [["reading", "real_compare", "ocr_rec", "--ref", "{ref}", "--cand", "{out}.f32", "--alone", "{out}.b1.f32", "--classes", "37", "--softmax"]]
+
+# ---- PP-OCRv6 --------------------------------------------------------------------------------------------------------
+
+[[model]]
+name = "ppocr-det"
+package = "ppocr_rs"
+writer = "a_real_ocr_model_on_the_card_writes_its_outputs"
+model = "paddleocr_det_trt_uint8/1"
+input = "ocr_det"
+source = "ppocrv6_det_medium.u8.onnx"
+env = { OP_REAL_KIND = "det", OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{inputs}/ocr_det_640x640.u8", OP_REAL_HW = "640,640", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "onnx", "--model", "{sources}/ppocrv6_det_medium.u8.onnx", "--input", "{inputs}/ocr_det_640x640", "--out", "{ref}"]
+judges = [["map", "real_compare", "ocr_det", "--ref", "{ref}", "--cand", "{out}.f32", "--alone", "{out}.b1.f32"]]
+
+[[model]]
+name = "ppocr-rec"
+package = "ppocr_rs"
+writer = "a_real_ocr_model_on_the_card_writes_its_outputs"
+model = "paddleocr_rec_trt_uint8/1"
+input = "ocr_rec"
+source = "ppocrv6_rec_medium.u8.onnx"
+env = { OP_REAL_KIND = "rec", OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{inputs}/ocr_rec_48x160.u8", OP_REAL_HW = "48,160", OP_REAL_OUT = "{out}" }
+oracle = ["real_oracle", "onnx", "--model", "{sources}/ppocrv6_rec_medium.u8.onnx", "--input", "{inputs}/ocr_rec_48x160", "--out", "{ref}"]
+judges = [["reading", "real_compare", "ocr_rec", "--ref", "{ref}", "--cand", "{out}.f32", "--alone", "{out}.b1.f32", "--classes", "18710"]]
+
+# The FP16 forms of both OCR networks on the check set, against the FP32 forms of the same run: no oracle, the
+# judge reads the bars and the [auto] table of engine/kernels/precision_bars.toml. A measured miss of a network
+# that `auto` serves FP32 is reported as MEASURED MISS; a miss of one it serves FP16 fails.
+[[model]]
+name = "ppocr-fp16-set"
+package = "ppocr_rs"
+writer = "the_fp16_networks_answer_the_check_set_beside_the_fp32_ones"
+model = "paddleocr_det_trt_uint8/1"
+input = "ocr_fp16_set"
+env = { OP_FP16_SET = "{inputs}", OP_FP16_OUT = "{out}", OP_REAL_DET_DIR = "{models}/paddleocr_det_trt_uint8/1", OP_REAL_REC_DIR = "{models}/paddleocr_rec_trt_uint8/1" }
+needs = ["{models}/paddleocr_rec_trt_uint8/1/model.json"]
+judges = [
+    ["det", "real_compare", "ocr_fp16", "--set", "{inputs}", "--out", "{out}", "--network", "det"],
+    ["rec", "real_compare", "ocr_fp16", "--set", "{inputs}", "--out", "{out}", "--network", "rec"],
+]
+
+# The prepared OCR set (scripts/bench/ocr_precision_accuracy.py prep-det and prep-crops) through the engine's own model
+# path, FP32 and a named FP16 run of the `rust` executor, judged as the check set above. (The TensorRT executor's
+# FP16 rows are the `trt_rows_fp16_device` tests of the device tier.)
+[input.ocr_set_det]
+tool = "ocr_set"
+args = ["prep-det", "--photos", "{OP_PARITY_TEXT_PHOTOS}", "--out", "{inputs}"]
+produces = ["manifest.json"]
+
+[input.ocr_set_rec]
+tool = "ocr_set"
+args = ["prep-crops", "--parquet", "{OP_PARITY_WORDS}", "--out", "{inputs}"]
+produces = ["manifest.json"]
+
+[[model]]
+name = "ppocr-set-det"
+package = "frame_engine"
+writer = "the_ocr_network_runs_a_prepared_set"
+model = "paddleocr_det_trt_uint8/1"
+input = "ocr_set_det"
+variants = ["fp32", "fp16"]
+env = { OP_OCRACC_EXECUTOR = "rust", OP_OCRACC_KIND = "det", OP_OCRACC_IN = "{inputs}", OP_OCRACC_OUT = "{out}" }
+judges = [["det", "real_compare", "ocr_set", "--set", "{inputs}", "--a", "{out_fp32}", "--b", "{out_fp16}", "--network", "det"]]
+
+[model.variant_env]
+fp32 = { OP_OCRACC_PRECISION = "fp32" }
+fp16 = { OP_OCRACC_PRECISION = "fp16" }
+
+[[model]]
+name = "ppocr-set-rec"
+package = "frame_engine"
+writer = "the_ocr_network_runs_a_prepared_set"
+model = "paddleocr_rec_trt_uint8/1"
+input = "ocr_set_rec"
+variants = ["fp32", "fp16"]
+env = { OP_OCRACC_EXECUTOR = "rust", OP_OCRACC_KIND = "rec", OP_OCRACC_IN = "{inputs}", OP_OCRACC_OUT = "{out}" }
+judges = [["rec", "real_compare", "ocr_set", "--set", "{inputs}", "--a", "{out_fp32}", "--b", "{out_fp16}", "--network", "rec"]]
+
+[model.variant_env]
+fp32 = { OP_OCRACC_PRECISION = "fp32" }
+fp16 = { OP_OCRACC_PRECISION = "fp16" }

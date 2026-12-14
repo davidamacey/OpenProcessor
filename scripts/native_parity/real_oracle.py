@@ -5,6 +5,7 @@
     real_oracle.py onnx --model mobileclip2_s2_image_encoder.onnx --input squares256 \\
         --mean 0 0 0 --std 1 1 1 --out ref/mci.npz         # float graph: the uint8 prefix is added in front
     real_oracle.py onnx --model ppocrv6_det_medium.u8.onnx --input ocr_det_640x640 --out ref/det.npz
+    real_oracle.py onnx --model cct_s_v2_global.onnx --input cropped_plates --nhwc --out ref/plate.npz   # uint8 NHWC graph
     real_oracle.py ids  --model pe_text_encoder.onnx --ids ids.npy --out ref/pe_text.npz
 
 ``--input`` is the base name of a ``<name>.u8`` and ``<name>.json`` pair (``real_inputs.py``). ``yolo`` reads the
@@ -78,6 +79,7 @@ def onnx_arrays(
     mean: list[float] | None,
     std: list[float] | None,
     batch: int,
+    nhwc: bool = False,
 ) -> dict[str, np.ndarray]:
     import onnx
 
@@ -94,7 +96,8 @@ def onnx_arrays(
                 std=(std[0], std[1], std[2]) if std else None,
             )
             graph_input = onnx.load(str(path), load_external_data=False).graph.input[0]
-        out = run_model(path, {graph_input.name: planes}, [], batch)
+        fed = np.ascontiguousarray(planes.transpose(0, 2, 3, 1)) if nhwc else planes
+        out = run_model(path, {graph_input.name: fed}, [], batch)
     return {f'out{i}': v for i, v in enumerate(out.values())}
 
 
@@ -124,6 +127,11 @@ def build_parser() -> argparse.ArgumentParser:
         if name == 'onnx':
             p.add_argument('--mean', type=float, nargs=3)
             p.add_argument('--std', type=float, nargs=3)
+            p.add_argument(
+                '--nhwc',
+                action='store_true',
+                help='the graph takes rows of height, width, channels (the plate reader), the planes are turned',
+            )
         if name != 'yolo':
             p.add_argument('--batch', type=int, default=8, help='rows per ORT call')
     return parser
@@ -136,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             arrays = yolo_arrays(args.model, read_planes(args.input), args.max_masks)
         elif args.command == 'onnx':
             arrays = onnx_arrays(
-                args.model, read_planes(args.input), args.mean, args.std, args.batch
+                args.model, read_planes(args.input), args.mean, args.std, args.batch, args.nhwc
             )
         else:
             arrays = ids_arrays(args.model, np.load(args.ids), args.batch)

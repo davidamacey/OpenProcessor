@@ -8,14 +8,21 @@
 //! to compare two engines of one precision) and once with `fp32`, runs the same planar `uint8`
 //! input through both and holds the answers to the bars of section 3.4:
 //!
-//! * encoders (PE, MobileCLIP): cosine of the embeddings at least 0.999 per image, and the nearest
-//!   neighbour of every image among the others unchanged (search recall);
+//! * encoders (PE, MobileCLIP): cosine of the embeddings at least the `embedding` bar of
+//!   `engine/kernels/precision_bars.toml` (0.999) per image, and the nearest neighbour of every image among
+//!   the others unchanged (search recall);
 //! * OCR detector: the binarised probability map (the DB threshold) of each image has an
-//!   intersection over union of at least 0.95 with the FP32 map's, a stricter test than the boxes
-//!   drawn around it;
+//!   intersection over union of at least the `ocr_det` bar (0.95) with the FP32 map's, a stricter test than
+//!   the boxes drawn around it;
 //! * OCR recogniser: the best class of every time step, collapsed as the CTC reading collapses it,
-//!   is identical on at least 99 % of the strips;
+//!   is identical on at least the `ocr_rec` share (99 %) of the strips;
 //! * plate reader: the best class of every slot is identical on every image.
+//!
+//! The two OCR networks miss their bars as FP16 engines (measured by the rows below), so `auto` serves them
+//! FP32 (`RowsNet::auto_stays_fp32`, "a miss means no switch", plan 00 section 9.3) and their FP16 rows are
+//! named `fp16`: each reports its measured figure as a MISS line and holds the decision to the measurement both
+//! ways (`assert_the_gate_follows_the_measurement`): a network that misses is FP32 under `auto`, a network that
+//! meets its bar is not. A bar is never lowered.
 //!
 //! The recogniser reads strips cut from the photos, not detected text lines: the end-to-end text bar
 //! (the product's `/ocr` on the check photos, both settings) is the wave's own run.
@@ -42,17 +49,15 @@ use frame_engine::models::families::Family;
 use frame_engine::models::trt::embed::Rows;
 use gpu_frame::DeviceRange;
 use gpu_nn::net::cuda::DeviceSource;
+use gpu_parity::bars::{AutoPrecision, precision_bars};
 
-const COSINE_MIN: f32 = 0.999;
-const MASK_IOU_MIN: f32 = 0.95;
-const TEXT_SHARE_MIN: f64 = 0.99;
 /// The probability the DB post-processing binarises the detector's map at.
 const DB_THRESHOLD: f32 = 0.3;
 
 /// The pair of the same model at the choice that lands on its FP16 engine and at `fp32`; the pair
 /// is refused if both are one precision, which would compare an engine with itself. `auto` lands on
-/// the FP16 engine of every network but the OCR recogniser, which `auto` keeps FP32 on both
-/// executors (`RowsNet::auto_stays_fp32`): `fp16` names its FP16 engine.
+/// the FP16 engine of every network but the two OCR networks, which `auto` keeps FP32 on both
+/// executors (`RowsNet::auto_stays_fp32`): `fp16` names their FP16 engine.
 fn pair(rig: &Rig, family: Family, name: &str, kind: Rows) -> (Placed, Placed) {
     let choice = if kind.auto_stays_fp32() {
         PrecisionChoice::Fp16
@@ -74,23 +79,64 @@ fn pair(rig: &Rig, family: Family, name: &str, kind: Rows) -> (Placed, Placed) {
     (fp16, fp32)
 }
 
-#[test]
-#[ignore = "needs a card, TensorRT and the built engines"]
-fn the_ocr_recogniser_is_served_from_its_fp32_engine_under_auto() {
-    let rig = rig();
-    let name = model_name("OP_TRT_TEST_OCR_REC", "paddleocr_rec_trt_uint8");
-    let served = place(
-        &rig,
-        Family::Ocr,
-        &name,
-        Rows::Probabilities,
-        PrecisionChoice::Auto,
+/// The decision the measurement forces: `auto` serves `kind` FP32 exactly when its FP16 form missed its bar, the
+/// `[auto]` table of `engine/kernels/precision_bars.toml` says the same, and the figure is reported as a MISS line,
+/// never passed over in silence.
+fn assert_the_gate_follows_the_measurement(
+    name: &str,
+    kind: Rows,
+    (measured, bar): (f64, f64),
+    table: AutoPrecision,
+) {
+    let met = measured >= bar;
+    println!(
+        "{name}: FP16 {}: measured {measured:.6} against the bar {bar}; auto serves {}",
+        if met { "meets the bar" } else { "MISS" },
+        if kind.auto_stays_fp32() {
+            "FP32"
+        } else {
+            "FP16"
+        }
     );
+    assert_eq!(
+        kind.auto_stays_fp32(),
+        !met,
+        "{name}: measured {measured} against the bar {bar}: auto must serve FP32 exactly where the FP16 form \
+         misses (the product's rule and this measurement disagree)"
+    );
+    assert_eq!(
+        table == AutoPrecision::Fp32,
+        !met,
+        "{name}: the [auto] table of engine/kernels/precision_bars.toml disagrees with the measurement"
+    );
+}
+
+/// `auto` places `kind` on its FP32 engine, with no FP16 engine to guard.
+fn assert_auto_serves_fp32(variable: &str, default: &str, kind: Rows) {
+    let rig = rig();
+    let name = model_name(variable, default);
+    let served = place(&rig, Family::Ocr, &name, kind, PrecisionChoice::Auto);
     assert_eq!(
         (served.precision.as_str(), served.guarded),
         ("fp32", false),
-        "{name}: auto keeps the recogniser FP32, with no FP16 engine to guard"
+        "{name}: auto keeps the network FP32, with no FP16 engine to guard"
     );
+}
+
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines"]
+fn the_ocr_recogniser_is_served_from_its_fp32_engine_under_auto() {
+    assert_auto_serves_fp32(
+        "OP_TRT_TEST_OCR_REC",
+        "paddleocr_rec_trt_uint8",
+        Rows::Probabilities,
+    );
+}
+
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines"]
+fn the_ocr_detector_is_served_from_its_fp32_engine_under_auto() {
+    assert_auto_serves_fp32("OP_TRT_TEST_OCR_DET", "paddleocr_det_trt_uint8", Rows::Map);
 }
 
 /// Runs one image, `data` planar `uint8` of `(h, w)`, through `placed`.
@@ -119,7 +165,7 @@ fn nearest(of: usize, vectors: &[Vec<f32>]) -> usize {
         .expect("at least two images")
 }
 
-fn encoder_bars(family: Family, variable: &str, default: &str) {
+fn encoder_bars(family: Family, (variable, default): (&str, &str), table: AutoPrecision) {
     let rig = rig();
     let name = model_name(variable, default);
     let (mut fp16, mut fp32) = pair(&rig, family, &name, Rows::Embedding);
@@ -140,7 +186,12 @@ fn encoder_bars(family: Family, variable: &str, default: &str) {
         "{name}: lowest cosine FP16 against FP32 over {} photos: {worst}",
         photos.len()
     );
-    assert!(worst >= COSINE_MIN, "{name}: cosine {worst} < {COSINE_MIN}");
+    assert_the_gate_follows_the_measurement(
+        &name,
+        Rows::Embedding,
+        (f64::from(worst), precision_bars().embedding.cosine_min),
+        table,
+    );
     // search recall: each image's nearest neighbour among the others, or one as close as FP32's
     for i in 0..photos.len() {
         let (n16, n32) = (nearest(i, &a), nearest(i, &b));
@@ -155,7 +206,11 @@ fn encoder_bars(family: Family, variable: &str, default: &str) {
 #[test]
 #[ignore = "needs a card, TensorRT and the built engines"]
 fn the_pe_encoders_fp16_engine_keeps_cosine_and_recall() {
-    encoder_bars(Family::Pe, "OP_TRT_TEST_PE", "pe_crop_encoder");
+    encoder_bars(
+        Family::Pe,
+        ("OP_TRT_TEST_PE", "pe_crop_encoder"),
+        precision_bars().auto.pe,
+    );
 }
 
 #[test]
@@ -163,8 +218,8 @@ fn the_pe_encoders_fp16_engine_keeps_cosine_and_recall() {
 fn the_mobileclip_towers_fp16_engine_keeps_cosine_and_recall() {
     encoder_bars(
         Family::Clip,
-        "OP_TRT_TEST_CLIP",
-        "mobileclip2_s2_image_encoder",
+        ("OP_TRT_TEST_CLIP", "mobileclip2_s2_image_encoder"),
+        precision_bars().auto.mobileclip,
     );
 }
 
@@ -174,6 +229,7 @@ fn the_ocr_detectors_fp16_map_binarises_to_the_fp32_mask() {
     let rig = rig();
     let name = model_name("OP_TRT_TEST_OCR_DET", "paddleocr_det_trt_uint8");
     let (mut fp16, mut fp32) = pair(&rig, Family::Ocr, &name, Rows::Map);
+    let bar = precision_bars().ocr_det.mask_iou_min;
     // The engines are built for the shapes the product serves (`default_ocr_shapes`), not a fixed square:
     // the smallest built shape keeps the photos' work short.
     let hw = *fp16
@@ -205,7 +261,7 @@ fn the_ocr_detectors_fp16_map_binarises_to_the_fp32_mask() {
         pooled_either += either;
         if either > 0 {
             let iou = both as f32 / either as f32;
-            if iou < MASK_IOU_MIN {
+            if f64::from(iou) < bar {
                 println!(
                     "{name}: photo {index}: mask IoU {iou}: {both} pixels in both, \
                      {only16} only in FP16, {only32} only in FP32"
@@ -219,9 +275,11 @@ fn the_ocr_detectors_fp16_map_binarises_to_the_fp32_mask() {
         pooled_both as f32 / pooled_either.max(1) as f32
     );
     println!("{name}: lowest mask IoU FP16 against FP32: {worst}");
-    assert!(
-        worst >= MASK_IOU_MIN,
-        "{name}: mask IoU {worst} < {MASK_IOU_MIN}"
+    assert_the_gate_follows_the_measurement(
+        &name,
+        Rows::Map,
+        (f64::from(worst), bar),
+        precision_bars().auto.ocr_det,
     );
 }
 
@@ -280,9 +338,11 @@ fn the_ocr_recognisers_fp16_engine_reads_the_same_text() {
     }
     let share = same as f64 / total as f64;
     println!("{name}: strips read identically: {same} of {total} ({share:.4})");
-    assert!(
-        share >= TEXT_SHARE_MIN,
-        "{name}: {share} < {TEXT_SHARE_MIN}"
+    assert_the_gate_follows_the_measurement(
+        &name,
+        Rows::Probabilities,
+        (share, precision_bars().ocr_rec.text_identical_share_min),
+        precision_bars().auto.ocr_rec,
     );
 }
 

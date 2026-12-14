@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import test_video_plans as video_plans
-from _library9_frame import assert_plan
+from _site_plan import assert_statement_plan
 from fixtures.seed_cache import Seed
 
 
@@ -45,6 +45,6 @@ def test_the_person_moments_of_a_page_of_videos_read_the_tracks_by_the_primary_k
         'cap': 2_000,
     }
     sql = video_plans._own(video_people_reads._PERSON_TRACKS)
-    assert_plan(conn, page, sql, 'video_face_tracks', 'pk_video_face_tracks')
-    assert_plan(conn, page, sql, 'faces', 'pk_faces')
-    assert_plan(conn, page, sql, 'video_frames', 'pk_video_frames')
+    assert_statement_plan(conn, page, sql, 'video_face_tracks', 'pk_video_face_tracks')
+    assert_statement_plan(conn, page, sql, 'faces', 'pk_faces')
+    assert_statement_plan(conn, page, sql, 'video_frames', 'pk_video_frames')

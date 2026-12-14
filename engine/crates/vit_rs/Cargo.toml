@@ -33,10 +33,16 @@ required-features = ["kernels"]
 name = "captured_gpu"
 required-features = ["kernels"]
 
+# The time per image of the PE and MobileCLIP sessions: a measurement, not a test (`benches/fp16_speed.rs`).
+[[bench]]
+name = "fp16_speed"
+harness = false
+required-features = ["kernels"]
+
 [dev-dependencies]
 # How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
 gpu_parity = { path = "../gpu_parity" }
-# CUDA events around a run (`tests/fp16_gpu.rs`, the timing table).
+# CUDA events around a run (`benches/fp16_speed.rs`).
 cudakit.workspace = true
 safetensors.workspace = true
 tempfile.workspace = true

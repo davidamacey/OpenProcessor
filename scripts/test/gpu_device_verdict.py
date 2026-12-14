@@ -61,6 +61,18 @@ def _is_carved(name: str, carved: set[str], carved_except: set[str]) -> bool:
     return bare in carved
 
 
+def _left_out(case: ET.Element, carved: set[str], carved_except: set[str]) -> bool:
+    """A skipped test this tier leaves to another: a named carve-out (the writers, the children), or a host test of one
+    of its packages (the run lists only the ignored tests, ``--run-ignored only``, and nextest says why it skipped the
+    others: "test does not match the run-ignored option")."""
+    skipped = case.find('skipped')
+    if skipped is None:
+        return False
+    return 'run-ignored' in (skipped.get('message') or '') or _is_carved(
+        case.get('name') or '', carved, carved_except
+    )
+
+
 def check(
     reports: dict[str, ET.Element],
     carved: set[str] | None = None,
@@ -79,9 +91,7 @@ def check(
             suites.add(suite.get('name', ''))
             for case in suite.iter('testcase'):
                 name = f'{suite.get("name")} {case.get("name")}'
-                if case.find('skipped') is not None and _is_carved(
-                    case.get('name') or '', carved, carved_except
-                ):
+                if _left_out(case, carved, carved_except):
                     continue
                 ran += 1
                 body = _text(case, 'failure') + _text(case, 'error')
@@ -104,12 +114,30 @@ def check(
     return findings, ran
 
 
-def merge(reports: dict[str, ET.Element]) -> ET.Element:
+def merge(
+    reports: dict[str, ET.Element],
+    carved: set[str] | None = None,
+    carved_except: set[str] | None = None,
+) -> ET.Element:
+    """One report of the tier: its own suites, without the tests it leaves to another tier (the carved writers and
+    children, the host tests), so the round sees each id in one tier only."""
+    carved, carved_except = carved or set(), carved_except or set()
     merged = ET.Element('testsuites', name='gpu-device')
     for package, root in reports.items():
-        merged.extend(
-            s for s in root.iter('testsuite') if (s.get('name') or '').startswith(f'{package}::')
-        )
+        for suite in root.iter('testsuite'):
+            if not (suite.get('name') or '').startswith(f'{package}::'):
+                continue
+            for case in [
+                c for c in suite.findall('testcase') if _left_out(c, carved, carved_except)
+            ]:
+                suite.remove(case)
+            cases = suite.findall('testcase')
+            if not cases:
+                continue
+            suite.set('tests', str(len(cases)))
+            for key, tag in (('failures', 'failure'), ('errors', 'error'), ('skipped', 'skipped')):
+                suite.set(key, str(sum(c.find(tag) is not None for c in cases)))
+            merged.append(suite)
     return merged
 
 
@@ -142,7 +170,8 @@ def main() -> int:
     findings, ran = check(reports, _names(args.carved), _names(args.carved_except))
     findings.extend(f'NO REPORT: {item} (the package did not run under nextest)' for item in absent)
     if args.merge_out:
-        ET.ElementTree(merge(reports)).write(args.merge_out, encoding='utf-8', xml_declaration=True)
+        merged = merge(reports, _names(args.carved), _names(args.carved_except))
+        ET.ElementTree(merged).write(args.merge_out, encoding='utf-8', xml_declaration=True)
     for line in findings:
         print(line)
     print(f'{ran} test(s) in {len(reports)} report(s); {len(findings)} finding(s)')

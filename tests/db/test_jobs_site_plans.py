@@ -36,10 +36,12 @@ def test_the_active_job_of_a_group_is_read_through_the_one_active_index(
     check(conn, st, project, never_scanned=('jobs',), count=1)
 
 
-def test_the_active_values_of_a_param_read_the_open_jobs_of_a_kind(library, app_engine) -> None:
+def test_the_active_values_of_a_param_read_the_active_jobs_of_a_kind(library, app_engine) -> None:
     conn, project = library
     st = captured_sync(app_engine, lambda s: jobs.active_param_values(s, 'a', 'key'), project)
-    check(conn, st, project, never_scanned=('jobs',), indexes=('ix_jobs_project_recent',), count=1)
+    # the statement names a kind and the active statuses and no project: ``ix_jobs_active`` holds exactly those
+    # rows by kind, where ``ix_jobs_project_recent`` leads with the project and would be read in full
+    check(conn, st, project, never_scanned=('jobs',), indexes=('ix_jobs_active',), count=1)
 
 
 def test_a_job_is_marked_dispatched_read_and_paused_by_its_primary_key(library, app_engine) -> None:
