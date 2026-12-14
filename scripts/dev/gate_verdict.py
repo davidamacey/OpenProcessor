@@ -16,7 +16,7 @@ by `gate_skips.py`) and the run's `head.txt`, prints one table and exits:
 
     gate_verdict.py --junit DIR_OR_FILE [...] [--skips FILE] [--head-file FILE] [--expect-head SHA] [--require-clean]
                     [--stale] [--ids TIER=FILE ...]
-    gate_verdict.py --round DIR [--tiers FILE] [--only TIER ...] [same options]
+    gate_verdict.py --round DIR [--tiers FILE] [--only TIER ...] [--status FILE] [--partition] [same options]
 
 A skip is legitimate only when the same test passes in another tier of the same run
 (`covered-by:<tier>` in the list, plan 20 decision 1). With `--junit` a tier is named by the file's stem;
@@ -25,6 +25,11 @@ with `--round DIR` the tiers are the rows of the tier list (`tiers.toml` in `scr
 `DIR/<tier.junit>` (a file, or a folder whose `*.xml` are one tier), and `DIR/ids_<tier>.txt` holds the
 ids the tier selected (`gate_collect_ids.sh` for pytest; for the other kinds the ids as the junit names
 them, `<classname>::<name>`); a pytest or nextest tier without that file is NOT MEASURED.
+`--status FILE` is the round's `status.tsv` (`<tier> <TAB> <exit code> ...`, the last line of a tier wins): a runner that
+exited non-zero while its report shows no failure is red (the report and the exit code disagree). A round proves its
+partition too: no test id is in two tiers (red), and with `--partition` (a full round) every id of `ids_universe-pytest.txt`
+(all of `tests/`, collected with every tier marker asked for) is in a pytest tier and every id of
+`ids_universe-nextest.txt` (all tests of the CPU archive, ignored ones included) is in a Rust tier (NOT MEASURED when not).
 `--stale` fails on an entry that matched no skipped test (use it on the whole round, not one tier); it is
 the same shrink-only rule as `scripts/codegen/_baseline.py`. `--head-file` is the run's `head.txt`: its
 first line starts with the commit, a later line `dirty: N` counts uncommitted paths. `--ids TIER=FILE`
@@ -52,7 +57,9 @@ if TYPE_CHECKING:
 ROOT: Final = Path(__file__).resolve().parents[2]
 EXIT_OK, EXIT_FAILED, EXIT_MISUSE, EXIT_NOT_MEASURED = 0, 1, 2, 4
 PYTEST_ID_KINDS: Final = frozenset({'pytest', 'playwright'})
-IDS_REQUIRED_KINDS: Final = frozenset({'pytest', 'nextest'})
+IDS_REQUIRED_KINDS: Final = frozenset({'pytest', 'nextest', 'playwright'})
+UNIVERSE_KINDS: Final = {'pytest': frozenset({'pytest'}), 'nextest': frozenset({'nextest'})}
+MAX_NAMED: Final = 3
 
 
 def _load_by_path(name: str, path: Path) -> ModuleType:
@@ -84,7 +91,7 @@ def read_junit(path: Path) -> Tier:
     """One tier from one junit file, or from every `*.xml` of a folder."""
     tier = Tier(path.stem)
     files = sorted(path.glob('*.xml')) if path.is_dir() else [path]
-    if not files:
+    if not files or not all(f.exists() for f in files):
         tier.problem = f'NOT RUN: no junit file in {path}'
         return tier
     for file in files:
@@ -135,9 +142,10 @@ def head_problems(head_file: Path | None, expect: str | None, *, clean: bool) ->
     found = []
     if expect and not (lines and lines[0].startswith(expect[:12])):
         found.append(f'ran on {lines[0].split()[0] if lines else "no head"}, expected {expect}')
-    dirty = next((ln for ln in lines if ln.startswith('dirty:')), None)
-    if clean and dirty is not None and dirty.split(':', 1)[1].strip() != '0':
-        found.append(f'the tree was not clean ({dirty})')
+    for line in lines:
+        key, _, count = line.partition(':')
+        if clean and key in ('dirty', 'dirty-after') and count.strip() != '0':
+            found.append(f'the tree was not clean ({line})')
     return found
 
 
@@ -171,16 +179,21 @@ def judge(
     *,
     stale: bool,
     head: list[str],
+    status: dict[str, int] | None = None,
+    partition: tuple[list[str], list[str]] = ([], []),
 ) -> tuple[int, list[str]]:
     """The exit code and the lines that explain it. `ids` hold junit names (`<classname>::<name>`)."""
-    red: list[str] = [f'head: {h}' for h in head]
-    unmeasured: list[str] = []
+    red: list[str] = [f'head: {h}' for h in head] + partition[0]
+    unmeasured: list[str] = list(partition[1])
     by_name = {t.name: t for t in tiers}
     for tier in tiers:
         if tier.problem:
             unmeasured.append(f'{tier.name}: {tier.problem}')
             continue
         red += [f'{tier.name}: FAILED {t}' for t in tier.failed]
+        code = (status or {}).get(tier.name, 0)
+        if code != 0 and not tier.failed:
+            red.append(f'{tier.name}: the runner exited {code} but its report shows no failure')
         if tier.tests == 0:
             unmeasured.append(f'{tier.name}: zero tests ran')
         for test_id, reason in tier.skipped:
@@ -218,7 +231,7 @@ def table(tiers: list[Tier]) -> list[str]:
 
 def round_tiers(
     round_dir: Path, tiers_file: Path | None, only: list[str]
-) -> tuple[list[Tier], dict]:
+) -> tuple[list[Tier], dict[str, list[str]], dict[str, str]]:
     """The tiers a round track runs, read from `<round>/<tier.junit>`, and the ids each selected."""
     tiers_module = _load_by_path('tiers', ROOT / 'scripts' / 'test' / 'tiers.py')
     chosen = [
@@ -231,6 +244,7 @@ def round_tiers(
         raise ValueError(f'--only names no round tier: {unknown}')
     read: list[Tier] = []
     ids: dict[str, list[str]] = {}
+    kinds = {spec.name: spec.kind for spec in chosen}
     for spec in chosen:
         tier = read_junit(round_dir / spec.junit)
         tier.name = spec.name
@@ -243,7 +257,56 @@ def round_tiers(
             )
         elif spec.kind in IDS_REQUIRED_KINDS and not tier.problem:
             tier.problem = f'no ids file {ids_file.name}: what the tier selected was not recorded'
-    return read, ids
+    return read, ids, kinds
+
+
+def read_status(path: Path) -> dict[str, int]:
+    """The exit code of each tier from `status.tsv`; a tier that ran again has its last line count."""
+    found: dict[str, int] = {}
+    for line in path.read_text().splitlines():
+        fields = line.split('\t')
+        if len(fields) >= 2 and fields[1].lstrip('-').isdigit():
+            found[fields[0]] = int(fields[1])
+    return found
+
+
+def partition_findings(
+    round_dir: Path, ids: dict[str, list[str]], kinds: dict[str, str], *, universe: bool
+) -> tuple[list[str], list[str]]:
+    """The partition proof: (red lines, not-measured lines). An id in two tiers is red; with `universe`, an id of the
+    collected universe that no tier of its kind selected is not measured."""
+    red: list[str] = []
+    unmeasured: list[str] = []
+    owners: dict[str, list[str]] = {}
+    for name, listed in ids.items():
+        for test_id in set(listed):
+            owners.setdefault(test_id, []).append(name)
+    twice = {i: sorted(t) for i, t in owners.items() if len(t) > 1}
+    by_pair: dict[tuple[str, ...], list[str]] = {}
+    for test_id, tiers in twice.items():
+        by_pair.setdefault(tuple(tiers), []).append(test_id)
+    for pair, found in sorted(by_pair.items()):
+        red.append(
+            f'partition: {len(found)} test(s) are in tiers {" and ".join(pair)}: {found[:MAX_NAMED]}'
+        )
+    if not universe:
+        return red, unmeasured
+    for kind, tier_kinds in UNIVERSE_KINDS.items():
+        file = round_dir / f'ids_universe-{kind}.txt'
+        if not file.is_file():
+            unmeasured.append(f'partition not proven: {file.name} was not written')
+            continue
+        listed = read_ids(file)
+        every = {junit_id(i) for i in listed} if kind == 'pytest' else set(listed)
+        taken = {i for name, found in ids.items() if kinds.get(name) in tier_kinds for i in found}
+        orphans = sorted(every - taken)
+        if not every:
+            unmeasured.append(f'partition not proven: {file.name} holds no test')
+        elif orphans:
+            unmeasured.append(
+                f'partition: {len(orphans)} {kind} test(s) are in no tier: {orphans[:MAX_NAMED]}'
+            )
+    return red, unmeasured
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -265,6 +328,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument('--stale', action='store_true')
     parser.add_argument('--ids', nargs='*', default=[], metavar='TIER=FILE')
+    parser.add_argument(
+        '--status', type=Path, help="the round's status.tsv: exit code of each tier"
+    )
+    parser.add_argument(
+        '--partition', action='store_true', help='also prove every collected test is in a tier'
+    )
     return parser.parse_args(argv)
 
 
@@ -274,8 +343,11 @@ def main(argv: list[str] | None = None) -> int:
         entries = gate_skips.load_skip_list(args.skips)
         head = head_problems(args.head_file, args.expect_head, clean=args.require_clean)
         ids: dict[str, list[str]] = {}
+        status = read_status(args.status) if args.status else None
+        partition: tuple[list[str], list[str]] = ([], [])
         if args.round is not None:
-            tiers, ids = round_tiers(args.round, args.tiers, args.only)
+            tiers, ids, kinds = round_tiers(args.round, args.tiers, args.only)
+            partition = partition_findings(args.round, ids, kinds, universe=args.partition)
         else:
             files = collect_files(args.junit)
             if not files:
@@ -288,7 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, ImportError) as exc:
         sys.stderr.write(f'gate_verdict: {exc}\n')
         return EXIT_MISUSE
-    code, lines = judge(tiers, entries, ids, stale=args.stale, head=head)
+    code, lines = judge(
+        tiers, entries, ids, stale=args.stale, head=head, status=status, partition=partition
+    )
     sys.stdout.write('\n'.join(table(tiers) + lines) + '\n')
     verdict = {EXIT_OK: 'PASS', EXIT_FAILED: 'FAIL', EXIT_NOT_MEASURED: 'NOT MEASURED'}[code]
     skipped = sum(len(t.skipped) for t in tiers)
