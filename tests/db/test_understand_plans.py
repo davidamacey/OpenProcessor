@@ -11,9 +11,11 @@ import re
 
 import pytest
 from _app_plan import app_explain, as_app
+from _site_plan import assert_plan, plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import jobs_reaper, library_vocabulary_reads as vocabulary
+from src.db.repos.library_search_reads import SuggestView
 
 
 pytestmark = pytest.mark.db
@@ -393,3 +395,19 @@ def test_j2_the_clear_of_short_lived_results_reads_the_result_age_index(seeded_c
     found = _plan(conn, _psycopg(jobs_reaper.CLEAR_SHORT_LIVED_RESULTS.text), params, None)
     assert 'ix_jobs_result_age' in found, found
     assert 'Seq Scan on jobs' not in found, found
+
+
+def test_u4b_the_function_probes_the_camera_index_and_the_photo_state_by_key(seeded_conn) -> None:
+    conn, project = seeded_conn
+    plan = plan_of_call(
+        conn,
+        lambda s: vocabulary.cameras_in_view(
+            s, project, [('MAKE-1', 'MODEL-1'), ('', 'MODEL-2')], SuggestView()
+        ),
+        project=project,
+    )
+    assert_plan(
+        plan,
+        ('ix_photo_capture_camera', 'pk_photo_state'),
+        never_scanned=('photo_capture', 'photo_state'),
+    )

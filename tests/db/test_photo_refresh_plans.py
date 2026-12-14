@@ -33,9 +33,11 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
 from _research_seed import make_model_version, make_project, make_space
+from _site_plan import capturing, check_captured, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
+from src.db.repos import photo_state, photos
 from src.db.repos.library_files import stored_at_keys_statement
 from src.db.repos.library_health import H1_MARK_CHECKED_IF_CURRENT_SQL, H3_UPSERT_IF_CURRENT_SQL
 from src.db.repos.photo_refresh import (
@@ -58,7 +60,9 @@ from src.db.repos.photo_refresh import (
     HELD_ITEMS_SQL,
     PERSONS_OF_FACES_SQL,
     UPDATE_CONTENTS_SQL,
+    PhotoContent,
     reread_statement,
+    update_photo_contents,
 )
 from src.db.repos.photos import (
     SET_SOURCE_VERSIONS_SQL,
@@ -500,3 +504,41 @@ def test_the_conditional_finding_write_locks_the_photos_by_primary_key_before_it
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
     assert 'LockRows' in plan, plan
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_functions_of_a_refresh_write_the_photo_and_its_state_by_primary_key(
+    planner,
+) -> None:
+    conn, project, _source = planner
+    keys = [r[0] for r in conn.execute(
+        'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 3', (project,)
+    )]  # fmt: skip
+
+    def content(n: int) -> PhotoContent:
+        return PhotoContent(
+            imohash=bytes([n]) * 16,
+            content_sha256=bytes([n]) * 32,
+            size_bytes=3,
+            width=4,
+            height=5,
+            frame=1,
+            decode_route='gpu',
+            source_version='1:2',
+        )
+
+    primary = ('pk_photos', 'ix_photos_project_photo')
+    with capturing() as capture:
+        async with undone_session(project) as session:
+            capture.step('the contents of a group', primary)
+            await update_photo_contents(
+                session, project, [(k, content(0xA0 + i)) for i, k in enumerate(keys[:2])]
+            )
+            capture.step('the hash of one photo', primary)
+            await photos.set_content_sha256(session, keys[2], b'\xb3' * 32)
+            capture.step('is the project a library', ('pk_projects', 'projects_pkey'))
+            await photo_state.is_library(session, project)
+            capture.step('the states of erased photos', 'pk_photo_state')
+            await photo_state.delete_photo_states(session, project, keys)
+    check_captured(conn, capture, project=project, large=set(LARGE))

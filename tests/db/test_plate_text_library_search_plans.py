@@ -23,6 +23,7 @@ from _app_plan import app_explain, app_plan_with_bodies, as_app
 from _library_seed import library_state
 from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
+from _site_plan import assert_plan, plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
@@ -378,3 +379,18 @@ def test_the_pages_of_the_fold_walk_do_not_overlap_and_end(seeded: Any) -> None:
             break
         after = page[-1]
     assert seen == sorted(FOLDS)
+
+
+def test_the_ranked_plates_function_sends_the_typed_plate_through_the_text_index(
+    seeded: Any,
+) -> None:
+    conn, project = seeded
+    binder = Binder()
+    holds = plate_text.holding(BoxTextQuery(folds=(PLATE,)), None, project, binder)
+    where = [f's.project_id = {binder.bind(project, cast="uuid")}', holds]
+    plan = plan_of_call(
+        conn,
+        lambda s: library_search_reads.ranked_plates(s, where, binder.params, limit=500),
+        project=project,
+    )
+    assert_plan(plan, ('ix_box_state_text',), never_scanned=('box_state', 'items'))

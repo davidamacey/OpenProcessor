@@ -1,0 +1,2 @@
+# Lane v8-ti-plans-c2: the hint and draft functions are planned on the filled world of test_phone2_plans.
+tests/db/test_phone_plans.py::test_the_hint_and_draft_statements_read_their_keys	python: tests/db/test_phone2_plans.py::test_the_hint_and_draft_functions_read_their_keys_on_a_filled_world

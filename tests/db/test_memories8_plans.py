@@ -21,6 +21,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import plan_of, plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos.library_events import PINNED_SQL
@@ -36,11 +37,13 @@ from src.db.repos.library_memory_writes import (
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
 from src.db.repos.library_ranking_reads import COUNT_SQL, DECISIONS_SQL, FIRST_COUNT, PAGE
 from src.db.repos.memory_surfaced import (
+    INSERT_SQL,
     LAST_SURFACED_SQL,
     OPENED_SQL,
     PHOTO_SETS_SQL,
     PICKS_OF_DAYS_SQL,
     RECENT_SQL,
+    candidate_page,
     candidate_sql,
 )
 from src.db.repos.person_details import BIRTHDAYS_ON_SQL, BY_PERSON_ID_SQL
@@ -614,3 +617,42 @@ def test_the_ranking_reads_walk_the_entity_list_index_and_probe_the_claims_by_en
     for found in (page, later, count):
         for table in ('entity_state', 'claims', 'memory_details'):
             assert f'Seq Scan on {table}' not in found, found
+
+
+def test_the_picks_of_a_day_insert_on_the_primary_key_arbiter(planner) -> None:
+    conn, base = planner
+    plan = plan_of(
+        conn,
+        INSERT_SQL,
+        {
+            'project': base['p'],
+            'day': '2026-06-20',
+            'keys': [MEMORY_KEYS + 1, MEMORY_KEYS + 2],
+            'slots': [1, 2],
+            'reasons': ['on_this_day', 'on_this_day'],
+            'years': [1, 2],
+        },
+        project=base['p'],
+    )
+    assert 'Conflict Arbiter Indexes: pk_memory_surfaced' in plan, plan
+
+
+def test_the_candidate_page_function_walks_the_period_index(planner) -> None:
+    import datetime as dt
+
+    conn, base = planner
+    plan = plan_of_call(
+        conn,
+        lambda s: candidate_page(
+            s,
+            base['p'],
+            excluded=list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 91)),
+            excluded_persons=[9_000_001],
+            where=['NOT s.hidden'],
+            params={},
+            after=(dt.date(2015, 6, 1), MEMORY_KEYS + 5_000),
+        ),
+        project=base['p'],
+    )
+    assert 'ix_memory_details_period' in plan, plan
+    assert 'Seq Scan on memory_details' not in plan, plan

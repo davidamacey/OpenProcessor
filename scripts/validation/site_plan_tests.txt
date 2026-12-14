@@ -24,6 +24,7 @@ tests/db/test_rerun_reads_site_plans.py
 tests/db/test_review_counts_site_plans.py
 tests/db/test_settings_site_plans.py
 tests/db/test_share_site_plans.py
+tests/db/test_sharing_site_plans.py
 tests/db/test_smart_album_site_plans.py
 tests/db/test_stats_reads_site_plans.py
 tests/db/test_storage_tree_links_site_plans.py

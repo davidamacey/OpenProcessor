@@ -1469,3 +1469,20 @@ def planner(pg_module_own: Any) -> Any:
 @pytest.fixture(scope='module')
 def library_planner(pg: Any) -> Any:
     yield from library_frame(pg, PG_SEED)
+
+
+def test_s1_the_snapshot_upsert_arbitrates_on_the_primary_key(planner) -> None:
+    from _site_plan import Capture, check_captured
+    from psycopg.types.json import Jsonb
+
+    from src.db.repos.library_statistics import UPSERT_SQL
+
+    conn, params = planner
+    capture = Capture()
+    capture.statement(
+        'snapshot upsert',
+        'pk_library_statistics',
+        UPSERT_SQL,
+        {'project': params['p'], 'body': Jsonb({})},
+    )
+    check_captured(conn, capture, project=params['p'], large={'library_statistics'})

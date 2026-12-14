@@ -28,7 +28,9 @@ import psycopg
 import pytest
 from _app_plan import APP_ROLE, app_explain
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _site_plan import capturing, check_captured, undone_session
 from fixtures.seed_cache import Seed, seed_handle
+from sqlalchemy import text
 
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import capped_count_sql, facet_sql
@@ -442,3 +444,28 @@ def test_the_visible_faces_are_the_faces_the_exists_form_named_in_every_project(
     assert sorted(r[0] for r in of_photo) == sorted(r[0] for r in new if r[2] == photo)
     # per project: five stills and the four video faces that hold a row: 5 + 4 more than the seeded library
     assert len(neighbours) == 5 + 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_counts_of_a_person_under_a_view_read_the_person_index_and_the_photo_key(
+    planner,
+) -> None:
+    conn, params = planner
+    view = ['NOT s.hidden']
+    with capturing() as capture:
+        async with undone_session(params['p']) as session:
+            capture.step('photo counts under a view', 'ix_face_state_person_entity_key')
+            await reads.visible_photo_counts(session, params['ks'], view, {})
+            capture.step('faces total under a view', 'ix_face_state_person_entity_key')
+            await reads.faces_total(session, params['p'], params['k'], list(reads.OWNING), view)
+        capture.statement(
+            'the kept-photo test of a face',
+            'ix_face_state_person_entity_key',
+            text(
+                'SELECT fs.face_key FROM face_state fs WHERE fs.project_id = :p '
+                f'AND fs.person_entity_key = :k{reads.on_kept_photo(view)}'
+            ),
+            {'p': params['p'], 'k': params['k']},
+        )
+    check_captured(conn, capture, project=params['p'], large={'face_state', 'faces', 'photo_state'})

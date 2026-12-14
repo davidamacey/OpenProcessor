@@ -16,6 +16,7 @@ newest output of a document.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import uuid
 from collections.abc import Callable
@@ -28,6 +29,7 @@ from _app_plan import app_explain
 from _library9_frame import advance_identities
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import assert_plan, plan_of, plan_of_call
 from _storage_seed import scalar
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
@@ -414,6 +416,38 @@ def test_the_candidates_of_a_slot_are_read_by_the_primary_key_of_photo_state(tow
     )  # fmt: skip
     assert 'pk_photo_state' in found, found
     assert 'Seq Scan on photo_state' not in found, found
+
+
+def test_the_candidate_page_function_and_the_bare_statement_read_the_state_by_key(
+    town_library,
+) -> None:
+    conn, project = town_library
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photo_state WHERE project_id = %(p)s ORDER BY photo_key LIMIT 3000',
+            {'p': project},
+        ).fetchall()
+    ]
+    after = (dt.datetime(2020, 1, 1, tzinfo=dt.UTC), 5)
+    paged = plan_of_call(
+        conn,
+        lambda s: print_documents.candidate_page(
+            s, project, keys, keys[:8], ['s.taken_local IS NOT NULL'], {}, after=after, limit=51
+        ),
+        project=project,
+    )
+    assert_plan(paged, ('pk_photo_state',), never_scanned=('photo_state',))
+    bare = plan_of(
+        conn,
+        text(print_documents.CANDIDATES_SQL_HEAD + print_documents.CANDIDATES_SQL_TAIL),
+        {
+            'project': project, 'keys': keys, 'skip': keys[:8], 'after_taken': None,
+            'after_key': 0, 'limit': 51,
+        },
+        project=project,
+    )  # fmt: skip
+    assert_plan(bare, ('pk_photo_state',), never_scanned=('photo_state',))
 
 
 def test_the_watermark_read_of_a_set_of_photos_uses_the_photo_index(planner) -> None:

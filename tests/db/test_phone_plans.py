@@ -14,7 +14,7 @@ from typing import Any
 import psycopg
 import pytest
 from _app_plan import app_explain
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, plan_of, record_sync, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -634,6 +634,20 @@ async def test_the_shared_marks_and_the_restore_settle_statements_have_a_plan(ph
         ):
             settle.statement(name, None, statement, {'settled': '9000'})
     check_captured(conn, settle, project=None, large=set())
+    with capturing() as shared:
+        async with undone_session(None) as session:
+            shared.step(
+                'shared marks function', ('ix_phone_sync_marks_feed', 'pk_phone_sync_marks')
+            )
+            await phone_sync.shared_marks(session, 1, (1000, 0, 0), 10**6, 100)
+    check_captured(conn, shared, project=None, large={'phone_sync_marks'})
+    settled = record_sync(lambda s: phone_sync.settle_after_restore(s, '9000'))
+    plans = [plan_of(conn, statement, params) for statement, params in settled.seen]
+    assert [p.splitlines()[0].split(' (')[0].strip() for p in plans] == [
+        'Update on phone_sync_marks',
+        'Update on phone_sync_checkpoints',
+        'Insert on phone_sync_floors f',
+    ], plans
 
 
 def test_the_device_pairing_and_connect_statements_read_their_indexes(pg, phone_seed) -> None:
@@ -716,56 +730,3 @@ def test_the_device_pairing_and_connect_statements_read_their_indexes(pg, phone_
                 },
             )  # fmt: skip
         check_captured(conn, recorder, project=project, large=large)
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('bound_async_engine')
-async def test_the_hint_and_draft_statements_read_their_keys(phone_seed) -> None:
-    """The hint and title-draft statements of ``phone_hints``: the hints table leads its primary key with
-    the photo, so a page of photos is one probe each. The seed holds photos and devices and no hints or
-    drafts, so the tables of those are small here; what the test holds is that no statement scans the
-    large photo and device tables and that each function sends the statement it names."""
-    from src.db.repos import phone_hints
-
-    conn, project, device = phone_seed
-    keys = [
-        r[0]
-        for r in conn.execute(
-            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 50',
-            (project,),
-        )
-    ]
-    large = {'photos', 'photo_state', 'phone_devices', 'phone_sync_marks'}
-    row = {'photo_key': keys[0], 'kind': 'labels', 'model': 'm', 'payload': {}}
-    with capturing() as deployment:
-        deployment.statement(
-            'projects holding hints',
-            None,
-            phone_hints.PROJECTS_HOLDING_KINDS,
-            {'kinds': ['labels']},
-        )
-    check_captured(conn, deployment, project=None, large=large)
-    with capturing() as recorder:
-        async with undone_session(project) as session:
-            recorder.step('hints of photos', None)
-            await phone_hints.hints_of(session, keys)
-            recorder.step('device names', ('pk_phone_devices', 'phone_devices_pkey'))
-            await phone_hints.device_names(session, [device])
-            recorder.step('upsert hints', None)
-            await phone_hints.upsert_hints(session, project, device, [row])
-            recorder.step('delete the hints of kinds', None)
-            await phone_hints.delete_kinds(session, project, ['labels'], 100)
-            recorder.step('memories wanting drafts', None)
-            await phone_hints.memories_wanting_drafts(session, project, 0, 20)
-            recorder.step('draft of a memory', None)
-            await phone_hints.draft_of(session, 1)
-            recorder.step('store drafts', None)
-            await phone_hints.store_drafts(
-                session,
-                project,
-                device,
-                [{'memory_id': str(uuid.uuid4()), 'draft': 'd', 'revision': 1}],
-            )
-            recorder.step('set the state of a draft', None)
-            await phone_hints.set_draft_state(session, 1, 'used')
-    check_captured(conn, recorder, project=project, large=large)
