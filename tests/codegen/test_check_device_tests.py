@@ -32,3 +32,16 @@ def test_the_self_test_proves_every_rule_catches_its_case():
 def test_the_engine_tree_has_no_device_test_that_passes_by_not_running():
     done = _run()
     assert done.returncode == 0, done.stdout
+
+
+def test_a_server_crate_test_that_reads_an_input_directly_is_caught():
+    planted = ROOT / 'engine' / 'crates' / 'op_media' / 'tests' / 'zz_planted_direct_read.rs'
+    planted.write_text(
+        '#[test]\nfn a() { let _ = std::env::var("OP_MEDIA_LIST"); }\n', encoding='utf-8'
+    )
+    try:
+        done = _run()
+    finally:
+        planted.unlink()
+    assert done.returncode == 1, done.stdout
+    assert 'zz_planted_direct_read.rs:2: reads the environment directly' in done.stdout

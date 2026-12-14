@@ -1,0 +1,16 @@
+# v8-ti-rust2: scripts/dev/gate.sh is replaced by scripts/test/round.sh (make gate calls round.sh --only); its shell tests have no successor script.
+tests/dev/test_gate_script.py::test_script_exists	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_installs_run_before_every_other_step	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_tracks_run_in_parallel	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_failed_step_recorded_and_track_continues	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_summary_lists_every_step_with_logs	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_pytest_marker_expression_read_from_pyproject	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_single_track_argument	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_load_hold_is_recorded	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_load_hold_gives_up_after_the_bound	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_pytest_writes_junit_and_skip_reasons_and_the_ids_are_recorded	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_the_verdict_runs_last_and_not_measured_is_exit_4	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_a_failed_verdict_fails_the_gate	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_the_frontend_track_alone_has_no_pytest_verdict	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+tests/dev/test_gate_script.py::test_an_expected_head_is_passed_to_the_verdict_with_the_clean_tree_rule	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+engine/crates/frame_engine/src/models/rows.rs::host_time_of_the_full_read_against_the_compact_read	rust: engine/crates/frame_engine/src/models/rows.rs::the_compact_read_finds_the_faces_of_the_full_read

@@ -34,10 +34,17 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+# The inputs of the tests that read files outside the repository (feature `host-data`).
+gpu_parity = { path = "../gpu_parity" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread"] }
 tokio-stream = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
+
+[features]
+# The test of `a_real_raw_keeps_its_embedded_jpeg_under_its_content_once`: a camera RAW that is not in the
+# repository (tier rust-host-data).
+host-data = []
 
 [lints]
 workspace = true

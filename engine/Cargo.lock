@@ -3498,6 +3498,7 @@ version = "0.7.0"
 dependencies = [
  "axum",
  "futures-util",
+ "gpu_parity",
  "http",
  "http-body-util",
  "hyper",
@@ -3561,6 +3562,7 @@ dependencies = [
  "bytes",
  "fastrand",
  "frame_engine",
+ "gpu_parity",
  "op_config",
  "op_local_file",
  "prost",
@@ -3627,6 +3629,7 @@ name = "op_media"
 version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
+ "gpu_parity",
  "mp4-atom",
  "op_config",
  "op_local_file",
@@ -3752,6 +3755,7 @@ version = "0.7.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "gpu_parity",
  "object_store",
  "op_config",
  "op_local_file",

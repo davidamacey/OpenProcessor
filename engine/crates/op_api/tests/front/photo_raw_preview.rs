@@ -1,6 +1,7 @@
 //! `POST /internal/photo-path/v1/raw_preview`: the refusals of a file that is no camera RAW (the
-//! real ExifTool reads a committed JPEG and a text file), and, with `OP_RAW_PREVIEW_SAMPLE` naming a
-//! real camera RAW, the picture it keeps in the store under the content of the RAW.
+//! real ExifTool reads a committed JPEG and a text file), and, with the cargo feature `host-data` (tier
+//! `rust-host-data`) and `OP_RAW_PREVIEW_SAMPLE` naming a real camera RAW, the picture it keeps in the store
+//! under the content of the RAW.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,6 @@ use crate::support::{Answer, Front, bounded, request, send, start_front_with};
 
 const CALL: &str = "/internal/photo-path/v1/raw_preview";
 const SMALL_JPEG: &str = "engine/crates/frame_engine/tests/golden/host/jpeg_baseline_420_small.jpg";
-const SAMPLE_VAR: &str = "OP_RAW_PREVIEW_SAMPLE";
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -104,11 +104,14 @@ async fn a_call_of_more_than_512_keys_is_refused() {
 }
 
 /// `OP_RAW_PREVIEW_SAMPLE` is a camera RAW with an embedded JPEG, for example a `.CR2` of raw.pixls.us.
+#[cfg(feature = "host-data")]
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and OP_RAW_PREVIEW_SAMPLE"]
 async fn a_real_raw_keeps_its_embedded_jpeg_under_its_content_once() {
     bounded("raw_preview_real", async {
-        let sample = std::env::var(SAMPLE_VAR).expect(SAMPLE_VAR);
+        let sample = gpu_parity::inputs::required(
+            "OP_RAW_PREVIEW_SAMPLE",
+            "a camera RAW with an embedded JPEG",
+        );
         let raw = fs::read(&sample).unwrap();
         let store = Store::new(&[]);
         let keys = [store.source("shots/IMG_0001.cr2", &raw)];

@@ -19,9 +19,9 @@ because ``CUDAKIT_REQUIRE_GPU`` was unset and each one returned). The rule (``gp
 
 A device test file is one under ``engine/crates/*/tests`` that mentions the switch, the helper, the
 ``gpu-tests`` feature, or reads an ``OP_`` variable (the real inputs of a device test). The host tests
-of a card crate (lowering, fixtures, references) are not device tests and are not checked, nor are the
-server crates (``op_*``): their real-input tests move to ``gpu_parity::inputs`` in lane v8-ti-rust, which adds
-``gpu_parity`` to their layering rows (the crate is CUDA-free: ``half``, ``serde``, ``thiserror``, ``toml``).
+of a card crate (lowering, fixtures, references) are not device tests and are not checked. The server crates
+(``op_*``) are checked the same way: their real-input tests read through ``gpu_parity::inputs``, a dev-dependency
+their layering rows list (the crate is CUDA-free: ``half``, ``serde``, ``thiserror``, ``toml``).
 
 4. Every ``#[ignore]`` of the engine crates (tests and sources) carries a reason: ``#[ignore = "..."]``.
 
@@ -128,8 +128,8 @@ def scan() -> list[str]:
         )
     for path in sorted(CRATES.glob('*/tests/**/*.rs')):
         crate = path.relative_to(CRATES).parts[0]
-        if crate.startswith('op_') or crate == 'gpu_parity':
-            continue  # op_*: converted by lane v8-ti-rust; gpu_parity tests the helper itself
+        if crate == 'gpu_parity':
+            continue  # gpu_parity tests the helper itself
         found.extend(check_text(path.relative_to(REPO_ROOT), path.read_text(encoding='utf-8')))
     return found
 

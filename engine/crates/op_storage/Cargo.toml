@@ -25,10 +25,16 @@ tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+# The inputs of the tests that need a server (feature `s3-tests`): a missing one fails the test.
+gpu_parity = { path = "../gpu_parity" }
 proptest = { workspace = true }
 rustls = { workspace = true, features = ["ring", "std"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+# The tests of tests/store/s3_tests.rs, which need a real S3-compatible server (tier rust-s3).
+s3-tests = []
 
 [lints]
 workspace = true

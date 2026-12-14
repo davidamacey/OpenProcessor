@@ -1,9 +1,10 @@
-//! Against a real S3-compatible server. Owed to the sweep: a lane has no network service. Run with
+//! Against a real S3-compatible server; compiled only with the cargo feature `s3-tests` (tier `rust-s3` of
+//! `scripts/test/tiers.toml`, CI job `rust-s3`, nextest profile `s3-tests`). Run with
 //!
 //! ```text
 //! AWS_ACCESS_KEY_ID=<key> AWS_SECRET_ACCESS_KEY=<secret> AWS_DEFAULT_REGION=us-east-1 \
 //! OP_TEST_S3_ENDPOINT=http://127.0.0.1:<port> OP_TEST_S3_BUCKET=<existing bucket> \
-//! cargo test -p op_storage --test store s3_ -- --ignored
+//! cargo nextest run -p op_storage --features op_storage/s3-tests --profile s3-tests
 //! ```
 //!
 //! Pass rule: every `s3_` test passes. The server is the local S3 server (Silo, a MinIO fork, lane
@@ -21,6 +22,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use futures_util::TryStreamExt;
+use gpu_parity::inputs;
 use object_store::ObjectStoreExt;
 use op_config::Env;
 use op_storage::durable::{Durable, STORAGE_URL_KEY};
@@ -32,15 +34,21 @@ use op_storage::originals::{self, ByteRange};
 use crate::support::{land, pattern, sha, world};
 
 fn server() -> Env {
-    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set"));
+    let var = |name: &str, what: &str| inputs::required(name, what);
     Env::from_pairs([
         (
             STORAGE_URL_KEY.to_owned(),
-            format!("s3://{}", var("OP_TEST_S3_BUCKET")),
+            format!(
+                "s3://{}",
+                var("OP_TEST_S3_BUCKET", "an existing bucket of the S3 server")
+            ),
         ),
         (
             "OP_STORAGE_S3_ENDPOINT".to_owned(),
-            var("OP_TEST_S3_ENDPOINT"),
+            var(
+                "OP_TEST_S3_ENDPOINT",
+                "the S3 server's URL, http://host:port",
+            ),
         ),
         ("OP_STORAGE_S3_ALLOW_HTTP".to_owned(), "true".to_owned()),
     ])
@@ -59,7 +67,6 @@ fn fresh() -> (i64, usize) {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs an S3-compatible server (see the module docs for the command)"]
 async fn s3_a_small_photo_is_created_once_and_a_resend_is_accepted() {
     let w = world();
     let durable = Durable::from_settings(&server(), &w.roots).unwrap();
@@ -94,7 +101,6 @@ async fn s3_a_small_photo_is_created_once_and_a_resend_is_accepted() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs an S3-compatible server (see the module docs for the command)"]
 async fn s3_a_big_photo_goes_through_a_multipart_upload_with_the_checksum() {
     let w = world();
     let durable = Durable::from_settings(&server(), &w.roots).unwrap();
@@ -114,7 +120,6 @@ async fn s3_a_big_photo_goes_through_a_multipart_upload_with_the_checksum() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs an S3-compatible server (see the module docs for the command)"]
 async fn s3_a_stored_original_is_read_streamed_in_ranges_and_landed_for_exiftool() {
     let w = world();
     let durable = Durable::from_settings(&server(), &w.roots).unwrap();
@@ -171,7 +176,6 @@ async fn s3_a_stored_original_is_read_streamed_in_ranges_and_landed_for_exiftool
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs an S3-compatible server (see the module docs for the command)"]
 async fn s3_deleting_the_originals_prefix_of_a_fresh_project_answers_the_count_then_zero() {
     let w = world();
     let durable = Durable::from_settings(&server(), &w.roots).unwrap();
@@ -189,7 +193,6 @@ async fn s3_deleting_the_originals_prefix_of_a_fresh_project_answers_the_count_t
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs an S3-compatible server (see the module docs for the command)"]
 async fn s3_an_original_is_copied_to_another_project_once_and_never_overwritten() {
     // A project combine places another project's kept original with `copy_if_not_exists`
     // (op_api photo_path::keep); the second copy must answer AlreadyExists, not overwrite.

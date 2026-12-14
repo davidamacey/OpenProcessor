@@ -780,12 +780,10 @@ mod tests {
         ImageRows::Kept(gpu_nn::net::cuda::KeptRows { ids, values })
     }
 
-    /// Microseconds per image of the forward pass and of the settle over `images`, and the faces
-    /// found, asking for cells or for the grid.
-    fn host_time(images: &[Vec<f32>], compact: bool) -> (f64, f64, usize) {
+    /// The faces found over `images`, asking for cells or for the grid.
+    fn faces_found(images: &[Vec<f32>], compact: bool) -> usize {
         use crate::branches::faces::{detector_calls, settle};
         use crate::wire::plan::FaceSpec;
-        use std::time::Instant;
 
         let spec = FaceSpec {
             detector: "scrfd".into(),
@@ -801,7 +799,7 @@ mod tests {
             regions: Vec::new(),
         };
         let calls = detector_calls(&spec, 640, 640).expect("calls");
-        let (mut forward_s, mut settle_s, mut faces) = (0.0, 0.0, 0);
+        let mut faces = 0;
         for rows in images {
             let mut job = job_of(1, &[1, 3, 640, 640], 0x1000);
             job.outputs = if compact {
@@ -812,44 +810,25 @@ mod tests {
                     .map(|n| (*n).to_owned())
                     .collect()
             };
-            // the session's answer is made outside the timed part
             let kept = compact.then(|| kept_of(rows));
             let mut forward = ScrfdForward::new(One(rows.clone(), kept), spec_fn());
-            let t = Instant::now();
             let out = forward.forward(&[&job]).expect("answers");
-            forward_s += t.elapsed().as_secs_f64();
-            let t = Instant::now();
             let found = settle(&spec, 640, 640, &calls, &out).expect("settle");
-            settle_s += t.elapsed().as_secs_f64();
             faces += found.dets.len();
         }
-        let n = images.len() as f64;
-        (forward_s * 1e6 / n, settle_s * 1e6 / n, faces)
+        faces
     }
 
-    /// The host's work per 640 x 640 image, before and after the compact read: the forward pass
-    /// (the split of the cells into nine tensors and the copy into their bytes) and the settle
-    /// (the bytes read back, the decode over the anchors and the suppression), on a synthetic
-    /// image. The read from the card is in neither figure, but the copy of the full read's rows
-    /// out of the session's block is in the first.
-    ///
-    /// `cargo test -p frame_engine --release --lib host_time -- --ignored --nocapture`
+    /// The compact read finds the faces of the full read, on 20 synthetic images of 640 x 640.
     #[test]
-    #[ignore = "a measurement, run by hand in release mode"]
-    fn host_time_of_the_full_read_against_the_compact_read() {
-        let images: Vec<Vec<f32>> = (0..300).map(synthetic_image).collect();
-        let (f0, s0, n0) = host_time(&images, false);
-        let (f1, s1, n1) = host_time(&images, true);
-        assert_eq!(n0, n1, "the same faces");
+    fn the_compact_read_finds_the_faces_of_the_full_read() {
+        let images: Vec<Vec<f32>> = (0..20).map(synthetic_image).collect();
+        let full = faces_found(&images, false);
+        let compact = faces_found(&images, true);
+        assert_eq!(full, compact, "the same faces");
         assert!(
-            n0 > 0,
+            full > 0,
             "the synthetic images hold faces: two reads of nothing agree trivially"
-        );
-        eprintln!(
-            "host time per 640x640 image over {} images (us): full read forward {f0:.0} + settle {s0:.0} = {:.0}; compact read forward {f1:.0} + settle {s1:.0} = {:.0}; faces {n0}",
-            images.len(),
-            f0 + s0,
-            f1 + s1
         );
     }
 }
