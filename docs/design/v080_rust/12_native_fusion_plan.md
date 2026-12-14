@@ -1,6 +1,6 @@
 # v0.8.0 plan 12: closing the native-against-TensorRT gap with TensorRT's fusions, done our way
 
-Status: **plan only; nothing here is built.** Written 11 Dec 2026 on `lane/v8-fusion-plan` (base `f530699708`, `int/v080`
+Status: **built in part. Built: fusion F1 to F6 and K1 to K4, merged. Open: the rest, only on evidence.** Written 11 Dec 2026 on `lane/v8-fusion-plan` (base `f530699708`, `int/v080`
 line) from the owner's question "can we see TensorRT's code and put its tricks into our Rust path?" and the per-model
 timings of lane v8-permodel (11 Dec, RTX A6000, TensorRT 11.5.0.63, FP16 except the OCR recogniser). A fresh
 implementation agent executes it from this file plus the files it names. Paths are under `engine/` unless they start with

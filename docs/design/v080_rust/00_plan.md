@@ -1,6 +1,6 @@
 # v0.8.0: the native Rust media backend (master plan)
 
-Status: **open, plan only; nothing built.** Written 2026-12-07/08 from every plan, note and owner
+Status: **release in progress. Built: the native engine, video, deployment, RAW, TensorRT, selectable pipeline and tracker lanes, merged on `int/v080`. Open: the release, the test round and the benchmarks (plans 21 to 24).** Written 2026-12-07/08 from every plan, note and owner
 decision on the native engine so far. Base: `int/consolidate` at `efdbd4835`. This folder is the plan of
 record for v0.8.0's engine work; it replaces four earlier plans (section 13). Paths are relative to the
 repository root; find code by symbol, line numbers drift.

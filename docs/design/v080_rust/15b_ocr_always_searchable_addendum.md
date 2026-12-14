@@ -1,6 +1,6 @@
 # Plan 15b: copy text is whole-photo text, always kept and always searchable (addendum to plan 15)
 
-Status: **plan only; nothing here is built.** Written 12 Dec 2026 against `int/v080` at `d42f7fa2f6` (worktree
+Status: **built with plan 15, merged. Open: none of its own; the open items are plan 15's.** Written 12 Dec 2026 against `int/v080` at `d42f7fa2f6` (worktree
 `.claude/worktrees/int-v080`), while PV0 (`lane/v8-pv-schema`, revisions `0081` and `0082`) was merging. Read plan 15
 (`15_plates_vehicles_privacy_plan.md`) first; this file changes it where section 5 says, and adds one lane (section 6).
 Marks: **[E]** read in the code at that commit (file:line given), **[P]** this plan's design, **[U]** unknown until the

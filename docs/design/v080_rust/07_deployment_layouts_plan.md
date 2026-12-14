@@ -1,6 +1,6 @@
 # v0.8.0: two deployment layouts, home (combined) and scale (split)
 
-Status: **open, plan only; nothing built.** Written 10 Dec 2026 on `int/v080` from the owner's direction
+Status: **open. Built: the deployment layouts (`v8-r3-install`, merged). Open: L6 (delete the DeepStream path) waits for the video gate; live rows E2 to E6.** Written 10 Dec 2026 on `int/v080` from the owner's direction
 of 9 Dec 2026, then revised the same day after an independent review (4 blocking, 18 should-fix and 7
 nit findings; section 11 lists what was adopted and what was not). It was re-checked against `int/v080`
 at `84218ff944`. A fresh agent can run the lanes of section 8 from this file alone. It builds on

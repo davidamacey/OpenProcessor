@@ -1,6 +1,6 @@
 # v0.8.0 plan 08: camera RAW (preview first, full decode when needed), and every photo format proven end to end
 
-Status: **plan only; nothing built.** Written 2026-12-10 on `int/v080` at `1c26b2a5ca`. Revised the same day after
+Status: **open. Built: R1, merged. Open: R2, R3, R4 (camera RAW decode, hybrid, docs) and S1, S2, M1 (format set, format sweep, memory formulas), planned in plan 21.** Written 2026-12-10 on `int/v080` at `1c26b2a5ca`. Revised the same day after
 the owner answered the four questions (§9.2): RAW handling is now **hybrid**. Paths are relative to the
 repository root; find code by symbol, because line numbers drift. Marks as in [00_plan.md](00_plan.md): **[E]** measured
 or read (the source is in section 10), **[P]** this plan's design or arithmetic, **[U]** unknown until a lane or wave

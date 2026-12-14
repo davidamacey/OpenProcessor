@@ -1,6 +1,6 @@
 # Plan 18: the SQL and API speed audit, and the centralised database layer, for 0.8.0
 
-Status: **plan only; nothing here is built or measured.** Written 12 Dec 2026 on `int/v080` (head `320a05a889`) from
+Status: **built, not yet measured. Built: the `v8-db-*` and `v8-plan-*` lanes, merged. Open: M1 and M2 at scale (Locust row), in plan 21 C8.** Written 12 Dec 2026 on `int/v080` (head `320a05a889`) from
 the owner's request of 12 Dec 2026 and a read of the code at that head. **Fix pass, 12 Dec 2026** (base `c06f4d453a`):
 every BLOCKING and SHOULD-FIX item of the independent review (`.claude/work/reviews/plan18_sql_api_review_2026-12-12.md`,
 private) and the owner's added requirements of the same day are applied; section 18 maps each item to its change. A

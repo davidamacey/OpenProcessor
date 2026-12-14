@@ -1,6 +1,6 @@
 # v0.8.0 plan 16: video speed and processing, what is done and the lanes still open
 
-Status: **planning pass, 12 Dec 2026**, on `int/v080` at `6bef0dc7a3` (code read in the `int-v080` worktree). Owner
+Status: **built. Built: the video speed lanes, merged. Open: K2 casts only on evidence.** on `int/v080` at `6bef0dc7a3` (code read in the `int-v080` worktree). Owner
 direction of 12 Dec: the TensorRT-like native work includes the video speed and processing; code everything in
 parallel now, measure after all coding. This file takes stock of the video frame path against the measured
 findings, ranks what is still open, and cards the lanes. It does not re-plan the tracker (plan 14's planner owns

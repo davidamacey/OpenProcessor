@@ -1,6 +1,6 @@
 # Plan 17: culling and photo quality for 0.8.0
 
-Status: **plan only; nothing here is built.** Written 12 Dec 2026 on `lane/v8-plan17` (base `int/v080` at
+Status: **open. Built: all of it except CQ15, merged. Open: CQ15, planned in plan 23 (F7).** Written 12 Dec 2026 on `lane/v8-plan17` (base `int/v080` at
 `8584f17d16`) from the owner's decision of 12 Dec 2026, the research runs R5 and R5b, and a read of the code at that
 base. **Fix pass, 12 Dec 2026:** every BLOCKING and SHOULD-FIX item of the independent review
 (`.claude/work/reviews/plan17_review_2026-12-12.md`, private) and the coordinator's and owner's decisions of the same

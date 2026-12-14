@@ -1,6 +1,6 @@
 # Plan 13: choose the tasks per video and per file, pose and SAM 3 as tasks, every output into labeling
 
-Status: **open, plan only; nothing built.** Written 11 Dec 2026 on `int/v080` at `f530699708` (lane
+Status: **open. Built: everything except VC10, merged. Open: VC10 (plug-in detectors), planned in plan 22.** Written 11 Dec 2026 on `int/v080` at `f530699708` (lane
 `v8-video-choice-plan`) as the follow-up card that [plan 10](10_selectable_pipeline_plan.md) section 3.1 names
 ("a follow-up card extends the choice to video"). Revised the same day (lane `v8-plan13-fix`, from `033fc0e2a5`)
 after an independent review (26 findings, 3 blocking), and again (lane `v8-plan13-fix2`, from `ef6bb677e5`) after an
