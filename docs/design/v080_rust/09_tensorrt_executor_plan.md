@@ -1,6 +1,6 @@
 # v0.8.0 plan 09: the TensorRT executor inside the Rust frame engine
 
-Status: **plan only; nothing here is built.** Written 10 Dec 2026 on `int/v080` at `1c26b2a5ca` from the owner's decision
+Status: **built. Built: the TensorRT executor lanes, merged. Open: none.** Written 10 Dec 2026 on `int/v080` at `1c26b2a5ca` from the owner's decision
 of 10 Dec 2026, revised the same day with the owner's answers to section 14 (full runtime baked into our image, TensorRT
 the install default, `auto` preferring TensorRT on every card). A fresh implementation agent executes it from this file plus the files it names. Paths are under
 `engine/crates/` unless they start at the repository root or with `docs/`, `export/`, `scripts/`, `docker/`, `tests/`.

@@ -1,6 +1,6 @@
 # v0.8.0 plan 14: tracker identity: appearance re-identification by the search encoder, per-shape tracking profiles, more association modes, and a side-by-side tracker comparison
 
-Status: **plan only; lanes TK1 and TK7a started 12 Dec 2026, nothing else is built.** Written 11 Dec 2026 on
+Status: **open. Built: TK1 to TK7 and TK11, merged. Open: TK8b and TK9, planned in plan 23.** Written 11 Dec 2026 on
 `int/v080` at `4d41f54ac7` (lane `v8-tracker-plan`); **updated 12 Dec 2026 on `int/v080` at `6bef0dc7a3`** (all of
 plan 13's lanes merged: VC3 `tasks_version` 2 and `LoadModel`, VC4a/b pose, VC7 kept stills and `video_still_boxes`,
 VC8 prompts; plan 12's F1, F2 and F3 merged; the plate names renamed) with the owner's additions of 11 and 12 Dec and

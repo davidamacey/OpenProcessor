@@ -1,5 +1,7 @@
 # Plan 20: test integrity (v0.8 finish)
 
+Status: **partly built.** Built: the test-integrity lanes, merged. Open: the full round (plan 21 C8), and about 90 `tests/db` files still on local plan helpers.
+
 Owner, 13 Dec 2026: this repository does GPU processing, so the GPU tests are critical, and the CPU and every
 other test too. No failed, missing, skipped or not-properly-run test anywhere. Fix properly, no shortcuts, and
 the gates must stop it coming back.

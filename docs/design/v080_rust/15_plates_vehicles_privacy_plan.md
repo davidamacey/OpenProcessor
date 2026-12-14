@@ -5,7 +5,7 @@
 following, `library_following`, `following_alerts` or PV6 in this file describes that later work, not this release. PV6
 does not run. The tables of 4.8 exist from PV0's migration but nothing writes them.
 
-Status: **plan only; nothing here is built.** Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
+Status: **open. Built: the plates and vehicles work, merged. Open: PV6 (vehicle following) and the following halves of PV7 and PV9, planned in plan 23 (F10 and F11).** Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
 `.claude/worktrees/int-v080`), from the owner's ask of 12 Dec; fix pass the same day after the independent review
 and the owner's answers (section 11), names re-checked at `5071fba776` (no `src/` change since `6bef0dc7a3`). Second
 amendment the same day from the owner's answers on shares and video (section 11, rows 9 and 10): everything that goes to

@@ -1,6 +1,6 @@
 # Plain plate names: retire the "identity text" vocabulary
 
-Status: plan, 11 December 2026. Nothing here is built yet. Base: `int/v080` at `f530699708`, lane branch
+Status: **built and merged.** Written 11 December 2026. Base: `int/v080` at `f530699708`, lane branch
 `lane/v8-plate-names`. Written for a Sonnet implementer with no conversation memory: every name below was
 read from the code at that commit. Run all Python through `<worktree>/.venv/bin/python` (a link to the main
 checkout's venv); never `pip install`, never Docker, a database or a GPU in the lane.

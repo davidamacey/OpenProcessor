@@ -1,6 +1,6 @@
 # Library-only installs: keep the card memory manageable (plan, 12 Dec 2026)
 
-Status: plan, in progress. The owner asked on 12 Dec that the model sizes be manageable
+Status: **built.** The owner asked on 12 Dec that the model sizes be manageable
 for library-only installs where possible. Branch to code on: `int/v080` (HEAD `17f01df035` when this was written).
 Rust lives in `engine/` (not `native/`).
 

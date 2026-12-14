@@ -1,6 +1,6 @@
 # v0.8.0 plan 05: video and detector speed
 
-Status: **plan only; nothing here is built.** Written 9 Dec 2026 on `int/v080` at `7bb1a522e0`, updated after the
+Status: **built. Built: the video lanes (E2, F1) and the photo detector speed work, merged. Open: the bench rows, in plan 21's close-out.** Written 9 Dec 2026 on `int/v080` at `7bb1a522e0`, updated after the
 merge of v8-video-perf (`9edc9bdad5`), then revised the same day after two independent reviews (one of this plan,
 one end to end of the video code), the merge of v8-track-speed (`a0f513a948`) and the merge of v8-fp16-tol (the FP16
 kernel limits as one derived bound, 04_kernel_lessons "FP16 limits"). Lanes running at the revision: v8-gate2,

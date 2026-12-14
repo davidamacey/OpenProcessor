@@ -1,6 +1,6 @@
 # v0.8.0 plan 06: the video GPU pipeline
 
-Status: **plan only; nothing here is built.** Written 9 Dec 2026 on `int/v080` at `a0f513a948` (after the merge of
+Status: **built. Built: the video GPU pipeline lanes, merged. Open: the video-versus-DeepStream gate and F2 and F3, which run only on evidence.** Written 9 Dec 2026 on `int/v080` at `a0f513a948` (after the merge of
 lane v8-track-speed). It is an independent design for the video path. It was formed from the code, two Nsight
 profiles and primary documentation first, and only then compared with
 [05_video_and_detector_speed_plan.md](05_video_and_detector_speed_plan.md) and its two reviews (section 6). Where

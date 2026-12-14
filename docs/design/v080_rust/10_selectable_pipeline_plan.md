@@ -1,6 +1,6 @@
 # Selectable processing: run only the stages a library or project needs, and measure each one
 
-Status: **open, plan only; nothing built.** Written 2026-12-10 on `int/v080` at `15dbd8457` after the owner's
+Status: **built. Built: the selectable pipeline (P1 to P5, presets incl. Like Immich), merged. Open: none.** Written 2026-12-10 on `int/v080` at `15dbd8457` after the owner's
 request of 10 Dec. A fresh implementation agent with no memory of the planning conversation can execute it from
 this file alone. Paths are relative to the repository root. Find code by symbol, because line numbers drift. Marks:
 **[E]** read in the code or measured, **[P]** this plan's design, **[U]** unknown until a lane checks it.

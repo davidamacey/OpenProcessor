@@ -1,6 +1,6 @@
 # v0.8.0 plan 06b: the staged per-video pipeline (design note for lane D1)
 
-Status: **design only; nothing here is built.** Written 9 Dec 2026 on `int/v080` at `eea1621d65` (after lane A1
+Status: **built. Built: the stage design its video lanes follow, merged. Open: nothing in this note.** Written 9 Dec 2026 on `int/v080` at `eea1621d65` (after lane A1
 merged) by lane v8-stages-design, as the note that [06a](06a_video_lanes_and_order.md) card D1 `v8-vp-stages` asks
 for before D1 may code. Revised 10 Dec 2026 by lane v8-06b-fix after the independent Opus review of this note
 (3 blocking, 14 should-fix, 10 nits; private scratch of the coordinator): each shown frame is now ticketed inside

@@ -1,5 +1,7 @@
 # Plan 11: build once, test once (v0.8 finish)
 
+Status: **built.** Built: the round runner and the test tiers, merged. Open: none.
+
 Owner, 11 Dec: the work is slow because the same builds and tests run again and again; find a way to code,
 build and test without repeating them, so the image pipeline (FP16, native kernels, TensorRT) reaches the
 deployment comparisons quickly. No shortcuts: every check still runs, once, on the tree it proves.
