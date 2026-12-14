@@ -1,5 +1,4 @@
 # path	uncovered sites	reason (see check_plan_coverage.py)
-src/db/repos/accounts.py	1	revoke_user_keys: its UPDATE of api_keys by user_key reads the table in full (ix_api_keys_user_created is partial on kind = 'person'); a product defect reported to the coordinator, its plan test follows the fix
 src/db/repos/backup_databases.py	1	create_statement is CREATE DATABASE, a utility statement EXPLAIN refuses; no plan exists to test
 src/db/repos/backup_runs.py	7	utility statements EXPLAIN refuses (ALTER DATABASE in set_allow_connections and swap_databases, DROP DATABASE, TRUNCATE, ALTER TABLE ... TRIGGER, GRANT and REVOKE in apply_grants); no plan exists to test
 src/db/repos/bakeoff.py	1	active_bakeoffs: its read of the active jobs (queued, running, paused, cancelling) has no index that holds that set (ix_jobs_live holds running and cancelling, ix_jobs_open lacks cancelling), so it reads jobs in full; a product defect reported to the coordinator, its plan test follows the fix
