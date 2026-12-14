@@ -622,6 +622,18 @@ async def test_a_cancelled_scan_changes_nothing(pg: PgDatabase, folder: Path) ->
 # --- the repoint against the erasure chunk, in both orders -------------------------------------
 
 
+async def _until_a_session_waits_on_a_lock(pg: PgDatabase) -> None:
+    """Wait (bounded) until a backend of this database is blocked on a lock, the state both orders of
+    the repoint/erase race need before they assert."""
+    async with asyncio.timeout(TIMEOUT_S):
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            while not conn.execute(
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = %s",
+                (pg.settings.name,),
+            ).fetchone():
+                await asyncio.sleep(0.02)
+
+
 def _locked_repoint(world: World, key: str, new: str) -> int:
     async def go() -> int:
         async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
@@ -682,7 +694,7 @@ def test_an_erase_chunk_holding_the_photo_makes_the_repoint_wait_and_find_nothin
     async def lock_items_then_repoint(session: Any, keys: Any) -> Any:
         locked = await original(session, keys)  # the chunk holds its photos
         worker.start()
-        await asyncio.sleep(1.0)  # the repoint is now waiting on the photo lock
+        await _until_a_session_waits_on_a_lock(pg)  # the repoint is waiting on the photo lock
         return locked
 
     monkeypatch.setattr(runner, 'lock_items', lock_items_then_repoint)
@@ -729,7 +741,7 @@ def test_a_repoint_holding_the_photo_makes_the_erase_wait_and_see_the_new_key(
                     seen.append(rows[0].storage_key)
 
             waiter = asyncio.create_task(erase_side())
-            await asyncio.sleep(1.0)
+            await _until_a_session_waits_on_a_lock(pg)
             assert not waiter.done(), 'the erase waits for the repoint transaction'
         await waiter
 
