@@ -19,3 +19,62 @@ store-failure-output = true
 # Every test nextest did not run is a <testcase> with a <skipped> child (the default, "none", leaves an ignored
 # test out of the report: https://nexte.st/docs/machine-readable/junit/, added in 0.9.143), so the verdict sees it.
 report-skipped = "all"
+
+
+# The profiles of the other Rust tiers of the test round (scripts/test/tiers.toml; plan 20 decision 7). Each one writes
+# its JUnit file with the ignored and skipped tests listed (https://nexte.st/docs/machine-readable/junit/), so the
+# verdict compares what nextest listed with what it ran; the card and database profiles run one test at a time.
+
+[profile.host]
+slow-timeout = { period = "120s", terminate-after = 10 }
+failure-output = "immediate-final"
+
+[profile.host.junit]
+path = "junit.xml"
+store-success-output = true
+store-failure-output = true
+report-skipped = "all"
+
+[profile.host-data]
+test-threads = 1
+slow-timeout = { period = "120s", terminate-after = 10 }
+failure-output = "immediate-final"
+
+[profile.host-data.junit]
+path = "junit.xml"
+store-success-output = true
+store-failure-output = true
+report-skipped = "all"
+
+[profile.db]
+test-threads = 1
+slow-timeout = { period = "120s", terminate-after = 10 }
+failure-output = "immediate-final"
+
+[profile.db.junit]
+path = "junit.xml"
+store-success-output = true
+store-failure-output = true
+report-skipped = "all"
+
+[profile.s3-tests]
+test-threads = 1
+slow-timeout = { period = "120s", terminate-after = 10 }
+failure-output = "immediate-final"
+
+[profile.s3-tests.junit]
+path = "junit.xml"
+store-success-output = true
+store-failure-output = true
+report-skipped = "all"
+
+[profile.stack-tests]
+test-threads = 1
+slow-timeout = { period = "120s", terminate-after = 10 }
+failure-output = "immediate-final"
+
+[profile.stack-tests.junit]
+path = "junit.xml"
+store-success-output = true
+store-failure-output = true
+report-skipped = "all"
