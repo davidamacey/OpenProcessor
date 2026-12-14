@@ -69,8 +69,6 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
 # 422 and prove nothing about the route. The cell key is `z/x/y`.
 READ_QUERIES: dict[tuple[str, str], dict[str, dict[str, str]]] = {
     ('GET', '/map/cells'): {'params': {'zoom': '4'}},
-    # a kept still is named by the time of its frame; the video is a foreign id here, so the answer is a 404
-    ('GET', '/library/videos/{image_id}/still'): {'params': {'t_ms': '1000'}},
 }
 
 # Reads that name an item of the record (a 32-hex wire id, ``crop_wire_id``), and which one: item 4
