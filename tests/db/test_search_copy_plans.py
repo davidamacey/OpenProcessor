@@ -16,10 +16,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, library, neighbour
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import plan_of
 
 from src.db.repos.search_copy import _REFRESH, HOLDING_OBJECT_TEXT
 
@@ -64,14 +63,7 @@ def test_the_refresh_reads_the_box_readings_of_a_photo_by_the_item_and_box_index
     planner: Any,
 ) -> None:
     conn, project = planner
-    compiled = _REFRESH.compile(dialect=postgresql.psycopg.dialect())
-
-    plan = '\n'.join(
-        r[0]
-        for r in app_explain(
-            conn, 'EXPLAIN ' + str(compiled), {**compiled.params, 'keys': KEYS}, project=project
-        ).fetchall()
-    )
+    plan = plan_of(conn, _REFRESH, {'keys': KEYS}, project=project)
 
     assert 'ix_items_photo_key' in plan, plan
     assert 'uq_box_state_item_box' in plan, plan
@@ -83,13 +75,9 @@ def test_the_purge_count_of_documents_holding_a_reading_reads_the_keys_and_the_b
     planner: Any,
 ) -> None:
     conn, project = planner
-    compiled = HOLDING_OBJECT_TEXT.compile(dialect=postgresql.psycopg.dialect())
-    params = {**compiled.params, 'keys': KEYS, 'items': [1, 2, 3], 'project': project}
+    params = {'keys': KEYS, 'items': [1, 2, 3], 'project': project}
 
-    plan = '\n'.join(
-        r[0]
-        for r in app_explain(conn, 'EXPLAIN ' + str(compiled), params, project=project).fetchall()
-    )
+    plan = plan_of(conn, HOLDING_OBJECT_TEXT, params, project=project)
 
     assert 'pk_photo_search' in plan, plan
     assert 'ix_items_photo_key' in plan, plan

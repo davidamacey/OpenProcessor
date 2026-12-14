@@ -17,6 +17,7 @@ import pytest
 from _app_plan import as_app
 from _plan_seed import analyse
 from _research_seed import ensure_model_version, make_project, make_space
+from _site_plan import plan_of
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.embedding_reindex_runs import relist_outcomes_statement
@@ -77,9 +78,7 @@ def _statement(spaces: list[uuid.UUID]) -> str:
 
 def test_the_outcomes_of_a_tick_are_read_by_the_space_index_and_the_job_key(planner) -> None:
     conn, project, spaces = planner
-    with as_app(conn, project) as app:
-        rows = app.execute('EXPLAIN (ANALYZE, TIMING OFF) ' + _statement(spaces)).fetchall()
-    found = '\n'.join(r[0] for r in rows)
+    found = plan_of(conn, relist_outcomes_statement(spaces, PER_SPACE), project=project)
     assert 'Seq Scan on embedding_reindex_runs' not in found, found
     assert 'Seq Scan on jobs' not in found, found
     assert 'ix_embedding_reindex_runs_relist' in found, found

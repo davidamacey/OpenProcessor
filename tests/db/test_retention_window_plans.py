@@ -10,13 +10,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_profile, make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, compiled, plan_nodes
 
 from src.db.models.datasets import LabelOperation
 from src.db.repos.near_dup import prune_runs_statement
@@ -59,22 +57,6 @@ def seeded(pg):
         yield conn, project
 
 
-def _plan(conn: Any, project: Any, statement: Any) -> list[dict[str, Any]]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + str(compiled), compiled.params, project=project
-    ).fetchone()[0]
-    return raw if isinstance(raw, list) else json.loads(raw)
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 @pytest.mark.parametrize(
     ('relation', 'build'),
     [
@@ -91,14 +73,13 @@ def test_the_retention_delete_ranks_the_projects_rows_by_index_without_offset(
     seeded, relation, build
 ) -> None:
     conn, project = seeded
-    plan = _plan(conn, project, build(project))
-    nodes = list(_nodes(plan[0]['Plan']))
+    # ``plan_nodes`` explains as the application role, which refuses a plan with a JIT section
+    nodes = plan_nodes(conn, Statement(*compiled(build(project))), project)
     scans = [
         n for n in nodes if n.get('Relation Name') == relation and n['Node Type'] != 'ModifyTable'
     ]
-    assert scans, plan
-    assert any(n['Node Type'] == 'WindowAgg' for n in nodes), plan
+    assert scans, nodes
+    assert any(n['Node Type'] == 'WindowAgg' for n in nodes), nodes
     for node in scans:
-        assert node['Node Type'] != 'Seq Scan', plan
-    assert 'JIT' not in plan[0], plan
-    assert 'OFFSET' not in json.dumps(plan).upper(), plan
+        assert node['Node Type'] != 'Seq Scan', nodes
+    assert 'OFFSET' not in json.dumps(nodes).upper(), nodes
