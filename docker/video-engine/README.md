@@ -2,7 +2,7 @@
 
 The video engine (`engine/video_engine/`, C++ on DeepStream 9.2 Service Maker) analyses many videos at
 once on one card and streams each video's stills, boxes and ended tracks back over gRPC. This folder
-holds its image: `Dockerfile` (stages `build`, `test`, `runtime`) and `entrypoint.sh`.
+holds its image: `Dockerfile` (stages `build`, `test-run`, `test`, `test-results`, `runtime`) and `entrypoint.sh`.
 
 **The image is built locally and never pulled or pushed.** It stands on NVIDIA's DeepStream container,
 whose licence governs redistribution (see `docs/research/video_engine.md`, Licence, and
@@ -17,11 +17,16 @@ From the repository root:
 make video-engine-image                       # compose build of video-engine-0 (the dev overlay holds the build)
 
 docker build -f docker/video-engine/Dockerfile --build-context engine_src=engine/video_engine \
-  --target test -t op-video-engine-test:local docker/video-engine      # the unit tests (no GPU)
+  --target test -t op-video-engine-test:local docker/video-engine      # the unit tests (no GPU); fails when one fails
+
+docker build -f docker/video-engine/Dockerfile --build-context engine_src=engine/video_engine \
+  --target test-results --output type=local,dest=out/video-engine-ctest docker/video-engine
+# the same tests, never failing the build: out/video-engine-ctest/ctest.xml is ctest's JUnit file (every case,
+# passed or failed) and ctest.exit its exit code; the test round (scripts/test/round.sh) builds this target
 ```
 
 The base image is pinned by digest (`ARG DS_BASE`). The `build` stage compiles with clang-tidy on; the
-`test` stage runs `ctest` (no test needs a GPU). The `runtime` stage holds the binary, the parser
+`test-run` stage runs `ctest` (no test needs a GPU). The `runtime` stage holds the binary, the parser
 library, the configs and the entrypoint, and runs as uid 10001. Nothing walks the GStreamer registry
 during a build: a plugin that fails to load without a GPU would be blacklisted into the image for good.
 
