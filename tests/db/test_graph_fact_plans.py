@@ -9,14 +9,12 @@ refuses one).
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import _graph_plan as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled
 
 from src.db.repos import graph_fact_reads as reads
 
@@ -48,59 +46,44 @@ def seeded(pg):
         yield conn, mine, theirs
 
 
-def _plan(conn: Any, project: Any, statement: Any, **params: Any) -> dict[str, Any]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
-        conn,
-        'EXPLAIN (ANALYZE, FORMAT JSON) ' + str(compiled),
-        {**compiled.params, **params},
-        project=project,
-    ).fetchone()[0]
-    return (raw if isinstance(raw, list) else json.loads(raw))[0]['Plan']
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _scans(plan: dict[str, Any], relation: str = 'entity_relations') -> list[dict[str, Any]]:
-    return [n for n in _nodes(plan) if n.get('Relation Name') == relation]
+def _sent(statement: Any, **params: Any) -> list[Statement]:
+    return [Statement(*compiled(statement, params))]
 
 
 def test_g13_often_with_reads_one_persons_with_rows_by_index(seeded) -> None:
     conn, mine, _theirs = seeded
-    plan = _plan(
-        conn,
-        mine.project,
+    sent = _sent(
         reads.OFTEN_WITH_SQL,
         p=mine.project,
         person=mine.persons[5],
         excluded=[mine.persons[250]],
         n=6,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 2 * DEGREE, plan
-    assert 'JIT' not in json.dumps(plan)
+    check(
+        conn,
+        sent,
+        mine.project,
+        never_scanned=('entity_relations',),
+        bounded={'entity_relations': 2 * DEGREE},
+    )
 
 
 def test_g14_the_groups_of_a_person_probe_each_groups_members_once(seeded) -> None:
     conn, mine, _theirs = seeded
-    plan = _plan(
-        conn,
-        mine.project,
+    sent = _sent(
         reads.GROUPS_OF_PERSON_SQL,
         p=mine.project,
         person=mine.persons[3],
         excluded=[mine.persons[250]],
         n=10,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * GROUPS * SIZE, plan
-    assert 'JIT' not in json.dumps(plan)
+    check(
+        conn,
+        sent,
+        mine.project,
+        never_scanned=('entity_relations',),
+        bounded={'entity_relations': 4 * GROUPS * SIZE},
+    )
 
 
 def test_the_members_of_a_few_groups_are_the_primary_key_prefix(seeded) -> None:
@@ -112,16 +95,22 @@ def test_the_members_of_a_few_groups_are_the_primary_key_prefix(seeded) -> None:
             (mine.project,),
         ).fetchall()
     ]
-    plan = _plan(conn, mine.project, reads.GROUP_MEMBERS_SQL, p=mine.project, groups=groups)
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * len(groups) * SIZE, plan
-    assert 'JIT' not in json.dumps(plan)
+    check(
+        conn,
+        _sent(reads.GROUP_MEMBERS_SQL, p=mine.project, groups=groups),
+        mine.project,
+        never_scanned=('entity_relations',),
+        bounded={'entity_relations': 4 * len(groups) * SIZE},
+    )
 
 
 def test_the_labels_of_a_set_of_entities_are_primary_key_probes(seeded) -> None:
     conn, mine, _theirs = seeded
     keys = mine.persons[:12]
-    plan = _plan(conn, mine.project, reads.ENTITY_LABELS_SQL, p=mine.project, keys=keys)
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan, 'entities')), plan
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan, 'place_details')), plan
-    assert rows_read(plan, 'entities') <= 2 * len(keys), plan
+    check(
+        conn,
+        _sent(reads.ENTITY_LABELS_SQL, p=mine.project, keys=keys),
+        mine.project,
+        never_scanned=('entities', 'place_details'),
+        bounded={'entities': 2 * len(keys)},
+    )

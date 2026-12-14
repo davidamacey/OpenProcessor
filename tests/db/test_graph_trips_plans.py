@@ -9,14 +9,10 @@ primary-key probe of the shared ``geo_places``.
 
 from __future__ import annotations
 
-import json
-from typing import Any
-
 import _graph_plan as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled, plan_nodes, plan_of, reads_by_index, run
 
 from src.db.repos import graph_reads, library_events
 from src.domain.graph_places import GAZETTEER_KINDS
@@ -64,63 +60,45 @@ def seeded(pg):
         yield conn, mine, mine_trips
 
 
-def _plan(conn: Any, project: Any, statement: Any, **params: Any) -> dict[str, Any]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
-        conn,
-        'EXPLAIN (ANALYZE, FORMAT JSON) ' + str(compiled),
-        {**compiled.params, **params},
-        project=project,
-    ).fetchone()[0]
-    return (raw if isinstance(raw, list) else json.loads(raw))[0]['Plan']
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 def test_g19_the_trip_places_are_read_by_index_for_the_trips_asked_for(seeded) -> None:
     conn, mine, trips = seeded
-    plan = _plan(
-        conn,
-        mine.project,
-        graph_reads.TRIP_PLACES_SQL,
-        p=mine.project,
-        trips=trips[:ASKED],
-        kinds=list(GAZETTEER_KINDS),
-    )
+    params = {
+        'p': mine.project,
+        'trips': trips[:ASKED],
+        'kinds': list(GAZETTEER_KINDS),
+    }
+    plan = plan_of(conn, graph_reads.TRIP_PLACES_SQL, params, project=mine.project)
     for relation in ('event_details', 'entity_relations', 'place_details'):
-        scans = [n for n in _nodes(plan) if n.get('Relation Name') == relation]
-        assert scans, (relation, plan)
-        assert all(n['Node Type'] != 'Seq Scan' for n in scans), (relation, plan)
+        reads_by_index(plan, relation)
     # 25 trips of 20 events: the events, their at rows and the within rows, never the 3,000 events of the library
     events = ASKED * PER_TRIP
-    assert rows_read(plan, 'event_details') <= 2 * events, plan
-    assert rows_read(plan, 'entity_relations') <= 6 * events, plan
+    check(
+        conn,
+        [Statement(*compiled(graph_reads.TRIP_PLACES_SQL, params))],
+        mine.project,
+        never_scanned=('event_details', 'entity_relations', 'place_details'),
+        bounded={'event_details': 2 * events, 'entity_relations': 6 * events},
+    )
 
 
 def test_g19_the_trip_places_answer_the_trips_of_the_project_only(seeded) -> None:
     conn, mine, trips = seeded
-    plan = _plan(
-        conn,
-        mine.project,
-        graph_reads.TRIP_PLACES_SQL,
-        p=mine.project,
-        trips=trips[:ASKED],
-        kinds=list(GAZETTEER_KINDS),
+    params = {'p': mine.project, 'trips': trips[:ASKED], 'kinds': list(GAZETTEER_KINDS)}
+    found, plans = run(
+        conn, mine.project, lambda session: session.execute(graph_reads.TRIP_PLACES_SQL, params)
     )
-    assert plan['Actual Rows'] >= ASKED
-    assert 'JIT' not in json.dumps(plan)
+    assert len(found.all()) >= ASKED
+    assert len(plans) == 1
 
 
 def test_the_town_country_is_a_primary_key_probe(seeded) -> None:
     conn, mine, _trips = seeded
-    plan = _plan(conn, mine.project, library_events.TOWN_COUNTRY_SQL, id=9_000_100)
-    scans = [n for n in _nodes(plan) if n.get('Relation Name') == 'geo_places']
+    statement = Statement(*compiled(library_events.TOWN_COUNTRY_SQL, {'id': 9_000_100}))
+    scans = [
+        n
+        for n in plan_nodes(conn, statement, mine.project)
+        if n.get('Relation Name') == 'geo_places'
+    ]
     assert scans
-    assert all(n['Node Type'] in {'Index Scan', 'Index Only Scan'} for n in scans), plan
-    assert rows_read(plan, 'geo_places') <= 1, plan
+    assert all(n['Node Type'] in {'Index Scan', 'Index Only Scan'} for n in scans), scans
+    check(conn, [statement], mine.project, bounded={'geo_places': 1})
