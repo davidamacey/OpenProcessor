@@ -5,7 +5,7 @@
 //! once under `OP_FRAME_ENGINE_ENCODER_PRECISION=auto` (FP16 on compute capability 8.0 and newer) and
 //! once under `fp32`, and the same planar `uint8` batch is run through both. The session of `auto`
 //! must be the FP16 one (`rows_precision`), its embeddings must differ from FP32's (it is another
-//! program) and agree with them at cosine 0.999 or better for every image, and no image may fail as
+//! program) and agree with them at the `embedding` cosine bar of `engine/kernels/precision_bars.toml` (0.999) or better for every image, and no image may fail as
 //! not finite in FP16 (`op_frame_engine_model_fp16_non_finite` stays 0).
 //!
 //! The committed tiny PE fixture needs nothing; `OP_FP16_PE_DIR` (a converted `pe` folder, 336 and
@@ -33,12 +33,12 @@ use gpu_frame::{Context, DeviceCap, DeviceRange, FramePool, Stream};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_nn::net::fp16::Precision;
+use gpu_parity::bars::precision_bars;
 use gpu_runtime::{
     CudaDevice, DeviceBackend, DeviceSelection, EvictingGovernor, LoadContext, ModelId, NoSink,
     PinnedPool, VramBudget, WeightStore,
 };
 
-const COSINE_BAR: f64 = 0.999;
 const IMAGES: usize = 4;
 
 struct Card {
@@ -166,7 +166,8 @@ fn agree(card: &Card, dir: &Path, side: usize) {
     for i in 0..IMAGES {
         let c = cosine(&full[i * dim..(i + 1) * dim], &half[i * dim..(i + 1) * dim]);
         eprintln!("pe {side} image {i}: cosine {c:.6}");
-        assert!(c >= COSINE_BAR, "image {i}: cosine {c} below {COSINE_BAR}");
+        let bar = precision_bars().embedding.cosine_min;
+        assert!(c >= bar, "image {i}: cosine {c} below {bar}");
     }
     let by = ByModel {
         model: "pe-Fp16".to_owned(),
