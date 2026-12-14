@@ -31,7 +31,7 @@ NEIGHBOUR_MODELS = 20_000
 def _models(conn: Any, project: uuid.UUID, count: int) -> None:
     conn.execute(
         'INSERT INTO models (project_id, name, version, origin, family, task, labels, '
-        "artifact_storage_key, created_by) SELECT %s, 'm' || (n %% 50), n / 50 + 1, 'trained', 'yolo', "
+        "artifact_storage_key, created_by) SELECT %s, 'm' || mod(n, 50), n / 50 + 1, 'trained', 'yolo', "
         "'detect', ARRAY['a'], 'models/' || n, 'plan' FROM generate_series(1, %s) n",
         (project, count),
     )
@@ -117,7 +117,7 @@ def uploads(world):
     conn, *_ = world
     conn.execute(
         'INSERT INTO models (project_id, name, version, origin, family, task, labels, '
-        "artifact_storage_key, created_by) SELECT NULL, 'up' || (n %% 50), n / 50 + 1, 'uploaded', "
+        "artifact_storage_key, created_by) SELECT NULL, 'up' || mod(n, 50), n / 50 + 1, 'uploaded', "
         "'yolo', 'detect', ARRAY['a'], 'models/up/' || n, 'plan' FROM generate_series(1, 2000) n"
     )
     conn.execute('ANALYZE models')

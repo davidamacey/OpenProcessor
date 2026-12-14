@@ -100,7 +100,7 @@ async def test_s18_the_notification_functions_read_and_write_by_their_keys(world
             await notifications.switch_off_by_hash(session, b'\x03' * 32)
             capture.step('the shares an email names', 'uq_album_shares_share_id')
             await notifications.share_facts(session, [uuid.uuid4()])
-            capture.step('the names of people', 'ZZZ')
+            capture.step('the names of people', 'uq_users_id')
             await notifications.display_names(session, [uuid.uuid4()])
     check_captured(
         world['conn'],

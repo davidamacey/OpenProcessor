@@ -515,23 +515,28 @@ async def test_the_functions_of_a_refresh_write_the_photo_and_its_state_by_prima
     keys = [r[0] for r in conn.execute(
         'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 3', (project,)
     )]  # fmt: skip
-    content = PhotoContent(
-        imohash=b'\x01' * 16,
-        content_sha256=b'\x02' * 32,
-        size_bytes=3,
-        width=4,
-        height=5,
-        frame=1,
-        decode_route='gpu',
-        source_version='1:2',
-    )
+
+    def content(n: int) -> PhotoContent:
+        return PhotoContent(
+            imohash=bytes([n]) * 16,
+            content_sha256=bytes([n]) * 32,
+            size_bytes=3,
+            width=4,
+            height=5,
+            frame=1,
+            decode_route='gpu',
+            source_version='1:2',
+        )
+
     primary = ('pk_photos', 'ix_photos_project_photo')
     with capturing() as capture:
         async with undone_session(project) as session:
             capture.step('the contents of a group', primary)
-            await update_photo_contents(session, project, [(k, content) for k in keys[:2]])
+            await update_photo_contents(
+                session, project, [(k, content(0xA0 + i)) for i, k in enumerate(keys[:2])]
+            )
             capture.step('the hash of one photo', primary)
-            await photos.set_content_sha256(session, keys[2], b'\x03' * 32)
+            await photos.set_content_sha256(session, keys[2], b'\xb3' * 32)
             capture.step('is the project a library', ('pk_projects', 'projects_pkey'))
             await photo_state.is_library(session, project)
             capture.step('the states of erased photos', 'pk_photo_state')

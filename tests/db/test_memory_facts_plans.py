@@ -273,13 +273,13 @@ async def test_the_two_fact_builders_read_the_member_keys_and_the_face_keys(memo
     capture = Capture()
     capture.statement(
         'places_sql',
-        'pk_membership_state|ix_membership_state_weight',
+        ('pk_membership_state', 'ix_membership_state_weight'),
         title_reads.places_sql(where),
         params,
     )
     capture.statement(
         'people_sql',
-        'pk_membership_state|ix_membership_state_weight',
+        ('pk_membership_state', 'ix_membership_state_weight'),
         title_reads.people_sql(where),
         params,
     )
