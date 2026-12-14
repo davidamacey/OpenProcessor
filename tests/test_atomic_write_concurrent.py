@@ -42,6 +42,8 @@ def _run(target: Path, procs: int) -> list[int]:
     return results
 
 
+# Spawned processes write one file in turn: 103 s at 16 workers on a host at load 90, too near the unit default.
+@pytest.mark.timeout(400)
 def test_concurrent_writers_raise_nothing(tmp_path: Path) -> None:
     target = tmp_path / 'job' / 'state.json'
     target.parent.mkdir()
