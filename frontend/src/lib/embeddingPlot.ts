@@ -157,6 +157,8 @@ export function colourForIndex(index: number): string {
   return PALETTE[((index % PALETTE.length) + PALETTE.length) % PALETTE.length]!;
 }
 
+/** The palette length, for the wrap spec.
+ *  @internal */
 export const PALETTE_SIZE = PALETTE.length;
 
 /** How a point is painted: dimmed when the filter leaves it out, or when others are selected. */

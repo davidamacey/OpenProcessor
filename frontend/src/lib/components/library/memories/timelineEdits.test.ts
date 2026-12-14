@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineDocument, TimelineShot } from '$contracts/ts/libraryWire';
-import { FIRST_TRACK_MIX, moveShot, orderOf, withTrack } from './timelineEdits';
+import { FIRST_TRACK_MIX, moveShot, withTrack } from './timelineEdits';
 
 const shot = (i: number): TimelineShot => ({
   image_id: `p${i}`,
@@ -28,7 +28,7 @@ const doc = (music: TimelineDocument['music'] = null): TimelineDocument => ({
 describe('moving a photo', () => {
   it('shifts the photos between and leaves every slot its own time', () => {
     const moved = moveShot(doc(), 3, 1);
-    expect(orderOf(moved)).toEqual(['p0', 'p3', 'p1', 'p2']);
+    expect(moved.items.map((s) => s.image_id)).toEqual(['p0', 'p3', 'p1', 'p2']);
     expect(moved.items.map((s) => s.start_s)).toEqual([3, 5, 7, 9]);
     expect(moved.items.map((s) => s.duration_s)).toEqual(
       doc().items.map((s) => s.duration_s),

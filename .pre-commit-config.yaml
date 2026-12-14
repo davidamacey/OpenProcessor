@@ -329,6 +329,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^frontend/(src|scripts|static)/|^frontend/(knip\.json|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
+      # The second knip question (https://knip.dev/features/production-mode): with only the code that ships
+      # counted, an export or a file that only tests reach is reported. Its own config, because one pattern
+      # without `!` in `project` turns production mode off; the reasons for each exception are in it.
+      - id: frontend-knip-production
+        name: frontend knip --production (exports and files only tests use)
+        entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/knip --production -c knip.production.jsonc'
+        language: system
+        pass_filenames: false
+        files: ^frontend/(src|static)/|^frontend/(knip\.production\.jsonc|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
 
       # Frontend twin of the Python complexity ratchet. Scans only the staged files (~2 s)
       # and checks only their baseline entries; the config adds ESLint's `complexity` (15).

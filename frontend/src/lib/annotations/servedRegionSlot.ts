@@ -143,7 +143,7 @@ export const REGION_WIRE_CAPABILITIES: Pick<
 
 /**
  * Box geometry/state/text writes (`putRegionBoxes`/`patchRegionBox`/
- * `putBatchRegions`/`postBatchBoxState`, `api.ts`) are called directly by
+ * `postBatchBoxState`, `api.ts`) are called directly by
  * `multiBoxRegionController`, never through `SlotSpec.endpoints`;
  * `patchMeta`/`batchStatus` are the whole-set status paths.
  */

@@ -60,11 +60,3 @@ export function isSlotTab(id: ReviewTab): id is SlotReviewTab {
 export function tabForQueue(queue: string | null): ReviewTab {
   return REVIEW_TABS.find((t) => t.endpointId === queue)?.id ?? queue ?? '';
 }
-
-/** `{API_PREFIX}/review/{endpointId}`: what `getReviewQueue` should call for a tab. */
-export function endpointForTab(
-  id: ReviewTab,
-  tabs: ReviewTabDef[] = REVIEW_TABS,
-): string {
-  return tabs.find((t) => t.id === id)?.endpointId ?? id;
-}

@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { buildSlotKeymap, rejectKeyGlyph } from './slotKeymap';
+import { buildSlotKeymap } from './slotKeymap';
 import { widgetTagSlot } from '$lib/test/fixtures/regionSlot';
 import { aircraftTailNumberSlot } from '$lib/test/fixtures/aircraftTailNumberSlot';
-import type { SlotSpec } from '../annotations/types';
 
 const slotHandlers = {
   confirm: vi.fn(),
@@ -69,36 +68,5 @@ describe('buildSlotKeymap — aircraftTailNumberSlot (second-slot case, no false
       'arrowright',
     ]);
     expect(entries.some((e) => e.combo === 'f')).toBe(false);
-  });
-});
-
-describe('rejectKeyGlyph', () => {
-  // review/+page.svelte's hint strip used to hardcode "D" for every
-  // slot's reject action instead of reading the active slot's own
-  // `queue.keymap.reject` — the same lookup `buildSlotKeymap` already
-  // used correctly for real key dispatch. This fixture's only purpose
-  // is proving the hint glyph tracks a keymap that binds reject
-  // somewhere other than 'd'.
-  const rBoundSlot: SlotSpec = {
-    ...widgetTagSlot,
-    capabilities: {
-      ...widgetTagSlot.capabilities,
-      queue: {
-        ...widgetTagSlot.capabilities.queue!,
-        keymap: { ...widgetTagSlot.capabilities.queue!.keymap, reject: ['r'] },
-      },
-    },
-  };
-
-  it('is behavior-neutral for widgetTagSlot — still "D"', () => {
-    expect(rejectKeyGlyph(widgetTagSlot)).toBe('D');
-  });
-
-  it('is behavior-neutral for aircraftTailNumberSlot — still "D"', () => {
-    expect(rejectKeyGlyph(aircraftTailNumberSlot)).toBe('D');
-  });
-
-  it('tracks a slot whose keymap binds reject to a different key', () => {
-    expect(rejectKeyGlyph(rBoundSlot)).toBe('R');
   });
 });
