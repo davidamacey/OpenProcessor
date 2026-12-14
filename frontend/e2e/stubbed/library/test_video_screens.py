@@ -195,3 +195,14 @@ def test_pressing_a_listed_moment_moves_the_player_to_it(stub, page, app_url):
         'document.querySelector("video") && Math.abs(document.querySelector("video").currentTime - 1.0) < 0.5',
         timeout=ACTION_TIMEOUT_MS,
     )
+
+
+def test_analyse_again_with_opens_its_dialog_on_the_video(stub, page, app_url):
+    serve_video_viewer(stub, state='done')
+    page.set_viewport_size(WIDTHS[0])
+    page.goto(f'{app_url}{VIEWER_URL}')
+    page.get_by_test_id('video-analyse-with').click()
+    dialog = page.get_by_test_id('analyse-dialog')
+    expect(dialog).to_contain_text('Analyze again with', timeout=ACTION_TIMEOUT_MS)
+    expect(dialog.get_by_role('button', name='Cancel')).to_be_visible()
+    stub.assert_fail_closed()

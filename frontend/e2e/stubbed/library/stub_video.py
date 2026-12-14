@@ -388,6 +388,8 @@ def serve_video(
     stub.on('GET', r'/library/videos/(vid-[0-9]+)$', one)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/people$', people)
+    # The "Analyze again with" dialog asks what a run would do before it starts one.
+    stub.on('POST', r'/library/videos/analyse/preview$', library_model('VideoAnalysePreview'))
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/plates$', plates)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/redaction', redaction)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/storyboard\.vtt$', storyboard)

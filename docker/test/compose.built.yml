@@ -11,11 +11,11 @@
 # list items). https://docs.docker.com/reference/compose-file/merge/
 services:
   verify-data-init:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
 
   db-migrate:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
     volumes: !override
       # the builtin engine seed reads /app/models; the image keeps its copy elsewhere
@@ -25,7 +25,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/verify-data/state/maintenance:ro
 
   harness-owner-email:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
 
   frame-engine:
     image: op-local/openprocessor-frame-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -42,7 +42,7 @@ services:
     build: !reset null
 
   api:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
@@ -54,7 +54,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
 
   jobs-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -64,7 +64,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   phone-ingest-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -73,7 +73,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   interactive-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -81,7 +81,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   periodic-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -91,7 +91,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
 
   backup-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -106,7 +106,7 @@ services:
       - ./compose.yml:/install/docker-compose.yml:ro
 
   jobs-beat:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -114,7 +114,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   assist-loop-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -123,7 +123,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   cluster-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -131,7 +131,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   library-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -142,7 +142,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
 
   library-scan-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -154,7 +154,7 @@ services:
 
   media-remux-worker:
     # the api image, as production runs it: FFmpeg (/opt/ffmpeg) makes the prepared versions
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -163,7 +163,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
 
   media-transcode-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -171,7 +171,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   media-analyse-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -179,7 +179,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   library-render:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -187,7 +187,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   arbiter-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -195,7 +195,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   trainer:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./fake_trainer.py:/opt/fake_trainer/fake_trainer.py:ro
       - ./fake_onnx.py:/opt/fake_trainer/fake_onnx.py:ro
@@ -204,7 +204,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   open-vocab-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -212,7 +212,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   autolabel-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -221,7 +221,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   export-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -229,7 +229,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   probe-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -237,7 +237,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   eval-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -245,7 +245,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
   detection-worker:
-    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data

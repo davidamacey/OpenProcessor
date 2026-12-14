@@ -77,17 +77,19 @@ cmd_test() {
             echo ""
             ;;
         full)
-            log_step "Running full test suite..."
+            log_step "Running the GPU-tier core route tests..."
             if [[ ! -x "$PROJECT_DIR/.venv/bin/python" ]]; then
                 log_error "$PROJECT_DIR/.venv/bin/python not found — create the venv first"
                 return 1
             fi
-            if [[ -f "$PROJECT_DIR/tests/test_full_system.py" ]]; then
-                "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/tests/test_full_system.py"
-            else
-                log_error "Test suite not found"
-                return 1
-            fi
+            local name
+            for name in OP_API OP_API_KEY OP_TEST_FACE_IMAGES; do
+                if [[ -z "${!name:-}" ]]; then
+                    log_error "$name is not set (see tests/gpu/test_gpu_core_routes.py)"
+                    return 1
+                fi
+            done
+            "$PROJECT_DIR/.venv/bin/python" -m pytest "$PROJECT_DIR/tests/gpu/test_gpu_core_routes.py" -q --no-cov -m gpu
             ;;
         visual)
             log_step "Running visual validation..."
@@ -95,12 +97,7 @@ cmd_test() {
                 log_error "$PROJECT_DIR/.venv/bin/python not found — create the venv first"
                 return 1
             fi
-            if [[ -f "$PROJECT_DIR/tests/validate_visual_results.py" ]]; then
-                "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/tests/validate_visual_results.py"
-            else
-                log_error "Visual validation script not found"
-                return 1
-            fi
+            "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/scripts/validation/render_visual_results.py"
             ;;
         *)
             log_error "Unknown test type: $test_type"

@@ -7,7 +7,7 @@ stage, the verifier fails closed on a planted wrong tensor, a wrong shape and a 
 form of the graph the engine does not build is refused by name (a changed GELU constant, a HardSigmoid of
 another slope, a resize by another factor, an operator nothing accounts for), and the neck's three parallel
 branches are folded exactly. The real ONNX files are also converted when they are on this machine
-(``PPOCR_DIR`` or the export cache); without them that test skips.
+(``PPOCR_DIR`` or the export cache); those tests carry the ``export`` marker and run in the export image.
 """
 
 # ruff: noqa: E402
@@ -296,10 +296,7 @@ def test_ctc_reading_merges_repeats_and_drops_blanks() -> None:
     assert ppocr.ctc_text(probs) == [2, 2, 3]
 
 
-@pytest.mark.skipif(
-    not (REAL / 'ppocrv6_det_medium.onnx').is_file(),
-    reason='the real detector is not on this machine',
-)
+@pytest.mark.export
 def test_the_real_detector_converts_and_verifies(tmp_path: Path) -> None:
     model = onnx.load(str(REAL / 'ppocrv6_det_medium.onnx'), load_external_data=False)
     src = ppocr.from_model('det', model, REAL / 'ppocrv6_det_medium.onnx', URL)
@@ -309,11 +306,7 @@ def test_the_real_detector_converts_and_verifies(tmp_path: Path) -> None:
     assert done.spec['taps'] == [1, 4, 9, 12]
 
 
-@pytest.mark.skipif(
-    not (REAL / 'ppocrv6_rec_medium.onnx').is_file()
-    or not (REAL / 'ppocrv6_rec_medium.inference.yml').is_file(),
-    reason='the real recognizer is not on this machine',
-)
+@pytest.mark.export
 def test_the_real_recogniser_converts_and_verifies(tmp_path: Path) -> None:
     model = onnx.load(str(REAL / 'ppocrv6_rec_medium.onnx'), load_external_data=False)
     names = ppocr.character_names(REAL / 'ppocrv6_rec_medium.inference.yml')

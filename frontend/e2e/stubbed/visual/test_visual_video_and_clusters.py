@@ -7,14 +7,12 @@ against the committed reference.
 from __future__ import annotations
 
 import pytest
-from fixtures.wire import library_model
 from harness.constants import ACTION_TIMEOUT_MS
 from looks import LOOKS, compare
 from stub_data import LIBRARY_URL
 from stub_video import VIDEO_ID
 from stub_video_screens import serve_video_viewer
 from test_cluster_scope_toolbar import _open as open_cluster_scope, _serve as serve_clusters
-from test_processing import _view
 from test_send_to_project import _open as open_library_for_send, _open_dialog, _select_month
 
 
@@ -34,7 +32,6 @@ def test_video_detail_in_each_analysis_state(stub, page, app_url, assert_snapsho
 @LOOKS
 def test_analyse_with_dialog_of_a_video(stub, page, app_url, assert_snapshot, look):
     serve_video_viewer(stub, state='done')
-    stub.on('POST', r'/library/videos/analyse/preview$', library_model('VideoAnalysePreview'))
     page.set_viewport_size(look)
     page.goto(f'{app_url}{VIEWER_URL}')
     page.get_by_test_id('video-analyse-with').click()
@@ -54,7 +51,6 @@ def test_send_to_project_dialog(stub, page, app_url, assert_snapshot, look):
 @LOOKS
 def test_cluster_scope(stub, page, app_url, assert_snapshot, look):
     serve_clusters(stub, [])
-    stub.on('GET', r'/processing$', _view())
     page.set_viewport_size(look)
     open_cluster_scope(page, app_url)
     page.wait_for_load_state('networkidle')

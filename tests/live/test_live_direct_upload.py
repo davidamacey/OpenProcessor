@@ -2,8 +2,8 @@
 
 Needs both S3 overlays (``docker/test/README.md``, "The S3 overlay") and ``OP_UPLOAD_DIRECT=true``
 with a public S3 address the test host can reach (``OP_STORAGE_S3_PUBLIC_ENDPOINT``); the module is
-skipped, with that reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names both overlays, and the first test
-skips when the stack does not serve direct upload (``upload.direct`` of ``GET /ingest/config``).
+marked ``live_direct`` and run by tier ``py-live-s3``, whose stack guarantees both; each test asserts that the
+stack serves direct upload (``upload.direct`` of ``GET /ingest/config``) instead of skipping.
 
 The upload tool (``scripts/curation/ingest_upload.py``) sends three generated pictures and one
 generated 70 MiB PNG (above the 64 MiB a single POST takes, so it goes up as a multipart upload)
@@ -26,7 +26,7 @@ from PIL import Image
 
 from scripts.curation.ingest_upload import UploadConfig, UploadRunner
 
-from ._bucket import OVERLAYS_MISSING, STORE_BUCKET, overlays_named, project_prefix, store_client
+from ._bucket import STORE_BUCKET, project_prefix, store_client
 from ._ingest_support import ingest_project, picture
 from ._s3_support import keys_under
 from ._scale import exec_json
@@ -37,10 +37,7 @@ from .test_live_bucket_store import _original_key
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = [
-    pytest.mark.live,
-    pytest.mark.skipif(not overlays_named(os.environ), reason=OVERLAYS_MISSING),
-]
+pytestmark = pytest.mark.live
 
 # 5000 x 5000 noise: about 75 MB of PNG, above the 64 MiB a presigned POST takes.
 BIG_SIDE = 5000
@@ -69,6 +66,12 @@ def _front_uploads() -> float:
     return sum(float(match.group(1)) for match in UPLOADS_TOTAL.finditer(text))
 
 
+DIRECT_OFF = (
+    'the stack does not serve direct upload: the py-live-s3 tier starts it with OP_UPLOAD_DIRECT=true '
+    'and a public S3 address (docker/test/README.md, "The S3 overlay")'
+)
+
+
 def _direct_is_served(api: Any, prefix: str) -> bool:
     config = api.get(f'{prefix}/ingest/config')
     assert config.status_code == 200, config.text
@@ -86,8 +89,7 @@ def test_photos_go_straight_to_the_bucket_and_are_ingested(api: Any, tmp_path: P
         paths.append(path)
 
     with ingest_project(api, 'direct') as project:
-        if not _direct_is_served(api, project.prefix):
-            pytest.skip('the stack does not serve direct upload (OP_UPLOAD_DIRECT is off)')
+        assert _direct_is_served(api, project.prefix), DIRECT_OFF
         slug, prefix = project.slug, project_prefix(project.slug)
         uploads_before = _front_uploads()
         cfg = UploadConfig(
@@ -114,8 +116,7 @@ def test_photos_go_straight_to_the_bucket_and_are_ingested(api: Any, tmp_path: P
 def test_the_server_refuses_a_post_of_more_bytes_than_was_signed(api: Any) -> None:
     client = store_client()
     with ingest_project(api, 'directcap') as project:
-        if not _direct_is_served(api, project.prefix):
-            pytest.skip('the stack does not serve direct upload (OP_UPLOAD_DIRECT is off)')
+        assert _direct_is_served(api, project.prefix), DIRECT_OFF
         signed = api.post(
             f'{project.prefix}/uploads/direct',
             json={'files': [{'name': 'x.jpg', 'size': 100, 'content_type': 'image/jpeg'}]},

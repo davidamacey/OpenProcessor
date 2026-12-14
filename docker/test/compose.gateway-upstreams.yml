@@ -9,7 +9,7 @@
 #       -f docker/test/compose.gateway-upstreams.yml up -d --wait
 #
 # Reuses the API image for python3 only (OP_GATE_PY_IMAGE names it on a built stack, e.g.
-# op-local/openprocessor-api:<tag>); the script is docker/test/fake_upstream.py.
+# op-local/openprocessor:<tag>); the script is docker/test/fake_upstream.py.
 # =============================================================================
 x-fake-upstream: &fake-upstream
   image: ${OP_GATE_PY_IMAGE:-${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest}

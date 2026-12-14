@@ -1,0 +1,2 @@
+# Lane v8-ti-skipgate (plan 20, P-C8): the S3 overlay modules are marked for their tier instead of skipped.
+tests/test_live_classification.py::test_the_s3_overlay_modules_exist_and_the_missing_overlay_skips_them	python: tests/test_live_classification.py::test_the_s3_modules_are_marked_for_their_tier_and_never_skip_for_a_missing_overlay

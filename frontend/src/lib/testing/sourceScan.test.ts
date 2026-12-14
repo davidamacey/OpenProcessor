@@ -1,5 +1,14 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { extractBalanced, extractFunction, normalize, stripComments } from './sourceScan';
+import {
+  extractBalanced,
+  extractFunction,
+  normalize,
+  sourceFiles,
+  stripComments,
+} from './sourceScan';
 
 describe('stripComments', () => {
   it('removes block, HTML and line comments', () => {
@@ -74,5 +83,31 @@ describe('extractBalanced', () => {
 
   it('returns null when the pattern does not match', () => {
     expect(extractBalanced('const x = 1;', /missing\(/)).toBeNull();
+  });
+});
+
+describe('sourceFiles', () => {
+  const tree = (files: string[]): string => {
+    const root = mkdtempSync(path.join(tmpdir(), 'scan-'));
+    for (const f of files) {
+      mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      writeFileSync(path.join(root, f), '');
+    }
+    return root;
+  };
+
+  it('throws when the tree holds nothing to scan', () => {
+    expect(() => sourceFiles(tree([]), 'app')).toThrow(/no app files/);
+    expect(() => sourceFiles(tree(['a/b.ts']), 'svelte')).toThrow(/no svelte files/);
+  });
+
+  it('lists the sources of each kind and leaves the tests out', () => {
+    const root = tree(['a/x.ts', 'a/y.svelte', 'a/x.test.ts', 'z.css']);
+    const rel = (kind: 'app' | 'svelte') =>
+      sourceFiles(root, kind)
+        .map((f) => path.relative(root, f))
+        .sort();
+    expect(rel('app')).toEqual([path.join('a', 'x.ts'), path.join('a', 'y.svelte')]);
+    expect(rel('svelte')).toEqual([path.join('a', 'y.svelte')]);
   });
 });

@@ -118,8 +118,6 @@ _.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
 _.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump
 
-_.skip_unless_seeded  # scripts/dev/gate_pytest.py: loaded by path by the live conftests (tests/live/_gate.py, frontend/e2e/live/conftest.py); a gate helper, not imported
-_.skip_or_fail  # scripts/dev/gate_pytest.py: same, the tier-wide precondition of frontend/e2e/live/conftest.py
 _.is_trained  # src/services/curation/item_scores/uniqueness.py: set on a faiss index, which reads it so add() skips k-means
 
 _.RenderStaleDetail  # src/schemas/curation/library_create.py: the documented wire model of the 410 `render_stale` answer (docs/design/curation_api_contract.md); no route declares it in `responses` yet, tests/schemas/test_library_create_wire.py pins it

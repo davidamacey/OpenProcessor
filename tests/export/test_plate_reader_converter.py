@@ -6,7 +6,7 @@ graph by node name, the NumPy forward built only from the written file reproduce
 stage and the decoded text of every crop is identical, the verifier fails closed on a planted wrong tensor,
 a wrong shape and a missing or an extra tensor, a form of the graph the engine does not build is refused
 by name, and the one-hot patch unfolding is folded exactly. The real ``cct_s_v2_global.onnx`` is also
-converted when it is on this machine (``PLATE_READER_ONNX`` or the export cache); without it that test skips.
+converted when it is on this machine (``PLATE_READER_ONNX`` or the export cache); that test carries the ``export`` marker and runs in the export image.
 """
 
 # ruff: noqa: E402
@@ -240,9 +240,7 @@ def test_synthetic_crops_are_deterministic_planes() -> None:
         assert image.std() > 10  # a plate with writing, not a flat colour
 
 
-@pytest.mark.skipif(
-    not (REAL.is_file() and CONFIG.is_file()), reason='the real reader graph is not on this machine'
-)
+@pytest.mark.export
 def test_the_real_reader_converts_and_reads_identical_text(tmp_path: Path) -> None:
     real = plate_reader.load_source(REAL, CONFIG, URL)
     done = _convert_and_verify(real, tmp_path)

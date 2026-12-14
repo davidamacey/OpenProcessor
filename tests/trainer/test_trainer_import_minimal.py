@@ -4,8 +4,9 @@ A fresh interpreter, started the way the image starts it (``/app`` holds the tra
 modules and ``src`` side by side), imports ``celery_tasks`` and none of FastAPI, the OpenSearch
 client, the services or the routers may be loaded (review R-2). The image also gets the C build
 of psycopg like the api image (review R-27); the Dockerfile tests read and parse the `trainer` stage of the root
-Dockerfile (no image is built). With ``OP_TRAINER_IMAGE=<tag>`` set, the same probe and the psycopg check also
-run in that built image through ``docker run`` from host pytest (the image carries no pytest).
+Dockerfile (no image is built). The tests marked ``image`` run the same probe and the psycopg check in the built
+image named by ``OP_TRAINER_IMAGE=<tag>`` through ``docker run`` from host pytest (the image carries no pytest);
+the image tier selects them with ``-m image`` and, with the variable unset, they fail.
 """
 
 from __future__ import annotations
@@ -75,16 +76,15 @@ def test_the_runtime_stage_copies_the_runtime_layers_and_not_the_web_ones() -> N
     assert web == ['src/services/training/augmentation_presets.py']  # the shared preset catalog
 
 
-IMAGE = os.environ.get('OP_TRAINER_IMAGE')
-needs_image = pytest.mark.skipif(
-    not IMAGE, reason='set OP_TRAINER_IMAGE=<built trainer image tag> to probe the image'
-)
+needs_image = pytest.mark.image
 
 
 def _in_image(*python_args: str) -> str:
-    assert IMAGE
+    tag = os.environ.get('OP_TRAINER_IMAGE')
+    if not tag:
+        pytest.fail('the image tier needs OP_TRAINER_IMAGE=<built trainer image tag>')
     result = subprocess.run(
-        ['docker', 'run', '--rm', '--entrypoint', 'python', IMAGE, *python_args],
+        ['docker', 'run', '--rm', '--entrypoint', 'python', tag, *python_args],
         capture_output=True,
         text=True,
         check=True,

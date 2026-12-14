@@ -104,7 +104,7 @@ if wanted plans; then
     done
     cd "$ROOT"
     OP_CH2_SEED_PROJECT="$PROJECT" OP_CH2_SEED_DATABASE="${OP_DB_NAME:-openprocessor}" \
-        run_part plans "$PYTHON" -m pytest -q --no-cov -m db "${FILES[@]}"
+        run_part plans "$PYTHON" -m pytest -q --no-cov -m 'db and not not_at_scale' "${FILES[@]}"
 fi
 
 if wanted schema; then

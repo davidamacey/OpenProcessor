@@ -8,7 +8,8 @@ tensors reproduces the *unfolded* source model at every stage (so the structural
 norm folds and the layer-scale folds are exact); the verifier fails closed on a planted wrong tensor, a wrong
 shape and a missing or an extra tensor; forms the engine does not build are refused by name; the manifest matches
 the schema. ``mobileclip`` and ``timm`` are importable or a directory that holds them is named by
-``MOBILECLIP_PATH``; PE's text tower needs ``PERCEPTION_MODELS_PATH``; without them the tests skip, saying so.
+``MOBILECLIP_PATH``; PE's text tower needs ``PERCEPTION_MODELS_PATH``. The whole module carries the ``export`` marker: it runs in the
+export image (``pytest -m export tests/export``), where a missing package is a failure.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from weights import clip_text, common, mci_forward, mobileclip, pe, pe_text, ref
 SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/tiny.pt'
 SOURCE = common.SourceEntry(name='tiny.pt', url=URL, sha256='0' * 64)
+pytestmark = pytest.mark.export
 MOBILECLIP = Path(os.environ['MOBILECLIP_PATH']) if 'MOBILECLIP_PATH' in os.environ else None
 PERCEPTION = (
     Path(os.environ['PERCEPTION_MODELS_PATH']) if 'PERCEPTION_MODELS_PATH' in os.environ else None
@@ -44,11 +46,9 @@ PERCEPTION = (
 
 
 def _tiny() -> Any:
-    try:
-        mobileclip.import_mobileclip(MOBILECLIP)
-        import tiny_clip
-    except ModuleNotFoundError as exc:
-        pytest.skip(f'mobileclip is not importable ({exc}); set MOBILECLIP_PATH')
+    mobileclip.import_mobileclip(MOBILECLIP)
+    import tiny_clip
+
     return tiny_clip
 
 
@@ -70,10 +70,7 @@ def mc_text() -> clip_text.TextLoaded:
 
 @pytest.fixture(scope='module')
 def pe_module() -> Any:
-    try:
-        return pe.import_pe(PERCEPTION)
-    except ModuleNotFoundError as exc:
-        pytest.skip(f'perception_models is not importable ({exc}); set PERCEPTION_MODELS_PATH')
+    return pe.import_pe(PERCEPTION)
 
 
 @pytest.fixture(scope='module')

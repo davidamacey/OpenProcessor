@@ -193,7 +193,7 @@ describe('table controller', () => {
       'src/lib/components/table/DataTable.svelte',
       'src/lib/workspace/views/TableView.svelte',
     ]) {
-      if (!existsSync(f)) continue;
+      expect(existsSync(f), `${f} moved: the scan would shrink`).toBe(true);
       expect(readFileSync(f, 'utf8'), f).not.toMatch(
         /\.sort\(|\.toSorted\(|localeCompare|\.reverse\(/,
       );
