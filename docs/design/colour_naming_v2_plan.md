@@ -1,6 +1,6 @@
 # Colour naming v2: plan (chapter 9, colour filter)
 
-Status: phase 2 plan, written by the research lane c9-colour2. Round 1 on 2026-12-03 (rule `e_lch2`);
+Status: **built; one check open** (checked 14 Dec 2026, `int/v080` at `b426208575`): rule `g_lch3` runs in the frame engine and `src/domain/colours.py`; the blind judge pass on fresh photos (section 2.4) is not recorded anywhere in the repository. Phase 2 plan, written by the research lane c9-colour2. Round 1 on 2026-12-03 (rule `e_lch2`);
 round 2 on 2026-12-04 (rule `g_lch3`, the one to build; section 2). Built and merged: rule `g_lch3` is in
 `src/domain/colours.py` (migration `0047_colour_strengths`). The text below is the plan as written. `g_lch3` still has to pass a blind judge pass on photos no judge
 has seen (section 2.4). Section 9 says what to change if a colour fails.

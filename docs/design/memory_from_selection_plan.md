@@ -1,6 +1,6 @@
 # Make a memory from selected photos or an album (after 0.8.0)
 
-Issue: #534. Status: planned. It is scheduled after 0.8.0 because the 0.8.0 scope is frozen.
+Issue: #534. Status: planned; nothing built (checked 14 Dec 2026). It is scheduled after 0.8.0 because the 0.8.0 scope is frozen.
 
 ## The user's job
 
