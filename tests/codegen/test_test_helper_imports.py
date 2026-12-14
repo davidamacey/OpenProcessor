@@ -9,6 +9,7 @@ the path once, in ``tests/conftest.py``; this check keeps every bare ``_name`` i
 from __future__ import annotations
 
 import ast
+import re
 from functools import cache
 from importlib.metadata import packages_distributions
 from pathlib import Path
@@ -34,9 +35,16 @@ def _base_folder(path: Path) -> Path:
     return folder
 
 
+UNDERSCORE_IMPORT = re.compile(r'^\s*(?:from|import)\b[^\n]*\b_', re.MULTILINE)
+
+
 def _bare_helper_imports(path: Path) -> set[str]:
+    text = path.read_text(encoding='utf-8')
+    # No import line spells a name that starts with an underscore: nothing to parse.
+    if not UNDERSCORE_IMPORT.search(text):
+        return set()
     names: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names.add(node.module.split('.')[0])
         elif isinstance(node, ast.Import):
