@@ -13,15 +13,13 @@ by design and are bounded by a statement timeout instead.
 from __future__ import annotations
 
 import datetime as dt
-import json
 from typing import Any
 
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
-from sqlalchemy import event, text
-from sqlalchemy.engine import Engine
+from _site_plan import capturing, check_captured, undone_session
+from sqlalchemy import text
 
 from src.db.repos import library_keywords, library_metadata, library_report
 from src.db.session import async_session_factory, project_tx
@@ -61,45 +59,14 @@ def library(pg):
         yield conn, project, track, entity[0]
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _check(conn: Any, name: str, index: str | None, statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    problems = []
-    if index is not None and index not in {n.get('Index Name') for n in nodes}:
-        problems.append(f'{name}: the plan does not use {index}')
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_statement_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project, track, keyword = library
     track_key, track_id, start = track
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if statement.lstrip().upper().startswith('SELECT') and not binds_settings(statement):
-            captured.append((label['name'], statement, parameters))
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+    with capturing() as recorder:
+        async with undone_session(project) as session:
             scope = await query.library_scope(session, project)
             spec = query.ListSpec
-            steps: list[tuple[str, str | None, Any]] = [
+            steps: list[tuple[str, str | list[str] | None, Any]] = [
                 (
                     'serial suffix',
                     'ix_photo_capture_serial',
@@ -162,7 +129,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 ),
                 (
                     'camera groups of photos',
-                    None,
+                    'ix_photo_capture_project_key',
                     library_report.photo_groups(session, project),
                 ),
                 (
@@ -172,7 +139,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 ),
                 (
                     'camera groups of videos',
-                    None,
+                    ['ix_library_videos_size', 'pk_photo_state'],
                     library_report.video_groups(session, project),
                 ),
                 (
@@ -181,21 +148,10 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                     library_keywords.read_keywords_page(session, project, 0, 1000),
                 ),
             ]
-            expected = {}
             for name, index, call in steps:
-                label['name'] = name
-                expected[name] = index
+                recorder.step(name, index)
                 await call
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems: list[str] = []
-    seen = {name for name, _, _ in captured}
-    problems += [f'{name}: no statement was captured' for name in expected if name not in seen]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
-    assert problems == []
+    check_captured(conn, recorder, project=project, large=LARGE)
 
 
 async def test_the_report_bounds_every_statement_of_its_transaction(library) -> None:
