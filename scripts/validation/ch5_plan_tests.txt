@@ -25,3 +25,4 @@ tests/db/test_sidecar_marks_plans.py
 tests/db/test_stack_plans.py
 tests/db/test_theme_plans.py
 tests/db/test_vote_result_plans.py
+tests/db/test_vehicle_analyst_plans.py
