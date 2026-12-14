@@ -78,11 +78,13 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # built against and add the new files in a second layer (+137 MB). Every package installed from pgdg is put
 # on hold first (https://manpages.debian.org/trixie/apt/apt-mark.8.en.html: held packages are not
 # upgraded), so the upgrade applies only the Debian security fixes (libc, openssl, krb5, zstd, zlib).
-# locales and libc-l10n are data-only packages (locale sources, charmaps, message catalogs; no code, no
-# CVE fix in the refresh): upgrading them rewrites ~25 MB into the new layer, so they stay as the base has them.
+# locales and libc-l10n come from the glibc source package like libc itself, and a glibc CVE is fixed in
+# them too (CVE-2026-136270, OUTPUT_CHARSET in AT_SECURE programs, fixed in 2.41-12+deb13u6:
+# https://security-tracker.debian.org/tracker/CVE-2026-136270), so they are upgraded with it; holding them
+# left them at the base's version and failed the release CVE gate. The upgrade rewrites ~25 MB of locale
+# data into the layer; the size budget carries it (scripts/release/image_budgets.tsv).
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && dpkg-query -W -f='${Package} ${Version}\n' | awk '$2 ~ /pgdg/ {print $1}' | xargs -r apt-mark hold \
-    && apt-mark hold locales libc-l10n \
     && apt-mark showhold | grep -qx postgresql-18 \
     && apt-get update && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/log/apt /var/log/dpkg.log /var/log/alternatives.log \

@@ -150,9 +150,11 @@ def test_postgres_holds_the_pgdg_packages_before_the_os_upgrade() -> None:
     if hold[0] == upgrade:
         assert run.index('apt-mark hold') < _UPGRADE_RE.search(run).start()  # type: ignore[union-attr]
     assert 'pgdg' in run, 'the hold must select the packages installed from the pgdg repository'
-    assert re.search(r'apt-mark hold\s+locales\s+libc-l10n', run), (
-        'the data-only locale packages stay held'
-    )
+    # locales and libc-l10n are built from the glibc source package: a glibc CVE is fixed in them too
+    # (CVE-2026-136270, fixed in 2.41-12+deb13u6), so they are upgraded with libc, never held at the base's build.
+    assert not re.search(
+        r'\b(locales|libc-l10n|libc6|libc-bin)\b', run.split('apt-get update')[0]
+    ), 'the glibc packages are upgraded with the OS refresh, not held'
     assert 'showhold' in run, 'the build must assert that postgresql-18 is held'
 
 
