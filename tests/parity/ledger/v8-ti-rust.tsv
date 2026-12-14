@@ -13,3 +13,4 @@ tests/dev/test_gate_script.py::test_the_verdict_runs_last_and_not_measured_is_ex
 tests/dev/test_gate_script.py::test_a_failed_verdict_fails_the_gate	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
 tests/dev/test_gate_script.py::test_the_frontend_track_alone_has_no_pytest_verdict	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
 tests/dev/test_gate_script.py::test_an_expected_head_is_passed_to_the_verdict_with_the_clean_tree_rule	gone: scripts/dev/gate.sh is deleted; the round (scripts/test/round.sh) is tested by tests/scripts/test_round_sh.py
+engine/crates/frame_engine/src/models/rows.rs::host_time_of_the_full_read_against_the_compact_read	rust: engine/crates/frame_engine/src/models/rows.rs::the_compact_read_finds_the_faces_of_the_full_read
