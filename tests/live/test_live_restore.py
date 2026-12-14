@@ -1,11 +1,12 @@
 """A restore, its undo and the discard of the kept library against a real stack (``-m live``, the gate's rollback).
 
-Needs a stack with ``backup-worker``, ``backup-verify-db`` and a target with at least one restore point (the gate
-runbook prepares them; the live harness of ``docker/test`` has no backup worker yet). It reaches the stack only
-through the routes, under the live suite's guard (``tests/live/conftest.py``: a local 147xx API, never a real
-deployment). Every wait is bounded.
+Needs the harness's ``backup-worker`` and ``backup-verify-db`` (``docker/test/compose.yml``) and a target with at
+least one restore point. It reaches the stack through the routes, under the live suite's guard
+(``tests/live/conftest.py``: a local 147xx API, never a real deployment), and reads the table owners with ``psql``
+in the harness's own database container. It is in ``_classes.STACK_ACTING``: a restore swaps the stack's database.
+Every wait is bounded.
 
-Run: ``VERIFY_API_URL=http://localhost:147xx .venv/bin/python -m pytest tests/backup/test_restore_live.py -m live``.
+Run: ``VERIFY_API_URL=http://localhost:147xx .venv/bin/python -m pytest tests/live/test_live_restore.py -m live``.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Any, Final
 import httpx
 import pytest
 
+from tests.live._compose import psql
 from tests.live.conftest import (
     API_URL,
     harness_safety_guard,
@@ -97,6 +99,31 @@ def _restore(api: Any) -> set[str]:
     return seen
 
 
+OWNERS_SQL: Final = """
+SELECT n.nspname || '.' || c.relname || ' is owned by ' || c.relowner::regrole::text
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('r', 'p')
+   AND ((n.nspname = 'vec' AND c.relowner::regrole::text <> 'op_vector')
+     OR (n.nspname = 'txt' AND c.relowner::regrole::text <> 'op_text_owner'))
+"""
+COUNT_SQL: Final = """
+SELECT count(*) FILTER (WHERE n.nspname = 'vec'), count(*) FILTER (WHERE n.nspname = 'txt')
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('vec', 'txt')
+"""
+
+
+def _assert_vector_and_text_tables_have_their_owner() -> None:
+    """The restore runs as the superuser and keeps the dump's owners (PostgreSQL 18 ``pg_restore`` keeps owners
+    unless ``--no-owner``): every ``vec`` table belongs to ``op_vector`` and every ``txt`` table to
+    ``op_text_owner``, so the application's grants and the definer functions still work on the restored copy."""
+    vec, txt = (int(n) for n in psql(COUNT_SQL).split('|'))
+    assert vec > 0, 'no table in schema vec: the check would pass on nothing'
+    assert txt > 0, 'no table in schema txt: the check would pass on nothing'
+    wrong = psql(OWNERS_SQL)
+    assert wrong == '', f'after the restore:\n{wrong}'
+
+
 def _finish(api: Any, action: str) -> None:
     resp = api.post(f'/curation/backup/restore/{action}')
     assert resp.status_code == 202, resp.text
@@ -119,6 +146,7 @@ def test_a_restore_keeps_the_library_before_it_and_undo_brings_it_back(api: Any)
     assert _overview(api)['kept_database'] is None, 'discard or undo the last restore first'
     seen = _restore(api)
     assert seen & {'read_only', 'offline'}, seen
+    _assert_vector_and_text_tables_have_their_owner()
     kept = _overview(api)['kept_database']
     assert kept is not None
     assert kept['size_bytes'] > 0
