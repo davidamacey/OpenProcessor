@@ -211,3 +211,113 @@ def test_between_two_commits_finds_what_a_range_deleted(scratch_repo: ScratchRep
 def test_the_committed_ledger_directory_is_valid() -> None:
     root = Path(__file__).resolve().parents[2]
     assert guard.main(['--root', str(root), '--ledger-only']) == 0
+
+
+TIERS = """\
+[[tier]]
+name = "py-offline"
+kind = "pytest"
+select = "not db"
+paths = ["tests/"]
+round = "cpu-a"
+ci = "none: x"
+junit = "a.xml"
+
+[[tier]]
+name = "py-db"
+kind = "pytest"
+select = "db"
+paths = ["tests/"]
+round = "cpu-a"
+ci = "none: x"
+junit = "b.xml"
+
+[[tier]]
+name = "rust-host"
+kind = "nextest"
+select = "profile=host features=op_a/on"
+paths = ["engine/"]
+round = "cpu-a"
+ci = "none: x"
+junit = "c.xml"
+"""
+
+
+def tiered(repo: ScratchRepo) -> None:
+    """A tree with a tier list, so the rows that name a test are checked against what the tiers run."""
+    repo.write('pyproject.toml', '[tool.pytest.ini_options]\naddopts = ["-m", "not db"]\n')
+    repo.write('scripts/test/tiers.toml', TIERS)
+    repo.write(
+        'engine/crates/op_a/Cargo.toml',
+        '[package]\nname = "op_a"\n\n[features]\non = []\noff = []\n\n'
+        '[[test]]\nname = "gated"\nrequired-features = ["off"]\n',
+    )
+
+
+def ledger_problem(repo: ScratchRepo, row: str, capsys: pytest.CaptureFixture[str]) -> str:
+    repo.write(LEDGER, row + '\n')
+    capsys.readouterr()
+    assert run(repo, '--ledger-only') in {0, 1}
+    return capsys.readouterr().out
+
+
+def test_a_row_naming_a_rust_test_that_is_ignored_outside_a_card_file_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tiered(scratch_repo)
+    scratch_repo.write(
+        'engine/crates/op_a/tests/real.rs',
+        '#[test]\n#[ignore = "needs the real files"]\nfn proves() {}\n\n#[test]\nfn runs() {}\n',
+    )
+    row = 'tests/test_gone.py::test_a\trust: engine/crates/op_a/tests/real.rs::{}'
+    assert 'is #[ignore]d' in ledger_problem(scratch_repo, row.format('proves'), capsys)
+    assert ledger_problem(scratch_repo, row.format('runs'), capsys) == ''
+
+
+def test_a_row_naming_a_rust_test_ignored_in_a_card_device_file_passes(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tiered(scratch_repo)
+    scratch_repo.write(
+        'engine/crates/op_a/tests/dev_device.rs',
+        'use x::card;\n#[test]\n#[ignore = "needs a card"]\nfn on_card() { let c = card(); }\n',
+    )
+    row = 'tests/test_gone.py::test_a\trust: engine/crates/op_a/tests/dev_device.rs::on_card'
+    assert ledger_problem(scratch_repo, row, capsys) == ''
+
+
+def test_a_row_naming_a_rust_test_whose_feature_no_tier_enables_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tiered(scratch_repo)
+    scratch_repo.write('engine/crates/op_a/tests/gated.rs', '#[test]\nfn gated_proof() {}\n')
+    scratch_repo.write(
+        'engine/crates/op_a/tests/enabled.rs',
+        '#![cfg(feature = "on")]\n#[test]\nfn enabled_proof() {}\n',
+    )
+    row = 'tests/test_gone.py::test_a\trust: engine/crates/op_a/tests/{}.rs::{}'
+    out = ledger_problem(scratch_repo, row.format('gated', 'gated_proof'), capsys)
+    assert 'feature(s) off of op_a' in out
+    assert 'no tier' in out
+    assert ledger_problem(scratch_repo, row.format('enabled', 'enabled_proof'), capsys) == ''
+
+
+def test_a_row_naming_a_python_test_that_no_tier_selects_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tiered(scratch_repo)
+    scratch_repo.write(
+        'tests/test_now.py',
+        'import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.db\ndef test_db():\n    pass\n\n\n'
+        '@pytest.mark.orphan\ndef test_orphan():\n    pass\n\n\npytestmark = pytest.mark.slow\n',
+    )
+    row = 'tests/test_gone.py::test_a\tpython: {}'
+    assert ledger_problem(scratch_repo, row.format('tests/test_now.py::test_plain'), capsys) == ''
+    assert ledger_problem(scratch_repo, row.format('tests/test_now.py::test_db'), capsys) == ''
+    scratch_repo.write(
+        'scripts/test/tiers.toml',
+        TIERS.replace('select = "not db"', 'select = "not db and not orphan"'),
+    )
+    out = ledger_problem(scratch_repo, row.format('tests/test_now.py::test_orphan'), capsys)
+    assert 'no tier' in out
+    assert 'orphan' in out
