@@ -9,5 +9,3 @@ docs/releases/v0.*	the published release notes of past versions, kept as the rec
 examples/ingest_profiles/coco80.json	the shipped ingest-profile template, listed by the config store as a read-only template
 examples/understand/*	language files for the question parser, picked by the library language code (examples/understand/<language>.json)
 scripts/datasets/manifests/*	dataset pins the fetch scripts read by dataset name; kept so every benchmark set can be rebuilt (owner rule: benchmark data stays)
-scripts/bench/tile_size_perf.py	a manual measurement of a screen of tiles that borrows the e2e harness; run by hand (its docstring has the command), not by a test run
-scripts/validation/render_visual_results.py	a renderer run by hand against a running stack: it draws the detections on the sample images for a person to look at
