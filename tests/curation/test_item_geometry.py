@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from curation.derived_fakes import IMAGE_ID, PROJECT_KEY
 from curation.seen_fakes import seen
@@ -187,6 +188,41 @@ async def test_a_move_to_the_same_box_erases_nothing(front: MagicMock) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_failed_erase_leaves_the_edit_standing(front: MagicMock) -> None:
+async def test_a_failed_erase_leaves_the_edit_standing(
+    front: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     front.forget_derived.side_effect = photo_path_errors.PhotoPathUnavailableError('front is down')
-    await geometry_service._forget_old_crop(IMAGE_ID, ORIGINAL, MOVED)
+    before = {'image_id': IMAGE_ID, 'bbox_norm': ORIGINAL, 'geometry_revision': 0}
+    after = {'image_id': IMAGE_ID, 'bbox_norm': MOVED, 'geometry_revision': 1}
+    reads = iter([before, after])
+    written_calls: list[str] = []
+
+    async def item_by_id(_crop_id: str) -> dict[str, Any]:
+        return next(reads)
+
+    async def run_one(*_args: Any, **kwargs: Any) -> Any:
+        written_calls.append(kwargs['kind'])
+        return MagicMock(status='written')
+
+    session = MagicMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(geometry_service, 'current_project_id', lambda: 'p-1')
+    monkeypatch.setattr(geometry_service, 'item_by_id', item_by_id)
+    monkeypatch.setattr(geometry_service, 'run_one', run_one)
+    monkeypatch.setattr(geometry_service, 'async_session_factory', lambda: lambda: session)
+    monkeypatch.setattr(
+        geometry_service, 'written_image', AsyncMock(return_value=(['box-view'], 'counts'))
+    )
+    monkeypatch.setattr(geometry_service, 'embed_item_inline', AsyncMock(return_value='embedded'))
+
+    with capture_logs() as logs:
+        result = await geometry_service.edit_geometry(
+            'it-1', bbox=MOVED, expected_revision=0, drop_region_box_ids=[]
+        )
+
+    assert written_calls == ['geometry']
+    assert result.item == after
+    assert result.item['bbox_norm'] == MOVED
+    front.forget_derived.assert_awaited_once()
+    assert [e['event'] for e in logs if e['log_level'] == 'warning'] == ['forget_derived_failed']
