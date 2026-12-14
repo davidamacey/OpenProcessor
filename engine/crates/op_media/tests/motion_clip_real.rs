@@ -1,8 +1,8 @@
-//! The motion clip a library keeps carries no place, against the real ExifTool (12.15 or newer), so
-//! the test is `#[ignore]`d in the offline suite and run by the sweep:
+//! The motion clip a library keeps carries no place, against the real ExifTool (12.15 or newer). The
+//! test runs in the default suite and needs it on the PATH:
 //!
 //! ```text
-//! cargo test -p op_media --test motion_clip_real -- --ignored --test-threads=1
+//! cargo test -p op_media --test motion_clip_real -- --test-threads=1
 //! ```
 //!
 //! A phone writes the position into the clip's own atoms: `UserData:GPSCoordinates` (the `\u{a9}xyz`
@@ -39,7 +39,6 @@ async fn places_in(pool: &ExifToolPool, file: &Path) -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "needs a real ExifTool; run by the sweep"]
 async fn a_clip_that_carries_the_camera_position_is_kept_without_it() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().expect("dir");
@@ -68,7 +67,6 @@ async fn a_clip_that_carries_the_camera_position_is_kept_without_it() {
 }
 
 #[tokio::test]
-#[ignore = "needs a real ExifTool; run by the sweep"]
 async fn a_clip_that_carries_no_place_is_kept_as_it_is() {
     // ExifTool answers a drop on a file with nothing to drop with "copied", not "created": the
     // clips of the Android motion photos of set V hold no place, and 17 of 18 were refused as

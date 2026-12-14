@@ -1,8 +1,8 @@
-//! The location rewrite against the real ExifTool (12.15 or newer, with `setpriv`), so the tests
-//! are `#[ignore]`d in the offline suite and run by the sweep:
+//! The location rewrite against the real ExifTool (12.15 or newer, with `setpriv`). The tests run in
+//! the default suite and need both on the PATH:
 //!
 //! ```text
-//! cargo test -p op_media --test location_real -- --ignored --test-threads=1
+//! cargo test -p op_media --test location_real -- --test-threads=1
 //! ```
 //!
 //! A JPEG that carries every group the zip export removes is made with `write_copy`, rewritten
@@ -78,7 +78,6 @@ async fn tags_of(pool: &ExifToolPool, file: &Path) -> serde_json::Map<String, se
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_drop_copy_holds_no_tag_of_any_group_that_locates_a_photo() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -110,7 +109,6 @@ async fn a_drop_copy_holds_no_tag_of_any_group_that_locates_a_photo() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_coarse_copy_keeps_the_city_and_rounds_the_position() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -138,7 +136,6 @@ async fn a_coarse_copy_keeps_the_city_and_rounds_the_position() {
 
 /// A tag of the `Location` group that no hand-written list of ours names: the content location of IPTC.
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_drop_copy_loses_a_location_tag_no_list_of_ours_names() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -262,7 +259,6 @@ async fn everything(
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_strip_copy_of_each_format_holds_nothing_but_the_profile_and_the_orientation() {
     let pool = real_pool().await;
     for (name, fixture) in FORMATS {
@@ -320,7 +316,6 @@ async fn a_strip_copy_of_each_format_holds_nothing_but_the_profile_and_the_orien
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_share_copy_keeps_only_what_the_choice_serves() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -392,7 +387,6 @@ async fn a_share_copy_keeps_only_what_the_choice_serves() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_strip_that_cannot_remove_a_detail_is_refused_with_the_tag_named() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -435,7 +429,6 @@ fn base_with_adobe_segment() -> Vec<u8> {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_strip_copy_of_a_jpeg_with_an_adobe_segment_is_made_and_still_opens() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
