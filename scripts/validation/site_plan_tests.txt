@@ -35,4 +35,5 @@ tests/db/test_user_groups_site_plans.py
 tests/db/test_user_source_roots_site_plans.py
 tests/db/test_vector_search_site_plans.py
 tests/db/test_vectors_site_plans.py
+tests/db/test_video_site_plans.py
 tests/db/test_vlm_usage_site_plans.py
