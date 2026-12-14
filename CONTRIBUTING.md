@@ -81,12 +81,12 @@ one test that needs more carries its own `@pytest.mark.timeout(n)`, which that m
 | Docker-free (the default) | none | nothing | the commands above |
 | `db` | `db` | a PostgreSQL: Docker (testcontainers) or `OP_TEST_DATABASE_URL`; no GPU | `make test-db`, or the two commands below against a server you already have |
 | `live` | `live` | the `docker/test/` harness | `-m live`, see below |
-| `native` | `native` | the release binary of the native frame engine (`cargo build --release --locked`, run in `engine/`); no GPU, no network | `-m native tests/native/` (CI job `native`) |
+| `native` | `native` | the release binary of the native frame engine (`cargo build --release --locked`, run in `engine/`); no GPU, no network | `-m native tests/` (CI job `native`; path-wide, so a native-marked test outside `tests/native/` still runs) |
 
 A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
 (`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
-(`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m db` with pytest-xdist
-(`-n $(DB_WORKERS)`, default 12; the distribution mode is the plugin's, below). **Every pytest process, so every xdist worker, starts its own
+(`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m 'db and not events_server'` with pytest-xdist
+(`-n $(DB_WORKERS)`, default 12; the distribution mode is the plugin's, below), then the `events_server` tests once in one process (`-p no:xdist`), so each db test runs once. **Every pytest process, so every xdist worker, starts its own
 PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
 removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
 and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
@@ -191,15 +191,17 @@ docker compose -p openprocessor exec api-py python -m pytest tests/ -q --ignore=
 
 ## The local gate
 
-`make gate` (or `scripts/dev/gate.sh [py|fe|all]`) runs the checks CI runs, in one command. It
-installs first and alone (`pip install -r requirements-test.txt`, `pip check`, `npm ci` in
-`frontend/` and `docs-site/`), then runs the Python track (pre-commit on all files, the offline
-suite with xdist using the `-m` expression from `pyproject.toml`, contracts, docs check) and the
-frontend track (check, lint, knip, unit tests, build, e2e, docs-site build) in parallel. Each step
-logs to `artifacts_local/gate/<utc>/<step>.log` and one line to `summary_<track>.txt`; a failed
-step is recorded and its track goes on, and the exit code is non-zero if any step failed. On a
-shared host, steps run under `nice`/`ionice` and wait while the 1-minute load is above
-`GATE_MAX_LOAD` (default 35); set `GATE_NICE=0` on a quiet machine, `GATE_XDIST` for the worker count.
+`make gate` runs the quick tiers of the round (`GATE_TIERS`, default `py-offline,fe-unit,fe-e2e`) through
+`scripts/test/round.sh --only ...`, and the verdict judges them. `scripts/test/round.sh` is the one orchestrator: it
+runs every tier of `scripts/test/tiers.toml` exactly once (each tier names its pytest `-m` expression, its junit file,
+the CI job that also runs it and what it needs), then `scripts/dev/gate_verdict.py` exits non-zero when a tier is
+missing, ran no test, failed, or skipped a test that the skip list (`scripts/dev/gate_skips.txt`) does not cover.
+`scripts/test/round.sh --dry-run` prints every command and refuses a repeated one. Every runner takes the `-m`
+expression of a pytest tier from `scripts/test/tiers.py` (`python3 scripts/test/tiers.py marker py-offline`), so
+`make test`, `make test-db` and the CI jobs cannot drift from the tier list. `OP_GATE_STRICT=1` (set by the round
+and by the CI test jobs) turns a skip that no list line covers into a failure.
+
+CI also runs on pushes to the `int/**` integration branches, not only on pull requests and `main`.
 
 ## Running the live write-path verification harness
 

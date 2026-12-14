@@ -95,7 +95,7 @@ python3 scripts/datasets/fetch_coco_subset.py --out data/samples/coco_va   # pub
 scripts/release/acceptance_run.sh \
   --base-url http://localhost:<port> --project-name <compose-project> \
   --install-dir <install-dir> --models-dir <install-dir>/models \
-  --project acc-v070 --images-dir data/samples/coco_va --report acceptance.json
+  --project acc-v070 --images-dir data/samples/coco_va --report acceptance.json --strict
 # or: make acceptance ACC_ARGS="<the same flags>"
 ```
 
@@ -103,7 +103,7 @@ The run covers health, ingest of about 100 COCO images, clustering, labeling, ho
 with undo, export, a 2-epoch probe train, bake-off, promote, inference with the promoted model, the
 library and import phases, metrics and log-noise checks, and the installer lifecycle (`--only
 installer_uninstall` and `--upgrade-version vX` are opt-in). A cleanup trap always deletes the throwaway
-project and promoted models. The exit status is non-zero if any required phase failed. A project slug is
+project and promoted models. `--strict` is part of the gate: without it a failed optional phase (library, import, loop, bake-off and the other `:0` phases) leaves the exit status zero; with it any failed phase makes it non-zero. The exit status is non-zero if any required phase failed. A project slug is
 retired once deleted, so use a fresh `--project` per run; the JSON report has per-phase status, seconds
 and evidence. Attach `acceptance.json` to the go/no-go record. Screenshot review stays manual: open the
 full-page desktop and 430 px captures and look at them.
@@ -138,20 +138,22 @@ Record each report with the go/no-go record.
 
 ## CI parity: every gate, run locally before the release PR
 
-CI runs on pull requests to `main` and on pushes to `main` only, so run each gate here first. Take the
+CI runs on pull requests to `main` and on pushes to `main` and `int/**`; the client workflows (`frontend.yml`, `phone-*.yml`) keep their path filters. Run each gate here first. `scripts/test/round.sh` runs every tier of `scripts/test/tiers.toml` once; the `ci` field of each tier names the job below that runs it, and the `-m` expressions come from `scripts/test/tiers.py`. Take the
 shared host lock and cap `-n` when other sessions are running; `uptime` shows the load.
 
 | Workflow and job | Local command |
 |---|---|
 | `ci.yml` `docs-tests` (docs-only changes) | `$PY scripts/docs/check_docs_vs_code.py`, then the tests that read docs: `mapfile -t f < <(git grep -lE "\.mdx?['\"]\|['\"]docs/\|docs-site\|README\|CHANGELOG\|CLAUDE\.md" -- 'tests/*.py' ':!tests/live/*' ':!*conftest.py'); $PY -m pytest "${f[@]}" -q -n 16 --no-cov -m 'not live and not families and not db and not native'` |
-| `ci.yml` `pytest` (4 shards) | `$PY -m pytest tests/ -q -n 16 -m 'not live and not families and not db and not native' --cov=src --cov=scripts --cov-report=` (one full run equals all four shards), then `$PY -c "import src.main"`; needs the pinned ExifTool (`docker/buildlib/install_exiftool.sh`) |
-| `ci.yml` `db` | `$PY -m pytest tests/ -q -n 2 -m db --cov=src --cov=scripts --cov-report=`; needs Docker (testcontainers builds `docker/postgres`) |
+| `ci.yml` `pytest` (4 shards) | `$PY -m pytest tests/ -q -n 16 -m "$($PY scripts/test/tiers.py marker py-offline)" --cov=src --cov=scripts --cov-report=` with `OP_GATE_STRICT=1` (one full run equals all four shards), then `$PY -c "import src.main"`; needs the pinned ExifTool (`docker/buildlib/install_exiftool.sh`), ffmpeg, helm and packer, or those tests fail as skips under strict mode |
+| `ci.yml` `db` | `$PY -m pytest tests/ -q -n 2 -m "$($PY scripts/test/tiers.py marker py-db)" --cov=src --cov=scripts --cov-report=`, then `$PY -m pytest tests/ -q -p no:xdist -m "$($PY scripts/test/tiers.py marker py-db-events)" --cov=src --cov=scripts --cov-report=` (`make test-db` runs both); needs Docker (testcontainers builds `docker/postgres`) |
 | `ci.yml` `coverage` | combine the offline and the db coverage files, then `coverage report --fail-under=80` |
 | `ci.yml` `families` | `$PY tests/_ultralytics_weights.py fetch`, then `$PY -m pytest tests/ -q -m families --no-cov` (network) |
-| `ci.yml` `native` | in `engine/`: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked`; `cargo test --workspace --locked`; `cargo deny check licenses bans sources`; `cargo shear --deny-warnings --locked`; `cargo deny check advisories` (network); `cargo build --workspace --release --locked`; then `$PY -m pytest -m native tests/native/ -q --no-cov`. `scripts/dev/native_cargo.sh` is the wrapper the hooks use; take a per-lane `CARGO_TARGET_DIR`. |
+| `ci.yml` `native` | in `engine/`: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked`; `cargo test --workspace --locked`; `cargo deny check licenses bans sources`; `cargo shear --deny-warnings --locked`; `cargo deny check advisories` (network); `cargo build --workspace --release --locked`; then `$PY -m pytest tests/ -q --no-cov -m native` (path-wide). `scripts/dev/native_cargo.sh` is the wrapper the hooks use; take a per-lane `CARGO_TARGET_DIR`. |
+| `ci.yml` `rust-db` | `docker build -t openprocessor-postgres:test docker/postgres` (or `make postgres-image`), then in `engine/`: `cargo nextest run -p op_db -p op_jobs --features op_db/db,op_jobs/db --profile db --locked`; needs Docker |
+| `ci.yml` `rust-s3` | a Silo S3 server from the image of `docker/test/compose.s3.yml` with a bucket, `AWS_*`, `OP_TEST_S3_ENDPOINT` and `OP_TEST_S3_BUCKET` set, then in `engine/`: `cargo nextest run -p op_storage --features op_storage/s3-tests --profile s3-tests --locked` |
 | `ci.yml` `pre-commit` | `.venv/bin/pre-commit run --all-files` with `SKIP=cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear` (the cargo hooks are the `native` job), then `.venv/bin/pre-commit run --all-files --hook-stage pre-push`; needs `go`, `golangci-lint`, `hadolint`, `actionlint`, `shellcheck`, `shfmt` and Docker |
 | `ci.yml` `changelog` | `CHANGELOG.md` must be in the diff when `src/ scripts/ docker/ export/ models/` change |
-| `frontend.yml` `check` | in `frontend/`: `npm ci && npm run check && npm run lint && npx knip && npm test`, then `npm run build 2>&1 \| tee build.log; ! grep -qi deprecated build.log`, then `python3 -m py_compile scripts/*.py e2e/*.py e2e/stubbed/*.py e2e/fixtures/*.py e2e/live/*.py` |
+| `frontend.yml` `check` | in `frontend/`: `npm ci && npm run check && npm run lint && npx knip && npm test`, then `npm run build 2>&1 \| tee build.log; ! grep -qi deprecated build.log` (ruff, in pre-commit, already parses every `frontend/e2e/**/*.py`) |
 | `frontend.yml` e2e | in `frontend/`: `python3 -m venv e2e/.venv && e2e/.venv/bin/pip install -r e2e/requirements.txt && e2e/.venv/bin/playwright install --with-deps chromium && xvfb-run -a npm run test:e2e` (the map needs WebGL2) |
 | `frontend.yml` changelog | `frontend/CHANGELOG.md` in the diff when `frontend/src` or `frontend/scripts` change |
 | `docs.yml` | in `docs-site/`: `npm ci && npm run typecheck && npm run build` (fails on a broken link) |

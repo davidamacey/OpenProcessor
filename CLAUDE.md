@@ -299,13 +299,18 @@ are still checked.
 
 ```bash
 .venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
-.venv/bin/python -m pytest tests/native/ -q --no-cov -m native   # needs the built native engine binary (no GPU)
+.venv/bin/python -m pytest tests/ -q --no-cov -m native   # path-wide; needs the built native engine binary (no GPU)
 OP_API=... OP_API_KEY=... OP_TEST_FACE_IMAGES=... .venv/bin/python -m pytest tests/gpu/test_gpu_core_routes.py -q --no-cov -m gpu   # needs the running stack
 .venv/bin/python scripts/validation/render_visual_results.py   # annotated images in test_results/
-make test-db                                                   # the db tier, -n $(DB_WORKERS) (default 12); needs Docker, no GPU
+make test-db                                                   # the db tier, -n $(DB_WORKERS) (default 12), then the events_server tests once; needs Docker, no GPU
+make gate                                                      # the quick tiers through scripts/test/round.sh (all tiers: scripts/test/round.sh; list: scripts/test/tiers.toml)
 make test-seed-server                                          # opt-in: the persistent seed server (port 4620, compose project op-test-seed)
 make test-seed-warm                                            # build every seed on it, run no test
 ```
+
+Every test tier, its pytest `-m` expression, its junit file and the CI job that runs it are rows of `scripts/test/tiers.toml`
+(the one reader is `scripts/test/tiers.py`); `scripts/test/round.sh` runs each tier once and `scripts/dev/gate_verdict.py` judges the
+result. Runners and CI read the expression from there, never copy it.
 
 The seed server (`docker/test/compose.seed.yml`, helper `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset`)
 keeps the cached seed databases of the db tier between runs; `make test-db` uses it when it is healthy.
