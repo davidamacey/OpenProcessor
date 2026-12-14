@@ -158,7 +158,9 @@ def test_both_forms_of_the_graph_give_the_same_file(tmp_path: Path) -> None:
     assert folders[0].read_bytes() == folders[1].read_bytes()
 
 
-def test_manifest_matches_the_schema(scrfd_src: scrfd.Loaded, tmp_path: Path) -> None:
+def test_manifest_matches_the_schema(
+    scrfd_src: scrfd.Loaded, tmp_path: Path
+) -> None:  # smoke: the schema validator raises on a manifest that does not match
     _scrfd_run(scrfd_src, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
     jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(

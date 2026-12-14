@@ -88,7 +88,9 @@ def test_converts_and_verifies(src: plate_reader.Loaded, tmp_path: Path) -> None
     assert len(done.verification.outputs) == 6
 
 
-def test_manifest_matches_the_schema(src: plate_reader.Loaded, tmp_path: Path) -> None:
+def test_manifest_matches_the_schema(
+    src: plate_reader.Loaded, tmp_path: Path
+) -> None:  # smoke: the schema validator raises on a manifest that does not match
     _convert_and_verify(src, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
     jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(

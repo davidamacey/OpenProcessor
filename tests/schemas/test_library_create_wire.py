@@ -143,7 +143,9 @@ def _wire_names(model: type[BaseModel]) -> set[str]:
 
 
 @MODELS
-def test_every_model_has_an_example_that_validates(model: type[BaseModel]) -> None:
+def test_every_model_has_an_example_that_validates(
+    model: type[BaseModel],
+) -> None:  # smoke: the model's own validation raises on an example it does not take
     model.model_validate(_example(model))
 
 
