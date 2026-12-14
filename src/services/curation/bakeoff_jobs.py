@@ -401,7 +401,7 @@ async def start_bakeoff(
 
     return await start_job(
         session,
-        'bakeoff',
+        bakeoff_repo.JOB_KIND,
         project,
         params=spec.model_dump(mode='json'),
         idempotency_key=f'bakeoff:{project}:{spec.job_id}',

@@ -8,7 +8,7 @@ records where the results are; retention asks which bake-offs are still active.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import select, update
 
@@ -24,6 +24,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
+
+
+JOB_KIND: Final = 'bakeoff'
+"""The kind of the job a bake-off run belongs to (``ix_jobs_active`` holds the active jobs by kind)."""
 
 
 @dataclass(frozen=True)
@@ -66,14 +70,15 @@ def set_results_key(session: Session, job_id: uuid.UUID, slug: str, run_name: st
 
 
 def active_bakeoffs(session: Session) -> list[ActiveBakeoff]:
-    """Bake-offs of every project whose job is queued, running, paused or cancelling.
+    """Bake-offs of every project whose job is queued, running, paused or cancelling (``ix_jobs_active``; only a
+    job of kind ``bakeoff`` has a ``bakeoff_runs`` row, so the kind narrows the read and changes no answer).
 
     Needs a deployment-scoped transaction: the arbiter is global.
     """
     rows = session.execute(
         select(BakeoffRun.job_id, BakeoffRun.project_id, Job.status, Job.params)
         .join(Job, Job.id == BakeoffRun.job_id)
-        .where(Job.status.in_(sorted(js.ACTIVE)))
+        .where(Job.kind == JOB_KIND, Job.status.in_(sorted(js.ACTIVE)))
         .order_by(Job.created_at)
     ).all()
     return [
