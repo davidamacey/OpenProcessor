@@ -13,7 +13,12 @@
 #   build    CMake build of the engine on the stock DeepStream image, clang-tidy on, installed
 #            under /out/: /out/bin/video_engine, /out/bin/video_engine_batch,
 #            /out/lib/libop_video_parsers.so, /out/configs/
-#   test     ctest over the build (GoogleTest; no GPU: no test binary needs the driver)
+#   test-run   ctest over the build (GoogleTest; no GPU: no test binary needs the driver); writes ctest's
+#              JUnit file and exit code to /results and never fails the build, so the file always exists
+#   test       fails the build when ctest failed: the stage a developer builds (`--target test`)
+#   test-results  a stage of only /results (FROM scratch): `--target test-results --output type=local,dest=DIR`
+#              exports ctest.xml and ctest.exit to DIR, which is how the test round reads the 127 cases
+#              (scripts/test/round.sh, tier video-engine-ctest)
 #   runtime  the pinned base with the artifacts of `build`
 #
 # The base is NVIDIA's DeepStream 9.2 image, published on GHCR only, pinned by digest (read
@@ -51,8 +56,18 @@ RUN mkdir /tmp/cuda-link-stub \
     && cmake --install /build
 
 # -- test -----------------------------------------------------------------------------------------
-FROM build AS test
-RUN ctest --test-dir /build --output-on-failure
+# Multi-stage targets and the exporter that writes a stage's files to a folder:
+# https://docs.docker.com/build/building/multi-stage/ and https://docs.docker.com/build/exporters/local-tar/.
+# `ctest --output-junit` (CMake 3.21 and later) writes the JUnit file; it is written whether or not a test failed.
+FROM build AS test-run
+RUN mkdir /results \
+    && { ctest --test-dir /build --output-on-failure --output-junit /results/ctest.xml; echo "$?" > /results/ctest.exit; }
+
+FROM test-run AS test
+RUN test "$(cat /results/ctest.exit)" = 0
+
+FROM scratch AS test-results
+COPY --from=test-run /results/ /
 
 # -- runtime -------------------------------------------------------------------------------------
 # The pinned base with the binary, the parser library and the configs, run by a non-root user.
