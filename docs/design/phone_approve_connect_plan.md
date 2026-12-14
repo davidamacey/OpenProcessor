@@ -1,6 +1,6 @@
 # Connect a phone by approving it on the signed-in computer
 
-Status: 6 Dec 2026. Server built (revision `0064_phone_pairing`, service, routes, contracts), the Rust phone core and FFI,
+Status: **built and merged; kept as the design the code cites** (checked 14 Dec 2026, `int/v080` at `b426208575`): no open step; delete it when the docstrings of `src/services/accounts/device_pairing.py`, `src/routers/curation/account_devices.py`, `src/db/migrations/versions/0064_phone_pairing.py`, `tests/db/_phone_pairing_plan.py` and `frontend/src/lib/components/library/phones/phonePairing.svelte.ts` stop naming it (user-facing text is in `docs/PHONE.md`). 6 Dec 2026. Server built (revision `0064_phone_pairing`, service, routes, contracts), the Rust phone core and FFI,
 the web dialog and both apps built. Built differently from the first draft: pairing rows live in
 `phone_connect_codes` (see "Schema") and the computer's routes are `/curation/account/devices/pairings...`.
 

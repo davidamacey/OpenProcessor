@@ -1,7 +1,6 @@
 # SPD: `gpu_image_prep` under concurrency, design review (diagnosis first, then code)
 
-Status: partially done (C1, the byte budget, shipped in #392; C2 to C5 are in `v070_rebuild/06b_b5_decode_once.md`,
-v0.7.0 B5b; remove after B5b). Written on a branch (from
+Status: **Superseded by the native engine in 0.8.0** (checked 14 Dec 2026, `int/v080` at `b426208575`): Triton, the TensorRT builds and the Python `gpu_image_prep` path this plan designs are retired (CHANGELOG 0.8.0, Removed), and the files `v070_rebuild/06a_b5_baseline.md` to `07d` and `06b_b5_decode_once.md` it names no longer exist (`v070_rebuild/06_b5_overview.md` does). Its numbers and gates stay cited by `docs/PERFORMANCE.md`, `docs/WHITEPAPER.md` and code comments, so the file is kept as the research record until those citations are repointed, then deleted (owner question OQ9, plan 21). C1, the byte budget, shipped in #392; C2 to C5 are not built on this path. Written on a branch (from
 `perf/v070-ingest-speed` at `2d231652`), 2026-10-30. Issues: #392 (the symptom), #40 (epic, SP4 bar),
 #337 (admission charge on fallbacks), #219 (SP3, crop size), #42 (12 GB cards), #391 (health).
 

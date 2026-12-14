@@ -1,5 +1,7 @@
 # Phone uploads answered at once, analysed as job work (0.8.0)
 
+Status: **built and merged; the wave run is open** (checked 14 Dec 2026, `int/v080` at `b426208575`): lanes L1, L2, L4, L5, L6 and L7 are merged (`v8-phone-async*`, migration `0091_phone_uploads`). Open, in the test round (plan 21): the database tier and the live harness run with the scripted phone (section 9.4.1), the owner's phone check (9.4.2) and the section 10 measurement. Kept because tests and code cite it.
+
 Plan, 12 Dec 2026. Planning only: no code was changed. Base: `int/v080` at `17f01df035`, plus
 the finished lane `lane/v8-e2e-backend` (head `e2f068e9f9`). Every existing name below was checked
 with `rg` against those two trees; a name marked **NEW** does not exist yet and is created by the

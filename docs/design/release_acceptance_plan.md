@@ -1,6 +1,8 @@
 # Release acceptance plan: one scripted end-to-end run per release
 
-Status: **open** (partially done). Issue: #54. Related: #44 (installer live test on a clean
+Status: **scripted; the 0.8.0 run is open** (checked 14 Dec 2026, `int/v080` at `b426208575`). The run is built as
+`scripts/release/acceptance_run.sh` and `acceptance_phases*.sh` (import, library, review, layout and upgrade phases);
+the plan stays as the method it implements. The run against 0.8.0 is part of the test round (plan 21). Issue: #54. Related: #44 (installer live test on a clean
 host), #43 (docs screenshots). `docs/releases/RELEASE_CHECKLIST.md` covers building, pinning and
 publishing; `tests/live/` covers API-level checks against a running stack. Nothing yet runs the
 whole product the way a new user would. This plan is that run: the gate between "release candidate
@@ -109,7 +111,8 @@ Done: the release scripts and checklist (`scripts/release/`, `docs/releases/RELE
 the installer with its static, dry-run and lifecycle tests (`tests/installer/`), and the
 API-level live tests (`tests/live/`).
 
-Open: the scripted run itself (phases A to L), a public-data fixture manifest that drives phases
-E and F reproducibly (the COCO subset from #45 is the intended source), and a wrapper that
-writes the findings document skeleton. The installer live test (#44) is phase C and J of this
-plan and should be run as part of it.
+Built since: the scripted run (`scripts/release/acceptance_run.sh` and the `acceptance_phases*.sh` files, with the
+upgrade-from-release and layout phases). Open: the run against 0.8.0 (plan 21), a public-data fixture manifest that
+drives phases E and F reproducibly (the COCO subset from #45 is the intended source), and a wrapper that writes the
+findings document skeleton. The installer live test (#44) is phase C and J of this plan and should be run as part
+of it.

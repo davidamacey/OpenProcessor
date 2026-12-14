@@ -66,20 +66,32 @@ the little details). This folder replaces four earlier Rust plans, deleted on 8 
 | [auto_label_loop_plan.md](auto_label_loop_plan.md) | implemented (reference; S0 not run, pause control, events and token budgets in N16, v0.8.0) | #286 | Cluster-sampled VLM auto-labeling loop over assist runs: pinned partition, exact sampled-agreement gate, propagate or split and recurse, budgets, resume, audit, rollback |
 | [cq3_label_operations.md](cq3_label_operations.md) | implemented (reference) | #404, #419 | Server-side label operations: op record, undo by operation, per-item restore that keeps later edits and never touches the holdout |
 | [selectable_assist_plan.md](selectable_assist_plan.md) | implemented (reference) | n/a | Selectable VLM and segmenter assist per run, cluster, selection, box and crop; the "Deviations" section is the as-built record |
+| [per_library_encoder_plan.md](per_library_encoder_plan.md) | implemented | n/a | Each library picks PE or MobileCLIP |
+| [copy_text_ocr_v2_plan.md](copy_text_ocr_v2_plan.md) | implemented | n/a | Copy text (PP-OCRv6) v2 |
 
-## Open plans that program batches read as their design input
+## Older plans: status on 14 Dec 2026
 
-Each is removed in the PR of the batch named (removal waves R-2 and R-3 of `v070_rebuild/reference/prior_plans_reconciliation.md`).
+Checked against the code at `int/v080` `b426208575`; each file's own `Status:` line says the same in more detail. A
+plan is deleted when its work is done and its lasting knowledge is in a reference doc; the ones below stay because
+code, tests or other docs still cite them (the "Kept because" column).
 
-| Doc | Status | Issue | What it is |
+| Doc | Status | Issue | Kept because |
 |---|---|---|---|
-| [triton_pipeline_optimization_plan.md](triton_pipeline_optimization_plan.md) | partially done (Waves 0, 1, 5, 7 shipped; the rest in `v070_rebuild/06_b5_overview.md`-`07d`, v0.7.0 B5; Waves 8 and 10 are v0.8.0); remove after B5d | #40 | Decode once, stay on GPU, Triton pipeline optimization with before/after numbers; design detail and accuracy gates |
-| [gpu_decode_plan.md](gpu_decode_plan.md) | implemented (follow-ups in `v070_rebuild/06b_b5_decode_once.md`, v0.7.0 B5b); remove after B5b | #217 | GPU decode once and a GPU-resident ingest: dataflow map, decode and resize costs, decoder coverage, parity, size gate, build record in section 13 |
-| [sp_gpu_prep_concurrency.md](sp_gpu_prep_concurrency.md) | partially done (C1 shipped in #392; C2-C5 in `v070_rebuild/06b_b5_decode_once.md`, v0.7.0 B5b); remove after B5b | #392, #40, #337, #219, #42 | Why `gpu_image_prep` slows under concurrency: diagnosis, byte-budget admission, fewer syncs, concurrency shape |
-| [release_acceptance_plan.md](release_acceptance_plan.md) | open (method for R-final, `v070_rebuild/07_release_acceptance.md`; the run is mostly scripted in `acceptance_run.sh`); remove at R-final RP-9 | #54 | The scripted clean-install-to-uninstall run that gates each release |
-| [cluster_search_makemodel_plan.md](cluster_search_makemodel_plan.md) | open (parked research; W2, the W3 privacy part and W4 shipped; v0.8.0 and later) | #341 to #346, #347, #353, #354, #356, #372, #379 | Clustering and semantic search for faces, objects, whole images and items; fine-grained make/model workflow; attribute signals and plate plate text; measurement standard |
-| [deployment_profiles_plan.md](deployment_profiles_plan.md) | open (planned 5 Dec 2026; owner decisions of 5 Dec at its top, ten open questions in its section 14); remove when its lane 15 merges | n/a | Homelab footprints (`tiny`, `small`: about 10 containers, one GPU, merged Celery workers, idle model unload), the AWS cloud box and one-click listings, the Helm chart with KEDA scaling per queue; measured footprint of today's install, acceptance bars, lanes in order |
-| [storage_layout_plan.md](storage_layout_plan.md) | open (planned 5 Dec 2026; owner decisions in its section 6); remove at its step 10 | n/a | Dev-machine storage: one home per artifact type (install, model cache, datasets, envs, Rust output), content-verified duplicate list and hard-link dedupe, Rust target hygiene with a gate script, old local image tags, the quiet-window move of the shared install |
+| [code_cleanup_plan.md](code_cleanup_plan.md) | mostly done; open code items listed in its header | n/a | plan 21 wave 2 reads the open list |
+| [db_test_speed_plan.md](db_test_speed_plan.md) | partly built (seed cache, seed server, scheduling, recipes); L8, L9, L10 open | n/a | `CLAUDE.md`, `CONTRIBUTING.md` and test fixtures cite it |
+| [deployment_profiles_plan.md](deployment_profiles_plan.md) | mostly built; lanes 11, 12, 16 and the owner steps open | n/a | lanes 11, 12, 16 are still its work |
+| [storage_layout_plan.md](storage_layout_plan.md) | open; a dev-machine plan the owner runs | n/a | steps 2 to 10 are not done |
+| [release_acceptance_plan.md](release_acceptance_plan.md) | scripted (`scripts/release/acceptance_run.sh`); the 0.8.0 run is open | #54 | the method the script implements |
+| [cluster_search_makemodel_plan.md](cluster_search_makemodel_plan.md) | open (parked research; W2, the W3 privacy part and W4 shipped; v0.8.0 and later) | #341 to #346, #347, #353, #354, #356, #372, #379 | parked research tracked by #346 |
+| [colour_naming_v2_plan.md](colour_naming_v2_plan.md) | built; the blind judge pass on fresh photos is open | n/a | `src/domain/colours.py` cites it |
+| [plate_reading_plan.md](plate_reading_plan.md) | built and merged; continued in `v080_rust/15_plates_vehicles_privacy_plan.md` | n/a | plans 15, 15b, 17 and the rename plan cite it |
+| [phone_approve_connect_plan.md](phone_approve_connect_plan.md) | built and merged | n/a | code docstrings cite it |
+| [phone_async_ingest_plan.md](phone_async_ingest_plan.md) | built and merged; wave run and owner phone check open | n/a | tests and code cite it |
+| [large_photo_decode_plan.md](large_photo_decode_plan.md) | built and merged; its stack check waits for the test round | n/a | the owed check |
+| [changed_file_same_photo_plan.md](changed_file_same_photo_plan.md) | built and merged; the repair `--apply` on the owner's library waits for his word | n/a | `CLAUDE.md` cites it |
+| [triton_pipeline_optimization_plan.md](triton_pipeline_optimization_plan.md) | superseded by the native engine in 0.8.0 | #40 | `docs/PERFORMANCE.md` cites its gates and numbers; delete after they are repointed (plan 21 OQ9) |
+| [gpu_decode_plan.md](gpu_decode_plan.md) | superseded by the native engine in 0.8.0 | #217 | same |
+| [sp_gpu_prep_concurrency.md](sp_gpu_prep_concurrency.md) | superseded by the native engine in 0.8.0 | #392, #40, #337, #219, #42 | `docs/WHITEPAPER.md` cites it; same |
 
 ## Plans for after 0.8.0
 
@@ -89,7 +101,7 @@ The 0.8.0 scope is frozen; none of these is built in 0.8.0. Each is deleted when
 |---|---|---|---|
 | [phone_on_device_hints_plan.md](phone_on_device_hints_plan.md) | plan only, after 0.8.0 | n/a | Phone background processing with Apple and Google on-device models |
 | [mac_desktop_processing_plan.md](mac_desktop_processing_plan.md) | plan only, separate later release | n/a | Mac desktop app with Apple on-device processing, after the phone plan |
-| [memory_from_selection_plan.md](memory_from_selection_plan.md) | planned, after 0.8.0 | #534 | Make a memory now from selected photos or an album |
+| [memory_from_selection_plan.md](memory_from_selection_plan.md) | planned, after 0.8.0; nothing built | #534 | Make a memory now from selected photos or an album |
 | [training_data_feed_plan.md](training_data_feed_plan.md) | proposed, after 0.8.0 | n/a | Faster detector training through the data feed |
 
 ## Issues without a plan doc

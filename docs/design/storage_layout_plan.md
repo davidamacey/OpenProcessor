@@ -1,6 +1,10 @@
 # Storage layout and cleanup plan (dev machine, Dec 2026)
 
-Status: open. Planned 5 Dec 2026 from a read-only inventory. Only step 1 (cargo scratch and the model cache variable) has been run (lane c-cargohome); the other steps are still open.
+Status: **open, a dev-machine plan, not product code** (checked 14 Dec 2026, `int/v080` at `b426208575`). Step 1 (cargo
+scratch and the model cache variable) is merged (lane c-cargohome; `scripts/dev/check_cargo_targets.py`). The other steps
+change the owner's machine (moves, hard links, image tags, the quiet-window move of the shared install) and are run
+outside the repository, so the repository cannot show their state; the owner closes them. Planned 5 Dec 2026 from a
+read-only inventory.
 
 **Who this is for.** The fresh agent (or person) who runs the cleanup. Run the steps in order. Each
 step says what it changes, how to check it, and how to undo it. Steps marked **OWNER** need the owner's

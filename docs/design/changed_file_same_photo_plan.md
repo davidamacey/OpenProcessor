@@ -1,7 +1,9 @@
 # A file edited in place stays the same photo
 
+Status: **built and merged, lane H included** (checked 14 Dec 2026, `int/v080` at `b426208575`): the refresh rules (`src/domain/photo_refresh.py`), the job kind `library_path_repair` (`src/tasks/library_path_repair.py`), the repair script (`scripts/curation/repair_same_path_photos.py`) and the user text (`docs-site/docs/guides/ingest-sources.mdx`). Open: the repair `--apply` on the owner's library waits for his word.
+
 Plan, 3 Dec 2026, revised after an independent review the same day (answers in section 12). Branch base:
-`int/consolidate`. Built and merged except lane H (health, repair, docs), which is not verified; the repair `--apply` on the owner's library waits for his word. A lane executes this file on its own; it needs no other
+`int/consolidate`. A lane executes this file on its own; it needs no other
 conversation. Coordinator decision: the photo keeps its `image_id`.
 
 ## 1. The user's job and the defect

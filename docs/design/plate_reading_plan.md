@@ -1,7 +1,7 @@
 # Plate reading in the Library and the Projects workspace, a shippable plate detector, and the chapter 3 close-out
 
-Status: plan, 5 December 2026, revised the same day after an independent review and the owner's reading
-decision. Nothing here is built yet. Base: `int/consolidate` at `0cc2ebbfc` (the deployment profiles plan
+Status: **built and merged; kept as the design the plate plans cite** (checked 14 Dec 2026, `int/v080` at `b426208575`). Built: the write gate and purge, the schema, the reader pair, the library pass (`src/services/library/plate_pass.py`), reads, search and settings, the plate detector (`models/plate_detector`, `docs/research/plate_detector_eval.md`) and the user guide (`docs-site/docs/guides/plate-text.mdx`). The feature was renamed from identity text to plate text (`v080_rust/plate_names_rename_plan.md`) and continued in `v080_rust/15_plates_vehicles_privacy_plan.md`; read old names in this file through that rename. Not built: the conditional lanes L18-W3 (reader fine-tuning) and L18-R5B-DEL, and the HUST-LEBW eyes-closed arm of L18-R5B (no fetch script exists; eye state is plan 17's CQ lanes). Plan of 5 December 2026, revised the same day after an independent review and the owner's reading
+decision. Written as if nothing were built. Base: `int/consolidate` at `0cc2ebbfc` (the deployment profiles plan
 is merged). This file is written for an implementation agent with no conversation memory. Every name below
 was read from the code at that commit. A name marked "(new)" does not exist yet.
 

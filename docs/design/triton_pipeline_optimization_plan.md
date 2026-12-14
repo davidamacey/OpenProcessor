@@ -1,6 +1,6 @@
 # Triton pipeline optimization plan: crop at model size, decode once, stay on the GPU
 
-Status: partially done. Waves 0, 1 (FP16 PE), 5 and 7 shipped (baseline numbers are in section 11 and `docs/PERFORMANCE.md`); Waves 2, 3, 4, 6, 8, 9 and 10 are open: 2, 3, 4, 6 and 9 are `v070_rebuild/06a_b5_baseline.md` to `07d` (v0.7.0 B5), Waves 8 and 10 are v0.8.0 platform breadth (remove after B5d). Issue: #40. This is the single
+Status: **Superseded by the native engine in 0.8.0** (checked 14 Dec 2026, `int/v080` at `b426208575`): Triton, the TensorRT builds and the Python `gpu_image_prep` path this plan designs are retired (CHANGELOG 0.8.0, Removed), and the files `v070_rebuild/06a_b5_baseline.md` to `07d` and `06b_b5_decode_once.md` it names no longer exist (`v070_rebuild/06_b5_overview.md` does). Its numbers and gates stay cited by `docs/PERFORMANCE.md`, `docs/WHITEPAPER.md` and code comments, so the file is kept as the research record until those citations are repointed, then deleted (owner question OQ9, plan 21). Waves 0, 1 (FP16 PE), 5 and 7 shipped (baseline numbers are in section 11 and `docs/PERFORMANCE.md`); the other waves are not built on the Triton path. Issue: #40. This is the single
 consolidated plan; it replaces the earlier private design notes. A fresh agent
 with no memory should be able to implement it from this file alone.
 

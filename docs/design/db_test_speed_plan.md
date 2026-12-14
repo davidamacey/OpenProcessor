@@ -1,6 +1,13 @@
 # Fast database test tier: plan
 
-Status: **open** (planned 2026-12-12, revised the same day after an independent review: section 12).
+Status: **partly built** (planned 2026-12-12, revised the same day after an independent review: section 12; checked
+against the code on 14 Dec 2026, `int/v080` at `b426208575`). Built and merged: L2 scheduling
+(`tests/fixtures/db_xdist_grouping.py`), L3a seed cache (`tests/fixtures/seed_cache.py`), L3b seed server
+(`tests/fixtures/seed_server.py`, `docker/test/compose.seed.yml`, the `make test-db` seed path) and the recipe
+conversions of L4 to L7 (the `v8-db-*` lanes; some files stay on a local build, with reasons in their merge
+messages). Open: L9 (the commit-tier selection measurement), L8 (`scripts/dev/db_tier.py`, `make test-db-commit`,
+the wider `slow` marker and its list: none exists) and L10 (indexes after load, only if cold runs still miss the
+goal); the full-tier numbers come from the test round (plan 21).
 Owner's words on 12 Dec: "3 hours to run a database test is NOT something that is dev cycle or repeatable
 for a commit or PR, so this needs to be fixed properly; sounds like duplicated work and wasted time and
 computer."
