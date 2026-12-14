@@ -40,6 +40,7 @@ from _accounts_rows import person
 from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import capturing, check_captured, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -831,3 +832,32 @@ def test_c_thumbsize_a_persons_ui_preferences_are_written_by_the_users_primary_k
     )
     assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_member_and_session_functions_read_their_indexes_as_the_application(
+    planner,
+) -> None:
+    """``member_role``, ``projects_of``, ``owned_project_ids`` and ``set_session_issuer`` run in a
+    rolled-back project transaction beside the seed's 200,000 memberships; the statements they send are
+    explained as the application role."""
+    from sqlalchemy import select
+
+    from src.db.models import Project
+    from src.db.repos import oidc_flows, project_members
+
+    conn, params = planner
+    project, person = params['p'], params['u']
+    session_key = conn.execute('SELECT session_key FROM user_sessions LIMIT 1').fetchone()[0]
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('role of a member', ('pk_project_members', 'ix_project_members_user'))
+            await project_members.member_role(session, project, person)
+            recorder.step('projects of a person', 'ix_project_members_user')
+            await session.execute(select(Project.id).where(project_members.projects_of(person)))
+            recorder.step('projects a person owns', 'ix_project_members_user')
+            await project_members.owned_project_ids(session, person)
+            recorder.step('issuer of a session', 'pk_user_sessions')
+            await oidc_flows.set_session_issuer(session, session_key, 'https://idp.example.test')
+    check_captured(conn, recorder, project=project, large={'project_members', 'user_sessions'})

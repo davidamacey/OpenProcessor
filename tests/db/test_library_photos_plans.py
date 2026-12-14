@@ -17,6 +17,7 @@ import _library_photos_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
+from _site_plan import capturing, check_captured, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_photo_reads as reads
@@ -26,31 +27,46 @@ from src.domain.tallies import UNDATED_BUCKET
 
 pytestmark = pytest.mark.db
 
-# (statement constant, index the plan names or None for a tiny summary, tables never read by a sequential scan)
-CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
-    ('SHOWN_SQL', 'sum_timeline', ('photo_state',)),
-    ('STORED_SQL', 'sum_photos', ('photo_state', 'photos')),
-    ('VIDEO_TRACK_SQL', None, ('photo_state',)),
-    ('FAVOURITES_SQL', 'ix_photo_state_favourite', ('photo_state',)),
-    ('ALBUMS_SQL', 'ix_entity_state_list', ('entity_state',)),
-    ('PLACES_SQL', 'ix_photo_places_filter', ('photo_places',)),
-    ('LEDGER_OPEN_SQL', 'ix_analysis_ledger_open', ('analysis_ledger', 'photos')),
-    ('VIDEO_ROWS_SQL', 'ix_library_videos_size', ('library_videos',)),
-    ('BASE_SQL', 'pk_photo_state', ('photos', 'photo_capture', 'photo_state')),
-    ('OBJECTS_SQL', 'ix_item_state_photo_rank', ('item_state',)),
-    ('TEXT_READ_SQL', None, ('analysis_ledger',)),
-    ('MOTION_REASON_SQL', None, ('analysis_ledger',)),
-    ('COLLECTIONS_SQL', 'ix_membership_state_subject', ('membership_state',)),
-    ('SIGNALS_SQL', None, ('photo_signals',)),
-    ('TRACK_SQL', 'ix_media_tracks_span', ('media_tracks',)),
-    ('PLACE_SQL', None, ('photo_places',)),
-    ('FACES_SQL', 'ix_faces_photo_key', ('faces',)),
-    ('MERGE_ENDS_SQL', None, ('entity_state',)),
-    ('FILES_SQL', None, ('photo_files',)),
-    ('ROLE_FILES_SQL', None, ('photo_files',)),
-    ('IMAGE_PRESENT_SQL', 'uq_photos_image_id', ('photos',)),
-    ('TEXT_LINES_SQL', 'ix_text_lines_photo_key', ('text_lines',)),
-    ('IMAGE_PRESENT_UNLOCKED_SQL', 'uq_photos_image_id', ('photos', 'photo_state')),
+# (name of the statement constant, the constant, index the plan names or None for a tiny summary, tables never read by a sequential scan)
+CASES: tuple[tuple[str, Any, str | None, tuple[str, ...]], ...] = (
+    ('SHOWN_SQL', reads.SHOWN_SQL, 'sum_timeline', ('photo_state',)),
+    ('STORED_SQL', reads.STORED_SQL, 'sum_photos', ('photo_state', 'photos')),
+    ('VIDEO_TRACK_SQL', reads.VIDEO_TRACK_SQL, None, ('photo_state',)),
+    ('FAVOURITES_SQL', reads.FAVOURITES_SQL, 'ix_photo_state_favourite', ('photo_state',)),
+    ('ALBUMS_SQL', reads.ALBUMS_SQL, 'ix_entity_state_list', ('entity_state',)),
+    ('PLACES_SQL', reads.PLACES_SQL, 'ix_photo_places_filter', ('photo_places',)),
+    (
+        'LEDGER_OPEN_SQL',
+        reads.LEDGER_OPEN_SQL,
+        'ix_analysis_ledger_open',
+        ('analysis_ledger', 'photos'),
+    ),
+    ('VIDEO_ROWS_SQL', reads.VIDEO_ROWS_SQL, 'ix_library_videos_size', ('library_videos',)),
+    ('BASE_SQL', reads.BASE_SQL, 'pk_photo_state', ('photos', 'photo_capture', 'photo_state')),
+    ('OBJECTS_SQL', reads.OBJECTS_SQL, 'ix_item_state_photo_rank', ('item_state',)),
+    ('TEXT_READ_SQL', reads.TEXT_READ_SQL, None, ('analysis_ledger',)),
+    ('MOTION_REASON_SQL', reads.MOTION_REASON_SQL, None, ('analysis_ledger',)),
+    (
+        'COLLECTIONS_SQL',
+        reads.COLLECTIONS_SQL,
+        'ix_membership_state_subject',
+        ('membership_state',),
+    ),
+    ('SIGNALS_SQL', reads.SIGNALS_SQL, None, ('photo_signals',)),
+    ('TRACK_SQL', reads.TRACK_SQL, 'ix_media_tracks_span', ('media_tracks',)),
+    ('PLACE_SQL', reads.PLACE_SQL, None, ('photo_places',)),
+    ('FACES_SQL', reads.FACES_SQL, 'ix_faces_photo_key', ('faces',)),
+    ('MERGE_ENDS_SQL', reads.MERGE_ENDS_SQL, None, ('entity_state',)),
+    ('FILES_SQL', reads.FILES_SQL, None, ('photo_files',)),
+    ('ROLE_FILES_SQL', reads.ROLE_FILES_SQL, None, ('photo_files',)),
+    ('IMAGE_PRESENT_SQL', reads.IMAGE_PRESENT_SQL, 'uq_photos_image_id', ('photos',)),
+    ('TEXT_LINES_SQL', reads.TEXT_LINES_SQL, 'ix_text_lines_photo_key', ('text_lines',)),
+    (
+        'IMAGE_PRESENT_UNLOCKED_SQL',
+        reads.IMAGE_PRESENT_UNLOCKED_SQL,
+        'uq_photos_image_id',
+        ('photos', 'photo_state'),
+    ),
 )
 
 
@@ -118,12 +134,11 @@ def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
-@pytest.mark.parametrize(('name', 'index', 'no_seq'), CASES, ids=[c[0] for c in CASES])
+@pytest.mark.parametrize(('name', 'statement', 'index', 'no_seq'), CASES, ids=[c[0] for c in CASES])
 def test_each_read_uses_its_index_and_never_scans_its_large_table(
-    planner, name: str, index: str | None, no_seq: tuple[str, ...]
+    planner, name: str, statement: Any, index: str | None, no_seq: tuple[str, ...]
 ) -> None:
     conn, params = planner
-    statement = getattr(reads, name)
     if 'public.op_' in str(statement):
         # a definer function reads the index for the bound project: its body's plan is read too
         plan = app_plan_with_bodies(conn, _psycopg(statement), params, project=params['project'])
@@ -148,3 +163,18 @@ def test_the_id_the_presence_probe_derives_is_the_id_ingest_derives(planner) -> 
     digest = bytes(range(16))
     sql = f'SELECT {reads._id_of("imohash")} FROM (SELECT %s::bytea AS imohash) p'
     assert conn.execute(sql, (digest,)).fetchone()[0] == uuid.UUID(content_image_id(digest.hex()))
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_place_count_under_a_view_reads_the_places_index_and_the_state_key(
+    planner,
+) -> None:
+    conn, params = planner
+    with capturing() as recorder:
+        async with undone_session(params['project']) as session:
+            recorder.step(
+                'places in a view', ('ix_photo_places_filter', 'ix_photo_places_project_id')
+            )
+            await reads.place_count_where(session, params['project'], ['s.hidden = false'], {})
+    check_captured(conn, recorder, project=params['project'], large={'photo_places'})

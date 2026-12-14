@@ -9,4 +9,5 @@ tests/db/test_calendar_site_plans.py
 tests/db/test_config_site_plans.py
 tests/db/test_item_filter_site_plans.py
 tests/db/test_library_filter_site_plans.py
+tests/db/test_models_site_plans.py
 tests/db/test_smart_album_site_plans.py
