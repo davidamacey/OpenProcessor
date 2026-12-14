@@ -429,7 +429,7 @@ describe('create', () => {
 describe('edit', () => {
   it('a revision_conflict offers a reload, after which the save carries the fresh revision', async () => {
     let conflictOnce = true;
-    handler = (url, init) => {
+    handler = (_url, init) => {
       if (init.method !== 'PATCH') return undefined;
       if (conflictOnce) {
         conflictOnce = false;

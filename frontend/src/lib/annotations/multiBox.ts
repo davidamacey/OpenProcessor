@@ -151,20 +151,10 @@ export function buildRegionsPutBoxes(
  * whole-set confirm never overrides a per-box decision.
  * Returns the edited set with every `proposed` box flipped to `accepted`,
  * for building the confirm-write's boxes; does NOT itself decide whether
- * the result has an accepted box (see `hasAcceptedBox`) — the server is
+ * the result has an accepted box — the server is
  * the one that raises `no_accepted_box`, this is only what the client
  * requests.
  */
 export function confirmProposedBoxes(boxes: EditableBox[]): EditableBox[] {
   return boxes.map((b) => (b.state === 'proposed' ? { ...b, state: 'accepted' } : b));
-}
-
-/** True when at least one box in the set is (or would be) `accepted` —
- *  used only for a client-side pre-check / disabled-state hint before
- *  sending Enter; the server's `no_accepted_box` 422 is still the
- *  authority (thin-frontend rule — this never blocks a request the
- *  server would actually accept, it only pre-empts a request the server
- *  is guaranteed to reject given the boxes as currently known). */
-export function hasAcceptedBox(boxes: EditableBox[]): boolean {
-  return boxes.some((b) => b.state === 'accepted');
 }

@@ -145,14 +145,21 @@ updates:
         patterns:
           - "*"
 
-  # Dockerfile base images and pinned compose images, monthly, one PR per area.
+  # Dockerfile base images, weekly, one PR per area. Not watched on purpose: docker/kernel-builder (its
+  # ptxas and NVRTC pins make the committed cubins byte-for-byte reproducible, so a bump is a kernel
+  # change), docker/video-engine (the DeepStream base is picked by hand with the video engine) and the
+  # compose files (their images are `${VAR:-image@digest}` defaults that images.lock pins and a test checks;
+  # Dependabot's compose parser does not read them).
   - package-ecosystem: "docker"
     directories:
       - "/"
       - "/docker/frame-engine"
+      - "/docker/op-server"
+      - "/docker/postgres"
+      - "/docker/segmenter"
       - "/docker/test"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
     labels:
       - "dependencies"
       - "docker"
@@ -175,7 +182,7 @@ updates:
       - "/frontend"
       - "/docs-site"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
     labels:
       - "dependencies"
       - "docker"

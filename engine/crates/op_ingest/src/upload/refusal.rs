@@ -92,12 +92,6 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// The `Missing` form of FastAPI's list: no `images` field at all.
-    #[must_use]
-    pub fn missing_images() -> Self {
-        Self::Validation(vec![missing_entry("images")])
-    }
-
     /// The HTTP status of the answer.
     #[must_use]
     pub fn status(&self) -> StatusCode {

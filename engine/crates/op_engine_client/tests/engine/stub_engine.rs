@@ -376,7 +376,15 @@ async fn a_photo_that_cannot_get_a_permit_before_its_deadline_is_overloaded() {
             .process(b"stub:hold_ms=800", &ingest(CropVectors::Every), None)
             .await
     });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The stub counts a call once the client has sent it, so a count of one means the held call owns the
+    // client's only permit: no fixed sleep guesses at it.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while stub.handle.in_flight() < 1 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the held call reached the engine");
     let error = client
         .process(PHOTO, &ingest(CropVectors::Every), None)
         .await

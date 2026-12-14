@@ -107,7 +107,8 @@ export function setScopedPrefix(prefix: string): void {
 
 /** Bumped every time the active project's scoped prefix changes — the
  *  stale-response guard in `apiFetch` compares a request's start
- *  generation against the current one. */
+ *  generation against the current one. Read by the lifecycle spec.
+ *  @internal */
 export function scopeGeneration(): number {
   return scopeHolder.generation;
 }
@@ -287,7 +288,8 @@ let leaveTo: (url: string) => void = (url) => window.location.assign(url);
 let leaving = false;
 
 /** The page leaves by a full navigation, so no store keeps the previous person's data. Tests
- *  replace it; `reset` re-arms the once-only redirect. */
+ *  replace it; `reset` re-arms the once-only redirect.
+ *  @internal */
 export function setNavigator(fn: ((url: string) => void) | null, reset = false): void {
   leaveTo = fn ?? ((url) => window.location.assign(url));
   if (reset) leaving = false;

@@ -7,7 +7,7 @@
 //! crates that code against its traits. Nothing in a production path constructs them.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::card::{CudaCard, CudaIdentity, NvmlCard, PciAddress};
@@ -18,28 +18,20 @@ use crate::{GpuError, MemoryProbe, ModelId, RuntimeEvents, VramProbe};
 /// A [`VramProbe`] whose free memory the test sets.
 #[derive(Debug)]
 pub struct FakeProbe {
-    free: AtomicU64,
+    free: u64,
     total: u64,
 }
 
 impl FakeProbe {
     /// A device of `total` bytes with `free` bytes free.
     pub fn new(free: u64, total: u64) -> Self {
-        Self {
-            free: AtomicU64::new(free),
-            total,
-        }
-    }
-
-    /// Change what the device reports free, as another process would.
-    pub fn set_free(&self, free: u64) {
-        self.free.store(free, Ordering::SeqCst);
+        Self { free, total }
     }
 }
 
 impl VramProbe for FakeProbe {
     fn mem_info(&self) -> Result<(u64, u64), GpuError> {
-        Ok((self.free.load(Ordering::SeqCst), self.total))
+        Ok((self.free, self.total))
     }
 }
 
@@ -205,7 +197,6 @@ pub struct FakeDevice {
     free: u64,
     total: u64,
     live: Arc<AtomicU64>,
-    refuse_alloc: AtomicBool,
     state: Mutex<FakeDeviceState>,
 }
 
@@ -222,7 +213,6 @@ impl FakeDevice {
             free,
             total,
             live: Arc::default(),
-            refuse_alloc: AtomicBool::new(false),
             state: Mutex::default(),
         }
     }
@@ -240,11 +230,6 @@ impl FakeDevice {
     /// Device bytes allocated and not yet dropped.
     pub fn live_bytes(&self) -> u64 {
         self.live.load(Ordering::SeqCst)
-    }
-
-    /// While set, every device allocation fails with [`GpuError::OutOfMemory`].
-    pub fn refuse_allocations(&self, refuse: bool) {
-        self.refuse_alloc.store(refuse, Ordering::SeqCst);
     }
 
     fn state(&self) -> MutexGuard<'_, FakeDeviceState> {
@@ -268,9 +253,6 @@ impl DeviceBackend for FakeDevice {
     type Pinned = FakePinned;
 
     fn alloc(&self, bytes: usize) -> Result<FakeBuffer, GpuError> {
-        if self.refuse_alloc.load(Ordering::SeqCst) {
-            return Err(GpuError::OutOfMemory { bytes });
-        }
         self.live.fetch_add(bytes as u64, Ordering::SeqCst);
         Ok(FakeBuffer {
             bytes: vec![0; bytes],

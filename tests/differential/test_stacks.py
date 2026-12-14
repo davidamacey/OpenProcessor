@@ -1,8 +1,8 @@
 """The runs against real stacks (marker ``differential``, never part of the offline suite).
 
-Both tests are the sweep's: ``pytest tests/differential/test_stacks.py -m differential``.
+The sweep's: ``pytest tests/differential/test_stacks.py -m differential``. The two checks that need no
+stack are ``test_operation_cases.py``, offline.
 
-* ``test_every_operation_has_cases`` needs no stack: a dry run over every family of every contract file.
 * ``test_family_answers_the_same`` sends one family's cases to ``OP_DIFF_REFERENCE_URL`` and
   ``OP_DIFF_CANDIDATE_URL`` and fails on any difference. A missing URL fails the test, it does not skip it.
   ``OP_DIFF_SEED``, ``OP_DIFF_MAX_EXAMPLES``, ``OP_DIFF_METHODS`` and ``OP_DIFF_CHECK_SCHEMA`` (``1``) are
@@ -40,11 +40,6 @@ def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_every_operation_has_cases(tmp_path: Path) -> None:
-    done = run_cli('--dry-run', '--out', str(tmp_path / 'dry.jsonl'))
-    assert done.returncode == 0, done.stdout + done.stderr
-
-
 def families_in_scope(methods: str | None) -> list[str]:
     """Family names with at least one operation of ``methods`` (comma-separated); all when unset."""
     wanted = {m.strip().upper() for m in methods.split(',')} if methods else set()
@@ -73,11 +68,3 @@ def test_family_answers_the_same(family: str, tmp_path: Path) -> None:
         args.append('--check-schema')
     done = run_cli('--reference', reference, '--candidate', candidate, *args)
     assert done.returncode == 0, done.stdout + done.stderr
-
-
-def test_a_read_only_run_leaves_out_the_family_that_only_has_posts() -> None:
-    assert 'core_inference' in families_in_scope(None)
-    assert 'core_inference' in families_in_scope('post')
-    read_only = families_in_scope('get,head,options')
-    assert 'core_inference' not in read_only
-    assert 'core_health' in read_only

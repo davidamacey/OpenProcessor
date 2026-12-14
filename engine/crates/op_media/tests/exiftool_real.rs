@@ -1,6 +1,6 @@
 //! The pool against the real ExifTool. These tests need `exiftool` (12.15 or newer) and
-//! `setpriv`, so they are `#[ignore]`d in the offline suite and run by the sweep, in the
-//! `op-server` image:
+//! `setpriv`. The two that read outside files are `#[ignore]`d with their reason and run by the
+//! sweep, in the `op-server` image:
 //!
 //! ```text
 //! cargo test -p op_media --test exiftool_real -- --ignored --test-threads=1
@@ -38,7 +38,6 @@ async fn real_pool() -> (Arc<ExifToolPool>, usize) {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv (the op-server image)"]
 async fn the_real_exiftool_returns_the_recorded_rows_of_the_committed_images() {
     let recorded: Value = serde_json::from_str(
         &std::fs::read_to_string(

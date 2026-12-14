@@ -87,7 +87,7 @@ describe('load', () => {
 describe('create', () => {
   it('posts the form and turns every served warning into its own toast', async () => {
     const created = testProject({ slug: 'beta' });
-    serve((url, init) =>
+    serve((_url, init) =>
       init.method === 'POST'
         ? json(
             {
@@ -150,7 +150,7 @@ describe('create', () => {
   });
 
   it('lists every keymap action the clone axis dropped, from the served keymap_clone_conflicts', async () => {
-    serve((url, init) =>
+    serve((_url, init) =>
       init.method === 'POST'
         ? json({
             project: ALPHA,
@@ -175,7 +175,7 @@ describe('create', () => {
   });
 
   it('shows no toast when no keymap action was dropped (absent or empty)', async () => {
-    serve((url, init) =>
+    serve((_url, init) =>
       init.method === 'POST'
         ? json({ project: ALPHA, keymap_clone_conflicts: [] })
         : undefined,
@@ -189,7 +189,7 @@ describe('create', () => {
     ['slug_retired', 409, "'gone' was used by a deleted project"],
     ['slug_invalid', 422, "'Bad Slug' is not a valid project slug"],
   ])('returns a served %s refusal verbatim', async (code, status, message) => {
-    serve((url, init) =>
+    serve((_url, init) =>
       init.method === 'POST'
         ? json({ detail: { error: code, message } }, status)
         : undefined,
@@ -206,7 +206,7 @@ describe('create', () => {
 
 describe('edit / archive / unarchive / clone', () => {
   it('edit sends only the changed fields plus the served revision', async () => {
-    serve((url, init) =>
+    serve((_url, init) =>
       init.method === 'PATCH'
         ? json({ project: { ...ALPHA, display_name: 'A2' } })
         : undefined,
@@ -222,7 +222,7 @@ describe('edit / archive / unarchive / clone', () => {
   });
 
   it('a 409 revision_conflict comes back as that code with the served message', async () => {
-    serve((url, init) =>
+    serve((_url, init) =>
       init.method === 'PATCH'
         ? json(
             {

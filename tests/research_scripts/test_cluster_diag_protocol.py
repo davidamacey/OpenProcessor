@@ -340,7 +340,6 @@ def test_e5_recovers_separated_classes_and_reports_the_prior(tmp_path: Path) -> 
 
 
 def test_e1_scores_every_arm_and_the_pre_and_post_fix_permutation_ari(tmp_path: Path) -> None:
-    pytest.importorskip('leidenalg')
     from scripts.research.cluster_diag import run
 
     stem, lab, gt = _synthetic_project(tmp_path)
@@ -502,8 +501,6 @@ def test_e5_agreement_treats_a_slug_and_its_coco_spelling_as_one_class(tmp_path:
 
 
 def test_diag_label_facts_use_the_same_name_rule(tmp_path: Path) -> None:
-    pytest.importorskip('igraph')
-    pytest.importorskip('leidenalg')
     from scripts.research.cluster_diag import run
 
     stem, lab, gt = _slug_project(tmp_path)
