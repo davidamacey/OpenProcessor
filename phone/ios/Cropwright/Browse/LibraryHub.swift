@@ -66,6 +66,8 @@ final class LibraryHub {
   let browse: Browse
   let reader: LibraryReading
   let loader: ImageLoader
+  /// What to draw over the thumbnails of every grid and list row: asked of the core for the cells on screen.
+  let covers: GridCovers
   /// The albums other people share with the person (read-only), their pictures, and the person's own copy of a
   /// photo for the viewer.
   let sharedReader: SharedReading
@@ -82,7 +84,7 @@ final class LibraryHub {
 
   init(
     core: Core, reader: LibraryReading? = nil, pictures: PictureSource? = nil, shared: (any SharedSource)? = nil,
-    ownCopy: (any OwnCopyReading)? = nil, pause: @escaping () async -> Void = {}
+    ownCopy: (any OwnCopyReading)? = nil, covers: (any CoverSource)? = nil, pause: @escaping () async -> Void = {}
   ) {
     let browse = core.browse()
     let source: LibraryReading = reader ?? browse
@@ -90,6 +92,7 @@ final class LibraryHub {
     self.browse = browse
     self.reader = source
     loader = ImageLoader(reader: source, pictures: pictures ?? core.cache())
+    self.covers = GridCovers(source: covers ?? browse)
     sharedReader = sharedSource
     sharedLoader = SharedImageLoader(pictures: sharedSource)
     self.ownCopy =
@@ -108,6 +111,7 @@ final class LibraryHub {
 
   private func apply(_ change: StoreChange) {
     version = max(version, change.version)
+    covers.storeChanged()
     let forgotten = change.withdrawn
     let everything = change.reset
     let loader = loader

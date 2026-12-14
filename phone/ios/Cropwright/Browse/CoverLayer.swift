@@ -2,17 +2,22 @@ import SwiftUI
 
 /// The served blur and cover drawn over a picture shown fitted in a frame. While the boxes are not all known the
 /// whole frame is a placeholder, and the picture is not drawn at all. A blur is the picture again, blurred and
-/// masked to the box. It draws what is served and decides nothing; the stored bytes are untouched.
+/// masked to the box. It draws what is served and decides nothing; the stored bytes are untouched. With `fill` the
+/// picture is shown filling the frame and cropped (a list row's thumbnail), and the boxes follow the crop.
 struct CoveredPicture<Picture: View>: View {
   let cover: PictureCover
   let aspect: Double
   let image: UIImage?
+  let fill: Bool
   private let picture: Picture
 
-  init(cover: PictureCover, aspect: Double, image: UIImage?, @ViewBuilder picture: () -> Picture) {
+  init(
+    cover: PictureCover, aspect: Double, image: UIImage?, fill: Bool = false, @ViewBuilder picture: () -> Picture
+  ) {
     self.cover = cover
     self.aspect = aspect
     self.image = image
+    self.fill = fill
     self.picture = picture()
   }
 
@@ -21,8 +26,9 @@ struct CoveredPicture<Picture: View>: View {
       if !cover.coversWhole, case .served(let boxes, _) = cover {
         ZStack(alignment: .topLeading) {
           picture
-          layer(PictureCover.rects(boxes: boxes, aspect: aspect, in: frame.size), frame: frame.size)
+          layer(PictureCover.rects(boxes: boxes, aspect: aspect, in: frame.size, fill: fill), frame: frame.size)
         }
+        .clipped()
       } else {
         CoverPlaceholder()
       }
@@ -48,8 +54,9 @@ struct CoveredPicture<Picture: View>: View {
     if let image {
       Image(uiImage: image)
         .resizable()
-        .scaledToFit()
+        .aspectRatio(contentMode: fill ? .fill : .fit)
         .frame(width: frame.width, height: frame.height)
+        .clipped()
         .blur(radius: 24, opaque: true)
         .mask(alignment: .topLeading) {
           ZStack(alignment: .topLeading) {

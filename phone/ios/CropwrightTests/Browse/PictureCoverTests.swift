@@ -70,4 +70,20 @@ struct PictureCoverTests {
     let rects = PictureCover.rects(boxes: [box(0.5, 0.5, 0.5, 0.9)], aspect: 1, in: CGSize(width: 100, height: 100))
     #expect(rects == [CoverRect(left: 0, top: 0, width: 100, height: 100, blur: false)])
   }
+
+  @Test func aWidePictureFillingASquareTileIsCroppedAtTheSidesAndTheBoxFollowsTheCrop() {
+    // A 2:1 picture filling a 100 x 100 tile is 200 x 100 and starts 50 to the left of the tile.
+    let tile = CGSize(width: 100, height: 100)
+    let inside = PictureCover.rects(boxes: [box(0.25, 0, 0.75, 1)], aspect: 2, in: tile, fill: true)
+    #expect(inside == [CoverRect(left: 0, top: 0, width: 100, height: 100, blur: false)])
+    let cropped = PictureCover.rects(boxes: [box(0, 0, 0.25, 1)], aspect: 2, in: tile, fill: true)
+    #expect(cropped == [CoverRect(left: -50, top: 0, width: 50, height: 100, blur: false)])
+  }
+
+  @Test func aTallPictureFillingASquareTileIsCroppedAtTheTopAndBottom() {
+    // A 1:2 picture filling a 100 x 100 tile is 100 x 200 and starts 50 above the tile.
+    let rects = PictureCover.rects(
+      boxes: [box(0, 0.25, 1, 0.75)], aspect: 0.5, in: CGSize(width: 100, height: 100), fill: true)
+    #expect(rects == [CoverRect(left: 0, top: 0, width: 100, height: 100, blur: false)])
+  }
 }

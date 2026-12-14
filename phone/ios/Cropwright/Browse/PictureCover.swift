@@ -31,14 +31,15 @@ enum PictureCover: Equatable {
     return pending || !boxes.isEmpty
   }
 
-  /// The rectangles for `boxes` of a picture of `aspect` (width over height) shown fitted and centred in `frame`.
+  /// The rectangles for `boxes` of a picture of `aspect` (width over height) shown centred in `frame`: fitted whole,
+  /// or with `fill` filling the frame and cropped (a grid tile), where the rectangles may reach outside the frame.
   /// A picture or a box that cannot be placed is covered whole.
-  static func rects(boxes: [CoverBox], aspect: Double, in frame: CGSize) -> [CoverRect] {
+  static func rects(boxes: [CoverBox], aspect: Double, in frame: CGSize, fill: Bool = false) -> [CoverRect] {
     let whole = [CoverRect(left: 0, top: 0, width: frame.width, height: frame.height, blur: false)]
     guard aspect.isFinite, aspect > 0, frame.width > 0, frame.height > 0 else { return whole }
-    let wide = Double(frame.width / frame.height) > aspect
-    let pictureWidth = wide ? Double(frame.height) * aspect : Double(frame.width)
-    let pictureHeight = wide ? Double(frame.height) : Double(frame.width) / aspect
+    let heightBound = (Double(frame.width / frame.height) > aspect) != fill
+    let pictureWidth = heightBound ? Double(frame.height) * aspect : Double(frame.width)
+    let pictureHeight = heightBound ? Double(frame.height) : Double(frame.width) / aspect
     let originX = (Double(frame.width) - pictureWidth) / 2
     let originY = (Double(frame.height) - pictureHeight) / 2
     var rects: [CoverRect] = []
