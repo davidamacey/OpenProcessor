@@ -13,6 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / 'scripts' / 'dev'
+sys.path.insert(0, str(DEV))  # the scripts of scripts/dev import each other by name, as they do run
 spec = importlib.util.spec_from_file_location('gate_verdict', DEV / 'gate_verdict.py')
 assert spec is not None
 assert spec.loader is not None
@@ -73,8 +74,13 @@ def test_a_skip_outside_the_list_is_not_measured_and_on_the_list_is_fine(tmp_pat
     code, out = run(tmp_path, '--junit', str(f))
     assert code == 4
     assert 'not on the list' in out
-    listed = 'no region profile\tthe harness serves none\n'
-    assert run(tmp_path, '--junit', str(f), skips=listed)[0] == 0
+    listed = 'no region profile\tcovered-by:live-writes\tthe harness serves none\n'
+    # the covering tier is not in the run: the line alone does not make the skip legitimate
+    code, out = run(tmp_path, '--junit', str(f), skips=listed)
+    assert code == 4
+    assert 'covering tier live-writes was not run' in out
+    cover = junit(tmp_path / 'live-writes.xml', [('tests.t', 'test_b', 'ok', '')])
+    assert run(tmp_path, '--junit', str(f), str(cover), skips=listed)[0] == 0
 
 
 def test_a_missing_junit_file_is_not_measured(tmp_path):
@@ -93,7 +99,7 @@ def test_a_failure_wins_over_not_measured(tmp_path):
 
 def test_a_stale_skip_entry_fails_only_with_stale(tmp_path):
     f = junit(tmp_path / 'a.xml', [('t', 'ok', 'ok', '')])
-    listed = 'never skipped\tnothing matches this\n'
+    listed = 'never skipped\tcovered-by:other\tnothing matches this\n'
     assert run(tmp_path, '--junit', str(f), skips=listed)[0] == 0
     code, out = run(tmp_path, '--junit', str(f), '--stale', skips=listed)
     assert code == 1
@@ -103,6 +109,10 @@ def test_a_stale_skip_entry_fails_only_with_stale(tmp_path):
 def test_a_skip_entry_without_a_reason_is_misuse(tmp_path):
     f = junit(tmp_path / 'a.xml', [('t', 'ok', 'ok', '')])
     assert run(tmp_path, '--junit', str(f), skips='just a regex\n')[0] == 2
+    assert run(tmp_path, '--junit', str(f), skips='regex\tcovered-by:x\t\n')[0] == 2
+    assert (
+        run(tmp_path, '--junit', str(f), skips='regex\tflaky\tbecause\n')[0] == 2
+    )  # not a condition
 
 
 def test_a_dirty_tree_or_another_head_fails(tmp_path):
@@ -161,7 +171,7 @@ def test_a_node_id_maps_to_the_name_junit_gives(node, expected):
 
 
 def test_the_committed_skip_list_parses():
-    gv.load_skip_list(DEV / 'gate_skips.txt')
+    gv.gate_skips.load_skip_list(DEV / 'gate_skips.txt')
 
 
 def test_collect_ids_records_the_tier_and_refuses_an_empty_selection(tmp_path):
@@ -213,3 +223,150 @@ def test_collect_ids_records_node_ids_when_the_ini_addopts_say_verbose(tmp_path)
     )
     assert done.returncode == 0, done.stderr
     assert (out / 'ids_offline.txt').read_text().split() == ['test_one.py::test_a']
+
+
+def test_a_skip_is_covered_only_when_the_covering_tier_passed_the_same_test(tmp_path):
+    simulator = junit(
+        tmp_path / 'ios-sim.xml',
+        [('HdrUITests', 'testA', 'skipped', 'no display'), ('T', 'ok', 'ok', '')],
+    )
+    listed = 'HdrUITests::testA\tcovered-by:ios-device\tneeds a phone\n'
+    both = [str(simulator)]
+    device_ok = junit(tmp_path / 'ios-device.xml', [('HdrUITests', 'testA', 'ok', '')])
+    assert run(tmp_path, '--junit', *both, str(device_ok), skips=listed)[0] == 0
+    device_skips = junit(tmp_path / 'ios-device.xml', [('HdrUITests', 'testA', 'skipped', 'x')])
+    code, out = run(tmp_path, '--junit', *both, str(device_skips), skips=listed)
+    assert code == 4
+    assert 'ios-device did not pass the same test' in out
+    device_other = junit(tmp_path / 'ios-device.xml', [('HdrUITests', 'testB', 'ok', '')])
+    assert run(tmp_path, '--junit', *both, str(device_other), skips=listed)[0] == 4
+
+
+def test_a_covering_line_can_name_a_different_covering_test(tmp_path):
+    sweep = junit(
+        tmp_path / 'fe-live.xml',
+        [
+            ('e2e.sweep', 'test_route[video]', 'skipped', 'covered by the writes tier'),
+            ('e2e.sweep', 'test_route[home]', 'ok', ''),
+        ],
+    )
+    listed = 'test_route\\[video\\]\tcovered-by:fe-live-writes=test_video_page\tthe writes tier\n'
+    writes = junit(tmp_path / 'fe-live-writes.xml', [('e2e.live', 'test_video_page', 'ok', '')])
+    assert run(tmp_path, '--junit', str(sweep), str(writes), skips=listed)[0] == 0
+    wrong = junit(tmp_path / 'fe-live-writes.xml', [('e2e.live', 'test_other', 'ok', '')])
+    assert run(tmp_path, '--junit', str(sweep), str(wrong), skips=listed)[0] == 4
+
+
+TIERS = """
+[[tier]]
+name = "py-offline"
+kind = "pytest"
+select = "pyproject"
+paths = ["tests/"]
+round = "cpu-a"
+ci = "ci.yml#pytest"
+junit = "py-offline.xml"
+
+[[tier]]
+name = "rust-host"
+kind = "nextest"
+select = "profile=default"
+round = "cpu-a"
+ci = "none: not in CI yet"
+junit = "rust-host"
+
+[[tier]]
+name = "mutation"
+kind = "script"
+select = "weekly"
+round = "none: a mutation score is a trend, not a tier"
+ci = "frontend-mutation.yml#mutation"
+junit = "mutation.xml"
+"""
+
+
+def round_dir(tmp_path: Path) -> Path:
+    out = tmp_path / 'round'
+    (out / 'rust-host').mkdir(parents=True)
+    junit(out / 'py-offline.xml', [('tests.test_a', 'test_x', 'ok', '')])
+    junit(out / 'rust-host' / 'a.xml', [('op_x', 'one', 'ok', '')])
+    junit(out / 'rust-host' / 'b.xml', [('op_x', 'two', 'ok', '')])
+    (out / 'ids_py-offline.txt').write_text('tests/test_a.py::test_x\n')
+    (out / 'ids_rust-host.txt').write_text('op_x::one\nop_x::two\n')
+    (tmp_path / 'tiers.toml').write_text(TIERS)
+    return out
+
+
+def run_round(tmp_path: Path, out: Path, *extra: str) -> tuple[int, str]:
+    return run(tmp_path, '--round', str(out), '--tiers', str(tmp_path / 'tiers.toml'), *extra)
+
+
+def test_a_round_reads_every_tier_the_round_runs_and_passes(tmp_path):
+    code, out = run_round(tmp_path, round_dir(tmp_path))
+    assert code == 0, out
+    assert 'py-offline' in out
+    assert 'rust-host' in out
+    assert 'mutation' not in out  # round = "none: ..."
+
+
+def test_a_tier_without_a_junit_is_not_run_and_exit_4(tmp_path):
+    out = round_dir(tmp_path)
+    (out / 'py-offline.xml').unlink()
+    code, text = run_round(tmp_path, out)
+    assert code == 4
+    assert 'py-offline: unreadable junit file' in text or 'py-offline: NOT RUN' in text
+    code, text = run_round(tmp_path, out, '--only', 'rust-host')
+    assert code == 0, text
+
+
+def test_a_folder_tier_with_no_xml_is_not_run(tmp_path):
+    out = round_dir(tmp_path)
+    for f in (out / 'rust-host').glob('*.xml'):
+        f.unlink()
+    code, text = run_round(tmp_path, out)
+    assert code == 4
+    assert 'rust-host: NOT RUN' in text
+
+
+def test_a_pytest_or_nextest_tier_must_record_what_it_selected(tmp_path):
+    out = round_dir(tmp_path)
+    (out / 'ids_rust-host.txt').unlink()
+    code, text = run_round(tmp_path, out)
+    assert code == 4
+    assert 'no ids file ids_rust-host.txt' in text
+
+
+def test_a_selected_id_that_never_ran_is_caught_in_a_round(tmp_path):
+    out = round_dir(tmp_path)
+    (out / 'ids_rust-host.txt').write_text('op_x::one\nop_x::two\nop_x::three\n')
+    code, text = run_round(tmp_path, out)
+    assert code == 4
+    assert '1 collected test(s) never ran' in text
+
+
+def test_the_round_option_names_an_unknown_tier_as_misuse(tmp_path):
+    assert run_round(tmp_path, round_dir(tmp_path), '--only', 'mutation')[0] == 2
+
+
+def test_gate_skips_names_prints_literal_names_with_the_separator(tmp_path):
+    names = tmp_path / 'skips.txt'
+    names.write_text(
+        'HdrUITests::testA\tcovered-by:ios-device\tneeds a phone\n'
+        'LiveTextUITests::testB\tcovered-by:ios-device\tneeds a phone\n'
+        'other\tcovered-by:x\tr\n'
+    )
+    done = subprocess.run(
+        [sys.executable, str(DEV / 'gate_skips.py'), '--names', 'covered-by:ios-device',
+         '--sep', '/', '--file', str(names)],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0
+    assert done.stdout.split() == ['HdrUITests/testA', 'LiveTextUITests/testB']
+    names.write_text('Hdr.*\tcovered-by:ios-device\tneeds a phone\n')
+    refused = subprocess.run(
+        [sys.executable, str(DEV / 'gate_skips.py'), '--names', 'covered-by:ios-device',
+         '--file', str(names)],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert refused.returncode == 2
+    assert 'not a literal test name' in refused.stderr

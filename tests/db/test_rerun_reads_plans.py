@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _plan_seed import detections_and_results, ledger
-from _site_plan import connect, no_seq_scan, run_real
+from _site_plan import assert_plan, connect, run_real
 from _vector_world import WORLD_TABLES, World, search_world_seed
 from fixtures.seed_cache import Seed
 
@@ -71,14 +71,14 @@ def test_photos_by_image_ids_read_the_image_id_index(conn, search_world) -> None
         conn, search_world.project, lambda s: rr.photos_by_image_ids(s, search_world.project, ids)
     )
     assert set(found) == set(ids)
-    no_seq_scan(plans[0], *BIG)
+    assert_plan(plans[0], never_scanned=(*BIG,))
 
 
 def test_photos_of_items_read_the_item_and_photo_keys(conn, search_world) -> None:
     keys = _rows(conn, search_world, 'SELECT item_key FROM items WHERE project_id = %s LIMIT 30')
     found, plans = run_real(conn, search_world.project, lambda s: rr.photos_of_items(s, keys))
     assert found
-    no_seq_scan(plans[0], *BIG)
+    assert_plan(plans[0], never_scanned=(*BIG,))
 
 
 def test_a_page_of_photos_walks_the_project_photo_index(conn, search_world) -> None:
@@ -88,7 +88,7 @@ def test_a_page_of_photos_walks_the_project_photo_index(conn, search_world) -> N
         lambda s: rr.photos_page(s, search_world.project, after=50_000, limit=50),
     )
     assert len(found) == 50
-    no_seq_scan(plans[0], *BIG)
+    assert_plan(plans[0], never_scanned=(*BIG,))
 
 
 def test_a_page_by_ledger_state_reads_the_open_ledger(conn, search_world) -> None:
@@ -100,7 +100,7 @@ def test_a_page_by_ledger_state_reads_the_open_ledger(conn, search_world) -> Non
         ),
     )
     assert len(found) == 50
-    no_seq_scan(plans[0], *BIG)
+    assert_plan(plans[0], never_scanned=(*BIG,))
 
 
 def test_the_photos_not_run_anti_join_the_ledger_by_key(conn, search_world) -> None:
@@ -110,7 +110,13 @@ def test_the_photos_not_run_anti_join_the_ledger_by_key(conn, search_world) -> N
         lambda s: rr.photos_not_run(s, search_world.project, 'other', after=0, limit=50),
     )
     assert len(found) == 50
-    no_seq_scan(plans[0], 'photos', 'analysis_ledger')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            'photos',
+            'analysis_ledger',
+        ),
+    )
 
 
 def test_the_stage_off_page_reads_the_open_ledger(conn, search_world) -> None:
@@ -119,7 +125,7 @@ def test_the_stage_off_page_reads_the_open_ledger(conn, search_world) -> None:
         search_world.project,
         lambda s: rr.photos_stage_off(s, search_world.project, 'faces', after=0, limit=50),
     )
-    no_seq_scan(plans[0], *BIG)
+    assert_plan(plans[0], never_scanned=(*BIG,))
 
 
 def test_the_photos_of_a_filter_page_by_the_photo_rank_index(conn, search_world) -> None:
@@ -129,7 +135,13 @@ def test_the_photos_of_a_filter_page_by_the_photo_rank_index(conn, search_world)
         lambda s: rr.photos_of_where(s, search_world.project, WHERE, after=1000, limit=50),
     )
     assert len(found) == 50
-    no_seq_scan(plans[0], 'photos', 'item_state')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            'photos',
+            'item_state',
+        ),
+    )
 
 
 def test_the_cohort_keys_page_by_the_item_key(conn, search_world) -> None:
@@ -139,7 +151,7 @@ def test_the_cohort_keys_page_by_the_item_key(conn, search_world) -> None:
         lambda s: rr.cohort_keys_page(s, search_world.project, WHERE, after=50_000, limit=50),
     )
     assert len(found) == 50
-    no_seq_scan(plans[0], 'item_state')
+    assert_plan(plans[0], never_scanned=('item_state',))
 
 
 def test_the_cohort_counts_and_breakdown_read_the_project(conn, search_world) -> None:
@@ -160,7 +172,7 @@ def test_the_region_state_of_items_reads_the_primary_key(conn, search_world) -> 
     keys = _rows(conn, search_world, 'SELECT item_key FROM items WHERE project_id = %s LIMIT 30')
     found, plans = run_real(conn, search_world.project, lambda s: rr.region_state_of_items(s, keys))
     assert set(found) == set(keys)
-    no_seq_scan(plans[0], 'item_state')
+    assert_plan(plans[0], never_scanned=('item_state',))
 
 
 def test_the_items_of_photos_and_their_boxes_are_two_keyed_reads(conn, search_world) -> None:
@@ -169,7 +181,13 @@ def test_the_items_of_photos_and_their_boxes_are_two_keyed_reads(conn, search_wo
     assert found
     assert len(plans) == 2
     for plan in plans:
-        no_seq_scan(plan, 'item_state', 'box_state')
+        assert_plan(
+            plan,
+            never_scanned=(
+                'item_state',
+                'box_state',
+            ),
+        )
 
 
 def test_the_vectors_of_keys_and_boxes_read_the_vector_primary_key(conn, search_world) -> None:
@@ -179,13 +197,20 @@ def test_the_vectors_of_keys_and_boxes_read_the_vector_primary_key(conn, search_
         conn, search_world.project, lambda s: rr.keys_with_vector(s, item_table, keys)
     )
     assert found
-    no_seq_scan(plans[0], item_table.split('.', 1)[1])
+    assert_plan(plans[0], never_scanned=(item_table.split('.', 1)[1],))
     box_table = search_world.box_space.vector_table
     found, plans = run_real(
         conn, search_world.project, lambda s: rr.box_ids_with_current_vector(s, box_table, keys)
     )
     assert found
-    no_seq_scan(plans[0], box_table.split('.', 1)[1], 'box_state', 'item_state')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            box_table.split('.', 1)[1],
+            'box_state',
+            'item_state',
+        ),
+    )
 
 
 def test_the_items_of_a_photo_read_the_photo_rank_index_and_each_detection_by_key(
@@ -196,7 +221,13 @@ def test_the_items_of_a_photo_read_the_photo_rank_index_and_each_detection_by_ke
     ]
     found, plans = run_real(conn, search_world.project, lambda s: rr.photo_items(s, photo, 'set'))
     assert found
-    no_seq_scan(plans[0], 'item_state', 'detections')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            'item_state',
+            'detections',
+        ),
+    )
 
 
 def test_the_vlm_counts_and_page_read_the_project(conn, search_world) -> None:
@@ -211,4 +242,4 @@ def test_the_vlm_counts_and_page_read_the_project(conn, search_world) -> None:
         search_world.project,
         lambda s: rr.vlm_eligible_page(s, search_world.project, WHERE, sources, after=0, limit=50),
     )
-    no_seq_scan(plans[0], 'class_opinions')
+    assert_plan(plans[0], never_scanned=('class_opinions',))

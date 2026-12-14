@@ -228,6 +228,14 @@ class Viewer:
             'hdr_kind': None,
             'hdr_label': None,
             'phone_hints': [],
+            'has_text_lines': False,
+            'panorama': None,
+            'media_kind': 'photo',
+            'motion': None,
+            'redact': [],
+            'redact_pending': False,
+            'faces_hidden': False,
+            'quality_facts': [],
         }
 
     def detail(self, image_id: str) -> dict[str, Any]:

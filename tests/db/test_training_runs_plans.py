@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _research_seed import make_project
+from _site_plan import assert_plan, reads_by_index, run_real_sync
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.training_runs import list_page_statement
@@ -101,14 +102,12 @@ def _job_of_a_run(conn: Any, project: Any) -> uuid.UUID:
 
 @_ENGINE
 def test_the_runs_of_the_project_reach_their_jobs_by_key(seeded) -> None:
-    from _site_plan import no_seq_scan, run_real_sync
-
     from src.db.repos import training_runs
 
     conn, project = seeded
     found, plans = run_real_sync(conn, project, training_runs.refs)
     assert len(found) == RUNS
-    no_seq_scan(plans[0], 'jobs')
+    assert_plan(plans[0], never_scanned=('jobs',))
     total, plans = run_real_sync(conn, project, training_runs.count)
     assert total == RUNS
     assert 'training_runs' in plans[0], plans[0]
@@ -117,13 +116,11 @@ def test_the_runs_of_the_project_reach_their_jobs_by_key(seeded) -> None:
     trained, plans = run_real_sync(conn, project, training_runs.job_ids_with_trained_models)
     assert trained == set()
     assert 'ix_models_training_run_id' in plans[0] or 'models' in plans[0], plans[0]
-    no_seq_scan(plans[0], 'jobs')
+    assert_plan(plans[0], never_scanned=('jobs',))
 
 
 @_ENGINE
 def test_a_run_is_written_and_stamped_by_its_job_key(seeded) -> None:
-    from _site_plan import no_seq_scan, reads_by_index, run_real_sync
-
     from src.db.repos import training_runs
 
     conn, project = seeded
@@ -141,13 +138,11 @@ def test_a_run_is_written_and_stamped_by_its_job_key(seeded) -> None:
     )
     assert stamped is True
     reads_by_index(plans[0], 'training_runs')
-    no_seq_scan(plans[0], 'jobs')
+    assert_plan(plans[0], never_scanned=('jobs',))
 
 
 @_ENGINE
 def test_a_campaign_skip_reads_the_runs_of_the_project_and_cancels_by_key(seeded) -> None:
-    from _site_plan import no_seq_scan, run_real_sync
-
     from src.db.repos import training_runs
 
     conn, project = seeded
@@ -156,13 +151,11 @@ def test_a_campaign_skip_reads_the_runs_of_the_project_and_cancels_by_key(seeded
         conn, project, lambda s: training_runs.skip_queued(s, 'no-such-campaign', job, 'x', 'y')
     )
     assert skipped == 0
-    no_seq_scan(plans[0], 'jobs')
+    assert_plan(plans[0], never_scanned=('jobs',))
 
 
 @_ENGINE
 def test_a_model_is_linked_to_its_run_by_the_job_key(seeded) -> None:
-    from _site_plan import run_real_sync
-
     from src.db.repos import training_runs
 
     conn, project = seeded
@@ -176,8 +169,6 @@ def test_a_model_is_linked_to_its_run_by_the_job_key(seeded) -> None:
 
 @_ENGINE
 def test_deleting_runs_deletes_by_their_job_keys(seeded) -> None:
-    from _site_plan import no_seq_scan, run_real_sync
-
     from src.db.repos import training_runs
 
     conn, project = seeded
@@ -192,4 +183,10 @@ def test_deleting_runs_deletes_by_their_job_keys(seeded) -> None:
     assert removed == 3
     assert len(plans) == 2
     for plan in plans:
-        no_seq_scan(plan, 'jobs', 'training_runs')
+        assert_plan(
+            plan,
+            never_scanned=(
+                'jobs',
+                'training_runs',
+            ),
+        )

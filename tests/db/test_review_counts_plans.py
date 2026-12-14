@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 from _plan_seed import probe_rows, score_rows
-from _site_plan import connect, explain, no_seq_scan
+from _site_plan import assert_plan, connect, plan_of
 from _site_world import ITEM_WORLD_TABLES, item_world_seed, world_of
 from fixtures.seed_cache import Seed
 
@@ -34,30 +34,36 @@ def world(pg):
 
 def test_the_tab_totals_read_the_review_summary(world) -> None:
     conn, project = world
-    plan = explain(
+    plan = plan_of(
         conn,
         review_counts.TAB_TOTALS_SQL,
         {'project': project, 'tabs': ['review'], 'holdout': [False]},
         project=project,
     )
     assert 'sum_review' in plan, plan
-    no_seq_scan(plan, 'item_state', 'items')
+    assert_plan(
+        plan,
+        never_scanned=(
+            'item_state',
+            'items',
+        ),
+    )
 
 
 def test_the_score_probe_reads_one_row_of_the_score_index(world) -> None:
     conn, project = world
-    plan = explain(
+    plan = plan_of(
         conn,
         review_counts.HAS_SCORES_SQL,
         {'project': project, 'kind': 'mistakenness'},
         project=project,
     )
     assert 'ix_item_scores_score' in plan, plan
-    no_seq_scan(plan, 'item_scores')
+    assert_plan(plan, never_scanned=('item_scores',))
 
 
 def test_the_probe_probe_reads_one_row_of_the_entropy_index(world) -> None:
     conn, project = world
-    plan = explain(conn, review_counts.HAS_PROBE_SQL, {'project': project}, project=project)
+    plan = plan_of(conn, review_counts.HAS_PROBE_SQL, {'project': project}, project=project)
     assert 'ix_probe_predictions_entropy' in plan, plan
-    no_seq_scan(plan, 'probe_predictions')
+    assert_plan(plan, never_scanned=('probe_predictions',))

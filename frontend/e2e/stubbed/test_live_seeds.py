@@ -74,6 +74,26 @@ def test_the_body_of_each_seed_follows_the_contract_request_schema(seed: live_se
     assert contract_problems(seed.body, schema) == []
 
 
+def test_the_share_link_seed_follows_the_contract_and_is_made_only_once() -> None:
+    body = live_seeds.share_link_body('img-1')
+    assert contract_problems(body, {'$ref': '#/components/schemas/LinkCreate'}) == []
+    assert body['password'] != live_seeds.share_link_body('img-1')['password']
+    listed: list[dict[str, Any]] = []
+    posted: list[dict[str, Any]] = []
+
+    def get(_path: str) -> dict[str, Any]:
+        return {'links': listed}
+
+    def post(_path: str, sent: dict[str, Any]) -> tuple[int, str]:
+        posted.append(sent)
+        listed.append({'slug': sent['slug']})
+        return 201, ''
+
+    assert live_seeds.ensure_share_link(PREFIX, 'img-1', get, post) is True
+    assert live_seeds.ensure_share_link(PREFIX, 'img-1', get, post) is False
+    assert len(posted) == 1
+
+
 def test_the_checker_itself_catches_an_unknown_key_a_missing_key_and_a_wrong_type() -> None:
     schema = {'$ref': '#/components/schemas/SmartAlbumWrite'}
     good = live_seeds.SMART_ALBUM.body

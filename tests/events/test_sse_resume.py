@@ -66,6 +66,14 @@ async def _subscribed(listener: EventListener, slug: str, count: int = 1) -> Non
             await asyncio.sleep(0.05)
 
 
+async def _visible(listener: EventListener, project: Any, count: int) -> None:
+    """Wait until ``count`` rows of the project are committed and visible to a reader (the xmin horizon is
+    cluster-wide, so a row can be committed and still unseen)."""
+    async with asyncio.timeout(30):
+        while len(await listener.read_after(project, Cursor(0, 0), limit=count)) < count:
+            await asyncio.sleep(0.05)
+
+
 async def _frames(url: str, last_event_id: str | None, count: int) -> list[dict[str, Any]]:
     """Read ``count`` frames off one connection, then close it."""
     headers = {'Last-Event-ID': last_event_id} if last_event_id else {}
@@ -93,7 +101,7 @@ async def _frames(url: str, last_event_id: str | None, count: int) -> list[dict[
 
 @pytest.mark.asyncio
 async def test_resume_replays_41_to_100_in_order_without_duplicates(pg_env, broker) -> None:
-    seed_project(pg_env, 'resume')
+    project = seed_project(pg_env, 'resume')
     async with running_listener(broker, tick_s=0.3) as listener, _serve(listener) as base:
         url = f'{base}/events/resume'
         first = asyncio.create_task(_frames(url, None, 40))
@@ -106,7 +114,7 @@ async def test_resume_replays_41_to_100_in_order_without_duplicates(pg_env, brok
         assert seen[0]['data']['type'] == 'crop.created'
         assert seen[0]['data']['project'] == 'resume'
 
-        await asyncio.sleep(0.5)  # every row of the burst is committed and visible
+        await _visible(listener, project, 100)
         resumed = await _frames(url, seen[-1]['id'], 60)
         assert [f['data']['crop_id'] for f in resumed] == [str(i) for i in range(41, 101)]
         ids = [Cursor.parse(f['id']) for f in resumed]
@@ -115,7 +123,7 @@ async def test_resume_replays_41_to_100_in_order_without_duplicates(pg_env, brok
 
 @pytest.mark.asyncio
 async def test_a_resumed_stream_continues_live_after_the_replay(pg_env, broker) -> None:
-    seed_project(pg_env, 'live-after')
+    project = seed_project(pg_env, 'live-after')
     async with running_listener(broker, tick_s=0.3) as listener, _serve(listener) as base:
         url = f'{base}/events/live-after'
         head = asyncio.create_task(_frames(url, None, 1))
@@ -123,7 +131,7 @@ async def test_a_resumed_stream_continues_live_after_the_replay(pg_env, broker) 
         await apublish('crop.created', {'crop_id': '1'}, project='live-after')
         first = (await asyncio.wait_for(head, 40))[0]
         await apublish('crop.created', {'crop_id': '2'}, project='live-after')
-        await asyncio.sleep(0.5)
+        await _visible(listener, project, 2)
         resumed = asyncio.create_task(_frames(url, first['id'], 2))
         await _subscribed(listener, 'live-after')
         await apublish('crop.created', {'crop_id': '3'}, project='live-after')

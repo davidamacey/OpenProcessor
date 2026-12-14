@@ -163,6 +163,16 @@ def project_parser(description: str) -> argparse.ArgumentParser:
 # ---------------------------------------------------------------- database access
 
 
+def bind_gate_actor(reason: str) -> None:
+    """Act as the system for this process, as every script entry point does (``bind_script_actor``): each
+    scoped transaction binds its scope with an actor, and the database refuses a bind with none
+    (``actor_not_set``). Every ``ch2_*`` script, and each child process it starts, calls it once in ``main``
+    before its first transaction."""
+    from src.services.projects.script_binding import bind_script_actor
+
+    bind_script_actor(reason)
+
+
 @dataclass(frozen=True)
 class ClassScheme:
     """The project's classes when it has more than the gate's twenty: the name of each class id, the
@@ -723,9 +733,7 @@ def main(argv: list[str] | None = None) -> int:
         slug = require_project(args.project)
         if args.rows is None or args.rows < 1:
             raise GateScriptError('the number of photos is required and at least 1')
-        from src.services.projects.script_binding import bind_script_actor
-
-        bind_script_actor('seed the gate rows')
+        bind_gate_actor('seed the gate rows')
         asyncio.run(seed(args.rows, slug, args.vector_dim))
     except GateScriptError as exc:
         sys.stderr.write(f'error: {exc}\n')

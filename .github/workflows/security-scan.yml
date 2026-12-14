@@ -43,6 +43,29 @@ jobs:
         with:
           sarif_file: trivy-fs.sarif
 
+  # Pinned dependencies the filesystem scan leaves out: it reads only a file named requirements.txt and skips
+  # the dev tree of an npm lock file. The same command as the `advisories-pip` and `advisories-npm` pre-push
+  # hooks (scripts/dev/audit_advisories.sh); the weekly schedule finds a new advisory without a code change.
+  advisories:
+    name: Dependency advisories (pip-audit, npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+
+      - name: Install pip-audit
+        run: pip install pip-audit==2.10.1
+
+      - name: Audit the pinned requirements and the npm lock files
+        run: scripts/dev/audit_advisories.sh
+
   # The C libraries the Rust images vendor are in no package manager's database, so each image lists
   # them in a CycloneDX file beside its Dockerfile; Trivy scans that list (docker/*/Dockerfile).
   vendored-libs-scan:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from scripts.research import graph_lib as gl
 from scripts.research.planted import planted
@@ -70,7 +69,6 @@ def test_min_size_turns_small_clusters_into_unassigned():
 
 
 def test_leiden_cpm_recovers_planted_classes_when_available():
-    pytest.importorskip('leidenalg')
     x, truth = _blobs()
     graph = gl.mutual_graph(*_exact_knn(x, 12))
     labels = gl.leiden_cpm(graph, 0.05, seed=1)

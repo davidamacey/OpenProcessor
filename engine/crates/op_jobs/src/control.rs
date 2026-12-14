@@ -15,9 +15,6 @@ use crate::exclusive::{Conflict, classify};
 use crate::state::PauseReason;
 use crate::store::{Control, JobId};
 
-/// The channel runners listen on. A notification is a wake-up only: the poll is the backstop.
-pub const JOBS_CHANNEL: &str = "op_jobs";
-
 pub(crate) const NOTIFY_JOBS: Statement =
     Statement::new("jobs.notify", "SELECT pg_notify('op_jobs', $1)");
 

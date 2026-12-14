@@ -375,15 +375,6 @@ impl Runner {
         self.with_linear_at(math)
     }
 
-    /// [`Self::check_built`] for the area [`Self::with_clip`] adds (`clip`).
-    ///
-    /// # Errors
-    ///
-    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it.
-    pub fn check_clip_built() -> Result<(), CudaRunError> {
-        check_areas(&clip::AREAS)
-    }
-
     /// Adds the launchers of the CLIP family's steps (the `clip` area: pixel mean, gate product,
     /// embedding gather and end-of-text pooling), so a program with those steps can be bound.
     ///
@@ -394,16 +385,6 @@ impl Runner {
     pub fn with_clip(mut self) -> Result<Self, CudaRunError> {
         self.clip = Some(ClipKernels::load(&self.runtime)?);
         Ok(self)
-    }
-
-    /// The linear layers' plan cache: the engine inserts persisted algorithms into it
-    /// (cudakit's `MatmulCache::insert`) before the first run.
-    ///
-    /// # Errors
-    ///
-    /// [`CudaRunError::LinearNotLoaded`] before [`Self::with_linear`] or [`Self::with_transformer`].
-    pub fn linear_plans(&self) -> Result<&cudakit::MatmulCache, CudaRunError> {
-        Ok(self.linear()?.plans())
     }
 
     pub(super) fn linear(&self) -> Result<&Linear, CudaRunError> {

@@ -42,7 +42,9 @@ export interface WorkspaceUrlState {
 
 const sortKey = (view: ViewId): string => `sort_${view}`;
 
-/** Every key this module owns, so a writer can clear stale ones. */
+/** Every key this module owns, so a writer can clear stale ones. The URL spec pins that it owns no
+ *  item-filter key.
+ *  @internal */
 export const WORKSPACE_URL_KEYS: readonly string[] = [
   'view',
   'queue',

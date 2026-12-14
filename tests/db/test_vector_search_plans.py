@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _site_plan import connect, no_seq_scan, run_real
+from _site_plan import assert_plan, connect, run_real
 from _vector_world import WORLD_TABLES, search_world_seed
 from fixtures.seed_cache import Seed
 
@@ -47,7 +47,13 @@ def test_the_index_lists_are_one_catalogue_read(conn, search_world) -> None:
     assert found is None or found > 0
     assert 'pg_class' in plans[0], plans[0]
     assert 'index' in vector_search.INDEX_LISTS_SQL.lower()
-    no_seq_scan(plans[0], 'item_state', 'items')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            'item_state',
+            'items',
+        ),
+    )
 
 
 @pytest.mark.parametrize('same_class', [False, True])
@@ -79,4 +85,10 @@ def test_the_item_neighbours_of_keys_stand_on_the_partition_and_the_vector_keys(
     assert found
     assert 'knn_project' in vector_search.knn_item_sql(table, same_class=same_class)
     assert 'ix_item_state_photo_rank' in plans[0], plans[0]
-    no_seq_scan(plans[0], table.split('.', 1)[1], 'item_state')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            table.split('.', 1)[1],
+            'item_state',
+        ),
+    )

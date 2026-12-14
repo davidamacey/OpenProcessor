@@ -9,7 +9,7 @@ without the project key.
 from __future__ import annotations
 
 import pytest
-from _site_plan import connect, explain, no_seq_scan, run_real
+from _site_plan import assert_plan, connect, plan_of, run_real
 from _site_world import ITEM_WORLD_TABLES, item_world_seed, world_of
 from fixtures.seed_cache import Seed
 
@@ -36,8 +36,16 @@ def world(pg):
 )
 def test_an_unfiltered_count_reads_a_summary_not_the_items(world, statement) -> None:
     conn, project = world
-    plan = explain(conn, statement, {'project': project}, project=project)
-    no_seq_scan(plan, 'item_state', 'items', 'box_state', 'item_region_results')
+    plan = plan_of(conn, statement, {'project': project}, project=project)
+    assert_plan(
+        plan,
+        never_scanned=(
+            'item_state',
+            'items',
+            'box_state',
+            'item_region_results',
+        ),
+    )
 
 
 def test_the_unfiltered_rows_run_the_three_statements(world) -> None:

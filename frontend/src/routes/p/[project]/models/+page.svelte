@@ -140,7 +140,7 @@
         // refused without force; show the served reason and let the
         // operator confirm a force retry instead of a bare error toast.
         const refusal = forced ? null : unloadRefusal(e);
-        if (!refusal || !window.confirm(unloadRefusalConfirmMessage(m, refusal))) {
+        if (!refusal || !window.confirm(unloadRefusalConfirmMessage(refusal))) {
           throw e;
         }
         res = await unloadModel(m.name, true);

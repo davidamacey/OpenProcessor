@@ -35,6 +35,7 @@ def test_a_head_with_no_suppression_refuses_iou_and_agnostic_by_name() -> None:
     assert raised.value.field == 'agnostic'
 
 
-def test_conf_and_max_det_are_fine_for_any_head_and_a_suppressing_head_takes_all() -> None:
+def test_conf_and_max_det_are_fine_for_any_head_and_a_suppressing_head_takes_all(  # smoke: usable settings are not refused
+) -> None:
     refuse_unusable(SuppressionSettings(conf=0.3, max_det=10), model='m', has_nms=False)
     refuse_unusable(SuppressionSettings(0.3, 0.5, True, 10), model='m', has_nms=True)

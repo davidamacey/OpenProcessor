@@ -20,7 +20,10 @@ SEARCH_FIELDS = frozenset({'search_languages', 'search_language_options', 'searc
 def _settings_payloads() -> list[tuple[str, int, set[str]]]:
     found = []
     for path in sorted(STUBS.glob('*.py')):
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        text = path.read_text(encoding='utf-8')
+        if 'questions' not in text or 'vlm_titles' not in text:  # the keys are literal strings
+            continue
+        for node in ast.walk(ast.parse(text)):
             if not isinstance(node, ast.Dict):
                 continue
             keys = {

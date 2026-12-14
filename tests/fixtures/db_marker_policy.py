@@ -8,8 +8,8 @@ Hook reference: https://docs.pytest.org/en/stable/reference/reference.html#pytes
 
 from __future__ import annotations
 
+from functools import cache
 from itertools import pairwise
-from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,14 +17,18 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import PurePath
 
 DB_FIXTURES = frozenset({'pg', 'pg_env', 'pg_server', 'two_sessions'})
 
 
+@cache
+def _in_db_dir(path: PurePath) -> bool:
+    return any(a == 'tests' and b == 'db' for a, b in pairwise(path.parts))
+
+
 def _needs_database(item: pytest.Item) -> bool:
-    parts = PurePath(str(item.path)).parts
-    in_db_dir = any(a == 'tests' and b == 'db' for a, b in pairwise(parts))
-    return in_db_dir or bool(DB_FIXTURES & set(getattr(item, 'fixturenames', ())))
+    return _in_db_dir(item.path) or bool(DB_FIXTURES & set(getattr(item, 'fixturenames', ())))
 
 
 @pytest.hookimpl(tryfirst=True)

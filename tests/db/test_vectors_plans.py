@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _app_plan import APP_ROLE
-from _site_plan import connect, explain, no_seq_scan, run_real
+from _site_plan import assert_plan, connect, plan_of, run_real
 from _vector_world import WORLD_TABLES, search_world_seed
 from fixtures.seed_cache import Seed
 from sqlalchemy import text
@@ -64,12 +64,19 @@ def test_box_vectors_are_staged_and_moved_into_their_table_by_key(conn, search_w
     table = space.vector_table.split('.', 1)[1]
     assert any('pk_item_state' in plan for plan in plans), plans
     for plan in plans:
-        no_seq_scan(plan, table, 'box_state', 'item_state')
+        assert_plan(
+            plan,
+            never_scanned=(
+                table,
+                'box_state',
+                'item_state',
+            ),
+        )
     # the session's temporary staging table is out of reach of another connection, so the move into the table is
     # planned over a staging table of the same shape, here
     conn.execute(vectors.CREATE_STAGING.removesuffix(' ON COMMIT DROP'))
     conn.execute(f'GRANT ALL ON vector_staging TO {APP_ROLE}')
-    move = explain(
+    move = plan_of(
         conn,
         text(vectors.move_staging_sql(space.vector_table)),
         {'project': search_world.project},
@@ -95,7 +102,7 @@ def test_the_vectors_of_gone_subjects_are_deleted_by_the_primary_key(conn, searc
         lambda s: vectors.delete_vectors(s, lock_key, [space], keys),
     )
     assert found == len(keys)
-    no_seq_scan(plans[0], space.vector_table.split('.', 1)[1])
+    assert_plan(plans[0], never_scanned=(space.vector_table.split('.', 1)[1],))
 
 
 def test_the_box_vectors_of_items_are_found_by_item_and_deleted_by_key(conn, search_world) -> None:
@@ -115,4 +122,10 @@ def test_the_box_vectors_of_items_are_found_by_item_and_deleted_by_key(conn, sea
         lambda s: vectors.delete_box_vectors_of_items(s, lock_key, [space], items),
     )
     assert found >= 0
-    no_seq_scan(plans[0], space.vector_table.split('.', 1)[1], 'region_boxes')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            space.vector_table.split('.', 1)[1],
+            'region_boxes',
+        ),
+    )

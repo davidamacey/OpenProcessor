@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 import test_cluster_cards_plans as cards
-from _site_plan import no_seq_scan, run_call, run_real
+from _site_plan import assert_plan, run_call, run_real
 
 from src.db.repos import sum_cluster_sql as cluster_sql, sum_compact
 from src.db.session import async_session_factory
@@ -52,13 +52,20 @@ def test_a_compactor_batch_upserts_every_kind_and_rolls_up_only_the_touched_card
     batch, lock, rollup = plans
     # one conflict arbiter per summary the batch can write: the six record kinds and the cluster kinds
     assert batch.count('Conflict Arbiter Indexes') >= len(cluster_sql.UPSERTS), batch
-    no_seq_scan(batch, 'sum_deltas')
+    assert_plan(batch, never_scanned=('sum_deltas',))
     assert 'sum_cluster_card' in lock, lock
     assert 'FOR UPDATE' in cluster_sql.LOCK_CARDS
     assert 'touched' in cluster_sql.TOUCHED
     assert 'touched_partitions' in cluster_sql.TOUCHED_RESULT
     assert 'Conflict Arbiter Indexes' in rollup, rollup
-    no_seq_scan(rollup, 'sum_cluster_card', 'cluster_memberships', 'item_state')
+    assert_plan(
+        rollup,
+        never_scanned=(
+            'sum_cluster_card',
+            'cluster_memberships',
+            'item_state',
+        ),
+    )
 
 
 def test_the_partition_cards_are_written_from_the_base_rows_of_the_partition(seeded) -> None:
@@ -69,7 +76,13 @@ def test_the_partition_cards_are_written_from_the_base_rows_of_the_partition(see
     assert found >= 0
     [plan] = plans
     assert 'Conflict Arbiter Indexes' in plan, plan
-    no_seq_scan(plan, 'cluster_memberships', 'item_state')
+    assert_plan(
+        plan,
+        never_scanned=(
+            'cluster_memberships',
+            'item_state',
+        ),
+    )
     assert 'partition_id' in cluster_sql.partition_cards()
     assert 'unnest' in cluster_sql.batch_cards()
     assert 'INSERT INTO sum_cluster_card' in cluster_sql.card_rollup('SELECT 1')

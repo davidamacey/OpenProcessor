@@ -13,6 +13,7 @@ below states why for each entry; any service not listed must set `init: true`.
 from __future__ import annotations
 
 import shutil
+from functools import cache
 
 import pytest
 
@@ -43,8 +44,12 @@ RENDER_ENV = {
 }
 
 
+@cache
 def _services() -> dict[str, list[tuple[tuple[str, ...], bool, list[str] | None]]]:
-    """``{service: [(file list, init set, entrypoint)]}`` as Compose renders it, every profile on."""
+    """``{service: [(file list, init set, entrypoint)]}`` as Compose renders it, every profile on.
+
+    Kept for the process: one call is eight ``docker compose config`` runs, and a test that asked for
+    it once per exempt service ran them over a hundred times. The tests only read it."""
     found: dict[str, list[tuple[tuple[str, ...], bool, list[str] | None]]] = {}
     for files in FILE_LISTS:
         for name, service in render(RENDER_ENV, *files, profiles=None).items():

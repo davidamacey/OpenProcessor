@@ -19,7 +19,6 @@
  */
 
 import type { SlotSpec } from '../annotations/types';
-import { formatShortcutKey } from '$lib/keyboardDisplay';
 import { keymapStore } from '$stores/keymap.svelte';
 
 export interface SlotKeymapHandlers {
@@ -82,21 +81,4 @@ export function buildSlotKeymap(
   if (h.back) add('review.region.back', km.back ?? [], h.back);
   add('review.region.next', stored('review.region.next'), h.advance);
   return entries;
-}
-
-/**
- * The on-screen glyph for a slot's reject/"no {label} visible" action —
- * the review-tab hint strip used to hardcode this to the literal `"D"`
- * regardless of what the active slot's own keymap actually binds, which
- * silently went wrong for any slot whose `queue.keymap.reject` isn't
- * `['d']` (dispatch itself was never wrong — `buildSlotKeymap` above
- * already reads `queue.keymap` correctly; only the hint text had a
- * second, hardcoded copy). Reads the exact same `keymap.reject` lookup
- * `buildSlotKeymap` uses — first bound combo, formatted for display —
- * so there is only ever one place a slot's reject key is declared. A
- * slot with no reject combo prints the keymap's own reject key.
- */
-export function rejectKeyGlyph(spec: SlotSpec): string {
-  const combo = spec.capabilities.queue?.keymap.reject?.[0];
-  return combo ? formatShortcutKey(combo) : keymapStore.glyph('review.region.reject');
 }

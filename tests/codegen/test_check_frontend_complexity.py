@@ -72,6 +72,9 @@ def test_a_stale_entry_fails_and_tighten_drops_it(scratch_repo: ScratchRepo, bas
     assert base.read_text() == ''
 
 
+# Two eslint runs over the whole frontend side by side: 159 s at 16 workers on a loaded host (it is skipped
+# without frontend/node_modules, so the first run that had them was the one that showed it).
+@pytest.mark.timeout(400)
 def test_the_committed_baseline_matches_the_tree() -> None:
     """The hook passes on the real tree in both modes, so ``--all-files`` and a staged run agree."""
     files = [

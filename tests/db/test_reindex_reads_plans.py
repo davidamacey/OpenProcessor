@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _site_plan import connect, no_seq_scan, reads_by_index, run_real
+from _site_plan import assert_plan, connect, reads_by_index, run_real
 from _vector_world import WORLD_TABLES, World, search_world_seed
 from fixtures.seed_cache import Seed
 
@@ -78,7 +78,14 @@ def test_a_page_of_subjects_walks_the_key_and_probes_the_vectors(
         ),
     )
     assert len(found) == PAGE
-    no_seq_scan(plans[0], subject, 'photos', space.vector_table.split('.', 1)[1])
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            subject,
+            'photos',
+            space.vector_table.split('.', 1)[1],
+        ),
+    )
 
 
 def test_the_subjects_among_keys_are_read_by_key(conn, search_world) -> None:
@@ -99,7 +106,13 @@ def test_the_subject_totals_read_the_summaries(conn, search_world) -> None:
         lambda s: reindex_reads.count_subjects(s, search_world.project, Target.ITEM),
     )
     assert found > 0
-    no_seq_scan(plans[0], 'item_state', 'items')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            'item_state',
+            'items',
+        ),
+    )
 
 
 def test_the_stored_count_reads_the_vector_table_by_its_key(conn, search_world) -> None:
@@ -120,7 +133,14 @@ def test_the_index_states_are_one_catalogue_read(conn, search_world) -> None:
     )
     assert table in found
     assert 'pg_index' in reindex_reads.INDEX_STATES_SQL
-    no_seq_scan(plans[0], 'item_state', 'items', 'photos')
+    assert_plan(
+        plans[0],
+        never_scanned=(
+            'item_state',
+            'items',
+            'photos',
+        ),
+    )
 
 
 def test_the_sample_is_a_page_sample_of_the_vector_table(conn, search_world) -> None:
@@ -139,7 +159,7 @@ def test_the_stored_texts_are_read_by_the_primary_key(conn, search_world) -> Non
         conn, search_world.project, lambda s: reindex_reads.stored_texts(s, table, keys)
     )
     assert set(found) == set(keys)
-    no_seq_scan(plans[0], table.split('.', 1)[1])
+    assert_plan(plans[0], never_scanned=(table.split('.', 1)[1],))
 
 
 def test_the_items_of_boxes_are_read_by_the_box_key(conn, search_world) -> None:
@@ -150,4 +170,4 @@ def test_the_items_of_boxes_are_read_by_the_box_key(conn, search_world) -> None:
         lambda s: reindex_reads.item_keys_of_boxes(s, search_world.project, boxes),
     )
     assert found
-    no_seq_scan(plans[0], 'box_state')
+    assert_plan(plans[0], never_scanned=('box_state',))

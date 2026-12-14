@@ -44,10 +44,27 @@ intercept in the browser, so a static build is enough — no dev server,
 no SSR.
 """
 
+import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
 
+
+# The skip policy (`OP_GATE_STRICT=1`: an unlisted skip is a failure): the repository's one plugin,
+# `scripts/dev/gate_pytest.py`, loaded by path because this suite has its own venv and scripts/dev is no
+# package. Its hooks are re-exported here, where pytest finds them by name.
+_DEV = Path(__file__).resolve().parents[2] / 'scripts' / 'dev'
+sys.path.insert(0, str(_DEV))
+_gate_spec = importlib.util.spec_from_file_location('gate_pytest', _DEV / 'gate_pytest.py')
+assert _gate_spec is not None
+assert _gate_spec.loader is not None
+_gate = importlib.util.module_from_spec(_gate_spec)
+sys.modules['gate_pytest'] = _gate
+_gate_spec.loader.exec_module(_gate)
+pytest_configure = _gate.pytest_configure
+pytest_make_collect_report = _gate.pytest_make_collect_report
+pytest_runtest_makereport = _gate.pytest_runtest_makereport
 
 pytest_plugins = [
     'harness.server',
@@ -57,6 +74,7 @@ pytest_plugins = [
 
 
 def pytest_addoption(parser):
+    _gate.pytest_addoption(parser)
     parser.addoption(
         '--screenshots-dir',
         default=None,

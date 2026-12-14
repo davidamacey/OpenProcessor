@@ -301,9 +301,11 @@ test-api-health: ## Test API health
 	@echo "Testing API health (port $(API_PORT))..."
 	@curl -sf http://localhost:$(API_PORT)/health && echo " OK" || echo " FAILED"
 
+TEST_WORKERS ?= 16
+
 .PHONY: test
-test: ## Run the Docker-free pytest suite
-	$(V)/python -m pytest tests/ -q -m 'not live and not families and not db and not native'
+test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs")
+	$(V)/python -m pytest tests/ -q -n $(TEST_WORKERS) --dist worksteal -m 'not live and not families and not db and not native and not differential'
 
 .PHONY: postgres-image
 postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start

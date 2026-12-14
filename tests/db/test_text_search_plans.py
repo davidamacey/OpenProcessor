@@ -8,7 +8,7 @@ reads ``text_lines`` or the photos in full.
 from __future__ import annotations
 
 import pytest
-from _site_plan import connect, no_seq_scan, run_real
+from _site_plan import assert_plan, connect, run_real
 from _site_world import ITEM_WORLD_TABLES, item_world_seed, world_of
 from fixtures.seed_cache import Seed
 
@@ -46,4 +46,10 @@ def test_the_lines_are_inserted_in_chunks_of_multi_row_statements(pg) -> None:
     assert len(plans) == 3
     for plan in plans:
         assert 'Insert on text_lines' in plan, plan
-        no_seq_scan(plan, 'text_lines', 'photos')
+        assert_plan(
+            plan,
+            never_scanned=(
+                'text_lines',
+                'photos',
+            ),
+        )

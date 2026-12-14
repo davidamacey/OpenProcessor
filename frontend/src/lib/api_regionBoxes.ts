@@ -2,7 +2,7 @@
  * Region-box writes: per-item box lists, batch box state and batch region
  * status.
  */
-import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
+import { apiFetch, scoped } from '$lib/api';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import { ApiError } from '$lib/api_errors';
 import { REGION_BASE, type RegionBrowseItem } from '$lib/api_regions';
@@ -47,26 +47,6 @@ export async function putRegionBoxes(
     signal,
   );
   return { crop: mapRawCrop(raw.item), vectorRefresh: raw.vector_refresh ?? null };
-}
-
-/** `PUT /crops/batch_regions` — replaces every listed crop's box
- *  list with the SAME new boxes (every element must be `box_id: null`;
- *  typically `boxes: []`, "none visible"). */
-export async function putBatchRegions(
-  cropIds: string[],
-  boxes: Array<{ bbox_norm: [number, number, number, number]; state?: string }>,
-  opts: { regionStatus?: string } = {},
-  signal?: AbortSignal,
-): Promise<{ vectorRefresh: VectorRefresh | null }> {
-  assertNonEmptyBatch('batch region replace', cropIds);
-  const body: Record<string, unknown> = { crop_ids: cropIds, boxes };
-  if (opts.regionStatus != null) body.region_status = opts.regionStatus;
-  const raw = await apiFetch<{ vector_refresh?: VectorRefresh | null }>(
-    `${scoped()}/crops/batch_regions`,
-    { method: 'PUT', body: JSON.stringify(body) },
-    signal,
-  );
-  return { vectorRefresh: raw.vector_refresh ?? null };
 }
 
 /** `PATCH /crops/{crop_id}/regions/{box_id}` — per-box state/text

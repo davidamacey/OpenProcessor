@@ -7,7 +7,7 @@ It must probe the table by that key, never read it in full.
 from __future__ import annotations
 
 import pytest
-from _site_plan import connect, explain, no_seq_scan
+from _site_plan import assert_plan, connect, plan_of
 from _site_world import ITEM_WORLD_TABLES, item_world_seed, world_of
 from fixtures.seed_cache import Seed
 
@@ -37,6 +37,6 @@ def test_the_unchanged_check_probes_box_state_by_item_and_box_id(pg) -> None:
             'y2': [r[3][3] for r in rows],
             'typed': ['human'],
         }
-        plan = explain(conn, reread.UNCHANGED_STATEMENT, params, project=project)
-    no_seq_scan(plan, 'box_state')
+        plan = plan_of(conn, reread.UNCHANGED_STATEMENT, params, project=project)
+    assert_plan(plan, never_scanned=('box_state',))
     assert 'box_state' in plan, plan

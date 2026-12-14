@@ -125,4 +125,17 @@ deployment screens, `audit/confirm_views.py` the confirmations, results and busy
 states that follow a press on the library screens). `uncovered_routes()` lists the routes under
 `src/routes/` that no view opens; each one fails the audit.
 
-The tooling's own tests are `audit/test_audit_tooling.py`, on fixture pages.
+The tooling's own tests are `audit/test_*.py` (fixture pages, the view registry, the route table). They
+run in the same `npm run test:e2e` as `stubbed/`: with no argument `scripts/run-e2e.mjs` runs
+`e2e/stubbed` and `e2e/audit`; give targets to run others.
+
+## Visual references
+
+`stubbed/visual/` compares the browser look of the screens a person reads (processing, skip-stages, models and
+its accuracy badge, plate text, faces off, video states, Analyze again with, send to project, cluster scope)
+with committed pictures at 1440 and 430 px, using `pytest-playwright-visual-snapshot` (pixelmatch under
+it; `assert_snapshot`). Each test reuses the stub of the behaviour test of the same screen. Video frames and
+spinners are masked (`looks.MOVING`). The references are in `stubbed/visual/__snapshots__/` and are taken with
+this repository's pinned Chromium on Linux: a change that is wanted is accepted with
+`--update-snapshots`, and the new pictures are looked at in the diff before they are committed. A failure
+writes `actual_`, `expected_` and `diff_` pictures to `e2e/.visual-failures/`.
