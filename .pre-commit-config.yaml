@@ -278,6 +278,15 @@ repos:
         pass_filenames: false
         files: ^(src|scripts|export|docker)/.*\.py$|^scripts/codegen/baselines/vulture\.txt$
 
+      # rustc's dead_code never fires on a `pub` item of a library crate, so a name-based scan of the
+      # engine (and the phone's Kotlin and Swift for the UniFFI surface) finds the ones nothing names.
+      - id: check-rust-unused-pub
+        name: No pub Rust item nothing names (baseline only shrinks)
+        entry: python3 scripts/codegen/check_rust_unused_pub.py
+        language: system
+        pass_filenames: false
+        files: ^engine/.*\.rs$|^phone/.*\.(kt|swift)$|^scripts/codegen/(check_rust_unused_pub\.py|baselines/rust_unused_pub\.txt)$
+
       # mypy runs from the project interpreter so numpy, fastapi and pydantic types are
       # real (the isolated mirror hook saw none of them and passed vacuously). It falls
       # back to python3, where CI has the dependencies installed. Targets and the
