@@ -8,25 +8,12 @@ use crate::exec::{DeviceError, Outcome};
 
 impl DeviceSession {
     /// [`Self::run_image`] with the `batch` images read from `parts` (planar `uint8`,
-    /// `[batch][3][size][size]`) instead of from host memory.
+    /// `[batch][3][size][size]`) instead of from host memory, with the precision the rows were
+    /// computed in ([`Outcome::precision`]).
     ///
     /// # Errors
     ///
     /// As [`Self::run_image`]; parts of another total size are [`DeviceError::Cuda`].
-    pub fn run_image_from_device(
-        &mut self,
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, DeviceError> {
-        Ok(self.run_image_from_device_at(batch, parts)?.rows)
-    }
-
-    /// [`Self::run_image_from_device`] with the precision the rows were computed in
-    /// ([`Outcome::precision`]).
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::run_image_from_device`].
     pub fn run_image_from_device_at(
         &mut self,
         batch: usize,
