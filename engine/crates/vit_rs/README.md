@@ -157,7 +157,7 @@ A card below compute capability 8.0 refuses an FP16 session with a typed error, 
 The tiny plate reader's convolutions read 4 channels and have no tensor-core form (`Fp16Error::ConvInput`); the real reader's
 read 48 to 112.
 
-Measured by `tests/fp16_gpu.rs` on real PE-Core-L14-336 weights (an RTX 3080 Ti, release build; `OP_FP16_TIMING=1` prints the
+Measured by `benches/fp16_speed.rs` on real PE-Core-L14-336 weights (an RTX 3080 Ti, release build; `cargo bench -p vit_rs --features kernels --bench fp16_speed` prints the
 table, GPU events around the whole `run`: upload, launches, read back; median of 31 runs, milliseconds per image):
 
 | Bucket, batch | FP32 | TF32 products | FP16, scalar attention | FP16, tensor-core attention |

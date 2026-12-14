@@ -2,17 +2,16 @@
 //! real card against the FP32 session of the same weights.
 //!
 //! Needs `CUDAKIT_REQUIRE_GPU=1` and a build with the kernel areas (`--features kernels`); without
-//! the switch every test returns at once, except the real-weights ones and the timing table: they are
-//! `#[ignore]`d and a missing input fails them ("not run: missing input ..."). Bars: every image's embedding at FP16 has cosine at least
-//! [`COSINE_BAR`] with its FP32 embedding; the plate reader reads the same slots at both precisions on at least 99% of its crops; an
+//! the switch every test fails. The real-weights ones are `#[ignore]`d and a missing input fails them
+//! ("missing input ..."). Bars: every image's embedding at FP16 has cosine at least
+//! the `embedding` cosine bar of `engine/kernels/precision_bars.toml` with its FP32 embedding; the plate reader reads the same slots at both precisions on at least 99% of its crops; an
 //! image alone and the same image in a batch have the same bits at FP16; no image of the photo sets
 //! overflows (a run that is not finite fails with `fp16_non_finite`, and the test with it).
 //!
 //! Real weights are named by environment: `OP_FP16_PE_DIR`, `OP_FP16_MCI_DIR`, `OP_FP16_CCT_DIR` (a
 //! converted folder each) with `OP_FP16_INPUTS` (a folder of `photos<side>.u8` files, 16 planar
 //! `uint8` photos each, and `crops.u8`, plate crops of 64x128) for the real-weights tests; the
-//! tiny committed fixtures need nothing. `OP_FP16_TIMING=1` also prints the timing table
-//! (`timing_table`).
+//! tiny committed fixtures need nothing. The time of the same sessions is `benches/fp16_speed.rs`.
 
 mod common;
 
@@ -23,6 +22,7 @@ use common::fixture;
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::fp16::Precision;
+use gpu_parity::bars::precision_bars;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -33,9 +33,6 @@ use vit_rs::clip::DeviceSession as ClipSession;
 use vit_rs::exec::{DeviceSession, ModelFiles};
 use vit_rs::manifest::Manifest;
 use vit_rs::mobileclip::MciSpec;
-
-/// The bar of every image: the FP16 embedding's cosine with the FP32 one.
-const COSINE_BAR: f64 = 0.999;
 
 struct Card {
     runtime: Arc<NnRuntime>,
@@ -111,10 +108,8 @@ fn report(what: &str, cos: &[f64]) {
     for (i, c) in cos.iter().enumerate() {
         eprintln!("  {what} image {i}: {c:.6}");
     }
-    assert!(
-        min >= COSINE_BAR,
-        "{what}: min cosine {min} below {COSINE_BAR}"
-    );
+    let bar = precision_bars().embedding.cosine_min;
+    assert!(min >= bar, "{what}: min cosine {min} below {bar}");
 }
 
 fn pe_sessions(
@@ -307,11 +302,10 @@ fn cct_pair(
     )
 }
 
-/// The least share of crops that read the same slots at FP16 and FP32. A reader's slot is an arg-max
-/// over 37 logits: a crop whose two best characters are one FP16 step apart can flip, which is the
-/// noise of the precision and not a fault of a step, so the bar is a share of the crops, and a crop that flips is named.
-const SLOTS_IDENTICAL: f64 = 0.99;
-
+/// The plate reader's FP16 slots against its FP32 ones. A slot is an arg-max over 37 logits: a crop whose two
+/// best characters are one FP16 step apart can flip, which is the noise of the precision and not a fault of a
+/// step, so the bar (`plate_reader.slots_identical_share_min` of `engine/kernels/precision_bars.toml`) is a share
+/// of the crops, and a crop that flips is named.
 fn cct_agree(card: &Card, dir: &std::path::Path, bytes: &[u8]) {
     let (mut full, mut half, spec) = cct_pair(card, dir);
     let pixels = 3 * spec.input_height * spec.input_width;
@@ -340,7 +334,8 @@ fn cct_agree(card: &Card, dir: &std::path::Path, bytes: &[u8]) {
     }
     let share = f64::from(same) / n as f64;
     eprintln!("plates: {same} of {n} read the same slots at FP16 and FP32 ({share:.4})");
-    assert!(share >= SLOTS_IDENTICAL, "{share} below {SLOTS_IDENTICAL}");
+    let bar = precision_bars().plate_reader.slots_identical_share_min;
+    assert!(share >= bar, "{share} below {bar}");
 }
 
 #[test]
@@ -389,110 +384,4 @@ fn the_tiny_plate_reader_has_no_tensor_core_form_and_is_refused_by_name() {
         ),
         "{refused:?}"
     );
-}
-
-fn median(mut v: Vec<f32>) -> f32 {
-    v.sort_by(f32::total_cmp);
-    v[v.len() / 2]
-}
-
-/// Milliseconds per image of `run` over `iters` runs bracketed by two events on the runtime's stream
-/// (the upload, the launches or the replay and the read back), the median.
-fn time_ms(card: &Card, batch: usize, iters: usize, mut run: impl FnMut()) -> f32 {
-    let context = card.runtime.gpu().context();
-    let flags = Some(cudakit::cudarc::driver::sys::CUevent_flags::CU_EVENT_DEFAULT);
-    let stream = card.runtime.stream();
-    let samples = (0..iters)
-        .map(|_| {
-            let (start, end) = (
-                context.new_event(flags).expect("event"),
-                context.new_event(flags).expect("event"),
-            );
-            start.record(stream).expect("record");
-            run();
-            end.record(stream).expect("record");
-            start.elapsed_ms(&end).expect("elapsed") / batch as f32
-        })
-        .collect();
-    median(samples)
-}
-
-/// ms per image at batch 1, 8 and 32, FP32 against TF32 against FP16, PE bucket 336 and MobileCLIP;
-/// printed, not asserted. Needs `OP_FP16_TIMING=1`.
-#[test]
-#[ignore = "needs a card, OP_FP16_TIMING=1 and OP_FP16_PE_DIR or OP_FP16_MCI_DIR"]
-fn timing_table() {
-    let card = card();
-    let _ = gpu_parity::inputs::required("OP_FP16_TIMING", "1 to print the timing table");
-    assert!(
-        gpu_parity::inputs::optional("OP_FP16_PE_DIR")
-            .or_else(|| gpu_parity::inputs::optional("OP_FP16_MCI_DIR"))
-            .is_some(),
-        "not run: missing input OP_FP16_PE_DIR or OP_FP16_MCI_DIR"
-    );
-    let iters: usize = gpu_parity::inputs::optional("OP_FP16_ITERS")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(31);
-    if let Some(dir) = gpu_parity::inputs::optional("OP_FP16_PE_DIR") {
-        let dir = std::path::PathBuf::from(dir);
-        let manifest = Manifest::read(&dir).expect("model.json");
-        let spec = PeSpec::from_manifest(&manifest).expect("spec");
-        let model = ModelFiles {
-            folder: &dir,
-            manifest: &manifest,
-            spec: &spec,
-        };
-        for (name, precision, math) in [
-            ("fp32", Precision::Fp32, Math::Fp32),
-            ("tf32", Precision::Fp32, Math::Tf32),
-            ("fp16", Precision::Fp16, Math::Fp32),
-        ] {
-            let mut s = DeviceSession::with_precision(
-                &card.runtime,
-                (&card.store, &ModelId::new(&format!("pe_t_{name}"))),
-                model,
-                32,
-                (precision, math),
-            )
-            .expect("a session");
-            for side in [336usize, 224] {
-                for batch in [1usize, 8, 32] {
-                    let input = vec![100u8; batch * 3 * side * side];
-                    s.run((side, side), batch, &input).expect("warm up");
-                    let ms = time_ms(&card, batch, iters, || {
-                        s.run((side, side), batch, &input).expect("a run");
-                    });
-                    eprintln!("TIMING pe side {side} {name} batch {batch}: {ms:.3} ms/image");
-                }
-            }
-        }
-    }
-    if let Some(dir) = gpu_parity::inputs::optional("OP_FP16_MCI_DIR") {
-        let dir = std::path::PathBuf::from(dir);
-        let manifest = Manifest::read(&dir).expect("model.json");
-        let spec = MciSpec::from_manifest(&manifest).expect("spec");
-        let model = ModelFiles {
-            folder: &dir,
-            manifest: &manifest,
-            spec: &spec,
-        };
-        for (name, precision) in [("fp32", Precision::Fp32), ("fp16", Precision::Fp16)] {
-            let mut s = ClipSession::image_with_precision(
-                &card.runtime,
-                (&card.store, &ModelId::new(&format!("mci_t_{name}"))),
-                model,
-                (32, precision),
-            )
-            .expect("a session");
-            let side = spec.size();
-            for batch in [1usize, 8, 32] {
-                let input = vec![100u8; batch * 3 * side * side];
-                s.run_image(batch, &input).expect("warm up");
-                let ms = time_ms(&card, batch, iters, || {
-                    s.run_image(batch, &input).expect("a run");
-                });
-                eprintln!("TIMING mobileclip {name} batch {batch}: {ms:.3} ms/image");
-            }
-        }
-    }
 }

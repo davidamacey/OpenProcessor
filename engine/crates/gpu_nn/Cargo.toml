@@ -50,6 +50,17 @@ ignored = ["gpu_kernels_ptx_sm120"]
 name = "kernels_gpu"
 required-features = ["kernels"]
 
+# Per-kernel times on the shipped shapes: measurements, not tests (`benches/`).
+[[bench]]
+name = "conv_speed"
+harness = false
+required-features = ["kernels"]
+
+[[bench]]
+name = "track_speed"
+harness = false
+required-features = ["kernels"]
+
 # The device legs of the elementwise, gelu and norm areas (tests/gpu/main.rs): the same switches.
 [[test]]
 name = "gpu"

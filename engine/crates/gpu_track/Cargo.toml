@@ -45,3 +45,9 @@ serde_json.workspace = true
 [[test]]
 name = "device"
 required-features = ["device"]
+
+# The host-side time of a learn and a localize call: a measurement, not a test (`benches/`).
+[[bench]]
+name = "device_call_time"
+harness = false
+required-features = ["gpu-tests"]

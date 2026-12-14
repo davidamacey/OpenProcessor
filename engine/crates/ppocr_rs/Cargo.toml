@@ -30,14 +30,21 @@ required-features = ["kernels"]
 name = "captured_gpu"
 required-features = ["kernels"]
 
-# The FP16 networks against the FP32 ones on real weights, and their device time (needs a card and
-# the converted models; each returns at once without its environment).
+# The FP16 networks against the FP32 ones on real weights (needs a card and the converted models; a
+# missing input fails it).
 [[test]]
 name = "fp16_real_gpu"
 required-features = ["kernels"]
 
-[[test]]
-name = "fp16_timing_gpu"
+# What a new shape costs and the FP32 and FP16 device times of the real networks: measurements, not tests.
+[[bench]]
+name = "shape_cost"
+harness = false
+required-features = ["kernels"]
+
+[[bench]]
+name = "fp16_device_time"
+harness = false
 required-features = ["kernels"]
 
 [dev-dependencies]
