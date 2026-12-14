@@ -276,7 +276,7 @@ phase4() {
     CUR_TIER=cleanup
     if [[ $DRY == 1 ]]; then
         local p
-        for p in op-r3-live op-r3-s3 op-r3-gpu inst-op-r3-v070 inst-op-r3-inst; do
+        for p in op-r3-live op-r3-s3 op-r3-gpu op-r3-scale inst-op-r3-v070 inst-op-r3-inst; do
             stepn "down-$p" 900 bash "$OUT/.down/$p.sh"
         done
     elif ! teardown_all; then

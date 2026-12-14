@@ -139,6 +139,8 @@ class Round:
         (self.root / 'secrets').mkdir()
         (self.root / 'scripts' / 'native_parity').mkdir()
         (self.root / 'scripts' / 'native_parity' / 'run_real.py').write_text('')
+        (self.root / 'scripts' / 'validation').mkdir()
+        (self.root / 'scripts' / 'validation' / 'ch2_gate.sh').write_text('')
         (self.root / 'data' / 'samples' / 'coco_va').mkdir(parents=True)
         git = ['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
         subprocess.run([*git[:3], 'init', '-q', str(self.root)], check=True)
@@ -316,10 +318,38 @@ def test_the_preflight_refuses_an_owner_key_in_the_inputs(rnd: Round) -> None:
     assert 'whatever' not in done.stderr
 
 
-def test_the_preflight_names_a_tier_input_that_is_not_set(rnd: Round) -> None:
+def test_db_scale_needs_no_input_the_round_starts_its_own_database(rnd: Round) -> None:
     done = rnd.run('--preflight', '--only', 'db-scale')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'OP_R3_SCALE_DATABASE_URL' not in done.stderr
+    assert 'SCALE_PG_PORT=14790' in (rnd.out / '.bases').read_text()
+
+
+def test_the_database_port_of_db_scale_is_chosen_among_free_ones_and_kept(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'db-scale', FAKE_BUSY_PORTS='14790 14791')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'SCALE_PG_PORT=14792' in (rnd.out / '.bases').read_text()
+
+
+def test_the_preflight_fails_when_no_database_port_is_free(rnd: Round) -> None:
+    busy = ' '.join(str(p) for p in range(14790, 14800))
+    done = rnd.run('--preflight', '--only', 'db-scale', FAKE_BUSY_PORTS=busy)
     assert done.returncode == 3
-    assert 'OP_R3_SCALE_DATABASE_URL' in done.stderr
+    assert 'db-scale' in done.stderr
+
+
+def test_a_database_port_chosen_beside_the_install_blocks_keeps_both(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'db-scale,acceptance')
+    assert done.returncode == 0, done.stdout + done.stderr
+    bases = (rnd.out / '.bases').read_text()
+    assert 'INST_BASE=4700' in bases
+    assert 'SCALE_PG_PORT=14790' in bases
+
+
+def test_the_preflight_stops_on_a_scale_database_the_round_did_not_start(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'db-scale', FAKE_PROJECTS='op-r3-scale')
+    assert done.returncode == 3
+    assert 'op-r3-scale' in done.stderr
 
 
 def test_the_preflight_finds_a_card_with_the_query_form(rnd: Round) -> None:

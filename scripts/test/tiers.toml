@@ -83,7 +83,7 @@ select = "all"
 paths = ["scripts/validation/ch2_gate.sh"]
 round = "scale"
 ci = "none: a seed of one million photos takes hours; the round only"
-needs = ["input:OP_R3_SCALE_DATABASE_URL"]
+needs = ["images", "harness:op-r3-scale"]
 junit = "db-scale.xml"
 covers_hooks = []
 

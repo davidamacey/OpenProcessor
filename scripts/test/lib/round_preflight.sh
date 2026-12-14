@@ -161,10 +161,13 @@ pf_pick_base() {
     return 1
 }
 
-# The two install blocks are chosen here and kept in <out>/.bases, so a resumed round (--phase 3) uses the same ones.
+# The two install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
+# each), so a resumed round (--phase 3) uses the same ones.
+pf_base_kept() { [[ -f $OUT/.bases ]] && grep -q "^$1=" "$OUT/.bases"; }
+
 pf_install_bases() {
     pf_needed '^install:' || return 0
-    if [[ -f $OUT/.bases ]]; then
+    if pf_base_kept INST_BASE; then
         # shellcheck source=/dev/null
         source "$OUT/.bases"
         return 0
@@ -178,8 +181,26 @@ pf_install_bases() {
     }
     INST_BASE=$inst
     V070_BASE=$v070
-    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\n' "$inst" "$v070" > "$OUT/.bases"
+    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\n' "$inst" "$v070" >> "$OUT/.bases"
     return 0
+}
+
+# The first free port of 14790..14799 is the host port of the db-scale postgres (docker/test/compose.scale-db.yml).
+pf_scale_port() {
+    pf_needed '^harness:op-r3-scale$' || return 0
+    if pf_base_kept SCALE_PG_PORT; then
+        # shellcheck source=/dev/null
+        source "$OUT/.bases"
+        return 0
+    fi
+    local port
+    for port in $(seq 14790 14799); do
+        pf_port_free "$port" || continue
+        SCALE_PG_PORT=$port
+        [[ -d $OUT ]] && printf 'SCALE_PG_PORT=%s\n' "$port" >> "$OUT/.bases"
+        return 0
+    done
+    pf_fail "no free port among 14790 to 14799 for the database of tier db-scale"
 }
 
 pf_stack_ports() {
@@ -191,13 +212,11 @@ pf_stack_ports() {
 
 # A container of an op-r3-* project that this round did not start would be torn down with the round's own, or break it.
 pf_no_strays() {
-    local project allowed
+    local project
     while IFS= read -r project; do
         [[ $project == op-r3-* ]] || continue
         [[ -e $OUT/.up/$project || -e $OUT/.down/$project.sh || -e $OUT/.down/inst-$project.sh ]] && continue
-        allowed=0
-        [[ $project == op-r3-scale ]] && tier_selected db-scale && allowed=1
-        ((allowed == 1)) || pf_fail "a container of compose project $project is running and is not this round's (stop it, or use another --out)"
+        pf_fail "a container of compose project $project is running and is not this round's (stop it, or use another --out)"
     done < <(docker ps --format '{{.Label "com.docker.compose.project"}}' 2> /dev/null | sort -u)
 }
 
@@ -289,18 +308,6 @@ pf_mac() {
     fi
 }
 
-# db-scale reads the server of a database nobody here starts: its address must answer.
-pf_scale_database() {
-    tier_selected db-scale || return 0
-    [[ -n $(input_value OP_R3_SCALE_DATABASE_URL) ]] || return 0
-    python3 - "$(input_value OP_R3_SCALE_DATABASE_URL)" << 'EOF' || pf_fail "the database of OP_R3_SCALE_DATABASE_URL does not answer on its port"
-import socket, sys
-from urllib.parse import urlsplit
-u = urlsplit(sys.argv[1])
-socket.create_connection((u.hostname, u.port or 5432), timeout=10).close()
-EOF
-}
-
 pf_release() {
     pf_tier_selected_any acceptance-upgrade py-differential || return 0
     command -v gh > /dev/null || return 0
@@ -316,13 +323,13 @@ preflight() {
     pf_secrets_dir
     pf_link_shared
     pf_install_bases
+    pf_scale_port
     pf_stack_ports
     pf_no_strays
     pf_scripts
     pf_nextest
     pf_gpus
     pf_mac
-    pf_scale_database
     pf_release
     if ((PREFLIGHT_FAILS > 0)); then
         printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2

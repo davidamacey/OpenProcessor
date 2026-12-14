@@ -490,6 +490,40 @@ def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(
     assert re.search(r'^DETACHED_TRACKS=\(scale mac\)', core, re.MULTILINE)
 
 
+def test_db_scale_starts_its_own_migrated_database_and_reads_no_input_for_it(
+    full_plan: str,
+) -> None:
+    """The round brings up postgres and db-migrate of the harness (project op-r3-scale), publishes postgres on the
+    port the preflight picked, and points the gate at it by the variables DatabaseSettings reads."""
+    tier = next(t for t in TIERS if t['name'] == 'db-scale')
+    assert not [n for n in tier['needs'] if n.startswith('input:')]
+    assert 'harness:op-r3-scale' in tier['needs']
+    assert 'OP_R3_SCALE_DATABASE_URL' not in full_plan
+    up = next(ln for ln in command_lines(full_plan) if ln.startswith('[stack-scale-up] up:'))
+    assert 'compose.scale-db.yml' in up
+    assert 'VERIFY_POSTGRES_PORT=14790' in up
+    assert 'verify-data-init postgres db-migrate' in up
+    assert '--wait-timeout' in up
+    gate = next(ln for ln in command_lines(full_plan) if ln.startswith('[db-scale] gate:'))
+    flat = gate.replace('\\', '')
+    for name in (
+        'OP_DB_HOST=127.0.0.1',
+        'OP_DB_PORT=14790',
+        'OP_DB_SUPER_PASSWORD_FILE=',
+        'OP_TEST_DATABASE_URL=',
+    ):
+        assert name in flat
+    assert 'op-r3-scale/secrets/postgres/super_password' in flat
+    stacks = (SCRIPTS / 'lib' / 'round_stacks.sh').read_text(encoding='utf-8')
+    assert stacks.index('register_down "$name"') < stacks.index('step_sh up 5400')
+
+
+def test_the_scale_database_overlay_publishes_postgres_on_loopback_from_the_round_image() -> None:
+    overlay = (REPO / 'docker' / 'test' / 'compose.scale-db.yml').read_text(encoding='utf-8')
+    assert '127.0.0.1:${VERIFY_POSTGRES_PORT:?' in overlay
+    assert 'openprocessor-postgres:${OP_TEST_IMAGE_TAG' in overlay
+
+
 def test_rust_stack_writes_the_python_answers_from_its_own_engine(full_plan: str) -> None:
     tier = next(t for t in TIERS if t['name'] == 'rust-stack')
     assert 'input:OP_R1E_EXPECTED' not in tier['needs']
@@ -517,7 +551,7 @@ def test_every_stack_and_install_is_taken_down_by_a_recipe_the_round_wrote_befor
     """S1 and S2: the exit trap and phase 4 run the same recipes, so a failed `up` or an interrupt leaves nothing."""
     for name in ('op-r3-live', 'op-r3-s3', 'op-r3-gpu', 'inst-op-r3-v070', 'inst-op-r3-inst'):
         assert f'[cleanup] down-{name}:' in full_plan
-    assert 'down-op-r3-scale' not in full_plan
+    assert '[cleanup] down-op-r3-scale:' in full_plan
     core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
     assert 'register_down()' in core
     stacks = (SCRIPTS / 'lib' / 'round_stacks.sh').read_text(encoding='utf-8')
