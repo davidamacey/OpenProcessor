@@ -246,7 +246,7 @@ check_needs() {
                 ;;
             gpu:*)
                 name=${need#gpu:}
-                nvidia-smi -i "$name" -L > /dev/null 2>&1 || {
+                nvidia-smi -i "$name" --query-gpu=index --format=csv,noheader > /dev/null 2>&1 || {
                     echo "GPU $name is not there"; return 0
                 }
                 ;;

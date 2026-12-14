@@ -72,6 +72,23 @@ pf_tools() {
     fi
 }
 
+# pf_input_paths NAME VALUE: a value that starts with / is a path or a `:` list of them (OP_TEST_ICC_CORPUS=DIR:RECORD,
+# LD_LIBRARY_PATH=/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}); each part must exist, a part that is a shell expansion
+# (has a $) is the runner's to expand and is not checked.
+pf_input_paths() {
+    local name=$1 value=$2 part
+    [[ $value == /* ]] || return 0
+    local -a parts
+    # a ${...} expansion has colons of its own (`${V:+:$V}`): drop it before the split
+    while [[ $value == *'${'*'}'* ]]; do
+        value=${value%%'${'*}${value#*'${'*'}'}
+    done
+    IFS=: read -ra parts <<< "$value"
+    for part in "${parts[@]}"; do
+        [[ -z $part || $part == *'$'* || -e $part ]] || pf_fail "input $name names $part, which does not exist"
+    done
+}
+
 # The inputs file exists, no input is the owner key, and each input a selected tier needs is set; a value that is an
 # absolute path must exist.
 pf_inputs() {
@@ -85,7 +102,7 @@ pf_inputs() {
             && pf_fail "the inputs file sets OP_API_KEY: the round makes the owner key of each install itself (round_owner_key.py)"
         local value
         value=$(input_value "$name")
-        [[ $value == /* && ! -e $value ]] && pf_fail "input $name names $value, which does not exist"
+        pf_input_paths "$name" "$value"
     done
     local tier need
     while IFS= read -r tier; do
@@ -254,7 +271,7 @@ EOF
 pf_gpus() {
     local n
     while IFS= read -r n; do
-        nvidia-smi -i "$n" -L > /dev/null 2>&1 || pf_fail "GPU $n is not there"
+        nvidia-smi -i "$n" --query-gpu=index --format=csv,noheader > /dev/null 2>&1 || pf_fail "GPU $n is not there"
     done < <(
         {
             for tier in $(tier_names); do

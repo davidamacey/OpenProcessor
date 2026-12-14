@@ -43,6 +43,19 @@ exit 0
 """
 FAKE_TASKSET = '#!/bin/bash\nshift 2\nexec "$@"\n'
 FAKE_NOOP = '#!/bin/bash\necho "$(basename "$0") $*" >> "$FAKE_LOG"\nexit 0\n'
+# The real nvidia-smi of this driver: `-i` does not go with `-L` (exit 2), the query form answers with the index.
+FAKE_NVIDIA_SMI = r"""#!/bin/bash
+echo "nvidia-smi $*" >> "$FAKE_LOG"
+if [[ " $* " == *" -L "* && " $* " == *" -i "* ]]; then
+    echo "Option -i is not valid for this command" >&2
+    exit 2
+fi
+if [[ " $* " == *"--query-gpu=index"* ]]; then
+    [[ $1 == -i ]] && echo "$2"
+    exit 0
+fi
+exit 0
+"""
 FAKE_PY = r"""#!__PYTHON__
 import os, sys, time
 from pathlib import Path
@@ -124,6 +137,8 @@ class Round:
         shutil.copy(REPO / 'pyproject.toml', self.root / 'pyproject.toml')
         (self.root / '.gitignore').write_text('__pycache__/\n')
         (self.root / 'secrets').mkdir()
+        (self.root / 'scripts' / 'native_parity').mkdir()
+        (self.root / 'scripts' / 'native_parity' / 'run_real.py').write_text('')
         (self.root / 'data' / 'samples' / 'coco_va').mkdir(parents=True)
         git = ['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
         subprocess.run([*git[:3], 'init', '-q', str(self.root)], check=True)
@@ -136,8 +151,9 @@ class Round:
         make_executable(self.bin / 'docker', FAKE_DOCKER)
         make_executable(self.bin / 'ss', FAKE_SS)
         make_executable(self.bin / 'taskset', FAKE_TASKSET)
-        for name in ('trivy', 'cargo', 'nvidia-smi'):
+        for name in ('trivy', 'cargo'):
             make_executable(self.bin / name, FAKE_NOOP)
+        make_executable(self.bin / 'nvidia-smi', FAKE_NVIDIA_SMI)
         make_executable(self.bin / 'fakepy', FAKE_PY.replace('__PYTHON__', sys.executable))
 
     def env(self, **extra: str) -> dict[str, str]:
@@ -304,6 +320,40 @@ def test_the_preflight_names_a_tier_input_that_is_not_set(rnd: Round) -> None:
     done = rnd.run('--preflight', '--only', 'db-scale')
     assert done.returncode == 3
     assert 'OP_R3_SCALE_DATABASE_URL' in done.stderr
+
+
+def test_the_preflight_finds_a_card_with_the_query_form(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'native-parity-real')
+    assert 'GPU 0 is not there' not in done.stderr, done.stderr
+
+
+def test_a_gpu_need_is_met_by_a_card_the_query_form_finds(rnd: Round) -> None:
+    (rnd.out / '.built' / 'archive-gpu').write_text('')
+    done = rnd.run('--only', 'native-parity-real')
+    assert done.returncode != 3, done.stdout + done.stderr
+    assert 'NOT RUN' not in (rnd.out / 'native-parity-real.log').read_text(), (
+        done.stdout + done.stderr
+    )
+
+
+def test_the_preflight_checks_each_part_of_a_colon_list_and_skips_expansions(
+    rnd: Round, tmp_path: Path
+) -> None:
+    record = tmp_path / 'record.json'
+    record.write_text('{}')
+    rnd.inputs.write_text(
+        f'OP_TEST_ICC_CORPUS={tmp_path}:{record}\n'
+        f'LD_LIBRARY_PATH={tmp_path}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\n'
+    )
+    done = rnd.run('--preflight', '--only', 'py-image')
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_preflight_names_the_missing_part_of_a_colon_list(rnd: Round, tmp_path: Path) -> None:
+    rnd.inputs.write_text(f'OP_TEST_ICC_CORPUS={tmp_path}:{tmp_path}/gone.json\n')
+    done = rnd.run('--preflight', '--only', 'py-image')
+    assert done.returncode == 3
+    assert f'{tmp_path}/gone.json, which does not exist' in done.stderr
 
 
 def test_the_preflight_wants_the_disk_free(rnd: Round) -> None:
