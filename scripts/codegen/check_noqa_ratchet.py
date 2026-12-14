@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Pre-commit guard: the number of noqa comments per Python file may not grow.
+"""Pre-commit guard: the number of suppression comments per file may not grow.
 
-A noqa marker is an exception, not a shortcut. Every tracked Python file with one is
-listed in ``baselines/noqa.txt`` (key = path, value = count of lines carrying
-the noqa marker). A new suppression needs a baseline bump that review sees; the
-baseline can only shrink otherwise (see ``_baseline.py``); ``--tighten`` lowers it.
+A suppression marker is an exception, not a shortcut. Each marker kind has a baseline in
+``baselines/`` (key = path, value = count of lines carrying the marker, then a reason):
+
+* ``noqa``: the noqa comment in Python files (``noqa.txt``);
+* ``type-ignore``: the type-ignore comment in Python files (``type_ignore.txt``);
+* ``frontend``: ``eslint-disable``, ``svelte-ignore`` and ``@ts-expect-error`` in ``frontend/src``
+  (``frontend_suppressions.txt``); ESLint itself reports a disable directive that no longer
+  suppresses anything (``linterOptions.reportUnusedDisableDirectives`` in ``frontend/eslint.config.js``).
+
+A new suppression needs a baseline bump that review sees; a baseline can only shrink otherwise (see
+``_baseline.py``); ``--tighten`` lowers them.
 """
 
 from __future__ import annotations
@@ -13,6 +20,7 @@ import argparse
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -21,15 +29,36 @@ import _baseline
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_BASELINE = REPO_ROOT / 'scripts' / 'codegen' / 'baselines' / 'noqa.txt'
-_NOQA = re.compile(r'#\s*noqa\b', re.IGNORECASE)
+BASELINES = REPO_ROOT / 'scripts' / 'codegen' / 'baselines'
 _PLACEHOLDER = 'suppressions recorded when the ratchet landed; fix or justify, then lower'
 
 
-def noqa_counts(root: Path) -> dict[str, int]:
-    """Lines carrying the noqa marker per tracked Python file."""
+@dataclass(frozen=True)
+class Marker:
+    """One kind of suppression comment: where it is searched and the baseline that holds its debt."""
+
+    name: str
+    pattern: re.Pattern[str]
+    pathspecs: tuple[str, ...]
+    baseline: str
+
+
+MARKERS = (
+    Marker('noqa', re.compile(r'#\s*noqa\b', re.IGNORECASE), ('*.py',), 'noqa.txt'),
+    Marker('type-ignore', re.compile(r'#\s*type:\s*ignore\b'), ('*.py',), 'type_ignore.txt'),
+    Marker(
+        'frontend',
+        re.compile(r'eslint-disable|svelte-ignore|@ts-expect-error'),
+        ('frontend/src/*.js', 'frontend/src/*.ts', 'frontend/src/*.svelte'),
+        'frontend_suppressions.txt',
+    ),
+)
+
+
+def marker_counts(root: Path, marker: Marker) -> dict[str, int]:
+    """Lines carrying the marker per tracked file."""
     listing = subprocess.run(  # nosec B603 B607  fixed argv
-        ['git', 'ls-files', '-z', '--', '*.py'],
+        ['git', 'ls-files', '-z', '--', *marker.pathspecs],
         cwd=root,
         capture_output=True,
         text=True,
@@ -40,37 +69,54 @@ def noqa_counts(root: Path) -> dict[str, int]:
         path = root / rel
         if not path.is_file():
             continue
-        n = sum(1 for line in path.read_text(encoding='utf-8').splitlines() if _NOQA.search(line))
+        n = sum(
+            1
+            for line in path.read_text(encoding='utf-8').splitlines()
+            if marker.pattern.search(line)
+        )
         if n:
             counts[rel] = n
     return counts
 
 
+def _check(root: Path, baselines: Path, marker: Marker, *, tighten: bool) -> list[str]:
+    current = marker_counts(root, marker)
+    baseline = _baseline.load(baselines / marker.baseline)
+    errors: list[str] = _baseline.compare(current, baseline, unit=f'{marker.name} line(s)')
+    if tighten:
+        changed = _baseline.tighten(baselines / marker.baseline, current, baseline)
+        sys.stderr.write(f'tightened {changed} line(s) in {marker.baseline}\n')
+        errors = [e for e in errors if 'new violation' in e or 'grew past' in e]
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--baseline', type=Path, default=DEFAULT_BASELINE)
+    parser.add_argument(
+        '--baselines', type=Path, default=BASELINES, help='Folder of the baselines.'
+    )
     parser.add_argument('--tighten', action='store_true', help='Lower baseline values, drop stale.')
-    parser.add_argument('--init', action='store_true', help='Write a fresh baseline (one-time).')
+    parser.add_argument('--init', action='store_true', help='Write fresh baselines (one-time).')
     parser.add_argument('--root', type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
 
-    current = noqa_counts(args.root)
     if args.init:
-        args.baseline.write_text(
-            ''.join(f'{k}\t{v}\t{_PLACEHOLDER}\n' for k, v in sorted(current.items())),
-            encoding='utf-8',
-        )
+        for marker in MARKERS:
+            current = marker_counts(args.root, marker)
+            (args.baselines / marker.baseline).write_text(
+                ''.join(f'{k}\t{v}\t{_PLACEHOLDER}\n' for k, v in sorted(current.items())),
+                encoding='utf-8',
+            )
         return 0
-    baseline = _baseline.load(args.baseline)
-    errors = _baseline.compare(current, baseline, unit='noqa line(s)')
-    if args.tighten:
-        changed = _baseline.tighten(args.baseline, current, baseline)
-        sys.stderr.write(f'tightened {changed} line(s) in {args.baseline.name}\n')
-        errors = [e for e in errors if 'new violation' in e or 'grew past' in e]
+    errors = [
+        f'{marker.name}: {e}'
+        for marker in MARKERS
+        for e in _check(args.root, args.baselines, marker, tighten=args.tighten)
+    ]
     if errors:
         sys.stderr.write(
-            'ERROR: noqa ratchet failed. Fix the code instead of suppressing the rule; '
-            'the baseline only shrinks.\n'
+            'ERROR: suppression ratchet failed. Fix the code instead of suppressing the rule; '
+            'the baselines only shrink.\n'
         )
         for e in errors:
             sys.stderr.write(f'  {e}\n')
