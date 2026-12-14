@@ -315,6 +315,8 @@ def test_the_autolabel_page_walks_the_state_key_and_holds_no_scan_of_the_big_tab
     for table in BIG_TABLES:
         _no_scan_of(plans, table)
     _no_scan_of(plans, opinions.item_space.vector_table)
+    # the empty-answer probe is the sweep's own fragment; the combined-call probe is the other pk read
+    assert vlm_work.recent_empty_sql() in _sweep().where
     assert 'pk_class_opinions' in plan, plan  # the combined-call and empty-answer probes
     assert f'on {_bare(opinions.item_space.vector_table)}' in plan, plan
 
