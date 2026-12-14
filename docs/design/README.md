@@ -38,6 +38,8 @@ clocks, tags in exported copies, the undo list, box quality in projects);
 graphs to the `gpu_nn` blocks and carries the card for the one missing step, a transpose;
 [`19_library_gpu_memory_plan.md`](v080_rust/19_library_gpu_memory_plan.md) sizes and loads a library-only install by what it
 runs (profile `library`, on-demand models, memory budgets per profile);
+[`20_test_integrity_plan.md`](v080_rust/20_test_integrity_plan.md) audits the test suites (dead, skipped, never-run
+and vacuous tests), plans their fixes and the gates that stop them coming back, and the pass-3 round script;
 [`15b_ocr_always_searchable_addendum.md`](v080_rust/15b_ocr_always_searchable_addendum.md) makes copy text
 whole-photo text that is always kept and searchable; [`16_video_speed_lanes.md`](v080_rust/16_video_speed_lanes.md)
 takes stock of the video frame path and cards the open speed lanes. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
