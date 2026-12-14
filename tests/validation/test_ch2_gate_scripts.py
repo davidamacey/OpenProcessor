@@ -103,6 +103,11 @@ CH14_PLAN_TESTS = SCRIPTS / 'ch14_plan_tests.txt'
 CH15_PLAN_TESTS = SCRIPTS / 'ch15_plan_tests.txt'
 CH16_PLAN_TESTS = SCRIPTS / 'ch16_plan_tests.txt'
 CH18_PLAN_TESTS = SCRIPTS / 'ch18_plan_tests.txt'
+# Plan tests of the repository query sites (plan 20 row G-R1) that build their own data, so they have no
+# seeded mode and are not on ch2_plan_tests.txt. A lane that adds tests/db/test_<area>_site_plans.py lists it in
+# site_plan_tests.txt, sorted: the assertion below fails while a module is on no list. A module that reads the
+# seeded project (SEED_MARKERS) goes on ch2_plan_tests.txt instead.
+SITE_PLAN_TESTS = SCRIPTS / 'site_plan_tests.txt'
 
 
 def test_the_shipped_plan_list_is_valid() -> None:
@@ -134,6 +139,10 @@ def test_the_shipped_plan_list_is_valid() -> None:
     # the knowledge graph's plan tests (places, holidays, groups, trips) are on their own list
     ch18 = seed.read_plan_tests(CH18_PLAN_TESTS)
     assert 'tests/db/test_graph_plans.py' in ch18
+    site = seed.read_plan_tests(SITE_PLAN_TESTS)
+    assert site == sorted(
+        f'tests/db/{f.name}' for f in (ROOT / 'tests/db').glob('test_*_site_plans.py')
+    )
     lists = [
         set(names),
         set(ch4),
@@ -148,6 +157,7 @@ def test_the_shipped_plan_list_is_valid() -> None:
         set(ch15),
         set(ch16),
         set(ch18),
+        set(site),
     ]
     assert all(not a & b for i, a in enumerate(lists) for b in lists[i + 1 :])
     # every plan-test module is on a list a gate runs at size (a count would break each time a lane adds one)
