@@ -38,8 +38,10 @@ junit="$ROOT/.claude/tmp/gpu_device_tests.junit.xml"
 archive=
 harnesses_only=0
 packages=(faces_rs frame_engine gpu_frame gpu_nn gpu_runtime gpu_track gpu_trt gpu_video ppocr_rs vit_rs yolors)
-# every feature the device tests need, built into the one archive
-features=frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,faces_rs/kernels,ppocr_rs/kernels,vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests
+# the feature each package needs; all of the selected packages are built into the one archive
+declare -A pkg_feature=([frame_engine]=frame_engine/gpu-tests [gpu_nn]=gpu_nn/kernels [yolors]=yolors/kernels
+    [faces_rs]=faces_rs/kernels [ppocr_rs]=ppocr_rs/kernels [vit_rs]=vit_rs/kernels
+    [gpu_track]=gpu_track/gpu-tests [gpu_video]=gpu_video/gpu-tests)
 # Real-weights writers: `#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]`.
 WRITERS=(
     a_real_model_on_the_card_writes_its_rows a_real_model_on_the_host_writes_its_rows
@@ -153,7 +155,11 @@ fi
 if [[ -z $archive ]]; then
     archive="$target_dir/gpu-device.tar.zst"
     pkg_args=()
-    for pkg in "${packages[@]}"; do pkg_args+=(-p "$pkg"); done
+    features=
+    for pkg in "${packages[@]}"; do
+        pkg_args+=(-p "$pkg")
+        [[ -n ${pkg_feature[$pkg]:-} ]] && features+="${features:+,}${pkg_feature[$pkg]}"
+    done
     echo "building the archive $archive (once)"
     "$ROOT/scripts/dev/native_cargo.sh" cargo nextest archive --release --locked "${pkg_args[@]}" \
         --features "$features" --archive-file "$archive" >> "$log" 2>&1 || {
