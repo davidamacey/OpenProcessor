@@ -29,14 +29,21 @@
 # with image_footprint.py (frame_engine on a local build of docker/frame-engine with only libnvjpeg and libcublasLt from the
 # CUDA wheels; libcublasLt.so.13 alone is 517,062,488 bytes and the model runtime needs it, so the old bar no longer fits).
 # The TensorRT runtime the engine image gains later is a further bar change.
+# 14 Dec 2026, from the test round image build (op-local images 0.7.0-r3-fff91688, image_footprint.py): export 396000000 ->
+# 5296131072, frame_engine 648715264 -> 1549956096, cropwright 83224064 -> 83742208. export: the tensorrt-cu13 builder
+# of the FP16 engine build is back in the export set (requirements-export.txt, TensorRT 11.5.0.63): the tensorrt_libs
+# package is 4.5 GB (libnvinfer 825 MB, the Linux builder resources sm80 to sm120 and ptx about 1.9 GB, the Windows ones
+# 1.94 GB) on top of the ModelOpt and ONNX tools; the 9 Dec bar was measured without TensorRT. frame_engine: the TensorRT
+# 11.5 runtime is baked in, as announced above: libnvinfer.so.11 825 MB and libnvinfer_plugin.so.11 47 MB (872 MB layer)
+# beside libcublasLt and libnvjpeg (523 MB layer). cropwright +518144: UI features of 0.8.0. Needed, not a defect.
 # key	parent	max_bytes
 api	-	3109992960
 ml	api	6500000000
-export	ml	396000000
+export	ml	5296131072
 trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	-	748000000
-frame_engine	-	648715264
+frame_engine	-	1549956096
 server	-	195304448
-cropwright	-	83224064
+cropwright	-	83742208
 postgres	-	559835648
