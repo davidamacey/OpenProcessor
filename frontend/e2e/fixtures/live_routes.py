@@ -9,7 +9,7 @@ lists). Nothing is made up and nothing is written: every call is a GET.
 The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
 app is in the sweep without a list to keep. A route whose id cannot be read is returned with
 `path=None` and a reason; `required` says whether that is a failure (a library screen of a loaded
-library) or only a note (a combine job exists only after one has run).
+library, a combine job: the acceptance run makes one) or only a note (an id that exists only after a user act).
 
 Scopes: `/p/[project]/library/...` opens on a `kind: library` project, every other
 `/p/[project]/...` on a `kind: workspace` project. The project is the one named by
@@ -303,7 +303,7 @@ _PUBLIC_IDS = {
     '/s/l/[link_id]': ('the library project has no share link', True),
     '/shared/albums/[share_id]': ('no album is shared with the owner', True),
     '/shared/partners/[partner_id]': ('no partner shares with the owner', True),
-    '/projects/combine/[job_id]': ('no combine job exists yet: a combine has to run first', False),
+    '/projects/combine/[job_id]': ('no combine job exists: the acceptance run makes one', True),
 }
 LINK_PAGE_LIMIT = 100
 
