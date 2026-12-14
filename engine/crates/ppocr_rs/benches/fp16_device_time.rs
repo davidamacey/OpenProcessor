@@ -2,29 +2,26 @@
 //! the detector at its served sizes and the recogniser at batch 16, both as captured graphs of
 //! `PrecisionSessions` (the FP32 graph and the FP16 graph of the same program and weights), the
 //! replay timed with CUDA events on the session's stream ([`PrecisionSessions::time_replay`]), the
-//! median of 30 replays after 5 warm-ups. Not a pass/fail test of its own: it prints the rows. Needs
-//! `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails
-//! ("not run: missing input ...") without them.
+//! median of 30 replays after 5 warm-ups. A plain `main` (`harness = false`,
+//! <https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-harness-field>): it prints the rows and
+//! asserts nothing. Needs `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` and `CUDAKIT_REQUIRE_GPU=1`, and fails
+//! ("missing input ...") without them.
 //! `OP_TIME_DET` (`736x992:1,736x992:4`, shape `HxW:batch`) and `OP_TIME_REC` (`2048:16,320:16`,
 //! `width:batch`) name the rows.
 //!
 //! `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_DET_DIR=.. \
-//!  OP_REAL_REC_DIR=.. cargo test -p ppocr_rs --features kernels --release --test fp16_timing_gpu \
-//!  -- --ignored --nocapture`
-
-mod common;
+//!  OP_REAL_REC_DIR=.. cargo bench -p ppocr_rs --features kernels --bench fp16_device_time`
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use gpu_nn::kernels::{NnRuntime, Options};
+#[path = "support/card.rs"]
+mod support;
+
+use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::cuda::{Model, PrecisionSessions};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::{Tiles, TuneTable};
-use gpu_runtime::{
-    CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
-    WeightStore,
-};
+use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 use ppocr_rs::graph::{Lowered, lower_det_at, lower_rec_at};
 use ppocr_rs::manifest::Manifest;
 use ppocr_rs::tensors::{det_tensors, rec_tensors};
@@ -33,35 +30,6 @@ use ppocr_rs::{DetSpec, RecSpec};
 
 const WARM: usize = 5;
 const RUNS: usize = 30;
-
-fn card() -> (Arc<NnRuntime>, WeightStore<CudaDevice>) {
-    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
-    let dev = Arc::new(
-        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
-    );
-    let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
-    let gov = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: total / 2,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            dev.clone(),
-        )
-        .expect("a governor"),
-    );
-    let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-    let store = WeightStore::new(
-        dev,
-        gov,
-        staging,
-        Arc::new(NoSink),
-        Duration::from_secs(120),
-    );
-    (runtime, store)
-}
 
 fn median(mut v: Vec<f32>) -> f32 {
     v.sort_by(f32::total_cmp);
@@ -126,9 +94,7 @@ fn rows(spec: &str) -> Vec<(Vec<usize>, usize)> {
         .collect()
 }
 
-#[test]
-#[ignore = "needs a card, OP_REAL_DET_DIR and OP_REAL_REC_DIR"]
-fn the_device_time_of_the_ocr_networks_at_fp32_and_fp16() {
+fn main() {
     let (det_dir, rec_dir) = (
         gpu_parity::inputs::required_path("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
         gpu_parity::inputs::required_path(
@@ -137,7 +103,7 @@ fn the_device_time_of_the_ocr_networks_at_fp32_and_fp16() {
         ),
     );
     gpu_parity::inputs::require_gpu_switch();
-    let (runtime, store) = card();
+    let (runtime, store) = support::card();
     let on = (&runtime, &store);
     eprintln!("stage      shape           batch   FP32 ms   FP16 ms   speed-up");
 

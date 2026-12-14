@@ -9,6 +9,7 @@
     real_inputs.py ocr_det      --out DIR --text-photos DIR [--count 16]
     real_inputs.py ocr_rec      --out DIR --words PARQUET [--count 32]
     real_inputs.py prompts      --out DIR
+    real_inputs.py ocr_fp16_set --out DIR --text-photos DIR --words PARQUET [--count 16]   # the OCR FP16 check set
 
 Each family writes ``<out>/<name>.u8`` (``N * 3 * H * W`` bytes, planar RGB, the layout the engine's model
 sessions take) and ``<out>/<name>.json`` (``n``, ``h``, ``w`` and the source file of every row), so a Rust
@@ -182,6 +183,30 @@ def ocr_rec(args: argparse.Namespace) -> None:
         )
 
 
+def ocr_fp16_set(args: argparse.Namespace) -> None:
+    """The check set of ``ppocr_rs``'s ``fp16_real_gpu`` writer: both detector shapes and both recogniser widths of
+    ``ocr_det`` and ``ocr_rec`` in one folder, listed in ``manifest.json`` (``det``: ``file``, ``h``, ``w``, ``n``;
+    ``rec``: ``file``, ``w``, ``n``)."""
+    ocr_det(args)
+    ocr_rec(args)
+    det, rec = [], []
+    for meta_file in sorted(args.out.glob('ocr_det_*.json')):
+        meta = json.loads(meta_file.read_text())
+        det.append(
+            {
+                'file': meta_file.with_suffix('.u8').name,
+                'h': meta['h'],
+                'w': meta['w'],
+                'n': meta['n'],
+            }
+        )
+    for meta_file in sorted(args.out.glob('ocr_rec_48x*.json')):
+        meta = json.loads(meta_file.read_text())
+        rec.append({'file': meta_file.with_suffix('.u8').name, 'w': meta['w'], 'n': meta['n']})
+    (args.out / 'manifest.json').write_text(json.dumps({'det': det, 'rec': rec}, indent=1) + '\n')
+    print(f'manifest.json: {len(det)} detector files, {len(rec)} recogniser files')
+
+
 EXTRA_PROMPTS = (
     'a photo of a red fire truck parked on a street',
     'a woman holding an umbrella in the rain',
@@ -225,6 +250,7 @@ FAMILIES: dict[str, Any] = {
     'cropped_plates': cropped_plates,
     'ocr_det': ocr_det,
     'ocr_rec': ocr_rec,
+    'ocr_fp16_set': ocr_fp16_set,
 }
 
 

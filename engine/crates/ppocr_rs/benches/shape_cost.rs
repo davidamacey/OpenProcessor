@@ -1,8 +1,9 @@
 //! What a new input shape costs a real OCR session on a card: host lowering, memory plan, the
-//! first call (bind and run) against the steady call, and the card memory the sessions take. Not a
-//! pass/fail test: it prints the numbers. Needs `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` (converted
-//! PP-OCRv6 `model.json` + `model.safetensors` folders) and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails
-//! ("not run: missing input ...") without them. `OP_DET_LOAD` (`736x992;992x736`) and `OP_REC_LOAD` (`320,640`) name shapes lowered
+//! first call (bind and run) against the steady call, and the card memory the sessions take. A plain `main`
+//! (`harness = false`, <https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-harness-field>): it
+//! prints the numbers and asserts nothing. Needs `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` (converted
+//! PP-OCRv6 `model.json` + `model.safetensors` folders) and `CUDAKIT_REQUIRE_GPU=1`, and fails
+//! ("missing input ...") without them. `OP_DET_LOAD` (`736x992;992x736`) and `OP_REC_LOAD` (`320,640`) name shapes lowered
 //! at load, `OP_REC_BATCH` the recogniser's batch (16). `OP_PRECISION` (`fp32`, `fp16`; default
 //! `fp32`) picks the session's path, as the engine's `rows` precision does; `OP_DET_SHAPES`
 //! (`736x992;416x640`) the detector shapes timed and `OP_DET_BATCH` the detector's batch (1).
@@ -10,9 +11,7 @@
 //! `CUDA_VISIBLE_DEVICES` numbers cards fastest first unless `CUDA_DEVICE_ORDER=PCI_BUS_ID` is set:
 //!
 //! `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_DET_DIR=.. \
-//!  OP_REAL_REC_DIR=.. cargo test -p ppocr_rs --features kernels --release --test shape_cost_gpu -- --ignored --nocapture`
-
-mod common;
+//!  OP_REAL_REC_DIR=.. cargo bench -p ppocr_rs --features kernels --bench shape_cost`
 
 use std::path::Path;
 use std::sync::Arc;
@@ -110,9 +109,7 @@ fn hw_list(text: &str) -> Vec<(usize, usize)> {
         .collect()
 }
 
-#[test]
-#[ignore = "needs a card, OP_REAL_DET_DIR and OP_REAL_REC_DIR"]
-fn what_a_new_shape_costs() {
+fn main() {
     let (det_dir, rec_dir) = (
         gpu_parity::inputs::required("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
         gpu_parity::inputs::required("OP_REAL_REC_DIR", "a converted PP-OCR recogniser folder"),

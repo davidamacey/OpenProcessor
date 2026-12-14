@@ -1,0 +1,41 @@
+# What a reduced-precision (FP16) form of a network must keep against the FP32 form of the same network.
+# One home for the numbers: the device tests read them through `gpu_parity::bars`, the real-weights judges of
+# `scripts/native_parity/` read this file with `tomllib`, and a plan or runbook names this file instead of
+# repeating a figure. Source: docs/design/v080_rust/00_plan.md section 9.3 (gate bars) and bar B10: "stored
+# vectors min cosine 0.999 per vector or the family does not switch" (a miss means no switch, never a silent
+# mix). A network whose FP16 form misses its bar is served FP32 under `auto`
+# (`frame_engine::models::rows_precision::RowsNet::auto_stays_fp32`); only a named `fp16` runs it FP16.
+
+# The PE image encoder and the MobileCLIP image tower: the lowest cosine of an FP16 embedding with its FP32 embedding,
+# over every image of the set (00_plan 9.3 "Embeddings (PE, MobileCLIP)").
+[embedding]
+cosine_min = 0.999
+
+# The PP-OCR detector: the intersection over union of the probability map binarised at the DB threshold (0.3), FP16
+# against FP32, of each photo (a stricter test than the boxes drawn around the mask).
+[ocr_det]
+mask_iou_min = 0.95
+
+# The PP-OCR recogniser: the share of strips whose best class per step, collapsed as the CTC reading collapses it,
+# is identical at FP16 and FP32 (00_plan 9.3 "OCR": identical text share at least 0.98; the device test holds the
+# stricter 0.99 of plan 09 section 3.4).
+[ocr_rec]
+text_identical_share_min = 0.99
+
+# The plate reader: the share of crops whose best class in every slot is identical at FP16 and FP32.
+[plate_reader]
+slots_identical_share_min = 0.99
+
+# What `auto` serves, decided by the bars above: FP16 where the FP16 form meets its bar, FP32 where it misses ("a miss
+# means no switch"). One rule for both executors (`frame_engine::models::rows_precision`), held to this table by a test
+# and, for the TensorRT engines, to the measurements by `trt_rows_fp16_device`: the PP-OCR detector's FP16 engine
+# misses its mask bar (0.889) and the recogniser's its reading bar (0.9688 as an engine, 0.9785 on the rust executor
+# over photo strips). The real-weights judges of `scripts/native_parity/` measure the native kernels, report a miss of
+# an `fp32` network as MEASURED MISS and fail a network that misses its bar while `auto` serves it FP16. A named `fp16`
+# setting still runs any network FP16.
+[auto]
+pe = "fp16"
+mobileclip = "fp16"
+plate_reader = "fp16"
+ocr_det = "fp32"
+ocr_rec = "fp32"

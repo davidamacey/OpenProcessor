@@ -13,6 +13,8 @@
 //!   twice the largest of three figures, and a planted defect must miss its limit by at least
 //!   [`PLANTED_MARGIN`].
 //! - [`NpyArray`] reads the frozen golden tensors the Python oracles write (numpy `.npy`).
+//! - [`bars`] holds the precision bars of the reduced-precision forms (`engine/kernels/precision_bars.toml`), read
+//!   by the device tests and the real-weights judges;
 //! - [`inputs`] reads the inputs of the device tests (a card, a model folder, a photo set) and fails
 //!   a test whose input is missing, so that no device test returns early and passes.
 //!
@@ -22,6 +24,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bars;
 mod error;
 pub mod inputs;
 mod metrics;

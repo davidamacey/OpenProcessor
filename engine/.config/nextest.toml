@@ -4,6 +4,9 @@
 nextest-version = "0.9.143"
 
 [profile.gpu-device]
+# The run selects the #[ignore]d tests only (`--run-ignored only`; a filterset cannot see the ignore attribute, so there is
+# no default-filter): every device test is ignored, the host tests of the same packages belong to the `host` profile, and
+# the writers and children are left out by name (scripts/test/gpu_device_tests.sh --print-filter prints the filterset).
 # One test at a time on the one card; a hung test is stopped after 20 periods of a minute
 # (https://nexte.st/docs/features/slow-tests/), so one stuck kernel cannot hold the sweep for ever.
 test-threads = 1

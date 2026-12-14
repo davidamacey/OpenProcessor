@@ -2,21 +2,35 @@
 //! after a warm-up, each sample the CUDA events around several launches, one line per kernel and
 //! batch shape.
 //!
-//! A measurement, not a check: it returns at once unless `OP_TRACK_BENCH=1` is set (and
-//! `CUDAKIT_REQUIRE_GPU=1`, as every device test). Run a before and an after build of the kernels
-//! back to back, several times, on a card nothing else uses:
-//! `OP_TRACK_BENCH=1 CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture --exact track_speed::the_track_kernels_time_on_the_shipped_shapes`
+//! A measurement, not a check: a plain `main` (`harness = false`,
+//! <https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-harness-field>) that prints times and
+//! asserts nothing; it needs `CUDAKIT_REQUIRE_GPU=1`, as every device program. Run a before and an after build
+//! of the kernels back to back, several times, on a card nothing else uses:
+//! `CUDAKIT_REQUIRE_GPU=1 cargo bench -p gpu_nn --features kernels --bench track_speed`
 
 use std::sync::Arc;
 
-use cudakit::Error;
 use cudakit::cudarc::driver::sys::CUevent_flags;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView};
+use cudakit::{Error, Options};
 use gpu_nn::kernels::track::{Batch, DeviceFrame, StateMut, StateRef, Track};
+use gpu_nn::kernels::{NnRuntime, open_runtime};
 use gpu_nn::reference::track::{FeatureShape, constants, desired_spectrum, twiddles, window};
 
-use crate::common::values;
-use crate::device::open;
+#[expect(
+    dead_code,
+    reason = "the bench draws values with `values`; the numerics tests use the rest of the helpers"
+)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+use common::values;
+
+/// A device runtime for the kernels; a failure unless `CUDAKIT_REQUIRE_GPU=1`.
+fn open() -> Result<Arc<NnRuntime>, Error> {
+    gpu_parity::inputs::require_gpu_switch();
+    Ok(Arc::new(open_runtime(0, Options::default())?))
+}
 
 const WARM_UP: usize = 10;
 const SAMPLES: usize = 50;
@@ -218,13 +232,7 @@ fn time_localising(
     Ok(())
 }
 
-#[test]
-#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
-fn the_track_kernels_time_on_the_shipped_shapes() -> Result<(), Error> {
-    let _ = gpu_parity::inputs::required(
-        "OP_TRACK_BENCH",
-        "1 to time the kernels (a measurement, not a check)",
-    );
+fn main() -> Result<(), Error> {
     let rt = open()?;
     let kernels = Track::load(&rt)?;
     let stream = rt.stream();

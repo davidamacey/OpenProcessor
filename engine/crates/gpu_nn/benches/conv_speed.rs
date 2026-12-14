@@ -4,18 +4,34 @@
 //! the median of 50 samples after a warm-up, each sample the CUDA events around 4 launches (one launch for a kernel over a millisecond), one
 //! line per shape and the sum over the network (shape time times its count).
 //!
-//! A measurement, not a check: it returns at once unless `OP_CONV_BENCH=1` is set (and
-//! `CUDAKIT_REQUIRE_GPU=1`, as every device test). Run a before and an after build of the kernel
-//! back to back, several times, on a card nothing else uses:
-//! `OP_CONV_BENCH=1 CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture --exact conv_speed::the_dense_conv_time_on_the_layers_of_the_networks`
+//! A measurement, not a check: a plain `main` (`harness = false`,
+//! <https://doc.rust-lang.org/cargo/reference/cargo-targets.html#the-harness-field>) that prints times and
+//! asserts nothing; it needs `CUDAKIT_REQUIRE_GPU=1`, as every device program. Run a before and an after build
+//! of the kernel back to back, several times, on a card nothing else uses:
+//! `CUDAKIT_REQUIRE_GPU=1 cargo bench -p gpu_nn --features kernels --bench conv_speed`
 
-use cudakit::Error;
+use std::sync::Arc;
+
 use cudakit::cudarc::driver::sys::CUevent_flags;
+use cudakit::{Error, Options};
 use gpu_nn::kernels::conv::{Conv, ConvArgs, Operand};
+use gpu_nn::kernels::{NnRuntime, open_runtime};
 use gpu_nn::shape::{Activation, ConvShape, Layout};
 
-use crate::common::values;
-use crate::device::open;
+#[expect(
+    dead_code,
+    reason = "the bench draws values with `values`; the numerics tests use the rest of the helpers"
+)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+use common::values;
+
+/// A device runtime for the kernels; a failure unless `CUDAKIT_REQUIRE_GPU=1`.
+fn open() -> Result<Arc<NnRuntime>, Error> {
+    gpu_parity::inputs::require_gpu_switch();
+    Ok(Arc::new(open_runtime(0, Options::default())?))
+}
 
 const BATCH: usize = 8;
 const WARM_UP: usize = 5;
@@ -218,13 +234,7 @@ fn median_us(
     Ok(samples[SAMPLES / 2])
 }
 
-#[test]
-#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
-fn the_dense_conv_time_on_the_layers_of_the_networks() -> Result<(), Error> {
-    let _ = gpu_parity::inputs::required(
-        "OP_CONV_BENCH",
-        "1 to time the kernels (a measurement, not a check)",
-    );
+fn main() -> Result<(), Error> {
     let runtime = open()?;
     let kernel = Conv::load(&runtime)?;
     for (name, layers) in [("yolo26s_seg", YOLO26S), ("ppocr_det", PPOCR_DET)] {

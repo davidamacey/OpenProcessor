@@ -8,7 +8,7 @@ earliest video frame ``pts_time`` less that start. A clip passes when both agree
     python -I clock_parity.py --list clips.txt                 # runs the native dump itself (needs a built crate)
     python -I clock_parity.py --list clips.txt --native dump.txt   # reads a saved dump instead
 
-The dump is the ignored test ``clock_dump`` of ``engine/crates/gpu_video/tests/set_v_demux.rs``, run through
+The dump is the example ``clock_dump`` of ``engine/crates/gpu_video`` (``examples/clock_dump.rs``), run through
 ``scripts/dev/native_cargo.sh``. ISO/IEC 14496-12 edit lists and FFmpeg's ``start_time`` are the two sides' common rule.
 """
 
@@ -104,16 +104,12 @@ def run_native(listing: Path) -> str:
     argv = [
         str(ROOT / 'scripts/dev/native_cargo.sh'),
         'cargo',
-        'test',
+        'run',
         '-p',
         'gpu_video',
         '--locked',
-        '--test',
-        'set_v_demux',
+        '--example',
         'clock_dump',
-        '--',
-        '--ignored',
-        '--nocapture',
     ]
     done = subprocess.run(argv, capture_output=True, text=True, check=True, env=env, timeout=3600)  # nosec B603  fixed argv, no shell
     return done.stdout
@@ -122,7 +118,9 @@ def run_native(listing: Path) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     ap.add_argument('--list', type=Path, required=True, help='file with one clip path per line')
-    ap.add_argument('--native', type=Path, help='a saved native dump instead of running the test')
+    ap.add_argument(
+        '--native', type=Path, help='a saved native dump instead of running the example'
+    )
     ap.add_argument('--tolerance', type=float, default=TOLERANCE_S, help='seconds (default 0.001)')
     args = ap.parse_args(argv)
     clips = [line.strip() for line in args.list.read_text().splitlines() if line.strip()]

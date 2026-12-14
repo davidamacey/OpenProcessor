@@ -105,12 +105,15 @@ reference at every stage of every shape (and batch invariance, the memory plan, 
 kernel the launcher tables list) and `device_gpu.rs` the card (pending wave run: `--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`). `fp16_lowering.rs` checks the FP16 lowering on the host (padding the input to eight
 channels changes no value), `fp16_real_gpu.rs` judges FP16 against FP32 on the real converted models
-(`OP_REAL_DET_DIR`, `OP_REAL_REC_DIR`: map difference, text identity) and `fp16_timing_gpu.rs` prints the
-replay time of the two graphs per stage (CUDA events, median of 30), both on a card:
+(`OP_REAL_DET_DIR`, `OP_REAL_REC_DIR`: map difference, text identity) on a card, and the bench
+`benches/fp16_device_time.rs` prints the replay time of the two graphs per stage (CUDA events, median of 30;
+`benches/shape_cost.rs` prints what a new shape costs):
 
 ```bash
 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_DET_DIR=.. OP_REAL_REC_DIR=.. \
-  cargo test -p ppocr_rs --features kernels --release --test fp16_real_gpu --test fp16_timing_gpu -- --nocapture
+  cargo test -p ppocr_rs --features kernels --release --test fp16_real_gpu -- --ignored --nocapture
+CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_REAL_DET_DIR=.. OP_REAL_REC_DIR=.. \
+  cargo bench -p ppocr_rs --features kernels --bench fp16_device_time
 ```
 
 ## Not built yet
