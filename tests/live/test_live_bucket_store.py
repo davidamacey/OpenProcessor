@@ -2,7 +2,7 @@
 
 Needs both S3 overlays (``docker/test/README.md``, "The S3 overlay"): ``compose.s3.yml`` (the
 throwaway server) and ``compose.store-s3.yml`` (every store service on the bucket ``op-store-test``);
-the module is skipped, with that reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names both.
+the module is marked ``live_s3`` and run by tier ``py-live-s3``; tier ``py-live`` deselects it.
 
 A workspace project takes 20 distinct pictures. Its prefix ``projects/<key>/`` then holds the
 originals (named by their SHA-256) and each photo's grid thumbnail; the originals and thumbnails read
@@ -19,21 +19,13 @@ photos of the gate walk need the real engine.
 from __future__ import annotations
 
 import hashlib
-import os
 import uuid
 from typing import Any
 
 import httpx
 import pytest
 
-from ._bucket import (
-    OVERLAYS_MISSING,
-    STORE_BUCKET,
-    object_bytes,
-    overlays_named,
-    project_prefix,
-    store_client,
-)
+from ._bucket import STORE_BUCKET, object_bytes, project_prefix, store_client
 from ._combine_support import wait_project_deleted
 from ._ingest_support import ingest_project, picture
 from ._s3_support import keys_under
@@ -42,10 +34,7 @@ from .test_live_s3_library import _library_photo_ids
 from .test_live_training_set_export import _label_the_detected_object
 
 
-pytestmark = [
-    pytest.mark.live,
-    pytest.mark.skipif(not overlays_named(os.environ), reason=OVERLAYS_MISSING),
-]
+pytestmark = pytest.mark.live
 
 COUNT = 20
 SIZE = (1000, 750)  # long side above 720, so a mid_720 rendition is a real one

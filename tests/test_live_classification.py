@@ -93,12 +93,14 @@ def test_the_guard_sees_a_stack_acting_helper() -> None:
     assert stack_acting_uses('compose("logs", "x")\nstop = 1\nstart = 2') == []
 
 
-def test_the_s3_overlay_modules_exist_and_the_missing_overlay_skips_them(
-    monkeypatch: pytest.MonkeyPatch,
+def test_the_s3_modules_are_marked_for_their_tier_and_never_skip_for_a_missing_overlay(
+    pytestconfig: pytest.Config,
 ) -> None:
     from tests.live import conftest
 
-    assert live_modules() >= classes.NEEDS_S3_OVERLAY
+    conftest.pytest_configure(pytestconfig)  # registers the markers, as collecting tests/live does
+
+    assert live_modules() >= classes.NEEDS_S3_OVERLAY | classes.NEEDS_DIRECT_UPLOAD
 
     class Item:
         def __init__(self, stem: str) -> None:
@@ -108,16 +110,18 @@ def test_the_s3_overlay_modules_exist_and_the_missing_overlay_skips_them(
         def add_marker(self, marker: pytest.MarkDecorator) -> None:
             self.marks.append(marker)
 
-    for env, skipped in (
-        ({}, True),
-        ({'VERIFY_COMPOSE_OVERLAYS': 'compose.scale.yml'}, True),
-        ({'VERIFY_COMPOSE_OVERLAYS': 'compose.scale.yml, compose.s3.yml'}, False),
-    ):
-        monkeypatch.delenv('VERIFY_COMPOSE_OVERLAYS', raising=False)
-        for key, value in env.items():
-            monkeypatch.setenv(key, value)
-        needs, other = Item('test_live_s3_sources'), Item('test_live_ingest')
-        conftest.pytest_collection_modifyitems([needs, other])  # type: ignore[list-item]
-        reasons = [m.kwargs['reason'] for m in needs.marks if m.name == 'skip']
-        assert reasons == ([conftest.S3_OVERLAY_MISSING] if skipped else []), env
-        assert [m for m in other.marks if m.name == 'skip'] == []
+    names = [*sorted(classes.NEEDS_S3_OVERLAY | classes.NEEDS_DIRECT_UPLOAD), 'test_live_ingest']
+    items = {name: Item(name) for name in names}
+    conftest.pytest_collection_modifyitems(list(items.values()))  # type: ignore[arg-type]
+    for name, item in items.items():
+        marks = {m.name for m in item.marks}
+        assert ('live_s3' in marks) is (name in classes.NEEDS_S3_OVERLAY), name
+        assert ('live_direct' in marks) is (name in classes.NEEDS_DIRECT_UPLOAD), name
+        assert 'skip' not in marks, name
+
+
+def test_a_live_module_carries_no_skipif_on_the_overlays() -> None:
+    """A module that needs the overlays is marked and deselected by its tier; a skipif would hide it."""
+    for stem in sorted(classes.NEEDS_S3_OVERLAY | classes.NEEDS_DIRECT_UPLOAD):
+        source = (LIVE_DIR / f'{stem}.py').read_text()
+        assert 'skipif' not in source, stem

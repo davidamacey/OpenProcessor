@@ -95,8 +95,8 @@ cmd_test() {
                 log_error "$PROJECT_DIR/.venv/bin/python not found — create the venv first"
                 return 1
             fi
-            if [[ -f "$PROJECT_DIR/tests/validate_visual_results.py" ]]; then
-                "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/tests/validate_visual_results.py"
+            if [[ -f "$PROJECT_DIR/scripts/validation/render_visual_results.py" ]]; then
+                "$PROJECT_DIR/.venv/bin/python" "$PROJECT_DIR/scripts/validation/render_visual_results.py"
             else
                 log_error "Visual validation script not found"
                 return 1

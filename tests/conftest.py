@@ -620,12 +620,6 @@ def vlm_env_active(vlm_env: str, monkeypatch: pytest.MonkeyPatch) -> str:
     return vlm_env
 
 
-collect_ignore = [
-    'test_full_system.py',
-    'validate_visual_results.py',
-]
-
-
 @pytest.fixture
 def reference_region_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     """Activate the example ``license_plate`` region profile

@@ -89,6 +89,6 @@ def test_a_combine_job_is_found_through_the_project_it_built():
     assert found.path == '/projects/combine/job-7'
 
 
-def test_no_combine_has_run_is_a_note_not_a_failure():
+def test_no_combine_job_is_a_failure_because_the_acceptance_run_makes_one():
     found = resolve([COMBINE_ROUTE], deployment({}))[COMBINE_ROUTE]
-    assert not found.resolved and not found.required and 'combine has to run' in found.reason
+    assert not found.resolved and found.required and 'acceptance run makes one' in found.reason

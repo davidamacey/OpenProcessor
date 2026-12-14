@@ -1,7 +1,7 @@
 """Live: a library video plays, seeks and is prepared with the store on a bucket.
 
 Needs both S3 overlays (``docker/test/README.md``, "The S3 overlay"): the throwaway server and the bucket
-store; skipped, with that reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names both. The prepared version
+store; marked ``live_s3`` and run by tier ``py-live-s3``, deselected by tier ``py-live``. The prepared version
 needs FFmpeg, which the media workers have on the built images (``compose.built.yml`` runs them from the
 api image).
 
@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from ._bucket import OVERLAYS_MISSING, STORE_BUCKET, overlays_named, project_prefix, store_client
+from ._bucket import STORE_BUCKET, project_prefix, store_client
 from ._combine_support import wait_project_deleted
 from ._ingest_support import ingest_project, picture
 from ._s3_support import keys_under
@@ -46,10 +46,7 @@ from .conftest import VERIFY_DATA_DIR, wait_for_state, wait_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = [
-    pytest.mark.live,
-    pytest.mark.skipif(not overlays_named(os.environ), reason=OVERLAYS_MISSING),
-]
+pytestmark = pytest.mark.live
 
 BULK_TERMINAL = ('completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted')
 CLIP_S = 60

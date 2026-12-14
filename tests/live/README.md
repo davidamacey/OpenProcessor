@@ -60,19 +60,19 @@ starts a container of its own; stays serial until each test is shown to touch on
 
 | Module | Class | Line that decides it |
 |---|---|---|
-| test_live_bucket_media | a | `ingest_project('s3media', kind='library')`; reads only its `projects/<key>/` prefix of the store bucket and its own video routes; needs both S3 overlays (skipped with that reason otherwise) |
-| test_live_bucket_store | a | `ingest_project('bucket')` and a library project of its own; reads only their `projects/<key>/` prefixes of the bucket and a `probe/` key; needs both S3 overlays (`compose.s3.yml` and `compose.store-s3.yml`, named in `VERIFY_COMPOSE_OVERLAYS`): skipped with that reason otherwise |
+| test_live_bucket_media | a | `ingest_project('s3media', kind='library')`; reads only its `projects/<key>/` prefix of the store bucket and its own video routes; needs both S3 overlays (marked `live_s3` or `live_direct`, run by tier `py-live-s3` and deselected from `py-live`) |
+| test_live_bucket_store | a | `ingest_project('bucket')` and a library project of its own; reads only their `projects/<key>/` prefixes of the bucket and a `probe/` key; needs both S3 overlays (`compose.s3.yml` and `compose.store-s3.yml`, named in `VERIFY_COMPOSE_OVERLAYS`): marked `live_s3` or `live_direct`, run by tier `py-live-s3` and deselected from `py-live` |
 | test_live_combine | a | `ingest_project` x2 plus a combine target; the project list is filtered to the target |
 | test_live_crop_space | a | `ingest_project('cropspace')` |
 | test_live_derived_files | a | `ingest_project('derived')`; reads its own project's folder of the store; `compose('exec', ...)` only removes that folder's files |
 | test_live_detector_class | a | module `ingest_project('detcls')` |
-| test_live_direct_upload | a | `ingest_project('direct')` and `ingest_project('directcap')`; reads only their `projects/<key>/` and `incoming/<slug>/` prefixes of the bucket; needs both S3 overlays and `OP_UPLOAD_DIRECT=true` with a public S3 address the test host reaches (skipped with that reason otherwise) |
+| test_live_direct_upload | a | `ingest_project('direct')` and `ingest_project('directcap')`; reads only their `projects/<key>/` and `incoming/<slug>/` prefixes of the bucket; needs both S3 overlays and `OP_UPLOAD_DIRECT=true` with a public S3 address the test host reaches (marked `live_s3` or `live_direct`, run by tier `py-live-s3` and deselected from `py-live`) |
 | test_live_ingest | a | module `ingest_project('ingest')`; the events stream is the project's own (`{project.prefix}/events`) |
 | test_live_preset_documents | a | `ingest_project('preset')`; the one deployment-wide kind uses a unique name |
 | test_live_region_drain_narrowed | a | `ingest_project('narrow')`; `/ingest/region_drain` of its project |
 | test_live_s3_combine | a | `ingest_project('s3cmbsrc')` plus its own combine target; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |
 | test_live_s3_library | a | `ingest_project('s3lib', kind='library')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |
-| test_live_s3_sources | a | `ingest_project('s3src')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`): skipped with that reason when no MinIO listens on `S3TEST_PORT` |
+| test_live_s3_sources | a | `ingest_project('s3src')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`): marked `live_s3`, run by tier `py-live-s3` |
 | test_live_search | a | module `ingest_project('search')` |
 | test_live_training_set_export | a | `ingest_project('tsexport')`; the export and its status are the project's own |
 | test_queue_delivery | a | own jobs and unique task ids; `compose logs` and `psql` are read-only (the filter is the id) |
