@@ -14,6 +14,10 @@ import io.github.davidamacey.cropwright.core.AlbumPage
 import io.github.davidamacey.cropwright.core.BrowseInterface
 import io.github.davidamacey.cropwright.core.CacheInterface
 import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.CoverBox
+import io.github.davidamacey.cropwright.core.CoverKind
+import io.github.davidamacey.cropwright.core.CoverStyle
+import io.github.davidamacey.cropwright.core.MediaKind
 import io.github.davidamacey.cropwright.core.MediaPart
 import io.github.davidamacey.cropwright.core.MediaRequest
 import io.github.davidamacey.cropwright.core.MonthCount
@@ -77,9 +81,51 @@ class ViewerTest {
     contentEtag = null,
   )
 
+  private fun photoInfo(
+    id: String,
+    redact: List<CoverBox>,
+    redactPending: Boolean,
+  ) = PhotoInfo(
+    imageId = id,
+    fileName = "$id.png",
+    fileSizeBytes = 1uL,
+    fileFormat = "PNG",
+    width = 8u,
+    height = 8u,
+    mediaKind = MediaKind.PHOTO,
+    panorama = null,
+    motionNote = null,
+    hdrKind = null,
+    hdrLabel = null,
+    title = null,
+    caption = null,
+    keywords = emptyList(),
+    takenLocal = null,
+    takenUtc = null,
+    offsetMinutes = null,
+    cameraMake = null,
+    cameraModel = null,
+    lensModel = null,
+    focalLengthMm = null,
+    focalLength35mm = null,
+    placeLabel = null,
+    albums = emptyList(),
+    people = emptyList(),
+    objects = emptyList(),
+    files = emptyList(),
+    textOcr = null,
+    favourite = false,
+    phoneHints = emptyList(),
+    redact = redact,
+    redactPending = redactPending,
+    facesHidden = false,
+  )
+
   /** A core whose store holds [held] and whose original is the picture above. */
   private inner class HandMadeBrowse(
     val held: MutableMap<String, Photo>,
+    private val redact: List<CoverBox> = emptyList(),
+    private val redactPending: Boolean = false,
   ) : BrowseInterface {
     val file = picture()
 
@@ -108,7 +154,7 @@ class ViewerTest {
     override suspend fun detail(
       imageId: String,
       cancel: CancelToken,
-    ): PhotoInfo = error("the info sheet is not opened here")
+    ): PhotoInfo = photoInfo(imageId, redact, redactPending)
 
     override fun favouritesPage(
       after: String?,
@@ -223,6 +269,26 @@ class ViewerTest {
     session.changes.value = 1uL
     compose.waitUntil(WAIT_MS) { closed }
     assertTrue(closed)
+  }
+
+  @Test
+  fun aPhotoWhoseAnalysisHasNotSettledShowsAPlaceholderAndNeverItsPicture() {
+    val row = photoRow("a", PhotoHdr.SDR)
+    show(HandMadeBrowse(mutableMapOf(row.imageId to row), redactPending = true), row)
+    compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTagCount("viewer.original") > 0 }
+    compose.onNodeWithTag("viewer.original").performClick()
+    compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTagCount("viewer.original.shown") > 0 }
+    assertEquals(1, compose.onAllNodesWithTagCount("viewer.covered"))
+    assertEquals(0, compose.onAllNodesWithTagCount("viewer.original.image"))
+  }
+
+  @Test
+  fun aServedBoxIsDrawnOverTheOriginal() {
+    val row = photoRow("a", PhotoHdr.SDR)
+    val face = CoverBox(CoverKind.FACE, CoverStyle.COVER, 0.1, 0.1, 0.4, 0.4)
+    show(HandMadeBrowse(mutableMapOf(row.imageId to row), redact = listOf(face)), row)
+    compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTagCount("viewer.cover.box") > 0 }
+    assertEquals(1, compose.onAllNodesWithTagCount("viewer.cover.box"))
   }
 
   private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTagCount(tag: String): Int =

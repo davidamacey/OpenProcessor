@@ -53,6 +53,8 @@
     <string name="viewer_play_live">Play Live Photo</string>
     <string name="viewer_motion_loading">Downloading the Live Photo\'s motion</string>
     <string name="viewer_original_shown">Original shown (%1$s)</string>
+    <string name="picture_covered">This picture is covered</string>
+    <string name="viewer_clips_withheld">Clips are not played while something in this photo is covered.</string>
 
     <string name="info_title">Photo info</string>
     <string name="info_loading">Reading the photo\'s information</string>
