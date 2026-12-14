@@ -42,7 +42,13 @@ runs (profile `library`, on-demand models, memory budgets per profile);
 and vacuous tests), plans their fixes and the gates that stop them coming back, and the pass-3 round script;
 [`15b_ocr_always_searchable_addendum.md`](v080_rust/15b_ocr_always_searchable_addendum.md) makes copy text
 whole-photo text that is always kept and searchable; [`16_video_speed_lanes.md`](v080_rust/16_video_speed_lanes.md)
-takes stock of the video frame path and cards the open speed lanes. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+takes stock of the video frame path and cards the open speed lanes;
+[`21_release_finish_plan.md`](v080_rust/21_release_finish_plan.md) is the master plan of the last round of 0.8.0
+(every open item traced, owner questions, waves, the full test round, close-out and benchmarks), with
+[`22_plugin_detectors_plan.md`](v080_rust/22_plugin_detectors_plan.md) (your own YOLO detector as a pipeline stage),
+[`23_feature_lane_cards.md`](v080_rust/23_feature_lane_cards.md) (the feature lanes) and
+[`24_repo_quality_plan.md`](v080_rust/24_repo_quality_plan.md) (database queries, baselines, whole-repo hooks, docs,
+the little details). This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
