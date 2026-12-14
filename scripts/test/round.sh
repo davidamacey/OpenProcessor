@@ -142,6 +142,8 @@ source "$LIB/round_mac.sh"
 # shellcheck source=lib/round_install.sh
 source "$LIB/round_install.sh"
 
+load_tiers
+
 declare -A PHASE_TRACKS=(
     [0]="build"
     [1]="cpu-a cpu-b cpu-c cpu-d gpu0 mac"
@@ -150,7 +152,7 @@ declare -A PHASE_TRACKS=(
 )
 
 if ((${#ONLY[@]} > 0)); then
-    mapfile -t known < <(tier_names)
+    mapfile -t known < <(python3 "$ROOT/scripts/test/tiers.py" list --round)
     for t in "${ONLY[@]}"; do
         printf '%s\n' "${known[@]}" | grep -qx -- "$t" || {
             echo "round.sh: --only names an unknown tier: $t" >&2; exit 2
@@ -251,36 +253,26 @@ phase4() {
     stepn worktrees 60 git worktree list
 }
 
-# A full round is judged with the round's own tier list (every tier needs a junit); a partial one with the junit
-# files of the selected tiers only, since the others did not run.
-verdict_command() {
-    local line
+# The verdict reads the round's own tier list: a full round is judged on every tier (and the stale skip lines);
+# a partial one on the tiers it ran (--only).
+verdict_args() {
+    VERDICT_ARGS=(scripts/dev/gate_verdict.py --round "$OUT" --tiers scripts/test/tiers.toml --head-file "$OUT/head.txt"
+        --expect-head "$EXPECT_HEAD" --require-clean)
     if ((${#ONLY[@]} == 0)) && [[ -z $PHASE ]]; then
-        line=$(printf '%q ' "$PY" scripts/dev/gate_verdict.py --round "$OUT" --tiers scripts/test/tiers.toml --stale \
-            --expect-head "$EXPECT_HEAD" --require-clean)
-    else
-        line=$(printf '%q ' "$PY" scripts/dev/gate_verdict.py --head-file "$OUT/head.txt")
-        line+="--junit <the junit file of each selected tier>"
+        VERDICT_ARGS+=(--stale)
+    elif ((${#ONLY[@]} > 0)); then
+        VERDICT_ARGS+=(--only "${ONLY[@]}")
     fi
-    printf '[verdict] %s\n' "$line"
+}
+
+verdict_command() {
+    verdict_args
+    printf '[verdict] %s\n' "$(printf '%q ' "$PY" "${VERDICT_ARGS[@]}")"
 }
 
 verdict_run() {
-    local -a cmd
-    if ((${#ONLY[@]} == 0)) && [[ -z $PHASE ]]; then
-        cmd=("$PY" scripts/dev/gate_verdict.py --round "$OUT" --tiers scripts/test/tiers.toml --stale
-            --expect-head "$EXPECT_HEAD" --require-clean)
-    else
-        local -a files=()
-        local tier f
-        while IFS= read -r tier; do
-            tier_selected "$tier" || continue
-            f="$OUT/$(tier_get "$tier" junit)"
-            [[ -f $f ]] && files+=(--junit "$f")
-        done < <(tier_names)
-        cmd=("$PY" scripts/dev/gate_verdict.py --head-file "$OUT/head.txt" "${files[@]}")
-    fi
-    (cd "$ROOT" && "${cmd[@]}") > "$OUT/verdict.txt" 2>&1
+    verdict_args
+    (cd "$ROOT" && "$PY" "${VERDICT_ARGS[@]}") > "$OUT/verdict.txt" 2>&1
     VERDICT_RC=$?
     cat "$OUT/verdict.txt"
 }

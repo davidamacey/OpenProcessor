@@ -37,14 +37,26 @@ die() {
 
 say() { printf '%s\n' "$*"; }
 
-# -- the tier list (scripts/test/tiers.toml, read only through tiers.py) -----------------------
+# -- the tier list (scripts/test/tiers.toml, read only through scripts/test/tiers.py) --------------------
 
-tiers_json() {
-    if [[ -z ${TIERS_JSON:-} ]]; then
-        TIERS_JSON=$(python3 "$ROOT/scripts/test/tiers.py" list --json) || die "scripts/test/tiers.py list --json failed" 3
-    fi
-    printf '%s' "$TIERS_JSON"
+# One JSON array of every tier, from the library use of tiers.py (`load`, `marker_expression`): a pytest tier's
+# `select` is already the -m expression, `select = "pyproject"` resolved. One python start, not one per field.
+# Called once in the main shell (a call inside $( ) or a pipe would lose the cache).
+load_tiers() {
+    TIERS_JSON=$(python3 -c '
+import dataclasses, json, sys
+sys.path.insert(0, sys.argv[1])
+import tiers
+rows = []
+for t in tiers.load():
+    row = {k: v for k, v in dataclasses.asdict(t).items() if k != "extra"}
+    if t.kind == "pytest":
+        row["select"] = tiers.marker_expression(t)
+    rows.append(row)
+print(json.dumps(rows))' "$ROOT/scripts/test") || die "reading scripts/test/tiers.toml through tiers.py failed" 3
 }
+
+tiers_json() { printf '%s' "$TIERS_JSON"; }
 
 tier_names() { tiers_json | jq -r '.[].name'; }
 
@@ -111,6 +123,28 @@ step_sh() {
 step_sh_pinned() {
     local label=$1 timeout_s=$2 script=$3
     _step 1 "$label" "$timeout_s" bash -c "$script"
+}
+
+# round_image KEY: the round's local image of a release image key, named by the one table every script reads
+# (scripts/lib/image_keys.sh: namespace op-local, the key's image name, the round's tag).
+# shellcheck source=../../lib/image_keys.sh
+source "$ROOT/scripts/lib/image_keys.sh"
+round_image() { printf 'op-local/%s:%s' "$(image_key_field "$1" image)" "$ROUND_IMAGE_TAG"; }
+
+# -- the ids a tier selected (the verdict proves each of them ran: scripts/dev/gate_verdict.py --round) -------------
+
+# ids_collect_text TIER "PATHS" EXPR: shell text that records the ids a pytest tier selects into <out>/ids_<tier>.txt
+# (scripts/dev/gate_collect_ids.sh: the same paths and -m expression as the run; exit 4 when it selects nothing).
+ids_collect_text() {
+    printf 'GATE_PYTHON=%q scripts/dev/gate_collect_ids.sh %q %q %s -m %q' "$PY" "$1" "$OUT" "$2" "$3"
+}
+
+# ids_nextest ARCHIVE: the tests of an archive as the JUnit file names them, <binary id>::<test>
+# (cargo nextest list: https://nexte.st/docs/machine-readable/list/).
+ids_nextest() {
+    local archive=$1
+    CUR_DIR="$ROOT/engine"
+    step_sh ids 1800 "cargo nextest list --archive-file '$OUT/archives/$archive.tar.zst' --message-format json 2> /dev/null | jq -r '.\"rust-suites\" | to_entries[] | .key as \$b | .value.testcases | keys[] | \"\(\$b)::\(.)\"' > '$OUT/ids_$CUR_TIER.txt' && test -s '$OUT/ids_$CUR_TIER.txt'"
 }
 
 # -- JUnit of a tier -------------------------------------------------------------------------------------

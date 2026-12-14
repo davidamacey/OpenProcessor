@@ -48,7 +48,13 @@ def make_sandbox(root: Path) -> Path:
     shutil.copytree(
         SCRIPTS, root / 'scripts' / 'test', ignore=shutil.ignore_patterns('__pycache__')
     )
+    # what round.sh reads besides scripts/test: the version, the pytest -m expression, the image table
     (root / 'VERSION').write_text('9.9.9\n')
+    shutil.copy(REPO / 'pyproject.toml', root / 'pyproject.toml')
+    (root / 'scripts' / 'lib').mkdir()
+    shutil.copy(
+        REPO / 'scripts' / 'lib' / 'image_keys.sh', root / 'scripts' / 'lib' / 'image_keys.sh'
+    )
     git = ['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@t']
     subprocess.run([*git[:3], 'init', '-q', str(root)], check=True)
     subprocess.run([*git, 'add', '-A'], check=True)
@@ -92,13 +98,35 @@ def test_the_dry_run_prints_no_command_line_twice(full_plan: str) -> None:
 
 def test_every_pytest_tier_selects_what_tiers_toml_says(full_plan: str) -> None:
     for tier in ROUND_TIERS:
-        if tier['kind'] == 'pytest' and tier['select'] != 'pyproject':
+        if tier['kind'] == 'pytest':
+            expected = subprocess.run(
+                ['python3', str(SCRIPTS / 'tiers.py'), 'marker', tier['name']],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
             lines = [
                 ln.replace('\\', '')
                 for ln in command_lines(full_plan)
                 if ln.startswith(f'[{tier["name"]}] ')
             ]
-            assert any(tier['select'] in ln for ln in lines), tier['name']
+            assert any(expected in ln for ln in lines), tier['name']
+
+
+def test_the_image_tests_use_the_image_names_of_the_release_table(full_plan: str) -> None:
+    line = next(ln for ln in command_lines(full_plan) if ln.startswith('[py-image] pytest'))
+    assert 'OP_API_IMAGE=op-local/openprocessor:9.9.9-r3-' in line
+    assert 'OP_TRAINER_IMAGE=op-local/openprocessor-trainer:' in line
+    assert 'openprocessor-api' not in full_plan
+
+
+def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan: str) -> None:
+    """The verdict marks a pytest or nextest tier without an ids file NOT MEASURED."""
+    for tier in ROUND_TIERS:
+        if tier['kind'] in ('pytest', 'nextest'):
+            ids = f'ids_{tier["name"]}.txt'
+            collected = f'gate_collect_ids.sh {tier["name"]} ' in full_plan.replace('\\', '')
+            assert ids in full_plan or collected or tier['name'] == 'py-export', tier['name']
 
 
 def test_only_runs_the_tier_and_the_builds_it_needs(sandbox: Path) -> None:

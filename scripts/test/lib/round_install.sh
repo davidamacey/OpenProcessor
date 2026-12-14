@@ -43,6 +43,7 @@ _setup_fresh() {
 tier_py_differential() {
     local junit
     junit="$OUT/$(tier_get py-differential junit)"
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-differential "$OUT" tests/differential/test_stacks.py -m "$(tier_get py-differential select)"
     step pytest 7200 env "OP_DIFF_REFERENCE_URL=$V070_URL" "OP_DIFF_CANDIDATE_URL=$INST_URL" \
         "$PY" -m pytest tests/differential/test_stacks.py -q --no-cov -rs -p no:cacheprovider \
         -m "$(tier_get py-differential select)" --junitxml="$junit"

@@ -6,17 +6,17 @@
 # twice. pytest: `-m` after the ini addopts wins (https://docs.pytest.org/en/stable/reference/reference.html,
 # addopts); OP_GATE_STRICT=1 is exported by round.sh.
 
-# _pytest TIMEOUT_S [pytest args...]: this tier's selection, JUnit and skip reasons (-rs).
+# _pytest TIMEOUT_S [pytest args...]: this tier's selection (its ids recorded first), JUnit and skip reasons (-rs).
 _pytest() {
     local timeout_s=$1 expr junit
     shift
     expr=$(tier_get "$CUR_TIER" select)
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
-    local -a paths=() select=()
+    local -a paths=()
     mapfile -t paths < <(tier_get "$CUR_TIER" paths)
-    [[ $expr != pyproject ]] && select=(-m "$expr")
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh "$CUR_TIER" "$OUT" "${paths[@]}" -m "$expr"
     step pytest "$timeout_s" "$PY" -m pytest "${paths[@]}" -q --no-cov -rs -p no:cacheprovider \
-        ${select[@]+"${select[@]}"} --junitxml="$junit" "$@"
+        -m "$expr" --junitxml="$junit" "$@"
 }
 
 # The seed server (docker/test/compose.seed.yml, `make test-seed-server`) holds the database seeds the db tier copies.
@@ -42,7 +42,7 @@ tier_py_db() {
     local junit expr
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     expr=$(tier_get "$CUR_TIER" select)
-    step_sh_pinned pytest 14400 "$(_seed_server_env) && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n 8 --junitxml='$junit'"
+    step_sh_pinned pytest 14400 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n 8 --junitxml='$junit'"
 }
 
 # The event-cursor tests own a server's LISTEN channel: one process, no xdist (pyproject marker events_server).
@@ -50,14 +50,17 @@ tier_py_db_events() {
     local junit expr
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     expr=$(tier_get "$CUR_TIER" select)
-    step_sh_pinned pytest 7200 "$(_seed_server_env) && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -p no:xdist --junitxml='$junit'"
+    step_sh_pinned pytest 7200 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -p no:xdist --junitxml='$junit'"
 }
 
 # Rust tiers: cargo runs in engine/ (rust-toolchain.toml), into the round's own target dir (exported by round.sh).
+# _nextest ARCHIVE PROFILE [TIMEOUT_S [ENV=value ...]]: the tier's ids, then the archive's tests under the profile.
 _nextest() {
-    local archive=$1 profile=$2
+    local archive=$1 profile=$2 timeout_s=${3:-7200}
+    shift $(($# < 3 ? $# : 3))
+    ids_nextest "$archive"
     CUR_DIR="$ROOT/engine"
-    step nextest "${3:-7200}" cargo nextest run --archive-file "$OUT/archives/$archive.tar.zst" --profile "$profile"
+    step nextest "$timeout_s" env "$@" cargo nextest run --archive-file "$OUT/archives/$archive.tar.zst" --profile "$profile"
 }
 
 # The test-threads = 1 and report-skipped = "all" of each profile are in engine/.config/nextest.toml.

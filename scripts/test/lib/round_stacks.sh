@@ -49,7 +49,7 @@ _stack_pytest() {
     expr=$(tier_get "$CUR_TIER" select)
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     paths=$(tier_get "$CUR_TIER" paths | paste -sd' ' -)
-    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
+    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
 }
 
 # -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
@@ -57,6 +57,7 @@ _stack_pytest() {
 # The device tests of the Rust engine on card 0 from the one all-features archive, with the inputs of the host
 # (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's).
 tier_rust_gpu_device() {
+    ids_nextest gpu
     step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
 }
 
@@ -83,13 +84,12 @@ tier_py_gpu() {
     local junit expr
     junit="$OUT/$(tier_get py-gpu junit)"
     expr=$(tier_get py-gpu select)
-    step_sh pytest 7200 "set -e; addr=\$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \$(docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=frame-engine)):50051; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr; exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+    step_sh pytest 7200 "set -e; addr=\$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \$(docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=frame-engine)):50051; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr; $(ids_collect_text py-gpu tests/gpu "$expr") && exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
 }
 
 # The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the real-engine stack.
 tier_rust_stack() {
-    CUR_DIR="$ROOT/engine"
-    step nextest 3600 cargo nextest run --archive-file "$OUT/archives/stack-tests.tar.zst" --profile stack-tests
+    _nextest stack-tests stack-tests 3600
     junit_nextest stack-tests
 }
 
@@ -102,12 +102,13 @@ tier_py_export() {
         value=${!name}
         [[ $value == /* ]] && mounts+=(-v "$value:$value:ro")
     done
+    local expr
+    expr=$(tier_get py-export select)
     stepn pytest 14400 docker run --rm --gpus device=1 --user "$(id -u):$(id -g)" \
         -v "$ROOT:/repo:ro" -v "$OUT:/out" ${mounts[@]+"${mounts[@]}"} -w /repo \
         -e PYTHONDONTWRITEBYTECODE=1 -e OP_GATE_STRICT=1 ${env_args[@]+"${env_args[@]}"} \
-        "op-local/openprocessor-export:$ROUND_IMAGE_TAG" \
-        python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m "$(tier_get py-export select)" \
-        --junitxml="/out/$(tier_get py-export junit)"
+        "$(round_image export)" \
+        bash -c "python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' | grep '::' > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"
 }
 
 track_stack_gpu() {
@@ -134,9 +135,7 @@ tier_py_live_s3() { _stack_pytest op-r3-s3 14770 compose.s3.yml,compose.store-s3
 
 # The S3 store tests of op_storage (feature s3-tests) against the S3 server of this stack.
 tier_rust_s3() {
-    CUR_DIR="$ROOT/engine"
-    step nextest 3600 env OP_TEST_S3_BUCKET=op-store-test cargo nextest run \
-        --archive-file "$OUT/archives/s3-tests.tar.zst" --profile s3-tests
+    _nextest s3-tests s3-tests 3600 OP_TEST_S3_BUCKET=op-store-test
     junit_nextest s3-tests
 }
 
@@ -162,8 +161,8 @@ tier_py_image() {
     local expr junit
     expr=$(tier_get py-image select)
     junit="$OUT/$(tier_get py-image junit)"
-    step pytest 3600 env "OP_LIBRARY_RENDER_IMAGE=op-local/openprocessor-library-render:$ROUND_IMAGE_TAG" \
-        "OP_API_IMAGE=op-local/openprocessor-api:$ROUND_IMAGE_TAG" "OP_TRAINER_IMAGE=op-local/openprocessor-trainer:$ROUND_IMAGE_TAG" \
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-image "$OUT" tests/ -m "$expr"
+    step pytest 3600 env "OP_LIBRARY_RENDER_IMAGE=$(round_image library_render)" "OP_API_IMAGE=$(round_image api)" "OP_TRAINER_IMAGE=$(round_image trainer)" \
         "$PY" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m "$expr" --junitxml="$junit"
 }
 

@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images archive-default archive-db archive-host-data archive-s3-tests archive-stack-tests archive-gpu archive-native-bin archive-postgres-image ids)
+BUILD_ITEMS=(images archive-default archive-db archive-host-data archive-s3-tests archive-stack-tests archive-gpu archive-native-bin archive-postgres-image)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -42,12 +42,6 @@ build_archive_gpu() { _archive gpu --release --workspace --features "$GPU_FEATUR
 build_archive_native_bin() {
     CUR_DIR="$ROOT/engine"
     stepn release-build 10800 cargo build --workspace --release --locked
-}
-
-# One collection of every Python test id, the partition proof (each id in exactly one tier) and the per-tier id
-# files the verdict compares with the JUnit files (check_tier_matrix.py --ids, plan 20 G6).
-build_ids() {
-    step collect-ids 3600 "$PY" scripts/codegen/check_tier_matrix.py --ids --out "$OUT"
 }
 
 # Which build items the selected tiers need. A full run (no --only) needs every item.
