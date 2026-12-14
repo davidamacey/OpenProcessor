@@ -29,4 +29,6 @@ matroska-demuxer.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
+gpu_parity = { path = "../gpu_parity" }
 tempfile.workspace = true

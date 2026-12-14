@@ -74,11 +74,10 @@ fn same(got: &[f32], want: &[f32], what: &str) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_gather_and_the_box_rows_of_ranks_with_nothing_selected_are_nan_and_zero() -> Result<(), Error>
 {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let first = selection(2, (5, 11, ANCHORS as u32));
     // The second selection picks candidates of the first's ranks; its tail is the pad too.
@@ -133,10 +132,9 @@ fn the_gather_and_the_box_rows_of_ranks_with_nothing_selected_are_nan_and_zero()
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_extras_and_the_oriented_rows_of_ranks_with_nothing_selected_are_zero() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let first = selection(2, (5, 11, ANCHORS as u32));
     let second = selection(3, (1, 2, (K * NC) as u32));

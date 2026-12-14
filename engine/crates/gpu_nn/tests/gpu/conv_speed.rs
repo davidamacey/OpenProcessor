@@ -219,14 +219,13 @@ fn median_us(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_dense_conv_time_on_the_layers_of_the_networks() -> Result<(), Error> {
-    if std::env::var_os("OP_CONV_BENCH").is_none_or(|value| value != "1") {
-        eprintln!("skipping: set OP_CONV_BENCH=1 to time the kernel");
-        return Ok(());
-    }
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let _ = gpu_parity::inputs::required(
+        "OP_CONV_BENCH",
+        "1 to time the kernels (a measurement, not a check)",
+    );
+    let runtime = open()?;
     let kernel = Conv::load(&runtime)?;
     for (name, layers) in [("yolo26s_seg", YOLO26S), ("ppocr_det", PPOCR_DET)] {
         let mut total = 0.0;

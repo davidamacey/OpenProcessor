@@ -1,12 +1,14 @@
 //! A converted real PE folder on the card over files of planar `uint8` images, one file per
 //! bucket; the embeddings are written for the parity gate to judge against ONNX Runtime off the
-//! card. Not a pass/fail test: it skips unless `OP_REAL_MODEL_DIR`, `OP_REAL_INPUTS` (a comma
+//! card. Not a pass/fail test: it is `#[ignore]`d and fails ("not run: missing input ...") unless `OP_REAL_MODEL_DIR`, `OP_REAL_INPUTS` (a comma
 //! list of `<side>:<file>`, each `n * 3 * side * side` bytes), `OP_REAL_OUT` and
 //! `CUDAKIT_REQUIRE_GPU=1` are set; `OP_REAL_MATH` (`fp32`, the default, or `tf32`) picks the
 //! precision of the linear layers.
 //!
 //! Files written per bucket: `<out>.<side>.b2.f32` (batches of 2) and `<out>.<side>.b1.f32`
 //! (every image alone, for batch invariance).
+
+mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,20 +30,20 @@ fn write(path: String, values: &[f32]) {
 }
 
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn a_real_pe_model_on_the_card_writes_its_embeddings() {
-    let var = |k: &str| std::env::var(k).ok();
-    let (Some(dir), Some(inputs), Some(out)) = (
-        var("OP_REAL_MODEL_DIR"),
-        var("OP_REAL_INPUTS"),
-        var("OP_REAL_OUT"),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR, OP_REAL_INPUTS, OP_REAL_OUT");
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (dir, inputs, out) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUTS",
+            "a comma list of <side>:<file> planar uint8 input files",
+        ),
+        gpu_parity::inputs::required("OP_REAL_OUT", "the prefix of the output files to write"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let dir = std::path::PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = PeSpec::from_manifest(&manifest).expect("the architecture");
@@ -70,7 +72,7 @@ fn a_real_pe_model_on_the_card_writes_its_embeddings() {
         Arc::new(NoSink),
         Duration::from_secs(120),
     );
-    let math = match var("OP_REAL_MATH").as_deref() {
+    let math = match gpu_parity::inputs::optional("OP_REAL_MATH").as_deref() {
         None | Some("fp32") => Math::Fp32,
         Some("tf32") => Math::Tf32,
         Some(other) => panic!("OP_REAL_MATH={other}: fp32 or tf32"),

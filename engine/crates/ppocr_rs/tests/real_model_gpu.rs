@@ -2,15 +2,17 @@
 //! over a file of planar `uint8` inputs; the outputs are written for `scripts/native_parity/real_compare.py`
 //! to judge against ONNX Runtime. Not a pass/fail test of its own: it needs `OP_REAL_MODEL_DIR`,
 //! `OP_REAL_KIND` (`det` or `rec`), `OP_REAL_INPUT` (`n * 3 * h * w` bytes), `OP_REAL_HW` (`h,w` of one
-//! input) and `OP_REAL_OUT`, with `CUDAKIT_REQUIRE_GPU=1`; it returns at once without them.
+//! input) and `OP_REAL_OUT`, with `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails ("not run: missing input ...") without them.
 //!
 //! `OP_REAL_MODEL_DIR=... OP_REAL_KIND=det OP_REAL_INPUT=... OP_REAL_HW=640,640 OP_REAL_OUT=/tmp/det \
-//!  CUDAKIT_REQUIRE_GPU=1 cargo test -p ppocr_rs --features kernels --test real_model_gpu -- --nocapture`
+//!  CUDAKIT_REQUIRE_GPU=1 cargo test -p ppocr_rs --features kernels --test real_model_gpu -- --ignored --nocapture`
 //!
 //! Files written: `<out>.f32` (every input in batches of 8; a detector's map as `[n][h][w]`, a
 //! recogniser's rows cut to the real classes, `[n][steps][classes]`) and `<out>.b1.f32` (every input alone, for batch invariance).
 //! A recogniser also checks its served read (`best_classes_from_device`, the arg-max on the card)
 //! against the first maximum of its full rows.
+
+mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -102,24 +104,25 @@ fn check_served_read(
 }
 
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn a_real_ocr_model_on_the_card_writes_its_outputs() {
-    let var = |k: &str| std::env::var(k).ok();
-    let (Some(dir), Some(kind), Some(input), Some(hw), Some(out)) = (
-        var("OP_REAL_MODEL_DIR"),
-        var("OP_REAL_KIND"),
-        var("OP_REAL_INPUT"),
-        var("OP_REAL_HW"),
-        var("OP_REAL_OUT"),
-    ) else {
-        eprintln!(
-            "skipping: set OP_REAL_MODEL_DIR, OP_REAL_KIND, OP_REAL_INPUT, OP_REAL_HW, OP_REAL_OUT"
-        );
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (dir, kind, input, hw, out) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_KIND",
+            "the kind of the model (scrfd, arcface, facemesh, blendshape, det, rec, image or text)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+        gpu_parity::inputs::required("OP_REAL_HW", "the input size, HxW"),
+        gpu_parity::inputs::required("OP_REAL_OUT", "the prefix of the output files to write"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let (h, w) = hw.split_once(',').expect("h,w");
     let (h, w): (usize, usize) = (h.parse().expect("h"), w.parse().expect("w"));
     let dir = std::path::PathBuf::from(dir);
@@ -137,7 +140,7 @@ fn a_real_ocr_model_on_the_card_writes_its_outputs() {
         // `OP_REAL_HOST_ROWS=0,5`: those images also through the host emulation of the same
         // kernels (the FP32 order of the device), `<out>.host.f32`, to tell a kernel's rounding
         // from a device defect.
-        if let Some(rows) = var("OP_REAL_HOST_ROWS") {
+        if let Some(rows) = gpu_parity::inputs::optional("OP_REAL_HOST_ROWS") {
             let host = HostSession::new(lower_det(&spec, (h, w)).expect("a bucket"), &ckpt)
                 .expect("a host session");
             let mut mapped = Vec::new();

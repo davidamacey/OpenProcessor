@@ -24,10 +24,9 @@ fn run<T: Host>(runtime: &cudakit::Runtime<gpu_nn::kernels::NnKernels>) -> Resul
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn gelu_through_libdevice_erff_agrees_with_the_oracle_in_both_precisions() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     run::<u16>(&runtime)?;
     run::<f32>(&runtime)
 }

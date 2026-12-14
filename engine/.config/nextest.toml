@@ -1,0 +1,21 @@
+# cargo-nextest settings (https://nexte.st/docs/configuration/). The profile `gpu-device` is the one
+# scripts/test/gpu_device_tests.sh runs; its JUnit report (https://nexte.st/docs/machine-readable/junit/) is what
+# the round verdict reads: nextest writes it to <target dir>/nextest/gpu-device/junit.xml.
+nextest-version = "0.9.143"
+
+[profile.gpu-device]
+# One test at a time on the one card; a hung test is stopped after 20 periods of a minute
+# (https://nexte.st/docs/features/slow-tests/), so one stuck kernel cannot hold the sweep for ever.
+test-threads = 1
+slow-timeout = { period = "60s", terminate-after = 20 }
+# Failures are listed again at the end; the passing tests' output is kept in the JUnit file so the verdict
+# can see a test that printed "skipping" and still passed.
+failure-output = "immediate-final"
+
+[profile.gpu-device.junit]
+path = "junit.xml"
+store-success-output = true
+store-failure-output = true
+# Every test nextest did not run is a <testcase> with a <skipped> child (the default, "none", leaves an ignored
+# test out of the report: https://nexte.st/docs/machine-readable/junit/, added in 0.9.143), so the verdict sees it.
+report-skipped = "all"

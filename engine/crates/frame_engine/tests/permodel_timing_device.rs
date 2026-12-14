@@ -445,8 +445,7 @@ fn time_row(
     for _ in 0..3 {
         runner.call(model.call, hw, &on).expect("a warm-up call");
     }
-    let budget_ms: f64 = std::env::var("OP_PERMODEL_BUDGET_MS")
-        .ok()
+    let budget_ms: f64 = gpu_parity::inputs::optional("OP_PERMODEL_BUDGET_MS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(20_000.0);
     let mut samples = Vec::new();
@@ -768,6 +767,8 @@ const ONE: Plan<'static> = Plan {
     classes: 1,
 };
 /// The three input shapes a detector is served at: the square and the two rectangles of video.
+/// Two of the detector shapes the product serves (`default_ocr_shapes`; the engines are built for those).
+const OCR_DET_SHAPES: [(usize, usize); 2] = [(736, 992), (736, 736)];
 const DETECTOR_SHAPES: [(usize, usize); 3] = [(640, 640), (384, 640), (640, 384)];
 
 #[test]
@@ -869,7 +870,7 @@ fn ocr_det() -> Model {
 #[test]
 #[ignore = "needs a card, TensorRT and the built engines"]
 fn ocr_detector() {
-    for hw in [(640, 640), (960, 960)] {
+    for hw in OCR_DET_SHAPES {
         let plan = Plan {
             hw,
             batches: &[1],
@@ -879,7 +880,7 @@ fn ocr_detector() {
     }
     // the native executor's map arrives in sixteen phases per cell that the pipeline puts in place
     // on the host, a step the TensorRT executor skips
-    for (h, w) in [(640usize, 640usize), (960, 960)] {
+    for (h, w) in OCR_DET_SHAPES {
         let raw = vec![0.5f32; h * w];
         let started = Instant::now();
         for _ in 0..9 {

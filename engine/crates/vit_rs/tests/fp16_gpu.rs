@@ -2,7 +2,8 @@
 //! real card against the FP32 session of the same weights.
 //!
 //! Needs `CUDAKIT_REQUIRE_GPU=1` and a build with the kernel areas (`--features kernels`); without
-//! the switch every test returns at once. Bars: every image's embedding at FP16 has cosine at least
+//! the switch every test returns at once, except the real-weights ones and the timing table: they are
+//! `#[ignore]`d and a missing input fails them ("not run: missing input ..."). Bars: every image's embedding at FP16 has cosine at least
 //! [`COSINE_BAR`] with its FP32 embedding; the plate reader reads the same slots at both precisions on at least 99% of its crops; an
 //! image alone and the same image in a batch have the same bits at FP16; no image of the photo sets
 //! overflows (a run that is not finite fails with `fp16_non_finite`, and the test with it).
@@ -41,11 +42,8 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
@@ -71,11 +69,7 @@ fn card() -> Option<Card> {
         Arc::new(NoSink),
         Duration::from_secs(120),
     );
-    Some(Card { runtime, store })
-}
-
-fn var(key: &str) -> Option<String> {
-    std::env::var(key).ok()
+    Card { runtime, store }
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f64 {
@@ -96,11 +90,15 @@ fn cosines(a: &[f32], b: &[f32], n: usize) -> Vec<f64> {
         .collect()
 }
 
-fn photos(side: usize) -> Option<(Vec<u8>, usize)> {
-    let dir = var("OP_FP16_INPUTS")?;
-    let bytes = std::fs::read(format!("{dir}/photos{side}.u8")).ok()?;
+fn photos(side: usize) -> (Vec<u8>, usize) {
+    let dir = gpu_parity::inputs::required(
+        "OP_FP16_INPUTS",
+        "the folder of photos<side>.u8 and crops.u8 inputs",
+    );
+    let bytes = std::fs::read(format!("{dir}/photos{side}.u8"))
+        .unwrap_or_else(|_| panic!("not run: missing input {dir}/photos{side}.u8"));
     let n = bytes.len() / (3 * side * side);
-    Some((bytes, n))
+    (bytes, n)
 }
 
 fn report(what: &str, cos: &[f64]) {
@@ -151,15 +149,12 @@ fn pe_sessions(
 }
 
 /// Every image of `bytes` at every bucket: FP16 against FP32, and an image alone against its batch.
-fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> Option<(Vec<u8>, usize)>) {
+fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> (Vec<u8>, usize)) {
     let (mut full, mut half, spec) = pe_sessions(card, dir, 8);
     // The photo files are square; a rectangular bucket has its own inputs (`rect_buckets.rs`).
     for &hw in spec.buckets.iter().filter(|(h, w)| h == w) {
         let side = hw.0;
-        let Some((bytes, n)) = input(side) else {
-            eprintln!("no inputs at {side}: skipped");
-            continue;
-        };
+        let (bytes, n) = input(side);
         let pixels = 3 * side * side;
         let (mut a, mut b) = (Vec::new(), Vec::new());
         for chunk in bytes.chunks(8 * pixels) {
@@ -183,24 +178,26 @@ fn pe_agree(card: &Card, dir: &std::path::Path, input: impl Fn(usize) -> Option<
 }
 
 #[test]
+#[ignore = "needs a card, OP_FP16_PE_DIR and OP_FP16_INPUTS"]
 fn the_real_pe_encoder_at_fp16_agrees_with_fp32_on_photos() {
-    let (Some(card), Some(dir)) = (card(), var("OP_FP16_PE_DIR")) else {
-        eprintln!("skipping: needs a card and OP_FP16_PE_DIR");
-        return;
-    };
+    let (card, dir) = (
+        card(),
+        gpu_parity::inputs::required("OP_FP16_PE_DIR", "a converted PE folder"),
+    );
     pe_agree(&card, std::path::Path::new(&dir), photos);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_tiny_pe_model_at_fp16_agrees_with_fp32() {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_pe");
     let input = |side: usize| {
         let n = 4;
         let bytes: Vec<u8> = (0..n * 3 * side * side)
             .map(|i| (((i * 2_654_435_761usize) >> 7) % 251) as u8)
             .collect();
-        Some((bytes, n))
+        (bytes, n)
     };
     pe_agree(&card, &dir, input);
 }
@@ -252,21 +249,23 @@ fn mci_agree(card: &Card, dir: &std::path::Path, (side, bytes, n): (usize, &[u8]
 }
 
 #[test]
+#[ignore = "needs a card, OP_FP16_MCI_DIR and OP_FP16_INPUTS"]
 fn the_real_mobileclip_tower_at_fp16_agrees_with_fp32_on_photos() {
-    let (Some(card), Some(dir)) = (card(), var("OP_FP16_MCI_DIR")) else {
-        eprintln!("skipping: needs a card and OP_FP16_MCI_DIR");
-        return;
-    };
-    let Some((bytes, n)) = photos(256) else {
-        eprintln!("skipping: no photos256.u8 in OP_FP16_INPUTS");
-        return;
-    };
+    let (card, dir) = (
+        card(),
+        gpu_parity::inputs::required(
+            "OP_FP16_MCI_DIR",
+            "a converted MobileCLIP image tower folder",
+        ),
+    );
+    let (bytes, n) = photos(256);
     mci_agree(&card, std::path::Path::new(&dir), (256, &bytes, n));
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_tiny_mobileclip_tower_at_fp16_agrees_with_fp32() {
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_mci");
     let manifest = Manifest::read(&dir).expect("model.json");
     let side = MciSpec::from_manifest(&manifest).expect("spec").size();
@@ -345,27 +344,29 @@ fn cct_agree(card: &Card, dir: &std::path::Path, bytes: &[u8]) {
 }
 
 #[test]
+#[ignore = "needs a card, OP_FP16_CCT_DIR and OP_FP16_INPUTS"]
 fn the_real_plate_reader_at_fp16_reads_the_same_text_as_fp32() {
-    let (Some(card), Some(dir), Some(inputs)) =
-        (card(), var("OP_FP16_CCT_DIR"), var("OP_FP16_INPUTS"))
-    else {
-        eprintln!("skipping: needs a card, OP_FP16_CCT_DIR and OP_FP16_INPUTS");
-        return;
-    };
-    let Ok(bytes) = std::fs::read(format!("{inputs}/crops.u8")) else {
-        eprintln!("skipping: no crops.u8 in OP_FP16_INPUTS");
-        return;
-    };
+    let (card, dir, inputs) = (
+        card(),
+        gpu_parity::inputs::required("OP_FP16_CCT_DIR", "a converted plate reader folder"),
+        gpu_parity::inputs::required(
+            "OP_FP16_INPUTS",
+            "the folder of photos<side>.u8 and crops.u8 inputs",
+        ),
+    );
+    let bytes = std::fs::read(format!("{inputs}/crops.u8"))
+        .unwrap_or_else(|_| panic!("not run: missing input {inputs}/crops.u8"));
     cct_agree(&card, std::path::Path::new(&dir), &bytes);
 }
 
 /// The tiny reader's convolutions read 4 channels: the tensor cores read whole rows of 8, so its FP16
 /// session is refused by name (the real reader's channels are 48 to 112).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_tiny_plate_reader_has_no_tensor_core_form_and_is_refused_by_name() {
     use gpu_nn::net::cuda::PrecisionError;
     use gpu_nn::net::fp16::Fp16Error;
-    let Some(card) = card() else { return };
+    let card = card();
     let dir = fixture("tiny_cct");
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = CctSpec::from_manifest(&manifest).expect("spec");
@@ -419,15 +420,20 @@ fn time_ms(card: &Card, batch: usize, iters: usize, mut run: impl FnMut()) -> f3
 /// ms per image at batch 1, 8 and 32, FP32 against TF32 against FP16, PE bucket 336 and MobileCLIP;
 /// printed, not asserted. Needs `OP_FP16_TIMING=1`.
 #[test]
+#[ignore = "needs a card, OP_FP16_TIMING=1 and OP_FP16_PE_DIR or OP_FP16_MCI_DIR"]
 fn timing_table() {
-    let (Some(card), Some(_)) = (card(), var("OP_FP16_TIMING")) else {
-        eprintln!("skipping: set OP_FP16_TIMING=1");
-        return;
-    };
-    let iters: usize = var("OP_FP16_ITERS")
+    let card = card();
+    let _ = gpu_parity::inputs::required("OP_FP16_TIMING", "1 to print the timing table");
+    assert!(
+        gpu_parity::inputs::optional("OP_FP16_PE_DIR")
+            .or_else(|| gpu_parity::inputs::optional("OP_FP16_MCI_DIR"))
+            .is_some(),
+        "not run: missing input OP_FP16_PE_DIR or OP_FP16_MCI_DIR"
+    );
+    let iters: usize = gpu_parity::inputs::optional("OP_FP16_ITERS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(31);
-    if let Some(dir) = var("OP_FP16_PE_DIR") {
+    if let Some(dir) = gpu_parity::inputs::optional("OP_FP16_PE_DIR") {
         let dir = std::path::PathBuf::from(dir);
         let manifest = Manifest::read(&dir).expect("model.json");
         let spec = PeSpec::from_manifest(&manifest).expect("spec");
@@ -461,7 +467,7 @@ fn timing_table() {
             }
         }
     }
-    if let Some(dir) = var("OP_FP16_MCI_DIR") {
+    if let Some(dir) = gpu_parity::inputs::optional("OP_FP16_MCI_DIR") {
         let dir = std::path::PathBuf::from(dir);
         let manifest = Manifest::read(&dir).expect("model.json");
         let spec = MciSpec::from_manifest(&manifest).expect("spec");

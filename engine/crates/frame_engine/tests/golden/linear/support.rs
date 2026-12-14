@@ -99,8 +99,9 @@ pub struct PhotoRef {
 
 /// Every photo of the folder `OP_LINEAR_PHOTO_REFS` names, in name order.
 pub fn photo_refs() -> Vec<PhotoRef> {
-    let dir = std::env::var("OP_LINEAR_PHOTO_REFS").expect(
-        "OP_LINEAR_PHOTO_REFS names the folder frame_engine_pixel_goldens.py --photos wrote",
+    let dir = gpu_parity::inputs::required(
+        "OP_LINEAR_PHOTO_REFS",
+        "the folder of the linear-light renditions of the public photos (scripts/codegen/frame_engine_colour_goldens.py makes it)",
     );
     let mut stems: Vec<String> = std::fs::read_dir(&dir)
         .expect("the folder")

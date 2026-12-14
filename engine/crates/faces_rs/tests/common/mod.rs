@@ -124,12 +124,9 @@ pub struct Card {
     pub store: WeightStore<CudaDevice>,
 }
 
-/// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
-pub fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+/// The card and its weight store, or a failure unless `CUDAKIT_REQUIRE_GPU=1`.
+pub fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     // One context for the kernels and the weight store: a graph capture pauses cudarc's event
     // tracking on the runtime's context only (`CudaDevice::open_on`).
@@ -151,5 +148,5 @@ pub fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(60));
-    Some(Card { runtime, store })
+    Card { runtime, store }
 }

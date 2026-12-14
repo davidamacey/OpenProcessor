@@ -228,11 +228,10 @@ fn view(data: &[u8]) -> Frame<'_> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_tracker_kernels_chained_match_the_oracle_and_follow_a_shift_on_the_device()
 -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let (base, rolled) = frames();
     let device = on_device(&rt, (&base, &rolled))?;
     let host = on_host((&base, &rolled));
@@ -288,11 +287,10 @@ fn the_tracker_kernels_chained_match_the_oracle_and_follow_a_shift_on_the_device
 /// `numerics_track::lambda_is_the_mean_of_b_summed_in_the_blocks_order` and
 /// `the_channel_weights_add_a_reliability_in_the_warps_order`).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_train_and_weights_sums_recover_the_ones_after_a_big_term_on_the_device() -> Result<(), Error>
 {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Track::load(&rt)?;
     let stream = rt.stream();
     let plane = N * N;
@@ -413,10 +411,9 @@ fn planted_maps(n: usize) -> Vec<f32> {
 /// row-major order on a tie, a maximum in the last sample or a late warp, an origin that nobody
 /// beats, and an all-equal map; on both sides (32 holds four samples per thread).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_peak_block_search_agrees_with_the_sequential_scan_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Track::load(&rt)?;
     let stream = rt.stream();
     for n in [16usize, 32] {
@@ -451,10 +448,9 @@ fn the_peak_block_search_agrees_with_the_sequential_scan_on_the_device() -> Resu
 /// The maps behind the peaks (`peak_maps`, stride `4 + n * n`) are the response's real halves bit
 /// for bit, and the peaks in front of them are the bits the peaks-only launch writes.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_maps_behind_the_peaks_are_the_responses_real_halves_on_the_device() -> Result<(), Error> {
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let rt = open()?;
     let k = Track::load(&rt)?;
     let stream = rt.stream();
     for n in [16usize, 32] {

@@ -43,7 +43,7 @@ impl MemoryProbe for Declared {
 }
 
 fn env_path(name: &str) -> PathBuf {
-    PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set")))
+    gpu_parity::inputs::required_path(name, "a path the TensorRT device tests read")
 }
 
 /// The engine's start on card 0 with every family on `tensorrt`, `model` preloaded: what
@@ -64,7 +64,8 @@ fn start(model: &str) -> Result<(), String> {
         Precision::Fp32,
         metrics.models.clone(),
     ));
-    let lib_dir = std::env::var("OP_TRT_LIB_DIR").unwrap_or_else(|_| "/opt/nvidia/lib".to_owned());
+    let lib_dir = gpu_parity::inputs::optional("OP_TRT_LIB_DIR")
+        .unwrap_or_else(|| "/opt/nvidia/lib".to_owned());
     let trt = Arc::new(TrtSessions::open(
         (Path::new(&lib_dir), true),
         (
@@ -114,9 +115,50 @@ fn start(model: &str) -> Result<(), String> {
 #[test]
 #[ignore = "needs a card, TensorRT and the built engines"]
 fn a_detector_set_to_tensorrt_preloads_with_its_scratch_placed_where_tensorrt_accepts_it() {
-    let model = std::env::var("OP_TRT_TEST_DETECTOR")
-        .unwrap_or_else(|_| "yolov11_small_trt_end2end".to_owned());
+    let model = gpu_parity::inputs::optional("OP_TRT_TEST_DETECTOR")
+        .unwrap_or_else(|| "yolov11_small_trt_end2end".to_owned());
     if let Err(why) = start(&model) {
         panic!("{model} did not preload on TensorRT: {why}");
     }
+}
+
+/// After a model is unloaded and the process exits, TensorRT 11.5 printed "Myelin free callback ...
+/// invalid MyelinAllocator" eight times (a device check of 10 Dec 2026 on the card). The teardown order of
+/// `gpu_trt` is the one the headers require (a context before its engine, an engine before its runtime,
+/// the runtime's allocator and error recorder after the runtime: `NvInferRuntime.h`, "The lifetime of an
+/// IGpuAsyncAllocator object must exceed that of all objects that use it" and "Destroying the IRuntime
+/// before destroying all associated ICudaEngine instances results in undefined behavior"), so whatever
+/// frees a Myelin allocation late is not visible from a Rust drop order. This test watches the real
+/// thing: the preload test above runs in a child process and the child's whole output, stdout and stderr
+/// up to the process exit, must not carry the complaint.
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines (the G2 engines of the test round)"]
+fn the_process_exits_after_an_unload_without_tensorrt_complaining_of_a_freed_allocator() {
+    let exe = std::env::current_exe().expect("this test binary");
+    let child = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "a_detector_set_to_tensorrt_preloads_with_its_scratch_placed_where_tensorrt_accepts_it",
+            "--ignored",
+            "--nocapture",
+        ])
+        .output()
+        .expect("the child test process runs");
+    let out = format!(
+        "{}{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+    assert!(
+        child.status.success(),
+        "the preload test failed in the child:\n{out}"
+    );
+    let complaints = out
+        .lines()
+        .filter(|l| l.contains("MyelinAllocator"))
+        .count();
+    assert_eq!(
+        complaints, 0,
+        "TensorRT complained of a freed Myelin allocator at exit {complaints} time(s):\n{out}"
+    );
 }

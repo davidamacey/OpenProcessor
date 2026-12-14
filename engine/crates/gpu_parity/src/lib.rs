@@ -13,6 +13,8 @@
 //!   twice the largest of three figures, and a planted defect must miss its limit by at least
 //!   [`PLANTED_MARGIN`].
 //! - [`NpyArray`] reads the frozen golden tensors the Python oracles write (numpy `.npy`).
+//! - [`inputs`] reads the inputs of the device tests (a card, a model folder, a photo set) and fails
+//!   a test whose input is missing, so that no device test returns early and passes.
 //!
 //! Source: `engine/crates/ot-whisper/src/parity/{metrics,tolerance,mod}.rs` and
 //! `engine/crates/ot-nn/tests/kernel_numerics/main.rs` of the sibling transcription project
@@ -21,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+pub mod inputs;
 mod metrics;
 mod npy;
 mod tolerance;

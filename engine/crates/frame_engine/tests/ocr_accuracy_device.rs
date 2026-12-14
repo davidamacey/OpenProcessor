@@ -1,7 +1,7 @@
 //! The PP-OCR networks of one executor and one precision, run over a prepared set, on the card: the
 //! model half of the OCR accuracy measurement (`scripts/bench/ocr_precision_accuracy.py` prepares the
 //! inputs and judges the answers against public ground truth). Not a pass/fail test of its own: it
-//! returns at once without `OP_OCRACC_IN`, and it is `#[ignore]`d. It needs a card.
+//! fails ("not run: missing input `OP_OCRACC_IN`") without it, and it is `#[ignore]`d. It needs a card.
 //!
 //! The set is a folder with `manifest.json`: `{"kind": "det" | "rec", "items": [...]}`, each item
 //! `{"file", "h", "w", "n", "dest"?}` naming `<file>`, `n` planar `uint8` BGR images of `h x w`
@@ -84,7 +84,10 @@ struct Item {
 }
 
 fn var(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+    gpu_parity::inputs::required(
+        name,
+        "a setting of the OCR accuracy harness (scripts/bench/ocr_precision_accuracy.py sets them)",
+    )
 }
 
 fn choice(text: &str) -> PrecisionChoice {
@@ -307,11 +310,7 @@ fn report_non_finite(rig: &Rig, precision: &str) {
 }
 
 #[test]
-#[ignore = "needs a card, OP_OCRACC_* and the converted models"]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn the_ocr_network_runs_a_prepared_set() {
-    if std::env::var_os("OP_OCRACC_IN").is_none() {
-        eprintln!("skipping: set OP_OCRACC_IN, OP_OCRACC_OUT, OP_OCRACC_KIND, ...");
-        return;
-    }
     run_set();
 }

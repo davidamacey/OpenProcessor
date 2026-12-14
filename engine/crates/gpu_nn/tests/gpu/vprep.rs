@@ -49,10 +49,9 @@ fn on_the_device(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_kernels_reproduce_every_byte_of_the_old_cubin() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Vprep::load(&runtime)?;
     let all = golden();
     for (n, case) in CASES.iter().enumerate() {
@@ -63,10 +62,9 @@ fn the_kernels_reproduce_every_byte_of_the_old_cubin() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_kernels_equal_the_host_form_on_other_frames_crops_and_turns() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Vprep::load(&runtime)?;
     let mut state = 0x1234_5678u32;
     let mut next = move |bound: u32| {
@@ -112,10 +110,9 @@ fn the_kernels_equal_the_host_form_on_other_frames_crops_and_turns() -> Result<(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_cut_that_leaves_the_picture_is_refused() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Vprep::load(&runtime)?;
     let stream = runtime.stream();
     let layout = Layout {

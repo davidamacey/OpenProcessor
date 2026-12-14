@@ -207,6 +207,26 @@ The proof is `engine/crates/yolors/tests/sibling_fusion.rs` and `engine/crates/f
 count and host bit equality) and the `device_fusion_gpu` tests of both crates (card rows at batch 1, 8 and 32 in FP32
 and FP16, on the tiny fixtures and on a real model folder the test is pointed at).
 
+## Device tests
+
+A device test needs a card and often data that is not in the repository. Cargo has no runtime skip: a test that
+returns early is reported as passed, so a gate run shows green for a path that never ran. The rule for every device
+test of the engine crates:
+
+- It is `#[ignore]`d, so `cargo test` reports it as ignored, never as passed. A test of such a file that runs on the
+  host says `// not a device test: <reason>` on the line above `#[test]`.
+- It reads the card switch and every input through `gpu_parity::inputs`. `CUDAKIT_REQUIRE_GPU=1` is the one switch: a
+  device test fails without it. A missing input fails the test as `missing input NAME: what it is`. Nothing returns
+  early.
+- `scripts/codegen/check_device_tests.py` (a pre-commit hook) fails a device test that reads the environment itself,
+  prints "skipping", or is not ignored.
+
+`scripts/test/gpu_device_tests.sh` runs the whole set on one card (default GPU 1, `--gpu N`), with the switch on. It reads
+the input paths from `scripts/test/test_inputs.env`, which is git-ignored because the paths are private;
+`scripts/test/test_inputs.env.example` names every variable, with a `[package]` section for the model folder each
+crate's real-model checks read. The summary lists each missing input as `NOT RUN` and the exit status is not 0 while any
+test failed, any input was missing or any test still prints "skipping".
+
 ## Next: standalone Rust GPU crates
 
 The engine serves every model itself from standalone Rust crates with our own GPU kernels, one crate per model family

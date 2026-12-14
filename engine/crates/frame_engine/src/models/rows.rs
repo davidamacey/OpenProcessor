@@ -841,6 +841,10 @@ mod tests {
         let (f0, s0, n0) = host_time(&images, false);
         let (f1, s1, n1) = host_time(&images, true);
         assert_eq!(n0, n1, "the same faces");
+        assert!(
+            n0 > 0,
+            "the synthetic images hold faces: two reads of nothing agree trivially"
+        );
         eprintln!(
             "host time per 640x640 image over {} images (us): full read forward {f0:.0} + settle {s0:.0} = {:.0}; compact read forward {f1:.0} + settle {s1:.0} = {:.0}; faces {n0}",
             images.len(),

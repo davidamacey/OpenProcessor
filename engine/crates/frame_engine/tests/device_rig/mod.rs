@@ -35,12 +35,13 @@ pub struct Batch {
     pub count: usize,
 }
 
+/// An input of the TensorRT device tests (`scripts/test/test_inputs.env.example` names each).
 pub fn env_path(name: &str) -> PathBuf {
-    PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set")))
+    gpu_parity::inputs::required_path(name, "a path the TensorRT device tests read")
 }
 
 pub fn model_name(variable: &str, default: &str) -> String {
-    std::env::var(variable).unwrap_or_else(|_| default.to_owned())
+    gpu_parity::inputs::optional(variable).unwrap_or_else(|| default.to_owned())
 }
 
 /// A planar `uint8` image of `h` x `w` cut from `photo` (RGB, `width` x `height`): the whole photo
@@ -138,7 +139,8 @@ pub fn rig() -> Rig {
         Precision::Fp32,
         metrics.models.clone(),
     ));
-    let lib_dir = std::env::var("OP_TRT_LIB_DIR").unwrap_or_else(|_| "/opt/nvidia/lib".to_owned());
+    let lib_dir = gpu_parity::inputs::optional("OP_TRT_LIB_DIR")
+        .unwrap_or_else(|| "/opt/nvidia/lib".to_owned());
     let trt = Arc::new(TrtSessions::open(
         (Path::new(&lib_dir), true),
         (

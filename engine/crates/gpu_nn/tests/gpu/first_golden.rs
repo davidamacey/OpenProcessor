@@ -113,12 +113,11 @@ fn write_fixtures(f32_bytes: &[u8], f16_bytes: &[u8]) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_first_layer_writes_the_golden_bytes_of_the_old_kernels() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let (f32_bytes, f16_bytes) = run_all(&runtime)?;
-    if std::env::var_os("OP_GOLDEN_WRITE").is_some_and(|v| v == "1") {
+    if gpu_parity::inputs::optional("OP_GOLDEN_WRITE").is_some_and(|v| v == "1") {
         write_fixtures(&f32_bytes, &f16_bytes);
         return Ok(());
     }
@@ -153,10 +152,9 @@ fn one_hot_case(size: usize) -> (ConvShape, Vec<u8>, Vec<f32>) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_byte_value_reaches_the_sum_as_the_correctly_rounded_quotient() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let conv = Conv::load(&runtime)?;
     let layers = Layers::load(&runtime)?;
@@ -213,10 +211,9 @@ fn every_byte_value_reaches_the_sum_as_the_correctly_rounded_quotient() -> Resul
 /// twenty-six are ones. Added in order, each one rounds back to `2^24` (a tie goes to even), so the
 /// sum is `2^24`; added ones first it would be `2^24 + 26`.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_taps_add_in_kernel_row_column_channel_order() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let conv = Conv::load(&runtime)?;
     let shape = ConvShape {
@@ -256,10 +253,9 @@ fn the_taps_add_in_kernel_row_column_channel_order() -> Result<(), Error> {
 /// out of one build with a zero sum for exactly this shape (a 64-bit subtraction of a zero pad),
 /// which no shape with padding showed.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_layer_without_padding_sees_every_tap() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let conv = Conv::load(&runtime)?;
     for (h, w, stride) in [(3usize, 3usize, 1usize), (4, 4, 1), (6, 6, 2), (9, 11, 1)] {

@@ -37,11 +37,8 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
@@ -61,7 +58,7 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(60));
-    Some(Card { store })
+    Card { store }
 }
 
 /// Weights of every length, uniform in a small range (a gain of one for a layer norm's even
@@ -139,17 +136,19 @@ fn compare(card: &Card, program: &Program, name: &str, bound: f32) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_attention_program_answers_in_fp16_as_in_fp32() {
-    let Some(card) = card() else { return };
+    let card = card();
     compare(&card, &seq_programs::attention(), "attention", 1.5e-3);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_squeeze_excite_block_answers_in_fp16_as_in_fp32() {
-    let Some(card) = card() else { return };
-    if gpu_nn::net::cuda::Runner::check_ocr16_built().is_err() {
-        eprintln!("skipping: the ocr16 area is not built into this binary");
-        return;
-    }
+    let card = card();
+    assert!(
+        !(gpu_nn::net::cuda::Runner::check_ocr16_built().is_err()),
+        "missing input: the ocr16 area is not built into this binary"
+    );
     compare(&card, &seq_programs::block(), "block", 1.5e-3);
 }

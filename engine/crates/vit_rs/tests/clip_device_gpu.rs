@@ -29,12 +29,9 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-/// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+/// The card and its weight store, or a failure unless `CUDAKIT_REQUIRE_GPU=1`.
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the device"));
     let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
@@ -52,7 +49,7 @@ fn card() -> Option<Card> {
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
-    Some(Card { runtime, store })
+    Card { runtime, store }
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f64 {
@@ -115,8 +112,9 @@ fn text_session(card: &Card, folder: &str, max_batch: usize) -> DeviceSession {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_image_embeddings_are_the_host_embeddings() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (manifest, spec, ckpt) = image_tower();
     let pixels = image_pixels();
     let batch = pixels.concat();
@@ -140,8 +138,9 @@ fn the_device_image_embeddings_are_the_host_embeddings() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_device_text_embeddings_are_the_host_embeddings_for_both_towers() {
-    let Some(card) = card() else { return };
+    let card = card();
     for folder in ["tiny_mc_text", "tiny_pe_text"] {
         let (_, spec, ckpt) = text_tower(folder);
         let ids = text_ids(folder);
@@ -166,8 +165,9 @@ fn the_device_text_embeddings_are_the_host_embeddings_for_both_towers() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_input_alone_or_in_a_batch_gives_the_same_bits_on_the_device() {
-    let Some(card) = card() else { return };
+    let card = card();
     let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     let pixels = image_pixels();
     let mut image = image_session(&card, 2);
@@ -189,8 +189,9 @@ fn an_input_alone_or_in_a_batch_gives_the_same_bits_on_the_device() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_session_refuses_a_batch_an_input_or_an_id_it_was_not_built_for() {
-    let Some(card) = card() else { return };
+    let card = card();
     let mut image = image_session(&card, 1);
     assert!(image.run_image(0, &[]).is_err());
     assert!(image.run_image(2, &vec![0; 2 * 3 * 96 * 96]).is_err());

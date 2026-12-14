@@ -205,10 +205,9 @@ fn both<T: Host>(runtime: &Rt) -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_elementwise_kernels_agree_with_the_oracle_in_both_precisions() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     both::<u16>(&runtime)?;
     both::<f32>(&runtime)
 }

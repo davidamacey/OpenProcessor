@@ -27,10 +27,9 @@ fn levels() -> Levels {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_transposed_convolution_matches_the_oracle() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let (h, w, c) = (5, 6, 24);
     let shape = MapShape {
@@ -88,10 +87,9 @@ fn the_transposed_convolution_matches_the_oracle() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_keypoint_decode_matches_the_oracle_in_both_forms() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernels = YoloTask::load(&runtime)?;
     for (form, dims, nk) in [(KeypointForm::Plain, 3, 15), (KeypointForm::Scaled, 2, 8)] {
@@ -114,10 +112,9 @@ fn the_keypoint_decode_matches_the_oracle_in_both_forms() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_masks_match_the_oracle() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernels = YoloTask::load(&runtime)?;
     let (nm, k, proto, out_hw) = (6usize, 3usize, (8usize, 8usize), (32usize, 32usize));

@@ -230,15 +230,16 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # `gpu_ctx_gate`: the capture/synchronize gate every capture and runtime open goes through.
     'gpu_runtime': frozenset({'gpu_sched', 'gpu_ctx_gate'}),
     # The model families never name each other and never the driver.
-    'yolors': frozenset({'gpu_runtime', 'gpu_nn'}),
-    'faces_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
-    'vit_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
-    'ppocr_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'yolors': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
+    'faces_rs': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
+    'vit_rs': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
+    'ppocr_rs': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
     'gpu_trt': frozenset({'gpu_runtime'}),
-    'gpu_video': frozenset({'gpu_ctx_gate'}),
+    # `gpu_parity` is the dev-dependency every device test reads its inputs through (`gpu_parity::inputs`).
+    'gpu_video': frozenset({'gpu_ctx_gate', 'gpu_parity'}),
     # The core (kalman, assoc, lifecycle, config, sort) names no workspace crate; the NvDCF-equivalent's
     # kernels (plan section 6.7, `dcf/`) are the reason for the row.
-    'gpu_track': frozenset({'gpu_runtime', 'gpu_nn'}),
+    'gpu_track': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
     'op_segment': frozenset(),
     'op_segmenter': frozenset({'op_segment', 'op_config'}),
     # The repository tool (`cargo xtask`): the kernel toolchain; no crate depends on it.

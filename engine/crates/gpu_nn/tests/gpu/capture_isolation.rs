@@ -73,17 +73,13 @@ fn beside_a_capture(other: impl Fn() -> Result<(), Error>) -> Result<(), Error> 
 #[test]
 fn a_runtime_opened_while_another_thread_captures_opens_and_the_capture_holds() -> Result<(), Error>
 {
-    if open()?.is_none() {
-        return Ok(());
-    }
+    open()?;
     beside_a_capture(|| open_runtime(0, Options::default()).map(drop))
 }
 
 #[test]
 fn a_stream_and_kernels_made_while_another_thread_captures_do_not_break_it() -> Result<(), Error> {
-    if open()?.is_none() {
-        return Ok(());
-    }
+    open()?;
     let opened = AtomicUsize::new(0);
     beside_a_capture(|| {
         let runtime: NnRuntime = open_runtime(0, Options::default())?;
@@ -98,9 +94,7 @@ fn a_stream_and_kernels_made_while_another_thread_captures_do_not_break_it() -> 
 
 #[test]
 fn a_library_prepared_while_another_thread_captures_does_not_break_it() -> Result<(), Error> {
-    if open()?.is_none() {
-        return Ok(());
-    }
+    open()?;
     beside_a_capture(|| {
         let runtime: NnRuntime = open_runtime(0, Options::default())?;
         gated::prepare(runtime.gpu(), Library::CublasLt)?;

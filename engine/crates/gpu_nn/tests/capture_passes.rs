@@ -124,11 +124,13 @@ fn passes(plans: &[LaunchPlan]) -> Vec<usize> {
         .collect()
 }
 
+// not a device test: the pass counts are planned on the host from the lowered programs
 #[test]
 fn convolutions_at_fp32_need_one_pass_for_every_size() {
     assert_eq!(passes(&plans32(&convolutions_only(), MAX_BATCH)), [1]);
 }
 
+// not a device test: the pass counts are planned on the host from the lowered programs
 #[test]
 fn convolutions_at_fp16_need_one_pass_per_distinct_kernel_set_not_per_size() {
     let plans = plans16(&convolutions_only(), MAX_BATCH, &ByBucket);
@@ -136,6 +138,7 @@ fn convolutions_at_fp16_need_one_pass_per_distinct_kernel_set_not_per_size() {
     assert_eq!(passes(&plans), [1, 2, 9]);
 }
 
+// not a device test: the pass counts are planned on the host from the lowered programs
 #[test]
 fn a_kernel_first_launched_at_a_later_size_gets_its_own_pass() {
     // The tile changes at size 5 only: sizes 2 to 4 launch what size 1 did.
@@ -152,6 +155,7 @@ fn a_kernel_first_launched_at_a_later_size_gets_its_own_pass() {
     assert_eq!(passes(&plans16(&convolutions_only(), 6, &FromFive)), [1, 5]);
 }
 
+// not a device test: the pass counts are planned on the host from the lowered programs
 #[test]
 fn a_program_with_a_linear_layer_keeps_one_pass_per_size() {
     for program in [attention(), block()] {
@@ -168,6 +172,7 @@ fn a_program_with_a_linear_layer_keeps_one_pass_per_size() {
     );
 }
 
+// not a device test: the pass counts are planned on the host from the lowered programs
 #[test]
 fn every_op_of_the_programs_names_its_kernels_unless_it_is_a_cublaslt_product() {
     let mut checked = 0;
@@ -195,17 +200,14 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
-    if runtime.gpu().compute_capability().major < 8 {
-        eprintln!("skipping: the FP16 path needs compute capability 8.0");
-        return None;
-    }
+    assert!(
+        runtime.gpu().compute_capability().major >= 8,
+        "missing input: the FP16 path needs compute capability 8.0"
+    );
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
     );
@@ -223,7 +225,7 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(60));
-    Some(Card { store })
+    Card { store }
 }
 
 fn weights(program: &Program) -> Vec<Vec<f32>> {
@@ -366,8 +368,9 @@ fn replays_equal_eager(card: &Card, program: &Program, name: &str, fp16: bool) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_conv_session_loads_with_fewer_passes_than_sizes_and_replays_the_eager_bytes() {
-    let Some(card) = card() else { return };
+    let card = card();
     let program = convolutions_only();
     let fp32 = open(&card, &program, "conv32", false).load_report();
     assert_eq!(fp32.counts.eager_passes, 1);
@@ -384,8 +387,9 @@ fn the_conv_session_loads_with_fewer_passes_than_sizes_and_replays_the_eager_byt
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_linear_program_keeps_an_eager_pass_for_every_size_and_replays_the_eager_bytes() {
-    let Some(card) = card() else { return };
+    let card = card();
     let program = attention();
     for fp16 in [false, true] {
         let name = if fp16 { "lin16" } else { "lin32" };

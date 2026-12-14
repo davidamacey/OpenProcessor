@@ -185,9 +185,7 @@ fn case<T: Host + MatmulElement + DeviceRepr + Bits>(
 }
 
 fn sweep<T: Host + MatmulElement + DeviceRepr + Bits>(math: Math, tag: &str) -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let mut failures = Vec::new();
     for (index, shape) in SHAPES.iter().enumerate() {
         for batch in BATCHES {
@@ -222,11 +220,13 @@ fn sweep<T: Host + MatmulElement + DeviceRepr + Bits>(math: Math, tag: &str) -> 
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn one_product_over_the_batch_is_the_per_image_bytes_in_fp16() -> Result<(), Error> {
     sweep::<u16>(Math::Fp32, "f16")
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn one_product_over_the_batch_is_the_per_image_bytes_in_fp32() -> Result<(), Error> {
     sweep::<f32>(Math::Fp32, "f32")
 }

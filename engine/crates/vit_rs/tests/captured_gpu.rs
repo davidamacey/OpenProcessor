@@ -40,11 +40,8 @@ struct Card {
     store: WeightStore<CudaDevice>,
 }
 
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
+fn card() -> Card {
+    gpu_parity::inputs::require_gpu_switch();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the device"));
     let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
@@ -62,7 +59,7 @@ fn card() -> Option<Card> {
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
-    Some(Card { runtime, store })
+    Card { runtime, store }
 }
 
 fn bits(rows: &[f32]) -> Vec<u32> {
@@ -105,11 +102,11 @@ fn eager(
 }
 
 fn pe_replays_the_eager_bytes(math: Math) {
-    let Some(card) = card() else { return };
-    if math == Math::Tf32 && card.runtime.gpu().compute_capability().major < 8 {
-        eprintln!("skipping: TF32 needs compute capability 8.0");
-        return;
-    }
+    let card = card();
+    assert!(
+        !(math == Math::Tf32 && card.runtime.gpu().compute_capability().major < 8),
+        "missing input: TF32 needs compute capability 8.0"
+    );
     let (manifest, spec, ckpt) = tiny();
     let g = Golden::read();
     let before = graphs_captured();
@@ -167,18 +164,21 @@ fn pe_replays_the_eager_bytes(math: Math) {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_pe_encoder_replays_the_bytes_of_the_eager_fp32_run() {
     pe_replays_the_eager_bytes(Math::Fp32);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_pe_encoder_replays_the_bytes_of_the_eager_tf32_run() {
     pe_replays_the_eager_bytes(Math::Tf32);
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_plate_reader_replays_the_bytes_of_the_eager_fp32_run() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (manifest, spec, ckpt) = tiny_cct();
     let g = golden();
     let mut device = Reader::with_precision(
@@ -229,8 +229,9 @@ fn the_plate_reader_replays_the_bytes_of_the_eager_fp32_run() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_mobileclip_image_tower_replays_the_bytes_of_the_eager_fp32_run() {
-    let Some(card) = card() else { return };
+    let card = card();
     let (manifest, spec, ckpt) = image_tower();
     let folder = fixture("tiny_mci");
     let g = Golden::open(&folder);
@@ -284,12 +285,13 @@ fn the_mobileclip_image_tower_replays_the_bytes_of_the_eager_fp32_run() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_mobileclip_image_tower_captures_one_graph_per_batch_size_at_fp16() {
-    let Some(card) = card() else { return };
-    if card.runtime.gpu().compute_capability().major < 8 {
-        eprintln!("skipping: FP16 sessions need compute capability 8.0");
-        return;
-    }
+    let card = card();
+    assert!(
+        !(card.runtime.gpu().compute_capability().major < 8),
+        "missing input: FP16 sessions need compute capability 8.0"
+    );
     let (manifest, spec, _) = image_tower();
     let folder = fixture("tiny_mci");
     let g = Golden::open(&folder);

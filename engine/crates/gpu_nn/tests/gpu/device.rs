@@ -19,18 +19,15 @@ use crate::scaled::cmp16_scaled;
 /// several of them capture.
 static KEPT: Mutex<Vec<Arc<NnRuntime>>> = Mutex::new(Vec::new());
 
-/// A device runtime of its own (its stream is the test's), or `None` (with a note) unless
-/// `CUDAKIT_REQUIRE_GPU=1`. It is never dropped.
-pub fn open() -> Result<Option<Arc<NnRuntime>>, Error> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|value| value != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return Ok(None);
-    }
+/// A device runtime of its own (its stream is the test's); a failure unless `CUDAKIT_REQUIRE_GPU=1`.
+/// It is never dropped.
+pub fn open() -> Result<Arc<NnRuntime>, Error> {
+    gpu_parity::inputs::require_gpu_switch();
     let runtime = Arc::new(open_runtime(0, Options::default())?);
     KEPT.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(Arc::clone(&runtime));
-    Ok(Some(runtime))
+    Ok(runtime)
 }
 
 /// A device element type and the host type that stands for it.

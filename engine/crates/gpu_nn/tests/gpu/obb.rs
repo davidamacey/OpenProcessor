@@ -32,10 +32,9 @@ fn levels() -> Levels {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_global_average_pool_matches_the_oracle() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let shape = MapShape {
         batch: BATCH,
@@ -70,10 +69,9 @@ fn the_global_average_pool_matches_the_oracle() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_decode_matches_the_oracle_in_both_angle_forms() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernels = Obb::load(&runtime)?;
     let dims = dims();
@@ -115,10 +113,9 @@ fn dims() -> Dims {
 /// The suppression and the rows over crowded boxes, from the host's arg-max so the kernel is judged
 /// alone; the keep decisions are exact against the oracle.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_suppression_and_the_rows_match_the_oracle() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let stream = runtime.stream();
     let kernels = Obb::load(&runtime)?;
     let norm = Norm::load(&runtime)?;

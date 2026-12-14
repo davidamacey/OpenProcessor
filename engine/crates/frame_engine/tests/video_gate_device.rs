@@ -79,14 +79,16 @@ fn faces_only() -> AnalyseRequest {
 }
 
 fn out_dir() -> PathBuf {
-    let dir = PathBuf::from(std::env::var("OP_GATE_OUT").expect("OP_GATE_OUT"));
+    let dir = PathBuf::from(gpu_parity::inputs::required(
+        "OP_GATE_OUT",
+        "the folder the video gate writes its results to",
+    ));
     std::fs::create_dir_all(&dir).expect("the output folder");
     dir
 }
 
 fn slots() -> usize {
-    std::env::var("OP_GATE_SLOTS")
-        .ok()
+    gpu_parity::inputs::optional("OP_GATE_SLOTS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(1)
 }
@@ -206,11 +208,8 @@ fn replay_capture_through_the_trackers() {
     let mut s = setup(None);
     // OP_GATE_DETECT_ONLY=1 runs the detectors on the capture's detector frames and nothing else;
     // OP_GATE_FILL overrides the object detector's letterbox padding value
-    let detect_only = std::env::var("OP_GATE_DETECT_ONLY").is_ok_and(|v| v == "1");
-    if let Some(fill) = std::env::var("OP_GATE_FILL")
-        .ok()
-        .and_then(|v| v.parse().ok())
-    {
+    let detect_only = gpu_parity::inputs::optional("OP_GATE_DETECT_ONLY").is_some_and(|v| v == "1");
+    if let Some(fill) = gpu_parity::inputs::optional("OP_GATE_FILL").and_then(|v| v.parse().ok()) {
         s.config
             .objects
             .as_mut()
@@ -219,7 +218,10 @@ fn replay_capture_through_the_trackers() {
     }
     let face_class = i32::try_from(s.config.labels.len()).expect("classes");
     let capture = read_capture(
-        Path::new(&std::env::var("OP_GATE_CAPTURE").expect("OP_GATE_CAPTURE")),
+        Path::new(&gpu_parity::inputs::required(
+            "OP_GATE_CAPTURE",
+            "the folder of captured detector inputs",
+        )),
         face_class,
     );
     let out = out_dir();
@@ -330,7 +332,8 @@ fn replay_capture_through_the_trackers() {
 
 /// The judged moments of each clip, by file stem: `OP_GATE_TIMES`, a TSV of stem and seconds.
 fn judged_times() -> std::collections::HashMap<String, Vec<f64>> {
-    let path = std::env::var("OP_GATE_TIMES").expect("OP_GATE_TIMES");
+    let path =
+        gpu_parity::inputs::required("OP_GATE_TIMES", "the file of per-clip times the gate reads");
     let mut out: std::collections::HashMap<String, Vec<f64>> = std::collections::HashMap::new();
     for line in std::fs::read_to_string(&path).expect("the times").lines() {
         let mut f = line.split('\t');
@@ -415,7 +418,7 @@ fn detect_at_judged_frames() {
         result,
         "{}",
         json!({"type": "run", "face_path": "F", "interval": 0, "precision":
-            if std::env::var("OP_VIDEO_TEST_FP16").is_ok() { "fp16" } else { "fp32" },
+            if gpu_parity::inputs::optional("OP_VIDEO_TEST_FP16").is_some() { "fp16" } else { "fp32" },
             "k": 1, "files": list.len()})
     )
     .expect("write");
@@ -724,9 +727,14 @@ fn every_clip_is_served_at_its_shape_under_the_arm() {
 #[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS, OP_VIDEO_TEST_COCO_LIST and OP_GATE_COCO_OUT"]
 fn coco_through_the_video_prep() {
     let s = setup(None);
-    let list =
-        PathBuf::from(std::env::var("OP_VIDEO_TEST_COCO_LIST").expect("OP_VIDEO_TEST_COCO_LIST"));
-    let out = std::env::var("OP_GATE_COCO_OUT").expect("OP_GATE_COCO_OUT");
+    let list = PathBuf::from(gpu_parity::inputs::required(
+        "OP_VIDEO_TEST_COCO_LIST",
+        "a list of COCO clips for the video gate",
+    ));
+    let out = gpu_parity::inputs::required(
+        "OP_GATE_COCO_OUT",
+        "the file the COCO detections are written to",
+    );
     let mut out = BufWriter::new(File::create(out).expect("the rows file"));
     let mut pixels = GpuPixels::open(&s.card, 0).expect("card side");
     let images = coco_rows(&mut pixels, &s.config, &list, &mut out);
@@ -833,7 +841,7 @@ fn analyse_clips_to_a_dump() {
         result,
         "{}",
         json!({"type": "run", "face_path": "F", "interval": s.config.interval, "precision":
-            if std::env::var("OP_VIDEO_TEST_FP16").is_ok() { "fp16" } else { "fp32" },
+            if gpu_parity::inputs::optional("OP_VIDEO_TEST_FP16").is_some() { "fp16" } else { "fp32" },
             "k": slots, "files": list.len(), "frames": frames_all, "media_s": media, "wall_s": total_wall})
     )
     .expect("write");
@@ -872,7 +880,7 @@ async fn serve_clips_through_the_service() {
             parts: rig.parts,
             repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
             model_dir: models,
-            precision: if std::env::var("OP_VIDEO_TEST_FP16").is_ok() {
+            precision: if gpu_parity::inputs::optional("OP_VIDEO_TEST_FP16").is_some() {
                 "fp16"
             } else {
                 "fp32"

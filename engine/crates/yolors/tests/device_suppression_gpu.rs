@@ -21,8 +21,9 @@ use yolors::weights;
 /// answers for those settings, a replay given none is back on the model's own, and nothing is captured
 /// again (the settings are a buffer the replay reads, not a launch argument).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn two_replays_with_different_suppression_settings_give_the_two_host_answers() {
-    let Some(card) = card() else { return };
+    let card = card();
     let name = "tiny_detect11";
     let (manifest, spec) = task_model(name);
     let image = bytes(common::task_golden(name).get("small/input"));

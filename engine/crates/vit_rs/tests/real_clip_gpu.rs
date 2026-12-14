@@ -1,10 +1,12 @@
 //! A converted real MobileCLIP image tower or CLIP-style text tower (MobileCLIP or PE text) on a card;
 //! the embeddings are written for `scripts/native_parity/real_compare.py` to judge against ONNX Runtime.
-//! Not a pass/fail test: it skips unless `OP_REAL_MODEL_DIR`, `OP_REAL_KIND` (`image`, `text`),
+//! Not a pass/fail test: it is `#[ignore]`d and fails ("not run: missing input ...") unless `OP_REAL_MODEL_DIR`, `OP_REAL_KIND` (`image`, `text`),
 //! `OP_REAL_INPUT` (an image tower: `n * 3 * side * side` bytes with `OP_REAL_SIDE`; a text tower:
 //! little-endian `i32` ids, `n * OP_REAL_LEN` of them), `OP_REAL_OUT` and `CUDAKIT_REQUIRE_GPU=1` are set.
 //!
 //! Files written: `<out>.f32` (batches of 8) and `<out>.b1.f32` (every row alone).
+
+mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -137,24 +139,31 @@ fn text_run(
 }
 
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn a_real_clip_tower_on_the_card_writes_its_embeddings() {
-    let var = |k: &str| std::env::var(k).ok();
-    let (Some(dir), Some(kind), Some(input), Some(out)) = (
-        var("OP_REAL_MODEL_DIR"),
-        var("OP_REAL_KIND"),
-        var("OP_REAL_INPUT"),
-        var("OP_REAL_OUT"),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR, OP_REAL_KIND, OP_REAL_INPUT, OP_REAL_OUT");
-        return;
-    };
-    if var("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (dir, kind, input, out) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_KIND",
+            "the kind of the model (scrfd, arcface, facemesh, blendshape, det, rec, image or text)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+        gpu_parity::inputs::required("OP_REAL_OUT", "the prefix of the output files to write"),
+    );
+    gpu_parity::inputs::require_gpu_switch();
     let dir = std::path::PathBuf::from(dir);
     let bytes = std::fs::read(input).expect("the input file");
-    let number = |k: &str| -> usize { var(k).expect(k).parse().expect("a number") };
+    let number = |k: &str| -> usize {
+        gpu_parity::inputs::required(k, "a size of the model input")
+            .parse()
+            .expect("a number")
+    };
     let (together, alone) = if kind == "image" {
         image_run(&card(), &dir, (number("OP_REAL_SIDE"), &bytes))
     } else {

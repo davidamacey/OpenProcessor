@@ -120,15 +120,11 @@ fn digest(v: &[u16]) -> u64 {
 /// The printed digests of the 64 x 128 tile let a run on the build before a kernel change be compared with one
 /// after it (the entries that existed must not change a byte either).
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_tile_is_byte_identical_to_the_64x128_tile_on_the_layers_of_the_networks()
 -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(kernel) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let kernel = ConvMma::load(&runtime)?;
     let stream = runtime.stream();
     let mut compared = 0;
     for (i, &(name, h, c_in, c_out, k, stride, residual)) in LAYERS.iter().enumerate() {
@@ -249,15 +245,11 @@ const POISON: u16 = 0xBEEF;
 /// and single halves where it does not. Either way a tile writes exactly the values it writes to a dense
 /// output, only to the view's elements: every other element of the buffer keeps its poison.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn every_tile_writes_a_strided_or_misaligned_view_what_it_writes_dense_and_nothing_else()
 -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(kernel) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let kernel = ConvMma::load(&runtime)?;
     let stream = runtime.stream();
     let mut checked = 0;
     for (i, view) in OUT_VIEWS.iter().enumerate() {

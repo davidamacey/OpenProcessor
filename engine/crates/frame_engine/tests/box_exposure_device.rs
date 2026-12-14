@@ -81,6 +81,7 @@ fn rects(w: i64, h: i64, count: usize, seed: u64) -> Vec<[i64; 4]> {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_card_counts_every_rectangle_as_the_host_does() {
     let ctx = Context::new(0).expect("a card");
     let stream = Stream::new(&ctx).expect("stream");

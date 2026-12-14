@@ -36,6 +36,8 @@ name = "device_launch_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
+gpu_parity = { path = "../gpu_parity" }
 # Puts the inputs on the card for the launched batches (`tests/device_launch_gpu.rs`).
 cudakit.workspace = true
 safetensors.workspace = true

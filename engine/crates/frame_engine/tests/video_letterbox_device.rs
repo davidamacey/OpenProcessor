@@ -211,6 +211,7 @@ const SIZES: [(u32, u32); 4] = [(101, 57), (640, 360), (1280, 720), (1921, 1081)
 /// The object detector's canvas, square and rect, with both filters the photo path and the video
 /// use for it.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn object_canvases_equal_the_two_pass_bytes_on_nv12_and_p016_square_and_rect_in_every_turn() {
     let mut rig = Rig::new();
     for format in [PixelFormat::Nv12, PixelFormat::P016] {
@@ -239,6 +240,7 @@ fn object_canvases_equal_the_two_pass_bytes_on_nv12_and_p016_square_and_rect_in_
 
 /// The face detector's whole-frame pass at the top-left of a zero-filled input, square and rect.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn face_inputs_equal_the_two_pass_bytes() {
     let mut rig = Rig::new();
     for coded in SIZES {
@@ -261,6 +263,7 @@ fn face_inputs_equal_the_two_pass_bytes() {
 
 /// A batch of passes: each pass its own canvas of one input, written by one launch.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_batch_of_face_passes_equals_the_two_pass_bytes() {
     let mut rig = Rig::new();
     let frame = rig.shown(PixelFormat::Nv12, (1280, 720), 0, 0x00DD_BA11);
@@ -283,6 +286,7 @@ fn a_batch_of_face_passes_equals_the_two_pass_bytes() {
 
 /// The two detectors' inputs of one frame written by a single launch, as the video submits them.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn both_detectors_inputs_of_a_frame_in_one_launch_equal_the_two_pass_bytes() {
     let mut rig = Rig::new();
     let frame = rig.shown(PixelFormat::P016, (1920, 1080), 0, 0xC0FF_EE00_1234_5678);
@@ -358,6 +362,7 @@ fn both_detectors_inputs_of_a_frame_in_one_launch_equal_the_two_pass_bytes() {
 
 /// An input that is not whole canvases is refused before anything is queued.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn an_input_the_kernel_cannot_write_whole_is_refused() {
     let mut rig = Rig::new();
     let frame = rig.shown(PixelFormat::Nv12, (640, 360), 0, 7);

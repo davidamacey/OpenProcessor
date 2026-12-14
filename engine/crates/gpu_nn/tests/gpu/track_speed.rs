@@ -219,14 +219,13 @@ fn time_localising(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_track_kernels_time_on_the_shipped_shapes() -> Result<(), Error> {
-    if std::env::var_os("OP_TRACK_BENCH").is_none_or(|value| value != "1") {
-        eprintln!("skipping: set OP_TRACK_BENCH=1 to time the kernels");
-        return Ok(());
-    }
-    let Some(rt) = open()? else {
-        return Ok(());
-    };
+    let _ = gpu_parity::inputs::required(
+        "OP_TRACK_BENCH",
+        "1 to time the kernels (a measurement, not a check)",
+    );
+    let rt = open()?;
     let kernels = Track::load(&rt)?;
     let stream = rt.stream();
     let frame_bytes: Vec<u8> = values(SIZE.0 * SIZE.1 * 3, 5, 0.0, 255.0)

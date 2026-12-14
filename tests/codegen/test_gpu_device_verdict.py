@@ -1,0 +1,121 @@
+"""The verdict of a device-test run fails on every way a test can pass without running."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / 'scripts' / 'test' / 'gpu_device_verdict.py'
+
+
+def _run(tmp_path: Path, suites: dict[str, str], package: str = 'zz', *extra: str):
+    """One package's report; ``suites`` maps a suite name to the XML inside it."""
+    junit = tmp_path / 'junit.xml'
+    body = ''.join(f'<testsuite name="{name}">{xml}</testsuite>' for name, xml in suites.items())
+    junit.write_text(f'<testsuites>{body}</testsuites>')
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), f'{package}={junit}', *extra],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _device(xml: str) -> dict[str, str]:
+    return {'zz::t': xml}
+
+
+def test_a_clean_run_passes(tmp_path):
+    done = _run(tmp_path, _device('<testcase name="a"/>'))
+    assert done.returncode == 0, done.stdout
+    assert '1 test(s)' in done.stdout
+
+
+def test_a_missing_input_is_listed_as_not_run_and_fails(tmp_path):
+    body = '<testcase name="a"><failure message="missing input OP_REAL_INPUT: a file of inputs"/></testcase>'
+    done = _run(tmp_path, _device(body))
+    assert done.returncode == 1
+    assert 'NOT RUN: missing input OP_REAL_INPUT: a file of inputs' in done.stdout
+
+
+def test_a_failed_test_fails(tmp_path):
+    done = _run(tmp_path, _device('<testcase name="a"><failure message="boom"/></testcase>'))
+    assert done.returncode == 1
+    assert 'FAILED: zz::t a' in done.stdout
+
+
+def test_a_skipped_test_fails(tmp_path):
+    done = _run(tmp_path, _device('<testcase name="a"><skipped/></testcase>'))
+    assert done.returncode == 1
+    assert 'SKIPPED (not run)' in done.stdout
+
+
+def test_the_tests_of_another_package_listed_as_skipped_are_not_findings(tmp_path):
+    suites = {
+        **_device('<testcase name="a"/>'),
+        'gpu_nn::kernels': '<testcase name="b"><skipped/></testcase>',
+    }
+    assert _run(tmp_path, suites).returncode == 0
+
+
+def test_a_test_carved_out_to_another_tier_is_not_a_finding_but_any_other_skip_is(tmp_path):
+    suites = _device('<testcase name="writer"><skipped/></testcase><testcase name="a"/>')
+    assert _run(tmp_path, suites, 'zz', '--carved', 'writer').returncode == 0
+    other = _device(
+        '<testcase name="writer"><skipped/></testcase><testcase name="b"><skipped/></testcase>'
+    )
+    done = _run(tmp_path, other, 'zz', '--carved', 'writer')
+    assert done.returncode == 1
+    assert 'SKIPPED (not run): zz::t b' in done.stdout
+
+
+def test_a_harness_only_run_carves_out_everything_but_the_writers(tmp_path):
+    suites = _device('<testcase name="writer"/><testcase name="a"><skipped/></testcase>')
+    assert _run(tmp_path, suites, 'zz', '--carved-except', 'writer').returncode == 0
+
+
+def test_a_passed_test_that_printed_skipping_fails(tmp_path):
+    done = _run(
+        tmp_path,
+        _device('<testcase name="a"><system-err>skipping: no card</system-err></testcase>'),
+    )
+    assert done.returncode == 1
+    assert 'PASSED BY RETURNING EARLY' in done.stdout
+
+
+def test_a_gated_target_left_out_fails(tmp_path):
+    # yolors' `device_gpu` has required-features; a report without it is a build that left it out.
+    done = _run(tmp_path, {'yolors::other': '<testcase name="a"/>'}, 'yolors')
+    assert done.returncode == 1
+    assert 'TARGET LEFT OUT: yolors::device_gpu' in done.stdout
+
+
+def test_a_run_with_no_test_fails(tmp_path):
+    assert _run(tmp_path, {'zz::t': ''}).returncode == 1
+
+
+def test_the_reports_merge_into_one_file_of_the_packages_own_suites(tmp_path):
+    first, second = tmp_path / 'a.xml', tmp_path / 'b.xml'
+    first.write_text(
+        '<testsuites><testsuite name="p::x"><testcase name="a"/></testsuite>'
+        '<testsuite name="q::y"><testcase name="z"><skipped/></testcase></testsuite></testsuites>'
+    )
+    second.write_text(
+        '<testsuites><testsuite name="q::y"><testcase name="b"/></testsuite></testsuites>'
+    )
+    out = tmp_path / 'all.xml'
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), f'p={first}', f'q={second}', '--merge-out', str(out)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout
+    cases = {
+        (s.get('name'), c.get('name')) for s in ET.parse(out).getroot().iter('testsuite') for c in s
+    }
+    assert cases == {('p::x', 'a'), ('q::y', 'b')}

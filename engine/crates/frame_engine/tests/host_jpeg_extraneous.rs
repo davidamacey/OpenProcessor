@@ -38,10 +38,22 @@ fn extra_bytes_before_a_restart_marker_are_skipped_and_the_pixels_are_the_clean_
 #[test]
 #[ignore = "needs a Samsung DNG preview named by OP_TEST_SAMSUNG_PREVIEW"]
 fn a_real_samsung_preview_decodes_on_the_host() {
-    let path = std::env::var("OP_TEST_SAMSUNG_PREVIEW").expect("OP_TEST_SAMSUNG_PREVIEW");
-    let (w, h, rgb) = decoded(&std::fs::read(path).expect("the preview")).expect("decodes");
+    let path = gpu_parity::inputs::required(
+        "OP_TEST_SAMSUNG_PREVIEW",
+        "a Samsung preview JPEG with extraneous bytes",
+    );
+    let data = std::fs::read(path).expect("the preview");
+    // The size the photo declares upright (the admission reads it from the file's own header, EXIF turn
+    // included), not a literal: the wired preview is portrait and another sample may be landscape.
+    let declared = admit(&data, 100.0).expect("admitted").photo_size;
+    let (w, h, rgb) = decoded(&data).expect("decodes");
     assert_eq!(rgb.len(), w as usize * h as usize * 3);
-    assert_eq!((w, h), (8160, 6120));
+    assert_eq!(
+        (w, h),
+        declared,
+        "the decoded frame is the size the file declares"
+    );
+    assert!(w.min(h) > 0, "a frame with pixels");
 }
 
 #[test]

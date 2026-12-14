@@ -46,6 +46,8 @@ name = "device_planted_overflow_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
+gpu_parity = { path = "../gpu_parity" }
 # Puts an image on the card for the `run_from_device` legs (`tests/device_gpu.rs`, `tests/device_launch_gpu.rs`).
 cudakit.workspace = true
 safetensors.workspace = true

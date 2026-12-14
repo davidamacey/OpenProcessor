@@ -41,14 +41,10 @@ const PRELU_CONVS: &[(&str, usize, usize, usize)] = &[
 /// Plan 12 K2 (a): the convolution with the slopes in its epilogue equals the convolution followed by
 /// the separate `PReLU` launch, on every tile and at batch 1, 8 and 32.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_prelu_epilogue_is_the_conv_and_the_prelu_launch_on_every_tile() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(conv) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let conv = ConvMma::load(&runtime)?;
     let layers = Layers::load(&runtime)?;
     let stream = runtime.stream();
     let mut compared = 0;
@@ -155,18 +151,14 @@ const GATES: &[(&str, usize, usize, usize, usize, usize)] = &[
 /// Plan 12 K2 (c): the gate in one launch equals the pool launch and the two tensor-core convolutions of the
 /// unfused program on every tile at batch 1, 8 and 32, and stays within one FP16 step of the host emulation.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 #[expect(
     clippy::too_many_lines,
     reason = "one device case per shape and batch: the operands, the fused launch and the unfused one on every tile"
 )]
 fn the_squeeze_excite_gate_is_the_pool_and_the_two_convolutions_bit_for_bit() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
-    let Ok(conv) = ConvMma::load(&runtime) else {
-        eprintln!("skipping: the convmma kernels need compute capability 8.0");
-        return Ok(());
-    };
+    let runtime = open()?;
+    let conv = ConvMma::load(&runtime)?;
     let ocr = Ocr16::load(&runtime)?;
     let stream = runtime.stream();
     let mut compared = 0;
@@ -600,10 +592,9 @@ fn compare_pair(launch: (&Layers, &Arc<CudaStream>), case: &PairCase<'_>) -> Res
 /// `convmma_dw_f16` (the second reading the first's FP16 result) at batch 1, 8 and 32, for the dynamic
 /// tanh's activations and others, and stays within one FP16 step of the host emulation.
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_pointwise_depthwise_pair_is_the_two_launches_bit_for_bit() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let layers = Layers::load(&runtime)?;
     let stream = runtime.stream();
     let mut compared = 0;

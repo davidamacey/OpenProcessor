@@ -4,13 +4,16 @@
 //! probability per step written for `judge.py` to compare (boxes by IoU, text line by line).
 //! Not a pass/fail test of its own: it needs `OP_FP16_SET` (the set's folder), `OP_FP16_OUT`,
 //! `OP_REAL_DET_DIR`, `OP_REAL_REC_DIR` (converted `model.json` + `model.safetensors` folders)
-//! and `CUDAKIT_REQUIRE_GPU=1`; it returns at once without them. Release mode, GPU 1 only:
+//! and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails ("not run: missing input ...") without
+//! them. Release mode, GPU 1 only:
 //!
 //! `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 CUDAKIT_REQUIRE_GPU=1 OP_FP16_SET=.. \
 //!  OP_FP16_OUT=.. OP_REAL_DET_DIR=.. OP_REAL_REC_DIR=.. cargo test -p ppocr_rs --features kernels \
-//!  --release --test fp16_real_gpu -- --nocapture`
+//!  --release --test fp16_real_gpu -- --ignored --nocapture`
 
-use std::path::{Path, PathBuf};
+mod common;
+
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -94,27 +97,26 @@ fn write_best(path: &Path, (classes, probs): (&[u32], &[f32])) {
     std::fs::write(path, bytes).expect("an output file");
 }
 
-fn var(key: &str) -> Option<PathBuf> {
-    std::env::var(key).ok().map(PathBuf::from)
-}
-
 #[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
 fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
-    let (Some(set), Some(out), Some(det_dir), Some(rec_dir)) = (
-        var("OP_FP16_SET"),
-        var("OP_FP16_OUT"),
-        var("OP_REAL_DET_DIR"),
-        var("OP_REAL_REC_DIR"),
-    ) else {
-        eprintln!("skipping: set OP_FP16_SET, OP_FP16_OUT, OP_REAL_DET_DIR, OP_REAL_REC_DIR");
-        return;
-    };
-    if std::env::var("CUDAKIT_REQUIRE_GPU").is_ok_and(|v| v == "1") {
-        std::fs::create_dir_all(&out).expect("the output folder");
-    } else {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return;
-    }
+    let (set, out, det_dir, rec_dir) = (
+        gpu_parity::inputs::required_path(
+            "OP_FP16_SET",
+            "the folder of the OCR check set (manifest.json)",
+        ),
+        gpu_parity::inputs::required_path(
+            "OP_FP16_OUT",
+            "the folder the FP16 outputs are written to",
+        ),
+        gpu_parity::inputs::required_path("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
+        gpu_parity::inputs::required_path(
+            "OP_REAL_REC_DIR",
+            "a converted PP-OCR recogniser folder",
+        ),
+    );
+    gpu_parity::inputs::require_gpu_switch();
+    std::fs::create_dir_all(&out).expect("the output folder");
     let listing: Set =
         serde_json::from_slice(&std::fs::read(set.join("manifest.json")).expect("manifest.json"))
             .expect("a set manifest");

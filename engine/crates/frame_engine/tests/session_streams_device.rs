@@ -10,6 +10,7 @@ use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn each_session_gets_a_runtime_and_a_stream_of_its_own() {
     let metrics = Metrics::new();
     let first = Arc::new(open_runtime(0, Options::default()).expect("the first runtime"));
@@ -24,6 +25,7 @@ fn each_session_gets_a_runtime_and_a_stream_of_its_own() {
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_runtime_whose_session_is_gone_is_the_next_sessions() {
     let metrics = Metrics::new();
     let first = Arc::new(open_runtime(0, Options::default()).expect("the first runtime"));

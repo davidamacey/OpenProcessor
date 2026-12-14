@@ -12,9 +12,9 @@
 //! `session_streams` test.)
 //!
 //! Pending wave run: needs `--features kernels`, `CUDAKIT_REQUIRE_GPU=1`, `OP_REAL_MODEL_DIR` (a
-//! converted SCRFD 10G) and `OP_REAL_INPUT` (`n * 3 * 640 * 640` planar `uint8` bytes); without them
-//! it returns at once.
-//! `CUDAKIT_REQUIRE_GPU=1 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 cargo test -p faces_rs --features kernels --test device_launch_gpu -- --nocapture`
+//! converted SCRFD 10G) and `OP_REAL_INPUT` (`n * 3 * 640 * 640` planar `uint8` bytes); the tests are
+//! `#[ignore]`d and a missing one fails them ("not run: missing input ...").
+//! `CUDAKIT_REQUIRE_GPU=1 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 cargo test -p faces_rs --features kernels --test device_launch_gpu -- --ignored --nocapture`
 
 mod common;
 
@@ -54,14 +54,17 @@ struct Real {
     source: Vec<u8>,
 }
 
-fn real() -> Option<Real> {
-    let (Some(dir), Some(input)) = (
-        std::env::var_os("OP_REAL_MODEL_DIR"),
-        std::env::var_os("OP_REAL_INPUT"),
-    ) else {
-        eprintln!("skipping: set OP_REAL_MODEL_DIR and OP_REAL_INPUT");
-        return None;
-    };
+fn real() -> Real {
+    let (dir, input) = (
+        gpu_parity::inputs::required(
+            "OP_REAL_MODEL_DIR",
+            "a converted model folder (model.json and model.safetensors)",
+        ),
+        gpu_parity::inputs::required(
+            "OP_REAL_INPUT",
+            "a file of planar uint8 inputs for the model",
+        ),
+    );
     let dir = PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = ScrfdSpec::from_manifest(&manifest).expect("the architecture");
@@ -70,12 +73,12 @@ fn real() -> Option<Real> {
         !source.is_empty() && source.len().is_multiple_of(3 * HW.0 * HW.1),
         "whole images of {HW:?}"
     );
-    Some(Real {
+    Real {
         dir,
         manifest,
         spec,
         source,
-    })
+    }
 }
 
 /// The session of the real detector at `precision` with the compact read `(floor, cap)`, its stem
@@ -360,9 +363,10 @@ const FLOOR: f32 = 0.2;
 const CAP: usize = 256;
 
 #[test]
+#[ignore = "needs a card, OP_REAL_MODEL_DIR and OP_REAL_INPUT"]
 fn launched_compact_and_full_reads_answer_the_one_at_a_time_run_to_the_bit() {
-    let Some(real) = real() else { return };
-    let Some(card) = card() else { return };
+    let real = real();
+    let card = card();
     for precision in [Precision::Fp32, Precision::Fp16] {
         let mut session = open(&card, &real, (precision, false), (FLOOR, CAP));
         for batch in BATCHES {
@@ -395,9 +399,10 @@ fn launched_compact_and_full_reads_answer_the_one_at_a_time_run_to_the_bit() {
 }
 
 #[test]
+#[ignore = "needs a card, OP_REAL_MODEL_DIR and OP_REAL_INPUT"]
 fn a_launched_compact_read_above_its_cap_reads_the_image_whole_from_its_own_pass() {
-    let Some(real) = real() else { return };
-    let Some(card) = card() else { return };
+    let real = real();
+    let card = card();
     let mut whole = 0;
     for precision in [Precision::Fp32, Precision::Fp16] {
         // a floor this low and a cap of 2 put most images above the cap

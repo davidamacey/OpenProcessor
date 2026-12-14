@@ -88,10 +88,9 @@ fn run(
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn the_kept_rows_are_the_oracles_rows_when_they_fit_the_cap() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Norm::load(&runtime)?;
     // Rows past one block, a width past a warp, a key not in the first column.
     for (shape, key, floor, seed) in [
@@ -162,11 +161,10 @@ fn the_kept_rows_are_the_oracles_rows_when_they_fit_the_cap() -> Result<(), Erro
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn past_the_cap_the_count_is_still_exact_and_the_rows_are_distinct_kept_rows() -> Result<(), Error>
 {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Norm::load(&runtime)?;
     let shape = RowsShape {
         batch: 2,
@@ -201,10 +199,9 @@ fn past_the_cap_the_count_is_still_exact_and_the_rows_are_distinct_kept_rows() -
 }
 
 #[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn a_launch_that_cannot_be_read_is_refused() -> Result<(), Error> {
-    let Some(runtime) = open()? else {
-        return Ok(());
-    };
+    let runtime = open()?;
     let kernel = Norm::load(&runtime)?;
     let stream = runtime.stream();
     let shape = RowsShape {
