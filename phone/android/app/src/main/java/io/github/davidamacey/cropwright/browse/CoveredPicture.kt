@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -33,16 +34,18 @@ private const val BLUR_BOX_DIVISOR = 3f
  * A picture of [aspect] (width over height) shown fitted in this composable's frame, with the served blur and cover
  * drawn over it: [content] is the picture itself. While [cover] says the boxes are not all known, the picture is not
  * drawn at all, only a placeholder. It draws what is served and decides nothing; the stored bytes are untouched. A
- * blur needs Android 12; on an older system it is drawn as an opaque cover.
+ * blur needs Android 12; on an older system it is drawn as an opaque cover. With [fill] the picture is shown filling
+ * the frame and cropped (a grid tile), and the boxes follow the crop.
  */
 @Composable
 fun CoveredPicture(
   cover: PhotoCover,
   aspect: Double,
   modifier: Modifier = Modifier,
+  fill: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  BoxWithConstraints(modifier) {
+  BoxWithConstraints(modifier.clipToBounds()) {
     val boxes = (cover as? PhotoCover.Served)?.boxes
     if (cover.coversWhole || boxes == null) {
       CoverPlaceholder(Modifier.fillMaxSize())
@@ -51,7 +54,8 @@ fun CoveredPicture(
       val density = LocalDensity.current
       val frameWidth = maxWidth
       val frameHeight = maxHeight
-      coverRects(boxes, aspect, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()).forEach { rect ->
+      val frame = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+      coverRects(boxes, aspect, frame.width, frame.height, fill).forEach { rect ->
         val place = Modifier.offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
         val size = with(density) { Modifier.size(rect.width.toDp(), rect.height.toDp()) }
         if (rect.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

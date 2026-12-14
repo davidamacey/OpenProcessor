@@ -89,4 +89,27 @@ class PhotoCoverTest {
     val rects = coverRects(listOf(box(0.5, 0.5, 0.5, 0.9)), aspect = 1.0, frameWidth = 100f, frameHeight = 100f)
     assertEquals(listOf(CoverRect(0f, 0f, 100f, 100f, blur = false)), rects)
   }
+
+  @Test
+  fun aWidePictureFillingASquareTileIsCroppedAtTheSidesAndTheBoxFollowsTheCrop() {
+    // A 2:1 picture filling a 100 x 100 tile is 200 x 100 and starts 50 to the left of the tile.
+    val rects =
+      coverRects(listOf(box(0.25, 0.0, 0.75, 1.0)), aspect = 2.0, frameWidth = 100f, frameHeight = 100f, fill = true)
+    assertEquals(listOf(CoverRect(left = 0f, top = 0f, width = 100f, height = 100f, blur = false)), rects)
+  }
+
+  @Test
+  fun aBoxInTheCroppedAwayPartOfATileLiesOutsideTheTile() {
+    val rects =
+      coverRects(listOf(box(0.0, 0.0, 0.25, 1.0)), aspect = 2.0, frameWidth = 100f, frameHeight = 100f, fill = true)
+    assertEquals(listOf(CoverRect(left = -50f, top = 0f, width = 50f, height = 100f, blur = false)), rects)
+  }
+
+  @Test
+  fun aTallPictureFillingASquareTileIsCroppedAtTheTopAndBottom() {
+    // A 1:2 picture filling a 100 x 100 tile is 100 x 200 and starts 50 above the tile.
+    val rects =
+      coverRects(listOf(box(0.0, 0.25, 1.0, 0.75)), aspect = 0.5, frameWidth = 100f, frameHeight = 100f, fill = true)
+    assertEquals(listOf(CoverRect(left = 0f, top = 0f, width = 100f, height = 100f, blur = false)), rects)
+  }
 }

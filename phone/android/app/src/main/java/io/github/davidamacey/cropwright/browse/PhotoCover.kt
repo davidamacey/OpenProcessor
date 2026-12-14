@@ -36,20 +36,23 @@ data class CoverRect(
 )
 
 /**
- * The rectangles for [boxes] of a picture of [aspect] (width over height) shown fitted and centred in a frame of
- * [frameWidth] by [frameHeight]. A picture whose shape is unknown is covered whole.
+ * The rectangles for [boxes] of a picture of [aspect] (width over height) shown centred in a frame of [frameWidth] by
+ * [frameHeight]: fitted whole, or with [fill] filling the frame and cropped (a grid tile), where the rectangles may
+ * reach outside the frame. A picture whose shape is unknown is covered whole.
  */
 fun coverRects(
   boxes: List<CoverBox>,
   aspect: Double,
   frameWidth: Float,
   frameHeight: Float,
+  fill: Boolean = false,
 ): List<CoverRect> {
   val whole = listOf(CoverRect(0f, 0f, frameWidth, frameHeight, blur = false))
   if (!aspect.isFinite() || aspect <= 0.0 || frameWidth <= 0f || frameHeight <= 0f) return whole
   val frameAspect = frameWidth.toDouble() / frameHeight
-  val pictureWidth = if (frameAspect > aspect) frameHeight * aspect else frameWidth.toDouble()
-  val pictureHeight = if (frameAspect > aspect) frameHeight.toDouble() else frameWidth / aspect
+  val heightBound = (frameAspect > aspect) != fill
+  val pictureWidth = if (heightBound) frameHeight * aspect else frameWidth.toDouble()
+  val pictureHeight = if (heightBound) frameHeight.toDouble() else frameWidth / aspect
   val originX = (frameWidth - pictureWidth) / 2
   val originY = (frameHeight - pictureHeight) / 2
   return boxes.map { box ->

@@ -81,11 +81,15 @@ fun PhotoGrid(
   }
 }
 
-/** One photo as a square: its ThumbHash at once, its thumbnail when the core has it, a badge for a video. */
+/**
+ * One photo as a square: its ThumbHash at once, its thumbnail when the core has it, a badge for a video. What the
+ * server said to cover is drawn over the picture (the whole tile while it is unknown or pending); the badges stay.
+ */
 @Composable
 fun PhotoTile(
   photo: Photo?,
   loader: PictureLoader,
+  cover: PhotoCover,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -101,14 +105,16 @@ fun PhotoTile(
       .clickable(onClickLabel = stringResource(R.string.tile_open), onClick = onClick)
       .semantics { contentDescription = description },
   ) {
-    PictureLayers(
-      photo.imageId,
-      photo.thumbhash,
-      PictureKind.THUMBNAIL,
-      loader,
-      ContentScale.Crop,
-      Modifier.fillMaxSize(),
-    )
+    CoveredPicture(cover, photo.aspect, Modifier.fillMaxSize(), fill = true) {
+      PictureLayers(
+        photo.imageId,
+        photo.thumbhash,
+        PictureKind.THUMBNAIL,
+        loader,
+        ContentScale.Crop,
+        Modifier.fillMaxSize(),
+      )
+    }
     if (photo.media == PhotoMedia.VIDEO) {
       VideoBadge(photo.durationS, Modifier.align(Alignment.BottomEnd))
     }

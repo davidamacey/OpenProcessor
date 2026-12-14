@@ -67,7 +67,10 @@ fun GridScreen(
     sections = model.sections,
     onRefresh = model::refresh,
     onOpen = { viewing = it },
-    tile = { photo, onClick -> PhotoTile(photo, browse.loader, onClick) },
+    tile = { photo, onClick ->
+      val cover by browse.covers.coverFor(photo?.imageId)
+      PhotoTile(photo, browse.loader, cover, onClick)
+    },
     modifier = modifier,
     onBack = onBack,
   )
