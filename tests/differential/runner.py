@@ -13,6 +13,10 @@ code is 0 only when nothing differed and nothing is missing: 1 on any difference
 case, any transport error, generation error, fixture error or schema failure; 2 when the run cannot start
 (a family name that does not exist, ``families.toml`` not covering the contracts, nothing in scope).
 
+Both stacks are called with their owner's key (`OP_DIFF_REFERENCE_KEY`, `OP_DIFF_CANDIDATE_KEY`, read from the
+environment, never from the command line): every route but the public ones needs a signed-in caller, and two stacks that both
+answer 401 would otherwise "agree". A 401 from either stack is an `unauthorized` case and fails the run.
+
 The stacks must be disposable: a write operation is sent like any other, and ``DELETE`` last in each
 family, so a project seen by the fixtures provider can be gone afterwards. ``--dry-run`` generates the
 cases and sends nothing; it is how "every operation has cases" is checked without a stack.
@@ -48,6 +52,8 @@ if TYPE_CHECKING:
 READS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 FIRST_DIFFERENCES = 5
 MAX_FINDINGS = 20
+UNAUTHORIZED = 401
+KEY_VARS = ('OP_DIFF_REFERENCE_KEY', 'OP_DIFF_CANDIDATE_KEY')
 
 
 class ConfigError(Exception):
@@ -83,6 +89,7 @@ class Tally:
     different: int = 0
     transport_errors: int = 0
     schema_failures: int = 0
+    unauthorized: int = 0
 
 
 @dataclass
@@ -108,6 +115,7 @@ class Summary:
             and not self.total('different')
             and not self.total('transport_errors')
             and not self.total('schema_failures')
+            and not self.total('unauthorized')
         )
 
     def asdict(self) -> dict[str, Any]:
@@ -139,6 +147,7 @@ class Summary:
                 'different': self.total('different'),
                 'transport_errors': self.total('transport_errors'),
                 'schema_failures': self.total('schema_failures'),
+                'unauthorized': self.total('unauthorized'),
             },
             'families': {name: vars(t) for name, t in sorted(self.tallies.items())},
             'fixtures': {'errors': self.fixture_errors, 'notes': self.fixture_notes},
@@ -356,7 +365,10 @@ def run_case(
         'candidate': answers[1].asdict(),
     }
     differences: list[compare.Difference] = []
-    if answers[0].observed is None or answers[1].observed is None:
+    if any(a.response is not None and a.response.status_code == UNAUTHORIZED for a in answers):
+        record['outcome'] = 'unauthorized'
+        tally.unauthorized += 1
+    elif answers[0].observed is None or answers[1].observed is None:
         record['outcome'] = 'error'
         tally.transport_errors += 1
     else:
@@ -384,7 +396,10 @@ def candidate_schema_failures(
 def note_finding(ctx: Context, case: cases.DiffCase, record: dict[str, Any]) -> None:
     if len(ctx.summary.findings) >= MAX_FINDINGS:
         return
-    if record['outcome'] == 'error':
+    if record['outcome'] == 'unauthorized':
+        refused = [s for s in ('reference', 'candidate') if record[s].get('status') == UNAUTHORIZED]
+        what = f'{" and ".join(refused)} answered 401: the key was missing or refused'
+    elif record['outcome'] == 'error':
         what = f'transport error: {record["reference"].get("error") or record["candidate"].get("error")}'
     elif record['differences']:
         first = record['differences'][0]
@@ -409,7 +424,7 @@ def format_summary(summary: Summary, out_path: Path | None) -> str:
         (
             f'operations {o["in_scope"]}, cases {c["total"]}: same {c["same"]}, '
             f'different {c["different"]}, transport errors {c["transport_errors"]}, '
-            f'schema failures {c["schema_failures"]}'
+            f'schema failures {c["schema_failures"]}, unauthorized {c["unauthorized"]}'
         ),
     ]
     lines += [f'NO CASES: {label}' for label in o['zero_cases']]
@@ -422,12 +437,15 @@ def format_summary(summary: Summary, out_path: Path | None) -> str:
     return '\n'.join(lines)
 
 
-def make_client(url: str, timeout: float) -> httpx.Client:
+def make_client(url: str, timeout: float, key: str | None = None) -> httpx.Client:
+    headers = {'user-agent': 'op-differential/1'}
+    if key:
+        headers['authorization'] = f'Bearer {key}'
     return httpx.Client(
         base_url=url,
         timeout=httpx.Timeout(timeout),
         follow_redirects=False,
-        headers={'user-agent': 'op-differential/1'},
+        headers=headers,
     )
 
 
@@ -499,8 +517,8 @@ def main(argv: list[str] | None = None) -> int:
             (None, None)
             if settings.dry_run
             else (
-                make_client(args.reference, args.timeout),
-                make_client(args.candidate, args.timeout),
+                make_client(args.reference, args.timeout, os.environ.get(KEY_VARS[0])),
+                make_client(args.candidate, args.timeout, os.environ.get(KEY_VARS[1])),
             )
         )
         with out_path.open('w', encoding='utf-8') as out:

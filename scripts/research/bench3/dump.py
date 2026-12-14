@@ -5,7 +5,7 @@ port; the response schema is the same at the baseline tag, v0.7.0 and v0.8). Box
 response reports, so they are in pixels like the ground truth. Class identity is the NAME: the COCO class id of a
 response is looked up in the names list, never carried on.
 
-    python -m scripts.research.bench3.dump detections --api-url http://127.0.0.1:4903 --stack C \\
+    python -m scripts.research.bench3.dump detections --api-url http://127.0.0.1:6903 --stack C \\
         --pin pin.json --images-dir imgs --instances instances_val2017.json --set-name coco_val2017_2000 \\
         --out dets_C.json [--api-key KEY | $OP_API_KEY]
 

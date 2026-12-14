@@ -370,3 +370,81 @@ def test_gate_skips_names_prints_literal_names_with_the_separator(tmp_path):
     )  # fmt: skip
     assert refused.returncode == 2
     assert 'not a literal test name' in refused.stderr
+
+
+# -- the partition and the exit codes of a round -----------------------------------------------------------------
+
+
+def test_a_test_in_two_tiers_is_red_even_when_both_ran_it(tmp_path):
+    out = round_dir(tmp_path)
+    junit(out / 'rust-host' / 'a.xml', [('op_x', 'one', 'ok', ''), ('op_x', 'two', 'ok', '')])
+    (out / 'ids_py-offline.txt').write_text('tests/test_a.py::test_x\nop_x::one\n')
+    junit(out / 'py-offline.xml', [('tests.test_a', 'test_x', 'ok', ''), ('op_x', 'one', 'ok', '')])
+    code, text = run_round(tmp_path, out)
+    assert code == 1, text
+    assert 'partition: 1 test(s) are in tiers py-offline and rust-host' in text
+
+
+def write_universe(out: Path, pytest_ids: str, nextest_ids: str) -> None:
+    (out / 'ids_universe-pytest.txt').write_text(pytest_ids)
+    (out / 'ids_universe-nextest.txt').write_text(nextest_ids)
+
+
+def test_a_collected_test_that_no_tier_selects_is_not_measured(tmp_path):
+    out = round_dir(tmp_path)
+    write_universe(
+        out, 'tests/test_a.py::test_x\ntests/test_a.py::test_lost\n', 'op_x::one\nop_x::two\n'
+    )
+    code, text = run_round(tmp_path, out, '--partition')
+    assert code == 4, text
+    assert '1 pytest test(s) are in no tier' in text
+    assert 'tests.test_a::test_lost' in text
+
+
+def test_a_rust_test_that_no_tier_selects_is_not_measured(tmp_path):
+    out = round_dir(tmp_path)
+    write_universe(out, 'tests/test_a.py::test_x\n', 'op_x::one\nop_x::two\nop_x::ignored\n')
+    code, text = run_round(tmp_path, out, '--partition')
+    assert code == 4, text
+    assert '1 nextest test(s) are in no tier' in text
+
+
+def test_a_partition_that_holds_passes(tmp_path):
+    out = round_dir(tmp_path)
+    write_universe(out, 'tests/test_a.py::test_x\n', 'op_x::one\nop_x::two\n')
+    assert run_round(tmp_path, out, '--partition')[0] == 0
+
+
+def test_the_partition_is_not_proven_without_the_universe_of_a_full_round(tmp_path):
+    code, text = run_round(tmp_path, round_dir(tmp_path), '--partition')
+    assert code == 4
+    assert 'partition not proven: ids_universe-pytest.txt was not written' in text
+
+
+def test_a_runner_that_exited_non_zero_over_a_clean_report_is_red(tmp_path):
+    out = round_dir(tmp_path)
+    status = tmp_path / 'status.tsv'
+    status.write_text('py-offline\t3\ta\tb\nrust-host\t0\ta\tb\n')
+    code, text = run_round(tmp_path, out, '--status', str(status))
+    assert code == 1, text
+    assert 'py-offline: the runner exited 3 but its report shows no failure' in text
+
+
+def test_the_last_status_line_of_a_tier_counts(tmp_path):
+    out = round_dir(tmp_path)
+    status = tmp_path / 'status.tsv'
+    status.write_text('py-offline\t3\ta\tb\npy-offline\t0\ta\tb\n')
+    assert run_round(tmp_path, out, '--status', str(status))[0] == 0
+
+
+def test_the_tree_after_the_round_must_be_clean_too(tmp_path):
+    out = round_dir(tmp_path)
+    head = tmp_path / 'head.txt'
+    head.write_text('abc123 subject\ndirty: 0\ndirty-after: 2\n')
+    code, text = run_round(tmp_path, out, '--head-file', str(head), '--require-clean')
+    assert code == 1
+    assert 'dirty-after: 2' in text
+
+
+def test_a_playwright_tier_must_record_its_ids_like_a_pytest_one():
+    assert 'playwright' in gv.IDS_REQUIRED_KINDS

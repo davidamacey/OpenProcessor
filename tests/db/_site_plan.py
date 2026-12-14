@@ -1,26 +1,40 @@
-"""Plans of the statement a repository function or a query builder really sends (never a copy of its text).
+"""Plans of the statements a repository function or a query builder really sends (never a copy of its text).
 
-``record`` runs one function of ``src/db/repos`` against a session that keeps what it is asked to run and
-answers nothing; ``plan_of`` compiles each kept statement the way the driver sends it (SQLAlchemy's psycopg
-dialect, https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlalchemy.dialects.postgresql.psycopg)
-and explains it as the application role through ``_app_plan.app_explain``, under row-level security. A changed
-statement is therefore the one planned. ``assert_plan`` then names the index a plan must use and the large
-tables it must not read in full.
+One helper, three steps. Every plan is explained as the application role (``_app_plan.app_explain``: under
+row-level security, as the product runs a statement), on a connection of the superuser.
 
-``capturing`` is the other way to the same plans, for a function that must really run (a lock, a savepoint, a
-read of its own writes): ``undone_session`` runs it in a rolled-back project transaction, the ``Capture`` keeps
-the statements SQLAlchemy sends under a label, and ``check_captured`` explains each one as the application role
-(an ``INSERT`` or ``UPDATE`` is only explained, and rolled back). A step names the index its statements must
-read (a tuple: one of them; a list: all of them; ``None``: none is expected, as for an insert of literal rows),
-and no statement may scan a table of ``large`` in full. A statement a module holds as a constant, or builds in
-a pure function, is added with ``Capture.statement``.
+1. **Get the statements.** Four ways, by what the function under test needs:
 
-A function whose later statements depend on what the earlier ones answered (a read that picks the rows it then
-writes, an ORM flush, a ``COPY`` into a staging table) cannot be recorded: ``run`` and ``run_real`` run it for
-real and keep the plan of every statement it sent. ``run`` is a session that explains each statement as the
-application role (scope and actor as the caller names them) and then runs it as the superuser in a transaction
-that is rolled back; ``run_real`` (``run_real_sync``, ``run_call``) is the application's own session, in
-``project_tx``, on the engine ``bound_async_engine`` binds, with the statements it sent explained afterwards.
+   * ``record`` / ``record_sync`` (a session that keeps what it is asked and answers nothing; nothing runs):
+     for a function whose statement does not depend on an answer. ``plan_of`` / ``plan_of_call`` compile a
+     kept statement the way the driver sends it (SQLAlchemy's psycopg dialect,
+     https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlalchemy.dialects.postgresql.psycopg)
+     and return its text plan.
+   * ``captured`` / ``captured_sync`` (the function really runs, in a transaction that is rolled back; the
+     statements SQLAlchemy sent are returned): for a function that must run (a lock, a savepoint, a read of
+     its own writes). Several steps in one rolled-back transaction, each naming the index it must read, are
+     ``capturing`` + ``undone_session`` / ``undone_sync_session`` + ``Capture.step`` (``captured`` is one step of
+     these); a statement a module holds as a constant, or builds in a pure function, is added with
+     ``Capture.statement``.
+   * ``run`` (a fake session that explains each statement and then runs it as the superuser, rolled back): for
+     a function whose later statements depend on what the earlier ones answered and that uses no ORM entity.
+   * ``run_real`` / ``run_real_sync`` / ``run_call`` (the application's own session, its rows committed): for the
+     ORM (``session.add``, ``refresh``), a ``COPY`` into a staging table, or a call that opens its own sessions.
+     Give each test its own keys.
+
+2. **Plan them.** ``check`` plans a list of statements (``captured``'s or a ``Capture`` step's) and refuses a
+   sequential scan of a table of ``never_scanned``, an index of ``indexes`` that no statement reads
+   (``a|b``: either), a wrong statement count, or more rows read than a ``bounded`` table allows; a statement
+   that calls a ``SECURITY DEFINER`` function (``op_...(``) is planned with the plans of its bodies.
+   ``check_captured`` is ``check`` for every step of a ``Capture`` (an index is a string or a tuple: one of them;
+   a list: all of them; ``None``: none is expected, as for an insert of literal rows).
+
+3. **Assert on a text plan** (``plan_of``'s, ``run``'s, ``run_real``'s): ``assert_plan`` names the indexes a plan
+   reads and the tables it never scans in full; ``reads_by_index`` asserts a table is read through an index.
+
+The seeded worlds: ``LIBRARY_SEED`` (the ``library`` fixture, 100,000 photos beside a neighbour, the tables a
+library fills; ``some`` and ``view`` read from it) is for a statement of the library; a module whose tables are
+not the library's seeds its own rows, and ``bulk_projects`` adds projects by the thousand.
 """
 
 from __future__ import annotations
@@ -33,13 +47,12 @@ import re
 import types
 import uuid
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies, binds_settings
+from _app_plan import app_explain, app_plan_with_bodies, binds_settings, rows_read
 from _library9_frame import LIBRARY_TABLES, library_frame, seed_library
 from _library_extras_seed import seed_extras
 from fixtures.seed_cache import Seed
@@ -67,6 +80,42 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+class Statement(NamedTuple):
+    """A statement as the driver got it and the values it was sent with."""
+
+    text: str
+    params: Any
+
+
+@contextmanager
+def _seqscan_off(conn: Any, small: bool) -> Iterator[None]:
+    """``small``: the table is a handful of rows whatever the install holds (settings, counters), so a planner left
+    to itself reads it with a sequential scan; read with sequential scans off, the plan shows the index the
+    statement has to use (the pattern of ``test_model_residency_plans``)."""
+    if small:
+        conn.execute('SET enable_seqscan = off')
+    try:
+        yield
+    finally:
+        if small:
+            conn.execute('RESET enable_seqscan')
+
+
+def _plan_text(
+    conn: Any,
+    statement: Statement,
+    project: uuid.UUID | str | None,
+    actor: int | None = None,
+    *,
+    small: bool = False,
+) -> str:
+    with _seqscan_off(conn, small):
+        rows = app_explain(
+            conn, 'EXPLAIN ' + statement.text, statement.params, project=project, actor=actor
+        )
+        return '\n'.join(r[0] for r in rows.fetchall())
 
 
 class _Rows:
@@ -221,20 +270,9 @@ def plan_of(
     actor: int | None = None,
     small: bool = False,
 ) -> str:
-    """The text plan of ``statement`` as the application role (``project`` bound, or the deployment scope).
-
-    ``small``: the table is one page whatever the install holds (a handful of settings, the counters), so a planner
-    left to itself reads it with a sequential scan; the plan is read with sequential scans off, which shows the index
-    the statement has to use (the pattern of ``test_model_residency_plans``)."""
-    sql, values = compiled(statement, params)
-    if small:
-        conn.execute('SET enable_seqscan = off')
-    try:
-        rows = app_explain(conn, 'EXPLAIN ' + sql, values or {}, project=project, actor=actor)
-    finally:
-        if small:
-            conn.execute('RESET enable_seqscan')
-    return '\n'.join(r[0] for r in rows.fetchall())
+    """The text plan of ``statement`` as the application role (``project`` bound, or the deployment scope);
+    ``small`` as in :func:`_seqscan_off`."""
+    return _plan_text(conn, Statement(*compiled(statement, params)), project, actor, small=small)
 
 
 def plan_of_call(
@@ -274,68 +312,85 @@ def assert_plan(
         assert f'Seq Scan on {table}' not in plan, f'{table} is read in full:\n{plan}'
 
 
-_DEFINER_CALL = re.compile(r'\bop_\w+\(')
+# --- the function really runs, in a transaction that is rolled back (captured) ---
+
 _VERBS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'WITH')
+"""What is planned: a transaction's own statements (a savepoint, a statement timeout, a rollback) are not."""
+_DEFINER_CALL = re.compile(r'\bop_\w+\(')
 
 
 class _RollBackError(Exception):
     """Raised at the end of a block to roll its transaction back."""
 
 
-@dataclass
+Index = str | tuple[str, ...] | list[str] | None
+"""What a step must read: a name or a tuple (one of them), a list (all of them), ``None`` (no index)."""
+
+
 class Capture:
-    """The statements captured per labelled step."""
+    """The statements SQLAlchemy sent, per labelled step."""
 
-    steps: dict[str, list[tuple[str, Any]]] = field(default_factory=dict)
-    expected: dict[str, str | tuple[str, ...] | list[str] | None] = field(default_factory=dict)
-    _label: str | None = None
+    def __init__(self, skip: tuple[str, ...] = ()) -> None:
+        self.steps: dict[str, list[Statement]] = {}
+        self.expected: dict[str, Index] = {}
+        self._label: str | None = None
+        self.skip = skip
 
-    def step(self, name: str, index: str | tuple[str, ...] | list[str] | None) -> None:
+    def step(self, name: str, index: Index) -> None:
         """Statements sent from now on belong to ``name``, which must read ``index``."""
         self._label = name
         self.expected[name] = index
         self.steps.setdefault(name, [])
 
-    def statement(
-        self, name: str, index: str | tuple[str, ...] | list[str] | None, sql: Any, params: Any
-    ) -> None:
+    def statement(self, name: str, index: Index, sql: Any, params: Any) -> None:
         """A statement the module holds as a constant or builds in a pure function (``text(...)`` or its
         string, ``:name`` binds), explained as it is with ``params``."""
         self.step(name, index)
-        self.steps[name].append(compiled(str(sql).replace('%', '%%'), params))
+        self.steps[name].append(Statement(*compiled(str(sql).replace('%', '%%'), params)))
+
+    @property
+    def statements(self) -> list[Statement]:
+        """Every statement of every step, in the order they were sent."""
+        return [s for found in self.steps.values() for s in found]
 
     def _capture(
-        self, _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
+        self, _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, many: bool
     ) -> None:
         if self._label is None or binds_settings(statement):
             return
         if not statement.lstrip().upper().startswith(_VERBS):
             return
-        if isinstance(parameters, list | tuple) and parameters and isinstance(parameters[0], dict):
+        if any(s in statement for s in self.skip):
+            return
+        if many and isinstance(parameters, list | tuple) and parameters:
             parameters = parameters[0]
-        self.steps[self._label].append((statement, parameters))
+        self.steps[self._label].append(Statement(statement, parameters))
 
 
 @contextmanager
-def capturing() -> Iterator[Capture]:
-    capture = Capture()
-    event.listen(Engine, 'before_cursor_execute', capture._capture)
+def capturing(engine: Engine | None = None, *, skip: tuple[str, ...] = ()) -> Iterator[Capture]:
+    """Keep the statements ``engine`` (every engine by default) sends, per :meth:`Capture.step`; a statement
+    that holds a text of ``skip`` is left out (one over a temporary table cannot be planned from another
+    connection)."""
+    capture = Capture(skip)
+    target = engine or Engine
+    event.listen(target, 'before_cursor_execute', capture._capture)
     try:
         yield capture
     finally:
-        event.remove(Engine, 'before_cursor_execute', capture._capture)
+        event.remove(target, 'before_cursor_execute', capture._capture)
 
 
 @asynccontextmanager
-async def undone_session(project: uuid.UUID | None) -> AsyncIterator[AsyncSession]:
+async def undone_session(
+    project: uuid.UUID | str | None, *, reason: str = 'plan test'
+) -> AsyncIterator[AsyncSession]:
     """A session in ``project``'s transaction (the deployment scope for ``None``) that is rolled back at
     the end of the block: a writer runs for its statements and leaves the seeded rows as they were."""
     try:
         async with async_session_factory()() as session:
             scoped = (
-                deployment_tx(session, 'plan test')
-                if project is None
-                else project_tx(session, project)
+                deployment_tx(session, reason) if project is None else project_tx(session, project)
             )
             async with scoped:
                 yield session
@@ -344,81 +399,55 @@ async def undone_session(project: uuid.UUID | None) -> AsyncIterator[AsyncSessio
         return
 
 
-def _nodes(plan: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
+@contextmanager
+def undone_sync_session(
+    engine: Engine, project: uuid.UUID | str | None, *, reason: str = 'plan test'
+) -> Iterator[OrmSession]:
+    """:func:`undone_session` for a function that takes a synchronous session (the workers' own), on ``engine``
+    (``pg.engine('app')``)."""
+    try:
+        with OrmSession(engine) as session:
+            scoped = (
+                sync_deployment_tx(session, reason)
+                if project is None
+                else sync_project_tx(session, project)
+            )
+            with scoped:
+                yield session
+                raise _RollBackError
+    except _RollBackError:
+        return
 
 
-def explain_problems(
-    conn: psycopg.Connection[Any],
-    capture: Capture,
+async def captured(
+    call: Any, project: uuid.UUID | str | None = None, *, reason: str = 'plan test'
+) -> list[Statement]:
+    """The statements ``await call(session)`` sends in a transaction that is rolled back.
+
+    ``project`` binds that project (``project_tx``); ``None`` is the deployment scope."""
+    with capturing() as capture:
+        capture.step('call', None)
+        async with undone_session(project, reason=reason) as session:
+            await call(session)
+    return capture.statements
+
+
+def captured_sync(
+    engine: Engine,
+    call: Any,
+    project: uuid.UUID | str | None = None,
     *,
-    project: uuid.UUID | None,
-    large: set[str],
-) -> list[str]:
-    """What is wrong with the plans of the recorded statements, as lines (empty: none)."""
-    found: list[str] = []
-    for name, index in capture.expected.items():
-        statements = capture.steps[name]
-        if not statements:
-            found.append(f'{name}: no statement was captured')
-            continue
-        used: set[str] = set()
-        for statement, params in statements:
-            if _DEFINER_CALL.search(statement):
-                plan = app_plan_with_bodies(conn, statement, params, project=project)
-                used |= _index_names(plan)
-                found += [
-                    f'{name}: sequential scan of {t}' for t in large if f'Seq Scan on {t} ' in plan
-                ]
-                continue
-            rows = app_explain(
-                conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
-            ).fetchone()[0]
-            rows = rows if isinstance(rows, list) else json.loads(rows)
-            nodes = list(_nodes(rows[0]['Plan']))
-            used |= {n['Index Name'] for n in nodes if n.get('Index Name')}
-            for node in nodes:
-                used |= set(node.get('Conflict Arbiter Indexes', []))
-            found += [
-                f'{name}: sequential scan of {n["Relation Name"]}'
-                for n in nodes
-                if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in large
-            ]
-        if isinstance(index, list):
-            found += [
-                f'{name}: no plan uses {i} (used {sorted(used)})' for i in index if i not in used
-            ]
-        elif index is not None:
-            wanted = (index,) if isinstance(index, str) else index
-            if not used & set(wanted):
-                found.append(f'{name}: no plan uses {" or ".join(wanted)} (used {sorted(used)})')
-    return found
+    reason: str = 'plan test',
+) -> list[Statement]:
+    """:func:`captured` for a function that takes a synchronous session, run on ``engine``."""
+    with capturing(engine) as capture:
+        capture.step('call', None)
+        with undone_sync_session(engine, project, reason=reason) as session:
+            call(session)
+    return capture.statements
 
 
-def _index_names(plan_text: str) -> set[str]:
-    names: set[str] = set()
-    for line in plan_text.splitlines():
-        for marker in ('Index Scan using ', 'Index Only Scan using ', 'Bitmap Index Scan on '):
-            if marker in line:
-                names.add(line.split(marker, 1)[1].split()[0])
-    return names
-
-
-def check_captured(
-    conn: psycopg.Connection[Any],
-    capture: Capture,
-    *,
-    project: uuid.UUID | None,
-    large: set[str],
-) -> None:
-    """Fail with every problem of :func:`explain_problems`, one per line."""
-    found = explain_problems(conn, capture, project=project, large=large)
-    assert not found, '\n' + '\n'.join(found)
-
-
-# --- running a function for real ----------------------------------------
+# --- a fake session that answers for real (run), and the application's own session (run_real) ---
 
 
 class Rows:
@@ -567,16 +596,7 @@ class Session:
         if not sql.startswith(('SET LOCAL', 'EXPLAIN', 'SAVEPOINT', 'RELEASE')):
             self.statements.append(sql)
             self.plans.append(
-                '\n'.join(
-                    r[0]
-                    for r in app_explain(
-                        self._conn,
-                        'EXPLAIN ' + sql,
-                        values,
-                        project=self._project,
-                        actor=self._actor,
-                    )
-                )
+                _plan_text(self._conn, Statement(sql, values), self._project, self._actor)
             )
         return Rows(self._conn.execute(sql, values))
 
@@ -637,32 +657,14 @@ async def _await(read: Any, session: Session) -> Any:
     return await found if inspect.isawaitable(found) else found
 
 
-_INDEX_SCAN = re.compile(r'Index (?:Only )?Scan(?: Backward)? using (\S+) on (\S+)')
-_BITMAP = re.compile(r'Bitmap Index Scan on (\S+)')
+_STAGING = ('vector_staging',)
+"""A statement over the session's temporary staging table cannot be planned from another connection."""
 
 
-def index_scans(plan: str, table: str) -> list[str]:
-    """The indexes the plan reads ``table`` through (an index scan of it; any bitmap scan is listed by
-    ``bitmap_indexes``)."""
-    return [m.group(1) for m in _INDEX_SCAN.finditer(plan) if m.group(2) == table]
-
-
-def bitmap_indexes(plan: str) -> list[str]:
-    return _BITMAP.findall(plan)
-
-
-def reads_by_index(plan: str, table: str) -> list[str]:
-    """The indexes ``table`` is read through, by index scan or bitmap scan; none is a failure."""
-    found = [*index_scans(plan, table), *bitmap_indexes(plan)]
-    assert found, plan
-    assert_plan(plan, never_scanned=(table,))
-    return found
-
-
-_SKIPPED = re.compile(
-    r'^\s*(SET |SELECT op_bind_scope|SAVEPOINT|RELEASE|ROLLBACK|BEGIN|COMMIT|SELECT set_config|CREATE |COPY |DROP |TRUNCATE )',
-    re.I,
-)
+def _texts(
+    conn: Any, statements: list[Statement], project: uuid.UUID, actor: int | None
+) -> list[str]:
+    return [_plan_text(conn, s, project, actor) for s in statements]
 
 
 def run_call(
@@ -674,33 +676,14 @@ def run_call(
 ) -> tuple[Any, list[str]]:
     """``call()`` (a coroutine function that opens its own real sessions) and the plan, as the application
     role, of each statement the driver got (the statement text and values it was sent). Its rows stay."""
-    sent: list[tuple[str, Any]] = []
 
-    async def go() -> Any:
-        engine = current_async_engine()
+    async def go() -> tuple[Any, list[Statement]]:
+        with capturing(current_async_engine().sync_engine, skip=_STAGING) as capture:
+            capture.step('call', None)
+            return await call(), capture.statements
 
-        def capture(_c: Any, _cur: Any, statement: str, parameters: Any, *_a: Any) -> None:
-            # a statement over the session's temporary staging table cannot be planned from another connection
-            if not _SKIPPED.match(statement) and 'vector_staging' not in statement:
-                sent.append((statement, parameters))
-
-        event.listen(engine.sync_engine, 'before_cursor_execute', capture)
-        try:
-            return await call()
-        finally:
-            event.remove(engine.sync_engine, 'before_cursor_execute', capture)
-
-    found = asyncio.run(go())
-    plans = [
-        '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn, 'EXPLAIN ' + statement, parameters, project=project, actor=actor
-            )
-        )
-        for statement, parameters in sent
-    ]
-    return found, plans
+    found, sent = asyncio.run(go())
+    return found, _texts(conn, sent, project, actor)
 
 
 def run_real(
@@ -733,29 +716,11 @@ def run_real_sync(
 ) -> tuple[Any, list[str]]:
     """``read(session)`` on a real sync ``Session`` in ``sync_project_tx`` (a worker task's session, committed)
     and the plan of each statement it sent, as :func:`run_call` does for an async one."""
-    sent: list[tuple[str, Any]] = []
-    engine = get_sync_engine()
-
-    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, *_a: Any) -> None:
-        if not _SKIPPED.match(statement):
-            sent.append((statement, parameters))
-
-    event.listen(engine, 'before_cursor_execute', capture)
-    try:
+    with capturing(get_sync_engine()) as capture:
+        capture.step('call', None)
         with sync_session_factory()() as session, sync_project_tx(session, project):
             found = read(session)
-    finally:
-        event.remove(engine, 'before_cursor_execute', capture)
-    plans = [
-        '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn, 'EXPLAIN ' + statement, parameters, project=project, actor=actor
-            )
-        )
-        for statement, parameters in sent
-    ]
-    return found, plans
+    return found, _texts(conn, capture.statements, project, actor)
 
 
 def bulk_projects(conn: psycopg.Connection[Any], count: int, prefix: str) -> list[uuid.UUID]:
@@ -776,11 +741,146 @@ def bulk_projects(conn: psycopg.Connection[Any], count: int, prefix: str) -> lis
     ]
 
 
-# --- the statements a function really sends, run against the seeded library (``captured``) ---
+# --- reading the plans ---
 
 
-_CONTROL = ('SAVEPOINT', 'RELEASE', 'ROLLBACK', 'SET LOCAL')
-"""Statements a transaction sends about itself (a savepoint, a statement timeout): nothing to plan."""
+def nodes(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The node of an ``EXPLAIN (FORMAT JSON)`` plan and every node below it, the root first."""
+    found = [plan]
+    for child in plan.get('Plans', []):
+        found.extend(nodes(child))
+    return found
+
+
+_INDEX_READ = re.compile(
+    r'Index (?:Only )?Scan(?: Backward)? using (\S+) on (\S+)|Bitmap Index Scan on (\S+)'
+)
+_SEQ_SCAN = re.compile(r'Seq Scan on (?:\w+\.)?(\w+)')
+
+
+def index_names(plan: str, table: str | None = None) -> list[str]:
+    """The indexes a text plan reads: by index scan (of ``table`` when given) or by bitmap scan (of any table:
+    the plan line of a bitmap scan does not name it)."""
+    return [
+        scan or bitmap
+        for scan, on, bitmap in _INDEX_READ.findall(plan)
+        if bitmap or table is None or on == table
+    ]
+
+
+def reads_by_index(plan: str, table: str) -> list[str]:
+    """The indexes ``table`` is read through, by index scan or bitmap scan; none is a failure."""
+    found = index_names(plan, table)
+    assert found, plan
+    assert_plan(plan, never_scanned=(table,))
+    return found
+
+
+def _probe(
+    conn: Any, statement: Statement, project: uuid.UUID | str | None, *, analyze: bool, small: bool
+) -> tuple[set[str], set[str], list[dict[str, Any]]]:
+    """``(indexes read, tables read by a sequential scan, plan nodes)`` of one statement, as the application
+    role. A statement that calls a ``SECURITY DEFINER`` function is planned with the plans of its bodies
+    (``app_plan_with_bodies``, which has no nodes: the list is empty, and it cannot be ``analyze``d)."""
+    if _DEFINER_CALL.search(statement.text):
+        assert not analyze, f'a bound cannot be read through a function body: {statement.text}'
+        text = app_plan_with_bodies(
+            conn,
+            statement.text,
+            statement.params,
+            project=project,
+            settings={'enable_seqscan': 'off'} if small else None,
+        )
+        return set(index_names(text)), set(_SEQ_SCAN.findall(text)), []
+    with _seqscan_off(conn, small):
+        row = app_explain(
+            conn,
+            f'EXPLAIN ({"ANALYZE, " if analyze else ""}FORMAT JSON) ' + statement.text,
+            statement.params,
+            project=project,
+        ).fetchone()
+    assert row is not None
+    plan = row[0] if isinstance(row[0], list) else json.loads(row[0])
+    found = nodes(plan[0]['Plan'])
+    used = {n['Index Name'] for n in found if n.get('Index Name')}
+    for node in found:
+        used |= set(node.get('Conflict Arbiter Indexes', []))
+    scanned = {
+        n['Relation Name'] for n in found if n['Node Type'] == 'Seq Scan' and 'Relation Name' in n
+    }
+    return used, scanned, found
+
+
+def check(
+    conn: Any,
+    statements: list[Statement],
+    project: uuid.UUID | str | None,
+    *,
+    never_scanned: tuple[str, ...] = (),
+    indexes: tuple[str, ...] = (),
+    count: int | None = None,
+    bounded: dict[str, int] | None = None,
+    small: bool = False,
+) -> None:
+    """Plan ``statements`` as the application role and refuse a plan that reads one of ``never_scanned`` in
+    full, or an ``indexes`` entry (``a|b``: either index) that no statement of the call uses.
+
+    ``count`` is the number of statements the call must send. ``bounded`` runs each statement
+    (``EXPLAIN ANALYZE``, rolled back) and refuses one whose scans of a table read more rows than the bound
+    (kept and removed by a filter): a probe that may start as a scan but stops at its first match. ``small``
+    as in :func:`_seqscan_off`."""
+    assert statements, 'the call sent no statement'
+    if count is not None:
+        assert len(statements) == count, [s.text for s in statements]
+    used: set[str] = set()
+    for statement in statements:
+        indexes_read, scanned, found = _probe(
+            conn, statement, project, analyze=bool(bounded), small=small
+        )
+        used |= indexes_read
+        refused = scanned & set(never_scanned)
+        assert not refused, f'a sequential scan of {sorted(refused)}: {statement.text}\n{found}'
+        for table, bound in (bounded or {}).items():
+            read = rows_read(found[0], table)
+            assert read <= bound, f'{read} rows of {table} read (bound {bound}): {statement.text}'
+    for index in indexes:
+        assert used & set(index.split('|')), f'{index} is not used; plans used {sorted(used)}'
+
+
+def _wanted(index: Index) -> tuple[str, ...]:
+    """The ``indexes`` of :func:`check` for what a step must read."""
+    if index is None:
+        return ()
+    if isinstance(index, str):
+        return (index,)
+    return tuple(index) if isinstance(index, list) else ('|'.join(index),)
+
+
+def check_captured(
+    conn: psycopg.Connection[Any],
+    capture: Capture,
+    *,
+    project: uuid.UUID | None,
+    large: set[str],
+) -> None:
+    """:func:`check` for every step of ``capture`` against the index it names, no table of ``large`` read in
+    full; fails with every problem, one per line."""
+    found: list[str] = []
+    for name, index in capture.expected.items():
+        try:
+            check(
+                conn,
+                capture.steps[name],
+                project,
+                never_scanned=tuple(sorted(large)),
+                indexes=_wanted(index),
+            )
+        except AssertionError as problem:
+            found.append(f'{name}: {problem}')
+    assert not found, '\n' + '\n'.join(found)
+
+
+# --- the seeded library ---
 
 
 def seed_world(conn: Any) -> dict[str, str]:
@@ -824,182 +924,6 @@ def some(conn: Any, project: uuid.UUID, column: str, table: str, n: int = 5) -> 
     return [r[0] for r in rows]
 
 
-class Statement(NamedTuple):
-    text: str
-    params: Any
-
-
-class _RollbackError(Exception):
-    """Ends the transaction of a captured call without committing it."""
-
-
-async def captured(
-    call: Any, project: uuid.UUID | str | None = None, *, reason: str = 'plan test'
-) -> list[Statement]:
-    """The statements ``await call(session)`` sends in a transaction that is rolled back.
-
-    ``project`` binds that project (``project_tx``); ``None`` is the deployment scope."""
-    seen: list[Statement] = []
-
-    def record(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, many: bool
-    ) -> None:
-        if binds_settings(statement) or statement.lstrip().upper().startswith(_CONTROL):
-            return
-        seen.append(
-            Statement(
-                statement,
-                parameters[0]
-                if many and isinstance(parameters, list | tuple) and parameters
-                else parameters,
-            )
-        )
-
-    event.listen(Engine, 'before_cursor_execute', record)
-    try:
-        async with async_session_factory()() as session:
-            scope = project_tx(session, project) if project else deployment_tx(session, reason)
-            try:
-                async with scope:
-                    await call(session)
-                    raise _RollbackError
-            except _RollbackError:
-                pass
-    finally:
-        event.remove(Engine, 'before_cursor_execute', record)
-    return seen
-
-
-def captured_sync(
-    engine: Engine,
-    call: Any,
-    project: uuid.UUID | str | None = None,
-    *,
-    reason: str = 'plan test',
-) -> list[Statement]:
-    """:func:`captured` for a function that takes a synchronous session (the workers' own), run on ``engine``
-    (``pg.engine('app')``)."""
-    seen: list[Statement] = []
-
-    def record(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, many: bool
-    ) -> None:
-        if binds_settings(statement) or statement.lstrip().upper().startswith(_CONTROL):
-            return
-        seen.append(
-            Statement(
-                statement,
-                parameters[0]
-                if many and isinstance(parameters, list | tuple) and parameters
-                else parameters,
-            )
-        )
-
-    event.listen(engine, 'before_cursor_execute', record)
-    try:
-        with OrmSession(engine) as session:
-            scope = (
-                sync_project_tx(session, project)
-                if project
-                else sync_deployment_tx(session, reason)
-            )
-            try:
-                with scope:
-                    call(session)
-                    raise _RollbackError
-            except _RollbackError:
-                pass
-    finally:
-        event.remove(engine, 'before_cursor_execute', record)
-    return seen
-
-
-def nodes(plan: dict[str, Any]) -> list[dict[str, Any]]:
-    found = [plan]
-    for child in plan.get('Plans', []):
-        found.extend(nodes(child))
-    return found
-
-
-def _rows_read(node: dict[str, Any]) -> int:
-    return (int(node.get('Actual Rows', 0)) + int(node.get('Rows Removed by Filter', 0))) * int(
-        node.get('Actual Loops', 1)
-    )
-
-
-def plans(
-    conn: Any,
-    statements: list[Statement],
-    project: uuid.UUID | str | None = None,
-    *,
-    analyze: bool = False,
-    small: bool = False,
-) -> list[list[dict[str, Any]]]:
-    """Each statement's plan nodes, planned as the application role bound to ``project``.
-
-    ``small``: the table is a handful of rows whatever the install holds, so a planner left to itself reads it
-    with a sequential scan; the plan is read with sequential scans off (as ``plan_of(small=True)``)."""
-    out = []
-    for statement in statements:
-        if small:
-            conn.execute('SET enable_seqscan = off')
-        try:
-            row = app_explain(
-                conn,
-                f'EXPLAIN ({"ANALYZE, " if analyze else ""}FORMAT JSON) ' + statement.text,
-                statement.params,
-                project=project,
-            ).fetchone()
-        finally:
-            if small:
-                conn.execute('RESET enable_seqscan')
-        assert row is not None
-        plan = row[0] if isinstance(row[0], list) else json.loads(row[0])
-        out.append(nodes(plan[0]['Plan']))
-    return out
-
-
-def seq_scans(plan: list[dict[str, Any]]) -> set[str]:
-    return {
-        n['Relation Name'] for n in plan if n['Node Type'] in ('Seq Scan',) and 'Relation Name' in n
-    }
-
-
-def check(
-    conn: Any,
-    statements: list[Statement],
-    project: uuid.UUID | str | None,
-    *,
-    never_scanned: tuple[str, ...] = (),
-    indexes: tuple[str, ...] = (),
-    count: int | None = None,
-    bounded: dict[str, int] | None = None,
-    small: bool = False,
-) -> list[list[dict[str, Any]]]:
-    """Plan ``statements`` as the application role and refuse a plan that reads one of ``never_scanned`` in
-    full, or an ``indexes`` list (one alternative per ``a|b`` entry) that no statement of the call uses.
-
-    ``count`` is the number of statements the call must send. ``bounded`` runs each statement
-    (``EXPLAIN ANALYZE``, rolled back) and refuses one whose scans of a table read more rows than the bound
-    (kept and removed by a filter): a probe that may start as a scan but stops at its first match."""
-    assert statements, 'the call sent no statement'
-    if count is not None:
-        assert len(statements) == count, [s.text for s in statements]
-    found = plans(conn, statements, project, analyze=bool(bounded), small=small)
-    for statement, plan in zip(statements, found, strict=True):
-        scanned = seq_scans(plan) & set(never_scanned)
-        assert not scanned, f'a sequential scan of {sorted(scanned)}: {statement.text}\n{plan}'
-        for table, bound in (bounded or {}).items():
-            read = sum(_rows_read(n) for n in plan if n.get('Relation Name') == table)
-            assert read <= bound, f'{read} rows of {table} read (bound {bound}): {statement.text}'
-    used = {n.get('Index Name') for plan in found for n in plan}
-    for index in indexes:
-        assert used & set(index.split('|')), (
-            f'{index} is not used; plans used {sorted(map(str, used))}'
-        )
-    return found
-
-
 def view(project: uuid.UUID, **spec: Any) -> tuple[list[str], dict[str, Any]]:
     """The conjuncts over ``photo_state s`` (and their values) the library's own filter builder makes for
     ``spec``: what the routes hand the repositories as ``where`` and ``params``."""
@@ -1008,25 +932,3 @@ def view(project: uuid.UUID, **spec: Any) -> tuple[list[str], dict[str, Any]]:
         query.ListSpec(LibraryFilterSpec(**spec)),
     )
     return list(built.where), dict(built.params)
-
-
-def check_bodies(
-    conn: Any,
-    statements: list[Statement],
-    project: uuid.UUID | str,
-    *,
-    never_scanned: tuple[str, ...] = (),
-    contains: tuple[str, ...] = (),
-) -> str:
-    """:func:`check` for statements that call a ``SECURITY DEFINER`` function: the plan of each body is read
-    too (``app_plan_with_bodies``), as text, and must hold every name of ``contains``."""
-    assert statements, 'the call sent no statement'
-    found = '\n'.join(
-        app_plan_with_bodies(conn, s.text, s.params, project=project) for s in statements
-    )
-    for table in never_scanned:
-        assert f'Seq Scan on {table}' not in found, found
-        assert f'Parallel Seq Scan on {table}' not in found, found
-    for name in contains:
-        assert name in found, f'{name} is not in the plan:\n{found}'
-    return found

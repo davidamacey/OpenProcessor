@@ -9,9 +9,11 @@
 #                 nextest: profile=<profile of engine/.config/nextest.toml> [features=<pkg/feature,...>];
 #                 other kinds: a label for what the tier runs
 #   paths         where its tests live
-#   round         the round.sh track (build, cpu-a..cpu-d, gpu0, mac, stack-gpu, stack-live, image, inst) or "none: <reason>"
+#   round         the round.sh track (build, cpu-a..cpu-d, gpu0, scale, mac, stack-gpu, stack-live, image, inst) or "none: <reason>"
 #   ci            "<workflow>#<job>" or "none: <reason>" (a tier with `round = none` must name a job)
-#   needs         images | archive:<name> | harness:<project> | install:<project> | gpu:<n> | input:<NAME> | mac
+#   needs         images | archive:<name> | harness:<project> | install:<project> | owner-key:<project> | gpu:<n> | input:<NAME> | mac
+#                 (an `input:NAME` a tier names is exported to the tiers that name it only; owner-key: is the owner's API key
+#                 the round made for that stack or install, in <out>/keys/<project>/owner.key)
 #   junit         the file the tier writes into the round folder
 #   covers_hooks  pre-commit hooks the round skips because this tier does their work
 #
@@ -70,7 +72,7 @@ select = "profile=db features=op_db/db,op_jobs/db"
 paths = ["engine/"]
 round = "cpu-b"
 ci = "ci.yml#rust-db"
-needs = ["archive:db", "archive:postgres-image"]
+needs = ["archive:cpu", "archive:postgres-image"]
 junit = "rust-db.xml"
 covers_hooks = []
 
@@ -79,7 +81,7 @@ name = "db-scale"
 kind = "script"
 select = "all"
 paths = ["scripts/validation/ch2_gate.sh"]
-round = "cpu-b"
+round = "scale"
 ci = "none: a seed of one million photos takes hours; the round only"
 needs = ["input:OP_R3_SCALE_DATABASE_URL"]
 junit = "db-scale.xml"
@@ -104,7 +106,7 @@ select = "profile=host"
 paths = ["engine/"]
 round = "cpu-c"
 ci = "ci.yml#native"
-needs = ["archive:default"]
+needs = ["archive:cpu"]
 junit = "rust-host.xml"
 covers_hooks = ["cargo-fmt", "cargo-clippy", "cargo-doc", "cargo-test", "cargo-deny", "cargo-shear", "cargo-deny-advisories"]
 
@@ -115,7 +117,7 @@ select = "profile=host-data features=op_media/host-data,op_api/host-data"
 paths = ["engine/"]
 round = "cpu-c"
 ci = "none: reads private photos and sample files only the round host has"
-needs = ["archive:host-data"]
+needs = ["archive:cpu"]
 junit = "rust-host-data.xml"
 covers_hooks = []
 
@@ -269,7 +271,7 @@ select = "gpu"
 paths = ["tests/gpu"]
 round = "stack-gpu"
 ci = "none: needs a card"
-needs = ["images", "harness:op-r3-gpu", "gpu:1"]
+needs = ["images", "harness:op-r3-gpu", "gpu:1", "input:OP_TRT_TEST_MODELS"]
 junit = "py-gpu.xml"
 covers_hooks = []
 
@@ -280,7 +282,7 @@ select = "profile=stack-tests features=op_engine_client/stack-tests"
 paths = ["engine/"]
 round = "stack-gpu"
 ci = "none: needs the real-engine stack on a card"
-needs = ["archive:stack-tests", "harness:op-r3-gpu", "input:OP_R1E_URL"]
+needs = ["archive:cpu", "harness:op-r3-gpu", "input:OP_R1E_LIST", "input:OP_R1E_EXPECTED"]
 junit = "rust-stack.xml"
 covers_hooks = []
 
@@ -291,7 +293,7 @@ select = "export"
 paths = ["tests/export"]
 round = "stack-gpu"
 ci = "none: needs the export image, a card and the real weights"
-needs = ["images", "gpu:1"]
+needs = ["images", "gpu:1", "input:OP_TRT_TEST_MODELS"]
 junit = "py-export.xml"
 covers_hooks = []
 
@@ -302,7 +304,7 @@ select = "live and not live_s3 and not live_direct and not live_serial"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"
-needs = ["images", "harness:op-r3-live"]
+needs = ["images", "harness:op-r3-live", "owner-key:op-r3-live"]
 junit = "py-live.xml"
 covers_hooks = []
 
@@ -313,7 +315,7 @@ select = "live and live_serial and not live_s3 and not live_direct"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"
-needs = ["images", "harness:op-r3-live"]
+needs = ["images", "harness:op-r3-live", "owner-key:op-r3-live"]
 junit = "py-live-serial.xml"
 covers_hooks = []
 
@@ -324,7 +326,7 @@ select = "live_s3 or live_direct"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"
-needs = ["images", "harness:op-r3-s3"]
+needs = ["images", "harness:op-r3-s3", "owner-key:op-r3-s3"]
 junit = "py-live-s3.xml"
 covers_hooks = []
 
@@ -335,7 +337,7 @@ select = "profile=s3-tests features=op_storage/s3-tests"
 paths = ["engine/"]
 round = "stack-live"
 ci = "ci.yml#rust-s3"
-needs = ["archive:s3-tests", "harness:op-r3-s3"]
+needs = ["archive:cpu", "harness:op-r3-s3"]
 junit = "rust-s3.xml"
 covers_hooks = []
 
@@ -357,7 +359,7 @@ select = "differential"
 paths = ["tests/differential/"]
 round = "inst"
 ci = "none: needs the 0.7.0 install as reference"
-needs = ["install:op-r3-v070", "install:op-r3-inst"]
+needs = ["install:op-r3-v070", "install:op-r3-inst", "owner-key:op-r3-v070", "owner-key:op-r3-inst"]
 junit = "py-differential.xml"
 covers_hooks = []
 
@@ -369,7 +371,7 @@ select = "all"
 paths = ["scripts/release/acceptance_run.sh"]
 round = "inst"
 ci = "none: installs the product and trains a model"
-needs = ["install:op-r3-inst", "input:OP_API_KEY"]
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "acceptance.xml"
 covers_hooks = []
 
@@ -380,7 +382,7 @@ select = "all"
 paths = ["scripts/release/acceptance_run.sh"]
 round = "inst"
 ci = "none: installs the product and trains a model"
-needs = ["install:op-r3-v070", "input:OP_API_KEY"]
+needs = ["install:op-r3-v070", "owner-key:op-r3-v070"]
 junit = "acceptance-upgrade.xml"
 covers_hooks = []
 
@@ -402,7 +404,7 @@ select = "not writes and not ui_acceptance"
 paths = ["frontend/e2e/live/"]
 round = "inst"
 ci = "none: needs the fresh install"
-needs = ["install:op-r3-inst", "input:OP_API_KEY"]
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "fe-live.xml"
 covers_hooks = []
 
@@ -413,7 +415,7 @@ select = "writes"
 paths = ["frontend/e2e/live/"]
 round = "inst"
 ci = "none: needs the fresh install"
-needs = ["install:op-r3-inst", "input:OP_API_KEY"]
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "fe-live-writes.xml"
 covers_hooks = []
 
@@ -424,7 +426,7 @@ select = "all"
 paths = ["frontend/e2e/live/test_passkeys_live.py", "scripts/bench/accounts_eval.py"]
 round = "inst"
 ci = "none: needs the fresh install on https"
-needs = ["install:op-r3-inst"]
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "fe-passkeys.xml"
 covers_hooks = []
 
@@ -435,7 +437,7 @@ select = "ui_acceptance"
 paths = ["frontend/e2e/live/test_ui_label_train.py"]
 round = "inst"
 ci = "none: labels and trains through the real screens; the verdicts are written by the coordinator"
-needs = ["install:op-r3-inst", "input:OP_API_KEY", "input:OP_UI_ACCEPTANCE_DATA_ROOT"]
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "input:OP_UI_ACCEPTANCE_DATA_ROOT"]
 junit = "fe-ui-acceptance.xml"
 covers_hooks = []
 

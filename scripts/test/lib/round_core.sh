@@ -4,26 +4,35 @@
 # (--dry-run) or runs it under a timeout and a core pin, the log and JUnit bookkeeping of a tier, the
 # preflight of what a tier needs, and the load sampler. Sourced by round.sh; defines functions only.
 #
-# Globals set by round.sh before use: ROOT, OUT, DRY, ONLY (array), PY, MAC_HOST, INPUTS_FILE.
-# Globals kept here: CUR_TIER, CUR_CORES, CUR_DIR, STEP_RESULTS, TIER_RC, SEEN, RAN, PLAN_ERRORS.
+# Globals set by round.sh before use: ROOT, MAIN_ROOT, OUT, DRY, ONLY (array), PY, MAC_HOST, INPUTS_FILE, UI_STAGE.
+# Globals kept here: CUR_TIER, CUR_CORES, CUR_DIR, STEP_RESULTS, TIER_RC, LAST_RC, SEEN, RAN, PLAN_ERRORS.
 
 declare -A TRACK_PHASE=(
     [build]=0
-    ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [mac]=1
+    ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
     ['stack-gpu']=2 ['stack-live']=2 [image]=2
     [inst]=3
 )
 # Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned.
 declare -A TRACK_CORES=(
-    ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-37 ['cpu-d']=38-47
+    ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-37 ['cpu-d']=38-47 [scale]=16-25
     ['stack-gpu']=0-23 ['stack-live']=24-47
 )
-# Stack projects of the round (docker compose -p). Host ports are in the 147xx band the live harness demands.
-R3_PROJECTS=(op-r3-live op-r3-s3 op-r3-gpu op-r3-v070 op-r3-inst op-r3-scale)
+# Tracks that phase 1 starts and phase 4 waits for: db-scale runs for hours and the Mac is another machine, and
+# neither may hold phase 2 and 3 back (plan 20 section 5.2: "runs on through phases 2-3 within its own bounds").
+DETACHED_TRACKS=(scale mac)
+# Where cargo-nextest writes the store and the JUnit report of a run from an archive: <workspace root>/target/nextest
+# of the workspace the archive was built in, whatever CARGO_TARGET_DIR says (measured with cargo-nextest 0.9.152:
+# https://nexte.st/docs/machine-readable/junit/, `target/nextest/<profile>/junit.xml`). One folder per profile, and
+# every Rust tier has its own profile, so tiers running side by side never share a file.
+NEXTEST_STORE="$ROOT/engine/target/nextest"
 
-declare -A SEEN=() RAN=()
+declare -A SEEN=() RAN=() INPUT_VALUES=()
 PLAN_ERRORS=0
 INPUT_NAMES=()
+TRACK_PIDS=()
+DETACHED_PIDS=()
+LAST_RC=0
 CUR_TIER=""
 CUR_CORES=""
 CUR_DIR=""
@@ -102,15 +111,23 @@ _step() {
         printf '[%s] %s: %s\n' "$CUR_TIER" "$label" "$line"
         return 0
     fi
-    local log="$OUT/$CUR_TIER.log" rc
+    local log="$OUT/$CUR_TIER.log" rc pid
     {
         printf '== %s %s\n' "$label" "$(date -u +%FT%TZ)"
         printf '%s\n' "$line"
     } >> "$log"
-    (cd "$dir" && "${full[@]}") >> "$log" 2>&1
+    # The step runs in the background and is waited for: a signal reaches the round's trap at once, and the pid file
+    # lets the trap stop the step (timeout forwards SIGTERM to its command) instead of leaving it behind.
+    mkdir -p "$OUT/.pids"
+    (cd "$dir" && exec "${full[@]}") >> "$log" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pid" > "$OUT/.pids/$BASHPID"
+    wait "$pid"
     rc=$?
+    rm -f "$OUT/.pids/$BASHPID"
     printf '== %s rc=%s\n' "$label" "$rc" >> "$log"
     STEP_RESULTS+=("$label=$rc")
+    LAST_RC=$rc
     ((rc != 0 && TIER_RC == 0)) && TIER_RC=$rc
     return 0
 }
@@ -139,15 +156,30 @@ ids_collect_text() {
     printf 'GATE_PYTHON=%q scripts/dev/gate_collect_ids.sh %q %q %s -m %q' "$PY" "$1" "$OUT" "$2" "$3"
 }
 
-# ids_nextest ARCHIVE: the tests of an archive as the JUnit file names them, <binary id>::<test>
-# (cargo nextest list: https://nexte.st/docs/machine-readable/list/).
+# The jq program that turns `cargo nextest list --message-format json` into `<binary id>::<test>` lines, keeping only the
+# tests the profile's default-filter, the run-ignored choice and the filterset select (`filter-match.status`), which is
+# the set the run runs (https://nexte.st/docs/machine-readable/list/).
+NEXTEST_IDS_JQ='.["rust-suites"] | to_entries[] | .key as $b | .value.testcases | to_entries[] | select(.value["filter-match"].status == "matches") | "\($b)::\(.key)"'
+
+# nextest_extract_dir TIER: where the tier's archive is unpacked (nextest unpacks into a temporary folder on the
+# root disk by default; --extract-to https://nexte.st/docs/features/archiving/ names a folder on the round's disk).
+nextest_extract_dir() { printf '%s/extract/%s' "$OUT" "$1"; }
+
+# ids_nextest ARCHIVE PROFILE [RUN_IGNORED [FILTERSET]]: the ids the tier's run selects, listed with the same profile,
+# --run-ignored and filterset as the run, into <out>/ids_<tier>.txt; the list's own errors go to <out>/collect_<tier>.log.
 ids_nextest() {
-    local archive=$1
+    local archive=$1 profile=$2 run_ignored=${3:-default} filter=${4:-} extract ids filter_args=''
+    extract=$(nextest_extract_dir "$CUR_TIER")
+    ids="$OUT/ids_$CUR_TIER.txt"
+    [[ -n $filter ]] && filter_args="-E $(printf '%q' "$filter")"
     CUR_DIR="$ROOT/engine"
-    step_sh ids 1800 "cargo nextest list --archive-file '$OUT/archives/$archive.tar.zst' --message-format json 2> /dev/null | jq -r '.\"rust-suites\" | to_entries[] | .key as \$b | .value.testcases | keys[] | \"\(\$b)::\(.)\"' > '$OUT/ids_$CUR_TIER.txt' && test -s '$OUT/ids_$CUR_TIER.txt'"
+    step_sh ids 1800 "set -o pipefail; mkdir -p '$extract' && cargo nextest list --archive-file '$OUT/archives/$archive.tar.zst' --extract-to '$extract' --extract-overwrite --profile '$profile' --run-ignored $run_ignored $filter_args --message-format json 2> '$OUT/collect_$CUR_TIER.log' | jq -r $(printf '%q' "$NEXTEST_IDS_JQ") > '$ids' && test -s '$ids'"
 }
 
-# -- JUnit of a tier -------------------------------------------------------------------------------------
+# nextest_prepare PROFILE: before a tier's run, no report of an earlier run of the profile is left to be read.
+nextest_prepare() {
+    [[ $DRY == 1 ]] || rm -rf -- "${NEXTEST_STORE:?}/$1"
+}
 
 # junit_steps: the tier's runner wrote no JUnit; one testcase per step.
 junit_steps() {
@@ -156,25 +188,25 @@ junit_steps() {
         --log "$CUR_TIER.log" "${STEP_RESULTS[@]}"
 }
 
-# junit_nextest PROFILE: cargo-nextest wrote <target dir>/nextest/PROFILE/junit.xml
-# (https://nexte.st/docs/machine-readable/junit/); keep it as the tier's file and append the steps that
-# ran around the runner (fmt, clippy, doc tests) as one more suite.
+# junit_nextest PROFILE: cargo-nextest wrote <workspace>/target/nextest/PROFILE/junit.xml
+# (https://nexte.st/docs/machine-readable/junit/; NEXTEST_STORE above); keep it as the tier's file and append the steps that
+# ran around the runner (fmt, clippy, doc tests) as one more suite. The store folder of the profile and the unpacked
+# archive are removed afterwards: the report is read from this one place and nothing of it outlives the tier.
 junit_nextest() {
     [[ $DRY == 1 ]] && return 0
     local profile=$1 src dest
-    src="${CARGO_TARGET_DIR:?}/nextest/$profile/junit.xml"
+    src="$NEXTEST_STORE/$profile/junit.xml"
     dest="$OUT/$(tier_get "$CUR_TIER" junit)"
     if [[ ! -f $src ]]; then
         # no runner file: the steps alone say what happened
         junit_steps
-        return 0
-    fi
-    if ((${#STEP_RESULTS[@]} > 0)); then
+    elif ((${#STEP_RESULTS[@]} > 0)); then
         "$PY" "$ROOT/scripts/test/lib/round_junit.py" --out "$dest" --suite "$CUR_TIER" --base "$src" \
             --log "$CUR_TIER.log" "${STEP_RESULTS[@]}"
     else
         cp "$src" "$dest"
     fi
+    rm -rf -- "${NEXTEST_STORE:?}/$profile" "$(nextest_extract_dir "$CUR_TIER")"
 }
 
 # -- tiers ----------------------------------------------------------------------------------------------
@@ -186,7 +218,7 @@ check_needs() {
         case "$need" in
             input:*)
                 name=${need#input:}
-                [[ -n ${!name:-} ]] || {
+                [[ -n $(input_value "$name") ]] || {
                     echo "input $name is not set in $INPUTS_FILE"
                     return 0
                 }
@@ -198,6 +230,12 @@ check_needs() {
                 name=${need//:/-}
                 [[ -e $OUT/.built/$name ]] || {
                     echo "$need is not built (phase 0)"; return 0
+                }
+                ;;
+            owner-key:*)
+                name=${need#owner-key:}
+                [[ -s $(keys_dir "$name")/owner.key ]] || {
+                    echo "the owner key of $name was not made"; return 0
                 }
                 ;;
             harness:* | install:*)
@@ -225,6 +263,21 @@ check_needs() {
     done < <(tier_get "$tier" needs)
 }
 
+# tier_clean TIER: nothing a tier wrote in an earlier attempt into this --out survives into the next: a tier that is
+# killed by its timeout, or never starts, must read as NOT RUN and not as the old green result. The logs are the
+# tier's own (`<tier>.log` is truncated by tier_run). The second stage of fe-ui-acceptance keeps the first stage's file.
+tier_clean() {
+    local tier=$1 file
+    rm -rf -- "$OUT/extract/$tier"
+    rm -f -- "$OUT/ids_$tier".* "$OUT/collect_$tier.log"
+    for file in "$OUT/$tier".*; do
+        [[ -e $file || -L $file ]] || continue
+        [[ $file == "$OUT/$tier.log" ]] && continue
+        [[ $tier == fe-ui-acceptance && $UI_STAGE == apply && $file == "$OUT/$tier.prepare.xml" ]] && continue
+        rm -rf -- "$file"
+    done
+}
+
 # tier_run TIER: run the tier's function (tier_<name with _>) when it is selected, once.
 tier_run() {
     local tier=$1 fn reason
@@ -243,6 +296,7 @@ tier_run() {
         "$fn"
         return 0
     fi
+    tier_clean "$tier"
     : > "$OUT/$tier.log"
     reason=$(check_needs "$tier")
     if [[ -n $reason ]]; then
@@ -253,7 +307,10 @@ tier_run() {
     fi
     local start
     start=$(date -u +%FT%TZ)
+    export_tier_inputs "$tier"
     "$fn"
+    unset_tier_inputs
+    rm -rf -- "$(nextest_extract_dir "$tier")"
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$tier.log"
     printf '%s\t%s\t%s\t%s\n' "$tier" "$TIER_RC" "$start" "$(date -u +%FT%TZ)" >> "$OUT/status.tsv"
 }
@@ -310,24 +367,108 @@ stage_run() {
 mark_up() { [[ $DRY == 1 ]] || : > "$OUT/.up/$1"; }
 mark_down() { [[ $DRY == 1 ]] || rm -f "$OUT/.up/$1"; }
 
+# -- teardown ---------------------------------------------------------------------------------------------
+
+# A stack or an install that the round starts first writes the shell text that takes it down, <out>/.down/<name>.sh
+# (register_down), before it starts anything. The end of phase 4 and the exit trap of round.sh both run these files
+# (teardown_all): an interrupt, a die or a failed `up` leaves no stack behind, and a down that failed stays on the
+# list. `docker compose down -v` removes the containers, the networks and the volumes the project's compose files
+# declare (https://docs.docker.com/reference/cli/docker/compose/down/), so a recipe names the same -f files as the up.
+register_down() {
+    [[ $DRY == 1 ]] && return 0
+    mkdir -p "$OUT/.down"
+    printf '#!/bin/bash\nset -e\ncd %q\n%s\n' "$ROOT" "$2" > "$OUT/.down/$1.sh"
+}
+
+# teardown_all: run every recipe; installs are kept while a UI stage is pending (<out>/.keep-installs).
+teardown_all() {
+    local file name rc=0
+    for file in "$OUT"/.down/*.sh; do
+        [[ -f $file ]] || continue
+        name=$(basename "$file" .sh)
+        [[ $name == inst-* && -e $OUT/.keep-installs ]] && continue
+        if timeout --kill-after=30 900 bash "$file" >> "$OUT/cleanup.log" 2>&1; then
+            rm -f "$file" "$OUT/.up/${name#inst-}" "$OUT/.up/$name"
+        else
+            printf 'teardown of %s failed; its recipe stays: %s\n' "$name" "$file" >&2
+            rc=1
+        fi
+    done
+    return "$rc"
+}
+
+# kill_tracks: stop the tracks (they would go on to the next step) and every running step, then wait a bounded time.
+kill_tracks() {
+    local pid file
+    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do kill -TERM "$pid" 2> /dev/null; done
+    for file in "$OUT"/.pids/*; do
+        [[ -f $file ]] || continue
+        kill -TERM "$(< "$file")" 2> /dev/null
+    done
+    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do
+        timeout 120 tail --pid="$pid" -f /dev/null 2> /dev/null
+    done
+}
+
 # -- inputs ---------------------------------------------------------------------------------------------
 
-# The inputs file is text (NAME=value lines, `#` comments, `[package]` headers); nothing in it is executed.
-# The lines before the first header apply to every tier and are exported. The GPU runner reads the
-# per-package sections itself (gpu_device_tests.sh --env-file).
+# The inputs file is text (NAME=value lines, `export NAME=value` accepted, `#` comments, `[package]` headers); nothing
+# in it is executed. The lines before the first header are the round's inputs; the per-package sections are read by the GPU
+# runner itself (gpu_device_tests.sh --env-file). An input that a tier names in its `needs` (`input:NAME`) is exported
+# to the tiers that name it only; the others are the shared pool every tier gets (a secret, a database address or the
+# owner's data folder never reaches a tier that did not ask for it).
 load_inputs() {
     [[ -f $INPUTS_FILE ]] || return 0
     local line name value
     while IFS= read -r line; do
         [[ $line == \[* ]] && break
+        line=${line#export }
         [[ -z $line || $line == \#* || $line != *=* ]] && continue
         name=${line%%=*}
         value=${line#*=}
         [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n $value ]] || continue
-        export "$name=$value"
+        INPUT_VALUES[$name]=$value
         INPUT_NAMES+=("$name")
     done < "$INPUTS_FILE"
 }
+
+input_value() { printf '%s' "${INPUT_VALUES[$1]:-}"; }
+
+# The names some tier asks for by `input:NAME`.
+scoped_input_names() {
+    tiers_json | jq -r '.[] | .needs[]? | select(startswith("input:")) | ltrimstr("input:")' | sort -u
+}
+
+# tier_input_names TIER: the pool plus what the tier itself asks for.
+tier_input_names() {
+    local tier=$1 name scoped
+    scoped=$(scoped_input_names)
+    for name in "${INPUT_NAMES[@]}"; do
+        grep -qx -- "$name" <<< "$scoped" || printf '%s\n' "$name"
+    done
+    tier_get "$tier" needs | sed -n 's/^input://p' | while IFS= read -r name; do
+        [[ -n $(input_value "$name") ]] && printf '%s\n' "$name"
+    done
+}
+
+EXPORTED_INPUTS=()
+export_tier_inputs() {
+    local name
+    EXPORTED_INPUTS=()
+    while IFS= read -r name; do
+        [[ -n $name ]] || continue
+        export "$name=$(input_value "$name")"
+        EXPORTED_INPUTS+=("$name")
+    done < <(tier_input_names "$1" | sort -u)
+}
+unset_tier_inputs() {
+    local name
+    for name in "${EXPORTED_INPUTS[@]}"; do unset "$name"; done
+    EXPORTED_INPUTS=()
+}
+
+# keys_dir PROJECT: where the owner key of an install or stack of the round is kept (mode 600 files, never printed).
+keys_dir() { printf '%s/keys/%s' "$OUT" "$1"; }
 
 # -- load sampler ---------------------------------------------------------------------------------------
 
