@@ -142,7 +142,7 @@ import Testing
     #expect(await eventually { rig.controller.activity == nil })
     try await Task.sleep(for: .milliseconds(200))
     let settled = rig.controller.tracker.lastReported
-    try await Task.sleep(for: .milliseconds(250))
+    try await Task.sleep(for: .milliseconds(250))  // settle: no report may arrive after the round ended
     #expect(rig.controller.tracker.lastReported == settled, "nothing is reported when nothing runs")
     let idle = rig.controller.deviceInfo()
     #expect((idle.passState, idle.inFlight, idle.passTotal, idle.passStartedAt) == (.idle, 0, 0, nil))
