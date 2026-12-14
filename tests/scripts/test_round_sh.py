@@ -521,7 +521,7 @@ def test_db_scale_starts_its_own_migrated_database_and_reads_no_input_for_it(
 def test_the_scale_database_overlay_publishes_postgres_on_loopback_from_the_round_image() -> None:
     overlay = (REPO / 'docker' / 'test' / 'compose.scale-db.yml').read_text(encoding='utf-8')
     assert '127.0.0.1:${VERIFY_POSTGRES_PORT:?' in overlay
-    assert 'openprocessor-postgres:${OP_TEST_IMAGE_TAG' in overlay
+    assert 'image:' not in overlay, 'the image comes from compose.built.yml'
 
 
 def test_rust_stack_writes_the_python_answers_from_its_own_engine(full_plan: str) -> None:

@@ -1,9 +1,8 @@
 # Round-only overlay of the db-scale tier (scripts/test/round.sh, project op-r3-scale): the harness postgres on the
 # round's own image, published on loopback so the scale gate (scripts/validation/ch2_gate.sh) reaches it from the host.
 # The round starts only verify-data-init, postgres and db-migrate with it and picks VERIFY_POSTGRES_PORT among the
-# free ports (`up --no-build`; no `!reset`, tests/live/conftest.py reads the overlays with safe_load). It needs the built-image overlay's OP_TEST_IMAGE_TAG (docker/test/compose.built.yml).
+# free ports (`up --no-build`; no `!reset`, tests/live/conftest.py reads the overlays with safe_load). The image comes from the built-image overlay (docker/test/compose.built.yml, layered under every round stack), which also supplies OP_TEST_IMAGE_TAG.
 services:
   postgres:
-    image: op-local/openprocessor-postgres:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     ports:
       - 127.0.0.1:${VERIFY_POSTGRES_PORT:?set VERIFY_POSTGRES_PORT}:5432

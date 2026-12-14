@@ -27,6 +27,10 @@ services:
   harness-owner-email:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
 
+  postgres:
+    image: op-local/openprocessor-postgres:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
   frame-engine:
     image: op-local/openprocessor-frame-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
