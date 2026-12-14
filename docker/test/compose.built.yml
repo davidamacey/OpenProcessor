@@ -31,6 +31,10 @@ services:
     image: op-local/openprocessor-postgres:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
 
+  # The restore target is the twin of postgres (same image by anchor in compose.yml) and needs the same image here.
+  backup-verify-db:
+    image: op-local/openprocessor-postgres:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+
   frame-engine:
     image: op-local/openprocessor-frame-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null

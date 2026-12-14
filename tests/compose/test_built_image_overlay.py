@@ -11,7 +11,7 @@ def test_built_overlay_has_no_source_mounts_or_builds() -> None:
     files = ('docker/test/compose.yml', 'docker/test/compose.built.yml')
     cfg = render({'OP_TEST_IMAGE_TAG': 'x1'}, *files)
     for name, svc in cfg.items():
-        if name in {'valkey', 'backup-verify-db'}:
+        if name == 'valkey':
             continue
         assert 'build' not in svc, name
         assert svc['image'].endswith(':x1'), name
@@ -154,3 +154,13 @@ def test_the_built_overlay_runs_postgres_from_the_round_image() -> None:
     )
     assert cfg['postgres']['image'] == 'op-local/openprocessor-postgres:x1'
     assert 'build' not in cfg['postgres']
+
+
+def test_the_built_overlay_runs_the_restore_target_from_the_round_postgres_image() -> None:
+    """The restore target shares the harness postgres image by anchor but has no `build:`, so the
+    every-built-service rule does not reach it; without its own override a built-image stack pulls
+    a harness tag the round never builds and the live restore test cannot start."""
+    cfg = render(
+        {'OP_TEST_IMAGE_TAG': 'x1'}, 'docker/test/compose.yml', 'docker/test/compose.built.yml'
+    )
+    assert cfg['backup-verify-db']['image'] == cfg['postgres']['image']
