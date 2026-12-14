@@ -52768,6 +52768,102 @@
         "title": "PhoneConnect",
         "type": "object"
       },
+      "PhoneCover": {
+        "additionalProperties": false,
+        "description": "What to draw over one photo's thumbnail.",
+        "examples": [
+          {
+            "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+            "redact": [],
+            "redact_pending": false
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "description": "The photo asked about, as it was sent.",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "redact": {
+            "description": "The boxes to blur or cover over the picture while the in-app display action of faces or plates is `blur` or `hide`; empty under `show`, and for an entry with no picture.",
+            "items": {
+              "$ref": "#/components/schemas/RedactBox"
+            },
+            "title": "Redact",
+            "type": "array"
+          },
+          "redact_pending": {
+            "default": false,
+            "description": "True while the analysis that finds the boxes of a covered subject has not settled: draw a placeholder instead of the picture.",
+            "title": "Redact Pending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "redact",
+          "redact_pending",
+          "image_id"
+        ],
+        "title": "PhoneCover",
+        "type": "object"
+      },
+      "PhoneCoverAnswer": {
+        "additionalProperties": false,
+        "description": "One entry per distinct id asked, in the order first asked.",
+        "examples": [
+          {
+            "items": [
+              {
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "redact": [],
+                "redact_pending": false
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneCover"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PhoneCoverAnswer",
+        "type": "object"
+      },
+      "PhoneCoverRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/photos/redaction``: the covers of the photos a grid shows.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f6457174562b3fc2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "description": "The wire ids of the photos of the visible cells; at most 200 (422 above), repeats allowed.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "PhoneCoverRequest",
+        "type": "object"
+      },
       "PhoneDevice": {
         "additionalProperties": false,
         "description": "One phone of the library, as the Phones page and the app list it.",
@@ -133938,6 +134034,60 @@
           }
         },
         "summary": "Post Phone Hints",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/redaction": {
+      "post": {
+        "description": "What to draw over the thumbnails of up to 200 photos (422 above): each answer carries the `redact` boxes\nand `redact_pending` the photo's detail serves, read from the library's privacy settings now. A photo the\nphone may not see, or the library does not hold, answers `redact_pending`: the picture stays covered.",
+        "operationId": "post_phone_covers_curation_projects__project__library_phone_photos_redaction_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneCoverAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Phone Covers",
         "tags": [
           "Curation",
           "Phone"
