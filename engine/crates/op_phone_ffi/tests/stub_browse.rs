@@ -273,3 +273,27 @@ async fn the_stub_cores_media_request_is_a_file_url_with_no_headers_and_a_missin
         .unwrap_err();
     assert!(matches!(error, PhoneError::Gone { .. }), "{error:?}");
 }
+
+#[tokio::test]
+async fn the_covers_of_the_cells_on_screen_are_asked_once_for_the_photos_the_phone_holds() {
+    let dir = TempDir::new().unwrap();
+    let core = open(&dir);
+    core.sync_engine().sync(CancelToken::new()).await.unwrap();
+    let browse = core.browse();
+
+    let covers = browse
+        .covers(
+            vec![PHOTO.into(), "nowhere".into(), PHOTO.into()],
+            CancelToken::new(),
+        )
+        .await;
+
+    assert_eq!(covers.len(), 2, "one answer per distinct id");
+    assert_eq!(covers[0].image_id, PHOTO);
+    assert!(covers[0].redact.is_empty() && !covers[0].redact_pending);
+    assert_eq!(covers[1].image_id, "nowhere");
+    assert!(
+        covers[1].redact_pending,
+        "a photo the phone does not hold is covered whole"
+    );
+}

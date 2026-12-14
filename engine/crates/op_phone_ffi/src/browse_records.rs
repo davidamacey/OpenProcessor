@@ -4,6 +4,7 @@
 //! field added to the core cannot be forgotten silently.
 
 use op_phone_core::changes::StoreChange as CoreChange;
+use op_phone_core::client::covers::Cover as CoreCover;
 use op_phone_core::client::download::MediaPart as CorePart;
 use op_phone_core::client::library::{MediaRequest as CoreRequest, OriginalFile as CoreFile};
 use op_phone_core::store::browse::{MonthCount as CoreMonth, Page};
@@ -478,6 +479,28 @@ impl From<RedactBox> for CoverBox {
     }
 }
 
+/// What to draw over one grid cell's thumbnail, as the core read it for the photo.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CellCover {
+    /// The photo.
+    pub image_id: String,
+    /// The boxes to blur or cover; empty under `show`.
+    pub redact: Vec<CoverBox>,
+    /// True while the boxes are not all known (or nothing could be asked): the whole picture is
+    /// replaced by a placeholder.
+    pub redact_pending: bool,
+}
+
+impl From<(String, CoreCover)> for CellCover {
+    fn from((image_id, cover): (String, CoreCover)) -> Self {
+        Self {
+            image_id,
+            redact: cover.boxes.into_iter().map(Into::into).collect(),
+            redact_pending: cover.pending,
+        }
+    }
+}
+
 /// What the info sheet shows of one photo (a subset of the server's `PhotoDetail`).
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PhotoInfo {
@@ -759,5 +782,33 @@ mod tests {
                 y2: 1.0,
             }]
         );
+    }
+
+    #[test]
+    fn a_cover_with_a_box_the_phone_cannot_place_is_covered_whole_and_opaque() {
+        let served = RedactBox {
+            kind: RedactKind::Plate,
+            style: RedactStyle::Blur,
+            r#box: vec![0.1],
+        };
+        let cell = CellCover::from((
+            "p1".to_owned(),
+            CoreCover {
+                boxes: vec![served],
+                pending: false,
+            },
+        ));
+
+        assert_eq!(cell.image_id, "p1");
+        assert!(!cell.redact_pending);
+        assert_eq!(cell.redact[0].style, CoverStyle::Cover);
+        assert_eq!((cell.redact[0].x2, cell.redact[0].y2), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_whole_cover_is_pending_with_no_boxes() {
+        let cell = CellCover::from(("p1".to_owned(), CoreCover::whole()));
+
+        assert!(cell.redact_pending && cell.redact.is_empty());
     }
 }
