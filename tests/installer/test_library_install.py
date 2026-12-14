@@ -37,6 +37,12 @@ def _install(shimmed: Shimmed, tiers: str, **env: str) -> dict[str, str]:
     return env_file(shimmed)
 
 
+def _install_keeping_tiers(shimmed: Shimmed, *extra: str) -> dict[str, str]:
+    done = configure(shimmed, *extra, tiers=None)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return env_file(shimmed)
+
+
 def test_a_fresh_library_only_install_writes_the_library_profile_and_on_demand_residency(
     shimmed: Shimmed,
 ) -> None:
@@ -92,3 +98,28 @@ def test_an_idle_time_the_user_set_survives_a_rerun(shimmed: Shimmed) -> None:
         path.read_text().replace('OP_MODEL_IDLE_UNLOAD_S=300', 'OP_MODEL_IDLE_UNLOAD_S=600')
     )
     assert _install(shimmed, LIBRARY)['OP_MODEL_IDLE_UNLOAD_S'] == '600'
+
+
+def test_an_upgrade_without_profile_keeps_the_installed_profile_of_a_library_install(
+    shimmed: Shimmed,
+) -> None:
+    """An install made before the ``library`` profile existed holds ``full`` with library tiers. A re-run
+    that names no ``--profile`` and no tiers must not shrink its model set to ``library``: only a change
+    of the tiers (the curation tier added or dropped) or ``--profile`` moves the profile."""
+    _install(shimmed, LIBRARY)
+    path = shimmed.root / 'inst' / '.env'
+    path.write_text(
+        path.read_text()
+        .replace('GPU_PROFILE=library', 'GPU_PROFILE=full')
+        .replace('OP_FRAME_ENGINE_INPUT_MIB=512', 'OP_FRAME_ENGINE_INPUT_MIB=64')
+    )
+    env = env_file(shimmed)
+    assert env['GPU_PROFILE'] == 'full'
+    again = _install_keeping_tiers(shimmed)
+    assert again['GPU_PROFILE'] == 'full'
+    assert again['OP_FRAME_ENGINE_INPUT_MIB'] == '64'
+
+
+def test_profile_flag_still_changes_the_profile_of_an_upgrade(shimmed: Shimmed) -> None:
+    _install(shimmed, LIBRARY)
+    assert _install_keeping_tiers(shimmed, '--profile', 'small')['GPU_PROFILE'] == 'small'

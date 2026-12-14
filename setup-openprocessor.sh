@@ -4747,8 +4747,11 @@ EOF
         # Adding or dropping the curation tier moves the install between the `library` profile and the card's own
         # standard or full: the installed profile and its engine sizes are not kept across that change, like across a
         # footprint change. A smaller profile (a small card's, or one asked for with --profile) is kept as ever.
+        # The change is read from the tiers the install recorded, not from its profile: an install whose tiers did not
+        # change keeps its profile (a library-only install made before the library profile holds `full`, and an upgrade
+        # that names no --profile must not shrink its model set).
         installed_profile="$(read_env_var "$ENV_FILE" GPU_PROFILE || true)"
-        [[ "$installed_profile" == library ]] && installed_lib=1
+        tiers_lack_curation "$(state_get tiers || true)" && installed_lib=1
         [[ "$(plan_get "$plan" GPU_PROFILE)" == library ]] && planned_lib=1
         [[ "$installed_profile" =~ ^(standard|library|full)$ ]] && ((installed_lib != planned_lib)) && profile_flip=1
         for key in FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
