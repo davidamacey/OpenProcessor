@@ -42,6 +42,7 @@ def test_locations_come_from_the_command_line_or_the_environment(
     assert sets['s1'] == tmp_path / 'op-bench-v1/images/coco'
     assert sets['shake50'] == tmp_path / 'work' / 'shake50'
     assert sets['pre300'] == sets['s2']
+    assert sets['setp'] == tmp_path / 'set_p'
 
 
 def test_op_cmp_takes_the_processing_choice_the_encoder_and_the_pass() -> None:
@@ -458,3 +459,18 @@ def test_an_idle_project_has_no_open_work() -> None:
         op_cmp.open_work({'photos': 3, 'ledger_face_grouping_skipped': 3, 'near_dup_pending': 0})
         == {}
     )
+
+
+def test_the_private_set_is_a_declared_set_of_both_tools() -> None:
+    assert 'setp' in cmpkit.SET_NAMES
+    for build in (immich_cmp.build_parser, op_cmp.build_parser):
+        parsed = build().parse_args(
+            ['run', '--set', 'setp', '--label', 'l', '--run-tag', 't', '--gpu', GPU, '--cpus', '0-3']
+            + (
+                ['--base-url', 'http://stub', '--key-file', 'k', '--compose-project', 'p',
+                 '--engine-metrics', 'http://stub/metrics', '--engine-container', 'e', '--folder', '/d']
+                if build is op_cmp.build_parser
+                else []
+            )
+        )  # fmt: skip
+        assert parsed.set == 'setp'

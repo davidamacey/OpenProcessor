@@ -101,15 +101,16 @@ def pid_container(pid: str, ids: list[str]) -> bool:
 ENV_DATA_ROOT = 'OP_CMP_DATA_ROOT'
 ENV_WORK_DIR = 'OP_CMP_WORK_DIR'
 ENV_REPORT_DIR = 'OP_CMP_REPORT_DIR'
-#: The public sets, as folders under the data root (the layout of the data folder the dataset scripts of
-#: ``scripts/datasets/`` write).
+#: The sets, as folders under the data root (the layout of the data folder the dataset scripts of
+#: ``scripts/datasets/`` write); ``setp`` is the private photo set, whose folder is not in any repository.
 SET_SUBDIRS = {
     's1': 'op-bench-v1/images/coco',
     's2': 'coco_val2017/val2017',
     's4': 'eval_faces/lfw/images',
     's6': 'ocr_text/images',
+    'setp': 'set_p',
 }
-SET_NAMES = ('s1', 's2', 's4', 's6', 'shake50', 'pre300')
+SET_NAMES = ('s1', 's2', 's4', 's6', 'setp', 'shake50', 'pre300')
 CPU_SAMPLE_S = 5.0
 
 

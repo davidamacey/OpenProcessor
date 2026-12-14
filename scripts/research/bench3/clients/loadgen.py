@@ -1,7 +1,7 @@
 """L1 client: ``op-fe-loadgen engine`` for one pass, as a ``{"value", "unit", "raw"}`` line.
 
     python -m scripts.research.bench3.clients.loadgen --binary <op-fe-loadgen> --timeout-s 300 -- \\
-        engine --url 127.0.0.1:4905 --list photos.txt --plan-file plan.json --in-flight 8 ...
+        engine --url 127.0.0.1:6905 --list photos.txt --plan-file plan.json --in-flight 8 ...
 
 Everything after ``--`` goes to the binary unchanged. The value is the row's ``photos_per_s`` (higher is better); the
 whole row (p50 and p99, failed count, cgroup CPU, GPU window, model-server counters) is kept under ``raw``. A row with

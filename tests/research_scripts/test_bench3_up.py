@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -67,7 +69,7 @@ def test_stack_b_video_engine_only_with_the_flag() -> None:
 
 
 def test_env_file_pins_gpu_zero_loopback_and_local_tags() -> None:
-    for stack, port in (('a', 4700), ('b', 4800), ('c', 4900)):
+    for stack, port in (('a', 6700), ('b', 6800), ('c', 6900)):
         out = _run('--dry-run', 'env', stack).stdout
         assert 'TRITON_GPU_ID=0' in out
         assert 'FRAME_ENGINE_GPU_ID=0' in out
@@ -86,10 +88,34 @@ def test_secrets_of_b_and_c_are_throwaway_and_never_the_main_checkouts() -> None
         assert f'/worktrees/bench-{stack}/.claude/tmp/bench-secrets/secrets' in line
 
 
-def test_stack_b_is_pulled_by_digest_only() -> None:
-    done = _run('images', 'b', env={'HOME': '/nonexistent'})
+def test_stack_b_is_pulled_by_digest_only(tmp_path: Path) -> None:
+    here = tmp_path / 'docker/bench/three_stacks'
+    here.mkdir(parents=True)
+    shutil.copy(UP, here / 'up.sh')
+    (here / 'config.env').write_text(
+        '\n'.join(
+            line.split('=')[0] + '=' if line.startswith('BENCH_DIGEST_B_TRITON=') else line
+            for line in CONFIG.read_text().splitlines()
+        )
+        + '\n'
+    )
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True, timeout=30)
+    done = subprocess.run(
+        ['bash', str(here / 'up.sh'), 'images', 'b'],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, 'HOME': '/nonexistent'},
+        check=False,
+    )
     assert done.returncode == 2
     assert 'pulled by digest only' in done.stderr
+
+
+def test_the_committed_config_pins_every_stack_b_image_by_sha256() -> None:
+    text = CONFIG.read_text()
+    for name in ('TRITON', 'FRAME_ENGINE', 'API', 'SERVER', 'POSTGRES', 'EXPORT'):
+        assert re.search(rf'\nBENCH_DIGEST_B_{name}=sha256:[0-9a-f]{{64}}\n', text), name
 
 
 def test_the_tags_are_never_latest_and_ports_do_not_collide() -> None:
@@ -159,7 +185,7 @@ def test_the_bed_overlay_is_the_last_compose_file_of_every_run_call(stack: str) 
             assert files[-1].endswith(f'/worktrees/bench-{stack}/.claude/tmp/bench.overlay.yml')
 
 
-@pytest.mark.parametrize(('stack', 'base'), [('a', 4700), ('b', 4800), ('c', 4900)])
+@pytest.mark.parametrize(('stack', 'base'), [('a', 6700), ('b', 6800), ('c', 6900)])
 def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
     stack: str, base: int
 ) -> None:
@@ -175,7 +201,7 @@ def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
 
 
 def test_stack_a_opensearch_port_is_offset_into_its_block() -> None:
-    assert 'OPENSEARCH_PORT=4707' in _run('--dry-run', 'env', 'a').stdout
+    assert 'OPENSEARCH_PORT=6707' in _run('--dry-run', 'env', 'a').stdout
 
 
 def test_digests_inspects_every_published_repository_and_fills_the_config() -> None:

@@ -1256,7 +1256,7 @@ from the Python service instead (ask the owner).
 ## Plan 05 lanes
 
 - **Result (lane v8-bench3, plan 05 L-b, CPU tiers):** the three-stack bed is written, not run. `docker/bench/three_stacks/`:
-  `config.env` (GPU 0, refs, port blocks 4700/4800/4900, model subset, services, stack B's image digests, empty until
+  `config.env` (GPU 0, refs, port blocks 6700/6800/6900, model subset, services, stack B's image digests, empty until
   filled) and `up.sh` (`worktree`, `env`, `secrets`, `check`, `images`, `up [--video]`, `down`, `ps`, `remove`, `--dry-run`;
   always `-p opbench-<x>` under a timeout, the default project refused). `scripts/research/bench3/`: `rules.py` (order A B C C B A
   twice, load above 8 and active throttle void a pass, spread above 10 % voids a stack, a difference counts beyond twice the
