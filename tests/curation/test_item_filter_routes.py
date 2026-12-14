@@ -116,9 +116,22 @@ def statements() -> Iterator[list[str]]:
     event.remove(Engine, 'before_cursor_execute', record)
 
 
+@pytest.fixture(scope='module')
+def served_openapi() -> dict[str, Any]:
+    """The OpenAPI document of the mounted curation routes. Building it walks every route and is the same
+    for every path below; the stand-ins of ``app`` change how a request is answered, not the document."""
+    from _curation_app import mount_curation_routers
+
+    from src.routers.curation import router as curation_router
+
+    return mount_curation_routers(FastAPI(), curation_router).openapi()
+
+
 @pytest.mark.parametrize('path', FILTERED_ROUTES)
-def test_openapi_declares_the_shared_filter_on_the_route(app: FastAPI, path: str) -> None:
-    spec = app.openapi()
+def test_openapi_declares_the_shared_filter_on_the_route(
+    served_openapi: dict[str, Any], path: str
+) -> None:
+    spec = served_openapi
     operation = spec['paths'][f'{_common.config.api_prefix}/projects/{{project}}{path}']['get']
     declared = {p['name'] for p in operation['parameters']}
     assert declared >= SHARED_PARAMS, sorted(SHARED_PARAMS - declared)

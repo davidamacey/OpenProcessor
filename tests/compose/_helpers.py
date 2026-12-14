@@ -9,14 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from yaml import CSafeLoader
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO_ROOT / 'docker-compose.yml'
 
 
-class ComposeLoader(yaml.SafeLoader):
+class ComposeLoader(CSafeLoader):
     """Reads Compose's merge tags (`!reset`, `!override`) as the plain value they wrap.
+
+    The C loader (libyaml, which the PyYAML wheels ship; PyYAML docs, "LibYAML bindings") reads the same
+    documents as the pure-Python ``SafeLoader`` many times faster, and dozens of scans parse the compose
+    files while pytest collects.
 
     Docs: https://docs.docker.com/reference/compose-file/merge/#reset-value and
     #replace-value. The tags only steer how Compose merges files; a static check of one file
