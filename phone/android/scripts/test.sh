@@ -3,8 +3,9 @@
 #
 #   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device] [--apk-only]
 #
-# Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests. --device adds the
-# instrumented tests (Compose UI tests on the Gradle managed device `pixel6api36`, stub mode): those need an
+# Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests of the app and of the core
+# (`:core`, against the host build of the Rust core) --device adds the instrumented tests of both (Compose UI tests
+# and the core's bindings tests on the Gradle managed device `pixel6api36`, stub mode): those need an
 # emulator, so they run on the Mac build host through tools/mac_build.sh (the Linux host has no KVM). The managed
 # device is removed afterwards (`cleanManagedDevices`).
 # Results: $OP_RESULTS_DIR/summary.txt (counts per group).
@@ -47,12 +48,14 @@ say "core for this host"
 "$ANDROID_DIR/scripts/build_core.sh" --host --debug
 
 say "unit tests"
-gradle :app:testDebugUnitTest
+gradle :app:testDebugUnitTest :core:testDebugUnitTest
 summarise unit "$ANDROID_DIR/app/build/test-results/testDebugUnitTest"
+summarise core-unit "$ANDROID_DIR/core/build/test-results/testDebugUnitTest"
 
 if [[ $DEVICE == 1 ]]; then
     trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
     say "instrumented tests"
-    gradle :app:pixel6api36DebugAndroidTest
+    gradle :app:pixel6api36DebugAndroidTest :core:pixel6api36DebugAndroidTest
     summarise instrumented "$ANDROID_DIR/app/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"
+    summarise core-instrumented "$ANDROID_DIR/core/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"
 fi
