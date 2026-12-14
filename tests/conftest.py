@@ -1,7 +1,7 @@
 """Pytest configuration for the test suite.
 
 Some files under ``tests/`` are standalone smoke-test *scripts* meant to be
-run against a live deployment (``python tests/test_full_system.py``), not
+run against a live deployment (``python scripts/validation/render_visual_results.py``), not
 pytest suites. They define helper functions named ``test_*(name, ...)`` that
 pytest would otherwise miscollect as test cases — failing with
 ``fixture 'name' not found``. Exclude them from collection here; run them

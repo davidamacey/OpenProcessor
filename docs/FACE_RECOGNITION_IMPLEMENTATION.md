@@ -176,7 +176,7 @@ make test-faces-quick
 make test-faces
 
 # Full system test
-.venv/bin/python tests/test_full_system.py
+OP_API=http://127.0.0.1:4603 OP_API_KEY=<key> OP_TEST_FACE_IMAGES=<dir of JPEGs with faces> .venv/bin/python -m pytest tests/gpu/test_gpu_core_routes.py -q --no-cov -m gpu
 ```
 
 ---
