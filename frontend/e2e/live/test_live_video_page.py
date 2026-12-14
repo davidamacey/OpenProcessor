@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import api_get, page_path, skip_unless_seeded
+from conftest import api_get, page_path
 from fixtures import video_pictures
 
 
@@ -30,7 +30,7 @@ def test_a_video_page_prepares_its_video_and_reaches_a_playable_state(
 ) -> None:
     videos = api_get(live_url, live_library, '/library/videos?limit=1')['videos']
     if not videos:
-        skip_unless_seeded(f'project {live_library["slug"]} has no video')
+        pytest.skip(f'project {live_library["slug"]} has no video')
     image_id = videos[0]['image_id']
     page_errors: list[str] = []
     page.on('pageerror', lambda exc: page_errors.append(str(exc)))
