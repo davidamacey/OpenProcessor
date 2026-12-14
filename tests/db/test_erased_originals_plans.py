@@ -1,6 +1,6 @@
 """The tombstones of erased originals.
 
-Each statement is captured from the function that sends it (``_site_plans.captured``: the SQL the product
+Each statement is captured from the function that sends it (``_site_plan.captured``: the SQL the product
 sends, not a copy) and explained as the application role (``_app_plan.app_explain``) against the library of
 100,000 photos beside its neighbour; no plan reads a large table in full.
 """
@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 from _research_seed import make_project
-from _site_plans import LIBRARY_SEED, captured, check, library
+from _site_plan import LIBRARY_SEED, captured, check, library
 
 from src.db.repos import erased_originals
 

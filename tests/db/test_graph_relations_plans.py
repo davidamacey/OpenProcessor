@@ -10,7 +10,7 @@ import re
 
 import pytest
 from _app_plan import app_plan_with_bodies
-from _site_plans import LIBRARY_SEED, library, some
+from _site_plan import LIBRARY_SEED, library, some
 
 from src.db.repos import graph_relations
 

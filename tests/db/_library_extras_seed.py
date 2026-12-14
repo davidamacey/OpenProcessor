@@ -11,7 +11,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from _research_seed import make_profile
+from _app_plan import APP_ROLE
+from _research_seed import make_model_version, make_profile, make_space
+
+from src.db.vector_ddl import create_statements, qualified
 
 
 JOBS = 20_000
@@ -22,11 +25,16 @@ GROUPS = 20_000
 RELATIONS = 100_000
 IMPORT_ITEMS = 50_000
 TOMBSTONES = 50_000
+VECTORS = 20_000
+FACES = 30_000
+EVENT_COUNT = 2_000
+CLAIMS = 40_000
+RULE_IDS = 200
 TABLES = (
     'jobs', 'job_items', 'ingest_sources', 'ingest_source_files', 'calendar_accounts',
     'calendar_sources', 'calendar_events', 'exclusion_rules', 'exclusion_candidates',
     'near_dup_groups', 'near_dup_members', 'entity_relations', 'library_import_items',
-    'erased_originals',
+    'erased_originals', 'faces', 'event_details', 'membership_state', 'claims',
 )  # fmt: skip
 
 
@@ -79,10 +87,10 @@ def _calendar(conn: Any, project: uuid.UUID) -> None:
     )
     conn.execute(
         'INSERT INTO calendar_events (project_id, source_key, external_id, summary, time_zone, event_type, '
-        'status, visibility, updated_at, start_at, end_at, start_date, recurrence) '
+        'status, visibility, updated_at, start_at, end_at, start_date, recurrence, description) '
         "SELECT %(p)s, s.source_key, 'e' || g, 'entry ' || g, 'UTC', 'default', 'confirmed', 'default', now(), "
         "now() - g * interval '1 hour', now() - g * interval '1 hour' + interval '30 minutes', "
-        "(now() - g * interval '1 hour')::date, CASE WHEN g %% 500 = 0 THEN ARRAY['RRULE:FREQ=DAILY'] END "
+        "(now() - g * interval '1 hour')::date, CASE WHEN g %% 500 = 0 THEN ARRAY['RRULE:FREQ=DAILY'] END, CASE WHEN g %% 50 = 0 THEN 'described' END "
         'FROM (SELECT source_key FROM calendar_sources WHERE project_id = %(p)s ORDER BY 1 LIMIT 1) s, '
         'generate_series(1, %(n)s) g',
         {'p': project, 'n': EVENTS},
@@ -150,10 +158,73 @@ def _rest(conn: Any, project: uuid.UUID) -> None:
     )
 
 
+def _faces(conn: Any, project: uuid.UUID) -> None:
+    conn.execute(
+        'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox) '
+        'SELECT %(p)s, p.photo_key, gen_random_uuid(), (SELECT min(analyser_id) FROM analysers), '
+        'ARRAY[0.1, 0.1, 0.4, 0.4]::real[] FROM (SELECT photo_key FROM photos WHERE project_id = %(p)s '
+        'ORDER BY photo_key LIMIT %(n)s) p',
+        {'p': project, 'n': FACES},
+    )
+
+
+def _events(conn: Any, project: uuid.UUID) -> None:
+    conn.execute(
+        "INSERT INTO entities (project_id, kind) SELECT %(p)s, 'event' FROM generate_series(1, %(n)s)",
+        {'p': project, 'n': EVENT_COUNT},
+    )
+    conn.execute(
+        'INSERT INTO event_details (entity_key, project_id, start_local, end_local, photo_count, '
+        'away_from_home, segmenter_version, analyser_id) SELECT e.entity_key, e.project_id, '
+        "now() - e.entity_key * interval '1 hour', now() - e.entity_key * interval '1 hour' + interval '1 hour', "
+        "20, false, 'v1', (SELECT min(analyser_id) FROM analysers) FROM entities e "
+        "WHERE e.project_id = %(p)s AND e.kind = 'event'",
+        {'p': project},
+    )
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT e.entity_key, %(p)s, 'photo', p.photo_key, 'machine' "
+        'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS r FROM entities '
+        "WHERE project_id = %(p)s AND kind = 'event') e "
+        'JOIN (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
+        'WHERE project_id = %(p)s) p ON p.r BETWEEN (e.r - 1) * 20 + 1 AND e.r * 20',
+        {'p': project},
+    )
+
+
+def _claims(conn: Any, project: uuid.UUID) -> None:
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, payload) '
+        "SELECT %(p)s, 'human', 'plan', CASE WHEN g %% 2 = 0 THEN 'exclusion_forced' ELSE 'exclusion_released' END, "
+        "'photo', p.photo_key, jsonb_build_object('rule_id', 'rule-' || (g %% %(rules)s)) "
+        'FROM (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS g FROM photos '
+        'WHERE project_id = %(p)s ORDER BY photo_key LIMIT %(n)s) p',
+        {'p': project, 'n': CLAIMS, 'rules': RULE_IDS},
+    )
+
+
+def _vectors(conn: Any, project: uuid.UUID) -> None:
+    """The vector table of the space (the product creates it with the space's build job) and the vectors of
+    :data:`VECTORS` items."""
+    lock_key = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()[0]
+    for statement in create_statements(lock_key, 'item', 'plan_space', 1024, app_role=APP_ROLE):
+        conn.execute(statement)
+    table = qualified(lock_key, 'item', 'plan_space')
+    conn.execute(
+        f'INSERT INTO {table} (subject_key, project_id, embedding) '  # nosec B608  a name the product builds
+        'SELECT item_key, project_id, array_fill(0.1::real, ARRAY[1024])::halfvec FROM items '
+        'WHERE project_id = %(p)s ORDER BY item_key LIMIT %(n)s',
+        {'p': project, 'n': VECTORS},
+    )
+
+
 def seed_extras(conn: Any, project: uuid.UUID, neighbour: uuid.UUID) -> None:
     """The tables of :data:`TABLES` for ``project`` and for ``neighbour``, analysed."""
+    version = make_model_version(conn, 'plan_model', 1)
+    make_space(conn, project, version, 'plan_space', status='ready')
+    _vectors(conn, project)
     for each in (project, neighbour):
-        for fill in (_jobs, _sources, _calendar, _review, _groups, _rest):
+        for fill in (_jobs, _sources, _calendar, _review, _groups, _rest, _faces, _events, _claims):
             fill(conn, each)
     for table in TABLES:
         conn.execute(f'VACUUM ANALYZE {table}')  # nosec B608  names of this module

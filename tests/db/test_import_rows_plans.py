@@ -1,6 +1,6 @@
 """Deleting the rows an import wrote.
 
-Each statement is captured from the function that sends it (``_site_plans.captured``: the SQL the product
+Each statement is captured from the function that sends it (``_site_plan.captured``: the SQL the product
 sends, not a copy) and explained as the application role (``_app_plan.app_explain``) against the library of
 100,000 photos beside its neighbour; no plan reads a large table in full.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from _site_plans import LIBRARY_SEED, captured, check, library, some
+from _site_plan import LIBRARY_SEED, captured, check, library, some
 
 from src.db.repos import import_rows
 

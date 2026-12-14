@@ -1,8 +1,8 @@
 """Releasing the cards a job holds.
 
-Each statement is captured from the function that sends it (``_site_plans.captured_sync``: the SQL the product
+Each statement is captured from the function that sends it (``_site_plan.captured_sync``: the SQL the product
 sends, not a copy) and explained as the application role (``_app_plan.app_explain``) against the library of
-100,000 photos beside its neighbour and the tables ``_site_plans_seed`` fills.
+100,000 photos beside its neighbour and the tables ``_library_extras_seed`` fills.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from _site_plans import LIBRARY_SEED, app_engine, captured_sync, check, library
+from _site_plan import LIBRARY_SEED, app_engine, captured_sync, check, library
 
 from src.db.repos import gpu_reservations
 

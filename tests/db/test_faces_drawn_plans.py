@@ -1,6 +1,6 @@
 """Drawing a face and undoing it.
 
-Each statement is captured from the function that sends it (``_site_plans.captured``: the SQL the product
+Each statement is captured from the function that sends it (``_site_plan.captured``: the SQL the product
 sends, not a copy) and explained as the application role (``_app_plan.app_explain``) against the library of
 100,000 photos beside its neighbour; no plan reads a large table in full.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from _site_plans import LIBRARY_SEED, captured, check, library, some
+from _site_plan import LIBRARY_SEED, captured, check, library, some
 
 from src.db.repos import faces_drawn
 
@@ -35,12 +35,12 @@ async def test_a_drawn_face_is_one_insert_and_its_undo_deletes_by_primary_key(li
         assert await faces_drawn.delete_face(session, project, key)
 
     st = await captured(call, project)
-    plans = check(
+    check(
         conn,
         [s for s in st if s.text.lstrip().startswith('INSERT INTO faces')],
         project,
         never_scanned=('faces',),
+        count=1,
     )
-    assert plans
     deletes = [s for s in st if s.text.lstrip().startswith('DELETE FROM faces ')]
-    assert deletes
+    check(conn, deletes, project, never_scanned=('faces',), indexes=('pk_faces',), count=1)

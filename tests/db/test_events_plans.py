@@ -1,13 +1,13 @@
 """The event stream: inserting rows, the cursor probe and the slug lookup.
 
 Each statement is captured from the function that sends it and explained as the application role against the
-library of 100,000 photos beside its neighbour and the tables ``_site_plans_seed`` fills.
+library of 100,000 photos beside its neighbour and the tables ``_library_extras_seed`` fills.
 """
 
 from __future__ import annotations
 
 import pytest
-from _site_plans import LIBRARY_SEED, app_engine, captured, captured_sync, check, library
+from _site_plan import LIBRARY_SEED, app_engine, captured, captured_sync, check, library
 
 from src.db.repos import events
 
