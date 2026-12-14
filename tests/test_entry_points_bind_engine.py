@@ -9,12 +9,14 @@ the reason it never opens an async database session.
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ASYNCIO_RUN = re.compile(r'asyncio\s*\.\s*run')
 FOLDERS = ('scripts/curation', 'scripts/db', 'scripts/admin')
 
 NO_ASYNC_SESSION = {
@@ -22,6 +24,12 @@ NO_ASYNC_SESSION = {
     'scripts/curation/prune_exports.py': 'works on the export files only',
     'scripts/curation/prune_training_runs.py': 'works on the run files only',
 }
+
+
+def _calls_of(text: str) -> list[ast.AST]:
+    """The syntax tree's nodes, only of a file that spells ``asyncio.run`` (parsing is this scan's cost at
+    collection, and the call it looks for cannot exist in a file without the spelling)."""
+    return list(ast.walk(ast.parse(text))) if ASYNCIO_RUN.search(text) else []
 
 
 def _loop_starts() -> list[tuple[str, int, ast.Call]]:
@@ -36,7 +44,7 @@ def _loop_starts() -> list[tuple[str, int, ast.Call]]:
     return [
         (str(path.relative_to(ROOT)), node.lineno, node)
         for path in sorted(files)
-        for node in ast.walk(ast.parse(path.read_text()))
+        for node in _calls_of(path.read_text())
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == 'run'
@@ -58,10 +66,13 @@ def test_the_scan_finds_the_entry_points() -> None:
     assert len(_loop_starts()) >= 18
 
 
+LOOP_STARTS = _loop_starts()
+
+
 @pytest.mark.parametrize(
     ('path', 'line', 'call'),
-    _loop_starts(),
-    ids=[f'{path}:{line}' for path, line, _ in _loop_starts()],
+    LOOP_STARTS,
+    ids=[f'{path}:{line}' for path, line, _ in LOOP_STARTS],
 )
 def test_an_event_loop_start_binds_an_engine_or_is_listed_as_not_needing_one(
     path: str, line: int, call: ast.Call

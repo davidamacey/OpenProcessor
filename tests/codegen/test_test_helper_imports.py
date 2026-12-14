@@ -9,14 +9,22 @@ the path once, in ``tests/conftest.py``; this check keeps every bare ``_name`` i
 from __future__ import annotations
 
 import ast
+from functools import cache
 from importlib.metadata import packages_distributions
 from pathlib import Path
 
 
 TESTS = Path(__file__).resolve().parents[1]
 SHARED = (TESTS, TESTS / 'db', TESTS / 'library', TESTS / 'storage')
-INSTALLED = frozenset(packages_distributions())
-"""Top-level names an installed package provides (``_pytest`` is pytest's own): not a test helper."""
+
+
+@cache
+def _installed() -> frozenset[str]:
+    """Top-level names an installed package provides (``_pytest`` is pytest's own): not a test helper.
+
+    Read when the test runs, not when the module is collected: scanning every distribution's metadata
+    took seconds in each xdist worker."""
+    return frozenset(packages_distributions())
 
 
 def _base_folder(path: Path) -> Path:
@@ -33,10 +41,11 @@ def _bare_helper_imports(path: Path) -> set[str]:
             names.add(node.module.split('.')[0])
         elif isinstance(node, ast.Import):
             names.update(alias.name.split('.')[0] for alias in node.names)
+    installed = _installed()
     return {
         name
         for name in names
-        if name.startswith('_') and not name.startswith('__') and name not in INSTALLED
+        if name.startswith('_') and not name.startswith('__') and name not in installed
     }
 
 
