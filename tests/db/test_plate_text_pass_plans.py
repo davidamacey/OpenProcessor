@@ -14,11 +14,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.config.library_plates import PLATE_READ_MIN_PX, VEHICLE_CLASSES
 from src.config.plate_text import PLATE_DETECTOR_MODEL
@@ -77,16 +76,14 @@ def planner(pg: Any) -> Any:
         yield conn, uuid.UUID(handle['project']), handle['keys']
 
 
-def _plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
-    conn, project, keys = planner
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    params = {**compiled.params, 'project': project, 'photos': keys, **extra}
-    rows = app_explain(conn, 'EXPLAIN ' + str(compiled), params, project=project).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 def test_the_vehicles_of_a_page_are_read_by_the_photo_index(planner: Any) -> None:
-    plan = _plan(planner, VEHICLES_SQL, {'classes': list(VEHICLE_CLASSES)})
+    conn, project, keys = planner
+    plan = plan_of(
+        conn,
+        VEHICLES_SQL,
+        {'project': project, 'photos': keys, 'classes': list(VEHICLE_CLASSES)},
+        project=project,
+    )
 
     assert 'ix_item_state_photo_rank' in plan, plan
     for table in LARGE:
@@ -98,10 +95,18 @@ def test_the_stored_plate_boxes_of_a_page_are_read_by_the_photo_and_box_indexes(
     planner: Any, min_px: float
 ) -> None:
     """At the read floor (the boxes read) and with none (the photos holding only plates under it)."""
-    plan = _plan(
-        planner,
+    conn, project, keys = planner
+    plan = plan_of(
+        conn,
         TEXT_BOXES_SQL,
-        {'detector': PLATE_DETECTOR_MODEL, 'typed': list(TYPED_SOURCES), 'min_px': min_px},
+        {
+            'project': project,
+            'photos': keys,
+            'detector': PLATE_DETECTOR_MODEL,
+            'typed': list(TYPED_SOURCES),
+            'min_px': min_px,
+        },
+        project=project,
     )
 
     assert 'ix_item_state_photo_rank' in plan, plan

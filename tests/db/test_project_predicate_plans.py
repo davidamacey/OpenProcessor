@@ -13,7 +13,6 @@ project's own id.
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from typing import Any
@@ -21,13 +20,11 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
-from _item_read_support import PlanSession
 from _plan_seed import ROWS, analyse, boxes, captures, library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of, run
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
-from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter.photos import PhotoBinder, photo_clauses
 from src.db.queries.item_filter.registry import FilterSql
@@ -152,30 +149,27 @@ def world(pg):
         yield conn, uuid.UUID(handle['project'])
 
 
-def explain(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
-    """The plan of a statement written with ``:name`` parameters, as the application role."""
-    compiled = (statement if hasattr(statement, 'compile') else text(statement)).compile(
-        dialect=postgresql.psycopg.dialect()
-    )
-    rows = app_explain(
-        conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **params}, project=project
-    )
-    return '\n'.join(r[0] for r in rows)
+def _clause(statement: Any) -> Any:
+    """A statement written with ``:name`` parameters, as a SQLAlchemy clause."""
+    return statement if hasattr(statement, 'compile') else text(statement)
 
 
 def _plans(conn: Any, project: uuid.UUID, call: Any) -> list[str]:
-    session = PlanSession(conn)
-    asyncio.run(call(session, project))
-    return session.plans
+    return run(conn, None, lambda session: call(session, project))[1]
 
 
 def test_the_filtered_summary_joins_read_the_project_alone(world) -> None:
     conn, project = world
     params = {'flt_project': project}
-    items = explain(
-        conn, project, stats_reads._FILTERED_ITEMS.format(no_class=-1, where=''), params
+    items = plan_of(
+        conn,
+        _clause(stats_reads._FILTERED_ITEMS.format(no_class=-1, where='')),
+        params,
+        project=project,
     )
-    box_plan = explain(conn, project, stats_reads._FILTERED_BOX.format(where=''), params)
+    box_plan = plan_of(
+        conn, _clause(stats_reads._FILTERED_BOX.format(where='')), params, project=project
+    )
     assert_names_the_project(items, project, 'item_state', 'photos')
     assert_names_the_project(box_plan, project, 'item_state', 'box_state')
 
@@ -196,13 +190,13 @@ def test_the_proposed_names_read_the_project_alone(world) -> None:
 
 def test_the_unmatched_answers_read_the_project_alone(world) -> None:
     conn, project = world
-    session = PlanSession(conn)
-    labels = asyncio.run(reclassify_reads.unmatched_labels(session, project))
+    labels, plans = run(conn, None, lambda s: reclassify_reads.unmatched_labels(s, project))
     assert labels
-    assert_names_the_project(session.plans[0], project, 'class_opinions', 'item_state')
-    session = PlanSession(conn)
-    asyncio.run(reclassify_reads.unmatched_chunk(session, project, labels[0], limit=50))
-    assert_names_the_project(session.plans[0], project, 'class_opinions', 'item_state')
+    assert_names_the_project(plans[0], project, 'class_opinions', 'item_state')
+    _, plans = run(
+        conn, None, lambda s: reclassify_reads.unmatched_chunk(s, project, labels[0], limit=50)
+    )
+    assert_names_the_project(plans[0], project, 'class_opinions', 'item_state')
 
 
 def test_the_rerun_cohort_counts_read_the_project_alone(world) -> None:
@@ -216,26 +210,27 @@ def test_the_rerun_cohort_counts_read_the_project_alone(world) -> None:
 
 def test_the_unlocated_photo_count_reads_the_project_alone(world) -> None:
     conn, project = world
-    session = PlanSession(conn)
-    asyncio.run(
-        photo_reads.count_matching_photos(
-            session, project, photo_reads.PhotoFilterSql([], '', {}), located=False
-        )
+    _, plans = run(
+        conn,
+        None,
+        lambda s: photo_reads.count_matching_photos(
+            s, project, photo_reads.PhotoFilterSql([], '', {}), located=False
+        ),
     )
-    assert_names_the_project(session.plans[0], project, 'photos', 'photo_capture')
+    assert_names_the_project(plans[0], project, 'photos', 'photo_capture')
 
 
 def test_the_place_sweeps_read_the_project_alone(world) -> None:
     conn, project = world
-    session = PlanSession(conn)
-    asyncio.run(library_events.area_centre(session, project, 'DE', 'BY'))
-    [area] = session.plans
+    _, [area] = run(conn, None, lambda s: library_events.area_centre(s, project, 'DE', 'BY'))
     assert_names_the_project(area, project, 'photo_state', 'photo_places')
 
 
 def test_the_negative_frames_read_the_project_alone(world) -> None:
     conn, project = world
-    plan = explain(conn, project, export_reads._NEGATIVE_FRAMES, {'project': project})
+    plan = plan_of(
+        conn, _clause(export_reads._NEGATIVE_FRAMES), {'project': project}, project=project
+    )
     assert_names_the_project(plan, project, 'photo_provenance', 'photos')
 
 
@@ -252,7 +247,7 @@ def test_the_compactor_truth_reads_the_project_alone(
 ) -> None:
     conn, project = world
     spec = next(s for s in sum_compact.SPECS if s.kind == kind)
-    plan = explain(conn, project, spec.truth, {'p': project})
+    plan = plan_of(conn, _clause(spec.truth), {'p': project}, project=project)
     assert_names_the_project(plan, project, *tables)
 
 
@@ -271,11 +266,11 @@ def test_the_public_id_filter_reads_the_photos_through_the_project_index(world) 
     [clause] = photo_clauses(
         ItemFilter(image_ids=[i.hex for i in ids]), binder, key='s.photo_key', project=project
     )
-    plan = explain(
+    plan = plan_of(
         conn,
-        project,
-        f'SELECT s.item_key FROM item_state s WHERE s.project_id = :p AND {clause}',
+        _clause(f'SELECT s.item_key FROM item_state s WHERE s.project_id = :p AND {clause}'),
         {**binder.params, 'p': project},
+        project=project,
     )
     assert_names_the_project(plan, project, 'photos')
     assert 'uq_photos_image_id' in plan, plan

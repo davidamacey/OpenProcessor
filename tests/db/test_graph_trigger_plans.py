@@ -9,14 +9,12 @@ shows up in the rows it reads. None may carry a JIT section (``app_explain`` ref
 from __future__ import annotations
 
 import datetime as dt
-import json
 from typing import Any
 
 import _graph_plan as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled, plan_of, reads_by_index
 
 from src.db.repos import graph_trigger_reads as reads
 
@@ -66,151 +64,150 @@ def seeded(pg):
         yield conn, mine, theirs
 
 
-def _plan(conn: Any, project: Any, statement: Any, **params: Any) -> dict[str, Any]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
+def _sent(statement: Any, **params: Any) -> list[Statement]:
+    return [Statement(*compiled(statement, params))]
+
+
+def _relations(
+    conn: Any, project: Any, statement: Any, bound: int, *also: str, **params: Any
+) -> None:
+    """``entity_relations`` (and the ``also`` tables) are never read in full; ``entity_relations`` is read
+    for no more rows than ``bound``."""
+    check(
         conn,
-        'EXPLAIN (ANALYZE, FORMAT JSON) ' + str(compiled),
-        {**compiled.params, **params},
-        project=project,
-    ).fetchone()[0]
-    return (raw if isinstance(raw, list) else json.loads(raw))[0]['Plan']
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _scans(plan: dict[str, Any], relation: str = 'entity_relations') -> list[dict[str, Any]]:
-    return [n for n in _nodes(plan) if n.get('Relation Name') == relation]
+        _sent(statement, **params),
+        project,
+        never_scanned=('entity_relations', *also),
+        bounded={'entity_relations': bound},
+    )
 
 
 def test_g8_the_places_of_a_set_of_events_are_read_by_key_and_climb_the_within_rows(seeded) -> None:
     conn, mine, _theirs = seeded
     events = mine.events[: TRIPS * PER_TRIP][:ASKED]
-    plan = _plan(conn, mine.project, reads.EVENT_PLACES_SQL, p=mine.project, keys=events)
-    assert _scans(plan), plan
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan, 'place_details')), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * len(events), plan
+    plan = plan_of(
+        conn, reads.EVENT_PLACES_SQL, {'p': mine.project, 'keys': events}, project=mine.project
+    )
+    reads_by_index(plan, 'entity_relations')
+    _relations(
+        conn,
+        mine.project,
+        reads.EVENT_PLACES_SQL,
+        4 * len(events),
+        'place_details',
+        p=mine.project,
+        keys=events,
+    )
 
 
 def test_g9_a_reunion_probes_the_previous_row_once_per_person_and_event(seeded) -> None:
     conn, mine, _theirs = seeded
     events = mine.events[100 : 100 + ASKED]
-    plan = _plan(
+    _relations(
         conn,
         mine.project,
         reads.REUNIONS_SQL,
+        len(events) * 2 * DEGREE,
         p=mine.project,
         rel='present_at',
         events=events,
         excluded=[],
         gap=GAP_DAYS,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= len(events) * 2 * DEGREE, plan
 
 
 def test_g9_the_gathering_of_a_group_is_read_the_same_way(seeded) -> None:
     conn, mine, _theirs = seeded
     events = mine.events[:ASKED]
-    plan = _plan(
+    _relations(
         conn,
         mine.project,
         reads.REUNIONS_SQL,
+        len(events) * 2 * GATHERINGS,
         p=mine.project,
         rel='gathered_at',
         events=events,
         excluded=[mine.persons[250]],
         gap=GAP_DAYS,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= len(events) * 2 * GATHERINGS, plan
 
 
 def test_g23_the_gap_medians_read_only_the_given_sources(seeded) -> None:
     conn, mine, _theirs = seeded
     sources = mine.persons[:50]
-    plan = _plan(
-        conn, mine.project, reads.GAP_MEDIANS_SQL, p=mine.project, rel='present_at', sources=sources
+    _relations(
+        conn,
+        mine.project,
+        reads.GAP_MEDIANS_SQL,
+        len(sources) * 2 * DEGREE,
+        p=mine.project,
+        rel='present_at',
+        sources=sources,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= len(sources) * 2 * DEGREE, plan
 
 
 def test_g10_the_groups_at_a_set_of_events_are_read_by_the_target_index(seeded) -> None:
     conn, mine, _theirs = seeded
     events = mine.events[:ASKED]
-    plan = _plan(
+    _relations(
         conn,
         mine.project,
         reads.GROUPS_AT_SQL,
+        4 * len(events) + 4 * GROUPS * SIZE,
         p=mine.project,
         events=events,
         excluded=[mine.persons[250]],
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * len(events) + 4 * GROUPS * SIZE, plan
 
 
 def test_g11_the_occasions_of_a_set_of_events_are_the_primary_key_prefix(seeded) -> None:
     conn, mine, _theirs = seeded
     events = mine.events[:ASKED]
-    plan = _plan(
+    _relations(
         conn,
         mine.project,
         reads.OCCASIONS_AT_SQL,
+        4 * len(events),
         p=mine.project,
         events=events,
         relations=list(reads.OCCASION_RELATIONS),
         excluded=[],
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * len(events), plan
-    assert 'JIT' not in json.dumps(plan)
 
 
 def test_g12_the_last_presence_is_one_probe_per_person(seeded) -> None:
     conn, mine, _theirs = seeded
     persons = mine.persons[:50]
-    plan = _plan(
+    _relations(
         conn,
         mine.project,
         reads.LAST_SEEN_SQL,
+        len(persons) * 3,
         p=mine.project,
         persons=persons,
         excluded=[mine.persons[250]],
         today=dt.datetime.now(dt.UTC).replace(tzinfo=None),
         long_ago=365,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= len(persons) * 3, plan
 
 
 def test_g25_the_group_candidates_read_the_days_index_and_the_members_by_key(seeded) -> None:
     conn, mine, _theirs = seeded
-    plan = _plan(
+    _relations(
         conn,
         mine.project,
         reads.GROUP_CANDIDATES_SQL,
+        4 * GROUPS * SIZE,
         p=mine.project,
         excluded=[mine.persons[250]],
         min_days=5,
         span=180,
     )
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * GROUPS * SIZE, plan
-    assert 'JIT' not in json.dumps(plan)
 
 
 def test_g15_the_about_rows_of_a_set_of_memories_are_the_primary_key_prefix(seeded) -> None:
     conn, mine, _theirs = seeded
     memories = mine.events[:ASKED]  # any entity keys: the statement reads by source key
-    plan = _plan(conn, mine.project, reads.ABOUT_SQL, p=mine.project, memories=memories)
-    assert all(n['Node Type'] != 'Seq Scan' for n in _scans(plan)), plan
-    assert rows_read(plan, 'entity_relations') <= 4 * len(memories), plan
+    _relations(
+        conn, mine.project, reads.ABOUT_SQL, 4 * len(memories), p=mine.project, memories=memories
+    )

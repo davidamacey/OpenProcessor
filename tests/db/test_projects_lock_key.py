@@ -6,9 +6,8 @@ import uuid
 
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import captured, check
 from fixtures.job_rows import make_project
-from sqlalchemy import event
 
 from src.db.repos import projects as repo
 from src.db.session import async_session_factory, deployment_tx
@@ -58,23 +57,17 @@ async def test_the_lookup_uses_the_unique_index_not_a_sequential_scan(pg_env) ->
         )
         conn.execute('ANALYZE projects')
 
-    sent: list[tuple[str, dict]] = []
-
-    def capture(_conn, _cursor, statement, parameters, _context, _many) -> None:
-        if 'FROM projects' in statement and 'lock_key' in statement:
-            sent.append((statement, dict(parameters)))
-
-    async with async_session_factory()() as session, deployment_tx(session, 'test'):
-        engine = session.get_bind()
-        event.listen(engine, 'before_cursor_execute', capture)
-        try:
-            await repo.get_by_lock_key(session, key)
-        finally:
-            event.remove(engine, 'before_cursor_execute', capture)
-
-    assert len(sent) == 1, sent
-    statement, parameters = sent[0]
+    sent = [
+        s
+        for s in await captured(lambda session: repo.get_by_lock_key(session, key), reason='test')
+        if 'FROM projects' in s.text and 'lock_key' in s.text
+    ]
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, parameters))
-    assert 'uq_projects_lock_key' in plan, plan
-    assert 'Seq Scan' not in plan, plan
+        check(
+            conn,
+            sent,
+            None,
+            never_scanned=('projects',),
+            indexes=('uq_projects_lock_key',),
+            count=1,
+        )

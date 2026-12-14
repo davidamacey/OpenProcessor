@@ -19,7 +19,6 @@ revision 0092's stored column is the fix.
 
 from __future__ import annotations
 
-import json
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -28,9 +27,8 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
 from _item_read_support import new_project, seed_photos
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled, plan_nodes
 
 from src.db.repos import following_alerts
 from src.domain.region_text import lookalike_key
@@ -157,31 +155,24 @@ def world(pg) -> Iterator[tuple[psycopg.Connection[Any], World]]:
         yield conn, World(a, b, clip_a)
 
 
-def _plan(
-    conn: psycopg.Connection[Any], sql: str, params: dict[str, Any], project: uuid.UUID
-) -> dict[str, Any]:
-    rows = app_explain(
-        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + sql, params, project=project
-    ).fetchall()
-    plan = rows[0][0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    return plan[0]['Plan']
-
-
-def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    yield node
-    for child in node.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _uses(plan: dict[str, Any], index: str, table: str) -> None:
-    assert index in {n['Index Name'] for n in _nodes(plan) if 'Index Name' in n}, json.dumps(plan)[
-        :700
-    ]
-    found = [
-        n for n in _nodes(plan) if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') == table
-    ]
-    assert not found, f'a sequential scan of {table}: {json.dumps(plan)[:700]}'
+def _uses(
+    conn: psycopg.Connection[Any],
+    project: uuid.UUID,
+    sql: str,
+    params: dict[str, Any],
+    index: str,
+    table: str,
+    bound: int | None = None,
+) -> None:
+    """``index`` serves the statement, ``table`` is never read in full, and (``bound``) no more rows of it are read."""
+    check(
+        conn,
+        [Statement(sql, params)],
+        project,
+        never_scanned=(table,),
+        indexes=(index,),
+        bounded=None if bound is None else {table: bound},
+    )
 
 
 # --- the look-alike key of a stored fold on box_state (0081) -----------------------------------------
@@ -196,8 +187,7 @@ def test_the_look_alike_key_read_of_box_state_uses_its_index_and_never_scans_the
 ) -> None:
     conn, w = world
     keys = [lookalike_key('P50O'), lookalike_key('P100O')]
-    plan = _plan(conn, KEY_QUERY, {'p': w.a, 'k': keys}, w.a)
-    _uses(plan, 'ix_box_state_text_key', 'box_state')
+    _uses(conn, w.a, KEY_QUERY, {'p': w.a, 'k': keys}, 'ix_box_state_text_key', 'box_state')
 
 
 def test_the_look_alike_key_is_an_index_condition_so_the_read_touches_only_its_matches(
@@ -207,20 +197,25 @@ def test_the_look_alike_key_is_an_index_condition_so_the_read_touches_only_its_m
     plate rows, not an index condition; the stored column is. This test is the requirement: the rows the scans read
     stay near the rows returned."""
     conn, w = world
-    plan = _plan(conn, KEY_QUERY, {'p': w.a, 'k': [lookalike_key('P50O')]}, w.a)
-    assert rows_read(plan, 'box_state') <= SMALL, rows_read(plan, 'box_state')
+    check(
+        conn,
+        [Statement(KEY_QUERY, {'p': w.a, 'k': [lookalike_key('P50O')]})],
+        w.a,
+        bounded={'box_state': SMALL},
+    )
 
 
 def test_the_strict_fold_read_of_box_state_is_still_an_index_condition(world) -> None:
     conn, w = world
-    plan = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT b.item_key FROM box_state b WHERE b.project_id = %(p)s AND b.text_fold = ANY(%(f)s)',
         {'p': w.a, 'f': ['P50O', 'P100O']},
-        w.a,
+        'ix_box_state_text',
+        'box_state',
+        SMALL,
     )
-    _uses(plan, 'ix_box_state_text', 'box_state')
-    assert rows_read(plan, 'box_state') <= SMALL
 
 
 # --- the plate readings of a video (0082) -----------------------------------------------------------------
@@ -228,52 +223,56 @@ def test_the_strict_fold_read_of_box_state_is_still_an_index_condition(world) ->
 
 def test_a_video_plate_by_its_strict_fold_and_by_its_key_reads_its_matches_only(world) -> None:
     conn, w = world
-    by_fold = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT r.still_box_key FROM video_still_boxes r WHERE r.project_id = %(p)s AND r.text_fold = ANY(%(f)s)',
         {'p': w.a, 'f': ['R50O']},
-        w.a,
+        'ix_video_still_boxes_text',
+        'video_still_boxes',
+        SMALL,
     )
-    _uses(by_fold, 'ix_video_still_boxes_text', 'video_still_boxes')
-    assert rows_read(by_fold, 'video_still_boxes') <= SMALL
-    by_key = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT r.still_box_key FROM video_still_boxes r WHERE r.project_id = %(p)s AND r.text_key = ANY(%(k)s)',
         {'p': w.a, 'k': [lookalike_key('R50O')]},
-        w.a,
+        'ix_video_still_boxes_key',
+        'video_still_boxes',
+        SMALL,
     )
-    _uses(by_key, 'ix_video_still_boxes_key', 'video_still_boxes')
-    assert rows_read(by_key, 'video_still_boxes') <= SMALL
 
 
 def test_the_tracks_of_a_window_of_time_walk_the_seen_index(world) -> None:
     """Q6: the window is a range on a ``timestamptz`` column, which is leakproof."""
     conn, w = world
     start = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=10_000)
-    plan = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT t.photo_key, t.track_no FROM video_object_tracks t WHERE t.project_id = %(p)s '
         "AND t.start_utc >= %(a)s AND t.start_utc < %(b)s AND t.class_name = 'car'",
         {'p': w.a, 'a': start, 'b': start + timedelta(minutes=30)},
-        w.a,
+        'ix_video_object_tracks_seen',
+        'video_object_tracks',
+        4 * 30,
     )
-    _uses(plan, 'ix_video_object_tracks_seen', 'video_object_tracks')
-    assert rows_read(plan, 'video_object_tracks') <= 4 * 30
 
 
 def test_the_sweep_work_list_after_a_cursor_walks_the_ledger_index(world) -> None:
     """Q12: the videos whose reads became done after ``(updated_at, photo_key)``, a page of them."""
     conn, w = world
-    plan = _plan(
+    _uses(
         conn,
+        w.a,
         "SELECT l.photo_key FROM analysis_ledger l WHERE l.project_id = %(p)s AND l.kind IN ('video_track_places', "
         "'video_object_reads') AND l.state = 'done' AND l.updated_at >= %(t)s "
         'ORDER BY l.updated_at, l.photo_key LIMIT 500',
         {'p': w.a, 't': datetime(2020, 1, 1, tzinfo=UTC)},
-        w.a,
+        'ix_analysis_ledger_video_done',
+        'analysis_ledger',
+        4 * 500,
     )
-    _uses(plan, 'ix_analysis_ledger_video_done', 'analysis_ledger')
-    assert rows_read(plan, 'analysis_ledger') <= 4 * 500
 
 
 # --- the alerts and the burned copies (0082) --------------------------------------------------------------
@@ -282,30 +281,32 @@ def test_the_sweep_work_list_after_a_cursor_walks_the_ledger_index(world) -> Non
 def test_the_open_alerts_newest_first_are_a_page_of_the_open_index(world) -> None:
     """Q7."""
     conn, w = world
-    plan = _plan(
+    _uses(
         conn,
+        w.a,
         "SELECT a.alert_key FROM following_alerts a WHERE a.project_id = %(p)s AND a.state = 'open' "
         'ORDER BY a.last_utc DESC, a.alert_key DESC LIMIT 50',
         {'p': w.a},
-        w.a,
+        'ix_following_alerts_open',
+        'following_alerts',
+        4 * 50,
     )
-    _uses(plan, 'ix_following_alerts_open', 'following_alerts')
-    assert rows_read(plan, 'following_alerts') <= 4 * 50
 
 
 def test_one_burned_copy_by_its_key_is_the_unique_index(world) -> None:
     """Q14."""
     conn, w = world
-    plan = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT c.copy_key FROM outbound_copies c WHERE c.project_id = %(p)s AND c.photo_key = %(ph)s '
         "AND c.part = 'pictures' AND c.privacy_revision = 3 AND c.styles = 'face=show;plate=blur' "
         'AND c.box_digest = md5(%(g)s) || md5(%(g)s) AND c.recipe = 1',
         {'p': w.a, 'ph': w.clip['clip'], 'g': '3'},
-        w.a,
+        'uq_outbound_copies_key',
+        'outbound_copies',
+        5,
     )
-    _uses(plan, 'uq_outbound_copies_key', 'outbound_copies')
-    assert rows_read(plan, 'outbound_copies') <= 5
 
 
 def test_the_copies_of_an_older_revision_and_the_unused_ones_are_pages_of_their_indexes(
@@ -313,24 +314,26 @@ def test_the_copies_of_an_older_revision_and_the_unused_ones_are_pages_of_their_
 ) -> None:
     """Q15 and Q16."""
     conn, w = world
-    older = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT c.copy_key FROM outbound_copies c WHERE c.project_id = %(p)s AND c.privacy_revision < 3 '
         'ORDER BY c.privacy_revision, c.copy_key LIMIT 500',
         {'p': w.a},
-        w.a,
+        'ix_outbound_copies_revision',
+        'outbound_copies',
+        4 * 500,
     )
-    _uses(older, 'ix_outbound_copies_revision', 'outbound_copies')
-    assert rows_read(older, 'outbound_copies') <= 4 * 500
-    unused = _plan(
+    _uses(
         conn,
+        w.a,
         'SELECT c.copy_key FROM outbound_copies c WHERE c.project_id = %(p)s AND c.used_at < %(t)s '
         'ORDER BY c.used_at, c.copy_key LIMIT 500',
         {'p': w.a, 't': datetime.now(UTC) - timedelta(days=5)},
-        w.a,
+        'ix_outbound_copies_used',
+        'outbound_copies',
+        4 * 500,
     )
-    _uses(unused, 'ix_outbound_copies_used', 'outbound_copies')
-    assert rows_read(unused, 'outbound_copies') <= 4 * 500
 
 
 # --- the memberless-alert delete (the one statement this lane adds) -----------------------------------------
@@ -341,18 +344,16 @@ def test_the_memberless_delete_reads_the_projects_alerts_and_probes_the_members_
 ) -> None:
     conn, w = world
     # the statement the repository runs, compiled as the driver sends it, never a copy of its text
-    compiled = following_alerts.delete_memberless_statement(w.a).compile(
-        dialect=postgresql.dialect()
+    nodes = plan_nodes(
+        conn, Statement(*compiled(following_alerts.delete_memberless_statement(w.a))), w.a
     )
-    # EXPLAIN ANALYZE inside the rolled-back transaction of as_app
-    plan = _plan(conn, str(compiled), compiled.params, w.a)
-    names = {n['Index Name'] for n in _nodes(plan) if 'Index Name' in n}
+    names = {n['Index Name'] for n in nodes if 'Index Name' in n}
     assert (
         'pk_following_alert_sightings' in names or 'ix_following_alert_sightings_track' in names
-    ), json.dumps(plan)[:700]
+    ), nodes
     found = [
         n
-        for n in _nodes(plan)
+        for n in nodes
         if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') == 'following_alert_sightings'
     ]
-    assert not found or found[0]['Plan Rows'] < 1000, json.dumps(plan)[:700]
+    assert not found or found[0]['Plan Rows'] < 1000, nodes

@@ -12,13 +12,12 @@ of ``vector_gaps``.
 
 from __future__ import annotations
 
-import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import plan_of
 from fixtures.job_rows import insert_row, project_session
 
 from src.db.repos import ingest_sources as repo
@@ -149,25 +148,20 @@ def test_its_plan_reads_the_photos_by_image_id_and_the_files_by_their_image_inde
     pg, world
 ) -> None:
     project, source, ours, _, space = world
-    statement = re.sub(
-        r'(?<!:):(\w+)', r'%(\1)s', repo.stored_by_run_statement(space.vector_table).text
-    )
+    statement = repo.stored_by_run_statement(space.vector_table).text
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         # the seeded tables hold a handful of rows; the plan must show the index path it takes at size
-        conn.execute('SET enable_seqscan = off')
-        plan = '\n'.join(
-            row[0]
-            for row in app_explain(
-                conn,
-                'EXPLAIN ' + statement,
-                {
-                    'project': project,
-                    'source': source,
-                    'run': RUN,
-                    'ids': [i.hex for i in ours],
-                    'space': space.id,
-                },
-            ).fetchall()
+        plan = plan_of(
+            conn,
+            statement,
+            {
+                'project': project,
+                'source': source,
+                'run': RUN,
+                'ids': [i.hex for i in ours],
+                'space': space.id,
+            },
+            small=True,
         )
     assert 'uq_photos_image_id' in plan, plan
     assert 'ix_photos_run_tag' not in plan, plan

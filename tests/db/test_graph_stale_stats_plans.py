@@ -16,16 +16,14 @@ library, with the table never analysed since the library arrived and again after
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import _graph_plan as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
 from _library_seed import unchecked_loading, vacuum
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled
 
 from src.db.repos import graph_reads
 from src.db.repos.library_memory_person_reads import OWNING
@@ -81,27 +79,21 @@ def world(pg):
         yield conn, new
 
 
-def _plan(conn: Any, project: Any, statement: Any) -> dict[str, Any]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    params = {**compiled.params, 'p': project, 'after': 0, 'n': CHUNK, 'owning': list(OWNING)}
-    raw = app_explain(
-        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + str(compiled), params, project=project
-    ).fetchone()[0]
-    return (raw if isinstance(raw, list) else json.loads(raw))[0]['Plan']
-
-
-def _reads_only_the_new_library(plan: dict[str, Any]) -> None:
+def _reads_only_the_new_library(conn: Any, project: Any, statement: Any) -> None:
+    params = {'p': project, 'after': 0, 'n': CHUNK, 'owning': list(OWNING)}
     # the neighbour holds 100 times the rows: a read of any table that comes near them is a scan of the table
-    for table, own in (
-        ('photo_state', NEW_PHOTOS),
-        ('membership_state', NEW_PHOTOS),
-        ('faces', FACES_OF_NEW),
-        ('face_state', FACES_OF_NEW),
-        ('event_details', NEW_EVENTS),
-    ):
-        assert rows_read(plan, table) <= 3 * own, (table, plan)
+    check(
+        conn,
+        [Statement(*compiled(statement, params))],
+        project,
+        bounded={
+            'photo_state': 3 * NEW_PHOTOS,
+            'membership_state': 3 * NEW_PHOTOS,
+            'faces': 3 * FACES_OF_NEW,
+            'face_state': 3 * FACES_OF_NEW,
+            'event_details': 3 * NEW_EVENTS,
+        },
+    )
 
 
 def test_the_presence_read_of_a_library_with_no_statistics_reads_only_its_own_rows(world) -> None:
@@ -112,17 +104,17 @@ def test_the_presence_read_of_a_library_with_no_statistics_reads_only_its_own_ro
         (f'%{new}%',),
     ).fetchone()[0]
     assert known == 0, 'the fixture must leave the new library unknown to the statistics'
-    _reads_only_the_new_library(_plan(conn, new, graph_reads.PRESENCE_SQL))
+    _reads_only_the_new_library(conn, new, graph_reads.PRESENCE_SQL)
 
 
 def test_the_places_read_of_a_library_with_no_statistics_reads_only_its_own_rows(world) -> None:
     conn, new = world
-    _reads_only_the_new_library(_plan(conn, new, graph_reads.EVENT_PLACES_SQL))
+    _reads_only_the_new_library(conn, new, graph_reads.EVENT_PLACES_SQL)
 
 
 def test_the_presence_read_after_an_analyse_reads_only_its_own_rows(world) -> None:
     conn, new = world
     for table in TABLES:
         conn.execute(f'ANALYZE {table}')
-    _reads_only_the_new_library(_plan(conn, new, graph_reads.PRESENCE_SQL))
-    _reads_only_the_new_library(_plan(conn, new, graph_reads.EVENT_PLACES_SQL))
+    _reads_only_the_new_library(conn, new, graph_reads.PRESENCE_SQL)
+    _reads_only_the_new_library(conn, new, graph_reads.EVENT_PLACES_SQL)

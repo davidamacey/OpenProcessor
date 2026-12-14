@@ -10,13 +10,12 @@ of the statements inside it is the schema lane's (``tests/phone/test_phone2_sche
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from _app_plan import app_explain
+from _site_plan import plan_of
 
 from src.db.repos import phone_sync, share_reads
 
@@ -25,11 +24,6 @@ pytestmark = pytest.mark.db
 
 PHOTO_ROWS = 100_000
 PAGE = 200
-
-
-def _psycopg(statement: str) -> str:
-    """A statement of the code (SQLAlchemy ``:name`` binds) in psycopg's ``%(name)s`` form."""
-    return re.sub(r'(?<!:):([a-z_0-9]+)', r'%(\1)s', statement)
 
 
 @pytest.fixture(scope='module')
@@ -81,15 +75,10 @@ def share_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[int], int]]:
         yield conn, project, keys, album
 
 
-def _plan(conn: Any, project: uuid.UUID, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_the_file_names_of_a_page_are_read_by_the_primary_key_of_photos(share_seed) -> None:
     conn, project, keys, _album = share_seed
-    found = _plan(
-        conn, project, _psycopg(phone_sync.S6_FILE_NAMES), {'keys': keys, 'project': project}
+    found = plan_of(
+        conn, str(phone_sync.S6_FILE_NAMES), {'keys': keys, 'project': project}, project=project
     )
     assert 'photos_pkey' in found or 'pk_photos' in found, found
     assert 'Seq Scan on photos' not in found, found
@@ -98,7 +87,7 @@ def test_the_file_names_of_a_page_are_read_by_the_primary_key_of_photos(share_se
 def test_the_photos_of_an_album_that_pass_the_rule_walk_the_primary_keys(share_seed) -> None:
     conn, project, keys, album = share_seed
     statement = str(share_reads.photos_in_album_stmt(['s.revision >= 1']))
-    found = _plan(conn, project, _psycopg(statement), {'album': album, 'p': project, 'keys': keys})
+    found = plan_of(conn, statement, {'album': album, 'p': project, 'keys': keys}, project=project)
     assert 'membership_state' in found, found
     assert 'Seq Scan on membership_state' not in found, found
     assert 'Seq Scan on photo_state' not in found, found

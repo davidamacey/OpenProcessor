@@ -16,7 +16,7 @@ from typing import Any
 import _library_photos_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import memory_subject_reads as reads
@@ -75,10 +75,7 @@ def test_each_read_uses_its_index_and_never_scans_its_table(
     planner, name: str, index: str, table: str
 ) -> None:
     conn, params = planner
-    plan = '\n'.join(
-        r[0]
-        for r in app_explain(conn, 'EXPLAIN ' + _psycopg(getattr(reads, name)), params).fetchall()
-    )
+    plan = plan_of(conn, str(getattr(reads, name)), params)
     assert index in plan, f'{index} is not used:\n{plan}'
     assert f'Seq Scan on {table}' not in plan, plan
     assert f'Parallel Seq Scan on {table}' not in plan, plan

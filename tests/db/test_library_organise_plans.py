@@ -19,7 +19,7 @@ from typing import Any
 import _library_organise_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
@@ -138,17 +138,13 @@ def planner(pg):
         yield conn, uuid.UUID(handle['project']), handle['keys']
 
 
-def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
-
-
 @pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])
 def test_each_read_uses_its_index_and_never_scans_photo_state(
     planner, case: str, index: str, make: Any
 ) -> None:
     conn, project, _keys = planner
     sql, params = make(project)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'Seq Scan on items' not in plan, plan
@@ -158,14 +154,14 @@ def test_each_read_uses_its_index_and_never_scans_photo_state(
 def test_the_trash_list_walks_the_trash_index_with_no_full_sort(planner) -> None:
     conn, project, _keys = planner
     sql, params = _trash_list(project)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert not re.search(r'(?<!Incremental )Sort  ', plan), plan
 
 
 def test_a_dry_run_chunk_reads_the_marks_by_the_primary_key(planner) -> None:
     conn, project, keys = planner
     sql, params = _marks(keys)(project)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
 
@@ -173,6 +169,6 @@ def test_a_dry_run_chunk_reads_the_marks_by_the_primary_key(planner) -> None:
 def test_the_operations_count_is_answered_from_the_index_alone(planner) -> None:
     conn, project, _keys = planner
     sql, params = _operation_count(project)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert 'Index Only Scan using ix_label_operations_project_kind' in plan, plan
     assert 'Seq Scan on label_operations' not in plan, plan

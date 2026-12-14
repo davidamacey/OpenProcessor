@@ -15,7 +15,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, as_app
+from _app_plan import as_app
+from _site_plan import plan_of
 
 from src.db.repos import model_residency as repo
 
@@ -35,20 +36,17 @@ def conn(pg: Any):
         yield connection
 
 
-def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    conn.execute('SET enable_seqscan = off')
-    rows = app_explain(conn, f'EXPLAIN (COSTS OFF) {_bound(statement)}', params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 def test_the_read_probes_the_primary_key(conn: Any) -> None:
-    plan = _plan(conn, repo.READ_SQL, {'key': repo.KEY})
+    plan = plan_of(conn, repo.READ_SQL, {'key': repo.KEY}, small=True)
     assert 'pk_deployment_settings' in plan, plan
 
 
 def test_the_upsert_has_the_primary_key_as_its_arbiter(conn: Any) -> None:
-    plan = _plan(
-        conn, repo.WRITE_SQL, {'key': repo.KEY, 'value': json.dumps({}), 'by': 'model_idle_unload'}
+    plan = plan_of(
+        conn,
+        repo.WRITE_SQL,
+        {'key': repo.KEY, 'value': json.dumps({}), 'by': 'model_idle_unload'},
+        small=True,
     )
     assert 'pk_deployment_settings' in plan, plan
 

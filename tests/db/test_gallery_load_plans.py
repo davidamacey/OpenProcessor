@@ -17,7 +17,7 @@ from typing import Any
 import _library_gf_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
 
@@ -152,10 +152,6 @@ def planner(pg):
         )
 
 
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
-
-
 @pytest.mark.parametrize(
     ('case', 'index', 'never', 'table', 'statement'), CASES, ids=[c[0] for c in CASES]
 )
@@ -163,7 +159,7 @@ def test_each_gallery_read_uses_its_index_and_never_scans_its_table(
     planner, case: str, index: str, never: str | None, table: str, statement: str
 ) -> None:
     conn, params = planner
-    plan = explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert index in plan, f'{case}: {index} is not used:\n{plan}'
     if never is not None:
         assert never not in plan.replace(index, ''), f'{case}: {never} is used:\n{plan}'
@@ -178,6 +174,6 @@ def test_each_orm_lookup_uses_its_index_and_never_scans_its_table(
 ) -> None:
     conn, params = planner
     statement, bound = _orm(call, params)
-    plan = explain(conn, statement, bound)
+    plan = plan_of(conn, statement, bound)
     assert index in plan, f'{case}: {index} is not used:\n{plan}'
     assert f'Seq Scan on {table}' not in plan, plan

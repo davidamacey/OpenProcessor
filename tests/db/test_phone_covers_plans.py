@@ -11,15 +11,13 @@ library of as many, and must name the unique index of the wire id and read a few
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
 from _item_read_support import new_project, seed_photos
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled
 
 from src.db.repos.photos import photo_keys_by_image_id_statement
 from src.schemas.curation.phone_covers import MAX_COVER_IDS
@@ -59,16 +57,11 @@ def seeded(pg: Any) -> Iterator[tuple[psycopg.Connection[Any], uuid.UUID, list[u
 
 def test_the_photos_of_a_full_call_are_read_by_the_unique_wire_id_index(seeded: Any) -> None:
     conn, project, ids = seeded
-    compiled = photo_keys_by_image_id_statement(project, sorted(ids)).compile(
-        dialect=postgresql.dialect()
-    )
-    rows = app_explain(
+    statement = Statement(*compiled(photo_keys_by_image_id_statement(project, sorted(ids))))
+    check(
         conn,
-        'EXPLAIN (ANALYZE, FORMAT JSON) ' + compiled.string,
-        compiled.params,
-        project=project,
-    ).fetchall()
-    explained = rows[0][0]
-    plan = (explained if isinstance(explained, list) else json.loads(explained))[0]['Plan']
-    assert 'uq_photos_image_id' in str(plan), plan
-    assert rows_read(plan, 'photos') <= SMALL, plan
+        [statement],
+        project,
+        indexes=('uq_photos_image_id',),
+        bounded={'photos': SMALL},
+    )

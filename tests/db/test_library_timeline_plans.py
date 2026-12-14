@@ -20,8 +20,8 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_profile, make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.keyset import before_clause, before_segments
@@ -48,11 +48,6 @@ MONTHS = 600
 JUNE = dt.datetime.combine(dt.date(2022, 6, 14), dt.time(12))
 Statement = tuple[str, dict[str, Any]]
 Maker = Callable[[Any, int], Statement]  # (bound project, a photo key in the middle of its library)
-
-
-def _psycopg(sql: str) -> str:
-    """The text of a bound statement with psycopg placeholders."""
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
 
 def _built(
@@ -309,12 +304,6 @@ def planner(pg):
         yield conn, project, handle['keys']
 
 
-def explain(conn: Any, statement: Statement) -> str:
-    sql, params = statement
-    plan = app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def _middle_key(conn: Any, project: Any) -> int:
     """The photo key halfway through the project's photos."""
     row = conn.execute(
@@ -329,7 +318,7 @@ def _middle_key(conn: Any, project: Any) -> int:
 @pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])
 def test_each_builder_statement_uses_its_index(planner, case: str, index: str, make: Any) -> None:
     conn, project, _keys = planner
-    plan = explain(conn, make(project, _middle_key(conn, project)))
+    plan = plan_of(conn, *make(project, _middle_key(conn, project)))
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     assert 'Seq Scan on photo_state' not in plan, plan
 
@@ -346,7 +335,7 @@ def test_a13_the_locked_list_walks_its_partial_index_in_the_timeline_order(plann
     ).fetchall()
     try:
         conn.execute('ANALYZE photo_state')
-        plan = explain(conn, _page(visibility='locked')(project, 0))
+        plan = plan_of(conn, *_page(visibility='locked')(project, 0))
     finally:
         conn.execute(
             'UPDATE photo_state SET locked = false, hidden = false WHERE photo_key = ANY(%s)',
@@ -361,14 +350,14 @@ def test_a13_the_locked_list_walks_its_partial_index_in_the_timeline_order(plann
 
 def test_the_trash_order_walks_its_index_with_no_full_sort(planner) -> None:
     conn, project, _keys = planner
-    plan = explain(conn, _page(order='trashed', visibility='trash')(project, 0))
+    plan = plan_of(conn, *_page(order='trashed', visibility='trash')(project, 0))
     assert 'ix_photo_state_trashed' in plan, plan
     assert not re.search(r'(?<!Incremental )Sort  ', plan), plan
 
 
 def test_a_page_of_tiles_reads_photo_state_by_its_key(planner) -> None:
     conn, project, keys = planner
-    plan = explain(conn, _tiles(keys)(project, 0))
+    plan = plan_of(conn, *_tiles(keys)(project, 0))
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
     # the hover preview of a video: its copy by the photo's own key, never a scan of the copies
@@ -424,7 +413,7 @@ def test_a_tile_finds_its_stack_by_the_run_of_the_index(planner) -> None:
     every run of every project, once per tile."""
     conn, project, keys = planner
     _stack_world(conn, project, keys)
-    plan = explain(conn, _tiles(keys)(project, 0))
+    plan = plan_of(conn, *_tiles(keys)(project, 0))
     members = [line for line in plan.splitlines() if 'near_dup_members' in line]
     assert members, plan
     index_cond = [line for line in plan.splitlines() if 'Index Cond' in line and 'run_id' in line]

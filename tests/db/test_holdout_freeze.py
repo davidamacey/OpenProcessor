@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_item_rows, seed_photos
+from _site_plan import plan_of
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fixtures.seed_cache import Seed, seed_handle
@@ -406,10 +406,6 @@ def test_the_freeze_total_counts_the_items_held_out_now(cohort: Seeded) -> None:
 # --- plan tests: the statements this lane added ----------------------------------------------
 
 
-def _plan(conn: Any, sql: str) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
-
-
 def _seed(conn: psycopg.Connection) -> dict[str, str]:
     """A project of 100,000 objects beside two others' of 100,000 each, their keys mixed as a deployment that
     ingests into several projects at once leaves them (module-wide: one seed). Seeded one project after the
@@ -475,7 +471,7 @@ def test_the_cohort_page_walks_the_projects_item_state_keys_in_order(
     ) as conn:
         sql = str(holdout_repo._COHORT_SQL).replace(':project', f"'{big_project}'")
         sql = sql.replace(':after', '0').replace(':limit', str(holdout_repo.COHORT_PAGE))
-        plan = _plan(conn, sql.replace(':no_class', '-1'))
+        plan = plan_of(conn, sql.replace(':no_class', '-1'))
     assert 'Seq Scan' not in plan, plan
     # ``ix_item_state_project_key`` (revision 0055): the project's own keys in order, where the primary key
     # walked every project's keys and filtered the others away
@@ -499,14 +495,14 @@ def test_the_holdout_total_and_the_freeze_locks_use_their_keys(
             (big_project, cohort.project),
         )
         conn.execute('ANALYZE sum_deltas')
-        total = _plan(
+        total = plan_of(
             conn, str(holdout_repo._HOLDOUT_TOTAL_SQL).replace(':project', f"'{big_project}'")
         )
-        freeze = _plan(
+        freeze = plan_of(
             conn,
             f"SELECT id FROM holdout_freezes WHERE id = '{uuid.uuid4()}' FOR NO KEY UPDATE",
         )
-        project = _plan(
+        project = plan_of(
             conn, f"SELECT id FROM projects WHERE id = '{cohort.project}' FOR KEY SHARE"
         )
     assert 'pk_sum_items' in total, total

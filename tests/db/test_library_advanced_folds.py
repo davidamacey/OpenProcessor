@@ -9,15 +9,14 @@ gives the same rows. The two reads the folds added use their indexes.
 from __future__ import annotations
 
 import asyncio
-import json
 import random
 import uuid
 from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _library_gf_seed import builder_for, library_photos, library_project
+from _site_plan import plan_of
 from _storage_seed import analyser
 
 from src.db.repos.claims import load_entity_claims
@@ -48,12 +47,6 @@ def _one(pg: Any, sql: str, *args: Any) -> Any:
 def _all(pg: Any, sql: str, *args: Any) -> list[Any]:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         return conn.execute(sql, args).fetchall()
-
-
-def _plan(conn: Any, statement: str, params: tuple[Any, ...]) -> str:
-    row = app_explain(conn, f'EXPLAIN (FORMAT JSON) {statement}', params).fetchone()
-    assert row is not None
-    return json.dumps(row[0])
 
 
 def _rule(pg: Any, project: uuid.UUID) -> tuple[uuid.UUID, int]:
@@ -271,17 +264,19 @@ def test_the_rule_and_cover_reads_use_their_indexes(pg) -> None:
     assert set(rules) == {rule_id}
     assert covers == {memory: cover}
     with psycopg.connect(pg.conninfo('super')) as conn:
-        conn.execute('SET LOCAL enable_seqscan = off')
-        rule_plan = _plan(
+        rule_plan = plan_of(
             conn,
-            'SELECT rule_id, rule_key FROM exclusion_rules WHERE project_id = %s AND rule_id = ANY(%s)',
-            (project, [rule_id]),
+            'SELECT rule_id, rule_key FROM exclusion_rules '
+            'WHERE project_id = %(p)s AND rule_id = ANY(%(rules)s)',
+            {'p': project, 'rules': [rule_id]},
+            small=True,
         )
-        cover_plan = _plan(
+        cover_plan = plan_of(
             conn,
             'SELECT entity_key, min(photo_key) FROM memory_member_details '
-            "WHERE entity_key = ANY(%s) AND role = 'cover' GROUP BY entity_key",
-            ([memory],),
+            "WHERE entity_key = ANY(%(memories)s) AND role = 'cover' GROUP BY entity_key",
+            {'memories': [memory]},
+            small=True,
         )
     assert 'uq_exclusion_rules_rule_id' in rule_plan
     assert 'pk_memory_member_details' in cover_plan

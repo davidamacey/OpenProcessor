@@ -15,15 +15,13 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos.items import pending_region_counts_statement
 from src.db.repos.photos import (
@@ -88,14 +86,6 @@ def planner(pg):
         yield conn, uuid.UUID(handle['project'])
 
 
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 LARGE = ('photos', 'items', 'item_state', 'item_region_results', 'detections')
 """The tables that hold a row per photo or item. The summary tables and ``project_classes`` hold a
 handful of rows a project, so a sequential scan of one is the right plan."""
@@ -109,7 +99,7 @@ def _assert_indexed(plan: str, *indexes: str) -> None:
 
 def test_the_status_total_reads_the_summary_not_the_photos(planner) -> None:
     conn, project = planner
-    plan = _explain(conn, ingest_summary_sources_statement(project, None))
+    plan = plan_of(conn, ingest_summary_sources_statement(project, None))
     _assert_indexed(plan, 'sum_photos')
     assert 'on photos' not in plan, plan
 
@@ -117,29 +107,29 @@ def test_the_status_total_reads_the_summary_not_the_photos(planner) -> None:
 def test_a_runs_counts_read_the_run_tag_index(planner) -> None:
     conn, project = planner
     _assert_indexed(
-        _explain(conn, ingest_summary_sources_statement(project, 'run-1')), 'ix_photos_run_tag'
+        plan_of(conn, ingest_summary_sources_statement(project, 'run-1')), 'ix_photos_run_tag'
     )
     _assert_indexed(
-        _explain(conn, ingest_summary_days_statement(project, 'run-1')), 'ix_photos_run_tag'
+        plan_of(conn, ingest_summary_days_statement(project, 'run-1')), 'ix_photos_run_tag'
     )
 
 
 def test_the_last_fourteen_days_read_the_time_index(planner) -> None:
     conn, project = planner
-    plan = _explain(conn, ingest_summary_days_statement(project, None))
+    plan = plan_of(conn, ingest_summary_days_statement(project, None))
     _assert_indexed(plan, 'ix_photos_created_brin')
     assert 'ix_photos_storage_key' not in plan, plan
 
 
 def test_the_identifier_lookup_reads_the_identifier_index(planner) -> None:
     conn, project = planner
-    plan = _explain(conn, known_source_identifiers_statement(project, ['a', 'b']))
+    plan = plan_of(conn, known_source_identifiers_statement(project, ['a', 'b']))
     _assert_indexed(plan, 'ix_photos_source_identifier')
 
 
 def test_the_storage_key_lookup_reads_the_storage_key_index(planner) -> None:
     conn, project = planner
-    plan = _explain(
+    plan = plan_of(
         conn, known_storage_keys_statement(project, ['source/a/x.jpg', 'source/a/y.jpg'])
     )
     _assert_indexed(plan, 'ix_photos_storage_key')
@@ -147,11 +137,11 @@ def test_the_storage_key_lookup_reads_the_storage_key_index(planner) -> None:
 
 def test_the_pending_count_reads_the_pending_index(planner) -> None:
     conn, project = planner
-    plan = _explain(conn, pending_region_counts_statement(project, PENDING, []))
+    plan = plan_of(conn, pending_region_counts_statement(project, PENDING, []))
     _assert_indexed(plan, 'ix_item_region_results_pending')
 
 
 def test_the_scoped_pending_count_checks_class_and_proposal_by_key(planner) -> None:
     conn, project = planner
-    plan = _explain(conn, pending_region_counts_statement(project, PENDING, ['car']))
+    plan = plan_of(conn, pending_region_counts_statement(project, PENDING, ['car']))
     _assert_indexed(plan, 'ix_item_region_results_pending')

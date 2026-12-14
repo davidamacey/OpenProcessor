@@ -17,9 +17,9 @@ from typing import Any
 import _library_advanced_plan as plan
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import Statement, check
 from _storage_seed import analyser
 
 from src.db.migrations.schema_0020 import indexes
@@ -456,25 +456,20 @@ def _scalar(conn: Any, query: str, project: uuid.UUID) -> Any:
     return row[0]
 
 
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    """The plan as the application role; a statement that calls a definer function (its body reads the
-    index for the bound project, ``schema_0024/definer_reads.py``) runs bound to ``p`` and carries the
-    body's plan."""
-    if 'public.op_' in statement:
-        return app_plan_with_bodies(conn, statement, params, project=params['p'])
-    plan_rows = app_explain(conn, 'EXPLAIN ' + statement, params)
-    return '\n'.join(r[0] for r in plan_rows.fetchall())
-
-
 @pytest.mark.parametrize(('index', 'table', 'statement'), CASES, ids=[c[0] for c in CASES])
 def test_each_chapter_five_statement_uses_its_index_and_never_scans_its_table(
     planner, index: str, table: str, statement: str
 ) -> None:
     conn, params = planner
-    found = explain(conn, statement, params)
-    assert any(name in found for name in index.split('|')), f'{index} is not used:\n{found}'
-    assert f'Seq Scan on {table}' not in found, found
-    assert f'Parallel Seq Scan on {table}' not in found, found
+    # a statement that calls a definer function (its body reads the index for the bound project,
+    # ``schema_0024/definer_reads.py``) is planned bound to ``p`` with the plan of the body
+    check(
+        conn,
+        [Statement(statement, params)],
+        params['p'] if 'public.op_' in statement else None,
+        never_scanned=(table,),
+        indexes=(index,),
+    )
 
 
 def test_every_index_of_the_revision_has_a_case_or_is_a_foreign_key_index() -> None:

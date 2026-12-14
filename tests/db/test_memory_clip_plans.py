@@ -8,13 +8,10 @@ planner reads the real size of the tables.
 
 from __future__ import annotations
 
-import re
-from typing import Any
-
 import _library_seed as seed
 import pytest
 import test_library_index_plans as library_plans
-from _app_plan import app_explain
+from _site_plan import plan_of
 
 from src.db.repos import memory_clip_reads as reads
 
@@ -23,11 +20,6 @@ pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
 KEYS = 500
-
-
-def sql_of(statement: Any) -> str:
-    """The repository statement with psycopg's parameter style."""
-    return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', statement.text)
 
 
 def test_the_clip_facts_of_a_set_of_photos_are_read_by_primary_keys(planner) -> None:
@@ -54,13 +46,9 @@ def test_the_clip_facts_of_a_set_of_photos_are_read_by_primary_keys(planner) -> 
                 (project, KEYS),
             ).fetchall()
         ]
-        rows = app_explain(
-            conn,
-            'EXPLAIN ' + sql_of(reads.VIDEOS_SQL),
-            {'keys': keys, 'project': project},
-            project=project,
-        ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+        plan = plan_of(
+            conn, reads.VIDEOS_SQL.text, {'keys': keys, 'project': project}, project=project
+        )
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
     assert 'Seq Scan on video_highlights' not in plan, plan

@@ -15,8 +15,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project
+from _site_plan import plan_of
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.privacy_policies import (
@@ -133,17 +133,6 @@ def test_a_clone_copies_the_mode_and_leaves_the_source_alone(
     assert asyncio.run(_read(project)).revision == 1
 
 
-def _plan(pg: Any, statement: Any) -> str:
-    sql = str(
-        statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
-    )
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        # one row per project is too small a table for the planner to prefer the index, so ask it
-        # whether the key can serve the statement at all
-        conn.execute('SET enable_seqscan = off')
-        return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql).fetchall())
-
-
 def test_the_read_and_the_write_use_the_primary_key(pg_env: Any, project: uuid.UUID) -> None:
     for statement in (
         read_statement(project),
@@ -156,6 +145,12 @@ def test_the_read_and_the_write_use_the_primary_key(pg_env: Any, project: uuid.U
             by='t',
         ),
     ):
-        plan = _plan(pg_env, statement)
+        sql = str(
+            statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
+        )
+        with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+            # one row per project is too small a table for the planner to prefer the index, so ask it
+            # whether the key can serve the statement at all
+            plan = plan_of(conn, sql, small=True)
         assert 'pk_privacy_policies' in plan, plan
         assert not re.search(r'Seq Scan on privacy_policies\b', plan), plan

@@ -29,8 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_profile
+from _site_plan import plan_of
 from _vector_world import WORLD_TABLES, _no_scan_of, _plan_run, search_world_seed
 from fixtures.seed_cache import Seed
 
@@ -253,7 +253,7 @@ def _copy_plan(pg: PgDatabase, sql: str, bound: dict[str, Any]) -> str:
     """The plan of the SELECT a binary COPY wraps (a COPY has no plan of its own)."""
     statement, values = client_side(sql[len('COPY (') : sql.rindex(') TO STDOUT')], bound)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
+        return plan_of(conn, statement, values)
 
 
 def _read_as_project(project: uuid.UUID, call: Any) -> Any:

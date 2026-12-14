@@ -10,16 +10,14 @@ a JIT section.
 from __future__ import annotations
 
 import datetime as dt
-import json
 import uuid
 from typing import Any
 
 import _graph_plan as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
+from _site_plan import Statement, check, compiled, plan_nodes
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import graph_reads
 from src.domain.graph_places import NIGHT_FROM_HOUR, NIGHT_TO_HOUR
@@ -54,40 +52,32 @@ def library(pg):
         yield conn, uuid.UUID(handle['project']), handle['events'], handle['located']
 
 
-def _plan(conn: Any, project: Any, statement: Any, **params: Any) -> dict[str, Any]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    merged = {**compiled.params, **params}
-    raw = app_explain(
-        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + str(compiled), merged, project=project
-    ).fetchone()[0]
-    return (raw if isinstance(raw, list) else json.loads(raw))[0]['Plan']
+def _sent(statement: Any, **params: Any) -> Statement:
+    return Statement(*compiled(statement, params))
 
 
-def _scans(plan: dict[str, Any], relation: str) -> list[dict[str, Any]]:
-    found = [plan] if plan.get('Relation Name') == relation else []
-    for child in plan.get('Plans', []):
-        found.extend(_scans(child, relation))
-    return found
+def _scans(nodes: list[dict[str, Any]], relation: str) -> list[dict[str, Any]]:
+    return [n for n in nodes if n.get('Relation Name') == relation]
 
 
 def test_g5_the_cells_read_the_partial_index_of_located_photos_not_the_table(library) -> None:
     conn, project, _events, located = library
-    plan = _plan(
-        conn,
-        project,
-        graph_reads.CELLS_SQL,
-        p=project,
-        night_from=NIGHT_FROM_HOUR,
-        night_to=NIGHT_TO_HOUR,
+    statement = _sent(
+        graph_reads.CELLS_SQL, p=project, night_from=NIGHT_FROM_HOUR, night_to=NIGHT_TO_HOUR
     )
-    scans = _scans(plan, 'photo_state')
-    assert scans, plan
+    nodes = plan_nodes(conn, statement, project)
+    scans = _scans(nodes, 'photo_state')
+    assert scans, nodes
     for node in scans:
-        assert node['Node Type'] in {'Index Scan', 'Index Only Scan', 'Bitmap Heap Scan'}, plan
-    assert 'ix_photo_state_located_taken' in json.dumps(plan), plan
-    assert rows_read(plan, 'photo_state') <= 2 * located, plan
+        assert node['Node Type'] in {'Index Scan', 'Index Only Scan', 'Bitmap Heap Scan'}, nodes
+    check(
+        conn,
+        [statement],
+        project,
+        never_scanned=('photo_state',),
+        indexes=('ix_photo_state_located_taken',),
+        bounded={'photo_state': 2 * located},
+    )
 
 
 def _bare(conn: Any, project: Any, n: int) -> list[tuple[int, dt.datetime, dt.datetime]]:
@@ -104,9 +94,7 @@ def _bare(conn: Any, project: Any, n: int) -> list[tuple[int, dt.datetime, dt.da
 def test_g6_the_neighbours_are_two_bounded_probes_of_the_located_index_per_event(library) -> None:
     conn, project, _events, _located = library
     bare = _bare(conn, project, CHUNK)
-    plan = _plan(
-        conn,
-        project,
+    statement = _sent(
         graph_reads.NEIGHBOURS_SQL,
         p=project,
         keys=[b[0] for b in bare],
@@ -115,28 +103,30 @@ def test_g6_the_neighbours_are_two_bounded_probes_of_the_located_index_per_event
         lows=[b[1] - WINDOW for b in bare],
         highs=[b[2] + WINDOW for b in bare],
     )
-    scans = _scans(plan, 'photo_state')
-    assert len(scans) == 2, plan
+    nodes = plan_nodes(conn, statement, project)
+    scans = _scans(nodes, 'photo_state')
+    assert len(scans) == 2, nodes
     for node in scans:
-        assert node['Index Name'] == 'ix_photo_state_located_taken', plan
+        assert node['Index Name'] == 'ix_photo_state_located_taken', nodes
     # two probes per event; a probe reads the next located entry, a few more where a photo is hidden or trashed
-    assert rows_read(plan, 'photo_state') <= 4 * CHUNK, plan
+    check(conn, [statement], project, bounded={'photo_state': 4 * CHUNK})
 
 
 def test_g7_the_event_places_read_membership_and_places_by_key_for_a_chunk(library) -> None:
     conn, project, events, _located = library
-    plan = _plan(
-        conn, project, graph_reads.EVENT_PLACES_SQL, p=project, after=events[0] - 1, n=CHUNK
-    )
-    for relation in ('membership_state', 'photo_places', 'photo_state'):
-        for node in _scans(plan, relation):
-            assert node['Node Type'] != 'Seq Scan', (relation, plan)
+    statement = _sent(graph_reads.EVENT_PLACES_SQL, p=project, after=events[0] - 1, n=CHUNK)
+    relations = ('membership_state', 'photo_places', 'photo_state')
     photos = CHUNK * PER_EVENT
-    for relation in ('membership_state', 'photo_places', 'photo_state'):
-        assert rows_read(plan, relation) <= 20 * photos, (relation, plan)
+    check(
+        conn,
+        [statement],
+        project,
+        never_scanned=relations,
+        bounded=dict.fromkeys(relations, 20 * photos),
+    )
 
 
 def test_g7_a_chunk_after_the_last_event_reads_nothing_of_the_photos(library) -> None:
     conn, project, events, _located = library
-    plan = _plan(conn, project, graph_reads.EVENT_PLACES_SQL, p=project, after=events[-1], n=CHUNK)
-    assert rows_read(plan, 'membership_state') == 0, plan
+    statement = _sent(graph_reads.EVENT_PLACES_SQL, p=project, after=events[-1], n=CHUNK)
+    check(conn, [statement], project, bounded={'membership_state': 0})
