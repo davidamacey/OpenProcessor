@@ -36,6 +36,8 @@ store-failure-output = true
 report-skipped = "all"
 
 [profile.host-data]
+# Only the tests the `host-data` cargo feature adds (real files outside the repository); the rest runs in tier rust-host.
+default-filter = '(package(op_media) & binary(exiftool_inputs)) | (package(op_api) & test(a_real_raw_keeps_its_embedded_jpeg_under_its_content_once))'
 test-threads = 1
 slow-timeout = { period = "120s", terminate-after = 10 }
 failure-output = "immediate-final"
@@ -47,6 +49,8 @@ store-failure-output = true
 report-skipped = "all"
 
 [profile.db]
+# Only the tests the `db` cargo feature adds (they start PostgreSQL in a container); the rest of the packages runs in tier rust-host.
+default-filter = '(package(op_db) | package(op_jobs)) & (test(/^db_proofs::/) | test(/^db_tier::/) | (binary(tls_handshake) & test(/^database::/)))'
 test-threads = 1
 slow-timeout = { period = "120s", terminate-after = 10 }
 failure-output = "immediate-final"
@@ -58,6 +62,8 @@ store-failure-output = true
 report-skipped = "all"
 
 [profile.s3-tests]
+# Only the tests the `s3-tests` cargo feature adds (a real S3 server); the rest runs in tier rust-host.
+default-filter = 'package(op_storage) & binary(store) & test(/^s3_tests::/)'
 test-threads = 1
 slow-timeout = { period = "120s", terminate-after = 10 }
 failure-output = "immediate-final"
@@ -69,6 +75,8 @@ store-failure-output = true
 report-skipped = "all"
 
 [profile.stack-tests]
+# Only the test the `stack-tests` cargo feature adds (the real engine on a card); the rest runs in tier rust-host.
+default-filter = 'package(op_engine_client) & test(/^native_engine::/)'
 test-threads = 1
 slow-timeout = { period = "120s", terminate-after = 10 }
 failure-output = "immediate-final"
