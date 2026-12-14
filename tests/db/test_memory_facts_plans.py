@@ -17,12 +17,14 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, binds_settings
+from _site_plan import Capture, check_captured
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 from src.config.project_context import bind_project
 from src.db.repos import library_memory_facts as reads, library_memory_title_facts as title_reads
+from src.db.repos.library_memory_reads import OWNING
 from src.db.session import async_session_factory, project_tx
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
@@ -256,3 +258,29 @@ async def test_the_title_facts_of_a_page_of_memories_are_one_statement_each_on_t
             conn, name, 'pk_membership_state|ix_membership_state_weight', statement, parameters
         )
     assert not problems, '\n'.join(problems)
+
+
+async def test_the_two_fact_builders_read_the_member_keys_and_the_face_keys(memories) -> None:
+    conn, project, keys = memories
+    where = ['s.trashed_at IS NULL']
+    params = {
+        'project': project,
+        'entities': keys,
+        'top': title_reads.TOP,
+        'owning': list(OWNING),
+        'max_faces': title_reads.MAX_FACES,
+    }
+    capture = Capture()
+    capture.statement(
+        'places_sql',
+        'pk_membership_state|ix_membership_state_weight',
+        title_reads.places_sql(where),
+        params,
+    )
+    capture.statement(
+        'people_sql',
+        'pk_membership_state|ix_membership_state_weight',
+        title_reads.people_sql(where),
+        params,
+    )
+    check_captured(conn, capture, project=project, large=LARGE)

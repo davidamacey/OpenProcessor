@@ -22,6 +22,7 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
+from _site_plan import assert_plan, capturing, check_captured, plan_of, plan_of_call, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
@@ -30,6 +31,7 @@ from src.db.repos import (
     library_map_reads,
     library_place_reads,
     library_places,
+    library_points,
     library_search_reads,
 )
 from src.domain.geo_box import GeoBox
@@ -206,3 +208,67 @@ def test_the_loaded_curated_aliases_read_scans_only_the_alias_table(planner) -> 
     assert 'geo_place_aliases' in plan, plan
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan
+
+
+def test_the_place_groups_function_sends_the_statement_of_its_level(planner) -> None:
+    conn, project = planner
+    built = _built(project, favourite=True)
+    plan = plan_of_call(
+        conn,
+        lambda s: library_place_reads.place_groups(
+            s, 'country', built.where, built.params, parent=None, after=None, limit=201, values={}
+        ),
+        project=project,
+    )
+    assert_plan(plan, ('ix_photo_state_favourite',), never_scanned=('photo_state',))
+
+
+def test_the_places_of_photos_are_cleared_by_the_photo_key(planner) -> None:
+    conn, project = planner
+    plan = plan_of_call(conn, lambda s: library_places.clear_places(s, [1, 2, 3]), project=project)
+    assert_plan(plan, ('pk_photo_places|ix_photo_places_filter',), never_scanned=('photo_places',))
+
+
+def test_the_point_count_is_read_from_the_catalog_by_oid(planner) -> None:
+    conn, _project = planner
+    plan = plan_of(conn, library_points.ESTIMATE)
+    assert_plan(plan, ('pg_class_oid_index',))
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_word_search_and_the_suggestions_under_a_view_read_their_indexes(planner) -> None:
+    conn, project = planner
+    built = _built(project)
+    view = library_search_reads.SuggestView(where=['NOT s.hidden'])
+    with capturing() as capture:
+        async with undone_session(project) as session:
+            capture.step('ranked words', 'ix_photo_search_doc')
+            await library_search_reads.ranked_words(
+                session, built.where, built.params, 'word42', limit=400
+            )
+            capture.step('albums in view', 'ix_entity_state_list')
+            await library_search_reads.suggest_albums(session, project, 'name-1', view)
+            capture.step('named rows of an album statement', 'ix_entity_state_list')
+            await library_search_reads.named_rows(
+                session,
+                library_search_reads.kept_sql(
+                    library_search_reads._ALBUMS, library_search_reads.ALBUM_IN_VIEW, view.where
+                ),
+                view,
+                {'project': project, 'pattern': 'name-1%', 'n': 8},
+            )
+        capture.statement(
+            'keywords in view',
+            'ix_entity_state_list',
+            library_search_reads.kept_sql(
+                library_search_reads._KEYWORDS, library_search_reads.ALBUM_IN_VIEW, view.where
+            ),
+            {'project': project, 'kind': 'keyword', 'pattern': 'name-1%', 'n': 8},
+        )
+    check_captured(
+        conn,
+        capture,
+        project=project,
+        large={'photo_state', 'photo_search', 'entity_state', 'membership_state'},
+    )

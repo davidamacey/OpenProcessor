@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from _app_plan import app_explain
+from _site_plan import capturing, check_captured, undone_session
 
 
 pytestmark = pytest.mark.db
@@ -95,6 +96,15 @@ def hint_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[int], int]]:
             "DATE '2026-01-01', DATE '2026-01-08', 1.0, 'template', '[]', 'plan', %s FROM entities "
             "WHERE kind = 'memory'",
             (library_analyser(conn),),
+        )
+        # the other libraries of a deployment: eight more hold hints of their own, so the project is a tenth of
+        # the table and a purge of a kind reads it through the project index, not the whole table
+        conn.execute(
+            'INSERT INTO phone_hints (photo_key, kind, project_id, model, payload) '
+            "SELECT 3000000000 + n * 1000000 + g, k, md5('hint-neighbour-' || n)::uuid, 'Vision, iOS 26.1', "
+            '\'{"labels": []}\'::jsonb FROM generate_series(1, 8) n '
+            'CROSS JOIN generate_series(1, %(n)s) g CROSS JOIN unnest(%(kinds)s::text[]) k',
+            {'n': PHOTO_ROWS, 'kinds': list(HINT_KINDS)},
         )
         conn.execute('SET session_replication_role = DEFAULT')
         analyse(
@@ -260,3 +270,60 @@ def test_the_purge_statements_of_hints_use_the_project_index_and_the_primary_key
     holding = phone_hints.PROJECTS_HOLDING_KINDS.replace('CAST(:kinds AS text[])', '%(kinds)s')
     found = _plan(conn, project, holding, {'kinds': ['quality']})
     assert 'ix_phone_hints_project_id' in found, found
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_hint_and_draft_functions_read_their_keys_on_a_filled_world(hint_seed) -> None:
+    """The hint and title-draft functions of ``phone_hints`` over hints of every photo and a draft of every
+    memory, each run in a rolled-back transaction as the application role."""
+    from src.db.repos import phone_hints
+
+    conn, project, photos, memory = hint_seed
+    device = conn.execute(
+        'SELECT min(device_key) FROM phone_devices WHERE project_id = %s', (project,)
+    ).fetchone()[0]
+    row = {'photo_key': photos[0], 'kind': 'labels', 'model': 'm', 'payload': {}}
+    with capturing() as deployment:
+        async with undone_session(None) as session:
+            deployment.step('projects holding hints', 'ix_phone_hints_project_id')
+            await phone_hints.projects_holding(session, ['quality'])
+    check_captured(conn, deployment, project=None, large={'phone_hints'})
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('hints of photos', 'pk_phone_hints')
+            await phone_hints.hints_of(session, photos)
+            recorder.step('device names', 'pk_phone_devices')
+            await phone_hints.device_names(session, [device])
+            recorder.step('upsert hints', 'pk_phone_hints')
+            await phone_hints.upsert_hints(session, project, device, [row])
+            recorder.step('delete the hints of kinds', 'ix_phone_hints_project_id')
+            await phone_hints.delete_kinds(session, project, ['quality'], 100)
+            recorder.step(
+                'memories wanting drafts',
+                ['pk_memory_details', 'pk_entity_state', 'pk_memory_title_drafts'],
+            )
+            await phone_hints.memories_wanting_drafts(session, project, memory, 51)
+            recorder.step('draft of a memory', 'pk_memory_title_drafts')
+            await phone_hints.draft_of(session, memory)
+            recorder.step('store drafts', 'uq_entities_entity_id')
+            await phone_hints.store_drafts(
+                session,
+                project,
+                device,
+                [{'memory_id': str(uuid.uuid4()), 'draft': 'd', 'revision': 2}],
+            )
+            recorder.step('set the state of a draft', 'pk_memory_title_drafts')
+            await phone_hints.set_draft_state(session, memory, 'used')
+    check_captured(
+        conn,
+        recorder,
+        project=project,
+        large={
+            'phone_hints',
+            'memory_title_drafts',
+            'memory_details',
+            'entity_state',
+            'phone_devices',
+        },
+    )

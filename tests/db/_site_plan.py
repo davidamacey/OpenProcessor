@@ -34,7 +34,7 @@ from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import psycopg as pg_psycopg
 from sqlalchemy.engine import Engine
 
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory, deployment_tx, project_tx
 
 
 if TYPE_CHECKING:
@@ -302,13 +302,19 @@ def capturing() -> Iterator[Capture]:
 
 
 @asynccontextmanager
-async def undone_session(project: uuid.UUID) -> AsyncIterator[AsyncSession]:
-    """A session in ``project``'s transaction that is rolled back at the end of the block: a writer
-    runs for its statements and leaves the seeded rows as they were."""
+async def undone_session(project: uuid.UUID | None) -> AsyncIterator[AsyncSession]:
+    """A session in ``project``'s transaction (the deployment scope for ``None``) that is rolled back at
+    the end of the block: a writer runs for its statements and leaves the seeded rows as they were."""
     try:
-        async with async_session_factory()() as session, project_tx(session, project):
-            yield session
-            raise _RollBackError
+        async with async_session_factory()() as session:
+            scoped = (
+                deployment_tx(session, 'plan test')
+                if project is None
+                else project_tx(session, project)
+            )
+            async with scoped:
+                yield session
+                raise _RollBackError
     except _RollBackError:
         return
 

@@ -20,7 +20,7 @@ from _app_plan import app_explain, app_plan_with_bodies
 from _site_plan import capturing, check_captured, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
-from src.db.repos import library_photo_reads as reads
+from src.db.repos import library_photo_reads as reads, photo_provenance
 from src.domain.client_names import CLIENT_NAME_KEY
 from src.domain.tallies import UNDATED_BUCKET
 
@@ -178,3 +178,50 @@ async def test_the_place_count_under_a_view_reads_the_places_index_and_the_state
             )
             await reads.place_count_where(session, params['project'], ['s.hidden = false'], {})
     check_captured(conn, recorder, project=params['project'], large={'photo_places'})
+
+
+@pytest.fixture(scope='module')
+def imported(planner):
+    """Twenty imports of a thousand photos each, beside the combine rows of the library."""
+    conn, params = planner
+    imports = [uuid.uuid4() for _ in range(20)]
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id) '
+        "SELECT photo_key, project_id, 'import', (%s::uuid[])[1 + (n %% 20)] FROM ("
+        'SELECT photo_key, project_id, row_number() OVER (ORDER BY photo_key) AS n FROM photos '
+        'WHERE project_id = %s AND photo_key %% 5 = 1 LIMIT 20000) p',
+        (imports, params['project']),
+    )
+    conn.execute('RESET session_replication_role')
+    conn.execute('VACUUM ANALYZE photo_provenance')
+    return conn, params, imports[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_provenance_functions_write_by_the_source_key_and_undo_by_the_import(
+    imported,
+) -> None:
+    conn, params, import_id = imported
+    project = params['project']
+    fresh = conn.execute(
+        'SELECT p.photo_key FROM photos p WHERE p.project_id = %s AND p.photo_key %% 5 = 2 '
+        'ORDER BY p.photo_key LIMIT 1',
+        (project,),
+    ).fetchone()
+    assert fresh is not None
+    with capturing() as capture:
+        async with undone_session(project) as session:
+            capture.step('a source is stored', None)
+            await photo_provenance.insert_provenance(
+                session,
+                project,
+                [photo_provenance.NewProvenance(photo_key=fresh[0], kind='combine')],
+            )
+            capture.step(
+                'the rows of an import are undone',
+                ('ix_photo_provenance_import_walk', 'ix_photo_provenance_import_id'),
+            )
+            await photo_provenance.delete_import_provenance(session, project, import_id)
+    check_captured(conn, capture, project=project, large={'photo_provenance'})

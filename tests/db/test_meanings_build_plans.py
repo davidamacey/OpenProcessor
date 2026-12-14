@@ -20,6 +20,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
+from _site_plan import assert_plan, plan_of_call
 from _storage_seed import analyser
 
 from scripts.bench import _eval_keep_out as keep_out_eval
@@ -431,3 +432,17 @@ def test_the_keep_out_union_row_reads_the_photos_by_index_and_the_keep_out_table
     assert len(rows) == len(ids)
     assert all(analysed for _, analysed, _ in rows)
     assert {kept for _, _, kept in rows} == {True, False}
+
+
+def test_the_event_means_function_reads_the_members_by_entity_key_and_each_vector_by_key(
+    planner,
+) -> None:
+    conn, params, table = planner
+    plan = plan_of_call(
+        conn,
+        lambda s: reads.event_means(s, params['project'], table, [1, 2, 3]),
+        project=params['project'],
+    )
+    assert_plan(
+        plan, (MEMBERS_OF_ENTITY,), never_scanned=('membership_state', table.split('.', 1)[-1])
+    )

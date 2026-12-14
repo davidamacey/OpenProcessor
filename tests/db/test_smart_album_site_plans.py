@@ -12,10 +12,11 @@ import uuid
 
 import pytest
 import test_calendar_album_plans as world
-from _site_plan import plan_of
+from _site_plan import plan_of, plan_of_call
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import ORDERS, collections, page_sql
+from src.db.repos import library_smart_albums
 
 
 pytestmark = pytest.mark.db
@@ -71,3 +72,12 @@ def test_the_override_term_probes_the_primary_key_of_the_overrides(planner) -> N
         plan
     )
     assert 'Seq Scan on photo_state' not in plan, plan
+
+
+def test_the_rules_of_named_albums_are_read_by_their_unique_key(planner) -> None:
+    conn, project, _ = planner
+    plan = plan_of_call(
+        conn, lambda s: library_smart_albums.stored_rules(s, project, [ID]), project=project
+    )
+    assert 'uq_smart_albums_smart_album_id' in plan, plan
+    assert 'Seq Scan on smart_albums' not in plan, plan

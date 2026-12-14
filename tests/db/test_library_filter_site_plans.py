@@ -19,6 +19,7 @@ import pytest
 import test_library_timeline_plans as timeline
 from _library9_frame import explain
 from _plan_seed import analyse
+from _site_plan import capturing, check_captured, undone_session
 
 from src.db.queries.cover_ready import COVER_READY
 from src.db.queries.item_filter.scope import Binder
@@ -40,6 +41,8 @@ from src.db.queries.library_filter import (
     text,
 )
 from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
+from src.db.repos.photo_colours import replace_colours
+from src.domain.colours import ColourHit
 
 
 pytestmark = pytest.mark.db
@@ -236,3 +239,37 @@ def test_the_page_of_calendar_albums_counts_each_window_through_the_timeline_ind
         project=project,
     )  # fmt: skip
     _check(plan, 'ix_photo_state_taken', ('photo_state',))
+
+
+@pytest.fixture(scope='module')
+def coloured(planner):
+    """A third of the photos with a colour (the keys the colour term's own test does not write)."""
+    conn, project, _ = planner
+    conn.execute(
+        'INSERT INTO photo_colours (project_id, photo_key, colour, strength) '
+        'SELECT project_id, photo_key, 1 + photo_key %% 9, 0.5 FROM photo_state '
+        'WHERE project_id = %s AND photo_key %% 3 = 1',
+        (project,),
+    )
+    analyse(conn, 'photo_colours')
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photo_colours WHERE project_id = %s ORDER BY photo_key LIMIT 5',
+            (project,),
+        )
+    ]
+    return conn, project, keys
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_colours_of_some_photos_are_replaced_by_the_photo_key(coloured) -> None:
+    conn, project, keys = coloured
+    with capturing() as capture:
+        async with undone_session(project) as session:
+            capture.step('colours replaced', 'pk_photo_colours')
+            await replace_colours(
+                session, project, {k: [ColourHit(2, 0.4), ColourHit(5, 0.3)] for k in keys}
+            )
+    check_captured(conn, capture, project=project, large={'photo_colours'})

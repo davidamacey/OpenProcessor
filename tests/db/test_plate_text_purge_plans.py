@@ -20,6 +20,8 @@ from _plan_seed import analyse, boxes, claims, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
+from psycopg.types.json import Jsonb
+from sqlalchemy import text
 
 from src.db.repos import plate_text_claims as claim_repo, plate_text_purge as repo
 
@@ -289,6 +291,24 @@ def test_the_claims_that_hold_a_reading_are_read_by_the_photo_index(world: Any) 
     plan = _plan(conn, claim_repo.HOLDING, {'project': project, 'photos': photos, 'items': items})
     assert 'ix_claims_photo' in plan, plan
     _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_scope_of_a_claim_probes_its_item_by_the_photo(world: Any) -> None:
+    conn, project, items, photos, _ids = world
+    statement = text(
+        'SELECT c.claim_id FROM claims c WHERE c.project_id = :project '
+        'AND c.photo_key = ANY(CAST(:photos AS bigint[])) AND ' + claim_repo.IN_SCOPE
+    )
+    plan = _plan(conn, statement, {'project': project, 'photos': photos, 'items': items})
+    assert 'ix_claims_photo' in plan, plan
+    assert 'ix_items_photo_key' in plan or 'pk_items' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_a_claim_is_inserted_again_from_its_stored_row(world: Any) -> None:
+    conn, _project, _items, _photos, _ids = world
+    plan = _plan(conn, claim_repo.INSERT_AGAIN, {'rows': Jsonb([])})
+    assert 'Insert on claims' in plan, plan
 
 
 def test_the_withdraws_of_claims_read_the_withdraw_index(world: Any) -> None:

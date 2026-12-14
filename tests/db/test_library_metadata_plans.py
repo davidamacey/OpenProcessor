@@ -20,7 +20,7 @@ import _library_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, binds_settings
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
 from src.db.repos import library_keywords, library_metadata, library_report
@@ -161,6 +161,21 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                     library_report.newest_capture_key(session, project),
                 ),
                 (
+                    'camera groups of photos',
+                    None,
+                    library_report.photo_groups(session, project),
+                ),
+                (
+                    'camera groups of photos under a view',
+                    'pk_photo_state',
+                    library_report.photo_groups(session, project, ['s.trashed_at IS NULL']),
+                ),
+                (
+                    'camera groups of videos',
+                    None,
+                    library_report.video_groups(session, project),
+                ),
+                (
                     'read keyword page',
                     None,
                     library_keywords.read_keywords_page(session, project, 0, 1000),
@@ -181,3 +196,11 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
         if name in expected:
             problems += _check(conn, name, expected[name], statement, parameters)
     assert problems == []
+
+
+async def test_the_report_bounds_every_statement_of_its_transaction(library) -> None:
+    _conn, project, _track, _keyword = library
+    async with async_session_factory()() as session, project_tx(session, project):
+        await library_report.set_report_timeout(session)
+        shown = (await session.execute(text('SHOW statement_timeout'))).scalar_one()
+    assert shown == '2min'

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
+from _site_plan import plan_of_call
 from psycopg import errors
 
 from src.db.repos import privacy_purges
@@ -51,3 +52,15 @@ async def test_record_purge_writes_one_row(pg_env, bound_async_engine, conn) -> 
 def test_the_repo_refuses_a_non_numeric_count() -> None:
     with pytest.raises(ValueError, match='counts'):
         privacy_purges.check_counts({'face_docs': 'Alice'})
+
+
+def test_a_purge_is_recorded_by_one_insert_that_reads_no_table(pg: PgDatabase) -> None:
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as plan_conn:
+        plan = plan_of_call(
+            plan_conn,
+            lambda s: privacy_purges.record(s, 'faces', {'face_docs': 3}, actor='a', host='h'),
+        )
+    assert 'Insert on privacy_purges' in plan, plan
+    assert 'Scan on' not in plan, plan

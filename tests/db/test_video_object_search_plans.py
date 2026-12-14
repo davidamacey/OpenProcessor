@@ -12,6 +12,7 @@ import pytest
 import test_video_plans as video_plans
 from _library9_frame import explain, named
 from _library_seed import vacuum
+from _site_plan import assert_plan, plan_of, plan_of_call
 from fixtures.seed_cache import Seed
 
 
@@ -99,3 +100,25 @@ def test_v46_the_photos_of_a_class_walk_the_class_index_and_probe_each_photos_st
     assert 'ix_item_state_class_updated' in found, found
     assert 'Seq Scan on item_state' not in found, found
     assert 'Seq Scan on photo_state' not in found, found
+
+
+def test_the_class_list_statement_and_its_function_walk_the_class_index(items_world) -> None:
+    from sqlalchemy import text
+
+    from src.db.repos import library_search_reads as reads
+
+    conn, params = items_world
+    bound = {
+        'class_project': params['p'],
+        'class_ids': [2, 3],
+        'class_read_cap': reads.BEST_CANDIDATES_MAX,
+        'class_cap': 500,
+    }
+    plan = plan_of(conn, text(reads.best_items_sql(_WHERE)), bound, project=params['p'])
+    assert_plan(plan, ('ix_item_state_class_updated',), never_scanned=('item_state', 'photo_state'))
+    plan = plan_of_call(
+        conn,
+        lambda s: reads.best_items(s, params['p'], [2, 3], _WHERE, {}, cap=500),
+        project=params['p'],
+    )
+    assert_plan(plan, ('ix_item_state_class_updated',), never_scanned=('item_state', 'photo_state'))
