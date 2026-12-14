@@ -287,6 +287,16 @@ repos:
         pass_filenames: false
         files: ^engine/.*\.rs$|^phone/.*\.(kt|swift)$|^scripts/codegen/(check_rust_unused_pub\.py|baselines/rust_unused_pub\.txt)$
 
+      # A tracked resource (script, doc, fixture, example, chart, compose leftover) that no reached file
+      # names. Whole-tree by nature (any file can be the reference), so it takes no filenames; it runs when a
+      # resource area, a root that references resources or the check itself changes.
+      - id: check-unreferenced-files
+        name: No tracked resource file that nothing reaches
+        entry: python3 scripts/codegen/check_unreferenced_files.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts|docs|docker|examples|deploy|monitoring|config_templates|tools|pytorch_models|data|benchmarks|export)/|^(Makefile|README\.md|CONTRIBUTING\.md|CLAUDE\.md|INSTALLATION\.md|pyproject\.toml|docker-compose[^/]*\.yml)$|^\.github/
+
       # mypy runs from the project interpreter so numpy, fastapi and pydantic types are
       # real (the isolated mirror hook saw none of them and passed vacuously). It falls
       # back to python3, where CI has the dependencies installed. Targets and the
