@@ -19,9 +19,10 @@ _pytest() {
         -m "$expr" --junitxml="$junit" "$@"
 }
 
-# The seed server (docker/test/compose.seed.yml, `make test-seed-server`) holds the database seeds the db tier copies.
+# The seed server (docker/test/compose.seed.yml, `make test-seed-server`) holds the database seeds the db tier copies;
+# `-o postgres-image` (make --old-file) leaves the image alone: it is the round's own, tagged in phase 0.
 _seed_server_env() {
-    printf '%s' "make test-seed-server && export OP_TEST_SEED_SERVER_URL=\"\$(PYTHONPATH=tests $PY -m fixtures.seed_server url)\""
+    printf '%s' "make -o postgres-image test-seed-server && export OP_TEST_SEED_SERVER_URL=\"\$(PYTHONPATH=tests $PY -m fixtures.seed_server url)\""
 }
 
 # The hooks the selected tiers do the work of; pre-commit skips them (SKIP, https://pre-commit.com/#temporarily-disabling-hooks).
@@ -53,19 +54,24 @@ tier_py_db_events() {
     step_sh_pinned pytest 7200 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -p no:xdist --junitxml='$junit'"
 }
 
-# Rust tiers: cargo runs in engine/ (rust-toolchain.toml), into the round's own target dir (exported by round.sh).
-# _nextest ARCHIVE PROFILE [TIMEOUT_S [ENV=value ...]]: the tier's ids, then the archive's tests under the profile.
+# Rust tiers: cargo runs in engine/ (rust-toolchain.toml), from the archives of phase 0. The archive is unpacked into the
+# round's own folder (--extract-to, removed with the tier), `--no-fail-fast` lets every test report, and the JUnit report
+# is read from the one place junit_nextest names. The profile's `default-filter` and `report-skipped = "all"` are in
+# engine/.config/nextest.toml; ids_nextest lists with the same profile, so the verdict compares like with like.
+# _nextest ARCHIVE PROFILE [TIMEOUT_S [ENV=value ...]]: the tier's ids, then its tests under the profile.
 _nextest() {
-    local archive=$1 profile=$2 timeout_s=${3:-7200}
+    local archive=$1 profile=$2 timeout_s=${3:-7200} extract
     shift $(($# < 3 ? $# : 3))
-    ids_nextest "$archive"
+    extract=$(nextest_extract_dir "$CUR_TIER")
+    nextest_prepare "$profile"
+    ids_nextest "$archive" "$profile"
     CUR_DIR="$ROOT/engine"
-    step nextest "$timeout_s" env "$@" cargo nextest run --archive-file "$OUT/archives/$archive.tar.zst" --profile "$profile"
+    step nextest "$timeout_s" env "$@" cargo nextest run --archive-file "$OUT/archives/$archive.tar.zst" \
+        --extract-to "$extract" --extract-overwrite --profile "$profile" --no-fail-fast
 }
 
-# The test-threads = 1 and report-skipped = "all" of each profile are in engine/.config/nextest.toml.
 tier_rust_db() {
-    _nextest db db
+    _nextest cpu db
     junit_nextest db
 }
 
@@ -74,7 +80,7 @@ tier_rust_host() {
     step fmt 1800 cargo fmt --all -- --check
     step clippy 7200 env CARGO_BUILD_JOBS=12 cargo clippy --workspace --all-targets --locked -- -D warnings
     step doc 3600 env CARGO_BUILD_JOBS=12 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
-    _nextest default host
+    _nextest cpu host
     # nextest does not run doctests (https://nexte.st/docs/running/#doctests)
     CUR_DIR="$ROOT/engine"
     step doctests 3600 env CARGO_BUILD_JOBS=12 cargo test --doc --workspace --locked
@@ -85,7 +91,7 @@ tier_rust_host() {
 }
 
 tier_rust_host_data() {
-    _nextest host-data host-data
+    _nextest cpu host-data
     junit_nextest host-data
 }
 
@@ -122,7 +128,18 @@ tier_fe_unit() {
 # by the pytest it starts (https://docs.pytest.org/en/stable/reference/reference.html#envvar-PYTEST_ADDOPTS).
 tier_fe_e2e() {
     CUR_DIR="$ROOT/frontend"
+    fe_collect_ids fe-e2e 'not live and not writes and not ui_acceptance' e2e/stubbed e2e/audit
     step e2e 7200 env "PYTEST_ADDOPTS=--junitxml=$OUT/$(tier_get fe-e2e junit)" xvfb-run -a npm run test:e2e
+}
+
+# fe_collect_ids TIER EXPR PATH...: the ids a Playwright tier selects. The tiers are pytest runs of frontend/e2e (its own
+# venv and e2e/pytest.ini, whose addopts carry the default -m that EXPR repeats), so they are collected the same way as
+# the Python tiers: the verdict then proves none was selected and never ran, and no id is in two tiers.
+fe_collect_ids() {
+    local tier=$1 expr=$2
+    shift 2
+    CUR_DIR="$ROOT/frontend"
+    step collect-ids 1800 env "GATE_PYTHON=$ROOT/frontend/e2e/.venv/bin/python" "$ROOT/scripts/dev/gate_collect_ids.sh" "$tier" "$OUT" -c e2e/pytest.ini "$@" -m "$expr"
 }
 
 track_cpu_a() { tier_run py-offline; }
@@ -130,7 +147,6 @@ track_cpu_b() {
     tier_run py-db
     tier_run py-db-events
     tier_run rust-db
-    tier_run db-scale
 }
 track_cpu_c() {
     tier_run precommit

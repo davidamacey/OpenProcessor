@@ -194,6 +194,30 @@ def test_a_transport_error_on_one_stack_fails_the_run_and_is_recorded(tmp_path: 
     assert summary.total('transport_errors') == len(errors)
 
 
+def test_two_stacks_that_both_answer_401_fail_the_run(tmp_path: Path) -> None:
+    """Without a key every route answers 401 on both stacks; equal answers must not read as agreement."""
+
+    def refuses(_request: httpx.Request) -> httpx.Response:
+        return json_answer({'detail': 'not signed in'}, status=401)
+
+    summary, lines = go(
+        FakeStack('reference', refuses), FakeStack('candidate', refuses), paths=tiny_paths(tmp_path)
+    )
+    assert not summary.ok
+    assert runner.exit_code(summary) == 1
+    assert summary.total('unauthorized') == summary.total('cases') > 0
+    assert {c['outcome'] for c in case_lines(lines)} == {'unauthorized'}
+    assert 'unauthorized' in runner.format_summary(summary, None)
+    assert any('401' in finding for finding in summary.findings)
+
+
+def test_the_clients_send_each_stacks_key_as_a_bearer_token() -> None:
+    with_key = runner.make_client('http://reference.test', 5.0, 'op_abcdefgh_secret')
+    without = runner.make_client('http://candidate.test', 5.0)
+    assert with_key.headers['authorization'] == 'Bearer op_abcdefgh_secret'
+    assert 'authorization' not in without.headers
+
+
 def test_the_candidate_is_checked_against_the_schema_when_asked(tmp_path: Path) -> None:
     def wrong_type(_request: httpx.Request) -> httpx.Response:
         return json_answer({'id': 'not-an-integer'})

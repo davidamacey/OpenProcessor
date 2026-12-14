@@ -8,7 +8,7 @@ sends, not a copy) and explained as the application role (``_app_plan.app_explai
 from __future__ import annotations
 
 import pytest
-from _site_plan import LIBRARY_SEED, captured, check, check_bodies, library, some
+from _site_plan import LIBRARY_SEED, captured, check, library, some
 from sqlalchemy import text
 
 from src.db.repos import entity_words
@@ -43,6 +43,4 @@ async def test_a_title_match_probes_the_word_index_through_the_definer_function(
     st = await captured(
         lambda s: s.execute(statement, {'p': project, 'title_q': 'name:*'}), project
     )
-    check_bodies(
-        conn, st, project, never_scanned=('entity_state',), contains=('ix_entity_state_words',)
-    )
+    check(conn, st, project, never_scanned=('entity_state',), indexes=('ix_entity_state_words',))

@@ -1,0 +1,348 @@
+"""The test round script run for real, with stubs on PATH: a failing step, a killed one, an interrupt, the preflight.
+
+`scripts/test/round.sh` runs real commands; here `docker`, `cargo`, `trivy`, `ss`, `taskset` and the project's Python are
+stubs that record what they were called with, so a round of one small tier runs in seconds and touches no stack, no card and
+no checkout. `timeout`, `jq`, `rg`, `git` and the verdict (`scripts/dev/gate_verdict.py`) are the real ones.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+
+REPO = Path(__file__).resolve().parents[2]
+# a round of one tier plans three times and asks tiers.py and jq a few hundred questions: slow on a loaded host
+pytestmark = pytest.mark.timeout(900)
+
+FAKE_DOCKER = """#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$1 $2" in
+    "compose version") echo "Docker Compose version v5.0.0" ;;
+    "ps --format")
+        if [[ $3 == *Ports* ]]; then echo "${FAKE_DOCKER_PS:-}"; else echo "${FAKE_PROJECTS:-}"; fi
+        ;;
+esac
+exit 0
+"""
+FAKE_SS = """#!/bin/bash
+port=${*: -1}
+port=${port##*:}
+for busy in ${FAKE_BUSY_PORTS:-}; do
+    [[ $busy == "$port" ]] && echo "LISTEN 0 4096 127.0.0.1:$port 0.0.0.0:* users:((\\"stranger\\",pid=1,fd=3))"
+done
+exit 0
+"""
+FAKE_TASKSET = '#!/bin/bash\nshift 2\nexec "$@"\n'
+FAKE_NOOP = '#!/bin/bash\necho "$(basename "$0") $*" >> "$FAKE_LOG"\nexit 0\n'
+FAKE_PY = r"""#!__PYTHON__
+import os, sys, time
+from pathlib import Path
+
+args = sys.argv[1:]
+log = os.environ['FAKE_LOG']
+Path(log).open('a').write('py ' + ' '.join(args) + '\n')
+mode = os.environ.get('FAKE_MODE', 'ok')
+real = '__PYTHON__'
+if args and args[0].endswith('round_owner_key.py'):
+    out = Path(args[args.index('--out-dir') + 1])
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'owner.key').write_text('op_abcdefgh_' + 'k' * 24 + '\n')
+    sys.exit(0)
+if args and args[0].endswith('.py'):
+    os.execv(real, [real, *args])
+if args[:1] == ['-c']:
+    print('-f')
+    print('docker/test/compose.yml')
+    sys.exit(0)
+if args[:2] == ['-m', 'pytest']:
+    if '--collect-only' in args:
+        print('tests/test_x.py::test_a')
+        sys.exit(0)
+    junit = next(a.split('=', 1)[1] for a in args if a.startswith('--junitxml='))
+    if mode == 'sleep':
+        Path(os.environ['FAKE_STARTED']).write_text(str(os.getpid()))
+        time.sleep(300)
+    if mode == 'nojunit':
+        sys.exit(1)
+    body = '<failure message="boom">boom</failure>' if mode == 'fail' else ''
+    Path(junit).write_text(
+        '<testsuites><testsuite name="s"><testcase classname="tests.test_x" name="test_a">'
+        + body
+        + '</testcase></testsuite></testsuites>'
+    )
+    sys.exit(1 if mode in ('fail', 'rc1') else 0)
+sys.exit(0)
+"""
+
+
+def make_executable(path: Path, text: str) -> None:
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+class Round:
+    """One sandbox checkout, the stubs and one `--out` folder."""
+
+    def __init__(self, tmp: Path) -> None:
+        self.root = tmp / 'repo'
+        self.out = tmp / 'out'
+        self.out.mkdir()
+        self.log = tmp / 'calls.log'
+        self.log.write_text('')
+        self.bin = tmp / 'bin'
+        self.bin.mkdir()
+        self.inputs = tmp / 'inputs.env'
+        self.inputs.write_text('OP_SOMETHING=1\n')
+        self.started = tmp / 'started'
+        self._checkout()
+        self._stubs()
+        (self.out / '.built').mkdir()
+        (self.out / '.built' / 'images').write_text('')
+
+    def _checkout(self) -> None:
+        shutil.copytree(
+            REPO / 'scripts' / 'test',
+            self.root / 'scripts' / 'test',
+            ignore=shutil.ignore_patterns('__pycache__', 'test_inputs.env'),
+        )
+        (self.root / 'scripts' / 'lib').mkdir()
+        shutil.copy(REPO / 'scripts' / 'lib' / 'image_keys.sh', self.root / 'scripts' / 'lib')
+        (self.root / 'scripts' / 'dev').mkdir()
+        for name in ('gate_verdict.py', 'gate_skips.py', 'gate_skips.txt', 'gate_collect_ids.sh'):
+            shutil.copy(REPO / 'scripts' / 'dev' / name, self.root / 'scripts' / 'dev' / name)
+        shutil.copytree(REPO / 'scripts' / 'release', self.root / 'scripts' / 'release')
+        (self.root / 'VERSION').write_text('9.9.9\n')
+        shutil.copy(REPO / 'pyproject.toml', self.root / 'pyproject.toml')
+        (self.root / '.gitignore').write_text('__pycache__/\n')
+        (self.root / 'secrets').mkdir()
+        (self.root / 'data' / 'samples' / 'coco_va').mkdir(parents=True)
+        git = ['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        subprocess.run([*git[:3], 'init', '-q', str(self.root)], check=True)
+        subprocess.run([*git, 'add', '-A'], check=True)
+        subprocess.run(
+            [*git, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'sandbox'], check=True
+        )
+
+    def _stubs(self) -> None:
+        make_executable(self.bin / 'docker', FAKE_DOCKER)
+        make_executable(self.bin / 'ss', FAKE_SS)
+        make_executable(self.bin / 'taskset', FAKE_TASKSET)
+        for name in ('trivy', 'cargo', 'nvidia-smi'):
+            make_executable(self.bin / name, FAKE_NOOP)
+        make_executable(self.bin / 'fakepy', FAKE_PY.replace('__PYTHON__', sys.executable))
+
+    def env(self, **extra: str) -> dict[str, str]:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('OP_', 'ROUND_', 'FAKE_'))}
+        env.update(
+            PATH=f'{self.bin}:{os.environ["PATH"]}',
+            ROUND_PY=str(self.bin / 'fakepy'),
+            ROUND_CARGO_ROOT=str(self.root.parent / 'cargo'),
+            ROUND_MIN_FREE_GB='0',
+            ROUND_MIN_FREE_ROOT_GB='0',
+            FAKE_LOG=str(self.log),
+            FAKE_STARTED=str(self.started),
+        )
+        env.update(extra)
+        return env
+
+    def command(self, *args: str, inputs: bool = True) -> list[str]:
+        base = ['bash', str(self.root / 'scripts' / 'test' / 'round.sh'), '--out', str(self.out)]
+        if inputs:
+            base += ['--inputs', str(self.inputs)]
+        return [*base, *args]
+
+    def run(self, *args: str, timeout: int = 180, **extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            self.command(*args),
+            env=self.env(**extra),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+
+    def calls(self) -> str:
+        return self.log.read_text()
+
+
+@pytest.fixture
+def rnd(tmp_path: Path) -> Round:
+    return Round(tmp_path)
+
+
+def status_codes(out: Path) -> dict[str, str]:
+    rows = [line.split('\t') for line in (out / 'status.tsv').read_text().splitlines()]
+    return {r[0]: r[1] for r in rows}
+
+
+# -- a real round of one tier ----------------------------------------------------------------------------------
+
+
+def test_a_round_of_one_green_tier_passes(rnd: Round) -> None:
+    done = rnd.run('--only', 'py-image')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert status_codes(rnd.out)['py-image'] == '0'
+    assert 'PASS' in (rnd.out / 'verdict.txt').read_text()
+
+
+def test_a_failing_step_makes_the_round_red(rnd: Round) -> None:
+    done = rnd.run('--only', 'py-image', FAKE_MODE='fail')
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert 'FAILED tests.test_x::test_a' in (rnd.out / 'verdict.txt').read_text()
+
+
+def test_a_runner_that_exits_non_zero_over_a_green_report_is_red(rnd: Round) -> None:
+    """A pytest internal error after the report is written, a teardown error: the exit code disagrees with the report."""
+    done = rnd.run('--only', 'py-image', FAKE_MODE='rc1')
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert 'exited 1 but its report shows no failure' in (rnd.out / 'verdict.txt').read_text()
+
+
+def test_a_tier_killed_before_it_writes_its_report_does_not_pass_on_the_old_one(rnd: Round) -> None:
+    """A re-run into the same --out: the earlier green JUnit and ids must not survive a run that wrote none."""
+    first = rnd.run('--only', 'py-image')
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (rnd.out / 'py-image.xml').is_file()
+    second = rnd.run('--only', 'py-image', FAKE_MODE='nojunit')
+    assert second.returncode != 0, second.stdout + second.stderr
+    assert not (rnd.out / 'py-image.xml').exists()
+    assert 'NOT RUN' in (rnd.out / 'verdict.txt').read_text()
+
+
+def test_a_tier_that_cannot_start_leaves_no_old_report_either(rnd: Round) -> None:
+    assert rnd.run('--only', 'py-image').returncode == 0
+    (rnd.out / '.built' / 'images').unlink()
+    done = rnd.run('--only', 'py-image')
+    assert done.returncode == 4, done.stdout + done.stderr
+    assert not (rnd.out / 'py-image.xml').exists()
+    assert not (rnd.out / 'ids_py-image.txt').exists()
+
+
+def test_every_step_the_round_ran_is_in_the_tier_log_with_its_exit_code(rnd: Round) -> None:
+    rnd.run('--only', 'py-image')
+    log = (rnd.out / 'py-image.log').read_text()
+    assert '== collect-ids rc=0' in log
+    assert '== pytest rc=0' in log
+    assert log.rstrip().endswith('rc=0')
+
+
+# -- the exit trap ------------------------------------------------------------------------------------------------
+
+
+def test_an_interrupt_stops_the_step_and_takes_the_stack_down(rnd: Round) -> None:
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-live'),
+        env=rnd.env(FAKE_MODE='sleep'),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 120
+        while not rnd.started.exists():
+            assert proc.poll() is None, proc.communicate()
+            assert time.monotonic() < deadline, 'the test step never started'
+            time.sleep(0.5)
+        step_pid = int(rnd.started.read_text())
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=120)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
+    calls = rnd.calls()
+    assert 'docker compose -p op-r3-live' in calls
+    assert 'down -v --remove-orphans' in calls
+    with pytest.raises(ProcessLookupError):
+        os.kill(step_pid, 0)
+    assert not list((rnd.out / '.down').glob('*.sh')), 'a recipe that ran is dropped'
+
+
+def test_the_owner_key_of_a_stack_is_made_before_its_tiers_and_kept_private(rnd: Round) -> None:
+    rnd.run('--only', 'py-live', FAKE_MODE='fail')
+    key = rnd.out / 'keys' / 'op-r3-live' / 'owner.key'
+    assert key.is_file()
+    assert 'round_owner_key.py' in rnd.calls()
+    assert (rnd.out / 'keys').stat().st_mode & 0o077 == 0
+    assert 'op_abcdefgh_' not in (rnd.out / 'py-live.log').read_text()
+
+
+# -- the preflight ---------------------------------------------------------------------------------------------------
+
+
+def test_the_preflight_alone_passes_on_a_good_setup(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'py-image')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'preflight: ok' in done.stdout
+
+
+def test_the_preflight_names_a_missing_inputs_file(rnd: Round) -> None:
+    rnd.inputs.unlink()
+    done = rnd.run('--preflight', '--only', 'py-image')
+    assert done.returncode == 3
+    assert 'inputs file' in done.stderr
+
+
+def test_the_preflight_refuses_an_owner_key_in_the_inputs(rnd: Round) -> None:
+    rnd.inputs.write_text('OP_API_KEY=whatever\n')
+    done = rnd.run('--preflight', '--only', 'py-image')
+    assert done.returncode == 3
+    assert 'OP_API_KEY' in done.stderr
+    assert 'whatever' not in done.stderr
+
+
+def test_the_preflight_names_a_tier_input_that_is_not_set(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'db-scale')
+    assert done.returncode == 3
+    assert 'OP_R3_SCALE_DATABASE_URL' in done.stderr
+
+
+def test_the_preflight_wants_the_disk_free(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'py-image', ROUND_MIN_FREE_GB='99999999')
+    assert done.returncode == 3
+    assert 'GB free' in done.stderr
+
+
+def test_the_preflight_names_who_holds_a_port_of_a_stack(rnd: Round) -> None:
+    done = rnd.run(
+        '--preflight',
+        '--only',
+        'py-live',
+        FAKE_BUSY_PORTS='14761',
+        FAKE_DOCKER_PS='op-r1-cmp 127.0.0.1:14761->8000/tcp',
+    )
+    assert done.returncode == 3
+    assert 'port 14761' in done.stderr
+    assert 'op-r1-cmp' in done.stderr
+
+
+def test_the_install_blocks_are_chosen_among_free_ones_and_kept(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'acceptance', FAKE_BUSY_PORTS='4703 4913')
+    assert done.returncode == 0, done.stdout + done.stderr
+    bases = (rnd.out / '.bases').read_text()
+    assert 'INST_BASE=5100' in bases, 'a block with a busy port is skipped, whole'
+    assert 'V070_BASE=5300' in bases
+
+
+def test_the_preflight_stops_on_a_container_of_a_project_the_round_did_not_start(
+    rnd: Round,
+) -> None:
+    done = rnd.run('--preflight', '--only', 'py-image', FAKE_PROJECTS='op-r3-inst')
+    assert done.returncode == 3
+    assert 'op-r3-inst' in done.stderr
+
+
+def test_a_real_round_stops_at_the_preflight_before_any_step(rnd: Round) -> None:
+    rnd.inputs.unlink()
+    done = rnd.run('--only', 'py-image')
+    assert done.returncode == 3
+    assert not (rnd.out / 'py-image.log').exists()

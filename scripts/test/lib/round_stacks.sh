@@ -18,8 +18,10 @@ _stack_exports() {
         "$name" "$name" "$((base + 1))" "$((base + 4))" "$((base + 5))"
     printf 'VERIFY_DATA_DIR=%q OP_TEST_IMAGE_TAG=%s VERIFY_COMPOSE_OVERLAYS=%q ' "$OUT/stacks/$name" "$ROUND_IMAGE_TAG" "$overlays"
     printf 'VERIFY_API_URL=http://127.0.0.1:%s VERIFY_FAKE_VLM_URL=http://127.0.0.1:%s' "$((base + 1))" "$((base + 4))"
-    # the stack that keeps the product's own store on S3 takes direct uploads (plan 20 P-C8, tier py-live-s3)
+    # the stack that keeps the product's own store on S3 takes direct uploads (plan 20 P-C8, tier py-live-s3); its S3
+    # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392)
     [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true'
+    [[ $overlays == *compose.s3.yml* ]] && printf ' S3TEST_PORT=%s' "$((base + 2))"
     return 0
 }
 
@@ -28,18 +30,38 @@ _stack_args='mapfile -t F < <("'"$PY"'" -c '"'"'import os, sys; sys.path.insert(
 from live.conftest import compose_file_args, compose_profile_args
 sys.stdout.writelines(a + "\n" for a in [*compose_file_args(os.environ), *compose_profile_args(os.environ)])'"'"')'
 
-# _stack_up NAME BASE OVERLAYS [GPU_ID]: the stack, waited healthy (compose --wait), its data folder fresh.
+# _stack_up NAME BASE OVERLAYS [GPU_ID]: the stack, waited healthy (compose --wait), its data folder fresh. The recipe
+# that takes it down is written first (register_down), so a failed `up`, an interrupt or a crash still tears it down.
 _stack_up() {
     local name=$1 base=$2 overlays=$3 gpu=${4:-}
     local gpu_env=''
-    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=\"\${OP_TRT_TEST_MODELS:-}\";"
+    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)");"
+    register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
     step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; docker compose -p $name \"\${F[@]}\" up -d --no-build --wait --wait-timeout 1800"
 }
 
+_stack_down_text() {
+    local name=$1 base=$2 overlays=$3
+    printf 'set -e; %s; %s; docker compose -p %s "${F[@]}" down -v --remove-orphans; rm -rf "$VERIFY_DATA_DIR"' \
+        "$(_stack_exports "$name" "$base" "$overlays")" "$_stack_args" "$name"
+}
+
+# The stack goes down; it is marked down, and its recipe dropped, only when `down` succeeded.
 _stack_down() {
     local name=$1 base=$2 overlays=$3
-    step_sh down 900 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $_stack_args; docker compose -p $name \"\${F[@]}\" down -v --remove-orphans; rm -rf \"\$VERIFY_DATA_DIR\""
-    mark_down "$name"
+    step_sh down 900 "$(_stack_down_text "$name" "$base" "$overlays")"
+    if ((LAST_RC == 0)); then
+        mark_down "$name"
+        [[ $DRY == 1 ]] || rm -f "$OUT/.down/$name.sh"
+    fi
+}
+
+# _stack_owner_key NAME BASE: the owner's key of the stack, made through the product's own setup-link command and
+# routes (round_owner_key.py), into keys/<name>/ (mode 600). The tiers that call the API read it from there.
+_stack_owner_key() {
+    local name=$1 base=$2 overlays=$3 url
+    url="http://127.0.0.1:$((base + 1))"
+    step_sh key 900 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $_stack_args; exec \"$PY\" scripts/test/lib/round_owner_key.py --base-url $url --out-dir $(printf '%q' "$(keys_dir "$name")") --setup-cmd docker compose -p $name \"\${F[@]}\" exec -T api python -m scripts.admin.users setup-link --no-web-app --api-url $url"
 }
 
 # _stack_pytest NAME BASE OVERLAYS TIMEOUT_S [pytest args...]: the tier's selection against the stack, host-side.
@@ -49,15 +71,23 @@ _stack_pytest() {
     expr=$(tier_get "$CUR_TIER" select)
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     paths=$(tier_get "$CUR_TIER" paths | paste -sd' ' -)
-    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
+    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
 }
 
 # -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
 
+# The packages the device runner (gpu_device_tests.sh `packages=`) runs; tests/scripts/test_round_sh.py holds this list
+# to the runner's, so the ids the verdict expects are those the runner runs.
+GPU_DEVICE_PACKAGES=(faces_rs frame_engine gpu_frame gpu_nn gpu_runtime gpu_track gpu_trt gpu_video ppocr_rs vit_rs yolors)
+
 # The device tests of the Rust engine on card 0 from the one all-features archive, with the inputs of the host
-# (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's).
+# (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's). The ids are those of the runner's
+# packages under its profile with the ignored tests included (`--run-ignored all`, as the runner runs them).
 tier_rust_gpu_device() {
-    ids_nextest gpu
+    local filter='' pkg
+    for pkg in "${GPU_DEVICE_PACKAGES[@]}"; do filter+="${filter:+ | }package(=$pkg)"; done
+    ids_nextest gpu gpu-device all "$filter"
+    CUR_DIR=$ROOT
     step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
 }
 
@@ -78,18 +108,27 @@ track_gpu0() {
 _gpu_stack_up() { _stack_up op-r3-gpu 14780 compose.real-engine.yml 1; }
 _gpu_stack_down() { _stack_down op-r3-gpu 14780 compose.real-engine.yml; }
 
-# tests/gpu drives the engine over gRPC; the port is internal in compose, so the run reaches the container by its
-# address on the harness network (docker/test/README.md, "GPU tier").
+# The real engine of the stack answers on gRPC inside the harness network, its port is not published
+# (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs.
+_gpu_engine_addr='addr=$(docker inspect -f '"'"'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'"'"' $(docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=frame-engine | head -1)):50051; [[ $addr != :* ]] || { echo "no frame-engine container in op-r3-gpu" >&2; exit 1; }'
+
+# tests/gpu drives the engine over gRPC.
 tier_py_gpu() {
     local junit expr
     junit="$OUT/$(tier_get py-gpu junit)"
     expr=$(tier_get py-gpu select)
-    step_sh pytest 7200 "set -e; addr=\$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \$(docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=frame-engine)):50051; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr; $(ids_collect_text py-gpu tests/gpu "$expr") && exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+    step_sh pytest 7200 "set -e; $_gpu_engine_addr; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr; $(ids_collect_text py-gpu tests/gpu "$expr") && exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
 }
 
-# The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the real-engine stack.
+# The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the engine of the real-engine
+# stack; its photo list and the Python client's answers (OP_R1E_LIST, OP_R1E_EXPECTED) are inputs of the host.
 tier_rust_stack() {
-    _nextest stack-tests stack-tests 3600
+    local extract
+    extract=$(nextest_extract_dir "$CUR_TIER")
+    nextest_prepare stack-tests
+    ids_nextest cpu stack-tests
+    CUR_DIR="$ROOT/engine"
+    step_sh nextest 3600 "set -e; $_gpu_engine_addr; export OP_R1E_URL=\$addr; exec cargo nextest run --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --profile stack-tests --no-fail-fast"
     junit_nextest stack-tests
 }
 
@@ -97,18 +136,19 @@ tier_rust_stack() {
 # `export`); the repo is mounted read-only, each input that is an absolute path is mounted read-only at the same path.
 tier_py_export() {
     local env_args=() mounts=() name value
-    for name in "${INPUT_NAMES[@]}"; do
+    while IFS= read -r name; do
+        [[ -n $name ]] || continue
         env_args+=(-e "$name")
-        value=${!name}
+        value=$(input_value "$name")
         [[ $value == /* ]] && mounts+=(-v "$value:$value:ro")
-    done
+    done < <(tier_input_names py-export | sort -u)
     local expr
     expr=$(tier_get py-export select)
     stepn pytest 14400 docker run --rm --gpus device=1 --user "$(id -u):$(id -g)" \
         -v "$ROOT:/repo:ro" -v "$OUT:/out" ${mounts[@]+"${mounts[@]}"} -w /repo \
         -e PYTHONDONTWRITEBYTECODE=1 -e OP_GATE_STRICT=1 ${env_args[@]+"${env_args[@]}"} \
         "$(round_image export)" \
-        bash -c "python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' | grep '::' > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"
+        bash -c "set -o pipefail; python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' | grep '::' > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"
 }
 
 track_stack_gpu() {
@@ -127,27 +167,34 @@ _live_stack_up() { _stack_up op-r3-live 14760 ''; }
 _live_stack_down() { _stack_down op-r3-live 14760 ''; }
 _s3_stack_up() { _stack_up op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
 _s3_stack_down() { _stack_down op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
+_live_stack_key() { _stack_owner_key op-r3-live 14760 ''; }
+_s3_stack_key() { _stack_owner_key op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
 
 # The parallel part runs on four workers; the stack-acting modules (live_serial) run one by one after it.
 tier_py_live() { _stack_pytest op-r3-live 14760 '' 14400 -n 4; }
 tier_py_live_serial() { _stack_pytest op-r3-live 14760 '' 14400 -p no:xdist; }
 tier_py_live_s3() { _stack_pytest op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml 7200 -p no:xdist; }
 
-# The S3 store tests of op_storage (feature s3-tests) against the S3 server of this stack.
+# The S3 store tests of op_storage (feature s3-tests) against the S3 server of this stack: its host port is
+# base + 2 (S3TEST_PORT, _stack_exports), the bucket is the one compose.store-s3.yml makes, the keys are the harness's
+# own (docker/test/compose.s3.yml).
 tier_rust_s3() {
-    _nextest s3-tests s3-tests 3600 OP_TEST_S3_BUCKET=op-store-test
+    _nextest cpu s3-tests 3600 OP_TEST_S3_BUCKET=op-store-test OP_TEST_S3_ENDPOINT=http://127.0.0.1:14772 \
+        AWS_ACCESS_KEY_ID=verify-s3-access AWS_SECRET_ACCESS_KEY=verify-s3-secret AWS_REGION=us-east-1
     junit_nextest s3-tests
 }
 
 track_stack_live() {
     if tier_selected py-live || tier_selected py-live-serial; then
         stage_run stack-live-up _live_stack_up op-r3-live
+        stage_run stack-live-key _live_stack_key
         tier_run py-live
         tier_run py-live-serial
         stage_run stack-live-down _live_stack_down
     fi
     if tier_selected py-live-s3 || tier_selected rust-s3; then
         stage_run stack-s3-up _s3_stack_up op-r3-s3
+        stage_run stack-s3-key _s3_stack_key
         tier_run py-live-s3
         tier_run rust-s3
         stage_run stack-s3-down _s3_stack_down
@@ -171,8 +218,16 @@ track_image() { tier_run py-image; }
 # -- db-scale ------------------------------------------------------------------------------------------------
 
 # The chapter 2 gate at one million photos (scripts/validation/ch2_gate.sh): seed, rebuild, load, plans, schema, in
-# its own harness database (compose project op-r3-scale) that the superuser URL OP_R3_SCALE_DATABASE_URL names.
+# its own harness database (compose project op-r3-scale) that the superuser URL OP_R3_SCALE_DATABASE_URL names. The
+# round does not start that server: someone brings it up and the preflight checks that it answers. The bound is the sum
+# of the gate's own part bounds (7200 + 14400 + 3600 + 7200 + 300 s, ch2_gate.sh) and a margin. The gate takes no
+# host lock (its header leaves that to the caller): a hold of this length is not allowed (no lock over about 10 minutes),
+# and it measures plans and counts, never time.
+DB_SCALE_BOUND_S=33300
 tier_db_scale() {
-    step_sh_pinned gate 28800 "export OP_TEST_DATABASE_URL=\"\$OP_R3_SCALE_DATABASE_URL\"; exec scripts/validation/ch2_gate.sh --project r3-scale --rows 1000000 --compose-project op-r3-scale"
+    step_sh_pinned gate "$DB_SCALE_BOUND_S" "export OP_TEST_DATABASE_URL=\"\$OP_R3_SCALE_DATABASE_URL\"; exec scripts/validation/ch2_gate.sh --project r3-scale --rows 1000000 --compose-project op-r3-scale"
     junit_steps
 }
+
+# Its own track: it runs for hours beside phases 1 to 3 and phase 4 waits for it (DETACHED_TRACKS).
+track_scale() { tier_run db-scale; }
