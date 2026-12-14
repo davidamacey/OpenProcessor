@@ -54,7 +54,7 @@ def downgrade_sql() -> str:
 
 def test_the_revision_chains_on_0094_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0095_plate_search_reads' == HEAD
+    assert module.revision == '0095_plate_search_reads' != HEAD
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0094_raw_detector_output'
     named = {

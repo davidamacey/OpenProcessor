@@ -26,7 +26,7 @@ def test_the_count_adds_the_live_uploads_that_name_the_original() -> None:
     sql = _sql()
     assert 'FROM phone_uploads' in sql
     assert "state IN ('queued', 'waiting', 'processing')" in sql
-    assert "content_sha256 = decode(h, 'hex')" in sql
+    assert 'u.content_sha256 = w.sha' in sql
 
 
 def test_a_refused_upload_is_not_a_reference_and_the_count_stays_inside_the_project() -> None:
@@ -65,3 +65,4 @@ async def test_the_count_is_one_statement_for_the_whole_group_and_returns_every_
     assert found == {'a' * 64: 1, 'b' * 64: 0}
     assert len(calls) == 1
     assert calls[0]['hexes'] == ['a' * 64, 'b' * 64]
+    assert calls[0]['shas'] == [bytes.fromhex('a' * 64), bytes.fromhex('b' * 64)]
