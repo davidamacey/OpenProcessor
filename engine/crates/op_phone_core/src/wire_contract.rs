@@ -26,6 +26,7 @@ use crate::wire::{
     PhoneConnect, PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoRow, SyncAckRequest, SyncLine,
     SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
+use crate::wire_covers::{PhoneCover, PhoneCoverAnswer, PhoneCoverRequest};
 use crate::wire_detail::{AnnotationsRequest, LibraryOpResponse, PhotoDetail, TrashRequest};
 use crate::wire_hints::{
     HintBatch, HintBatchAnswer, HintItem, LabelsHintPayload, ScoreHintPayload, TextHintPayload,
@@ -550,6 +551,9 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ("HintItem", rust_schema::<HintItem>()),
         ("HintBatch", rust_schema::<HintBatch>()),
         ("HintBatchAnswer", rust_schema::<HintBatchAnswer>()),
+        ("PhoneCoverRequest", rust_schema::<PhoneCoverRequest>()),
+        ("PhoneCover", rust_schema::<PhoneCover>()),
+        ("PhoneCoverAnswer", rust_schema::<PhoneCoverAnswer>()),
         ("TextHintPayload", rust_schema::<TextHintPayload>()),
         ("LabelsHintPayload", rust_schema::<LabelsHintPayload>()),
         ("ScoreHintPayload", rust_schema::<ScoreHintPayload>()),

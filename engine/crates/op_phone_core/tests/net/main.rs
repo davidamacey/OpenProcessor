@@ -10,6 +10,7 @@
 mod backup;
 mod client;
 mod common;
+mod covers;
 mod directory;
 mod download;
 mod engine;

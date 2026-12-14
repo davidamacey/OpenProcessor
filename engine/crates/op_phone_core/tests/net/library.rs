@@ -26,16 +26,22 @@ pub(super) struct Fixture {
     _dir: TempDir,
     pub(super) calls: PhotoCalls,
     pub(super) originals: Arc<Cache>,
-    store: Arc<Mutex<Store>>,
+    pub(super) store: Arc<Mutex<Store>>,
     changes: Arc<Changes>,
-    seen: Arc<Mutex<Vec<StoreChange>>>,
+    pub(super) seen: Arc<Mutex<Vec<StoreChange>>>,
 }
 
 pub(super) fn fixture(url: &str) -> Fixture {
+    fixture_of(url, 1)
+}
+
+/// A fixture whose store holds the photos `p1` to `p<photos>`.
+pub(super) fn fixture_of(url: &str, photos: u64) -> Fixture {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("phone.sqlite");
     let mut store = Store::open(&path).unwrap();
-    apply_page(&mut store, &[photo_line(1)]).unwrap();
+    let lines: Vec<String> = (1..=photos).map(photo_line).collect();
+    apply_page(&mut store, &lines).unwrap();
     let reader: Reader = Store::open_reader(&path).unwrap();
     let originals = Arc::new(
         Cache::open_for(&dir.path().join("originals"), 1 << 30, &Variant::ORIGINALS).unwrap(),
@@ -63,7 +69,7 @@ pub(super) fn fixture(url: &str) -> Fixture {
     }
 }
 
-fn contract_example(model: &str) -> serde_json::Value {
+pub(super) fn contract_example(model: &str) -> serde_json::Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../contracts/openapi/library_models.json");
     let models: serde_json::Value =
