@@ -504,6 +504,10 @@ queue = "interactive"
 reason = "Started by single actions (lookup, ask, print layout, label undo) whose statements the SQ2 inventory holds; not repeated under load."
 
 [[job]]
+queue = "phone_ingest"
+reason = "The drain of the uploads a phone handed over runs the ingest's own stage workers on the frame engine, the same writes as a folder ingest: the ingest path, measured by the ingest benches, started by the end of an upload and not by request load."
+
+[[job]]
 queue = "library"
 reason = "Library jobs queued by one-off or owner actions (rebuilds, sweeps, exports, sends); measured by their statements in pass B."
 

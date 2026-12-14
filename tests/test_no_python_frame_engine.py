@@ -28,6 +28,7 @@ _RETIRED_SETTING_HOMES = (
     'contracts/json/retired_env.json',
     'engine/',
     'tests/native/test_native_process.py',
+    'tests/installer/test_env_upgrade.py',  # seeds an .env of the previous release that still names it
     'tests/test_env_surface.py',  # the scan that leaves a refused name out of the settings
     'tests/parity/ledger/',  # the rows of the deleted Python tests of the setting
 )

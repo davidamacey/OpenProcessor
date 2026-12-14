@@ -48522,7 +48522,7 @@
         ],
         "properties": {
           "nearest_m": {
-            "description": "The closest it came to one of them, in metres.",
+            "description": "The closest it came to one of them, in meters.",
             "minimum": 0.0,
             "title": "Nearest M",
             "type": "integer"
@@ -147909,7 +147909,7 @@
     },
     "/curation/projects/{project}/library/vehicles/{vehicle_id}/nearby": {
       "get": {
-        "description": "The other plates read within `radius_m` metres of the vehicle's latest 200 places, in photos and videos,\nthe plate seen at the most of those places first. 400 `plate_text_off`.",
+        "description": "The other plates read within `radius_m` meters of the vehicle's latest 200 places, in photos and videos,\nthe plate seen at the most of those places first. 400 `plate_text_off`.",
         "operationId": "get_vehicle_nearby_curation_projects__project__library_vehicles__vehicle_id__nearby_get",
         "parameters": [
           {
@@ -147936,13 +147936,13 @@
             }
           },
           {
-            "description": "Metres around each place.",
+            "description": "Meters around each place.",
             "in": "query",
             "name": "radius_m",
             "required": false,
             "schema": {
               "default": 100,
-              "description": "Metres around each place.",
+              "description": "Meters around each place.",
               "maximum": 2000,
               "minimum": 1,
               "title": "Radius M",

@@ -21,6 +21,7 @@ ALLOWED = (
     'scripts/lib/retired_env.sh',
     'tests/config/test_retired_env.py',
     'tests/installer/test_retired_load_profile.py',
+    'tests/installer/test_env_upgrade.py',  # the upgrade test seeds an .env of the previous release
     'tests/test_no_load_profile_left.py',
     'contracts/json/retired_env.json',
     'docs-site/docs/operations/ingest-load-profile.mdx',

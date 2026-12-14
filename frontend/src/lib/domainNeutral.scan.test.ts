@@ -89,6 +89,7 @@ const VEHICLE_FEATURE_FILES: readonly string[] = [
   'lib/library/vehiclesView.ts',
   'lib/library/viewerContext.ts',
   'lib/navigation/screenTitle.ts',
+  'lib/plateText/wordsStore.svelte.ts',
   'lib/projectPaths.ts',
 ];
 const VEHICLE_FEATURE_REASON =

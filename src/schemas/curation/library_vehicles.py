@@ -349,7 +349,7 @@ class NearbyVehicle(LibraryResponse):
     shared_places: int = Field(
         ge=1, description="How many of the vehicle's places it was also seen at."
     )
-    nearest_m: int = Field(ge=0, description='The closest it came to one of them, in metres.')
+    nearest_m: int = Field(ge=0, description='The closest it came to one of them, in meters.')
 
 
 class VehicleNearby(LibraryResponse):
@@ -370,7 +370,7 @@ class VehicleNearbyQuery(LibraryWire):
     model_config = example(radius_m=100, limit=50)
 
     radius_m: int = Field(
-        default=100, ge=1, le=MAX_RADIUS_M, description='Metres around each place.'
+        default=100, ge=1, le=MAX_RADIUS_M, description='Meters around each place.'
     )
     cursor: str | None = Field(default=None, description='The `next_cursor` of the previous page.')
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)

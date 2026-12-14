@@ -133,12 +133,13 @@ legacy_models_find() {
 
 # legacy_models_hold ROOT [--dry-run] -- take the found models out of OP_MODEL_PRELOAD and record them.
 legacy_models_hold() {
-    local root="$1" dry=no name was prior
+    local root="$1" dry=no name was prior preload
     [[ "${2:-}" == --dry-run ]] && dry=yes
     while IFS= read -r name; do
         [[ -n "$name" ]] || continue
         was=0
-        _lm_preload_names "$root" | grep -qx -- "$name" && was=1
+        preload="$(_lm_preload_names "$root")"
+        grep -qx -- "$name" <<< "$preload" && was=1
         prior="$(_lm_field "$root" "$name" 3)"
         [[ "$prior" == 1 ]] && was=1
         if [[ "$dry" == yes ]]; then
