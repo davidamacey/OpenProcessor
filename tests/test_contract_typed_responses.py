@@ -55,6 +55,7 @@ STREAM_OR_FILE = frozenset(
         'GET /library/videos/{image_id}/preview',
         'GET /library/videos/{image_id}/storyboard.vtt',
         'GET /library/videos/{image_id}/storyboard/{sheet}',
+        'GET /library/videos/{image_id}/still',
         # RFC 8058 one-click unsubscribe: 200 with no body at all
         'POST /curation/notifications/unsubscribe/{token}',
         # the pictures and the zip of a share, outside a project
