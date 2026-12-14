@@ -40,6 +40,12 @@ export default ts.config(
       'docs-site/',
     ],
   },
+  {
+    // A disable comment that no longer suppresses anything hides nothing and misleads the next reader; ESLint
+    // reports it as a warning unless told otherwise
+    // (https://eslint.org/docs/latest/use/configure/rules#report-unused-eslint-disable-comments).
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+  },
   js.configs.recommended,
   ...ts.configs.recommended,
   ...svelte.configs.recommended,
