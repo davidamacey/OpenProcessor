@@ -8,7 +8,7 @@ sends, not a copy) and explained as the application role (``_app_plan.app_explai
 from __future__ import annotations
 
 import pytest
-from _site_plan import LIBRARY_SEED, captured, check_bodies, library
+from _site_plan import LIBRARY_SEED, captured, check, library
 
 from src.db.repos import exclusion_rules
 
@@ -23,6 +23,4 @@ BIG = ('photos', 'photo_state', 'items', 'item_state')
 async def test_the_live_decision_photos_are_read_by_the_rule(library) -> None:
     conn, project = library
     st = await captured(lambda s: exclusion_rules.live_decision_photos(s, 'rule-1'), project)
-    check_bodies(
-        conn, st, project, never_scanned=('claims',), contains=('ix_claims_exclusion_rule',)
-    )
+    check(conn, st, project, never_scanned=('claims',), indexes=('ix_claims_exclusion_rule',))

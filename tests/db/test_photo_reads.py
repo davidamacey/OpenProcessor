@@ -15,8 +15,8 @@ from typing import Any
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
-from _item_read_support import sorted_rows
-from _site_plan import capturing, check_captured, undone_session
+from _item_read_support import seed_item_rows, sorted_rows
+from _site_plan import bulk_projects, capturing, check_captured, undone_session
 
 from src.db.queries.item_filter.photos import PhotoBinder, in_box
 from src.db.queries.keyset import SortKey, SortSpec
@@ -29,6 +29,8 @@ from src.db.repos.photo_reads import (
     page_statement,
 )
 from src.domain.geo_box import GeoBox
+from src.domain.tallies import KIND_PHOTOS
+from src.domain.wire_ids import to_wire
 
 
 pytestmark = pytest.mark.db
@@ -64,7 +66,7 @@ def _seed(conn: Any) -> uuid.UUID:
             conn.execute(
                 'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
                 'height, frame, decode_route, source) SELECT %s, gen_random_uuid(), '
-                "decode(md5(g::text), 'hex'), 'root/' || lpad(g::text, 6, '0') || '.jpg', 10, 640, "
+                "decode(md5(g::text), 'hex'), 'store/' || lpad(g::text, 6, '0') || '.jpg', 10, 640, "
                 "480, 1, 'gpu', 'test' FROM generate_series(CAST(%s AS int), CAST(%s AS int)) g",
                 (who, (start - 1) // step * count + 1, (start - 1) // step * count + count),
             )
@@ -81,9 +83,48 @@ def _seed(conn: Any) -> uuid.UUID:
         'WHERE project_id = ANY(%s)',
         (projects,),
     )
-    for table in ('photos', 'photo_capture', 'photo_counts'):
+    _seed_items_boxes_and_summaries(conn, project, projects)
+    for table in (
+        'photos',
+        'photo_capture',
+        'photo_counts',
+        'items',
+        'item_state',
+        'box_state',
+        'sum_photos',
+        'sum_deltas',
+    ):
         conn.execute(f'ANALYZE {table}')
     return project
+
+
+def _seed_items_boxes_and_summaries(
+    conn: Any, project: uuid.UUID, projects: list[uuid.UUID]
+) -> None:
+    """An item and a box for each photo of both projects, the photo summary of the library beside a
+    deployment of 300 more (a row per source and position state each), and the deltas the compactor has
+    not folded yet (50 for each project; it folds at 10,000 in all): what the crop, box and total reads
+    find in a library."""
+    for owned in projects:
+        seed_item_rows(conn, owned)
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
+        "SELECT project_id, item_key, 'b1', '{0,0,1,1}', 'detected', 0 FROM item_state "
+        'WHERE project_id = ANY(%s)',
+        (projects,),
+    )
+    summarised = [*projects, *bulk_projects(conn, 300, 'ph-bulk')]
+    conn.execute(
+        'INSERT INTO sum_photos (project_id, source, located, n) SELECT p, s, l, 10 '
+        "FROM unnest(%s::uuid[]) p, (VALUES ('camera'), ('upload'), ('import')) a(s), "
+        '(VALUES (true), (false)) b(l)',
+        (summarised,),
+    )
+    conn.execute(
+        'INSERT INTO sum_deltas (project_id, kind, source, located, n) SELECT p, %s, '
+        "'camera', true, 1 FROM unnest(%s::uuid[]) p, generate_series(1, 50)",
+        (KIND_PHOTOS, summarised),
+    )
 
 
 def _new_project(conn: Any) -> uuid.UUID:
@@ -312,9 +353,8 @@ def test_the_file_routes_look_up_by_a_unique_index(world, sql: str, index: str) 
 @pytest.mark.usefixtures('bound_async_engine')
 async def test_every_read_function_of_the_module_reads_its_index_as_the_application(world) -> None:
     """Each function runs in a rolled-back transaction and its statements are explained as the
-    application role. The seed holds photos, captures and card counts (the project among a filler
-    fifty times larger); the tables of items, boxes and summaries are empty here, so their reads
-    are checked for the statement they send and a scan of no photo table."""
+    application role. The seed holds photos, captures, card counts, items, boxes and the photo
+    summary (the project among a filler fifty times larger), so every read names its index."""
     conn, project = world
     rows = conn.execute(
         'SELECT photo_key, image_id, storage_key FROM photos WHERE project_id = %s '
@@ -323,9 +363,15 @@ async def test_every_read_function_of_the_module_reads_its_index_as_the_applicat
     ).fetchall()
     keys = [r[0] for r in rows]
     images = [r[1] for r in rows]
+    items = conn.execute(
+        'SELECT item_key, crop_id FROM items WHERE project_id = %s ORDER BY item_key LIMIT 20',
+        (project,),
+    ).fetchall()
+    item_keys = [r[0] for r in items]
+    crop_ids = [to_wire(r[1]) for r in items]
     segment, _ = SEGMENTS['indexed_at']
     sort = SortSpec('indexed_at', (SortKey('p.photo_key', 'bigint', 'desc'),))
-    large = {'photos', 'photo_capture', 'photo_counts'}
+    large = {'photos', 'photo_capture', 'photo_counts', 'items', 'item_state', 'box_state'}
     with capturing() as recorder:
         async with undone_session(project) as session:
             recorder.step('page rows', ('ix_photos_project_photo', 'pk_photos'))
@@ -358,18 +404,20 @@ async def test_every_read_function_of_the_module_reads_its_index_as_the_applicat
             await photo_reads.pin_media_kinds(session, keys)
             recorder.step('image ids of pins', 'pk_photos')
             await photo_reads.pin_image_ids(session, keys)
-            recorder.step('photo totals', None)
+            recorder.step('photo totals', ['pk_sum_photos', 'pk_sum_deltas'])
             await photo_reads.photo_totals(session, project)
-            recorder.step('map extent', None)
+            recorder.step('map extent', 'ix_photo_capture_project_key')
             await photo_reads.map_extent(session, project)
             recorder.step('photo source', 'uq_photos_image_id')
             await photo_reads.photo_source(session, project, uuid.uuid4())
             recorder.step('storage keys of photos', 'uq_photos_image_id')
             await photo_reads.photo_storage_keys(session, project, [uuid.uuid4().hex])
-            recorder.step('crops of photos', None)
-            await photo_reads.crops_of_photos(session, project, [uuid.uuid4().hex])
-            recorder.step('boxes of items', None)
-            await photo_reads.box_bboxes(session, keys)
-            recorder.step('one box', None)
-            await photo_reads.region_bbox(session, keys[0], 'b1')
+            recorder.step('crops of photos', 'uq_items_crop_id')
+            found_crops = await photo_reads.crops_of_photos(session, project, crop_ids)
+            assert len(found_crops) == len(crop_ids)
+            recorder.step('boxes of items', 'uq_box_state_item_box')
+            found_boxes = await photo_reads.box_bboxes(session, item_keys)
+            assert set(found_boxes) == set(item_keys)
+            recorder.step('one box', 'uq_box_state_item_box')
+            assert await photo_reads.region_bbox(session, item_keys[0], 'b1') == (0, 0, 1, 1)
     check_captured(conn, recorder, project=project, large=large)
