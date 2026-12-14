@@ -73,6 +73,11 @@ def _open(stub, page, app_url):
     page.get_by_test_id('processing-picker').wait_for(timeout=ACTION_TIMEOUT_MS)
 
 
+def _photo_section(page):
+    """The photo choice; the video choice below it is the same picker with the same test ids."""
+    return page.get_by_test_id('processing-picker').first
+
+
 def _shot(page, screenshots_dir: Path | None, name: str) -> None:
     if screenshots_dir is None:
         return
@@ -91,14 +96,14 @@ def test_renders_the_served_view_and_previews_a_toggle(stub, page, app_url, scre
     stub.on('POST', r'/processing/preview$', preview)
     page.set_viewport_size(WIDE)
     _open(stub, page, app_url)
-    expect(page.get_by_test_id('preset-card-full')).to_be_visible()
+    expect(_photo_section(page).get_by_test_id('preset-card-full')).to_be_visible()
     expect(page.get_by_test_id('processing-always-decode')).to_have_text(
         'Decoding with the right orientation'
     )
     _shot(page, screenshots_dir, 'processing-desktop-saved')
 
     page.get_by_text('Stages', exact=True).click()
-    page.get_by_test_id('stage-switch-ocr').uncheck()
+    _photo_section(page).get_by_test_id('stage-switch-ocr').uncheck()
     expect(page.get_by_test_id('processing-effect-text_search')).to_contain_text(
         'cannot be searched', timeout=ACTION_TIMEOUT_MS
     )
@@ -130,7 +135,7 @@ def test_a_refused_set_shows_the_served_sentence_and_blocks_save(
     page.set_viewport_size(WIDE)
     _open(stub, page, app_url)
     page.get_by_text('Stages', exact=True).click()
-    page.get_by_test_id('stage-switch-embed_frame').uncheck()
+    _photo_section(page).get_by_test_id('stage-switch-embed_frame').uncheck()
     expect(page.get_by_test_id('processing-refusal')).to_contain_text(
         'Faces need whole-photo vectors.', timeout=ACTION_TIMEOUT_MS
     )
@@ -234,7 +239,7 @@ def test_a_save_that_turns_stages_on_offers_the_served_backfill(
     page.set_viewport_size(WIDE)
     _open(stub, page, app_url)
     page.get_by_text('Stages', exact=True).click()
-    page.get_by_test_id('stage-switch-ocr').uncheck()
+    _photo_section(page).get_by_test_id('stage-switch-ocr').uncheck()
     save = page.get_by_test_id('save-bar').get_by_role('button', name='Save')
     expect(save).not_to_have_attribute('aria-disabled', 'true', timeout=ACTION_TIMEOUT_MS)
     save.click()
@@ -263,7 +268,7 @@ def test_a_library_shows_its_video_section(stub, page, app_url):
     stub.on('POST', r'/processing/video/preview$', preview)
     page.get_by_test_id('video-processing-custom').wait_for(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('preset-card-find_in_videos')).to_be_visible()
-    with page.expect_request(lambda r: r.url.endswith('/processing/video/preview')):
+    with expect_handled(page, lambda r: r.url.endswith('/processing/video/preview')):
         page.get_by_test_id('video-keep-stills').check()
     assert previews
     assert previews[-1]['keep_stills'] is True
