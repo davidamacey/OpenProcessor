@@ -30,8 +30,9 @@ the next release,
 - Wrong: `source .venv/bin/activate && python ...` (some harnesses flag it)
 - Wrong: bare `python` or `python3` (system Python, missing dependencies)
 
-Create the venv with `python3 -m venv .venv`, then install CPU torch and
-`requirements-test.txt` exactly as CONTRIBUTING.md shows. Do not add
+A fresh clone sets up in the order of "Set up a development checkout" in CONTRIBUTING.md (system packages, the
+venv with CPU torch and `requirements-test.txt`, `npm ci` in `frontend/` and `docs-site/`, the Rust toolchain from
+`engine/rust-toolchain.toml` and the cargo tools, `pre-commit install`, then the offline and native checks). Do not add
 `requirements.txt` (its `faiss-gpu-cu12` breaks `faiss-cpu`). The offline suite needs no Docker
 and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'`.
 
