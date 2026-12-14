@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
+from sqlalchemy import ARRAY, BigInteger, LargeBinary, Text, bindparam, insert, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
@@ -514,20 +514,22 @@ async def clear_pending(
 
 
 # Rows of the project that still name each original by its SHA-256: uq_photos_sha256, ix_photo_files_sha256 and
-# uq_phone_uploads_content (all on (project_id, content_sha256, ...), bytea); hex text in, hex keys out. A phone's
-# accepted upload that is not finished (queued, waiting or processing) names the bytes before any photo does: the
-# hook keeps the object, writes the row under this original's lock, and the job stores the photo later. A refused
+# uq_phone_uploads_content (all on (project_id, content_sha256, ...), bytea); hex text in, hex keys out. The hash is
+# decoded in Python and compared as bytea: ``decode(text, 'hex')`` is not leakproof, so a comparison with it could not
+# be an index condition under forced row-level security and each hash would read every row of the project.
+# A phone's accepted upload that is not finished (queued, waiting or processing) names the bytes before any photo does:
+# the hook keeps the object, writes the row under this original's lock, and the job stores the photo later. A refused
 # upload is no reference: its row is kept to answer verify, and a sent-again file is kept again before its row moves.
 _ROWS_NAMING_ORIGINAL = text(
-    """SELECT h AS sha,
-  (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = decode(h, 'hex'))
+    """SELECT w.h AS sha,
+  (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = w.sha)
   + (SELECT count(*) FROM photo_files f
-     WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex'))
+     WHERE f.project_id = :p AND f.content_sha256 = w.sha)
   + (SELECT count(*) FROM phone_uploads u
-     WHERE u.project_id = :p AND u.content_sha256 = decode(h, 'hex')
+     WHERE u.project_id = :p AND u.content_sha256 = w.sha
        AND u.state IN ('queued', 'waiting', 'processing')) AS n
-FROM unnest(CAST(:hexes AS text[])) AS h"""
-).bindparams(bindparam('hexes', type_=_TEXTS))
+FROM unnest(CAST(:hexes AS text[]), CAST(:shas AS bytea[])) AS w(h, sha)"""
+).bindparams(bindparam('hexes', type_=_TEXTS), bindparam('shas', type_=ARRAY(LargeBinary())))
 
 
 async def count_rows_naming_original(
@@ -537,7 +539,10 @@ async def count_rows_naming_original(
     wanted = sorted(set(sha256_hexes))
     if not wanted:
         return {}
-    rows = await session.execute(_ROWS_NAMING_ORIGINAL, {'p': project_id, 'hexes': wanted})
+    rows = await session.execute(
+        _ROWS_NAMING_ORIGINAL,
+        {'p': project_id, 'hexes': wanted, 'shas': [bytes.fromhex(h) for h in wanted]},
+    )
     return {r.sha: int(r.n) for r in rows}
 
 
