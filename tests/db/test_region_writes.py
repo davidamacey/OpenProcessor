@@ -16,15 +16,14 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, boxes, detections_and_results, library, neighbour
 from _research_seed import make_project
+from _site_plan import connect, plan_of
 from _storage_seed import analyser, detection, item, photo
 from fixtures.job_rows import insert_row
 from fixtures.seed_cache import Seed, seed_handle
 from psycopg.types.json import Jsonb
 from sqlalchemy import text
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos.claims import append_claims
 from src.db.repos.region_results import (
@@ -279,14 +278,8 @@ def test_the_worker_poll_reads_the_pending_index(
     statement = pending_region_statement(
         poll_project, limit=64, busy=['0' * 32], parent_classes=parents
     )
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        rows = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+    with connect(pg) as conn:
+        plan = plan_of(conn, statement)
     assert 'ix_item_region_results_pending' in plan, plan
     assert 'uq_region_boxes_item_box' in plan, plan
     # the item's job by the unique (job_id, item_id) key (an assist job holds a fifth of the items, so

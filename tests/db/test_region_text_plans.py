@@ -15,9 +15,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import APP_ROLE, TEXT_OWNER, app_explain
+from _app_plan import TEXT_OWNER, app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.boxes import box_text_predicate
@@ -76,17 +77,6 @@ def planner(pg: Any) -> Any:
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def _plan(conn: Any, sql: str, params: dict[str, Any], *, role: str = APP_ROLE) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + sql, params, role=role).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
-def _psycopg(sql: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    for name in params:
-        sql = sql.replace(f':{name}', f'%({name})s')
-    return sql, params
-
-
 @pytest.mark.parametrize(
     'q',
     [
@@ -99,11 +89,11 @@ def test_the_equality_forms_use_x33(planner: Any, q: BoxTextQuery) -> None:
     conn, project = planner
     b = Binder()
     where = box_text_predicate(q, b)
-    sql, params = _psycopg(
+    plan = plan_of(
+        conn,
         f'SELECT b.item_key FROM box_state b WHERE b.project_id = :p AND {where}',
         {**b.params, 'p': project},
     )
-    plan = _plan(conn, sql, params)
     assert 'ix_box_state_text' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
@@ -112,13 +102,15 @@ def test_the_trigram_candidates_use_x7(planner: Any) -> None:
     conn, project = planner
     key = 'AB12CD'
     conn.execute(f'SET pg_trgm.word_similarity_threshold = {trigram_threshold(key)}')
-    plan = _plan(
+    # the body of a ``txt`` definer function runs as the schema's owner, a role ``plan_of`` does not take
+    rows = app_explain(
         conn,
-        'SELECT t.item_key FROM txt.item_box_text AS t '
+        'EXPLAIN SELECT t.item_key FROM txt.item_box_text AS t '
         'WHERE t.project_id = %(p)s AND %(k)s OPERATOR(public.<%%) t.folds LIMIT 10001',
         {'p': project, 'k': key},
-        role=TEXT_OWNER,  # the body of a ``txt`` definer function runs as the schema's owner
-    )
+        role=TEXT_OWNER,
+    ).fetchall()
+    plan = '\n'.join(r[0] for r in rows)
     assert 'ix_item_box_text_trgm' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
@@ -131,7 +123,7 @@ def test_the_candidate_folds_are_read_by_item_key(planner: Any) -> None:
             'SELECT item_key FROM box_state WHERE project_id = %s LIMIT 3', (project,)
         ).fetchall()
     ]
-    plan = _plan(
+    plan = plan_of(
         conn,
         'SELECT DISTINCT b.text_fold FROM box_state b WHERE b.project_id = %(p)s '
         'AND b.item_key = ANY(%(k)s) AND b.text_fold IS NOT NULL',
@@ -149,10 +141,9 @@ def test_the_reread_page_is_a_key_range_of_items_and_an_index_read_of_their_boxe
     """``readable_boxes_page``: items by the ``item_state`` key, the photo and the accepted-box
     probe by primary and unique keys, then the boxes of the page by ``uq_box_state_item_box``."""
     conn, project = planner
-    sql, params = _psycopg(
-        reread.ITEMS_SQL.format(extra=''), {'flt_project': project, 'after': 0, 'n': 200}
+    plan = plan_of(
+        conn, reread.ITEMS_SQL.format(extra=''), {'flt_project': project, 'after': 0, 'n': 200}
     )
-    plan = _plan(conn, sql, params)
     assert 'Seq Scan' not in plan, plan
     keys = [
         r[0]
@@ -161,7 +152,6 @@ def test_the_reread_page_is_a_key_range_of_items_and_an_index_read_of_their_boxe
             (project,),
         ).fetchall()
     ]
-    sql, params = _psycopg(reread.BOXES_SQL, {'keys': keys})
-    boxes = _plan(conn, sql, params)
+    boxes = plan_of(conn, reread.BOXES_SQL, {'keys': keys})
     assert re.search(r'Index Cond:.*item_key = ANY', boxes), boxes
     assert 'Seq Scan' not in boxes, boxes

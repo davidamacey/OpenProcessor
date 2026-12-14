@@ -20,6 +20,7 @@ import pytest
 from _app_plan import TEXT_OWNER, app_explain
 from _box_text_world import PROFILE, copy_texts, seed_box_world
 from _item_read_support import new_project, seed_items, seeded_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.boxes import BoxPageFilter, box_items_statement, box_rows_statement
@@ -308,12 +309,6 @@ def plans(pg: Any, plan_project: Any) -> Any:
         yield conn, project, keys
 
 
-def _explain(conn: Any, sql: str, binder: Binder, project: uuid.UUID) -> str:
-    sql = re.sub(r':([A-Za-z_]\w*)', r'%(\1)s', sql)
-    rows = app_explain(conn, 'EXPLAIN ' + sql, {**binder.params, 'flt_project': project}).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 @pytest.mark.parametrize(
     ('bf', 'index'),
     [
@@ -329,8 +324,10 @@ def test_a_page_of_items_is_an_ordered_range_of_its_box_index(
     conn, project, _keys = plans
     binder = Binder(prefix='bx')
 
-    plan = _explain(
-        conn, box_items_statement(bf, '', binder, after=None, limit=51), binder, project
+    plan = plan_of(
+        conn,
+        box_items_statement(bf, '', binder, after=None, limit=51),
+        {**binder.params, 'flt_project': project},
     )
 
     assert index in plan, plan
@@ -342,7 +339,7 @@ def test_the_second_statement_reads_the_boxes_of_the_page_items_by_key(plans: An
     binder = Binder(prefix='bx')
     sql = box_rows_statement(BoxPageFilter(states=('accepted',)), binder, keys=keys)
 
-    plan = _explain(conn, sql, binder, project)
+    plan = plan_of(conn, sql, {**binder.params, 'flt_project': project})
 
     # Either index reads exactly the page's keys: ``uq_box_state_item_box`` leads with ``item_key``;
     # ``ix_box_state_state`` (project, state, item_key) has equalities on its first two columns, so

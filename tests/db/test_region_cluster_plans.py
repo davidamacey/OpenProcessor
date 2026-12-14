@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import seed_items
 from _research_seed import make_partition, primary_field
+from _site_plan import plan_of
 from _vector_world import _seed_boxes, new_project
 
 from src.db.repos import region_cluster_reads as reads
@@ -103,11 +103,6 @@ def _params(partition: uuid.UUID, project: uuid.UUID, uids: list[Any]) -> dict[s
     }
 
 
-def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + _psycopg_style(statement), params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 def _seconds(conn: Any, statement: Any, params: dict[str, Any]) -> float:
     started = time.perf_counter()
     conn.execute(_psycopg_style(statement), params).fetchall()
@@ -121,10 +116,10 @@ def test_the_cards_member_reads_walk_the_membership_indexes_and_are_timed(served
     conn, partition, project, uids = served
     params = _params(partition, project, uids)
     for statement in (reads._CARDS, reads._TOPS, reads._REPRESENTATIVES):
-        plan = _plan(conn, statement, params)
+        plan = plan_of(conn, statement, params)
         assert 'Seq Scan on cluster_memberships' not in plan, plan
         assert any('Index' in ln and 'cluster_memberships' in ln for ln in plan.splitlines()), plan
-    reps_plan = _plan(conn, reads._REPRESENTATIVES, params)
+    reps_plan = plan_of(conn, reads._REPRESENTATIVES, params)
     assert 'ix_cluster_memberships_cluster' in reps_plan, reps_plan
     assert 'Seq Scan on box_state' not in reps_plan, reps_plan
     assert len(conn.execute(_psycopg_style(reads._CARDS), params).fetchall()) == 50

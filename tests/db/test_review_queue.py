@@ -12,11 +12,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import fill_item_summary
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterSql
 from src.db.queries.item_filter.review import tab_sql
@@ -61,12 +60,6 @@ class _Recorder:
     async def execute(self, statement: Any, params: Any = None) -> Any:
         self.statements.append((statement, params))
         return _Scalar()
-
-
-def _explain(conn: Any, statement: Any, params: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
-    return '\n'.join(r[0] for r in plan.fetchall())
 
 
 def _seed_project(conn: Any) -> uuid.UUID:
@@ -153,7 +146,7 @@ def _page_plan(conn: Any, project: uuid.UUID, tab: str, order: str) -> str:
         f'SELECT s.item_key, s.crop_id FROM item_state s WHERE s.project_id = :project AND '
         f'{predicate} ORDER BY {order} LIMIT {PAGE}'
     )
-    return _explain(conn, statement, {'project': project})
+    return plan_of(conn, statement, {'project': project})
 
 
 @pytest.mark.parametrize('tab', ['check_machine'])
@@ -180,7 +173,7 @@ async def test_a_counted_tab_total_reads_the_review_summary_by_its_primary_key(p
     tabs = list(review_tabs.TALLIED_TABS)
     await review_counts.tab_totals(cast('AsyncSession', recorder), project, tabs, include_test=True)
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'pk_sum_review' in plan, plan
     assert 'pk_sum_deltas' in plan or 'sum_deltas' in plan, plan
     assert 'item_state' not in plan, plan
@@ -191,7 +184,7 @@ async def test_the_class_counts_read_the_item_summary_and_never_item_state(plann
     recorder = _Recorder()
     await class_counts.class_count_rows(cast('AsyncSession', recorder), project)
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'pk_sum_items' in plan, plan
     assert 'item_state' not in plan, plan
 
@@ -211,7 +204,7 @@ async def test_the_scores_exist_probe_reads_the_scores_by_project(planner) -> No
     recorder = _Recorder()
     await review_counts.has_item_scores(cast('AsyncSession', recorder), project, 'mistakenness')
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'Seq Scan' not in plan, plan
 
 
@@ -228,7 +221,7 @@ async def test_a_selection_id_read_is_bounded_by_the_count_guard_and_uses_the_pr
         cast('AsyncSession', recorder), project, _where(), limit=20000
     )
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'Seq Scan' not in plan, plan
     assert 'LIMIT' in str(statement) or 'Limit' in plan, plan
 
@@ -240,7 +233,7 @@ async def test_the_selection_aggregates_read_item_state_by_project_and_photos_by
     recorder = _Recorder()
     await selection_reads.selection_aggregates(cast('AsyncSession', recorder), project, _where())
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'Seq Scan on item_state' not in plan, plan
     assert 'photo_capture' in plan, plan
 
@@ -252,7 +245,7 @@ async def test_the_selection_class_counts_join_the_registry_by_its_key(planner) 
         cast('AsyncSession', recorder), project, _where(), top=10
     )
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'Seq Scan on item_state' not in plan, plan
 
 
@@ -270,7 +263,7 @@ async def test_the_selection_cluster_count_reads_the_memberships_by_partition_an
         partition_id=PARTITION,
     )
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     # each selected object's membership by the primary key (partition, subject); no index on the
     # memberships carries cluster_uid, so the count reads the row
     assert 'Index Scan using pk_cluster_memberships on cluster_memberships' in plan, plan
@@ -300,7 +293,7 @@ async def test_the_proposals_of_a_term_read_the_partial_proposal_index_and_stop_
         cast('AsyncSession', recorder), project, _where(), 'sidecar', limit=5001
     )
     [(statement, params)] = recorder.statements
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
     assert 'ix_class_opinions_proposed' in plan, plan
     assert 'Seq Scan on class_opinions' not in plan, plan
     assert 'Limit' in plan, plan
