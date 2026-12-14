@@ -136,7 +136,11 @@ def test_a_terminal_row_is_a_no_op(pg, engine, kinds) -> None:
     assert row(pg, job.id)[1] == 1
 
 
-def test_an_unknown_job_id_is_acked(pg, engine, kinds) -> None:
+def test_an_unknown_job_id_is_acked(  # smoke: an unknown job id is acked without raising
+    pg,
+    engine,
+    kinds,
+) -> None:
     run_job(kinds['t_plain'], noop, {}, str(uuid.uuid4()))
 
 
