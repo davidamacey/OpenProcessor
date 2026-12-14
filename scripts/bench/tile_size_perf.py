@@ -1,9 +1,12 @@
 """Measures what a screen of tiles costs at the smallest, middle and largest tile size: tiles and
 images in the page, the stored rendition each picture asks for and the bytes of a screen, at a
-screen of 1 and of 2 device pixels per CSS pixel. A manual run, not part of the suite:
+screen of 1 and of 2 device pixels per CSS pixel. A manual measurement, not a test: it asserts nothing and lives here so no e2e run mistakes it for one.
+It borrows the e2e harness (the `stub`, `page` and `app_url` fixtures), so run it from the repo root:
 
     TILE_PERF_PHOTOS=<folder of COCO val2017 JPEGs> TILE_PERF_REPORT=<folder for the table> \\
-      .venv/bin/python -m pytest stubbed/library/perf_tile_size.py -q -s
+    PYTHONPATH=frontend/e2e:frontend/e2e/stubbed/library \\
+      frontend/e2e/.venv/bin/python -m pytest -c frontend/e2e/pytest.ini -p conftest \\
+      scripts/bench/tile_size_perf.py -q -s
 
 The pictures are real JPEGs: public COCO val2017 photos cut to the long side of each stored
 rendition at its quality (`RENDITIONS`, `src/domain/derived_keys.py`: 360 at 80, 720 and 1600 at
@@ -15,8 +18,8 @@ from __future__ import annotations
 
 import io
 import os
-import re
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -26,10 +29,11 @@ from stub_data import LIBRARY_URL, serve_library
 from stub_places_search import serve_search
 
 
+__all__ = ['test_measure_every_size']  # the one entry pytest runs by name
+
 # `TILE_PERF_PHOTOS`: a folder of COCO val2017 JPEGs; `TILE_PERF_REPORT`: where the table and the shots go
 COCO = Path(os.environ.get('TILE_PERF_PHOTOS', ''))
 REPORT = Path(os.environ.get('TILE_PERF_REPORT', ''))
-THUMBNAIL = re.compile(r'/images/([^/]+)/thumbnail')
 QUALITY = {360: 80, 720: 85, 1600: 85}
 RUNGS = {0: 'S', 2: 'M', 4: 'L'}
 SCREENS = {'1440': {'width': 1440, 'height': 900}, '430': {'width': 430, 'height': 900}}
@@ -56,8 +60,8 @@ def _renditions() -> list[dict[int, bytes]]:
 FILES = _renditions() if COCO.is_dir() else []
 
 
-def _serve_jpegs(stub, served: list[tuple[str, int, int]]) -> None:
-    def thumbnail(request, match):
+def _serve_jpegs(stub: Any, served: list[tuple[str, int, int]]) -> None:
+    def thumbnail(request: Any, match: Any) -> tuple[int, bytes, str]:
         size = int(parse_qs(urlparse(request.url).query).get('size', ['256'])[0])
         side = 360 if size <= 360 else 720 if size <= 720 else 1600
         body = FILES[sum(map(ord, match.group(1))) % len(FILES)][side]
@@ -67,7 +71,9 @@ def _serve_jpegs(stub, served: list[tuple[str, int, int]]) -> None:
     stub.on('GET', r'/images/([^/]+)/thumbnail', thumbnail)
 
 
-def _measure(stub, page, app_url, family: str, rung: int, dpr: int, screen: str) -> None:
+def _measure(
+    stub: Any, page: Any, app_url: str, family: str, rung: int, dpr: int, screen: str
+) -> None:
     stub.ui_preferences['tile_size'][family] = rung
     served: list[tuple[str, int, int]] = []
     _serve_jpegs(stub, served)
@@ -95,7 +101,7 @@ def _measure(stub, page, app_url, family: str, rung: int, dpr: int, screen: str)
     tiles = page.get_by_test_id('photo-tile').count()
     on_screen = {u for u in shown if u}
     screen_bytes = sum(b for u, _s, b in served if u in on_screen or u.split('/')[-1] in on_screen)
-    sides = {}
+    sides: dict[int | None, int] = {}
     for u in on_screen:
         side = next((s for url, s, _b in served if url == u), None)
         sides[side] = sides.get(side, 0) + 1
@@ -115,7 +121,7 @@ def _measure(stub, page, app_url, family: str, rung: int, dpr: int, screen: str)
     )
 
 
-def test_measure_every_size(stub, page, app_url):
+def test_measure_every_size(stub: Any, page: Any, app_url: str) -> None:
     if not FILES or not REPORT.parts:
         pytest.skip('set TILE_PERF_PHOTOS and TILE_PERF_REPORT')
     for family in FAMILIES:
