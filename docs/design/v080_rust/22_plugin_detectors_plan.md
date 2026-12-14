@@ -1,8 +1,9 @@
 # Plan 22: your own YOLO detector as a pipeline stage (plug-in detectors, YOLO family only)
 
 Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` for the last round
-of 0.8.0 (master plan: [21_release_finish_plan.md](21_release_finish_plan.md)). An independent review (lane PD0) reads
-it before any lane starts. Paths are relative to the repository root; find code by symbol, line numbers drift.
+of 0.8.0 (master plan: [21_release_finish_plan.md](21_release_finish_plan.md)). Revised the same day after an
+independent review (executor rule kept fail-closed, a generated family list, the vocabulary leak named, file sets
+completed). Lane PD0 reviews the revised text before PD1 starts. Paths are relative to the repository root; find code by symbol, line numbers drift.
 Marks: **[E]** read in the code at `7df2d2306e`, **[P]** this plan's design, **[U]** unknown until a lane reads it.
 
 ## 1. The user's job, and what this plan adds
@@ -47,7 +48,16 @@ Almost the whole chain exists. The gaps are the last mile.
 4. **Class names are checked for "non-empty, ids 0..n-1" only.** Duplicate names, empty strings or names that fold to
    the same text after `normalize_class_name` would make two classes one by name. [E]
 5. **Executor on a TensorRT install.** The TensorRT sources cover the pinned defaults only (`export/trt/sources/yolo.py`,
-   `DETECT_HEADS`); what a `tensorrt` install does with an uploaded detector is not tested. [U]
+   `DETECT_HEADS`), so an uploaded detector has no engine. The executor is chosen per **family** and every `yolo*`
+   architecture is the one family `Yolo` (`engine/crates/frame_engine/src/models/families.rs`), whose measured verdict
+   is TensorRT. By design (`engine/crates/frame_engine/src/models/executor.rs`, module doc): `tensorrt` refuses the load,
+   naming the cause, when there is no current engine ("never a quiet switch"); `auto` runs the `rust` executor instead,
+   loudly (log, load reason, gauge `op_frame_engine_model_executor{model, executor, reason}`). Neither behaviour is
+   pinned by a test for an uploaded detector, and no screen shows the refusal. [E]
+7. **The detector list leaks across projects.** `_build_detectors` (`src/routers/curation/config_vocabulary.py`) lists
+   every model of the repository index with no filter, so another project's promoted, unshared model and non-detector
+   models appear in a project's vocabulary [E: no filter in the loop over `get_repository_index()`; the lane confirms
+   with a test]. This is fail-open today.
 6. **Stale texts.** `engine/crates/yolors/src/lib.rs` says YOLO11 one-to-many heads are refused (they are built);
    plan 13's card VC10 still describes plate reading on video as unbuilt (`plates` is a `VideoStage` today). [E]
 
@@ -55,6 +65,9 @@ Almost the whole chain exists. The gaps are the last mile.
 
 ### 4.1 How a person adds a detector
 
+0. The install runs the export worker (`model-export-worker`, compose profiles `export` and `training`); without it
+   `POST /models/upload` answers 503 and the screen shows that sentence and which installer tier turns the worker on
+   [U: PD3 names the tier from `setup-openprocessor.sh`].
 1. An admin opens **Settings, Models, Add a detector** (new screen, lane PD3), picks a `.pt` or `.onnx` file, types
    a name (the server's rule `check_triton_name`, shown as the server words it), and keeps the batch size default.
 2. The screen calls `POST /models/upload`, then follows `GET /models/export/{task_id}` until the job ends. Each stage
@@ -69,9 +82,10 @@ Almost the whole chain exists. The gaps are the last mile.
 At upload (before queueing), unchanged: size, suffix, structure, name. In the worker, unchanged: restricted load, the
 numeric verification. Added:
 
-- **Family served** (lane PD1): the converted manifest's architecture must have a `yolors` template. Families with no
-  template are refused with the reason `family_not_served`, naming the family and the served list. The served list
-  is one list, tested against the template files (4.5).
+- **Family served** (lane PD1): the converted manifest's architecture must be in the served list,
+  `contracts/json/yolo_architectures.json`, which a `yolors` test writes from `Template::builtin` (4.5). Families not
+  in it are refused with the reason `family_not_served`, naming the family and the served list, before anything is
+  placed in the repository.
 - **Class names** (lane PD1): non-empty, unique after `normalize_class_name`, no empty or whitespace-only name, at most
   the length the class registry accepts [U: the lane reads the registry's limit]. Refusal `class_names_invalid` with
   the offending names.
@@ -80,10 +94,12 @@ numeric verification. Added:
 
 ### 4.3 How it is served
 
-Unchanged: the dynamic repository serving and the native YOLO executor. Lane PD1 adds a test that pins the executor
-rule for a non-shipped detector on a `tensorrt` install: the model runs on the native executor (there is no
-TensorRT engine for it), it is never refused for lack of an engine, and the model status says which executor serves
-it. If the code refuses it today, PD1 fixes the routing [U].
+Unchanged: the dynamic repository serving and the executor rule of `executor.rs`, which stays fail-closed. Lane PD1
+pins it for an uploaded detector with two tests: (a) under `auto` (the default) the upload loads on the `rust`
+executor, loudly (log, load reason, `op_frame_engine_model_executor{model, executor, reason}`); (b) under an explicit
+`tensorrt` for the `yolo` family the load is refused with the served cause. The Add-a-detector screen (PD3) shows that
+cause. A per-model executor override (so an upload could run `rust` while the shipped detectors run `tensorrt`) is a
+new setting and out of this plan (4.6).
 
 ### 4.4 How it is selected as a stage
 
@@ -94,9 +110,10 @@ The stage stays `detect`; the **model** is the choice, as today.
   the project's own promoted models and the promoted models shared to it (`model_shares`), each ready, with a
   served manifest of task `detect`, with its class names and input size. A promoted model of another project that is
   not shared is never listed (fail closed). The vocabulary route (`_build_detectors`) and the video facts
-  (`candidate_detectors`) both read it, so the screens and the server agree. The list is bounded
-  (`MAX_OFFERED_DETECTORS = 64`, refusal of the listing never silently truncated: the cut is reported in the answer as
-  `more_not_listed`) [P].
+  (`candidate_detectors`) both read it, so the screens and the server agree. This also closes the leak of gap 7: the
+  vocabulary stops listing other projects' unshared models and non-detectors (a behaviour change for
+  `include_other_projects`, which then means "shared to this project", said in the lane's CHANGELOG sentence). The
+  list is bounded: a listing longer than `MAX_OFFERED_DETECTORS = 64` is cut and says so with `more_not_listed` [P].
 - **Video**: `candidate_detectors()` returns the catalogue, the default first. `MAX_VIDEO_DETECTORS = 8` keeps its
   meaning: a video *names* at most eight detectors; the offered list is longer.
 - **Photos**: the ingest profile editor already offers what `config/vocabulary` lists; the activation check already
@@ -110,11 +127,14 @@ The stage stays `detect`; the **model** is the choice, as today.
   (`get_class_names`), never through another model's labels and never by index across models. Tests: two detectors
   whose `labels.txt` hold the same names in different orders give the same stored class names for the same boxes; a
   detector with a `plate` class at id 0 and another at id 3 both feed the `plate` class.
-- **One family list**: `src/domain/model_families.py` keeps only families that have a `yolors` template, or marks the
-  others as not servable if a reader needs them [U: the lane lists every reader of `FAMILIES` first; the default is
-  removal]. Guard test `tests/domain/test_families_have_templates.py` reads `engine/crates/yolors/src/arch/templates/`
-  and the `Template::builtin` arms and fails when a servable family has no template (red today for `yolov9`,
-  `yolov10`, `yolo12`).
+- **One family list, generated**: a `yolors` test (`engine/crates/yolors/tests/served_architectures.rs`) builds the
+  list of architectures `Template::builtin` accepts and compares it with the committed
+  `contracts/json/yolo_architectures.json` (architecture, family name, task list), failing on a difference, like the
+  repo's other golden files [U: the lane follows the existing golden-update pattern of `yolors`]. Python reads that
+  file, never Rust source. The names differ between the sides and the file maps them: Python `yolov5_original` is
+  Rust `yolov5` and `yolov5-v5`; the P6 forms (`yolov5u-p6`, `yolov8-p6`, `yolov5-p6`) have no `FamilySpec`. A Python
+  guard `tests/domain/test_families_served.py` fails when a `FamilySpec` with `pt_supported=True` used by the upload
+  path is not in the served file (red today for `yolov9`, `yolov10`, `yolo12`).
 
 ### 4.6 Limits (said plainly, in the docs and in the refusal words)
 
@@ -126,7 +146,8 @@ The stage stays `detect`; the **model** is the choice, as today.
 | Non-square input | the served config and the video engine take `[3,S,S]` only | later |
 | An ONNX file with custom widths or depths | `load_onnx` accepts only an architecture whose tensors match exactly | upload the `.pt` instead (the `.pt` carries its own yaml) [U: the lane confirms a custom-scale `.pt` converts] |
 | The original YOLOv5 as ONNX | a raw one-to-many head; only the `.pt` converts | upload the `.pt` |
-| TensorRT engines for uploaded detectors | the TensorRT sources cover the pinned defaults | later; uploads run on the native executor |
+| TensorRT engines for uploaded detectors | the TensorRT sources cover the pinned defaults | later; under `auto` uploads run on the native executor |
+| An uploaded detector under an explicit `tensorrt` setting for the `yolo` family | the executor is chosen per family and `tensorrt` refuses a model without an engine (fail closed) | a per-model executor override: later |
 | Training other families | the trainer accepts `yolo26` only (`docker/trainer/job_spec.py` `VALID_FAMILIES`) | issue #514 (owner question in plan 21) |
 
 ### 4.7 Plates in video, the owner's example
@@ -134,7 +155,7 @@ The stage stays `detect`; the **model** is the choice, as today.
 A person who has a YOLO licence-plate detector uploads it, then picks it as the video detector: plates are found as
 tracked boxes of class `plate` on the video, and the existing stills and plate reading pass (`plates` stage, plan 15
 PV4b) read them. The `plates` stage keeps its own pinned detector and reader pair (`PLATE_DETECTOR_MODEL`,
-`PLATE_READER_MODEL` in `src/config/plate_text.py`), because the pair's floor (`PLATE_DETECTOR_FLOOR`) was measured
+`PLATE_READER_MODEL` in `src/config/plate_text.py`), because the pair's floor (`PLATE_DETECTOR_FLOOR`, `src/config/library_plates.py`) was measured
 as a pair. Making that pair's detector a setting is owner question PD-Q1 (section 7).
 
 ### 4.8 Migrations, contracts, wire
@@ -163,82 +184,91 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Output:** findings BLOCKING / SHOULD-FIX / NIT in the lane's report; the coordinator applies them to this file
   before PD1 starts. No code.
 
-### PD1 `v8-pd-families`: one family list, class-name and family refusals, executor rule (Sonnet, effort high)
+### PD1 `v8-pd-families`: one served family list, class-name and family refusals, the executor rule pinned (Sonnet, effort high; wave 1)
 
-- **Files it owns:** `src/domain/model_families.py`; `export/weights/yolo_spec.py` (`family_of`, `class_names`);
-  `export/export_worker.py` (`check_source`); `src/services/models/native_export.py` (`read_converted`);
-  `engine/crates/yolors/src/lib.rs` (header text only); the executor-routing module of the frame engine that decides
-  native or TensorRT for a model [U: found from `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` in
-  `engine/crates/frame_engine/src/models/config.rs`]; tests: new `tests/domain/test_families_have_templates.py`,
-  `tests/domain/test_model_families.py`, the export worker and converter tests beside the touched modules, one Rust
-  test beside the routing module.
+- **Files it owns:** new `engine/crates/yolors/tests/served_architectures.rs` and the committed
+  `contracts/json/yolo_architectures.json`; `engine/crates/yolors/src/lib.rs` (header text only);
+  `src/domain/model_families.py`; `export/weights/yolo_spec.py` (`family_of`, `class_names`); `export/export_worker.py`
+  (`check_source`); `src/services/models/native_export.py` (`read_converted`); the wire refusal reasons and
+  `contracts/` (regenerated); one Rust test beside `engine/crates/frame_engine/src/models/executor.rs` (test only, no
+  change to the rule); tests: new `tests/domain/test_families_served.py`, `tests/domain/test_model_families.py`, the
+  export worker and converter tests beside the touched modules. **Readers of `FAMILIES` and `PROBE_ARCHITECTURES` it
+  must check before removing a family** (owned only if a removal needs them changed): `src/routers/curation/probe.py`,
+  `src/services/curation/probe_job.py`, `src/services/curation/probe_models.py`, `src/clients/model_adapters.py`,
+  `scripts/curation/run_probe.py`, `src/services/training/yolo_labels.py`, `export/fused_onnx.py`,
+  `export/video_models.py`, `tests/test_no_model_name_literals.py`. Default: the upload path checks the served file;
+  a family is removed from `FAMILIES` only when no reader other than the upload path needs it.
 - **Names (from the code):** `FamilySpec`, `FAMILIES`, `PROBE_ARCHITECTURES`, `head_kind_of`, `export_kwargs`,
   `is_original_yolov5`, `family_of`, `class_names`, `read_converted`, `normalize_class_name`, `Template::builtin`,
-  `SpecError::UnknownArchitecture`.
-- **Read first and cite in the report:** the Ultralytics export docs for the pinned version (`nms`, `end2end` and the
-  ONNX metadata keys: https://docs.ultralytics.com/modes/export/), `engine/crates/yolors/README.md`.
-- **Red first:** the families guard (red for `yolov9`, `yolov10`, `yolo12`); a converted manifest with duplicate
-  folded names is refused `class_names_invalid`; an architecture with no template is refused `family_not_served`
-  before the model is placed (nothing is written to the repository); a non-shipped detector on a `tensorrt` executor
-  setting routes to the native executor (Rust unit test).
-- **Light checks:** the touched pytest files, ruff, mypy; `cargo test -p frame_engine <the routing test>`, clippy on
-  the touched crates through `scripts/dev/native_cargo.sh`; hooks on touched files.
-- **Standards:** fail closed (refuse, never guess); no dead code (removed families leave no reader; `vulture` and the
-  unused-code ratchets stay green); class identity by name.
-- **Done when:** the four red tests are green; every reader of `FAMILIES` was listed in the report with what it needs;
-  the yolors header says what is built.
-- **Pending wave run:** a public YOLOv8n, YOLO11n and YOLOv5u `.pt` uploaded on the test stack, converted, loaded and
-  answering `/detect`; a YOLOv10 upload refused with `family_not_served`.
+  `SpecError::UnknownArchitecture`, `Family::of_architecture`, `VERDICTS`, `op_frame_engine_model_executor`.
+- **Read first and cite:** the Ultralytics export docs for the pinned version (https://docs.ultralytics.com/modes/export/),
+  `engine/crates/yolors/README.md`, the module doc of `executor.rs`.
+- **Red first:** `test_families_served.py` (red for `yolov9`, `yolov10`, `yolo12` in the upload path); the Rust golden
+  test fails when a planted architecture is added to the JSON; a converted manifest with duplicate folded names is
+  refused `class_names_invalid`; an architecture not served is refused `family_not_served` before anything is written
+  to the repository; the executor tests: `auto` with no engine loads the upload on `rust` and reports the reason;
+  `yolo=tensorrt` with no engine refuses the load naming the cause (both are expected to pass on today's rule: the lane
+  proves each by a planted mutation of the rule, seen failing, then reverted, and quotes it).
+- **Light checks:** the touched pytest files, ruff, mypy, `make contracts-check`; `cargo test -p yolors --test
+  served_architectures`, `cargo test -p frame_engine <the executor test>`, clippy on the touched crates through
+  `scripts/dev/native_cargo.sh`; hooks on touched files.
+- **Standards:** fail closed (refuse, never guess; the executor rule unchanged); no dead code; class identity by name;
+  one generated list, no Rust source parsed from Python.
+- **Done when:** the tests are green; every reader of `FAMILIES` is listed in the report with what it needs.
+- **Pending wave run:** PD-W1, PD-W2.
 
-### PD2 `v8-pd-catalogue`: one detector catalogue for photos and video (Sonnet, effort high)
+### PD2 `v8-pd-catalogue`: one detector catalogue for photos and video, and the leak closed (Sonnet, effort high; wave 1)
 
 - **Files it owns:** new `src/services/models/detector_catalogue.py`; `src/routers/curation/config_vocabulary.py`
   (`_build_detectors` reads the catalogue); `src/services/curation/video_processing_facts.py` (`candidate_detectors`,
-  `gather`); the wire model of the detector list [U: found from `_build_detectors`' return type in
-  `src/schemas/curation/`]; `contracts/` (regenerated); tests beside each module.
+  `gather`); the wire model of the detector list [U: found from `_build_detectors`' return type `DetectorEntry`];
+  `contracts/` (regenerated); tests beside each module.
 - **Names:** `candidate_detectors`, `gather`, `MAX_VIDEO_DETECTORS`, `VideoFacts`, `_build_detectors`,
-  `_detects_classes`, `discover_promoted_models`, `ModelShare`, `head_of`, `get_class_names`, `checked_model_name`.
-- **Read first and cite:** FastAPI dependencies page (https://fastapi.tiangolo.com/tutorial/dependencies/) for the
-  route side; the repo rules in `CLAUDE.md` ("Fail closed", "Class identity is the name").
-- **Red first:** an uploaded ready detector is offered for video and listed in the vocabulary (red today); a promoted
-  model of another project, not shared, is not listed; a shared one is; a model of task pose is not listed as a box
-  detector; 65 ready detectors list 64 with `more_not_listed: true`; the default stays first.
+  `include_other_projects`, `_detects_classes`, `discover_promoted_models`, `discover_foreign_shared_models`,
+  `ModelShare`, `head_of`, `get_class_names`, `checked_model_name`.
+- **Read first and cite:** FastAPI dependencies page (https://fastapi.tiangolo.com/tutorial/dependencies/); the repo
+  rules "Fail closed" and "Class identity is the name" in `CLAUDE.md`.
+- **Red first:** **security:** another project's unshared promoted model is not in this project's vocabulary or video
+  facts (red today: the vocabulary lists every repository model); a shared one is; a non-detector (pose, OCR, encoder)
+  is not listed as a box detector; an uploaded ready detector is offered for video (red today); 65 ready detectors list
+  64 with `more_not_listed: true`; the default stays first; **class identity (4.5):** two detectors whose `labels.txt`
+  hold the same names in different orders give the same class names for the same box ids mapped through their own
+  labels, and a `plate` class at id 0 in one and id 3 in another both map to `plate`.
 - **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, hooks on touched files.
-- **Standards:** thin route over the service; SQL only in `src/db/repos` (the catalogue calls repos, never SQL);
-  bounded list; one source for two readers (no duplicate list).
+- **Standards:** thin route over the service; SQL only in `src/db/repos`; bounded list; one source for two readers.
 - **Done when:** the tests are green; the vocabulary and the video facts return the same set for the same project.
-- **Pending wave run:** a video analysed with an uploaded detector on a public clip, classes filtered by name.
+- **Pending wave run:** PD-W3, PD-W4.
 
-### PD3 `v8-pd-ui`: Add a detector (Sonnet, effort medium; after PD1 and PD2 merge)
+### PD3 `v8-pd-ui`: Add a detector (Sonnet, effort medium; wave 2, after PD1, PD2 and F12 merge)
 
-- **Files it owns:** a new models settings page [U: the lane places it beside the admin settings entries in
-  `frontend/src/lib/settings/hubNav.ts` (`ADMIN_ITEMS`, `hubCurrent`) and a route under `frontend/src/routes/admin/`];
-  `frontend/src/lib/api_models.ts` (upload, export status, delete, load calls); its components and tests; e2e stubbed
-  tests under `frontend/e2e/stubbed/`. It does not touch `hubNav.ts` lines that lane `v8-share-screens` adds (plan 23,
-  card F12): if both need `hubNav.ts`, PD3 merges after F12 and adds its row then.
-- **Names:** routes `POST /models/upload`, `GET /models/export/{task_id}`, `GET /models/exports`,
-  `GET /models/`, `POST /models/{model_name}/load`, `POST /models/{model_name}/unload`, `DELETE /models/{model_name}`;
-  types from `contracts/` (no hand-written wire types).
-- **Read first and cite:** Svelte 5 runes docs (https://svelte.dev/docs/svelte/what-are-runes), SvelteKit form and
-  file upload docs, the repo's `docs/design/engineering_standards.md` frontend rules (served words, Lucide icons, no
-  emoji, `$lib` aliases).
-- **Red first (vitest and stubbed e2e):** the form sends the file and name; a 409 name-taken shows the server's
-  sentence; the progress follows the stages; a failed job shows its reason; the new model appears in the list with its
-  class names; delete asks to confirm; no option list or refusal sentence is written in the frontend.
-- **Light checks:** `npm run check`, `npm run lint`, vitest on touched files, the stubbed e2e files it adds (stubbed
-  runs need no stack), hooks on touched files.
-- **Done when:** tests green; screenshots at desktop and 430 px viewed by the lane (stubbed), reported.
-- **Pending wave run:** the live browser row on the test stack (upload a public YOLO11n, pick it for a video).
+- **Files it owns:** a new admin models page: a row in `ADMIN_ITEMS` and a `hubCurrent` branch of
+  `frontend/src/lib/settings/hubNav.ts` and a route under `frontend/src/routes/admin/` (F12 merged its rows before);
+  `frontend/src/lib/api_models.ts` (upload, export status, load, unload, delete calls);
+  `frontend/src/lib/types_models.ts` (the upload and export types, hand-written and **pinned** to
+  `contracts/openapi/core.json` by a new contract test beside the existing ones in `frontend/src/lib/contract/`, the
+  pattern of `itemFilterContract.test.ts`); its components and tests; stubbed e2e tests under
+  `frontend/e2e/stubbed/` and their visual references under `frontend/e2e/stubbed/visual/__snapshots__/`.
+- **Names:** routes `POST /models/upload`, `GET /models/export/{task_id}`, `GET /models/exports`, `GET /models/`,
+  `POST /models/{model_name}/load`, `POST /models/{model_name}/unload`, `DELETE /models/{model_name}`.
+- **Read first and cite:** Svelte 5 runes docs (https://svelte.dev/docs/svelte/what-are-runes), the SvelteKit routing
+  docs, `docs/design/engineering_standards.md` (served words, Lucide icons, no emoji, `$lib` aliases).
+- **Red first (vitest and stubbed e2e):** the form sends the file and name; a 409 name-taken shows the server's sentence;
+  a 503 without the export worker shows the server's sentence and the tier that turns it on; the progress follows the
+  stages; a failed job shows its reason; a load refused under `tensorrt` shows the served cause; the new model appears
+  with its class names; delete asks to confirm; the contract test fails when a pinned field is renamed.
+- **Light checks:** `npm run check`, `npm run lint`, vitest on touched files, the stubbed e2e files it adds, hooks on
+  touched files.
+- **Done when:** tests green; stubbed screenshots at desktop and 430 px viewed by the lane and reported.
+- **Pending wave run:** PD-W6.
 
-### PD4 `v8-pd-docs`: docs (Sonnet, effort medium; after PD1 to PD3 merge)
+### PD4 `v8-pd-docs`: docs (Sonnet, effort medium; wave 3, after PD3 merges)
 
-- **Files it owns:** a new user guide page `docs-site/docs/guides/your-own-detector.mdx` and its sidebar entry; the
-  developer page that describes model serving [U: found by `rg -l tensor_model docs-site/docs`]; `export/README.md`
-  (the family list and limits); plan 13 card VC10 text (marked done, pointing here); README's model section if it lists
-  families.
-- **Checks:** `scripts/docs/check_docs_vs_code.py` on each page; naming-leak scan; every sentence names code that
-  exists.
-- **Done when:** the limits table of 4.6 is in the user guide in plain words.
+- **Files it owns:** new `docs-site/docs/guides/your-own-detector.mdx` and its entry in `docs-site/sidebars.ts`;
+  `docs-site/docs/getting-started/model-export.mdx`; `docs-site/docs/developer-guide/inference-path.mdx`;
+  `docs-site/docs/api-reference/core.mdx` (the upload section only); `export/README.md` (family list and limits);
+  plan 13 card VC10's text (marked done, pointing here). `README.md` is lane Q8's: PD4 hands its sentence over.
+- **Checks:** `scripts/docs/check_docs_vs_code.py --only` each page; the naming-leak scan.
+- **Done when:** the limits table of 4.6 and the executor rule of 4.3 are in the user guide in plain words.
 
 ## 6. Tests owed to the round (coordinator)
 
@@ -248,7 +278,7 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 | PD-W2 | a YOLOv10 upload refused `family_not_served`; a duplicate-name checkpoint refused `class_names_invalid` | same |
 | PD-W3 | a video analysed with an uploaded detector; tracks carry the uploaded model's class names; a `classes` filter by name | public clip |
 | PD-W4 | a project ingest profile naming an uploaded detector; ingest proposes its classes by name | public photos |
-| PD-W5 | the pending `v8-tensor-dyn` row: a promoted YOLO26 served on a card | test stack |
+| PD-W5 | the pending `v8-tensor-dyn` row: a promoted YOLO26 served on a card; an upload under `auto` serves on `rust`, under `yolo=tensorrt` its load is refused with the cause | test stack |
 | PD-W6 | browser row: Add a detector, desktop and 430 px | live stack |
 
 ## 7. Owner question of this plan

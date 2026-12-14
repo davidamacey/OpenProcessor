@@ -1,6 +1,8 @@
 # Plan 23: the feature lanes of the 0.8.0 finish (camera RAW, face filters in projects, tracker, vehicle following, sharing screens, issue work)
 
-Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e`. Master plan, order and
+Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e`; revised the same day
+after an independent review (wave placement of F3 and F7, F10's index and queue facts, F13's red rule, F14 and F15
+withdrawn pending the owner). Master plan, order and
 traceability: [21_release_finish_plan.md](21_release_finish_plan.md). Plug-in detectors have their own plan:
 [22_plugin_detectors_plan.md](22_plugin_detectors_plan.md). Repo quality lanes: [24_repo_quality_plan.md](24_repo_quality_plan.md).
 Paths are relative to the repository root; find code by symbol, line numbers drift. **[E]** read in the code at
@@ -15,7 +17,7 @@ last two tracker cards, vehicle following, the three sharing settings screens li
 GitHub issue work. Each card below is complete for the lane that reads it.
 
 Already done (verified at `7df2d2306e`, nothing to code): videos count in the shared-album "N new in album" email
-(`src/services/periodic/share_notify.py` `_count`, merge `649028d853`) and "copy into my library" copies videos
+(`src/services/periodic/share_notify.py` `_count` through `where_media`, commit `207368b1ab`) and "copy into my library" copies videos
 (`src/services/sharing/copy.py` `_own_photos`, merge `307967bcc6`); their database rows run in the test round.
 
 ## 2. Rules for every lane
@@ -24,6 +26,14 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
   Never another checkout, never push, never merge, never `git stash`.
 - **Shared environments:** the main checkout's `.venv` (by absolute path), `frontend/node_modules` (linked), a per-lane
   `CARGO_TARGET_DIR` that the coordinator cleans at merge. No `pip install`, no `npm ci` in a lane.
+- **Rust builds and disk:** one shared `sccache`; at most **two** lanes build Rust at the same time (the coordinator
+  starts a third only when one has merged and its target was cleaned); builds are `-p <crate>` only, never the whole
+  workspace; `df -h` on the data disk before each build, and below 250 GB free no new build starts until targets are cleaned;
+  `cargo clean` of the lane's `CARGO_TARGET_DIR` at merge, in the same turn.
+- **Frontend types:** library wire types are generated (`scripts/codegen/export_api_contracts.py`,
+  `LIBRARY_MODEL_MODULES`, into `contracts/ts/libraryWire.ts`); other wire types are hand-written in
+  `frontend/src/lib/types_*.ts` and pinned to `contracts/openapi/*.json` by a contract test in
+  `frontend/src/lib/contract/`. A card says which; no unpinned hand-written wire type.
 - **Commits:** one per concern, conventional (`feat(raw): ...`), hooks on, never `--no-verify`.
 - **Red first:** every behaviour test is seen failing on the old code before the fix; the hand-back quotes the failing
   line. A test that never went red is not evidence.
@@ -60,12 +70,15 @@ Only lane R1 (the vendored LibRaw crate `engine/crates/libraw_sys`, merge `4b21c
 
 - **Files it owns:** `engine/crates/frame_engine/src/host/raw.rs` (new), `host/mod.rs` (container detection order),
   `host/need.rs`, `photo/source.rs`, `photo/host_tests.rs`, `metrics.rs`
-  (`op_frame_engine_host_refusals_total{container,reason}`), `src/main.rs` (`host-decode`),
+  (`op_frame_engine_host_refusals_total{container,reason}`), `engine/crates/frame_engine/src/main.rs` (a **new**
+  `host-decode` subcommand beside `health`, `self-check` and `engines` [P]),
   `engine/crates/frame_engine/Cargo.toml` (the `libraw_sys` dependency), `tests/golden_raw.rs` (new),
   `tests/golden/raw/**` (new), `tests/host_need.rs` (the committed RAW rows only), `tests/golden/metrics_families.json`;
   `engine/crates/op_config/src/formats.rs` (`decoders_of`, `upload_extensions`);
   `engine/crates/op_engine_client/src/answer/branches.rs`; `examples/formats/accepted.tsv`;
-  `src/domain/accepted_formats.py`, `src/domain/decode_route.py` (route `cpu_raw`, `CPU_REASONS`);
+  `src/domain/accepted_formats.py`, `src/domain/decode_route.py` (route `cpu_raw`, `CPU_REASONS`; its module
+  docstring says every CPU reason comes from `jpeg_header.rs`, and `cpu_raw` comes from `photo/source.rs` `decide`, so
+  the docstring changes too);
   `contracts/json/frame_engine_v1.json` (generated); `scripts/codegen/frame_engine_raw_corpus.py` (new); one
   `host-decode` case under `tests/native/`; Python tests in `tests/domain/` for the above.
 - **Names:** `libraw_sys` (bindings from `engine/crates/libraw_sys/src/bindings.rs`), `orient_host`, `container`,
@@ -117,14 +130,14 @@ Design: plan 08 sections 4.7 to 4.10 and 4.11 "The hybrid".
 - **Done when:** the tests are green and the reader list is in the report.
 - **Pending wave run:** plan 08's F9, F10 and the three fallback rows on real public files.
 
-### F3 Public format test set [S1, `v8-format-set`] (Sonnet, effort medium; wave 1)
+### F3 Public format test set [S1, `v8-format-set`] (Sonnet, effort medium; wave 2, after F2 merges)
 
 - **Files it owns:** `scripts/datasets/fetch_format_set.py` (new), `scripts/datasets/manifests/format_set_v1.json`
   (new), tests under `tests/scripts/` (fake downloads, licence refusal, selection rules).
 - **Read first and cite:** plan 08 section 5.1; the licence pages of each public source it lists.
 - **Red first:** a row without a licence is refused; the scene rule picks the same id from a fixture annotation file;
   the RAW pick is stable for the seed; the 26 survey files carry the path `preview_serves` gives for their recorded
-  sizes (imported from `src/domain/raw_formats.py` once F2 merges; until then from plan 08's section 3.6 table).
+  sizes (imported from `src/domain/raw_formats.py`, merged by F2; no interim copy of the table).
 - **Light checks:** touched pytest files, ruff, mypy, hooks on touched files.
 - **Done when:** `--list-only` prints the plan; the `encode` subcommand prints the container argv and runs nothing.
 - **Owed to the coordinator:** `fetch` and `encode` before the RAW wave rows (network, Docker).
@@ -153,12 +166,14 @@ Design: plan 08 sections 4.7 to 4.10 and 4.11 "The hybrid".
 
 ### F6 RAW docs [R4, `v8-raw-docs`] (Sonnet, effort medium; wave 2, after F1 and F2 merge)
 
-- **Files it owns:** the docs pages of plan 08 section 4.8 (formats table, uploads, settings). Not `CHANGELOG.md`
-  (its sentences go to the release-notes lane).
+- **Files it owns:** the pages plan 08 section 4.8 names: `docs/CURATION.md`, `docs/design/photo_library/90_owner_questions.md`,
+  `docs-site/docs/developer-guide/image-engine.mdx`, `docs-site/docs/developer-guide/library-memories-dev.mdx`,
+  `docs-site/docs/guides/library-gallery.mdx`, `docs-site/docs/guides/library-memories.mdx`. Not `CHANGELOG.md` (its
+  sentences go to the release-notes lane).
 - **Checks:** `scripts/docs/check_docs_vs_code.py --only <page>` for each page; the naming-leak scan.
 - **Done when:** every sentence names code that exists after F1 and F2.
 
-### F7 Face filters inside labeling projects [CQ15, `v8-cq-workspace-faces`] (Sonnet, effort high; wave 1; Opus review before merge: privacy)
+### F7 Face filters inside labeling projects [CQ15, `v8-cq-workspace-faces`] (Sonnet, effort high; wave 2, after F2 merges, because it edits `ingest_gpu_decode.py` after F2; Opus review before merge: privacy)
 
 Design: [17_culling_and_photo_quality_plan.md](17_culling_and_photo_quality_plan.md) section 3.6 (the owner chose its
 recommended answer to question 3 on 14 Dec 2026): a workspace stage `face_traits` with branches `faces` and
@@ -186,7 +201,9 @@ are merged (`cd68c2259a`, `4d37d52ec0`; the switch API is `src/services/curation
   filters to the review filter panel together, from served option lists]; `docs-site/docs/guides/projects.mdx`;
   tests beside each.
 - **Names:** `KIND_ALLOWED`, `SWITCH_NEEDS`, `Switches`, `NONE`, `switches`, `deployment_allowed`, `faces_enabled`,
-  `ItemFilter`, `item_filter_sql`, `FAMILIES` (item filter), `projects_with_faces`, `PhotoFaceTrait`
+  `ItemFilter`, `item_filter_sql`, `FAMILIES` (item filter); frontend types `frontend/src/lib/types_itemFilter.ts`,
+  pinned by `frontend/src/lib/contract/itemFilterContract.test.ts` and `frontend/src/lib/itemFilter/filterKeys.contract.test.ts`
+  (both extended); `projects_with_faces`, `PhotoFaceTrait`
   (`photo_face_traits`), `FaceTrait` (`src/domain/face_expressions.py`), `Face` (`faces`, `src/db/models/items.py`).
 - **Membership rule:** a face belongs to an item when the face box centre lies inside the item's detection box on the
   same photo. One statement per page in `faces.py`, an index on the face rows by photo [U: the lane names the index from
@@ -248,18 +265,23 @@ Owner decision 14 Dec 2026: vehicle following is **in** 0.8.0. Design: [15_plate
 section 4.8 (tables, the rule, the camera's drives, look edges at scale, the sweep, the merge, routes) and card PV6;
 the redaction of alert covers and members from card PV7. The tables `following_alerts`, `following_alert_sightings`
 and `following_known` exist (migration `0082_privacy_and_video_reads`, models in `src/db/models/following.py`), with
-`ix_following_alerts_recent`, `ix_following_alerts_open`, `ix_following_alerts_text` and `ix_analysis_ledger_video_done`
-[E]. `ix_video_object_tracks_seen` and `ix_video_still_boxes_parent`, which plan 15's Q6 names, are **not** in
-`engine/crates/op_db/schema/head.sql` [E]: the lane adds what Q6 needs in a migration (next free revision) with plan
-tests, after reading Q6's real statement.
+`ix_following_alerts_recent`, `ix_following_alerts_open`, `ix_following_alerts_text`, `ix_analysis_ledger_video_done`
+and `ix_video_object_tracks_seen` (`(project_id, start_utc, photo_key, track_no) WHERE start_utc IS NOT NULL`) [E,
+`engine/crates/op_db/schema/head.sql`]. Only `ix_video_still_boxes_parent`, which plan 15's Q6 also names, is not in
+`head.sql` [E]: the lane writes Q6, reads its plan, and adds that index in a migration (next free revision) only if the
+plan test needs it. It never re-adds an index that exists.
 
 - **Files it owns:** new `src/domain/following.py`, `src/domain/following_words.py`; `src/db/repos/following_alerts.py`
   (Q6 to Q8, Q12, the merge, known; beside `delete_memberless_alerts`); `src/db/repos/video_track_vectors.py` (the
   batch reader Q6v); new `src/services/library/following/{sweep,alerts,drives}.py`; new
   `src/services/periodic/following_tick.py`; `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`,
-  `src/config/task_routes/periodic.py`; new `src/config/job_kinds/library_following.py`, new
-  `src/tasks/library_following.py`, `src/tasks/app.py`, `src/config/job_kinds/__init__.py`,
-  `src/config/task_routes/__init__.py`; new `src/routers/curation/library_following.py`,
+  `src/config/task_routes/periodic.py` (the tick, queue `periodic`); new `src/config/job_kinds/library_following.py`,
+  new `src/tasks/library_following.py`, new `src/config/task_routes/library_following.py` (the sweep task routed to
+  `TaskQueues.JOBS`, consumed by `jobs-worker` in every layout; the lane checks the queue lists of
+  `docker-compose.yml`, `docker-compose.home.yml` and `deploy/helm/openprocessor/templates/workers.yaml` and changes
+  none unless one lacks `jobs`), `src/tasks/app.py`, `src/config/job_kinds/__init__.py`,
+  `src/config/task_routes/__init__.py`; `scripts/codegen/export_api_contracts.py` (`LIBRARY_MODEL_MODULES` gains the
+  new schema module, so `contracts/ts/libraryWire.ts` carries the following types for F11); new `src/routers/curation/library_following.py`,
   `src/routers/curation/__init__.py` (one import line); new `src/schemas/curation/library_following.py`;
   `src/services/library/settings.py` (the `following_*` keys, bounds in `_checked`, the machine key
   `following_swept_to`); `src/schemas/curation/library_create.py` (`LibrarySettings`, `LibrarySettingsPatch`);
@@ -270,11 +292,13 @@ tests, after reading Q6's real statement.
 - **Names:** settings `following_enabled`, `following_min_minutes`, `following_min_km`, `following_min_episodes`,
   `following_episode_gap_s`, `following_min_places`, `following_place_separation_m`, `following_min_turns`,
   `following_look_similarity`, `following_text_max_edits`, `following_window_minutes`; job
-  `library_following_sweep`, exclusive group `library_following`; routes `GET {L}/following`,
+  `library_following_sweep`, exclusive group `library_following`; `VEHICLE_CLASSES` (`src/config/library_plates.py`);
+  `scipy.cluster.hierarchy.DisjointSet` (SciPy is pinned in `requirements.txt`); routes `GET {L}/following`,
   `GET {L}/following/{alert_id}`, `PUT {L}/following/{alert_id}/review`, `GET {L}/following/known`,
   `PUT {L}/following/known/{vehicle_id}`, `DELETE {L}/following/known/{vehicle_id}`; wire `FollowingAlert`;
-  `VEHICLE_CLASSES`, `DisjointSet`, `delete_memberless_alerts`, `VehicleSighting`.
-- **Read first and cite:** Celery beat docs (https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html); the
+  `delete_memberless_alerts`, `VehicleSighting`.
+- **Read first and cite:** Celery beat docs (https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html); SciPy
+  `DisjointSet` (https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.DisjointSet.html); the
   rapidfuzz `Levenshtein.distance` docs; NumPy `matmul` docs (the one 3,000 x 3,000 similarity product); PostgreSQL
   docs on keyset paging (https://www.postgresql.org/docs/18/queries-limit.html).
 - **Red first:** plan 15 card PV6's `tests/domain/test_following.py` list (staged synthetic drive flagged; highway
@@ -298,13 +322,15 @@ tests, after reading Q6's real statement.
 
 ### F11 Vehicle following screen and settings section [PV9's following half, `v8-vf-ui`] (Sonnet, effort medium; wave 2, after F10 merges)
 
-- **Files it owns:** a Following screen in the library sidebar [U: placed beside the vehicles analyst screen
-  `VehiclesScreen.svelte`; the lane finds the sidebar list from it]: alert cards (cover, plate or "looks like", the
-  served `why` sentences, span, distance), the detail with the drive's path and sightings on `MapView`, Dismiss and
+- **Files it owns:** a Following screen in the library sidebar, a new route beside the vehicles analyst screen
+  `frontend/src/routes/p/[project]/library/vehicles/+page.svelte` [U: the lane finds the sidebar list from that
+  route's entry]: alert cards (cover, plate or "looks like", the
+  served `why` sentences, span, distance), the detail with the drive's path and sightings (reusing
+  `frontend/src/lib/components/library/vehicles/VehicleMap.svelte`), Dismiss and
   "Known vehicle" actions; the settings section for the thresholds in library Settings [U: beside the other library
   settings sections]; the client calls; vitest and stubbed e2e tests.
-- **Rules:** types from `contracts/`; served words and served bounds only; Lucide icons, no emoji; `RedactLayer.svelte`
-  draws the served `redact` boxes on covers as on every other surface.
+- **Rules:** types from `contracts/ts/libraryWire.ts` (F10 adds them); served words and served bounds only; Lucide
+  icons, no emoji; `frontend/src/lib/components/privacy/RedactLayer.svelte` draws the served `redact` boxes on covers as on every other surface.
 - **Red first:** the list pages by the served cursor; Dismiss sends `expected` and shows the 409 sentence on a race;
   a look alert shows no plate text; the settings form refuses out-of-bounds values with the server's words.
 - **Light checks:** `npm run check`, lint, vitest on touched files, the stubbed e2e files it adds.
@@ -324,7 +350,8 @@ like every screen. They exist in `frontend/src/lib/components/sharing/owner/` an
   remote access; `hubCurrent` maps its path), new `frontend/src/routes/admin/remote-access/+page.svelte`,
   `frontend/knip.production.jsonc` (the `entry` pattern for the three unmounted screens is deleted: they are now
   reached from routes), tests `hubNav.test.ts`, `SettingsHub.test.ts`, `routes/account/accountPage.test.ts`, the
-  stubbed e2e tests for the three screens, and the visual references the stubbed suite keeps for screens.
+  stubbed e2e tests for the three screens, and their visual references under
+  `frontend/e2e/stubbed/visual/__snapshots__/`.
 - **Names:** `SettingsHub.svelte`, `hubGroups`, `ACCOUNT_TABS`, `ADMIN_ITEMS`, `hubCurrent`, `getNotifications`,
   `putNotifications`, `listGroups`, `getRemoteAccess` (`frontend/src/lib/api_sharing.ts`).
 - **Read first and cite:** SvelteKit routing docs; the repo's frontend standards in
@@ -340,45 +367,56 @@ like every screen. They exist in `frontend/src/lib/components/sharing/owner/` an
 
 ### F13 Issue tests and database details [`v8-issue-db-tests`] (Sonnet, effort medium; wave 1)
 
-One lane for small, test-led items that land in the database tier. Each item: test first; when the wave shows it red,
-the fix goes to this lane's follow-up.
+One lane for small, test-led items that land in the database tier. Most of the behaviour is already built, so a new
+test would be green on its first run: **for each test the lane plants a mutation in the code under test (for example
+`author()` returning the system label, or `set_sharing` adding a project created later), runs the test offline where
+it can, or states the exact failing assertion the mutation causes for a DB test, reverts the mutation, and quotes both
+in the hand-back.** A DB test the wave shows red goes to this lane's follow-up.
 
-- **#490 model sharing names its consumers** [E: `model_shares` rows set through `set_sharing`, tests
-  `tests/promote/test_model_share_by_name.py`]. New DB tests: a project created after a share sees nothing; a person can
-  share only with projects they own (`require_consumers_owned`); a 0.7.0 share-all row is not expanded on upgrade
-  [U: the lane checks the 0.7.0 schema for a share-all form; if one existed, the upgrade test seeds it].
 - **#497 the config store records who changed a config** [E: `src/services/config_store/authors.py` `author()`,
-  `updated_by_user_key`]. New route-level test: a save through the route stores the signed-in account's key and the
-  revision list shows its public id; a machine write shows the system label.
+  `updated_by_user_key`]. The issue asks for a save through **each** config route: prompt packs, region profiles, the
+  VLM activation and ingest profiles [U: the lane lists the revisioned documents from `src/services/config_store/`]. One
+  route-level test per document kind: the save stores the signed-in account's key and the revision list shows its
+  public id; a machine write shows the system label.
+- **#490 model sharing names its consumers** [E: `model_shares` rows set through `set_sharing`
+  (`src/services/training/model_registry.py`), `require_consumers_owned`, tests `tests/promote/test_model_share_by_name.py`].
+  New DB tests: a project created after a share sees nothing; a person can share only with projects they own. No
+  upgrade test: 0.7.0 already wrote explicit rows (`git show v0.7.0:src/routers/curation/_models_sharing.py`, the
+  consumer rows), so there is no share-all form to expand. The Cropwright sharing control (consumer pick) is a C6
+  browser row.
 - **VectorChord prefilter under row security** (old list 9.5): new `tests/db/test_vchord_prefilter_rls.py`: a vector
-  query bound to project A never returns a row of project B, with the prefilter index used (plan as the app role).
-- **Identical still bytes, locked-folder video, ledger stage-off row** (follow-up list of 12 Dec): DB tests that
-  identical still bytes across pages map to one target photo, that a video in a locked folder is excluded like a photo,
-  and that `index_items` under a project recipe does not clear a `stage_off` ledger row [U: the lane reads
-  `src/db/repos/` for the three code paths first and names them in the report].
-- **Files it owns:** the new test files above and their seeds under `tests/db/` and `tests/curation/`; code files only
-  in the follow-up, named then.
-- **Light checks:** ruff and mypy on the new test files; collection (`pytest --collect-only`) of each.
-- **Pending wave run:** all four groups (DB tier).
+  query bound to project A never returns a row of project B, and the prefilter index is used (plan as the app role
+  through `tests/db/_site_plan.py`).
+- **Identical still bytes, locked-folder video, ledger stage-off row** (follow-ups of 12 Dec): DB tests that identical
+  still bytes across pages map to one target photo, that a video in a locked folder is excluded like a photo, and that
+  `index_items` under a project recipe does not clear a `stage_off` ledger row [U: the lane reads `src/db/repos/` for
+  the three code paths first and names them in the report].
+- **Files it owns:** the new test files above and their seeds under `tests/db/`, `tests/curation/` and
+  `tests/promote/`; code files only in the follow-up, named then.
+- **Read first and cite:** pytest docs on fixtures and markers; PostgreSQL row security
+  (https://www.postgresql.org/docs/18/ddl-rowsecurity.html); the VectorChord docs on prefiltering.
+- **Light checks:** ruff and mypy on the new test files; collection (`pytest --collect-only`) of each; the offline ones
+  run.
+- **Pending wave run:** all DB tests (tier `py-db`, run in gate G0).
 
-### F14 (only if the owner says yes) Processing plans for `/analyze` and core `/ingest` [#509 P2 to P4, `v8-proc-plans-api`] (Sonnet, effort high; Opus review: breaking API change)
+### Not in this round unless the owner says yes: #509 and #512 (owner questions OQ1 and OQ2)
 
-- **Scope:** `/analyze` and core `/ingest` run on the plan executor (`src/domain/processing_plan.py` `resolve`, P1),
-  the legacy flags are removed (`enable_ocr`, `include_embedding`, `include_face_embeddings` in
-  `src/routers/analyze.py` and `src/schemas/analyze.py`; `enable_*` and `detect_near_duplicates` in
-  `src/routers/ingest/*` and `src/schemas/ingest.py`), the curation policy plan (P4) per the issue; the retired request
-  fields refused with a plain reason naming the replacement; `make contracts`; the CHANGELOG breaking note and the
-  upgrade note (sentences to the release-notes lane).
-- **Red first:** each legacy flag refused with its replacement named; a plan request runs the same branches the flag
-  combination ran; the issue's Q1, Q5, Q6, Q7 cases.
-- **Pending wave run:** the before/after `/analyze` latency row in the benchmark plan.
+Both are recommended for a later release (plan 21 section 3). If the owner says yes, a short planning pass writes
+full cards for wave 2 before any code. What is already known, so that pass starts from facts:
 
-### F15 (only if the owner says yes) Assist-loop review queue and metrics routes [#512, `v8-loop-review`] (Sonnet, effort high)
-
-- **Scope:** a review-queue route and a metrics route for the assist loop beside `src/routers/curation/assist_loop.py`,
-  over the table `assist_loop_reviews` [U: the lane reads its columns], wire models, contracts, keyset paging, plan
-  tests; the measured label rate and precision on public COCO with a catalog VLM as a benchmark row, numbers to
-  `docs/research/`.
-- **Red first:** the queue pages by keyset and holds only items the loop proposed and no person decided; metrics count
-  accepted, corrected and rejected labels per node; a person's decision is never overwritten (lock rule).
-- **Pending wave run:** DB plan tests; the live VLM row.
+- **#509 processing plans P2 to P4** (breaking API change). The legacy flags (`enable_ocr`, `include_embedding`,
+  `include_face_embeddings`, `enable_*`, `detect_near_duplicates`) are read in `src/routers/analyze.py`,
+  `src/schemas/analyze.py`, `src/routers/ingest/directory.py`, `src/schemas/ingest.py`,
+  `src/services/engine_inference.py` (F2's), `src/services/analyze_pipeline.py`, `src/routers/query.py`,
+  `src/schemas/query.py`, `src/services/core_query.py`, `src/services/core_ingest_adapter.py`,
+  `src/schemas/curation/internal_ingest.py`, Rust `engine/crates/op_ingest/src/upload/core.rs` and
+  `engine/crates/op_api/tests/front/core_ingest.rs`, `benchmarks/ingest_benchmark*.go`, `Makefile`, three scripts
+  under `scripts/bench/`, and `docs-site/docs/api-reference/core.mdx`; `src/domain/processing_plan.py` `resolve` is
+  P1. The issue's design lives only in the issue (its plan file was deleted). Its before/after speed rows need a
+  "before" measured on a commit before the change, and the paper benchmark (v0.7 against v0.8 with the same request)
+  needs the old request shape on both stacks.
+- **#512 assist-loop review queue and metrics.** The loop routes are in `src/routers/curation/assist_loop.py`
+  (`/assist/loops`, nodes, members); the table `assist_loop_reviews` (`src/db/models/assist_loop.py`
+  `AssistLoopReview`: queue, machine source, decision, active time, batch size, blind audit, human class) holds the
+  review records; the measured label rate and precision need a live catalog VLM run on public COCO. New routes would go
+  in `assist_loop.py` (not a new router module, so no shared `src/routers/curation/__init__.py` with F10).
