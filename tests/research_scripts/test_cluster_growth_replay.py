@@ -330,7 +330,6 @@ def test_the_replay_kmeans_equals_the_products_ivf_fit() -> None:
 
 
 def test_emeans_in_cosine_mode_finds_the_blobs() -> None:
-    pytest.importorskip('faiss.contrib.e_means')
     x, truth = _blobs(100)
     labels = gr.fit_emeans(x, 0)
     k = gr.k_for(len(x))
