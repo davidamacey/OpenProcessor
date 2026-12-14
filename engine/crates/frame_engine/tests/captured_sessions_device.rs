@@ -2,10 +2,19 @@
 //! their graphs on a kernel runtime of their own (card F3 of plan 12), and unloading and reloading
 //! them leaves no runtime behind. Every test is `#[ignore]`d: it needs a card.
 //!
-//! Each family is loaded by [`CudaSessions`] (the path a model load takes) at FP32 and at FP16 on
-//! the committed tiny fixtures. A load captures graphs; a session dropped and loaded again captures
-//! the same number, and the runtime a probe session is handed after each cycle stays the same one:
-//! a session's runtime that stayed busy after its unload would make the probe open a new one.
+//! Each family is loaded by [`CudaSessions`] (the path a model load takes) at FP32 and under `auto`
+//! (FP16 on this card) on the committed tiny fixtures. A load captures graphs; a session dropped and
+//! loaded again captures the same number, and the runtime a probe session is handed after each
+//! cycle stays the same one: a session's runtime that stayed busy after its unload would make the
+//! probe open a new one.
+//!
+//! The tiny plate reader and the tiny PP-OCR detector have convolutions of 4 input channels, which
+//! have no tensor-core form (`Fp16Error::ConvInput`: the kernel copies 16-byte rows, so a dense
+//! convolution reads a multiple of 8 channels; `vit_rs/README.md`, "The tiny plate reader's
+//! convolutions read 4 channels"; `fp16_gpu.rs` pins the refusal on the eager session). A network
+//! whose precision is FP16 and that has no FP16 form is refused, never run at another precision, so
+//! for these the FP16 row is the refusal: typed, repeated on every load, and no runtime left busy by
+//! it. The real networks (48 to 112 channels) have the form.
 //!
 //! ```text
 //! CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 \
@@ -24,12 +33,13 @@ use frame_engine::models::config::{PrecisionChoice, RowsPrecisions};
 use frame_engine::models::device::CudaSessions;
 use frame_engine::models::families::{Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
+use frame_engine::models::rows_precision::RowsNet;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::graphs_captured;
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{
-    CudaDevice, DeviceBackend, DeviceSelection, EvictingGovernor, LoadContext, ModelId, NoSink,
-    PinnedPool, VramBudget, WeightStore,
+    CudaDevice, DeviceBackend, DeviceSelection, EvictingGovernor, LoadContext, LoadError, ModelId,
+    NoSink, PinnedPool, VramBudget, WeightStore,
 };
 use ppocr_rs::buckets::Shape;
 
@@ -123,6 +133,38 @@ fn cycles(sessions: &CudaSessions, name: &str, mut load: impl FnMut() -> Box<dyn
     );
 }
 
+/// A family with no FP16 form, loaded at the precision its setting picks: FP32 captures as
+/// [`cycles`] checks; FP16 is refused for want of the form, on every load, and the refused load
+/// leaves the runtime it took idle for the next one.
+fn loads_or_is_refused(
+    sessions: &CudaSessions,
+    (net, name): (RowsNet, &str),
+    mut load: impl FnMut() -> Result<Box<dyn RowsRun>, LoadError>,
+) {
+    let precision = sessions.rows_precision(net).expect("a precision");
+    if precision == Precision::Fp32 {
+        cycles(sessions, name, || load().expect("the network loads"));
+        return;
+    }
+    let mut probes = HashSet::new();
+    for _ in 0..CYCLES {
+        let Err(LoadError::Failed(why)) = load() else {
+            panic!("{name}: an FP16 load of a network with no FP16 form is refused");
+        };
+        assert!(
+            why.contains("a tensor-core convolution reads a multiple of 8 channels"),
+            "{name}: refused for another reason: {why}"
+        );
+        let probe = sessions.session_runtime().expect("a probe runtime");
+        probes.insert(Arc::as_ptr(&probe) as usize);
+    }
+    assert_eq!(
+        probes.len(),
+        1,
+        "{name}: a refused load leaves its runtime idle for the next one"
+    );
+}
+
 fn each_precision(check: impl Fn(&Card, &CudaSessions, &str)) {
     let card = card();
     for (choice, label) in [
@@ -195,11 +237,11 @@ fn the_plate_reader_captures_on_a_runtime_of_its_own_and_unloads_clean() {
             weights: &card.weights,
             device: &card.dev,
         };
-        cycles(sessions, &format!("plate {label}"), || {
-            sessions
-                .plate(&ctx, &at, &manifest)
-                .expect("the reader loads")
-        });
+        loads_or_is_refused(
+            sessions,
+            (RowsNet::Plate, &format!("plate {label}")),
+            || sessions.plate(&ctx, &at, &manifest),
+        );
     });
 }
 
@@ -207,9 +249,17 @@ fn the_plate_reader_captures_on_a_runtime_of_its_own_and_unloads_clean() {
 #[ignore = "needs a card"]
 fn the_ocr_networks_capture_on_a_runtime_of_their_own_and_unload_clean() {
     each_precision(|card, sessions, label| {
-        for (name, shapes) in [
-            ("tiny_det", vec![Shape::det(64, 96).expect("a bucket")]),
-            ("tiny_rec", vec![Shape::rec(72).expect("a bucket")]),
+        for (name, net, shapes) in [
+            (
+                "tiny_det",
+                RowsNet::OcrDet,
+                vec![Shape::det(64, 96).expect("a bucket")],
+            ),
+            (
+                "tiny_rec",
+                RowsNet::OcrRec,
+                vec![Shape::rec(72).expect("a bucket")],
+            ),
         ] {
             let dir = fixture("ppocr_rs", name);
             let manifest = ppocr_rs::manifest::Manifest::read(&dir).expect("model.json");
@@ -223,10 +273,8 @@ fn the_ocr_networks_capture_on_a_runtime_of_their_own_and_unload_clean() {
                 weights: &card.weights,
                 device: &card.dev,
             };
-            cycles(sessions, &format!("{name} {label}"), || {
-                sessions
-                    .ocr(&ctx, &at, &manifest, &shapes)
-                    .expect("the network loads")
+            loads_or_is_refused(sessions, (net, &format!("{name} {label}")), || {
+                sessions.ocr(&ctx, &at, &manifest, &shapes)
             });
         }
     });
