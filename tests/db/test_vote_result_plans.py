@@ -18,9 +18,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, boxes, library, neighbour
 from _research_seed import make_profile, make_project
+from _site_plan import plan_of
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -155,13 +155,6 @@ def world(pg: Any):
         yield conn, project, items, votes
 
 
-def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    sql = statement.text
-    for name in params:
-        sql = sql.replace(f':{name}', f'%({name})s')
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
-
-
 def _no_seq_scan_of_big_tables(plan: str) -> None:
     for table in BIG:
         assert not re.search(rf'Seq Scan on {table}\b', plan), plan
@@ -169,7 +162,7 @@ def _no_seq_scan_of_big_tables(plan: str) -> None:
 
 def test_the_first_page_of_groups_reads_the_run_index_in_order(world: Any) -> None:
     conn, project, _items, _votes = world
-    plan = _plan(conn, repo.GROUPS_FIRST, {'project': project, 'min_frames': 2, 'limit': 200})
+    plan = plan_of(conn, repo.GROUPS_FIRST, {'project': project, 'min_frames': 2, 'limit': 200})
     assert 'ix_near_dup_groups_run' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 
@@ -183,21 +176,21 @@ def test_the_next_page_of_groups_continues_on_the_same_index(world: Any) -> None
         'after_count': 2,
         'after_lineage': uuid.UUID(int=1),
     }
-    plan = _plan(conn, repo.GROUPS_NEXT, params)
+    plan = plan_of(conn, repo.GROUPS_NEXT, params)
     assert 'ix_near_dup_groups_run' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 
 
 def test_the_readings_of_a_page_of_items_read_by_key(world: Any) -> None:
     conn, project, items, _votes = world
-    plan = _plan(conn, repo.READINGS, {'project': project, 'items': items})
+    plan = plan_of(conn, repo.READINGS, {'project': project, 'items': items})
     assert 'uq_region_boxes_item_box' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 
 
 def test_the_members_of_a_vote_read_the_vote_index(world: Any) -> None:
     conn, project, _items, votes = world
-    plan = _plan(conn, repo.MEMBERS, {'project': project, 'ids': votes})
+    plan = plan_of(conn, repo.MEMBERS, {'project': project, 'ids': votes})
     assert 'ix_box_texts_vote' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 
@@ -217,7 +210,7 @@ def test_the_runs_list_and_its_count_read_the_project_run_index(world: Any) -> N
         ),
         (runs.RUNS_COUNT, {'project': project, 'cap': 10_001}),
     ):
-        plan = _plan(conn, statement, params)
+        plan = plan_of(conn, statement, params)
         assert 'ix_region_text_runs_project' in plan, plan
         assert 'Seq Scan on region_text_runs' not in plan, plan
 
@@ -226,7 +219,7 @@ def test_the_mark_of_the_readings_reads_the_key_and_the_run_index_from_their_top
     world: Any,
 ) -> None:
     conn, project, _items, _votes = world
-    plan = _plan(conn, repo.WATERMARK, {'project': project})
+    plan = plan_of(conn, repo.WATERMARK, {'project': project})
     lines = plan.splitlines()
     at = next((i for i, line in enumerate(lines) if 'ix_box_texts_readings' in line), None)
     assert at is not None, plan
@@ -242,7 +235,7 @@ def test_the_mark_of_the_readings_reads_the_key_and_the_run_index_from_their_top
 
 def test_the_pending_work_probe_reads_the_partial_index(world: Any) -> None:
     conn, project, _items, _votes = world
-    plan = _plan(conn, repo.REGION_WORK_PENDING, {'project': project})
+    plan = plan_of(conn, repo.REGION_WORK_PENDING, {'project': project})
     assert 'ix_item_region_results_pending' in plan, plan
     assert 'Seq Scan on item_region_results' not in plan, plan
 
@@ -260,5 +253,5 @@ def test_the_items_of_boxes_and_the_delete_of_stale_votes_read_by_key(world: Any
         (repo.ITEMS_OF_BOXES, {'project': project, 'keys': keys}),
         (repo.DELETE_VOTES, {'project': project, 'reader': 'vote', 'keys': keys}),
     ):
-        plan = _plan(conn, statement, params)
+        plan = plan_of(conn, statement, params)
         _no_seq_scan_of_big_tables(plan)

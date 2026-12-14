@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import connect, plan_of
 from _vector_world import (
     WORLD_TABLES,
     World,
@@ -271,29 +271,19 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
 
     _, plans = _plan_run(pg, lambda s: vectors.has_current_vector(s, lock_key, space, 3, 0))
     assert f'Index Scan using {_bare(table)}_pkey' in plans[-1], plans[-1]
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        delete = '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn,
-                'EXPLAIN '
-                + vectors.delete_by_keys_sql(table).replace('CAST(:keys AS bigint[])', '%s'),
-                ([3, 4, 5],),
-            )
+    with connect(pg) as conn:
+        delete = plan_of(
+            conn,
+            vectors.delete_by_keys_sql(table).replace('CAST(:keys AS bigint[])', ':keys::bigint[]'),
+            {'keys': [3, 4, 5]},
         )
     assert f'Index Scan using {_bare(table)}_pkey' in delete or 'Bitmap' in delete, delete
     assert f'Seq Scan on {_bare(table)}' not in delete, delete
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        gaps = '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn,
-                'EXPLAIN '
-                + vectors.delete_gaps_sql()
-                .replace(':space', '%s')
-                .replace('CAST(:keys AS bigint[])', '%s'),
-                (space.id, [3, 4, 5]),
-            )
+    with connect(pg) as conn:
+        gaps = plan_of(
+            conn,
+            vectors.delete_gaps_sql().replace('CAST(:keys AS bigint[])', ':keys::bigint[]'),
+            {'space': space.id, 'keys': [3, 4, 5]},
         )
     assert 'pk_vector_gaps' in gaps, gaps
 
@@ -320,17 +310,13 @@ def test_clearing_the_box_vectors_of_items_finds_the_boxes_by_item_and_the_vecto
     """The refresh of an edited photo deletes the box vectors of the items a claim holds
     (``ingest_refresh.clear_held_box_vectors``)."""
     table = search_world.box_space.vector_table
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn,
-                'EXPLAIN '
-                + vectors.delete_box_vectors_of_items_sql(table).replace(
-                    'CAST(:items AS bigint[])', '%s'
-                ),
-                ([3, 4, 5],),
-            )
+    with connect(pg) as conn:
+        plan = plan_of(
+            conn,
+            vectors.delete_box_vectors_of_items_sql(table).replace(
+                'CAST(:items AS bigint[])', ':items::bigint[]'
+            ),
+            {'items': [3, 4, 5]},
         )
     assert 'uq_region_boxes_item_box' in plan, plan
     assert f'{_bare(table)}_pkey' in plan, plan

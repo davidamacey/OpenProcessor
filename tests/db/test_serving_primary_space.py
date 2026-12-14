@@ -16,8 +16,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import ensure_model_version, make_partition, make_project, make_space
+from _site_plan import plan_of
 from sqlalchemy import text
 
 from src.db.queries.item_filter.cluster import SERVING_PARTITION
@@ -119,7 +119,6 @@ def test_the_probes_are_one_row_of_the_unique_key_without_a_sort(
         sql = str(statement)
         assert 'ORDER BY' not in sql, name
         assert 'LIMIT' not in sql, name
-        raw = sql.replace(':flt_project', '%(flt_project)s').replace(':p', '%(p)s')
         with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-            plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + raw, params).fetchall())
+            plan = plan_of(conn, sql, params)
         assert 'Sort' not in plan, f'{name}: {plan}'

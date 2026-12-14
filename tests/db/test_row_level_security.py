@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _rls_seed import PROJECT_COLUMN, ids, seed_project, statements
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from psycopg import errors
 from sqlalchemy import create_engine, text
@@ -271,13 +271,9 @@ def big(pg, world):
 def test_a_scoped_select_with_the_explicit_project_filter_uses_the_project_index(
     pg, big, table: str
 ) -> None:
-    with _app(pg) as conn:
-        _scope(conn, big)
-        plan = '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn, f'EXPLAIN SELECT * FROM {table} WHERE project_id = %s', (big,)
-            )
+    with connect(pg) as conn:
+        plan = plan_of(
+            conn, f'SELECT * FROM {table} WHERE project_id = :p', {'p': big}, project=big
         )
     assert 'Index' in plan, plan
     assert 'project_id' in plan
