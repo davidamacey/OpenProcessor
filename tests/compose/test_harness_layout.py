@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from _scan import scanned
+
 from compose._helpers import REPO_ROOT, _load_yaml
 from compose.test_store_volume import env
 
@@ -47,7 +49,8 @@ def test_the_data_init_makes_the_store_and_its_landing_folder() -> None:
 
 def test_no_file_names_the_front_overlay() -> None:
     assert not (HARNESS_DIR / f'compose.{OVERLAY}.yml').exists()
-    for path in [*HARNESS_DIR.glob('compose*.yml'), HARNESS_DIR / 'README.md']:
+    files = [*scanned(HARNESS_DIR, 'compose*.yml'), HARNESS_DIR / 'README.md']
+    for path in files:
         assert f'compose.{OVERLAY}' not in path.read_text(), path.name
 
 

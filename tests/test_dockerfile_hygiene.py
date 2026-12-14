@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import yaml
+from _scan import scanned
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -1185,9 +1186,14 @@ def test_video_engine_runtime_drops_the_deepstream_samples_tree() -> None:
 
 
 def test_video_engine_engine_reads_nothing_under_deepstream_samples() -> None:
-    for path in (REPO_ROOT / 'engine/video_engine').rglob('*'):
-        if path.suffix in {'.cpp', '.hpp', '.txt', '.yml', '.sh'} and path.is_file():
-            assert 'deepstream/samples' not in path.read_text(errors='ignore'), str(path)
+    sources = [
+        path
+        for path in scanned(REPO_ROOT / 'engine/video_engine', '**/*')
+        if path.suffix in {'.cpp', '.hpp', '.txt', '.yml', '.sh'}
+    ]
+    assert sources
+    for path in sources:
+        assert 'deepstream/samples' not in path.read_text(errors='ignore'), str(path)
 
 
 @pytest.mark.parametrize('pkg', ['anyio', 'certifi'])

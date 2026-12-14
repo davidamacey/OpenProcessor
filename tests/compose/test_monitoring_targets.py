@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 import yaml
+from _scan import scanned
 
 from compose._helpers import REPO_ROOT, _load_yaml, _services
 from compose._members import metrics_ports
@@ -168,6 +169,6 @@ def test_the_combined_api_logs_are_shipped_with_a_member_label() -> None:
 
 def test_no_alert_selects_the_home_members_by_up() -> None:
     """The member targets are down on the scale layout by design: an `up == 0` rule on them would fire there."""
-    for path in (MONITORING / 'alerts').glob('*.yml'):
+    for path in scanned(MONITORING / 'alerts', '*.yml'):
         assert 'home-members' not in path.read_text(), path.name
     assert 'home-members' not in (MONITORING / 'grafana-alerting.yml').read_text()
