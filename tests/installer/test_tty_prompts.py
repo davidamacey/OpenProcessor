@@ -6,17 +6,16 @@ prompt through that terminal.
 
 from __future__ import annotations
 
-import fcntl
 import os
 import pty
 import select
 import subprocess
 import tempfile
-import termios
 import time
 from typing import TYPE_CHECKING
 
-from installer_harness import PROJECT, RELEASE, SCRIPT
+import pytest
+from installer_harness import PROJECT, RELEASE, SCRIPT, kill_group
 
 
 if TYPE_CHECKING:
@@ -25,38 +24,48 @@ if TYPE_CHECKING:
     from installer_harness import Shimmed
 
 
+RUN_LIMIT_S = 120
+WAIT_LIMIT_S = 60
+
+
 def run_with_tty(
     shimmed: Shimmed, args: list[str], answer: str | list[str], wait_for: bytes, **env: str
 ) -> tuple[int, bytes, str]:
     """Pipe the script on stdin with a pty as the controlling terminal; each
-    time `wait_for` shows up on the terminal, type the next answer."""
+    time `wait_for` shows up on the terminal, type the next answer.
+
+    ``setsid --ctty`` makes the pty the controlling terminal of a new session without a
+    ``preexec_fn``, which Python's docs call unsafe in a threaded program (an xdist worker has
+    threads). The run is bounded: a script still running after ``RUN_LIMIT_S`` has its whole process
+    group killed and the test fails naming the terminal's last output.
+    """
     answers = [answer] if isinstance(answer, str) else list(answer)
     master, slave = pty.openpty()
-
-    def make_ctty() -> None:
-        os.setsid()
-        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
     # Files, not pipes: a dry run prints more than a pipe buffer holds, and
     # nothing reads the pipes until the process ends.
     with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
         proc = subprocess.Popen(
-            ['bash', '-c', f'cat "{SCRIPT}" | bash -s -- "$@"', '_', *args],
-            stdin=subprocess.DEVNULL,
+            ['setsid', '--ctty', 'bash', '-c', f'cat "{SCRIPT}" | bash -s -- "$@"', '_', *args],
+            stdin=slave,
             stdout=out_f,
             stderr=err_f,
             cwd=str(shimmed.root),
             env=shimmed.env(**env),
-            preexec_fn=make_ctty,  # noqa: PLW1509 -- needed to attach the pty as the controlling tty
-            pass_fds=(slave,),
         )
         os.close(slave)
         seen = b''
         answered = 0
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([master], [], [], 0.2)
-            if ready:
+        try:
+            deadline = time.monotonic() + RUN_LIMIT_S
+            while proc.poll() is None:
+                if time.monotonic() > deadline:
+                    pytest.fail(
+                        f'the script still ran after {RUN_LIMIT_S} s; the terminal showed {seen[-500:]!r}'
+                    )
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if not ready:
+                    continue
                 try:
                     chunk = os.read(master, 4096)
                 except OSError:
@@ -67,10 +76,19 @@ def run_with_tty(
                 while answered < len(answers) and seen.count(wait_for) > answered:
                     os.write(master, answers[answered].encode() + b'\n')
                     answered += 1
-            if proc.poll() is not None:
-                break
-        proc.wait(timeout=60)
-        os.close(master)
+            proc.wait(timeout=WAIT_LIMIT_S)
+            while select.select([master], [], [], 0)[0]:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                seen += chunk
+        finally:
+            kill_group(proc)
+            proc.wait()
+            os.close(master)
         err_f.seek(0)
         err = err_f.read().decode()
     return proc.returncode, seen, err

@@ -9,9 +9,11 @@ scripts/release/build_deploy_bundle.sh, so the bundle format is tested too.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,20 +35,46 @@ GPU_HOST = (
 )
 
 
+def kill_group(proc: subprocess.Popen) -> None:
+    """SIGKILL the process group of a child started with ``start_new_session=True``.
+
+    ``Popen.kill`` ends only the child itself: a ``curl | bash`` pipeline, a ``docker`` shim or a
+    background job it started lives on, holds the capture pipe open and keeps a stuck run stuck
+    (Python docs, ``subprocess.Popen.communicate``: the child is not killed when the timeout expires, a
+    well-behaved caller kills it and finishes the communication).
+    """
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def run_bounded(cmd: list[str], *, timeout: float, **popen_kwargs) -> subprocess.CompletedProcess:
+    """``subprocess.run(..., capture_output=True, text=True, timeout=timeout)`` that ends the whole
+    process group, not only its leader, when the time is up or the test is interrupted.
+
+    A run past ``timeout`` raises ``subprocess.TimeoutExpired`` naming the command, so the stuck test
+    fails by name; ``pytest-timeout``'s signal also lands here, and the group dies on that too.
+    """
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+        **popen_kwargs,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except BaseException:
+            kill_group(proc)
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
 def run_bash(
     script: str, *, cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
-    """Run a bash snippet, returning the CompletedProcess (never raises)."""
-    return subprocess.run(
-        ['bash', '-c', script],
-        check=False,
-        cwd=str(cwd or REPO_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        start_new_session=True,
-    )
+    """Run a bash snippet, returning the CompletedProcess (never raises on a failing script)."""
+    return run_bounded(['bash', '-c', script], cwd=str(cwd or REPO_ROOT), env=env, timeout=60)
 
 
 def fake_digest(name: str) -> str:
@@ -211,16 +239,7 @@ class Shimmed:
             cmd = ['bash', '-c', f'cat "{script}" | {" ".join(bash)} -s -- "$@"', '_', *args]
         else:
             cmd = [*bash, str(script), *args]
-        return subprocess.run(
-            cmd,
-            check=False,
-            cwd=str(cwd or self.root),
-            env=self.env(**extra),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            start_new_session=True,
-        )
+        return run_bounded(cmd, cwd=str(cwd or self.root), env=self.env(**extra), timeout=timeout)
 
     def log_lines(self, prefix: str = '') -> list[str]:
         return [ln for ln in self.log.read_text().splitlines() if ln.startswith(prefix)]
