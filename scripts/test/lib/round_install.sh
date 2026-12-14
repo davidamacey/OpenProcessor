@@ -4,143 +4,225 @@
 # own compose projects and port blocks (the installer's --port-base shifts the 46xx block and puts Cropwright at
 # base + 584, see `setup-openprocessor.sh --help`): op-r3-v070, the 0.7.0 release prepared for the upgrade run, and
 # op-r3-inst, a fresh install of the round's own images from a release bundle built from the tree. The tiers
-# that need them run in the order the plan names; the owner key the acceptance run needs is the input OP_API_KEY.
+# that need them run in the order the plan names; each install gets an owner key made through its own CLI and routes
+# (keys/<project>/, round_owner_key.py), never taken from the inputs file.
 
-V070_BASE=4900
-INST_BASE=4700
-V070_URL=http://127.0.0.1:$((V070_BASE + 3))
-INST_URL=http://127.0.0.1:$((INST_BASE + 3))
-INST_CW_URL=https://localhost:$((INST_BASE + 584))
+# The port blocks are chosen by the preflight among free ones and kept in <out>/.bases (round_preflight.sh); these are the
+# values of a plan that touches nothing.
+V070_BASE=${V070_BASE:-4900}
+INST_BASE=${INST_BASE:-4700}
+v070_url() { printf 'http://127.0.0.1:%s' "$((V070_BASE + 3))"; }
+inst_url() { printf 'http://127.0.0.1:%s' "$((INST_BASE + 3))"; }
+inst_cw_url() { printf 'https://localhost:%s' "$((INST_BASE + 584))"; }
 INST_DIR() { printf '%s/inst/%s' "$OUT" "$1"; }
+# Where the 0.7.0 install and the fresh one put the engine: GPU 0, then GPU 2 (plan 20 section 5.2), by --gpu-plan
+# (setup-openprocessor.sh --help; the installer places the services itself without it).
+V070_GPU=0
+INST_GPU=2
 
-_coco_sample() {
-    step_sh coco-sample 1800 '[[ -d data/samples/coco_va ]] || python3 scripts/datasets/fetch_coco_subset.py --out data/samples/coco_va'
+# The installs run the round's own images, which carry the namespace op-local: in tag mode the installer asks for
+# OP_IMAGE_REPO/<image>:<tag> and OP_IMAGE_REPO defaults to the published namespace (setup-openprocessor.sh, apply_image_pins).
+LOCAL_REPO=op-local
+
+# needs_install NAME: does a selected tier need that install?
+needs_install() {
+    local tier
+    while IFS= read -r tier; do
+        tier_selected "$tier" || continue
+        tier_get "$tier" needs | grep -qx "install:$1" && return 0
+    done < <(tier_names)
+    return 1
+}
+
+# install_alive PROJECT URL: a resumed stage keeps an install that is up and answers (a second `--prepare-only` needs an
+# empty folder and a second install would stop the first).
+install_alive() {
+    [[ $DRY == 1 ]] && return 1
+    [[ -e $OUT/.up/$1 ]] && curl -fsS --max-time 20 "$2/health" > /dev/null 2>&1
+}
+
+_inst_down_text() {
+    printf '[[ -d %q ]] || exit 0; cd %q; docker compose -p %s down -v --remove-orphans' "$2" "$2" "$1"
 }
 
 # The release assets of the tree (the installer, the manifest, SHA256SUMS), unpinned because the images are the
-# round's local tags (scripts/release/build_deploy_bundle.sh, ALLOW_UNPINNED_LOCK for local proof builds).
+# round's local tags (scripts/release/build_deploy_bundle.sh, ALLOW_UNPINNED_LOCK for local proof builds). Built once.
 _release_bundle() {
-    stepn bundle 900 env ALLOW_UNPINNED_LOCK=1 scripts/release/build_deploy_bundle.sh "v$(< "$ROOT/VERSION")" . "$OUT/release"
+    step_sh bundle 900 "[[ -e '$OUT/release/SHA256SUMS' ]] || ALLOW_UNPINNED_LOCK=1 scripts/release/build_deploy_bundle.sh v$(< "$ROOT/VERSION") . '$OUT/release'"
 }
 
 _installer_args() {
-    printf -- '--release-dir %s --version v%s --image-tag %s' "$OUT/release" "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG"
+    printf -- '--release-dir %s --version v%s --image-tag %s --gpu-plan engine=%s' "$OUT/release" "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$INST_GPU"
 }
 
 _setup_v070() {
+    register_down inst-op-r3-v070 "$(_inst_down_text op-r3-v070 "$(INST_DIR v070)")"
+    if install_alive op-r3-v070 "$(v070_url)"; then
+        echo "op-r3-v070 is up already: kept" >> "$OUT/$CUR_TIER.log"
+        return 0
+    fi
     stepn prepare 3600 scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--port-base $V070_BASE" --base-url "$V070_URL" --project r3-up \
-        --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
+        --old-install-args "--footprint tiny --tiers core,cropwright,curation --port-base $V070_BASE --gpu-plan engine=$V070_GPU" \
+        --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
 }
 
 _setup_fresh() {
-    stepn install 5400 "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" --project op-r3-inst \
-        --port-base "$INST_BASE" --executor rust --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" \
-        --image-tag "$ROUND_IMAGE_TAG"
+    register_down inst-op-r3-inst "$(_inst_down_text op-r3-inst "$(INST_DIR fresh)")"
+    if install_alive op-r3-inst "$(inst_url)"; then
+        echo "op-r3-inst is up already: kept" >> "$OUT/$CUR_TIER.log"
+        return 0
+    fi
+    stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --gpu-plan "engine=$INST_GPU" \
+        --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+}
+
+# The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
+# keys/<project>/ (mode 600): owner.key, owner.email, owner.password (round_owner_key.py).
+_owner_key() {
+    local project=$1 dir=$2 url=$3
+    stepn key 900 "$PY" scripts/test/lib/round_owner_key.py --base-url "$url" --out-dir "$(keys_dir "$project")" \
+        --setup-cmd "$dir/openprocessor" user setup-link
+}
+
+_key_v070() { _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)"; }
+_key_fresh() { _owner_key op-r3-inst "$(INST_DIR fresh)" "$(inst_url)"; }
+
+# with_key PROJECT CMD...: script text that puts the owner key of the project into OP_API_KEY from its file when the
+# step runs, so the key is in no command line, log or plan.
+with_key() {
+    local project=$1
+    shift
+    printf 'export OP_API_KEY="$(< %q)"; exec %s' "$(keys_dir "$project")/owner.key" "$(printf '%q ' "$@")"
 }
 
 tier_py_differential() {
-    local junit
+    local junit expr keys_ref keys_cand
     junit="$OUT/$(tier_get py-differential junit)"
-    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-differential "$OUT" tests/differential/test_stacks.py -m "$(tier_get py-differential select)"
-    step pytest 7200 env "OP_DIFF_REFERENCE_URL=$V070_URL" "OP_DIFF_CANDIDATE_URL=$INST_URL" \
-        "$PY" -m pytest tests/differential/test_stacks.py -q --no-cov -rs -p no:cacheprovider \
-        -m "$(tier_get py-differential select)" --junitxml="$junit"
+    expr=$(tier_get py-differential select)
+    keys_ref=$(keys_dir op-r3-v070)/owner.key
+    keys_cand=$(keys_dir op-r3-inst)/owner.key
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-differential "$OUT" tests/differential/test_stacks.py -m "$expr"
+    step_sh pytest 7200 "export OP_DIFF_REFERENCE_KEY=\"\$(< $(printf '%q' "$keys_ref"))\" OP_DIFF_CANDIDATE_KEY=\"\$(< $(printf '%q' "$keys_cand"))\" OP_DIFF_REFERENCE_URL=$(v070_url) OP_DIFF_CANDIDATE_URL=$(inst_url); exec \"$PY\" -m pytest tests/differential/test_stacks.py -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
 }
 
-# The scripted acceptance run, every phase required (--strict: an optional phase that fails fails the run).
+# The scripted acceptance run, every phase required (--strict: an optional phase that fails fails the run). Its report
+# becomes JUnit, one case per phase (round_junit.py --acceptance): a phase that skipped itself is a skipped case, which the
+# verdict does not accept. The phases that cannot apply to this install are left out by name, here and nowhere else:
+# the three upgrade phases are the other tier's, and the installer phases would re-run, repair and uninstall the install the
+# browser tiers use next (the installer itself is exercised by installs-fresh, install-trt and the upgrade tier).
+ACCEPTANCE_OMIT_FRESH=upgrade_seed,upgrade_layout,upgrade_carry,installer_rerun,installer_repair,installer_upgrade,installer_uninstall
+_acceptance_flags() {
+    printf '%s\n' --with-library --exclude-class person
+    [[ -n $(input_value OP_R3_VIDEO_DIR) ]] && printf '%s\n' --video-dir "$(input_value OP_R3_VIDEO_DIR)"
+    [[ -n $(input_value OP_R3_VLM_ID) ]] && printf '%s\n' --vlm-switch-id "$(input_value OP_R3_VLM_ID)"
+    [[ -n $(input_value OP_R3_METRICS_URL) ]] && printf '%s\n' --api-metrics-url "$(input_value OP_R3_METRICS_URL)"
+    return 0
+}
+
 tier_acceptance() {
-    stepn acceptance 14400 scripts/release/acceptance_run.sh --strict --base-url "$INST_URL" --project-name op-r3-inst \
-        --install-dir "$(INST_DIR fresh)" --models-dir "$(INST_DIR fresh)/models" --project acc-r3 \
-        --images-dir data/samples/coco_va --report "$OUT/acceptance.json"
-    junit_steps
+    local -a flags=()
+    mapfile -t flags < <(_acceptance_flags)
+    step_sh acceptance 14400 "$(with_key op-r3-inst scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$(inst_url)" \
+        --project-name op-r3-inst --install-dir "$(INST_DIR fresh)" --models-dir "$(INST_DIR fresh)/models" --project acc-r3 \
+        --images-dir data/samples/coco_va --layout home "${flags[@]}" --report "$OUT/acceptance.json")"
+    _acceptance_junit "$OUT/acceptance.json" "$ACCEPTANCE_OMIT_FRESH"
 }
 
 # The upgrade of the prepared 0.7.0 install to the round's build, then the same run.
 tier_acceptance_upgrade() {
-    stepn acceptance 14400 scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 --base-url "$V070_URL" \
-        --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
-        --project acc-r3-up --images-dir data/samples/coco_va --installer-args "$(_installer_args)" \
-        --report "$OUT/acceptance-upgrade.json"
-    junit_steps
+    local -a flags=()
+    mapfile -t flags < <(_acceptance_flags)
+    step_sh acceptance 14400 "$(with_key op-r3-v070 env "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
+        --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
+        --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 "${flags[@]}" \
+        --installer-args "$(_installer_args)" --report "$OUT/acceptance-upgrade.json")"
+    _acceptance_junit "$OUT/acceptance-upgrade.json" ""
+}
+
+# _acceptance_junit REPORT OMIT: the report as the tier's JUnit file; a run that wrote no report leaves no file (NOT RUN).
+_acceptance_junit() {
+    [[ $DRY == 1 ]] && return 0
+    [[ -f $1 ]] || return 0
+    "$PY" "$ROOT/scripts/test/lib/round_junit.py" --out "$OUT/$(tier_get "$CUR_TIER" junit)" --suite "$CUR_TIER" \
+        --acceptance "$1" ${2:+--omit "$2"}
 }
 
 # The installer again on the fresh install with the TensorRT executor (engines built on the card), then health.
 tier_install_trt() {
-    stepn reinstall 14400 "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" --project op-r3-inst \
-        --port-base "$INST_BASE" --executor tensorrt --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" \
-        --image-tag "$ROUND_IMAGE_TAG"
-    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$INST_URL/health"
+    stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --gpu-plan "engine=$INST_GPU" \
+        --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/health"
     junit_steps
 }
 
 # The browser tiers against the fresh install's Cropwright, with the e2e venv scripts/run-e2e.mjs makes.
 _fe_live() {
-    local expr=$1 junit=$2
-    shift 2
+    local tier=$1 expr=$2 junit=$3
+    shift 3
+    fe_collect_ids "$tier" "$expr" "$@"
     CUR_DIR="$ROOT/frontend"
-    step pytest 7200 env "OP_CROPWRIGHT_LIVE_URL=$INST_CW_URL" "OP_BASE_URL=$INST_URL" \
-        e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit"
+    step_sh pytest 7200 "$(with_key op-r3-inst env "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
+        e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit")"
 }
 
-tier_fe_live() { _fe_live "$(tier_get fe-live select)" "$(tier_get fe-live junit)" e2e/live; }
+tier_fe_live() { _fe_live fe-live "$(tier_get fe-live select)" "$(tier_get fe-live junit)" e2e/live; }
 # the passkey tier has its own row of the accounts kit (fe-passkeys)
 tier_fe_live_writes() {
-    _fe_live "$(tier_get fe-live-writes select)" "$(tier_get fe-live-writes junit)" e2e/live \
+    _fe_live fe-live-writes "$(tier_get fe-live-writes select)" "$(tier_get fe-live-writes junit)" e2e/live \
         --ignore=e2e/live/test_passkeys_live.py
 }
 
-# Chromium's virtual authenticator needs https; the kit makes the people the passkey test signs in as (row
-# bootstrap) and runs frontend/e2e/live/test_passkeys_live.py, whose JUnit file PYTEST_ADDOPTS asks for.
+# Chromium's virtual authenticator needs https; the kit signs in as the owner the round made (keys/op-r3-inst/owner.email
+# and owner.password: the owner is set up already, so the kit has no setup link to use) and runs
+# frontend/e2e/live/test_passkeys_live.py, whose JUnit file PYTEST_ADDOPTS asks for.
 tier_fe_passkeys() {
-    step accounts-kit 3600 env "PYTEST_ADDOPTS=--junitxml=$OUT/$(tier_get fe-passkeys junit)" "$PY" scripts/bench/accounts_eval.py \
-        --work "$OUT/accounts" --compose-project op-r3-inst --install-dir "$(INST_DIR fresh)" \
-        --app-url "$INST_CW_URL" --origin "$INST_CW_URL" --row bootstrap --row passkeys
+    local keys
+    keys=$(keys_dir op-r3-inst)
+    step_sh accounts-kit 3600 "export PYTEST_ADDOPTS=--junitxml=$(printf '%q' "$OUT/$(tier_get fe-passkeys junit)"); exec \"$PY\" scripts/bench/accounts_eval.py --work $(printf '%q' "$OUT/accounts") --compose-project op-r3-inst --install-dir $(printf '%q' "$(INST_DIR fresh)") --app-url $(inst_cw_url) --origin $(inst_cw_url) --owner-email \"\$(< $(printf '%q' "$keys/owner.email"))\" --owner-password-file $(printf '%q' "$keys/owner.password") --row bootstrap --row passkeys"
 }
 
 # Two stages with the coordinator between them: prepare writes one contact sheet per cluster; a hosted model reads
 # each sheet and writes <run>/verdicts/<sheet>.json (the stand-in for the person); apply clicks the verdicts and
-# trains (frontend/e2e/live/test_ui_label_train.py). `--ui-stage prepare|apply` runs one; a full run prepares and
-# leaves the tier NOT RUN until apply has run.
+# trains (frontend/e2e/live/test_ui_label_train.py). `--ui-stage prepare|apply` runs one; a full run prepares, leaves
+# the tier NOT RUN and the installs up (.keep-installs) until the apply stage has run; a run of the apply stage (--only
+# fe-ui-acceptance --ui-stage apply, then --phase 4 for the verdict of the whole round) finds the installs up and takes
+# them down at its end.
+_ui_stage() {
+    local stage=$1 run=$2 report=$3
+    step_sh "$stage" 7200 "$(with_key op-r3-inst env "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
+        OP_UI_ACCEPTANCE_RUN=r3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=$(input_value OP_UI_ACCEPTANCE_DATA_ROOT)" \
+        e2e/.venv/bin/pytest -c e2e/pytest.ini e2e/live/test_ui_label_train.py -m ui_acceptance -p no:cacheprovider -rs \
+        --junitxml="$report")"
+}
+
 tier_fe_ui_acceptance() {
     local run="$OUT/ui-acceptance" junit
     junit=$(tier_get fe-ui-acceptance junit)
+    fe_collect_ids fe-ui-acceptance ui_acceptance e2e/live/test_ui_label_train.py
     CUR_DIR="$ROOT/frontend"
     if [[ $DRY == 1 || $UI_STAGE != apply ]]; then
-        step prepare 7200 env "OP_CROPWRIGHT_LIVE_URL=$INST_CW_URL" "OP_BASE_URL=$INST_URL" OP_UI_ACCEPTANCE_STAGE=prepare \
-            OP_UI_ACCEPTANCE_RUN=r3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=${OP_UI_ACCEPTANCE_DATA_ROOT:-}" \
-            e2e/.venv/bin/pytest -c e2e/pytest.ini e2e/live/test_ui_label_train.py -m ui_acceptance -p no:cacheprovider -rs \
-            --junitxml="$OUT/fe-ui-acceptance.prepare.xml"
+        _ui_stage prepare "$run" "$OUT/fe-ui-acceptance.prepare.xml"
     fi
     if [[ $DRY == 1 || $UI_STAGE == apply ]]; then
-        step apply 7200 env "OP_CROPWRIGHT_LIVE_URL=$INST_CW_URL" "OP_BASE_URL=$INST_URL" OP_UI_ACCEPTANCE_STAGE=apply \
-            OP_UI_ACCEPTANCE_RUN=r3 "OP_UI_ACCEPTANCE_DIR=$run" \
-            e2e/.venv/bin/pytest -c e2e/pytest.ini e2e/live/test_ui_label_train.py -m ui_acceptance -p no:cacheprovider -rs \
-            --junitxml="$OUT/fe-ui-acceptance.apply.xml"
+        _ui_stage apply "$run" "$OUT/fe-ui-acceptance.apply.xml"
         if [[ $DRY != 1 ]]; then
             "$PY" "$ROOT/scripts/test/lib/round_junit.py" --out "$OUT/$junit" --suite fe-ui-acceptance \
                 --merge "$OUT/fe-ui-acceptance.prepare.xml" "$OUT/fe-ui-acceptance.apply.xml"
+            rm -f "$OUT/.keep-installs"
         fi
     elif [[ $DRY != 1 ]]; then
-        echo "pending: the verdicts of the sheets in $run/pending are written by the coordinator; then run --only fe-ui-acceptance --ui-stage apply --out $OUT" >> "$OUT/$CUR_TIER.log"
+        : > "$OUT/.keep-installs"
+        echo "pending: the verdicts of the sheets in $run/pending are written by the coordinator; then run --only fe-ui-acceptance --ui-stage apply --out $OUT, and --phase 4 --out $OUT for the verdict of the whole round" >> "$OUT/$CUR_TIER.log"
         TIER_RC=4
     fi
 }
 
-_inst_stage_prepare() {
-    _coco_sample
-    _release_bundle
-}
+_inst_stage_prepare() { _release_bundle; }
 
-_inst_stage_down() {
-    local name
-    for name in v070 fresh; do
-        stepn "down-$name" 900 "$(INST_DIR "$name")/openprocessor" stop
-        mark_down "op-r3-$name"
-    done
-}
-
+# Which installs this round needs, and a bundle for them; each stage keeps an install that is up already.
 track_inst() {
     local any=0 t
     for t in py-differential acceptance acceptance-upgrade install-trt fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
@@ -148,8 +230,14 @@ track_inst() {
     done
     ((any == 1)) || return 0
     stage_run installs-prepare _inst_stage_prepare
-    stage_run installs-v070 _setup_v070 op-r3-v070
-    stage_run installs-fresh _setup_fresh op-r3-inst
+    if needs_install op-r3-v070; then
+        stage_run installs-v070 _setup_v070 op-r3-v070
+        stage_run installs-v070-key _key_v070
+    fi
+    if needs_install op-r3-inst; then
+        stage_run installs-fresh _setup_fresh op-r3-inst
+        stage_run installs-fresh-key _key_fresh
+    fi
     tier_run py-differential
     tier_run acceptance
     tier_run fe-live
@@ -158,5 +246,4 @@ track_inst() {
     tier_run fe-ui-acceptance
     tier_run acceptance-upgrade
     tier_run install-trt
-    stage_run installs-down _inst_stage_down
 }

@@ -141,7 +141,7 @@ def test_only_runs_the_tier_and_the_builds_it_needs(sandbox: Path) -> None:
     done = run_round(sandbox, '--dry-run', '--only', 'rust-db', check_returncode=True)
     assert tier_headers(done.stdout) == ['rust-db']
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert sorted(built) == ['archive-db', 'archive-postgres-image']
+    assert sorted(built) == ['archive-cpu', 'archive-postgres-image', 'images']
 
 
 def test_only_a_tier_with_no_build_has_no_phase_0(sandbox: Path) -> None:
@@ -155,7 +155,8 @@ def test_a_stack_tier_brings_its_stack_up_and_down(sandbox: Path) -> None:
     order = [ln for ln in out.splitlines() if ln.startswith(('== stage ', '== tier '))]
     assert order == [
         '== stage stack-s3-up',
-        '== tier py-live-s3 (track stack-live, needs: images,harness:op-r3-s3)',
+        '== stage stack-s3-key',
+        '== tier py-live-s3 (track stack-live, needs: images,harness:op-r3-s3,owner-key:op-r3-s3)',
         '== stage stack-s3-down',
     ]
 
@@ -344,3 +345,247 @@ def test_a_round_without_a_cargo_cache_folder_stops(sandbox: Path) -> None:
     done = run_round(sandbox, '--dry-run', cargo_root=False)
     assert done.returncode == 3
     assert 'op.cargoScratch' in done.stderr
+
+
+# -- the findings of the review of the pass-3 runner (each test is red on the runner it was written against) ----------
+
+
+def plan_lines(plan: str, tier: str) -> list[str]:
+    return [ln for ln in command_lines(plan) if ln.startswith(f'[{tier}] ')]
+
+
+def test_the_rust_ids_are_listed_with_the_profile_and_the_extract_folder_of_the_run(
+    full_plan: str,
+) -> None:
+    """B5: `cargo nextest list` without the profile ignores its default-filter and lists tests the tier never runs."""
+    for tier in ROUND_TIERS:
+        if tier['kind'] != 'nextest':
+            continue
+        profile = tier['select'].removeprefix('profile=').split()[0]
+        ids = next(ln for ln in plan_lines(full_plan, tier['name']) if '] ids:' in ln)
+        plain = ids.replace('\\', '').replace("'", '')
+        assert f'--profile {profile}' in plain, tier['name']
+        assert 'filter-match' in plain
+        assert '--extract-to' in plain
+
+
+def test_the_rust_run_unpacks_into_the_round_folder_and_reports_every_test(full_plan: str) -> None:
+    """S12: nextest unpacks into /tmp (the root disk) unless told; --no-fail-fast lets every test report."""
+    for tier in ('rust-db', 'rust-host', 'rust-host-data', 'rust-s3'):
+        run = next(ln for ln in plan_lines(full_plan, tier) if '] nextest:' in ln)
+        assert '--extract-to' in run
+        assert '--no-fail-fast' in run
+
+
+def test_the_cpu_side_is_one_archive_built_once_with_every_cpu_feature(full_plan: str) -> None:
+    """S9: five archives compiled five feature sets of the same crates."""
+    archives = [
+        ln for ln in full_plan.splitlines() if ' archive-' in ln and 'nextest archive' in ln
+    ]
+    names = sorted(ln.split(']')[0].removeprefix('[build-archive-') for ln in archives)
+    assert names == ['cpu', 'gpu']
+    cpu = next(ln for ln in archives if 'archive-cpu' in ln)
+    features = {
+        f
+        for t in ROUND_TIERS
+        if t['kind'] == 'nextest'
+        for f in t['select'].partition('features=')[2].split()[:1]
+        for f in f.split(',')
+        if f
+    }
+    assert features
+    for feature in features:
+        assert feature in cpu
+
+
+def test_the_postgres_image_is_tagged_from_the_built_one_not_built_again(full_plan: str) -> None:
+    assert 'docker tag op-local/openprocessor-postgres:9.9.9-r3-' in full_plan
+    assert 'openprocessor-postgres:test' in full_plan
+    assert 'make postgres-image' not in full_plan.replace('\\', '')
+    assert 'make -o postgres-image test-seed-server' in full_plan.replace('\\', '')
+
+
+def test_phase_0_collects_the_universe_the_verdict_compares_the_tiers_with(full_plan: str) -> None:
+    """B6: the round itself proves that every test is in a tier."""
+    assert 'gate_collect_ids.sh universe-pytest' in full_plan.replace('\\', '')
+    assert 'ids_universe-nextest.txt' in full_plan.replace('\\', '')
+    verdict = next(ln for ln in full_plan.splitlines() if ln.startswith('[verdict]'))
+    for option in ('--partition', '--status', '--stale'):
+        assert option in verdict
+
+
+def test_the_gpu_device_ids_are_those_of_the_packages_the_runner_runs() -> None:
+    runner = (SCRIPTS / 'gpu_device_tests.sh').read_text(encoding='utf-8')
+    packages = re.search(r'^packages=\(([^)]*)\)', runner, re.MULTILINE)
+    assert packages
+    stacks = (SCRIPTS / 'lib' / 'round_stacks.sh').read_text(encoding='utf-8')
+    listed = re.search(r'^GPU_DEVICE_PACKAGES=\(([^)]*)\)', stacks, re.MULTILINE)
+    assert listed
+    assert listed.group(1).split() == packages.group(1).split()
+
+
+def test_the_installs_ask_for_the_images_the_round_built(full_plan: str) -> None:
+    """B9: in tag mode the installer asks OP_IMAGE_REPO/<image>:<tag>, and OP_IMAGE_REPO defaults to the published namespace."""
+    for tier, label in (('install-trt', 'reinstall'), ('installs-fresh', 'install')):
+        line = next(ln for ln in command_lines(full_plan) if ln.startswith(f'[{tier}] {label}:'))
+        assert 'OP_IMAGE_REPO=op-local' in line
+    upgrade = next(ln for ln in command_lines(full_plan) if ln.startswith('[acceptance-upgrade] '))
+    assert 'OP_IMAGE_REPO=op-local' in upgrade
+    assert '--image-tag' in upgrade
+
+
+def test_every_install_names_its_card(full_plan: str) -> None:
+    """S8: GPU 0 for the 0.7.0 install, GPU 2 for the fresh one; without --gpu-plan the installer places the services."""
+    for tier, label in (
+        ('installs-fresh', 'install'),
+        ('install-trt', 'reinstall'),
+        ('installs-v070', 'prepare'),
+    ):
+        line = next(ln for ln in command_lines(full_plan) if ln.startswith(f'[{tier}] {label}:'))
+        assert '--gpu-plan' in line.replace('\\', '') or 'gpu-plan' in line, tier
+
+
+def test_each_install_and_stack_gets_an_owner_key_from_a_stage_not_from_the_inputs(
+    full_plan: str,
+) -> None:
+    """B8: one OP_API_KEY input cannot belong to installs the round creates itself."""
+    for tier in TIERS:
+        needs = tier.get('needs', [])
+        assert 'input:OP_API_KEY' not in needs, tier['name']
+        if tier['name'].startswith('py-live'):
+            assert any(n.startswith('owner-key:') for n in needs), tier['name']
+        if tier['name'] != 'install-trt':
+            for need in needs:
+                if need.startswith('install:'):
+                    assert f'owner-key:{need.removeprefix("install:")}' in needs, tier['name']
+    order = [ln for ln in full_plan.splitlines() if ln.startswith('== stage installs-')]
+    assert order == [
+        '== stage installs-prepare',
+        '== stage installs-v070',
+        '== stage installs-v070-key',
+        '== stage installs-fresh',
+        '== stage installs-fresh-key',
+    ]
+    assert 'round_owner_key.py --base-url http://127.0.0.1:' in full_plan
+    assert 'OP_API_KEY=' not in re.sub(r'OP_API_KEY="\\?\$', '', full_plan.replace('\\', ''))
+
+
+def test_the_differential_tier_sends_each_stacks_key(full_plan: str) -> None:
+    """B10: two stacks that both answer 401 agree."""
+    line = next(ln for ln in command_lines(full_plan) if ln.startswith('[py-differential] pytest:'))
+    assert 'OP_DIFF_REFERENCE_KEY' in line
+    assert 'OP_DIFF_CANDIDATE_KEY' in line
+
+
+def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(
+    full_plan: str,
+) -> None:
+    """S7: eight hours on the database track held phase 2 for the whole run, and 28,800 s is below 32,700 s."""
+    assert next(t for t in TIERS if t['name'] == 'db-scale')['round'] == 'scale'
+    line = next(ln for ln in command_lines(full_plan) if ln.startswith('[db-scale] gate:'))
+    bound = int(re.search(r'--kill-after=60 (\d+) ', line).group(1))  # type: ignore[union-attr]
+    parts = (7200, 14400, 3600, 7200, 300)
+    assert bound >= sum(parts)
+    core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
+    assert re.search(r'^DETACHED_TRACKS=\(scale mac\)', core, re.MULTILINE)
+
+
+def test_the_gate_script_bounds_are_the_ones_the_round_sums() -> None:
+    gate = (REPO / 'scripts' / 'validation' / 'ch2_gate.sh').read_text(encoding='utf-8')
+    found = re.search(
+        r'DEFAULT_TIMEOUT=\(\[seed\]=(\d+) \[rebuild\]=(\d+) \[load\]=(\d+) \[plans\]=(\d+) \[schema\]=(\d+)\)',
+        gate,
+    )
+    assert found
+    assert tuple(map(int, found.groups())) == (7200, 14400, 3600, 7200, 300)
+
+
+def test_every_stack_and_install_is_taken_down_by_a_recipe_the_round_wrote_before_it_started(
+    full_plan: str,
+) -> None:
+    """S1 and S2: the exit trap and phase 4 run the same recipes, so a failed `up` or an interrupt leaves nothing."""
+    for name in ('op-r3-live', 'op-r3-s3', 'op-r3-gpu', 'inst-op-r3-v070', 'inst-op-r3-inst'):
+        assert f'[cleanup] down-{name}:' in full_plan
+    assert 'down-op-r3-scale' not in full_plan
+    core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
+    assert 'register_down()' in core
+    stacks = (SCRIPTS / 'lib' / 'round_stacks.sh').read_text(encoding='utf-8')
+    assert stacks.index('register_down "$name"') < stacks.index('step_sh up 5400')
+
+
+def test_help_names_the_preflight(sandbox: Path) -> None:
+    assert '--preflight' in run_round(sandbox, '--help', check_returncode=True).stdout
+
+
+def test_a_playwright_tier_records_its_ids(full_plan: str) -> None:
+    for tier in ('fe-e2e', 'fe-live', 'fe-live-writes', 'fe-ui-acceptance'):
+        assert any(
+            '] collect-ids:' in ln and 'frontend/e2e/.venv' in ln
+            for ln in plan_lines(full_plan, tier)
+        ), tier
+
+
+def test_the_second_stage_of_the_ui_acceptance_run_finds_what_the_first_wrote(
+    full_plan: str,
+) -> None:
+    """S6: the apply stage re-runs the tier, and the first stage's report must survive its clean-up."""
+    core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
+    assert 'fe-ui-acceptance && $UI_STAGE == apply' in core
+    install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
+    assert '.keep-installs' in install
+
+
+# -- round_junit.py: the acceptance report as JUnit ---------------------------------------------------------------
+
+
+def test_an_acceptance_report_becomes_one_case_per_phase_and_a_skip_stays_a_skip(
+    tmp_path: Path,
+) -> None:
+    report = tmp_path / 'acceptance.json'
+    report.write_text(
+        '{"phases": ['
+        '{"name": "health", "status": "pass", "seconds": 1.5, "message": "ok"},'
+        '{"name": "video", "status": "skip", "seconds": 0, "message": "no --video-dir"},'
+        '{"name": "train", "status": "fail", "seconds": 9, "message": "no model"},'
+        '{"name": "upgrade_seed", "status": "skip", "seconds": 0, "message": "not an upgrade"}'
+        ']}'
+    )
+    out = tmp_path / 'acceptance.xml'
+    done = junit(
+        '--out',
+        str(out),
+        '--suite',
+        'acceptance',
+        '--acceptance',
+        str(report),
+        '--omit',
+        'upgrade_seed',
+    )
+    assert done.returncode == 0, done.stderr
+    root = ET.parse(out).getroot()
+    outcomes = {c.get('name'): [child.tag for child in c] for c in root.iter('testcase')}
+    assert outcomes == {'health': [], 'video': ['skipped'], 'train': ['failure']}
+    assert root.get('tests') == '3'
+    assert root.get('failures') == '1'
+
+
+def test_a_report_that_is_not_there_is_a_misuse_not_a_crash(tmp_path: Path) -> None:
+    done = junit(
+        '--out',
+        str(tmp_path / 'x.xml'),
+        '--suite',
+        't',
+        '--acceptance',
+        str(tmp_path / 'none.json'),
+    )
+    assert done.returncode == 2
+    assert 'unreadable' in done.stderr
+
+
+def test_a_missing_file_to_merge_is_a_misuse_not_a_crash(tmp_path: Path) -> None:
+    """The ios-screens tier merges two files; a traceback there left the tier without a file and without a reason."""
+    done = junit(
+        '--out', str(tmp_path / 'x.xml'), '--suite', 't', '--merge', str(tmp_path / 'gone.xml')
+    )
+    assert done.returncode == 2
+    assert 'missing or unreadable' in done.stderr
