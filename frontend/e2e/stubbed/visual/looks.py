@@ -1,0 +1,39 @@
+"""The two looks every browser screen is compared at, and the one way a test compares a screen.
+
+The comparison is `pytest-playwright-visual-snapshot` (`assert_snapshot`): a pixel is a difference when its
+colour distance exceeds `threshold` (pixelmatch, YIQ space), and any differing pixel fails the test. The
+references are committed under `__snapshots__/<test file>/<test>/`. A change that is wanted is accepted with
+`--update-snapshots` and the new pictures are reviewed in the diff before they are committed.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+
+WIDE = {'width': 1440, 'height': 900}
+NARROW = {'width': 430, 'height': 900}
+# One test per look: the id is the reference file's name part.
+LOOKS = pytest.mark.parametrize('look', [WIDE, NARROW], ids=['1440', '430'])
+# Per-pixel colour distance (0 to 1) above which a pixel differs: below the anti-aliasing noise of one
+# browser build, far below any change of a colour, a size or a word.
+THRESHOLD = 0.1
+
+
+# What moves by itself: the frame a video element shows and the spinners and bars of a running analysis.
+MOVING = ['video', '[role=progressbar]', '[data-testid=video-analysis-progress]', '.animate-spin']
+
+
+def settle(page) -> None:
+    """Fonts loaded, every video sized and two frames painted, so a picture is taken of a finished screen."""
+    page.evaluate('document.fonts.ready')
+    page.wait_for_function(
+        "[...document.querySelectorAll('video')].every(v => v.readyState >= 1 || v.error)"
+    )
+    page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+
+
+def compare(assert_snapshot, page, name: str) -> None:
+    """Settle the page, then compare it with the reference `name`, the moving parts masked."""
+    settle(page)
+    assert_snapshot(page, name=name, threshold=THRESHOLD, mask_elements=MOVING)
