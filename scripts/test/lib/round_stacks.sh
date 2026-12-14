@@ -76,17 +76,12 @@ _stack_pytest() {
 
 # -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
 
-# The packages the device runner (gpu_device_tests.sh `packages=`) runs; tests/scripts/test_round_sh.py holds this list
-# to the runner's, so the ids the verdict expects are those the runner runs.
-GPU_DEVICE_PACKAGES=(faces_rs frame_engine gpu_frame gpu_nn gpu_runtime gpu_track gpu_trt gpu_video ppocr_rs vit_rs yolors)
-
 # The device tests of the Rust engine on card 0 from the one all-features archive, with the inputs of the host
-# (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's). The ids are those of the runner's
-# packages under its profile with the ignored tests included (`--run-ignored all`, as the runner runs them).
+# (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's). The ids are those the runner runs:
+# its ignored card tests only, under its own filter (its packages less the carved-out writers), read from the runner so
+# the two cannot drift.
 tier_rust_gpu_device() {
-    local filter='' pkg
-    for pkg in "${GPU_DEVICE_PACKAGES[@]}"; do filter+="${filter:+ | }package(=$pkg)"; done
-    ids_nextest gpu gpu-device all "$filter"
+    ids_nextest gpu gpu-device only "$("$ROOT/scripts/test/gpu_device_tests.sh" --print-filter 2> /dev/null)"
     CUR_DIR=$ROOT
     step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
 }

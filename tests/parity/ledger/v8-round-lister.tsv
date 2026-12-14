@@ -1,0 +1,1 @@
+tests/scripts/test_round_sh.py::test_the_gpu_device_ids_are_those_of_the_packages_the_runner_runs	gone: the round no longer keeps its own GPU package list; tests/scripts/test_round_sh.py::test_the_gpu_device_ids_are_those_the_runner_runs checks it reads the runner's filter

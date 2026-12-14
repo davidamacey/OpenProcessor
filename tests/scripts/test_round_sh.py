@@ -414,14 +414,14 @@ def test_phase_0_collects_the_universe_the_verdict_compares_the_tiers_with(full_
         assert option in verdict
 
 
-def test_the_gpu_device_ids_are_those_of_the_packages_the_runner_runs() -> None:
-    runner = (SCRIPTS / 'gpu_device_tests.sh').read_text(encoding='utf-8')
-    packages = re.search(r'^packages=\(([^)]*)\)', runner, re.MULTILINE)
-    assert packages
+def test_the_gpu_device_ids_are_those_the_runner_runs() -> None:
+    """The lister reads the runner's own filter and lists only the ignored card tests it runs."""
     stacks = (SCRIPTS / 'lib' / 'round_stacks.sh').read_text(encoding='utf-8')
-    listed = re.search(r'^GPU_DEVICE_PACKAGES=\(([^)]*)\)', stacks, re.MULTILINE)
-    assert listed
-    assert listed.group(1).split() == packages.group(1).split()
+    body = stacks[stacks.index('tier_rust_gpu_device() {') :]
+    body = body[: body.index('\n}\n')]
+    assert 'ids_nextest gpu gpu-device only' in body
+    assert 'gpu_device_tests.sh" --print-filter' in body
+    assert 'GPU_DEVICE_PACKAGES' not in stacks
 
 
 def test_the_installs_ask_for_the_images_the_round_built(full_plan: str) -> None:
