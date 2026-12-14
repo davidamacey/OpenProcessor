@@ -16,4 +16,6 @@ Regenerate after editing a source file: `scripts/release/render_cloud_init.py` (
 
 Dependency: `first-boot.sh` passes `--footprint` to the installer, which lane `c-dep8` adds. Until that lane is merged the installer rejects the flag.
 
-Not built here (needs an AWS account, or is a later lane): the AWS Packer template and AMIs, the CloudFormation launch-stack template and its S3 bucket, the Caddy HTTPS edge (`docker-compose.edge.yml`), the Cropwright "Setting up" page and the `models` row counts of `GET /curation/system/status`, the store manifest generator (`scripts/release/render_store_manifests.py`) and `.github/workflows/cloud-images.yml`.
+Not built here (needs an AWS account, or is a later lane): the AWS AMI itself (its Packer template exists), the CloudFormation launch-stack template and its S3 bucket, the Caddy HTTPS edge (`docker-compose.edge.yml`), the Cropwright "Setting up" page and the `models` row counts of `GET /curation/system/status` and the store manifest generator (`scripts/release/render_store_manifests.py`).
+
+The manual workflow `.github/workflows/cloud-images.yml` (dispatch only, never on push) validates the templates and, with `build=true` and the repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or `DIGITALOCEAN_TOKEN` set by the owner, runs the build.

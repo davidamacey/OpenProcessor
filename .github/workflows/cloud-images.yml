@@ -1,0 +1,66 @@
+name: Cloud images
+
+# Manual only: a push never builds or spends anything. `validate` needs no credentials; `build` runs only
+# when the owner dispatches it with build=true and has set the repository secrets (never in a file).
+# Packer: https://developer.hashicorp.com/packer/docs/commands/validate
+
+on:
+  workflow_dispatch:
+    inputs:
+      vendor:
+        description: Image to build
+        type: choice
+        options: [aws, digitalocean]
+        required: true
+      version:
+        description: OpenProcessor release to install, X.Y.Z without the v
+        required: true
+      build:
+        description: Run packer build (costs money; needs the secrets)
+        type: boolean
+        default: false
+      base_image:
+        description: DigitalOcean GPU base image slug (digitalocean only)
+        required: false
+      droplet_size:
+        description: DigitalOcean GPU size slug (digitalocean only)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-packer@v3
+      - name: Format and syntax
+        run: scripts/deploy/validate_packer_templates.sh
+
+  build:
+    if: inputs.build
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-packer@v3
+      - name: Build
+        env:
+          VENDOR: ${{ inputs.vendor }}
+          VERSION: ${{ inputs.version }}
+          BASE_IMAGE: ${{ inputs.base_image }}
+          DROPLET_SIZE: ${{ inputs.droplet_size }}
+        run: |
+          packer init "deploy/cloud/${VENDOR}"
+          if [[ "${VENDOR}" == digitalocean ]]; then
+            packer build -var "openprocessor_version=${VERSION}" -var "base_image=${BASE_IMAGE}" \
+              -var "droplet_size=${DROPLET_SIZE}" deploy/cloud/digitalocean
+          else
+            packer build -var "openprocessor_version=${VERSION}" deploy/cloud/aws
+          fi
