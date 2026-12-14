@@ -1,2 +1,1 @@
 # path	uncovered sites	reason (see check_plan_coverage.py)
-src/db/repos/state.py	1	no test under tests/db names these sites yet; exact coverage is the app_explain sink report of the test wave (plan 18 section 10.4)
