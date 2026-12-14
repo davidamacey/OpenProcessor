@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import _app_plan
-import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import connect, plan_of
 
 
 pytestmark = pytest.mark.db
@@ -18,8 +17,8 @@ def test_an_explained_statement_is_covered_and_one_only_executed_is_not(
 ) -> None:
     seen: list[dict[str, str]] = []
     monkeypatch.setattr(_app_plan, 'COVERAGE_SINK', seen)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        app_explain(conn, 'EXPLAIN SELECT 1 AS explained')
+    with connect(pg) as conn:
+        plan_of(conn, 'SELECT 1 AS explained')
         conn.execute('SELECT 2 AS executed_only').fetchall()
     assert [r['text'] for r in seen] == ['SELECT 1 AS explained']
     assert 'test_an_explained_statement_is_covered' in seen[0]['node']

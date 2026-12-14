@@ -7,8 +7,8 @@ import uuid
 import _cluster_world as cw
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_project
+from _site_plan import assert_plan, connect, plan_of
 
 from src.db.repos import sum_compact
 from src.db.session import async_session_factory, project_tx
@@ -76,7 +76,7 @@ async def test_a_fill_leaves_no_pending_delta_and_a_card_per_cluster(pg_env) -> 
 
 def test_one_clusters_pending_deltas_are_read_by_the_partial_index_at_size(pg_env) -> None:
     """``ix_sum_deltas_cluster`` is partial on ``partition_id IS NOT NULL``: a probe carries the same predicate."""
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+    with connect(pg_env) as conn:
         project = make_project(conn, f'cx-{uuid.uuid4().hex[:8]}')
         conn.execute(
             "INSERT INTO sum_deltas (project_id, kind, source, n) SELECT %s, 1, 'x', 1 "
@@ -84,14 +84,10 @@ def test_one_clusters_pending_deltas_are_read_by_the_partial_index_at_size(pg_en
             (project,),
         )
         conn.execute('ANALYZE sum_deltas')
-        plan = '\n'.join(
-            r[0]
-            for r in app_explain(
-                conn,
-                'EXPLAIN SELECT sum(n) FROM sum_deltas WHERE partition_id = %s AND cluster_uid = %s '
-                'AND kind = 7 AND partition_id IS NOT NULL',
-                (uuid.uuid4(), uuid.uuid4()),
-            )
+        plan = plan_of(
+            conn,
+            'SELECT sum(n) FROM sum_deltas WHERE partition_id = :partition AND cluster_uid = :uid '
+            'AND kind = 7 AND partition_id IS NOT NULL',
+            {'partition': uuid.uuid4(), 'uid': uuid.uuid4()},
         )
-    assert 'Seq Scan on sum_deltas' not in plan, plan
-    assert 'ix_sum_deltas_cluster' in plan, plan
+    assert_plan(plan, ('ix_sum_deltas_cluster',), never_scanned=('sum_deltas',))

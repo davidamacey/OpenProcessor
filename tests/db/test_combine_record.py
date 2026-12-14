@@ -9,14 +9,13 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project, seed_item_rows, seed_photos
+from _site_plan import assert_plan, plan_of
 from _storage_seed import analyser
 from fixtures.job_rows import sql
 from fixtures.seed_cache import Seed, seed_handle
 from projects.combine.world import RecordWorld
 from sqlalchemy import text
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError
 
 from src.db.repos import combine_reads as reads
@@ -31,7 +30,7 @@ from src.services.projects.combine import source
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
     from pathlib import Path
 
 ROWS = 100_000
@@ -386,21 +385,6 @@ def _seed_results(conn: Any, project: uuid.UUID, det: int) -> None:
         conn.execute(statement + photos, (det, project))
 
 
-def _plan(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    rows = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
-def _indexed(plan: str, indexes: Sequence[str], *tables: str) -> None:
-    """The plan names one of ``indexes`` and reads none of ``tables`` in full."""
-    assert any(name in plan for name in indexes), (indexes, plan)
-    for table in tables:
-        assert f'Seq Scan on {table}' not in plan, plan
-
-
 def _leading(conn: Any, table: str, column: str) -> list[str]:
     """The indexes of ``table`` led by ``column``, or by ``project_id`` then ``column`` (the project
     predicate every statement also names): the keys a keyed read can use; the plan must name one."""
@@ -430,40 +414,44 @@ def _page(big: Any, project: uuid.UUID) -> tuple[list[int], list[int]]:
 
 
 def test_r1_a_source_page_walks_the_photo_key_index(big: Any) -> None:
-    plan = _plan(big.conn, reads.source_photos_statement(big.a, big.photo_floor + 5000, PAGE))
+    plan = plan_of(big.conn, reads.source_photos_statement(big.a, big.photo_floor + 5000, PAGE))
     # The two projects' keys alternate, so only ``ix_photos_project_photo`` serves the page.
-    _indexed(plan, ['ix_photos_project_photo'], 'photos')
+    assert_plan(plan, ('ix_photos_project_photo',), never_scanned=('photos',))
 
 
 def test_r2_the_pages_items_use_the_photo_key_index(big: Any) -> None:
     photos, _items = _page(big, big.a)
-    plan = _plan(big.conn, reads.items_of_photos_statement(big.a, photos))
-    _indexed(plan, ['ix_items_photo_key'], 'items')
+    plan = plan_of(big.conn, reads.items_of_photos_statement(big.a, photos))
+    assert_plan(plan, ('ix_items_photo_key',), never_scanned=('items',))
 
 
 def test_r2s_the_pages_item_states_use_the_photo_rank_index(big: Any) -> None:
     photos, _items = _page(big, big.a)
-    plan = _plan(big.conn, reads.item_states_of_photos_statement(big.a, photos))
-    _indexed(plan, ['ix_item_state_photo_rank'], 'item_state')
+    plan = plan_of(big.conn, reads.item_states_of_photos_statement(big.a, photos))
+    assert_plan(plan, ('ix_item_state_photo_rank',), never_scanned=('item_state',))
 
 
 def test_r3_the_pages_claims_use_the_photo_index(big: Any) -> None:
     photos, _items = _page(big, big.a)
-    plan = _plan(big.conn, _OF_PHOTOS.bindparams(photos=photos))
-    _indexed(plan, ['ix_claims_photo'], 'claims')
+    plan = plan_of(big.conn, _OF_PHOTOS.bindparams(photos=photos))
+    assert_plan(plan, ('ix_claims_photo',), never_scanned=('claims',))
 
 
 def test_r3p_and_r5_the_provenance_of_a_set_uses_the_source_key(big: Any) -> None:
     photos, _items = _page(big, big.a)
     statement = provenance_of_photos_statement(big.a, photos, kinds=('import', 'combine'))
-    _indexed(_plan(big.conn, statement), ['uq_photo_provenance_source'], 'photo_provenance')
+    assert_plan(
+        plan_of(big.conn, statement),
+        ('uq_photo_provenance_source',),
+        never_scanned=('photo_provenance',),
+    )
 
 
 @pytest.mark.parametrize('table', list(reads.ITEM_RESULT_MODELS))
 def test_r6_each_result_table_is_read_by_a_key_led_by_item_key(big: Any, table: str) -> None:
     _photos, items = _page(big, big.a)
-    plan = _plan(big.conn, reads.item_result_statement(table, big.a, items))
-    _indexed(plan, _leading(big.conn, table, 'item_key'), table)
+    plan = plan_of(big.conn, reads.item_result_statement(table, big.a, items))
+    assert_plan(plan, ('|'.join(_leading(big.conn, table, 'item_key')),), never_scanned=(table,))
 
 
 def test_r6_box_texts_are_read_by_a_key_led_by_box_key(big: Any) -> None:
@@ -474,8 +462,10 @@ def test_r6_box_texts_are_read_by_a_key_led_by_box_key(big: Any) -> None:
             (big.a,),
         )
     ]
-    plan = _plan(big.conn, reads.box_text_statement(big.a, boxes))
-    _indexed(plan, _leading(big.conn, 'box_texts', 'box_key'), 'box_texts')
+    plan = plan_of(big.conn, reads.box_text_statement(big.a, boxes))
+    assert_plan(
+        plan, ('|'.join(_leading(big.conn, 'box_texts', 'box_key')),), never_scanned=('box_texts',)
+    )
 
 
 @pytest.mark.parametrize(
@@ -490,39 +480,39 @@ def test_r7_and_r8_a_photos_rows_are_read_by_the_primary_key(
     big: Any, table: str, statement: Any
 ) -> None:
     photos, _items = _page(big, big.a)
-    plan = _plan(big.conn, statement(big.a, photos))
-    _indexed(plan, _leading(big.conn, table, 'photo_key'), table)
+    plan = plan_of(big.conn, statement(big.a, photos))
+    assert_plan(plan, ('|'.join(_leading(big.conn, table, 'photo_key')),), never_scanned=(table,))
 
 
 def test_r9_the_recompute_cohort_walks_the_item_state_key(big: Any) -> None:
     statement = _COHORT_SQL.bindparams(
         project=big.a, after=big.item_floor + ROWS // 2, limit=1000, no_class=NO_CLASS_STRATUM
     )
-    _indexed(_plan(big.conn, statement), ['pk_item_state'], 'item_state')
+    assert_plan(plan_of(big.conn, statement), ('pk_item_state',), never_scanned=('item_state',))
 
 
 def test_r10_the_frozen_crop_ids_of_a_job_use_the_operation_key(big: Any) -> None:
-    plan = _plan(big.conn, reads.frozen_crop_ids_statement([big.frozen_op[big.a]]))
-    _indexed(plan, ['uq_claims_op_subject'], 'claims')
+    plan = plan_of(big.conn, reads.frozen_crop_ids_statement([big.frozen_op[big.a]]))
+    assert_plan(plan, ('uq_claims_op_subject',), never_scanned=('claims',))
 
 
 def test_r12_the_item_wires_combine_claims_use_the_photo_and_withdraw_indexes(big: Any) -> None:
     photos, _items = _page(big, big.a)
-    plan = _plan(big.conn, combine_origin_claims_statement(photos))
-    _indexed(plan, ['ix_claims_photo'], 'claims')
+    plan = plan_of(big.conn, combine_origin_claims_statement(photos))
+    assert_plan(plan, ('ix_claims_photo',), never_scanned=('claims',))
     assert 'uq_claims_withdraws' in plan, plan
 
 
 def test_r11_the_targets_revisions_are_read_by_the_item_state_key(big: Any) -> None:
     _photos, items = _page(big, big.a)
-    plan = _plan(big.conn, reads.target_revisions_statement(items))
-    _indexed(plan, ['pk_item_state'], 'item_state')
+    plan = plan_of(big.conn, reads.target_revisions_statement(items))
+    assert_plan(plan, ('pk_item_state',), never_scanned=('item_state',))
 
 
 def test_p1_the_probe_of_an_earlier_source_reads_the_sha256_index(big: Any) -> None:
     shas = [bytes.fromhex(uuid.uuid4().hex * 2) for _ in range(PAGE)]
-    plan = _plan(big.conn, photos_by_sha256_statement(big.a, shas))
-    _indexed(plan, ['uq_photos_sha256'], 'photos')
+    plan = plan_of(big.conn, photos_by_sha256_statement(big.a, shas))
+    assert_plan(plan, ('uq_photos_sha256',), never_scanned=('photos',))
 
 
 @pytest.mark.parametrize(
@@ -536,8 +526,16 @@ def test_p1_the_probe_of_an_earlier_source_reads_the_sha256_index(big: Any) -> N
 def test_p3_each_read_of_the_source_pin_is_an_index_read(
     big: Any, statement: Any, indexes: list[str]
 ) -> None:
-    plan = _plan(big.conn, statement.bindparams(project=big.a))
-    _indexed(plan, indexes, 'item_state', 'photos', 'claims')
+    plan = plan_of(big.conn, statement.bindparams(project=big.a))
+    assert_plan(
+        plan,
+        ('|'.join(indexes),),
+        never_scanned=(
+            'item_state',
+            'photos',
+            'claims',
+        ),
+    )
 
 
 def test_r4_a_vector_rows_read_uses_the_vector_tables_primary_key(pg: Any) -> None:
@@ -563,6 +561,6 @@ def test_r4_a_vector_rows_read_uses_the_vector_tables_primary_key(pg: Any) -> No
         statement = text(vector_rows_select_sql(table)).bindparams(
             stream_project=project, stream_keys=list(range(5000, 5200))
         )
-        plan = _plan(conn, statement)
+        plan = plan_of(conn, statement)
     assert re.search(r'Index (Only )?Scan using \w+', plan), plan
     assert 'Seq Scan' not in plan, plan

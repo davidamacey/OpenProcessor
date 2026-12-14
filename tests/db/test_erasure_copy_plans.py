@@ -13,19 +13,21 @@ statements at ``uq_photo_provenance_source``, ``models_protecting`` at
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_seed as seed
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, photos_only, training_exports
 from _research_seed import make_project
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import backup_runs as backup_repo, erasure as repo, erasure_kept as kept_repo
 from src.db.repos.training_protection import models_protecting_statement
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -82,9 +84,7 @@ PG_SEED = Seed(
 def world(pg: Any) -> Any:
     """``(connection, library, trained project, photo keys, origin image ids)``."""
     handle = seed_handle(pg, PG_SEED)
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield (
             conn,
             uuid.UUID(handle['library']),
@@ -94,17 +94,9 @@ def world(pg: Any) -> Any:
         )
 
 
-def _plan(conn: Any, statement: Any, params: dict[str, Any] | None = None) -> str:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    rows = app_explain(conn, 'EXPLAIN ' + str(compiled), params or compiled.params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 def test_the_copy_lookup_starts_at_the_provenance_origin_index(world: Any) -> None:
     conn, _library, _trained, _keys, ids = world
-    plan = _plan(conn, repo._FIND_COPIES, {'slug': SLUG, 'ids': ids})
+    plan = plan_of(conn, repo._FIND_COPIES, {'slug': SLUG, 'ids': ids})
     assert 'ix_photo_provenance_origin' in plan, plan
     assert 'Seq Scan on photo_provenance' not in plan, plan
 
@@ -117,9 +109,9 @@ def test_both_clear_origin_statements_use_a_provenance_index_and_never_scan_the_
     plans. The card named the unique index for both; this is the observed result for the gate."""
     conn, _library, _trained, keys, ids = world
     params = {'keys': keys, 'slug': SLUG, 'erased': ids}
-    drop = _plan(conn, repo._DROP_COLLIDING_ORIGINS, params)
+    drop = plan_of(conn, repo._DROP_COLLIDING_ORIGINS, params)
     assert 'uq_photo_provenance_source' in drop, drop
-    update = _plan(conn, repo._CLEAR_ORIGINS, params)
+    update = plan_of(conn, repo._CLEAR_ORIGINS, params)
     assert 'uq_photo_provenance_source' in update or 'ix_photo_provenance_origin' in update, update
     for plan in (drop, update):
         assert 'Seq Scan on photo_provenance' not in plan, plan
@@ -127,14 +119,14 @@ def test_both_clear_origin_statements_use_a_provenance_index_and_never_scan_the_
 
 def test_the_protecting_models_read_starts_at_the_photo_key_index(world: Any) -> None:
     conn, _library, trained, keys, _ids = world
-    plan = _plan(conn, models_protecting_statement(trained, keys))
+    plan = plan_of(conn, models_protecting_statement(trained, keys))
     assert 'ix_dataset_export_photos_photo_key' in plan, plan
     assert 'Seq Scan on dataset_export_photos' not in plan, plan
 
 
 def test_the_previews_set_statement_starts_at_the_trash_and_provenance_indexes(world: Any) -> None:
     conn, library, _trained, _keys, _ids = world
-    plan = _plan(
+    plan = plan_of(
         conn, kept_repo._KEPT_OF_TRASH, {'p': library, 'watermark': '2999-01-01T00:00:00+00'}
     )
     assert 'ix_photo_state_trashed' in plan, plan
@@ -151,7 +143,7 @@ def test_the_folder_originals_still_held_read_probes_the_storage_key_index_per_p
     never a scan of ``photos``."""
     conn, _library, _trained, _keys, _ids = world
     keys = [f'source/photos/trip/{i}.jpg' for i in range(IDS)]
-    plan = _plan(conn, kept_repo._SOURCE_KEYS_HELD, {'keys': keys})
+    plan = plan_of(conn, kept_repo._SOURCE_KEYS_HELD, {'keys': keys})
     assert 'ix_photos_storage_key' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 
@@ -161,7 +153,7 @@ def test_the_backups_held_keys_read_probes_the_storage_key_index_per_project(wor
     per-project probe of ``ix_photos_storage_key``, never a scan of ``photos``."""
     conn, _library, _trained, _keys, _ids = world
     keys = [f'store/projects/9/originals/aa/{i:064x}' for i in range(IDS)]
-    plan = _plan(conn, backup_repo.KEYS_HELD_SQL, {'keys': keys})
+    plan = plan_of(conn, backup_repo.KEYS_HELD_SQL, {'keys': keys})
     assert 'ix_photos_storage_key' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 
@@ -175,6 +167,6 @@ def test_the_merges_kept_elsewhere_read_starts_at_the_provenance_origin_index(wo
             'SELECT photo_key FROM photos WHERE project_id = %s LIMIT %s', (library, IDS)
         )
     ]
-    plan = _plan(conn, kept_repo._KEPT_ROOTS_OF_KEYS, {'p': library, 'keys': keys})
+    plan = plan_of(conn, kept_repo._KEPT_ROOTS_OF_KEYS, {'p': library, 'keys': keys})
     assert 'ix_photo_provenance_origin' in plan, plan
     assert 'Seq Scan on photo_provenance' not in plan, plan

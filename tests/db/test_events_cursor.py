@@ -8,7 +8,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import connect, plan_of
 
 from src.db.repos import events as repo
 from src.db.session import async_session_factory, project_tx
@@ -149,7 +149,7 @@ def stream_world(pg) -> Any:
     stream (rows written at ids above a fresh server's xmin are not visible, and the planner
     correctly expects few of them)."""
     project = _new_project(pg)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         row = conn.execute(
             'SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint'
         ).fetchone()
@@ -172,15 +172,12 @@ def stream_world(pg) -> Any:
 )
 def test_both_cursor_queries_use_their_index(stream_world, stream: str, index: str) -> None:
     conn, project = stream_world
+    params = {'xid': '0', 'id': 0, 'limit': 500}
     if stream == 'scoped':
-        sql, params = (
-            repo._page_sql(project).replace(':project_id', '%(project_id)s'),
-            {'project_id': project},
-        )
+        sql, params = repo._page_sql(project), {**params, 'project_id': project}
     else:
-        sql, params = repo._page_sql(None), {}
-    literal = sql.replace(':xid', "'0'").replace(':id', '0').replace(':limit', '500')
-    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + literal, params))
+        sql = repo._page_sql(None)
+    plan = plan_of(conn, sql, params)
     assert f'Index Scan using {index}' in plan, plan
     assert 'Seq Scan' not in plan, plan
     assert 'Sort' not in plan, plan

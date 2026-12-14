@@ -10,15 +10,14 @@ with the planner at its defaults.
 
 from __future__ import annotations
 
-import re
 import uuid
 from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _candidate_world import PROFILE, build_world
 from _item_read_support import seed_plan_world, seeded_project
+from _site_plan import assert_plan, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries import totals
@@ -241,7 +240,7 @@ PG_SEED = Seed(_seed, defer_foreign_keys=('items', 'item_state', 'photos'))
 
 @pytest.fixture(scope='module')
 def plans(pg: Any) -> Any:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         seeded = seeded_project(conn)
         yield conn, (uuid.UUID(seed_handle(pg, PG_SEED)['project']) if seeded is None else seeded)
 
@@ -249,11 +248,8 @@ def plans(pg: Any) -> Any:
 def test_the_grouped_count_by_class_reads_the_item_state_index_of_its_project(plans: Any) -> None:
     conn, project = plans
     where = item_filter_sql(ItemFilter(label_validated=True), FilterScope())
-    sql = re.sub(r'(?<!:):([A-Za-z_]\w*)', r'%(\1)s', grouped_statement(where.where, 'class_id'))
+    sql = grouped_statement(where.where, 'class_id')
 
-    rows = app_explain(
-        conn, 'EXPLAIN ' + sql, {**where.params, 'flt_project': project, 'cohort_group_limit': 5000}
-    ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+    plan = plan_of(conn, sql, {**where.params, 'flt_project': project, 'cohort_group_limit': 5000})
 
-    assert 'Seq Scan on item_state' not in plan, plan
+    assert_plan(plan, never_scanned=('item_state',))

@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_items
+from _site_plan import compiled, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects import postgresql
@@ -75,14 +76,13 @@ def _scalar(pg: Any, sql: str, *params: Any) -> Any:
 def _plan(pg: Any, statement: Any, *, analyze: bool = False) -> str:
     """The plan of ``statement`` (executed when ``analyze``, so a node shows the rows it read). The
     values are bound by the client, so an array of switched-off detectors needs no literal form."""
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    explain = 'EXPLAIN (ANALYZE)' if analyze else 'EXPLAIN'
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         # no planner option: 200,000 photos is the size where the planner's own choice counts
         conn.execute('ANALYZE item_state')
-        return '\n'.join(r[0] for r in app_explain(conn, f'{explain} {compiled}', compiled.params))
+        if not analyze:
+            return plan_of(conn, statement)
+        sql, values = compiled(statement)
+        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN (ANALYZE) {sql}', values))
 
 
 def _rows_read(plan: str) -> int:

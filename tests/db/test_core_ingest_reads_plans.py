@@ -8,17 +8,19 @@ plan holds a sequential scan of a large table.
 from __future__ import annotations
 
 import os
-import re
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_query_seed as seed
-import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import assert_plan, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import core_ingest_reads as reads
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -42,10 +44,6 @@ CASES = [
 ]
 
 
-def _psycopg(sql: str) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
-
-
 def _seed(conn: psycopg.Connection) -> dict[str, str]:
     return {'project': str(seed.seed_library_query(conn))}
 
@@ -60,9 +58,7 @@ PG_SEED = Seed(
 
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         if SEED_PROJECT:
             row = conn.execute(
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
@@ -79,10 +75,5 @@ def test_each_read_uses_an_index_and_scans_no_large_table(
     planner, case: str, statement: Any, params: dict[str, Any], index: str
 ) -> None:
     conn, project = planner
-    sql = _psycopg(str(statement))
-    plan = '\n'.join(
-        r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, {'project': project, **params}).fetchall()
-    )
-    assert index in plan, f'{case}: {index} is not used:\n{plan}'
-    for table in LARGE:
-        assert f'Seq Scan on {table} ' not in plan, f'{case}: scans {table}:\n{plan}'
+    plan = plan_of(conn, str(statement), {'project': project, **params})
+    assert_plan(plan, (index,), never_scanned=LARGE)

@@ -16,10 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
+from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import export_reads as repo
 from src.db.session import async_session_factory, project_tx
@@ -284,13 +283,12 @@ def _sorted_lines(plan: str) -> list[str]:
 
 
 def _explain(pg: Any, statement: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.dialect())
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         # no planner option: 200,000 photos (a 100,000-row cohort) is the size where the index is
         # the planner's own choice
         conn.execute('ANALYZE item_state')
         conn.execute('ANALYZE photos')
-        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {compiled}', compiled.params))
+        return plan_of(conn, statement)
 
 
 @pytest.mark.asyncio
@@ -335,11 +333,8 @@ async def test_the_last_item_change_is_the_newest_item_write(world: Any) -> None
 
 def test_the_last_item_change_reads_the_head_of_the_updated_index(world: Any) -> None:
     pg, project = world
-    statement = repo.last_item_change_statement(project).compile(
-        dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}
-    )
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}'))
+    with connect(pg) as conn:
+        plan = plan_of(conn, repo.last_item_change_statement(project))
     assert 'ix_item_state_updated' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
     assert 'Sort' not in plan, plan

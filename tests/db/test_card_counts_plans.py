@@ -11,13 +11,11 @@ neighbour of the same size (``seed_plan_world``), the planner left at its defaul
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import seed_plan_world, seeded_project, sorted_rows
+from _site_plan import assert_plan, connect, plan_of
 
 from src.db.repos.photo_reads import PageFilter, PageSegment, page_statement
 
@@ -37,13 +35,9 @@ SEGMENT = PageSegment(
 )
 
 
-def _pg(sql: str) -> str:
-    return re.sub(r'(?<!:):([a-z_]\w*)', r'%(\1)s', sql)
-
-
 @pytest.fixture(scope='module')
 def world(pg: Any) -> Any:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         project = seeded_project(conn) or seed_plan_world(conn)
         conn.execute('ANALYZE photos')
         yield conn, project
@@ -53,13 +47,11 @@ def _plan(conn: Any, project: Any, *, include_test: bool) -> str:
     sql, params = page_statement(
         SEGMENT, PageFilter(), project_id=project, limit=LIMIT, include_test=include_test
     )
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _pg(sql), params))
+    return plan_of(conn, sql, params)
 
 
 def test_the_counts_of_a_page_with_the_test_set_probe_the_photo_index(world: Any) -> None:
     conn, project = world
     plan = _plan(conn, project, include_test=True)
-    assert 'ix_item_state_photo_rank' in plan, plan
-    assert 'Seq Scan on item_state' not in plan, plan
-    assert 'Seq Scan on photos' not in plan, plan
+    assert_plan(plan, ('ix_item_state_photo_rank',), never_scanned=('item_state', 'photos'))
     assert sorted_rows(plan) <= LIMIT, plan

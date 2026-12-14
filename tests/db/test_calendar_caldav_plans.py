@@ -11,12 +11,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import assert_plan, connect, plan_of
 
 from src.db.repos import library_calendar_caldav as repo
 
@@ -38,9 +36,7 @@ def _load(conn: Any, project: uuid.UUID, rows: int, tag: str) -> None:
 
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         project = make_project(conn, f'dav-{uuid.uuid4().hex[:8]}')
         other = make_project(conn, f'dav-{uuid.uuid4().hex[:8]}')
         conn.execute('SET session_replication_role = replica')
@@ -49,13 +45,6 @@ def planner(pg):
         conn.execute('RESET session_replication_role')
         analyse(conn, 'calendar_accounts')
         yield conn, project
-
-
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(
-        dialect=postgresql.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params))
 
 
 @pytest.mark.parametrize('which', ['count', 'find'])
@@ -68,7 +57,8 @@ def test_each_caldav_account_read_uses_the_project_prefix_and_never_scans_the_ta
         if which == 'count'
         else repo.find_statement(project, 'dav.example.org|u1')
     )
-    found = _explain(conn, statement)
-    assert 'uq_calendar_accounts_account_id' in found, found
-    assert 'Seq Scan on calendar_accounts' not in found, found
-    assert 'Parallel Seq Scan on calendar_accounts' not in found, found
+    assert_plan(
+        plan_of(conn, statement),
+        ('uq_calendar_accounts_account_id',),
+        never_scanned=('calendar_accounts',),
+    )

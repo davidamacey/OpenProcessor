@@ -12,8 +12,8 @@ import uuid
 import _cluster_world as cw
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import add_cluster, make_identity, make_partition, make_project
+from _site_plan import assert_plan, connect, plan_of
 
 from src.db.repos import state
 from src.db.repos.placements import NewMembership, insert_memberships
@@ -24,14 +24,14 @@ from src.domain.tallies import Membership
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 P8 = (
-    'EXPLAIN SELECT m.subject_key, m.score FROM cluster_memberships m '
-    'WHERE m.partition_id = %s AND m.cluster_uid = %s '
+    'SELECT m.subject_key, m.score FROM cluster_memberships m '
+    'WHERE m.partition_id = :partition AND m.cluster_uid = :uid '
     'ORDER BY m.score DESC NULLS LAST, m.subject_key DESC LIMIT 51'
 )
 
 
 def test_a_clusters_members_in_score_order_are_read_by_x22_at_size(pg_env) -> None:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+    with connect(pg_env) as conn:
         project = make_project(conn, f'pl-{uuid.uuid4().hex[:8]}')
         uids = [make_identity(conn, project) for _ in range(20)]
         partitions = []
@@ -47,9 +47,8 @@ def test_a_clusters_members_in_score_order_are_read_by_x22_at_size(pg_env) -> No
             )
             partitions.append(partition)
         conn.execute('ANALYZE cluster_memberships')
-        plan = '\n'.join(r[0] for r in app_explain(conn, P8, (partitions[0], uids[3])))
-    assert 'ix_cluster_memberships_cluster' in plan, plan
-    assert 'Seq Scan on cluster_memberships' not in plan, plan
+        plan = plan_of(conn, P8, {'partition': partitions[0], 'uid': uids[3]})
+    assert_plan(plan, ('ix_cluster_memberships_cluster',), never_scanned=('cluster_memberships',))
 
 
 @pytest.mark.asyncio
@@ -98,14 +97,15 @@ async def test_a_placed_item_is_counted_in_its_cluster_in_the_placing_transactio
 
 
 MEMBERSHIPS_OF_ITEMS = (
-    'EXPLAIN SELECT m.subject_key, m.partition_id, m.cluster_uid, m.score FROM cluster_memberships m '
-    'WHERE m.partition_id = ANY(%s) AND m.subject_key = ANY(%s) AND m.cluster_uid IS NOT NULL '
+    'SELECT m.subject_key, m.partition_id, m.cluster_uid, m.score FROM cluster_memberships m '
+    'WHERE m.partition_id = ANY(:partitions) AND m.subject_key = ANY(:keys) '
+    'AND m.cluster_uid IS NOT NULL '
     'ORDER BY m.subject_key, m.partition_id'
 )
 
 
 def test_the_memberships_of_changed_items_are_read_by_the_primary_key_at_size(pg_env) -> None:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+    with connect(pg_env) as conn:
         project = make_project(conn, f'pk-{uuid.uuid4().hex[:8]}')
         uids = [make_identity(conn, project) for _ in range(20)]
         partitions = []
@@ -121,8 +121,11 @@ def test_the_memberships_of_changed_items_are_read_by_the_primary_key_at_size(pg
             )
             partitions.append(partition)
         conn.execute('ANALYZE cluster_memberships')
-        plan = '\n'.join(
-            r[0] for r in app_explain(conn, MEMBERSHIPS_OF_ITEMS, (partitions[:2], [5, 77, 1234]))
+        plan = plan_of(
+            conn, MEMBERSHIPS_OF_ITEMS, {'partitions': partitions[:2], 'keys': [5, 77, 1234]}
         )
-    assert 'Seq Scan on cluster_memberships' not in plan, plan
-    assert 'cluster_memberships_pkey' in plan or 'pk_cluster_memberships' in plan, plan
+    assert_plan(
+        plan,
+        ('cluster_memberships_pkey|pk_cluster_memberships',),
+        never_scanned=('cluster_memberships',),
+    )

@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import (
     NEIGHBOUR_PHOTOS,
     captures,
@@ -26,14 +24,18 @@ from _plan_seed import (
     neighbour,
 )
 from _research_seed import make_project
+from _site_plan import assert_plan, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.photos import Photo
 from src.db.repos import analysers
 from src.db.repos.photos import located_captures_statement, photo_page_statement
 from src.db.repos.upserts import any_of
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -71,9 +73,7 @@ PG_SEED = Seed(
 
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         if SEED_PROJECT:
             row = conn.execute(
                 'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
@@ -84,26 +84,18 @@ def planner(pg):
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 LARGE = ('photos', 'photo_capture', 'analysis_ledger', 'items', 'item_state')
 """The tables that hold a row per photo or item."""
 
 
 def _assert_indexed(plan: str, *indexes: str) -> None:
-    assert any(i in plan for i in indexes), plan
-    for table in LARGE:
-        assert f'Seq Scan on {table}' not in plan, plan
+    assert_plan(plan, ('|'.join(indexes),), never_scanned=LARGE)
 
 
 def test_the_capture_work_list_pages_photos_by_the_project_key_index(planner) -> None:
     conn, project = planner
     params = {'kind': 'capture_parser', 'project': project, 'after': 0, 'analyser': 1, 'n': 200}
-    plan = _explain(
+    plan = plan_of(
         conn,
         analysers._WORK_LIST.bindparams(**params),  # the statement under test
     )
@@ -116,16 +108,16 @@ def test_a_page_of_storage_keys_is_read_by_the_photo_primary_key(planner) -> Non
     # photo_key is unique across projects, so a page of keys is a handful of rows on either index: the
     # project index checks the project in the index, pk_photos filters it on the rows it fetched. The
     # planner takes the cheaper of the two (the primary key on a library of a million photos).
-    _assert_indexed(_explain(conn, statement), 'pk_photos', 'ix_photos_project_photo')
+    _assert_indexed(plan_of(conn, statement), 'pk_photos', 'ix_photos_project_photo')
 
 
 def test_the_purge_pages_photo_keys_by_the_project_key_index(planner) -> None:
     conn, project = planner
     _assert_indexed(
-        _explain(conn, photo_page_statement(project, 0, 1000)), 'ix_photos_project_photo'
+        plan_of(conn, photo_page_statement(project, 0, 1000)), 'ix_photos_project_photo'
     )
 
 
 def test_the_purge_locks_located_capture_rows_by_their_primary_key(planner) -> None:
     conn, _project = planner
-    _assert_indexed(_explain(conn, located_captures_statement([1, 2, 3])), 'pk_photo_capture')
+    _assert_indexed(plan_of(conn, located_captures_statement([1, 2, 3])), 'pk_photo_capture')

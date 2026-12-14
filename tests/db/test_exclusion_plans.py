@@ -19,15 +19,15 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_people_seed as seed
-import psycopg
 import pytest
-from _app_plan import APP_ROLE, app_explain, app_plan_with_bodies
+from _app_plan import APP_ROLE, app_plan_with_bodies
 from _library_people_seed import SEED_TIMEOUT_S, text_world
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_profile
+from _site_plan import Statement, compiled, connect, plan_nodes, plan_of
 from _vector_world import _plan_run
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -71,6 +71,10 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_visibility import ActiveRule
 from src.services.library import query
 from src.services.library.exclusion_filters import ViewFilter, view_filter_of
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.timeout(SEED_TIMEOUT_S)]
@@ -272,9 +276,7 @@ PG_SEED = Seed(
 @pytest.fixture(scope='module')
 def planner(pg):
     people_seed = people_from_handle(seed_handle(pg, PG_SEED))
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield (
             conn,
             {
@@ -309,7 +311,7 @@ def test_each_exclusion_statement_uses_its_index_and_never_scans_a_probed_table(
         # a definer function reads the index for the bound project: its body's plan is read too
         plan = app_plan_with_bodies(conn, statement, params, project=base['p'])
     else:
-        plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
+        plan = plan_of(conn, statement, params)
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in (*_PROBED, 'photo_state'):
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
@@ -318,11 +320,8 @@ def test_each_exclusion_statement_uses_its_index_and_never_scans_a_probed_table(
 def _plan(conn: Any, base: dict[str, Any], built: tuple[str, dict[str, Any]]) -> tuple[str, float]:
     statement, bound = built
     params = {**base, **_rebound(bound, base['p'], base['k']), 'limit': 101}
-    text_plan = '\n'.join(
-        r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall()
-    )
-    (top,) = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()
-    return text_plan, float(top[0]['Plan']['Total Cost'])
+    top = plan_nodes(conn, Statement(*compiled(statement, params)), None)[0]
+    return plan_of(conn, statement, params), float(top['Total Cost'])
 
 
 def test_a_timeline_page_under_20_rules_probes_as_often_as_under_2(planner) -> None:
