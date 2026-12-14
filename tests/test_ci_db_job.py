@@ -13,15 +13,16 @@ import sys
 from pathlib import Path
 
 import yaml
+from _tiers import resolve_tier_markers
 
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / '.github' / 'workflows' / 'ci.yml').read_text())
-OFFLINE_EXPRESSION = "-m 'not live and not families and not db and not native'"
+DB_COMMAND = r"pytest .*-m 'db and not events_server'"
 
 
 def _run_text(job: dict) -> str:
-    return '\n'.join(step.get('run', '') for step in job['steps'])
+    return resolve_tier_markers('\n'.join(step.get('run', '') for step in job['steps']))
 
 
 def test_db_job_builds_the_products_postgres_image_before_the_tier() -> None:
@@ -31,14 +32,35 @@ def test_db_job_builds_the_products_postgres_image_before_the_tier() -> None:
     job = WORKFLOW['jobs']['db']
     assert 'services' not in job
     assert 'OP_TEST_DATABASE_URL' not in job.get('env', {})
-    steps = [step.get('run', '') for step in job['steps']]
+    steps = [resolve_tier_markers(step.get('run', '')) for step in job['steps']]
     build = next(i for i, run in enumerate(steps) if 'ensure_postgres_image' in run)
-    tier = next(i for i, run in enumerate(steps) if re.search(r'pytest .*-m db\b', run))
+    tier = next(i for i, run in enumerate(steps) if re.search(DB_COMMAND, run))
     assert build < tier
 
 
 def test_db_job_runs_the_db_tier() -> None:
-    assert re.search(r'pytest .*-m db\b', _run_text(WORKFLOW['jobs']['db']))
+    assert re.search(DB_COMMAND, _run_text(WORKFLOW['jobs']['db']))
+
+
+def test_db_job_runs_the_events_server_tests_once_in_one_process() -> None:
+    """The event-cursor tests own a server's LISTEN channel, so no xdist; the xdist run deselects them and
+    shard 1 runs them once with a coverage file and an artifact of their own (the coverage job's pattern
+    ``coverage-shard*`` picks both up)."""
+    job = WORKFLOW['jobs']['db']
+    step = next(
+        s for s in job['steps'] if "-m 'events_server'" in resolve_tier_markers(s.get('run', ''))
+    )
+    command = ' '.join(resolve_tier_markers(step['run']).replace('\\\n', ' ').split())
+    assert "-m 'events_server'" in command
+    assert '-p no:xdist' in command
+    assert '--splits' not in command
+    assert step['if'] == 'matrix.group == 1'
+    assert step['env']['COVERAGE_FILE'] == '.coverage.shard-db-events'
+    upload = next(
+        s for s in job['steps'] if s.get('with', {}).get('name') == 'coverage-shard-db-events'
+    )
+    assert upload['if'] == 'matrix.group == 1'
+    assert upload['with']['path'] == '.coverage.shard-db-events'
 
 
 def test_db_job_is_gated_by_the_code_path_filter() -> None:
@@ -53,19 +75,19 @@ def test_every_offline_pytest_command_excludes_db() -> None:
         if name == 'db':
             continue
         for step in job.get('steps', []):
-            text = ' '.join(step.get('run', '').split())
+            text = ' '.join(resolve_tier_markers(step.get('run', '')).split())
             commands += re.findall(r'pytest [^|;]*?-m \'[^\']*\'', text)
-    selecting = [c for c in commands if '-m families' not in c]
+    selecting = [c for c in commands if "-m 'families'" not in c and "-m 'native'" not in c]
     assert selecting, 'no offline pytest command found'
     for command in selecting:
-        assert "-m 'not live and not families and not db and not native'" in command, command
+        assert "-m 'not live and not families and not db and not native" in command, command
 
 
 def _pytest_command(job: dict) -> str:
     return next(
-        ' '.join(step['run'].replace('\\\n', ' ').split())
+        ' '.join(resolve_tier_markers(step['run']).replace('\\\n', ' ').split())
         for step in job['steps']
-        if re.search(r'pytest .*-m db\b', step.get('run', ''))
+        if re.search(DB_COMMAND, resolve_tier_markers(step.get('run', '')))
     )
 
 

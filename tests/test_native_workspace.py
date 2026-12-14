@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 import yaml
+from _tiers import resolve_tier_markers
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,7 +106,8 @@ def test_ci_native_job_runs_the_gates_once_on_native_changes() -> None:
         assert step['working-directory'] == 'engine', f'{command} must run in engine/'
     run = '\n'.join(step.get('run', '') for step in job['steps'])
     assert 'cargo install --locked cargo-deny@0.20.2' in run
-    assert 'pytest -m native tests/native/' in run
+    # path-wide: a native-marked test outside tests/native/ must not be left out
+    assert "pytest tests/ -q --no-cov -m 'native'" in resolve_tier_markers(run)
 
 
 def test_ci_pre_commit_job_skips_the_hooks_the_native_job_runs() -> None:
@@ -140,7 +142,10 @@ def _offline_selectors() -> dict[str, list[str]]:
         'PULL_REQUEST_TEMPLATE.md': ROOT / '.github' / 'PULL_REQUEST_TEMPLATE.md',
     }
     found = {
-        name: re.findall(r"pytest [^\n]*?-m '(not live[^']*)'", path.read_text(encoding='utf-8'))
+        name: re.findall(
+            r"pytest [^\n]*?-m '(not live[^']*)'",
+            resolve_tier_markers(path.read_text(encoding='utf-8')),
+        )
         for name, path in sources.items()
     }
     addopts = PYPROJECT['tool']['pytest']['ini_options']['addopts']
