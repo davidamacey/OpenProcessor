@@ -37,7 +37,10 @@ clocks, tags in exported copies, the undo list, box quality in projects);
 [`17a_landmarker_op_inventory.md`](v080_rust/17a_landmarker_op_inventory.md) maps every op of its face landmarker
 graphs to the `gpu_nn` blocks and carries the card for the one missing step, a transpose;
 [`19_library_gpu_memory_plan.md`](v080_rust/19_library_gpu_memory_plan.md) sizes and loads a library-only install by what it
-runs (profile `library`, on-demand models, memory budgets per profile). This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+runs (profile `library`, on-demand models, memory budgets per profile);
+[`15b_ocr_always_searchable_addendum.md`](v080_rust/15b_ocr_always_searchable_addendum.md) makes copy text
+whole-photo text that is always kept and searchable; [`16_video_speed_lanes.md`](v080_rust/16_video_speed_lanes.md)
+takes stock of the video frame path and cards the open speed lanes. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
@@ -69,6 +72,17 @@ Each is removed in the PR of the batch named (removal waves R-2 and R-3 of `v070
 | [cluster_search_makemodel_plan.md](cluster_search_makemodel_plan.md) | open (parked research; W2, the W3 privacy part and W4 shipped; v0.8.0 and later) | #341 to #346, #347, #353, #354, #356, #372, #379 | Clustering and semantic search for faces, objects, whole images and items; fine-grained make/model workflow; attribute signals and plate plate text; measurement standard |
 | [deployment_profiles_plan.md](deployment_profiles_plan.md) | open (planned 5 Dec 2026; owner decisions of 5 Dec at its top, ten open questions in its section 14); remove when its lane 15 merges | n/a | Homelab footprints (`tiny`, `small`: about 10 containers, one GPU, merged Celery workers, idle model unload), the AWS cloud box and one-click listings, the Helm chart with KEDA scaling per queue; measured footprint of today's install, acceptance bars, lanes in order |
 | [storage_layout_plan.md](storage_layout_plan.md) | open (planned 5 Dec 2026; owner decisions in its section 6); remove at its step 10 | n/a | Dev-machine storage: one home per artifact type (install, model cache, datasets, envs, Rust output), content-verified duplicate list and hard-link dedupe, Rust target hygiene with a gate script, old local image tags, the quiet-window move of the shared install |
+
+## Plans for after 0.8.0
+
+The 0.8.0 scope is frozen; none of these is built in 0.8.0. Each is deleted when its work merges.
+
+| Doc | Status | Issue | What it is |
+|---|---|---|---|
+| [phone_on_device_hints_plan.md](phone_on_device_hints_plan.md) | plan only, after 0.8.0 | n/a | Phone background processing with Apple and Google on-device models |
+| [mac_desktop_processing_plan.md](mac_desktop_processing_plan.md) | plan only, separate later release | n/a | Mac desktop app with Apple on-device processing, after the phone plan |
+| [memory_from_selection_plan.md](memory_from_selection_plan.md) | planned, after 0.8.0 | #534 | Make a memory now from selected photos or an album |
+| [training_data_feed_plan.md](training_data_feed_plan.md) | proposed, after 0.8.0 | n/a | Faster detector training through the data feed |
 
 ## Issues without a plan doc
 

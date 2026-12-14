@@ -163,19 +163,6 @@ impl CudaDevice {
         Ok(format_cuda_uuid(uuid.bytes.map(|b| b.to_ne_bytes()[0])))
     }
 
-    /// The valid stream priority range as (least, greatest); lower numbers are higher
-    /// priority. The engine reports it in its health answer.
-    ///
-    /// # Errors
-    ///
-    /// The driver call failed.
-    pub fn stream_priority_range(&self) -> Result<(i32, i32), GpuError> {
-        self.context
-            .bind_to_thread()
-            .map_err(driver("cuCtxSetCurrent"))?;
-        result::stream::get_priority_range().map_err(driver("cuCtxGetStreamPriorityRange"))
-    }
-
     /// The primary context, for code that launches work on this device.
     pub fn context(&self) -> &Arc<CudaContext> {
         &self.context

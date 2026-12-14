@@ -416,12 +416,6 @@ impl PrecisionSessions {
         self.arena_bytes
     }
 
-    /// Whether the session holds the FP16 graphs.
-    #[must_use]
-    pub fn has_fp16(&self) -> bool {
-        self.shape.precision == Precision::Fp16
-    }
-
     /// What loading did: the shape of the session and how many eager passes and captures it took.
     /// Traffic never changes it: nothing is captured after load.
     #[must_use]

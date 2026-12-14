@@ -278,6 +278,25 @@ repos:
         pass_filenames: false
         files: ^(src|scripts|export|docker)/.*\.py$|^scripts/codegen/baselines/vulture\.txt$
 
+      # rustc's dead_code never fires on a `pub` item of a library crate, so a name-based scan of the
+      # engine (and the phone's Kotlin and Swift for the UniFFI surface) finds the ones nothing names.
+      - id: check-rust-unused-pub
+        name: No pub Rust item nothing names (baseline only shrinks)
+        entry: python3 scripts/codegen/check_rust_unused_pub.py
+        language: system
+        pass_filenames: false
+        files: ^engine/.*\.rs$|^phone/.*\.(kt|swift)$|^scripts/codegen/(check_rust_unused_pub\.py|baselines/rust_unused_pub\.txt)$
+
+      # A tracked resource (script, doc, fixture, example, chart, compose leftover) that no reached file
+      # names. Whole-tree by nature (any file can be the reference), so it takes no filenames; it runs when a
+      # resource area, a root that references resources or the check itself changes.
+      - id: check-unreferenced-files
+        name: No tracked resource file that nothing reaches
+        entry: python3 scripts/codegen/check_unreferenced_files.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts|docs|docker|examples|deploy|monitoring|config_templates|tools|pytorch_models|data|benchmarks|export)/|^(Makefile|README\.md|CONTRIBUTING\.md|CLAUDE\.md|INSTALLATION\.md|pyproject\.toml|docker-compose[^/]*\.yml)$|^\.github/
+
       # mypy runs from the project interpreter so numpy, fastapi and pydantic types are
       # real (the isolated mirror hook saw none of them and passed vacuously). It falls
       # back to python3, where CI has the dependencies installed. Targets and the
@@ -329,6 +348,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^frontend/(src|scripts|static)/|^frontend/(knip\.json|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
+      # The second knip question (https://knip.dev/features/production-mode): with only the code that ships
+      # counted, an export or a file that only tests reach is reported. Its own config, because one pattern
+      # without `!` in `project` turns production mode off; the reasons for each exception are in it.
+      - id: frontend-knip-production
+        name: frontend knip --production (exports and files only tests use)
+        entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/knip --production -c knip.production.jsonc'
+        language: system
+        pass_filenames: false
+        files: ^frontend/(src|static)/|^frontend/(knip\.production\.jsonc|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
 
       # Frontend twin of the Python complexity ratchet. Scans only the staged files (~2 s)
       # and checks only their baseline entries; the config adds ESLint's `complexity` (15).
@@ -483,6 +511,28 @@ repos:
         stages: [pre-push]
         files: ^engine/
         exclude: ^engine/video_engine/
+
+      # Known vulnerabilities in the pinned Python requirements and the npm lock files, which the Trivy filesystem
+      # scan leaves out (it reads only requirements.txt and skips the dev tree of an npm lock). Network, so at push.
+      # One script for the hooks and for CI (.github/workflows/security-scan.yml): scripts/dev/audit_advisories.sh.
+      # pip-audit comes from the hook's own environment; it asks pip for the wheels the pins resolve to, so the
+      # interpreter is pinned to the one the images use.
+      - id: advisories-pip
+        name: pip-audit of the pinned requirements (needs network)
+        entry: scripts/dev/audit_advisories.sh pip
+        language: python
+        language_version: python3.12
+        additional_dependencies: ['pip-audit==2.10.1']
+        pass_filenames: false
+        stages: [pre-push]
+        files: ^(requirements[^/]*\.txt|docker/(library-render|trainer)/requirements\.txt|scripts/curation/bakeoff/requirements\.txt|frontend/e2e/requirements\.txt|scripts/release/pip-audit-allowlist\.txt|scripts/dev/audit_advisories\.sh)$
+      - id: advisories-npm
+        name: npm audit of the lock files, high and above (needs network)
+        entry: scripts/dev/audit_advisories.sh npm
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+        files: ^(frontend|docs-site)/package(-lock)?\.json$|^scripts/dev/audit_advisories\.sh$
 
       # The scale-out chart (deploy/helm): helm lint --strict, helm template and kubeconform on the
       # rendered objects (Kubernetes schemas and the KEDA CRDs). A missing tool fails the hook. The schemas

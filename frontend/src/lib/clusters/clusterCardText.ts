@@ -25,17 +25,6 @@ export function dominantShareText(c: Pick<Cluster, 'dominant_pct'>): string | nu
   return c.dominant_pct == null ? null : `${pct(c.dominant_pct)} of labeled`;
 }
 
-/** Tooltip for the dominant-share figure: the served counts behind it. */
-export function dominantShareTitle(
-  c: Pick<Cluster, 'dominant_count' | 'labelled_count' | 'size' | 'dominant_class_name'>,
-): string {
-  const name = c.dominant_class_name ?? 'dominant class';
-  if (c.dominant_count != null && c.labelled_count != null) {
-    return `${c.dominant_count} of ${c.labelled_count} labeled members are ${name} (cluster size ${c.size})`;
-  }
-  return `Share of labeled members that are ${name}`;
-}
-
 /** The words for the three served validation states. */
 export const VALIDATION_TEXT: Record<ValidationState, string> = {
   none: 'not validated',

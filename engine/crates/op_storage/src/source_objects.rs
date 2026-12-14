@@ -208,12 +208,6 @@ impl SourceObjects {
         }
     }
 
-    /// The allow list.
-    #[must_use]
-    pub fn allowlist(&self) -> &Allowlist {
-        &self.config.allowed
-    }
-
     /// Refuse a bucket and key outside the allow list.
     ///
     /// # Errors
