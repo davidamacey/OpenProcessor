@@ -10,6 +10,12 @@ re-exports the name counts. A private helper or constant is reached through its 
 constant used only through a helper is a known false negative, so this guard reports and ratchets
 while the exact coverage is the report of the ``COVERAGE_SINK`` of ``tests/db/_app_plan.py``.
 
+A *utility statement* (``CREATE``, ``ALTER``, ``DROP``, ``TRUNCATE``, ``GRANT``, ``REVOKE``: PostgreSQL's ``EXPLAIN``
+accepts only ``SELECT``, ``INSERT``, ``UPDATE``, ``DELETE``, ``MERGE``, ``VALUES``, ``EXECUTE``, ``DECLARE`` and
+``CREATE TABLE AS``/``CREATE MATERIALIZED VIEW AS``) has no plan to test. It is recognised by its leading keyword, never
+by the file it is in, and a site that holds only utility statements is not a site; one that also holds a plannable
+statement (a ``CREATE ... AS SELECT``, a ``SELECT`` next to a ``GRANT``) still is.
+
 Uncovered sites per module live in ``baselines/plan_coverage.txt`` (``path<TAB>count<TAB>reason``)
 and only shrink (see ``_baseline.py``).
 """
@@ -34,6 +40,8 @@ SITE_DIRS = ('src/db/repos/', 'src/db/queries/')
 TEST_DIR = 'tests/db/'
 _SQL_VERB = re.compile(r'\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|WITH)\b')
 _BUILDERS = frozenset({'select', 'insert', 'update', 'delete', 'text'})
+_UTILITY_START = re.compile(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b', re.IGNORECASE)
+_PLANNABLE = re.compile(r'\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE|VALUES)\b')
 _MAX_HOPS = 5
 
 
@@ -42,16 +50,40 @@ def module_name(rel: str) -> str:
     return '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
 
 
+def is_utility(text: str) -> bool:
+    """Whether ``text`` is a utility statement EXPLAIN refuses: it starts with a utility keyword and holds no
+    plannable statement (``CREATE TABLE ... AS SELECT`` is planned)."""
+    return bool(_UTILITY_START.match(text)) and not _PLANNABLE.search(text)
+
+
 def _holds_sql(node: ast.AST, origins: dict[str, str]) -> bool:
+    texts = [
+        _ast_scan.string_text(sub)
+        for sub in ast.walk(node)
+        if isinstance(sub, ast.Constant | ast.JoinedStr)
+    ]
+    # The literal parts of an f-string are visited too: they are not statements of their own.
+    # Where a utility statement is built, a bare ``WITH`` is a clause of it (``WITH GRANT OPTION``), not a CTE.
+    verb = _PLANNABLE if any(t and is_utility(t) for t in texts) else _SQL_VERB
     for sub in ast.walk(node):
         text = _ast_scan.string_text(sub) if isinstance(sub, ast.Constant | ast.JoinedStr) else None
-        if text and _SQL_VERB.search(text):
+        if text and verb.search(text) and not is_utility(text):
             return True
         if isinstance(sub, ast.Call):
             dotted = _ast_scan.dotted(sub.func, origins)
             if dotted and dotted.startswith('sqlalchemy') and dotted.split('.')[-1] in _BUILDERS:
+                if _builds_utility(sub):
+                    continue
                 return True
     return False
+
+
+def _builds_utility(call: ast.Call) -> bool:
+    """A ``text(...)`` of a utility statement (its first argument is the statement)."""
+    if not call.args:
+        return False
+    text = _ast_scan.string_text(call.args[0])
+    return text is not None and is_utility(text)
 
 
 def sites_of(source: str, rel: str) -> list[str]:

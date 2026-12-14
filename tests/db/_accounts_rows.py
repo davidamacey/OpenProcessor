@@ -55,6 +55,16 @@ def api_key(conn: Any, user_key: int) -> int:
     ).fetchone()[0]
 
 
+def job_key(conn: Any, user_key: int) -> int:
+    """A job's short-lived key of a person (it always expires; ``ck_api_keys_job_expires``)."""
+    return conn.execute(
+        'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, expires_at) '
+        f"SELECT 'job', %s, gen_random_uuid(), 'job', 'abcd1234', {_HASH}, ARRAY['library.read'], "
+        "now() + interval '1 hour' RETURNING key_key",
+        (user_key,),
+    ).fetchone()[0]
+
+
 def member(conn: Any, project: uuid.UUID, user_key: int) -> None:
     conn.execute(
         "INSERT INTO project_members (project_id, user_key, role) VALUES (%s, %s, 'owner')",

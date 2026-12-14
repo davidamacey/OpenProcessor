@@ -84,3 +84,48 @@ def test_an_unreadable_baseline_fails(
     scratch_repo.write('src/db/repos/items.py', REPO)
     with pytest.raises(ValueError, match='expected'):
         run(scratch_repo, baseline_file('src/db/repos/items.py\tmany\n'))
+
+
+UTILITY_SITES = [
+    'from sqlalchemy import text\n\n\ndef a(c, n):\n    c.execute(text(f"ALTER DATABASE {n} WITH ALLOW_CONNECTIONS true"))\n',
+    'from sqlalchemy import text\n\nT = text("TRUNCATE events")\n',
+    'from sqlalchemy import text\n\nT = text("ALTER TABLE claims DISABLE TRIGGER claims_append_only")\n',
+    (
+        'from psycopg import sql\n\n\ndef g(c, d):\n'
+        '    c.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(d))\n'
+        '    c.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}{}").format(d, d, sql.SQL(" WITH GRANT OPTION")))\n'
+    ),
+    'from psycopg import sql\n\n\ndef c(n):\n    return sql.SQL("CREATE DATABASE {} WITH OWNER {} TEMPLATE template0").format(n, n)\n',
+    'Q = "DROP DATABASE IF EXISTS x WITH (FORCE)"\n',
+]
+
+
+@pytest.mark.parametrize('source', UTILITY_SITES)
+def test_a_utility_statement_has_no_plan_so_its_site_needs_no_test(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], source: str
+) -> None:
+    scratch_repo.write('src/db/repos/anything.py', source)
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+PLANNABLE_SITES = [
+    'from sqlalchemy import text\n\nQ = text("CREATE TABLE t AS SELECT 1")\n',
+    'from sqlalchemy import text\n\n\ndef f(c):\n    c.execute(text("GRANT SELECT ON t TO r"))\n    c.execute(text("SELECT 1"))\n',
+    'from sqlalchemy import text\n\nQ = text("WITH x AS (SELECT 1) SELECT * FROM x")\n',
+    'from sqlalchemy import select, text\n\n\ndef f(c, t):\n    c.execute(text("TRUNCATE t"))\n    c.execute(select(t))\n',
+]
+
+
+@pytest.mark.parametrize('source', PLANNABLE_SITES)
+def test_a_site_that_holds_a_plannable_statement_still_needs_a_test(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], source: str
+) -> None:
+    scratch_repo.write('src/db/repos/anything.py', source)
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+def test_the_exemption_is_by_statement_kind_not_by_file(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('src/db/repos/backup_runs.py', REPO)
+    assert run(scratch_repo, baseline_file('')) == 1

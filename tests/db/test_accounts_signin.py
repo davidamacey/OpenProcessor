@@ -13,7 +13,7 @@ import uuid
 
 import psycopg
 import pytest
-from _accounts_rows import person
+from _accounts_rows import api_key, job_key, person
 from sqlalchemy import text
 
 from src.db.repos import accounts
@@ -179,3 +179,24 @@ async def test_each_audit_kind_of_this_lane_is_written_once(user_key: int) -> No
             .all()
         )
     assert list(rows) == list(kinds)
+
+
+@pytest.mark.asyncio
+async def test_ending_a_persons_keys_ends_their_job_keys_and_no_one_elses(
+    pg, user_key: int
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        other = person(conn)
+        mine = (api_key(conn, user_key), job_key(conn, user_key))
+        theirs = (api_key(conn, other), job_key(conn, other))
+    async with credential_tx('end keys') as session:
+        assert await accounts.revoke_user_keys(session, user_key, NOW) == 2
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        live = {
+            row[0]
+            for row in conn.execute(
+                'SELECT key_key FROM api_keys WHERE key_key = ANY(%s) AND revoked_at IS NULL',
+                ([*mine, *theirs],),
+            )
+        }
+    assert live == set(theirs)

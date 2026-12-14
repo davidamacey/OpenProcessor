@@ -1,9 +1,8 @@
-"""Plans of the bake-off record's results key (pending the wave run: needs PostgreSQL 18).
+"""Plans of the bake-off record's statements (pending the wave run: needs PostgreSQL 18).
 
-``src/db/repos/bakeoff.py`` records where a run's results are by the run's job. The world is 30,000 jobs of each of
-two projects, almost all finished, and a bake-off row for 3,000 of each, analysed, the planner on its defaults. The
-read of the active bake-offs is not planned here: its statement has no index (see the baseline of
-``scripts/codegen/check_plan_coverage.py``).
+``src/db/repos/bakeoff.py`` records where a run's results are by the run's job and reads the bake-offs still active.
+The world is 30,000 jobs of each of two projects, almost all finished (3,000 of them bake-offs, each with its
+``bakeoff_runs`` row, the rest ``noop``), analysed, the planner on its defaults.
 """
 
 from __future__ import annotations
@@ -31,15 +30,15 @@ def _world(conn: Any, project: uuid.UUID) -> None:
     conn.execute(
         'INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by, finished_at, owner, '
         'lease_expires_at) '
-        "SELECT gen_random_uuid(), %s, 'noop', 'jobs', CASE WHEN g %% %s = 0 THEN 'running' ELSE 'completed' END, "
+        "SELECT gen_random_uuid(), %s, CASE WHEN g <= 3000 THEN 'bakeoff' ELSE 'noop' END, 'jobs', "
+        "CASE WHEN g %% %s = 0 THEN 'running' ELSE 'completed' END, "
         "interval '1 hour', 'test', CASE WHEN g %% %s <> 0 THEN now() END, CASE WHEN g %% %s = 0 THEN 'worker' END, "
         "CASE WHEN g %% %s = 0 THEN now() + interval '1 hour' END FROM generate_series(1, %s) g",
         (project, RUNNING_EVERY, RUNNING_EVERY, RUNNING_EVERY, RUNNING_EVERY, JOBS),
     )
     conn.execute(
         'INSERT INTO bakeoff_runs (job_id, project_id, eval_dataset_key, models) '
-        "SELECT id, project_id, 'k', '[]' FROM jobs WHERE project_id = %s AND kind = 'noop' "
-        'ORDER BY created_at LIMIT 3000',
+        "SELECT id, project_id, 'k', '[]' FROM jobs WHERE project_id = %s AND kind = 'bakeoff'",
         (project,),
     )
 
@@ -76,3 +75,9 @@ def test_the_results_key_of_a_run_is_set_by_its_job(planner) -> None:
         conn, lambda s: bakeoff.set_results_key(s, job, 'slug', 'run'), project=project, sync=True
     )
     assert_plan(plan, ('pk_bakeoff_runs|bakeoff_runs_pkey',), never_scanned=('bakeoff_runs',))
+
+
+def test_the_active_bakeoffs_are_found_by_the_index_of_the_active_jobs(planner) -> None:
+    conn, _project, _job = planner
+    plan = plan_of_call(conn, bakeoff.active_bakeoffs, project=None, sync=True)
+    assert_plan(plan, ('ix_jobs_active',), never_scanned=('jobs',))

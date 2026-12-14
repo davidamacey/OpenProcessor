@@ -560,7 +560,9 @@ async def has_sign_in_method(session: AsyncSession, user_key: int) -> bool:
 
 
 async def revoke_user_keys(session: AsyncSession, user_key: int, now: dt.datetime) -> int:
-    """End every live key of a person (their own keys; job keys of their jobs end with the job)."""
+    """End every live key of a person, their own and their jobs' keys (the job keys carry the person's ``user_key``
+    too, and a person who is disabled, being deleted or erased must hold no live key of any kind;
+    ``ix_api_keys_user_live``). A service key has no person and is not touched."""
     result = await session.execute(
         update(ApiKey)
         .where(ApiKey.user_key == user_key, ApiKey.revoked_at.is_(None))

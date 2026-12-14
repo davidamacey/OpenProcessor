@@ -111,6 +111,12 @@ CASES: tuple[tuple[str, Any, tuple[str, ...], tuple[str, ...]], ...] = (
         ('api_keys',),
     ),
     (
+        'revoke_user_keys',
+        lambda s: accounts.revoke_user_keys(s, USER, NOW),
+        ('ix_api_keys_user_live',),
+        ('api_keys',),
+    ),
+    (
         'touch_key',
         lambda s: accounts.touch_key(s, 5, now=NOW, older_than=NOW),
         ('pk_api_keys',),
