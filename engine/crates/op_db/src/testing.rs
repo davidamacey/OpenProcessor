@@ -118,21 +118,53 @@ fn manifest_dir() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The dump without the psql meta-commands (`\restrict`, `\unrestrict`) `pg_dump` 18 writes, which
-/// are not SQL, without `CREATE SCHEMA public` (the container already has it), and without the
-/// statements on the `vector` extension (the superuser installs it, see [`VECTOR_EXTENSION_SQL`]; only
-/// an extension's owner may comment on it, and the PostgreSQL manual does not promise that
-/// `CREATE EXTENSION IF NOT EXISTS` skips the privilege check for an extension that exists).
-fn sql_of_dump(dump: &str) -> String {
-    dump.lines()
-        .filter(|line| {
-            !line.starts_with('\\')
-                && *line != "CREATE SCHEMA public;"
-                && !line.starts_with("COMMENT ON EXTENSION vector ")
-                && !line.starts_with("CREATE EXTENSION IF NOT EXISTS vector ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+/// The dump split for the two roles that load it: the extension statements (and the schemas outside
+/// `public` they install into) for the superuser, the rest, without the psql meta-commands
+/// (`\restrict`, `\unrestrict`) `pg_dump` 18 writes and without `CREATE SCHEMA public` (the
+/// container already has it), for the table owner.
+///
+/// Production's bootstrap installs every extension as the superuser (`src/db/roles.py`), and an
+/// extension that is not "trusted" (`vector`, `vchord`, `pg_stat_statements`) is refused to anyone
+/// else (<https://www.postgresql.org/docs/18/sql-createextension.html>). The extension's own schema
+/// is created by the superuser first, as in production, where `stats` is the superuser's.
+struct SplitDump {
+    extensions: String,
+    owner: String,
+}
+
+fn extension_schema(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("CREATE EXTENSION ")?;
+    rest.split_once(" WITH SCHEMA ")
+        .map(|(_, schema)| schema.trim_end_matches(';'))
+}
+
+fn split_dump(dump: &str) -> SplitDump {
+    let extension_schemas: Vec<&str> = dump
+        .lines()
+        .filter_map(extension_schema)
+        .filter(|schema| *schema != "public")
+        .collect();
+    let mut extensions: Vec<String> = extension_schemas
+        .iter()
+        .map(|schema| format!("CREATE SCHEMA {schema};"))
+        .collect();
+    let mut owner = Vec::new();
+    for line in dump.lines() {
+        if line.starts_with("CREATE EXTENSION ") || line.starts_with("COMMENT ON EXTENSION ") {
+            extensions.push(line.to_owned());
+        } else if !line.starts_with('\\')
+            && line != "CREATE SCHEMA public;"
+            && !extension_schemas
+                .iter()
+                .any(|schema| line == format!("CREATE SCHEMA {schema};"))
+        {
+            owner.push(line);
+        }
+    }
+    SplitDump {
+        extensions: extensions.join("\n"),
+        owner: owner.join("\n"),
+    }
 }
 
 /// What the server said, not the bare `db error` that `tokio_postgres::Error` displays.
@@ -209,18 +241,21 @@ impl TestDatabase {
             .await
             .unwrap_or_else(|e| panic!("cannot create the roles: {}", describe(&e)));
         let owner = connect(port, "op_owner", ROLE_PASSWORD).await;
-        // The dump creates the `vec` and `txt` schemas and the extensions `pg_trgm` and `btree_gin`
-        // (trusted: the owner may install them with CREATE on the database, taken back below);
-        // `vector` is not trusted, so the superuser installs it first. Production's bootstrap does
-        // all of it as the superuser (`src/db/roles.py`).
+        // The superuser installs the extensions (and the schema of any outside `public`), the owner
+        // loads the rest and may create the `vec` and `txt` schemas (CREATE on the database, taken
+        // back below).
+        let SplitDump {
+            extensions,
+            owner: owner_sql,
+        } = split_dump(&dump);
         superuser
             .batch_execute(&format!(
-                "{VECTOR_EXTENSION_SQL}GRANT CREATE ON DATABASE postgres TO op_owner"
+                "{extensions}\nGRANT CREATE ON DATABASE postgres TO op_owner"
             ))
             .await
-            .unwrap_or_else(|e| panic!("cannot let the owner create schemas: {}", describe(&e)));
+            .unwrap_or_else(|e| panic!("cannot install the extensions: {}", describe(&e)));
         owner
-            .batch_execute(&sql_of_dump(&dump))
+            .batch_execute(&owner_sql)
             .await
             .unwrap_or_else(|e| panic!("{} does not load: {}", head.display(), describe(&e)));
         // pg_dump ends its preamble with `set_config('search_path', '', false)`, a session setting.
@@ -335,8 +370,6 @@ fn roles_sql() -> String {
     )
 }
 
-const VECTOR_EXTENSION_SQL: &str = "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\n";
-
 /// `apply_grants` of `src/db/roles.py`.
 const GRANTS_SQL: &str = "\
 GRANT USAGE ON SCHEMA public TO op_app;\n\
@@ -352,20 +385,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_dump_loses_psql_meta_commands_and_the_public_schema_creation() {
+    fn the_owner_loses_psql_meta_commands_and_the_public_schema_creation() {
         let dump = "-- alembic revision: 0009_x\n\\restrict abc\nSET x = 1;\nCREATE SCHEMA public;\nCREATE TABLE t ();\n\\unrestrict abc\n";
+        let split = split_dump(dump);
         assert_eq!(
-            sql_of_dump(dump),
+            split.owner,
             "-- alembic revision: 0009_x\nSET x = 1;\nCREATE TABLE t ();"
         );
+        assert_eq!(split.extensions, "");
     }
 
     #[test]
-    fn the_dump_loses_the_statements_on_the_vector_extension_only() {
-        let dump = "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\nCOMMENT ON EXTENSION vector IS 'v';\nCREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\nCOMMENT ON EXTENSION pg_trgm IS 't';\n";
+    fn every_extension_statement_goes_to_the_superuser_with_its_own_schema() {
+        let dump = "CREATE SCHEMA stats;\nCREATE SCHEMA vec;\nCREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA stats;\nCOMMENT ON EXTENSION pg_stat_statements IS 't';\nCREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\nCREATE TABLE t ();\n";
+        let split = split_dump(dump);
         assert_eq!(
-            sql_of_dump(dump),
-            "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\nCOMMENT ON EXTENSION pg_trgm IS 't';"
+            split.extensions,
+            "CREATE SCHEMA stats;\nCREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA stats;\nCOMMENT ON EXTENSION pg_stat_statements IS 't';\nCREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;"
         );
+        assert_eq!(split.owner, "CREATE SCHEMA vec;\nCREATE TABLE t ();");
     }
 }
