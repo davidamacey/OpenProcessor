@@ -8,7 +8,6 @@ block stands in for the real one; the real one is proved against the PyTorch mod
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 from pathlib import Path
 
@@ -24,10 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 from trt.sources import mobileclip as source
 
 
-# the dynamo exporter's dependency, pinned in requirements-export.txt
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec('onnxscript') is None, reason='onnxscript is not installed'
-)
+# the dynamo exporter needs onnxscript, pinned in requirements-export.txt: the export image has it
+pytestmark = pytest.mark.export
 
 
 class _SqueezeExcite(torch.nn.Module):  # mobileclip/modules/common/mobileone.py, SEBlock.forward

@@ -6,7 +6,7 @@ read by walking the graph, the NumPy forward built only from the written file re
 stage and on every output, the folds the converters make (the box scale, the input normalisation, the batch
 norms of the classifier) are exact, the verifier fails closed on a planted wrong tensor, a wrong shape and a
 missing or an extra tensor, and a graph of another form is refused by name. The real graphs are also converted
-when they are on this machine (``FACE_ONNX_DIR`` or the export cache); without them those tests skip.
+when they are on this machine (``FACE_ONNX_DIR`` or the export cache); those tests carry the ``export`` marker and run in the export image.
 """
 
 # ruff: noqa: E402
@@ -462,10 +462,7 @@ def test_arcface_an_input_that_is_not_a_multiple_of_16_is_refused(tmp_path: Path
 # ----------------------------------------------------------------------------------------------- real
 
 
-@pytest.mark.skipif(
-    not (REAL_DIR / 'scrfd_10g_bnkps_batched.onnx').is_file(),
-    reason='the real detector is not here',
-)
+@pytest.mark.export
 def test_the_real_detector_converts_and_verifies(tmp_path: Path) -> None:
     src = scrfd.load_source(REAL_DIR / 'scrfd_10g_bnkps_batched.onnx', URL)
     scrfd.convert(src, tmp_path, 'scrfd_10g_bnkps', 1)
@@ -475,9 +472,7 @@ def test_the_real_detector_converts_and_verifies(tmp_path: Path) -> None:
     assert max([*done.verification.modules.values(), *done.verification.outputs.values()]) < 1e-5
 
 
-@pytest.mark.skipif(
-    not (REAL_DIR / 'arcface_w600k_r50.onnx').is_file(), reason='the real recognizer is not here'
-)
+@pytest.mark.export
 def test_the_real_recogniser_converts_and_verifies(tmp_path: Path) -> None:
     src = arcface.load_source(REAL_DIR / 'arcface_w600k_r50.onnx', URL)
     arcface.convert(src, tmp_path, 'arcface_w600k_r50', 1)

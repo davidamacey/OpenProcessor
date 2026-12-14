@@ -113,6 +113,7 @@ TOWERS = [
 ]
 
 
+@pytest.mark.export
 @pytest.mark.parametrize(
     ('variant', 'width', 'layers', 'heads', 'output', 'patch', 'buckets'), TOWERS
 )
@@ -127,13 +128,10 @@ def test_the_upstream_tower_of_each_variant_describes_as_a_pe_model(
 ) -> None:
     """The live ``VisionTransformer`` of ``perception_models`` built from its own config for ``variant``: what
     the converter writes into ``model.json`` is the architecture the engine builds, at each bucket the recipe
-    names (random weights, no checkpoint). Skipped without ``perception_models`` (``PERCEPTION_MODELS_PATH``)."""
+    names (random weights, no checkpoint). Runs in the export image (``perception_models``, or ``PERCEPTION_MODELS_PATH``)."""
     from weights import pe
 
-    try:
-        module = pe.import_pe(CHECKOUT)
-    except ModuleNotFoundError as exc:
-        pytest.skip(f'perception_models is not importable ({exc}); set PERCEPTION_MODELS_PATH')
+    module = pe.import_pe(CHECKOUT)
     model = module.VisionTransformer.from_config(variant, pretrained=False)
     spec, tensors = pe.describe_model(model, buckets)
     assert (spec['width'], spec['layers'], spec['heads'], spec['output_dim']) == (
