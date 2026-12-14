@@ -139,7 +139,7 @@ async def get_vehicle_together(
 async def get_vehicle_nearby(
     vehicle_id: VehicleIdP, session: DbSessionDep, q: Annotated[VehicleNearbyQuery, Query()]
 ) -> VehicleNearby:
-    """The other plates read within `radius_m` metres of the vehicle's latest 200 places, in photos and videos,
+    """The other plates read within `radius_m` meters of the vehicle's latest 200 places, in photos and videos,
     the plate seen at the most of those places first. 400 `plate_text_off`."""
     try:
         return await sightings.vehicle_nearby(session, current_project_id(), vehicle_id, q)
