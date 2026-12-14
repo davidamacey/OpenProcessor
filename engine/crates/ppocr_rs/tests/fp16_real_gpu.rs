@@ -1,7 +1,8 @@
 //! The FP16 form of the real PP-OCRv6 networks against their FP32 form on a card: the same inputs
-//! (a check set of photos and text lines, `.claude/tmp`'s `make_set.py` of the lane) through an FP32
+//! (a check set of photos and text lines, `scripts/native_parity/real_inputs.py ocr_fp16_set`) through an FP32
 //! and an FP16 [`DeviceSession`], the detector's maps and the recogniser's best class and
-//! probability per step written for `judge.py` to compare (boxes by IoU, text line by line).
+//! probability per step written for `real_compare.py ocr_fp16` (`scripts/native_parity/`) to judge (the detector's mask `IoU`, the
+//! recogniser's text line by line, against `engine/kernels/precision_bars.toml`).
 //! Not a pass/fail test of its own: it needs `OP_FP16_SET` (the set's folder), `OP_FP16_OUT`,
 //! `OP_REAL_DET_DIR`, `OP_REAL_REC_DIR` (converted `model.json` + `model.safetensors` folders)
 //! and `CUDAKIT_REQUIRE_GPU=1`; it is `#[ignore]`d and fails ("not run: missing input ...") without
@@ -97,48 +98,27 @@ fn write_best(path: &Path, (classes, probs): (&[u32], &[f32])) {
     std::fs::write(path, bytes).expect("an output file");
 }
 
-#[test]
-#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
-fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
-    let (set, out, det_dir, rec_dir) = (
-        gpu_parity::inputs::required_path(
-            "OP_FP16_SET",
-            "the folder of the OCR check set (manifest.json)",
-        ),
-        gpu_parity::inputs::required_path(
-            "OP_FP16_OUT",
-            "the folder the FP16 outputs are written to",
-        ),
-        gpu_parity::inputs::required_path("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
-        gpu_parity::inputs::required_path(
-            "OP_REAL_REC_DIR",
-            "a converted PP-OCR recogniser folder",
-        ),
-    );
-    gpu_parity::inputs::require_gpu_switch();
-    std::fs::create_dir_all(&out).expect("the output folder");
-    let listing: Set =
-        serde_json::from_slice(&std::fs::read(set.join("manifest.json")).expect("manifest.json"))
-            .expect("a set manifest");
-    let (runtime, store) = card();
+type Card = (Arc<NnRuntime>, Arc<WeightStore<CudaDevice>>);
+
+/// The detector's FP32 and FP16 maps of every file of the set, `det_<h>x<w>.{fp32,fp16}.f32` in `out`.
+fn write_detector_maps(
+    (runtime, store): &Card,
+    (det_dir, set, out): (&Path, &Path, &Path),
+    listing: &Set,
+) {
     let owner = ModelId::new("fp16_real");
     let tiles = TuneTable::new();
-
     // The detector.
-    let manifest = Manifest::read(&det_dir).expect("model.json");
+    let manifest = Manifest::read(det_dir).expect("model.json");
     let spec = DetSpec::from_manifest(&manifest).expect("the detector's spec");
-    let ckpt = weights::read(&det_dir, &manifest, &det_tensors(&spec)).expect("the weights");
+    let ckpt = weights::read(det_dir, &manifest, &det_tensors(&spec)).expect("the weights");
     let shapes: Vec<(usize, usize)> = listing.det.iter().map(|d| (d.h, d.w)).collect();
-    let mut f32_det = DeviceSession::det(
-        &runtime,
-        (&store, &owner),
-        (&spec, &ckpt, &shapes),
-        DET_BATCH,
-    )
-    .expect("an FP32 detector");
+    let mut f32_det =
+        DeviceSession::det(runtime, (store, &owner), (&spec, &ckpt, &shapes), DET_BATCH)
+            .expect("an FP32 detector");
     let mut f16_det = DeviceSession::det_with_precision(
-        &runtime,
-        (&store, &owner),
+        runtime,
+        (store, &owner),
         (&spec, &ckpt, &shapes),
         DET_BATCH,
         (Precision::Fp16, &tiles),
@@ -170,22 +150,27 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
     }
     eprintln!("detector: {images} images, every value finite");
     drop((f32_det, f16_det));
+}
 
+/// The recogniser's best class and probability per step, FP32 and FP16, `rec_<w>.{fp32,fp16}.best` in `out`.
+fn write_recogniser_best(
+    (runtime, store): &Card,
+    (rec_dir, set, out): (&Path, &Path, &Path),
+    listing: &Set,
+) {
+    let owner = ModelId::new("fp16_real");
+    let tiles = TuneTable::new();
     // The recogniser.
-    let manifest = Manifest::read(&rec_dir).expect("model.json");
+    let manifest = Manifest::read(rec_dir).expect("model.json");
     let spec = RecSpec::from_manifest(&manifest).expect("the recogniser's spec");
-    let ckpt = weights::read(&rec_dir, &manifest, &rec_tensors(&spec)).expect("the weights");
+    let ckpt = weights::read(rec_dir, &manifest, &rec_tensors(&spec)).expect("the weights");
     let widths: Vec<usize> = listing.rec.iter().map(|r| r.w).collect();
-    let mut f32_rec = DeviceSession::rec(
-        &runtime,
-        (&store, &owner),
-        (&spec, &ckpt, &widths),
-        REC_BATCH,
-    )
-    .expect("an FP32 recogniser");
+    let mut f32_rec =
+        DeviceSession::rec(runtime, (store, &owner), (&spec, &ckpt, &widths), REC_BATCH)
+            .expect("an FP32 recogniser");
     let mut f16_rec = DeviceSession::rec_with_precision(
-        &runtime,
-        (&store, &owner),
+        runtime,
+        (store, &owner),
         (&spec, &ckpt, &widths),
         REC_BATCH,
         (Precision::Fp16, &tiles),
@@ -217,4 +202,32 @@ fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
         write_best(&out.join(format!("rec_{}.fp16.best", r.w)), (&b.0, &b.1));
     }
     eprintln!("recogniser: {lines} lines, every value finite");
+}
+
+#[test]
+#[ignore = "writer: judged by scripts/native_parity/real_compare.py (tier native-parity-real)"]
+fn the_fp16_networks_answer_the_check_set_beside_the_fp32_ones() {
+    let (set, out, det_dir, rec_dir) = (
+        gpu_parity::inputs::required_path(
+            "OP_FP16_SET",
+            "the folder of the OCR check set (manifest.json)",
+        ),
+        gpu_parity::inputs::required_path(
+            "OP_FP16_OUT",
+            "the folder the FP16 outputs are written to",
+        ),
+        gpu_parity::inputs::required_path("OP_REAL_DET_DIR", "a converted PP-OCR detector folder"),
+        gpu_parity::inputs::required_path(
+            "OP_REAL_REC_DIR",
+            "a converted PP-OCR recogniser folder",
+        ),
+    );
+    gpu_parity::inputs::require_gpu_switch();
+    std::fs::create_dir_all(&out).expect("the output folder");
+    let listing: Set =
+        serde_json::from_slice(&std::fs::read(set.join("manifest.json")).expect("manifest.json"))
+            .expect("a set manifest");
+    let card = card();
+    write_detector_maps(&card, (&det_dir, &set, &out), &listing);
+    write_recogniser_best(&card, (&rec_dir, &set, &out), &listing);
 }
