@@ -3,7 +3,7 @@
 The server is the MinIO of ``docker/test/compose.s3.yml`` (profile ``s3test``); its credentials are
 the fixed throwaway values of that disposable overlay, the way ``compose.yml`` fixes the harness's
 database secrets. The modules that use this one are named in ``_classes.NEEDS_S3_OVERLAY``: they
-are skipped, with the overlay's reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names ``compose.s3.yml``.
+are marked ``live_s3`` and run by tier ``py-live-s3`` on a stack with ``compose.s3.yml``.
 """
 
 from __future__ import annotations

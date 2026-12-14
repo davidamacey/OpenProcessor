@@ -13,8 +13,7 @@ original is in the store (``originals_present``). The assertions read the record
 - the combine writes nothing to the bucket: the harness store is a folder (``OP_STORAGE_URL`` is a
   ``file://`` URL), so the copies are in the store folder and the bucket keeps exactly its objects.
 
-Skipped, with the overlay's reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names ``compose.s3.yml``
-(``_classes.NEEDS_S3_OVERLAY``).
+Needs ``compose.s3.yml``: marked ``live_s3`` (``_classes.NEEDS_S3_OVERLAY``): tier ``py-live-s3`` runs it on a stack with the overlay, tier ``py-live`` deselects it; it never skips for a missing overlay.
 """
 
 from __future__ import annotations

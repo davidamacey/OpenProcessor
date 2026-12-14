@@ -11,8 +11,7 @@ assertions read the record and the library's own read routes:
   photos, and the photo detail names each one's stored reference (folder and file name);
 - each photo's stored original is served byte for byte.
 
-Skipped, with the overlay's reason, unless ``VERIFY_COMPOSE_OVERLAYS`` names ``compose.s3.yml``
-(``_classes.NEEDS_S3_OVERLAY``).
+Needs ``compose.s3.yml``: marked ``live_s3`` (``_classes.NEEDS_S3_OVERLAY``): tier ``py-live-s3`` runs it on a stack with the overlay, tier ``py-live`` deselects it; it never skips for a missing overlay.
 """
 
 from __future__ import annotations

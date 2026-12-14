@@ -8,8 +8,8 @@ stored photo carries the object reference ``s3://<bucket>/<key>#etag=<etag>`` of
 was fetched.
 
 The overlay's credentials are the fixed throwaway values of the disposable harness (the module
-constants below), the way ``compose.yml`` fixes the harness's database secrets. A stack without the
-overlay has no MinIO: the module is then skipped with that reason (``_classes.NEEDS_S3_OVERLAY``).
+constants below), the way ``compose.yml`` fixes the harness's database secrets. The module is
+marked ``live_s3`` (``_classes.NEEDS_S3_OVERLAY``) and run by tier ``py-live-s3``; tier ``py-live`` deselects it.
 """
 
 from __future__ import annotations
