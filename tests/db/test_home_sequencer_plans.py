@@ -16,7 +16,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, as_app
+from _app_plan import as_app
+from _site_plan import plan_of
 
 from src.db.repos import jobs, jobs_reaper
 from src.domain import gpu_arbiter_state as state
@@ -40,12 +41,6 @@ def conn(pg: Any):
         connection.execute('DELETE FROM deployment_settings WHERE key = %s', (state.KEY,))
 
 
-def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    conn.execute('SET enable_seqscan = off')
-    rows = app_explain(conn, f'EXPLAIN (COSTS OFF) {_bound(statement)}', params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 CASES = {
     'claim': (
         str(jobs._CLAIM),
@@ -66,7 +61,7 @@ CASES = {
 @pytest.mark.parametrize('name', sorted(CASES))
 def test_the_hold_is_read_by_the_primary_key_of_the_settings_row(conn: Any, name: str) -> None:
     statement, params = CASES[name]
-    plan = _plan(conn, statement, params)
+    plan = plan_of(conn, statement, params, small=True)
     assert 'pk_deployment_settings' in plan, plan
     assert 'queue_controls' in plan, plan
 

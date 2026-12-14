@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import Any
 
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
+from _app_plan import app_plan_with_bodies
+from _site_plan import Statement, check
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -215,25 +215,20 @@ def planner(pg):
         )
 
 
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    """The plan as the application role; a statement that calls a definer function (its body reads the
-    index for the bound project, ``schema_0024/definer_reads.py``) is run bound to ``p`` and its plan
-    carries the body's."""
-    if 'public.op_' in statement:
-        return app_plan_with_bodies(conn, statement, params, project=params['p'])
-    plan = app_explain(conn, 'EXPLAIN ' + statement, params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 @pytest.mark.parametrize(('index', 'table', 'statement'), CASES, ids=[c[0] for c in CASES])
 def test_each_library_query_uses_its_index_and_never_scans_its_table(
     planner, index: str, table: str, statement: str
 ) -> None:
     conn, params = planner
-    plan = explain(conn, statement, params)
-    assert index in plan, f'{index} is not used:\n{plan}'
-    assert f'Seq Scan on {table}' not in plan, plan
-    assert f'Parallel Seq Scan on {table}' not in plan, plan
+    # a statement that calls a definer function (its body reads the index for the bound project,
+    # ``schema_0024/definer_reads.py``) is planned bound to ``p`` with the plan of the body
+    check(
+        conn,
+        [Statement(statement, params)],
+        params['p'] if 'public.op_' in statement else None,
+        never_scanned=(table,),
+        indexes=(index,),
+    )
 
 
 def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_scan(
@@ -241,10 +236,11 @@ def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_
 ) -> None:
     """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter."""
     conn, params = planner
-    plan = explain(
+    plan = app_plan_with_bodies(
         conn,
         "SELECT * FROM public.op_photos_matching(websearch_to_tsquery('op_simple', 'word42'))",
         params,
+        project=params['p'],
     )
     assert 'ix_photo_search_doc' in plan, plan
     assert 'Seq Scan on photo_search' not in plan, plan

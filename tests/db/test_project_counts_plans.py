@@ -14,10 +14,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import seed_plan_world, seeded_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import project_counts as repo
 
@@ -96,13 +95,6 @@ def planner(pg: Any) -> Any:
         yield conn, project
 
 
-def _plan(conn: Any, statement: Any, project: uuid.UUID) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    params = {'ids': [project], 'statuses': repo.QUEUE_STATUSES}
-    wanted = {k: v for k, v in params.items() if f'%({k})s' in str(compiled)}
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), wanted).fetchall())
-
-
 @pytest.mark.parametrize(
     ('statement', 'base'),
     [
@@ -114,7 +106,7 @@ def _plan(conn: Any, statement: Any, project: uuid.UUID) -> str:
 )
 def test_a_total_reads_its_summary_by_primary_key(planner: Any, statement: Any, base: str) -> None:
     conn, project = planner
-    plan = _plan(conn, statement, project)
+    plan = plan_of(conn, statement, {'ids': [project], 'statuses': repo.QUEUE_STATUSES})
     assert f'pk_{base}' in plan, plan
     assert 'item_state' not in plan, plan
     assert f'Seq Scan on {base}' not in plan, plan

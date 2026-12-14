@@ -10,18 +10,16 @@ neighbour, no planner option set.
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, claims, detections_and_results, library, neighbour
 from _research_seed import make_partition, make_project, primary_field
+from _site_plan import plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import item_provenance as reads
 
@@ -126,26 +124,6 @@ def _clusters_of(conn: Any, project: uuid.UUID, partition: uuid.UUID) -> None:
     )
 
 
-class _Recorder:
-    """Stands in for the session: keeps the statement a read sends."""
-
-    def __init__(self) -> None:
-        self.statements: list[tuple[Any, Any]] = []
-
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        self.statements.append((statement, params))
-        return []
-
-
-def _plan(conn: Any, recorder: _Recorder) -> str:
-    [(statement, params)] = recorder.statements
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def _assert_indexed(plan: str, index: str) -> None:
     assert index in plan, plan
     for table in LARGE:
@@ -167,9 +145,7 @@ def _page(conn: Any, project: uuid.UUID) -> list[tuple[int, int, uuid.UUID]]:
 def test_the_pages_analysers_are_read_by_primary_key(planner) -> None:
     conn, _ = planner
     ids = [r[0] for r in conn.execute('SELECT analyser_id FROM analysers LIMIT 60').fetchall()]
-    recorder = _Recorder()
-    asyncio.run(reads.read_analysers(recorder, ids))  # type: ignore[arg-type]
-    plan = _plan(conn, recorder)
+    plan = plan_of_call(conn, lambda session: reads.read_analysers(session, ids))
     assert 'pk_analysers' in plan, plan
     assert 'Seq Scan on analysers' not in plan, plan
 
@@ -184,34 +160,32 @@ def test_the_class_claims_of_a_page_are_read_by_primary_key(planner) -> None:
             (project, PAGE),
         ).fetchall()
     ]
-    recorder = _Recorder()
-    asyncio.run(reads.read_class_claims(recorder, ids))  # type: ignore[arg-type]
-    _assert_indexed(_plan(conn, recorder), 'pk_claims')
+    _assert_indexed(
+        plan_of_call(conn, lambda session: reads.read_class_claims(session, ids)), 'pk_claims'
+    )
 
 
 def test_the_newest_flags_and_draws_of_a_page_are_read_by_the_photo_index(planner) -> None:
     conn, project = planner
     page = _page(conn, project)
-    recorder = _Recorder()
-    asyncio.run(
-        reads.read_newest_draws(
-            recorder,  # type: ignore[arg-type]
-            [p for _, p, _ in page],
-            [c for _, _, c in page],
-        )
+    plan = plan_of_call(
+        conn,
+        lambda session: reads.read_newest_draws(
+            session, [p for _, p, _ in page], [c for _, _, c in page]
+        ),
     )
-    plan = _plan(conn, recorder)
     _assert_indexed(plan, 'ix_claims_photo')
 
 
 def test_the_placements_of_a_page_are_read_by_the_membership_key(planner) -> None:
     conn, project = planner
     page = _page(conn, project)
-    recorder = _Recorder()
     unmoved = SimpleNamespace(moved_partition_id=None, moved_cluster_uid=None)
     records = [SimpleNamespace(item_key=k, state=unmoved) for k, _, _ in page]
-    asyncio.run(reads.read_placements(recorder, project, records))  # type: ignore[arg-type]
-    plan = _plan(conn, recorder)
+    plan = plan_of_call(
+        conn,
+        lambda session: reads.read_placements(session, project, records),  # type: ignore[arg-type]
+    )
     _assert_indexed(plan, 'pk_cluster_memberships')
     assert 'pk_partition_clusters' in plan, plan
     assert 'Seq Scan on partition_clusters' not in plan, plan
@@ -220,15 +194,13 @@ def test_the_placements_of_a_page_are_read_by_the_membership_key(planner) -> Non
 def test_the_import_claims_of_a_page_are_read_by_the_photo_index(planner) -> None:
     conn, project = planner
     page = _page(conn, project)
-    recorder = _Recorder()
-    asyncio.run(
-        reads.read_standalone_items(
-            recorder,  # type: ignore[arg-type]
-            [p for _, p, _ in page],
-            [c for _, _, c in page],
-        )
+    plan = plan_of_call(
+        conn,
+        lambda session: reads.read_standalone_items(
+            session, [p for _, p, _ in page], [c for _, _, c in page]
+        ),
     )
-    _assert_indexed(_plan(conn, recorder), 'ix_claims_photo')
+    _assert_indexed(plan, 'ix_claims_photo')
 
 
 def test_the_import_times_of_a_page_are_read_by_primary_key(planner) -> None:
@@ -240,7 +212,5 @@ def test_the_import_times_of_a_page_are_read_by_primary_key(planner) -> None:
     )
     conn.execute('ANALYZE dataset_imports')
     ids = [r[0] for r in conn.execute('SELECT id FROM dataset_imports LIMIT 5').fetchall()]
-    recorder = _Recorder()
-    asyncio.run(reads.read_import_times(recorder, ids))  # type: ignore[arg-type]
-    plan = _plan(conn, recorder)
+    plan = plan_of_call(conn, lambda session: reads.read_import_times(session, ids))
     assert 'pk_dataset_imports' in plan, plan

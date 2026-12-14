@@ -23,8 +23,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import as_app
 from _research_seed import make_project
+from _site_plan import plan_of
 from sqlalchemy import BigInteger
 
 from src.db.base import Base
@@ -137,12 +137,9 @@ def _array(table: str, column: str) -> str:
     return _ARRAYS['BIGINT' if isinstance(kind, BigInteger) else 'INTEGER']
 
 
-def _conditions(plan: dict[str, Any]) -> list[str]:
-    """Every index condition of the plan, bitmap index scans included."""
-    found = [str(plan[k]) for k in ('Index Cond',) if k in plan]
-    for child in plan.get('Plans', []):
-        found.extend(_conditions(child))
-    return found
+def _conditions(plan: str) -> list[str]:
+    """Every index condition of the text plan, bitmap index scans included."""
+    return [line.split('Index Cond:', 1)[1] for line in plan.splitlines() if 'Index Cond:' in line]
 
 
 @pytest.fixture(scope='module')
@@ -161,13 +158,8 @@ def test_a_key_list_without_the_project_is_an_index_condition(
 ) -> None:
     key = columns[-1]
     where = ' AND '.join(p for p in (extra, f'{key} = ANY({_array(table, key)})') if p)
-    with (
-        psycopg.connect(pg.conninfo('super'), autocommit=True) as conn,
-        as_app(conn, project) as app,
-    ):
-        app.execute('SET LOCAL enable_seqscan = off')
-        row = app.execute(f'EXPLAIN (FORMAT JSON) SELECT 1 FROM {table} WHERE {where}').fetchone()
-    assert row
-    conditions = ' '.join(_conditions(row[0][0]['Plan']))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        plan = plan_of(conn, f'SELECT 1 FROM {table} WHERE {where}', project=project, small=True)
+    conditions = ' '.join(_conditions(plan))
     for column in columns:
-        assert column in conditions, f'{table}.{column} is only a filter: {row[0][0]["Plan"]}'
+        assert column in conditions, f'{table}.{column} is only a filter: {plan}'

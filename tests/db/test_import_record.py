@@ -23,11 +23,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_project
+from _site_plan import plan_of
 from _storage_seed import analyser, detection, item, photo, scalar, wire
 from sqlalchemy import select, text
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.photos import Photo
 from src.db.repos.claims import _LIVE_OF_OPERATION
@@ -116,14 +115,6 @@ def plan_world(pg):
         yield conn, project, import_id, ops
 
 
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def _assert_indexed(plan: str, index: str, *, scanned: str | None = None) -> None:
     """The plan uses ``index`` and reads no table in full (``scanned`` limits the check to one table,
     for a join whose other side is small at this seed and is read in full by any plan)."""
@@ -137,18 +128,18 @@ def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(plan
     statement = select(Photo.image_id, Photo.photo_key).where(
         Photo.project_id == project, any_of(Photo.image_id, wanted)
     )
-    _assert_indexed(_explain(conn, statement), 'uq_photos_image_id')
+    _assert_indexed(plan_of(conn, statement), 'uq_photos_image_id')
 
 
 def test_the_previews_lookup_of_stored_bytes_reads_the_sha256_index(plan_world) -> None:
     conn, project, _import_id, _ops = plan_world
     wanted = [bytes.fromhex(uuid.uuid4().hex * 2) for _ in range(500)]
-    _assert_indexed(_explain(conn, photos_by_sha256_statement(project, wanted)), 'uq_photos_sha256')
+    _assert_indexed(plan_of(conn, photos_by_sha256_statement(project, wanted)), 'uq_photos_sha256')
 
 
 def test_the_ledger_resume_reads_an_imports_provenance_by_its_partial_index(plan_world) -> None:
     conn, project, import_id, _ops = plan_world
-    plan = _explain(conn, import_provenance_statement(project, import_id, 0))
+    plan = plan_of(conn, import_provenance_statement(project, import_id, 0))
     _assert_indexed(plan, 'ix_photo_provenance_import_walk')
 
 
@@ -160,29 +151,20 @@ def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(
             'SELECT photo_key FROM photos WHERE project_id = %s LIMIT 500', (project,)
         )
     ]
-    plan = _explain(conn, provenance_of_photos_statement(project, keys, kinds=('combine',)))
+    plan = plan_of(conn, provenance_of_photos_statement(project, keys, kinds=('combine',)))
     _assert_indexed(plan, 'uq_photo_provenance_source')
 
 
 def test_the_item_wires_read_of_a_pages_sources_uses_the_provenance_key_index(plan_world) -> None:
     conn, _project, _import_id, _ops = plan_world
     keys = [r[0] for r in conn.execute('SELECT photo_key FROM photos LIMIT 500')]
-    plan = _explain(conn, item_wire_provenance_statement(keys))
+    plan = plan_of(conn, item_wire_provenance_statement(keys))
     _assert_indexed(plan, 'uq_photo_provenance_source')
 
 
 def test_the_reconcile_read_of_an_imports_claims_uses_the_operation_index(plan_world) -> None:
     conn, _project, _import_id, ops = plan_world
-    plan = app_explain(
-        conn,
-        'EXPLAIN '
-        + str(_LIVE_OF_OPERATION.text)
-        .replace(':op', '%(op)s')
-        .replace(':after', '%(after)s')
-        .replace(':n', '%(n)s'),
-        {'op': ops[0], 'after': 0, 'n': 1000},
-    ).fetchall()
-    text = '\n'.join(r[0] for r in plan)
+    text = plan_of(conn, str(_LIVE_OF_OPERATION.text), {'op': ops[0], 'after': 0, 'n': 1000})
     # the 30,000 items joined to the 1,000 claims of a page are cheaper to hash than to probe; at
     # the product's size the planner probes ``items`` by its unique key, so only claims is checked
     _assert_indexed(text, 'uq_claims_op_subject', scanned='claims')

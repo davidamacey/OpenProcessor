@@ -10,15 +10,12 @@ reads are bounded by the limit (the keyset begins the read after the last key se
 
 from __future__ import annotations
 
-import json
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, compiled, plan_nodes
 
 from src.db.repos.ingest_sources import failures_statement
 
@@ -59,31 +56,16 @@ def seeded(pg):
         yield conn, project, ids[0], job
 
 
-def _plan(conn: Any, project: Any, source: Any, job: Any, after: Any) -> list[dict[str, Any]]:
-    compiled = failures_statement(source, job, after, LIMIT).compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + str(compiled), compiled.params, project=project
-    ).fetchone()[0]
-    return raw if isinstance(raw, list) else json.loads(raw)
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 @pytest.mark.parametrize('after', [None, ['f/005000.jpg']])
 def test_a_page_of_run_failures_reads_the_source_by_index_without_offset(seeded, after) -> None:
     conn, project, source, job = seeded
-    plan = _plan(conn, project, source, job, after)
-    nodes = list(_nodes(plan[0]['Plan']))
+    statement = Statement(*compiled(failures_statement(source, job, after, LIMIT)))
+    nodes = plan_nodes(conn, statement, project)
     scans = [n for n in nodes if n.get('Relation Name') == 'ingest_source_files']
-    assert scans, plan
+    assert scans, nodes
     for node in scans:
-        assert node['Node Type'] != 'Seq Scan', plan
-    assert 'JIT' not in plan[0], plan
-    assert 'OFFSET' not in json.dumps(plan).upper(), plan
-    assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > LIMIT for n in nodes), plan
+        assert node['Node Type'] != 'Seq Scan', nodes
+    assert 'OFFSET' not in statement.text.upper(), statement.text
+    assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > LIMIT for n in nodes), (
+        nodes
+    )

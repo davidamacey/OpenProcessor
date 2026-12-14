@@ -12,16 +12,14 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.gallery import PhotoDerivative
@@ -71,12 +69,6 @@ def planner(pg):
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def _no_seq_scan(plan: str, *tables: str) -> None:
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, plan
@@ -85,7 +77,7 @@ def _no_seq_scan(plan: str, *tables: str) -> None:
 def test_the_photo_lookup_by_image_id_uses_the_unique_index(planner) -> None:
     conn, project = planner
     ids = [uuid.uuid4(), uuid.uuid4()]
-    plan = _explain(
+    plan = plan_of(
         conn,
         select(Photo.image_id, Photo.photo_key).where(
             Photo.project_id == project, any_of(Photo.image_id, ids)
@@ -112,7 +104,7 @@ def test_insert_photos_arbitrates_on_the_image_id_index(planner) -> None:
             source='test',
         ),
     )
-    plan = _explain(
+    plan = plan_of(
         conn,
         pg_insert(Photo)
         .values([row])
@@ -123,18 +115,14 @@ def test_insert_photos_arbitrates_on_the_image_id_index(planner) -> None:
 
 def test_the_attach_read_of_an_item_set_uses_the_primary_key(planner) -> None:
     conn, _project = planner
-    plan = '\n'.join(
-        r[0] for r in app_explain(conn, 'EXPLAIN ' + str(claims._FOR_ITEMS.compile(
-            dialect=postgresql.psycopg.dialect()
-        )).replace('%(keys)s', 'ARRAY[1,2,3]::bigint[]')).fetchall()
-    )  # fmt: skip
+    plan = plan_of(conn, claims._FOR_ITEMS, {'keys': [1, 2, 3]})
     assert 'pk_items' in plan, plan
     _no_seq_scan(plan, 'items', 'photos')
 
 
 def test_the_photo_derivatives_upsert_arbitrates_on_the_primary_key(planner) -> None:
     conn, _project = planner
-    plan = _explain(
+    plan = plan_of(
         conn,
         pg_insert(PhotoDerivative)
         .values([{'photo_key': 1, 'project_id': uuid.uuid4(), 'analyser_id': 1, 'aspect': 1.0}])

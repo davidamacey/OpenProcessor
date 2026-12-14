@@ -12,16 +12,13 @@ small multiple of the rows it returns.
 from __future__ import annotations
 
 import datetime as dt
-import json
-import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
 from _item_read_support import new_project, seed_items
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, check, compiled
 
 from src.db.repos import outbound_copies as copies, photo_reads
 
@@ -82,39 +79,25 @@ def world(pg: Any) -> Iterator[tuple[psycopg.Connection[Any], World]]:
         yield conn, World(a, keys, copy_keys)
 
 
-def _psycopg(statement: Any) -> str:
-    """The statement as the driver sends it: the bind types of the code (an array parameter is cast) are kept."""
-    return str(statement.compile(dialect=postgresql.psycopg.dialect()))
-
-
-def _plan(
+def _uses(
     conn: psycopg.Connection[Any],
+    w: Any,
     statement: Any,
     params: dict[str, Any],
-    project: uuid.UUID,
-    *,
-    analyze: bool = True,
-) -> dict[str, Any]:
-    head = 'EXPLAIN (ANALYZE, FORMAT JSON) ' if analyze else 'EXPLAIN (FORMAT JSON) '
-    rows = app_explain(conn, head + _psycopg(statement), params, project=project).fetchall()
-    plan = rows[0][0]
-    return (plan if isinstance(plan, list) else json.loads(plan))[0]['Plan']
-
-
-def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    yield node
-    for child in node.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _uses(plan: dict[str, Any], index: str, table: str = 'outbound_copies') -> None:
-    names = {n['Index Name'] for n in _nodes(plan) if 'Index Name' in n}
-    arbiters = {i for n in _nodes(plan) for i in n.get('Conflict Arbiter Indexes', [])}
-    assert any(re.search(index, name) for name in names | arbiters), json.dumps(plan)[:700]
-    scans = [
-        n for n in _nodes(plan) if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') == table
-    ]
-    assert not scans, f'a sequential scan of {table}: {json.dumps(plan)[:700]}'
+    index: str,
+    table: str = 'outbound_copies',
+    bound: int | None = None,
+) -> None:
+    """``index`` (``a|b``: either) serves the statement as the application role, ``table`` is never read in
+    full and, when ``bound`` is given, the statement reads no more rows of it."""
+    check(
+        conn,
+        [Statement(*compiled(statement, params))],
+        w.project,
+        never_scanned=(table,),
+        indexes=(index,),
+        bounded=None if bound is None else {table: bound},
+    )
 
 
 KEY = {
@@ -135,14 +118,14 @@ def test_q14_one_copy_is_read_by_its_unique_key(world: Any) -> None:
     digest = conn.execute(
         'SELECT box_digest FROM outbound_copies WHERE photo_key = %s', (key,)
     ).fetchone()[0]
-    plan = _plan(
+    _uses(
         conn,
+        w,
         copies.BY_KEY_SQL,
         {**KEY, 'project': w.project, 'photo': key, 'digest': digest},
-        w.project,
+        READ_KEY,
+        bound=5,
     )
-    _uses(plan, READ_KEY)
-    assert rows_read(plan, 'outbound_copies') <= 5
 
 
 def test_q14_the_insert_that_joins_an_existing_copy_arbitrates_on_the_unique_key(
@@ -156,9 +139,7 @@ def test_q14_the_insert_that_joins_an_existing_copy_arbitrates_on_the_unique_key
         'digest': 'a' * 64,
         'stamp': None,
     }
-    _uses(
-        _plan(conn, copies.INSERT_SQL, params, w.project, analyze=False), 'uq_outbound_copies_key'
-    )
+    _uses(conn, w, copies.INSERT_SQL, params, 'uq_outbound_copies_key')
 
 
 @pytest.mark.parametrize(
@@ -174,16 +155,7 @@ def test_a_state_change_goes_through_the_primary_key(
     world: Any, statement: Any, extra: dict[str, Any]
 ) -> None:
     conn, w = world
-    _uses(
-        _plan(
-            conn,
-            statement,
-            {'project': w.project, 'copy': w.copy_keys[3], **extra},
-            w.project,
-            analyze=False,
-        ),
-        PRIMARY,
-    )
+    _uses(conn, w, statement, {'project': w.project, 'copy': w.copy_keys[3], **extra}, PRIMARY)
 
 
 def test_a_copy_named_by_its_wire_id_is_read_by_the_unique_copy_id(world: Any) -> None:
@@ -192,9 +164,14 @@ def test_a_copy_named_by_its_wire_id_is_read_by_the_unique_copy_id(world: Any) -
     copy_id = conn.execute(
         'SELECT copy_id FROM outbound_copies WHERE copy_key = %s', (w.copy_keys[5],)
     ).fetchone()[0]
-    plan = _plan(conn, copies.BY_COPY_ID_SQL, {'project': w.project, 'copy_id': copy_id}, w.project)
-    _uses(plan, 'uq_outbound_copies_copy_id')
-    assert rows_read(plan, 'outbound_copies') <= 5
+    _uses(
+        conn,
+        w,
+        copies.BY_COPY_ID_SQL,
+        {'project': w.project, 'copy_id': copy_id},
+        'uq_outbound_copies_copy_id',
+        bound=5,
+    )
 
 
 @pytest.mark.parametrize('statement', [copies.BY_COPY_KEYS_SQL, copies.DELETE_SQL])
@@ -203,10 +180,7 @@ def test_the_copies_of_a_page_are_read_and_deleted_by_the_primary_key(
 ) -> None:
     conn, w = world
     page = w.copy_keys[: copies.CHUNK]
-    _uses(
-        _plan(conn, statement, {'project': w.project, 'keys': page}, w.project, analyze=False),
-        PRIMARY,
-    )
+    _uses(conn, w, statement, {'project': w.project, 'keys': page}, PRIMARY)
 
 
 def test_q15_the_copies_of_an_older_revision_are_a_keyset_walk_of_the_revision_index(
@@ -220,11 +194,16 @@ def test_q15_the_copies_of_an_older_revision_are_a_keyset_walk_of_the_revision_i
         'after_key': 0,
         'limit': copies.CHUNK,
     }
-    plan = _plan(conn, copies.OLDER_REVISION_SQL, params, w.project)
-    _uses(plan, 'ix_outbound_copies_revision')
-    assert rows_read(plan, 'outbound_copies') <= SMALL
+    _uses(
+        conn,
+        w,
+        copies.OLDER_REVISION_SQL,
+        params,
+        'ix_outbound_copies_revision',
+        bound=SMALL,
+    )
     later = {**params, 'after_revision': 1, 'after_key': w.copy_keys[ROWS // 2]}
-    _uses(_plan(conn, copies.OLDER_REVISION_SQL, later, w.project), 'ix_outbound_copies_revision')
+    _uses(conn, w, copies.OLDER_REVISION_SQL, later, 'ix_outbound_copies_revision', bound=None)
 
 
 def test_q16_the_idle_and_failed_copies_are_a_keyset_walk_of_the_used_index(world: Any) -> None:
@@ -238,19 +217,21 @@ def test_q16_the_idle_and_failed_copies_are_a_keyset_walk_of_the_used_index(worl
         'after_key': 0,
         'limit': copies.CHUNK,
     }
-    plan = _plan(conn, copies.IDLE_SQL, params, w.project)
-    _uses(plan, 'ix_outbound_copies_used')
-    assert rows_read(plan, 'outbound_copies') <= SMALL
+    _uses(conn, w, copies.IDLE_SQL, params, 'ix_outbound_copies_used', bound=SMALL)
 
 
 def test_the_photos_of_a_page_of_copies_are_read_by_their_primary_key(world: Any) -> None:
     conn, w = world
     page = w.keys[: copies.CHUNK]
-    plan = _plan(
-        conn, photo_reads.PHOTO_SOURCES_BY_KEY_SQL, {'project': w.project, 'keys': page}, w.project
+    _uses(
+        conn,
+        w,
+        photo_reads.PHOTO_SOURCES_BY_KEY_SQL,
+        {'project': w.project, 'keys': page},
+        'photos_pkey|pk_photos',
+        'photos',
+        SMALL,
     )
-    _uses(plan, 'photos_pkey|pk_photos', 'photos')
-    assert rows_read(plan, 'photos') <= SMALL
 
 
 def test_q17_the_copy_state_of_a_page_reads_the_unique_key_by_the_pages_photo_keys(
@@ -259,14 +240,14 @@ def test_q17_the_copy_state_of_a_page_reads_the_unique_key_by_the_pages_photo_ke
     """A page of 200 share or zip items: one statement, ``photo_key = ANY`` behind the project, no scan."""
     conn, w = world
     page = w.keys[:200]
-    plan = _plan(
+    _uses(
         conn,
+        w,
         copies.STATES_SQL,
         {**KEY, 'project': w.project, 'keys': page},
-        w.project,
+        READ_KEY,
+        bound=SMALL,
     )
-    _uses(plan, READ_KEY)
-    assert rows_read(plan, 'outbound_copies') <= SMALL
 
 
 def test_q17_the_batch_that_makes_the_missing_copies_arbitrates_on_the_unique_key(
@@ -279,10 +260,7 @@ def test_q17_the_batch_that_makes_the_missing_copies_arbitrates_on_the_unique_ke
         'photos': w.keys[:200],
         'digests': ['c' * 64] * 200,
     }
-    _uses(
-        _plan(conn, copies.INSERT_MANY_SQL, params, w.project, analyze=False),
-        'uq_outbound_copies_key',
-    )
+    _uses(conn, w, copies.INSERT_MANY_SQL, params, 'uq_outbound_copies_key')
 
 
 def test_q17v_the_batch_that_makes_the_missing_video_copies_arbitrates_on_the_unique_key(
@@ -297,10 +275,7 @@ def test_q17v_the_batch_that_makes_the_missing_video_copies_arbitrates_on_the_un
         'digests': ['c' * 64] * 200,
         'stamps': ['e' * 64] * 200,
     }
-    _uses(
-        _plan(conn, copies.INSERT_MANY_VIDEO_SQL, params, w.project, analyze=False),
-        'uq_outbound_copies_key',
-    )
+    _uses(conn, w, copies.INSERT_MANY_VIDEO_SQL, params, 'uq_outbound_copies_key')
 
 
 @pytest.mark.parametrize(
@@ -314,13 +289,4 @@ def test_q17v_the_touch_and_the_restart_of_a_slice_go_through_the_primary_key(
     world: Any, statement: Any, extra: dict[str, Any]
 ) -> None:
     conn, w = world
-    _uses(
-        _plan(
-            conn,
-            statement,
-            {'project': w.project, 'copies': w.copy_keys[:200], **extra},
-            w.project,
-            analyze=False,
-        ),
-        PRIMARY,
-    )
+    _uses(conn, w, statement, {'project': w.project, 'copies': w.copy_keys[:200], **extra}, PRIMARY)

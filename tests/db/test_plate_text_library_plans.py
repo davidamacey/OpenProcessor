@@ -19,8 +19,8 @@ import pytest
 from _app_plan import TEXT_OWNER, app_explain, app_plan_with_bodies
 from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.migrations.schema_0058 import changes
 from src.db.repos.share_reads import _PLATE_TEXTS
@@ -74,11 +74,6 @@ def planner(pg: Any) -> Any:
             'SET jit = off'
         )  # the application role runs with it off (roles.APP_ROLE_SETTINGS)
         yield conn, uuid.UUID(handle['project'])
-
-
-def _compiled(statement: Any) -> tuple[str, dict[str, Any]]:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    return str(compiled), dict(compiled.params)
 
 
 PLANNER_COSTS = pytest.mark.parametrize(
@@ -135,14 +130,10 @@ def test_a_backfill_chunk_walks_the_copys_primary_key_in_order(planner: Any) -> 
 
 def test_the_plate_text_of_a_shared_photo_is_read_by_the_item_and_box_indexes(planner: Any) -> None:
     conn, project = planner
-    statement, params = _compiled(_PLATE_TEXTS)
     photo = conn.execute(
         'SELECT min(photo_key) FROM items WHERE project_id = %s', (project,)
     ).fetchone()[0]
-    rows = app_explain(
-        conn, 'EXPLAIN ' + statement, {**params, 'photo': photo, 'cap': 64}, project=project
-    ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+    plan = plan_of(conn, _PLATE_TEXTS, {'photo': photo, 'cap': 64}, project=project)
     assert 'ix_items_photo_key' in plan, plan
     assert 'uq_box_state_item_box' in plan, plan
     for table in LARGE:

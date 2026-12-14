@@ -12,15 +12,12 @@ separate sort node. Its row count is bounded by the limit.
 from __future__ import annotations
 
 import datetime as dt
-import json
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, compiled, plan_nodes
 
 from src.db.repos.ingest_sources import errors_statement
 
@@ -57,22 +54,6 @@ def seeded(pg):
         yield conn, project, ids[0]
 
 
-def _plan(conn: Any, project: Any, source: Any, after: Any) -> list[dict[str, Any]]:
-    compiled = errors_statement(source, after, 21).compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + str(compiled), compiled.params, project=project
-    ).fetchone()[0]
-    return raw if isinstance(raw, list) else json.loads(raw)
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
 def _cursor_in_the_data() -> tuple[dt.datetime, str]:
     """The key of row 5,000 of 10,000 (rows are ``g`` seconds old): a page from the middle of the failures."""
     return dt.datetime.now(dt.UTC) - dt.timedelta(seconds=5_000), 'f/5000.jpg'
@@ -81,13 +62,14 @@ def _cursor_in_the_data() -> tuple[dt.datetime, str]:
 @pytest.mark.parametrize('after', [None, 'cursor'])
 def test_a_page_of_failures_reads_the_source_by_index(seeded, after) -> None:
     conn, project, source = seeded
-    plan = _plan(conn, project, source, _cursor_in_the_data() if after else None)
-    nodes = list(_nodes(plan[0]['Plan']))
+    statement = Statement(
+        *compiled(errors_statement(source, _cursor_in_the_data() if after else None, 21))
+    )
+    nodes = plan_nodes(conn, statement, project)
     scans = [n for n in nodes if n.get('Relation Name') == 'ingest_source_files']
-    assert scans, plan
+    assert scans, nodes
     for node in scans:
-        assert node['Node Type'] != 'Seq Scan', plan
-        assert node.get('Index Name') == 'ix_ingest_source_files_failed', plan
-    assert not any(n['Node Type'] == 'Sort' for n in nodes), plan
-    assert 'JIT' not in plan[0], plan
-    assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > 21 for n in nodes), plan
+        assert node['Node Type'] != 'Seq Scan', nodes
+        assert node.get('Index Name') == 'ix_ingest_source_files_failed', nodes
+    assert not any(n['Node Type'] == 'Sort' for n in nodes), nodes
+    assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > 21 for n in nodes), nodes

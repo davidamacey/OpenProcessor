@@ -18,7 +18,7 @@ import _library_photos_seed as seed
 import _library_seed as base
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import plan_of
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -160,10 +160,7 @@ def test_each_read_uses_an_index_and_never_scans_a_large_table(
     planner, name: str, table: str
 ) -> None:
     conn, params = planner
-    plan = '\n'.join(
-        r[0]
-        for r in app_explain(conn, 'EXPLAIN ' + _psycopg(getattr(reads, name)), params).fetchall()
-    )
+    plan = plan_of(conn, str(getattr(reads, name)), params)
     assert re.search(rf'Index (Only )?Scan using \S+ on {table}\b', plan), plan
     for scanned in TABLES:
         assert f'Seq Scan on {scanned}' not in plan, plan

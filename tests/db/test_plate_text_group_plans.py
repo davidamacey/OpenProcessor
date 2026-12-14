@@ -15,9 +15,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos.plate_text_groups import _COUNT, _PAGE, _REPRESENTATIVES, GROUP_TIERS
@@ -63,18 +63,11 @@ def planner(pg: Any) -> Any:
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    sql = statement.text
-    for name in params:
-        sql = sql.replace(f':{name}', f'%({name})s')
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
-
-
 def test_the_group_page_reads_x33_in_order_and_sorts_only_within_a_group(planner: Any) -> None:
     conn, project = planner
-    plan = _plan(
+    plan = plan_of(
         conn,
-        _PAGE,
+        _PAGE.text,
         {'project': project, 'tiers': list(GROUP_TIERS), 'after': 'A0', 'limit': 101},
     )
     assert 'ix_box_state_text' in plan, plan
@@ -88,7 +81,9 @@ def test_the_group_page_reads_x33_in_order_and_sorts_only_within_a_group(planner
 
 def test_the_total_is_bounded_and_reads_x33(planner: Any) -> None:
     conn, project = planner
-    plan = _plan(conn, _COUNT, {'project': project, 'tiers': list(GROUP_TIERS), 'cap': 10001})
+    plan = plan_of(
+        conn, _COUNT.text, {'project': project, 'tiers': list(GROUP_TIERS), 'cap': 10001}
+    )
     assert 'ix_box_state_text' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
@@ -103,9 +98,9 @@ def test_the_representatives_of_a_page_read_x33_by_text(planner: Any) -> None:
             (project,),
         ).fetchall()
     ]
-    plan = _plan(
+    plan = plan_of(
         conn,
-        _REPRESENTATIVES,
+        _REPRESENTATIVES.text,
         {'project': project, 'folds': folds, 'tiers': list(GROUP_TIERS), 'best': 'confident'},
     )
     assert 'ix_box_state_text' in plan, plan

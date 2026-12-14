@@ -9,7 +9,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, as_app
+from _app_plan import as_app
+from _site_plan import plan_of
 
 from src.db.repos import model_suppression as repo
 
@@ -30,27 +31,22 @@ def conn(pg: Any):
         yield connection
 
 
-def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    conn.execute('SET enable_seqscan = off')
-    rows = app_explain(conn, f'EXPLAIN (COSTS OFF) {_bound(statement)}', params).fetchall()
-    return '\n'.join(r[0] for r in rows)
-
-
 def test_the_read_by_name_probes_the_unique_key(conn: Any) -> None:
-    assert KEY in _plan(conn, repo.READ_SQL, {'names': ['a', 'b']})
+    assert KEY in plan_of(conn, repo.READ_SQL, {'names': ['a', 'b']}, small=True)
 
 
 def test_the_upsert_arbiter_is_the_unique_key(conn: Any) -> None:
-    plan = _plan(
+    plan = plan_of(
         conn,
         repo.UPSERT_SQL,
         {'name': 'a', 'conf': 0.3, 'iou': None, 'agnostic': None, 'max_det': None},
+        small=True,
     )
     assert KEY in plan, plan
 
 
 def test_the_delete_probes_the_unique_key(conn: Any) -> None:
-    assert KEY in _plan(conn, repo.DELETE_SQL, {'name': 'a'})
+    assert KEY in plan_of(conn, repo.DELETE_SQL, {'name': 'a'}, small=True)
 
 
 def test_a_setting_persists_a_second_write_replaces_it_and_the_application_role_may_do_both(

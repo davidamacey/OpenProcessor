@@ -11,12 +11,10 @@ statement).
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
-from sqlalchemy.dialects import postgresql
+from _site_plan import plan_of
 
 from src.db.models.gallery import PhotoSignal
 from src.db.models.items import Face
@@ -34,11 +32,6 @@ def conn(pg):
         yield connection
 
 
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params))
-
-
 def test_the_photo_signals_upsert_arbitrates_on_the_primary_key(conn) -> None:
     rows = [
         {
@@ -52,7 +45,7 @@ def test_the_photo_signals_upsert_arbitrates_on_the_primary_key(conn) -> None:
     [statement] = _statements(
         PhotoSignal, rows, key=('photo_key',), no_compare=(), set_extra=None, guard=None
     )
-    plan = _explain(conn, statement)
+    plan = plan_of(conn, statement)
     assert 'pk_photo_signals' in plan, plan
     assert 'Seq Scan on photo_signals' not in plan, plan
 
@@ -77,6 +70,6 @@ def test_a_face_upsert_with_its_sharpness_arbitrates_on_the_face_id_index(conn) 
     [statement] = _statements(
         Face, rows, key=('project_id', 'face_id'), no_compare=(), set_extra=None, guard=None
     )
-    plan = _explain(conn, statement)
+    plan = plan_of(conn, statement)
     assert 'uq_faces_face_id' in plan, plan
     assert 'Seq Scan on faces' not in plan, plan

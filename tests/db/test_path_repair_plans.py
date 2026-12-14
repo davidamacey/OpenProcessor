@@ -13,15 +13,13 @@ no JIT section and read no large table by a sequential scan:
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, claims, library, neighbour
 from _research_seed import make_project
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos.path_repair import FACTS_SQL, GROUPS_SQL
 
@@ -73,14 +71,6 @@ def planner(pg):
         yield conn, uuid.UUID(handle['project'])
 
 
-def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(
-        conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **params}, project=project
-    )
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def _assert_no_scan(plan: str) -> None:
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan
@@ -97,7 +87,7 @@ def test_a_page_of_groups_is_an_ordered_range_read_of_the_storage_key_index(plan
         'n': 200,
     }
 
-    plan = _plan(conn, project, GROUPS_SQL, params)
+    plan = plan_of(conn, GROUPS_SQL, params, project=project)
 
     assert 'ix_photos_storage_key' in plan, plan
     _assert_no_scan(plan)
@@ -109,7 +99,7 @@ def test_the_facts_of_a_page_are_one_probe_per_photo_of_the_provenance_and_claim
     conn, project = planner
     keys = [5, 500, 50_000]
 
-    plan = _plan(conn, project, FACTS_SQL, {'project': project, 'keys': keys})
+    plan = plan_of(conn, FACTS_SQL, {'project': project, 'keys': keys}, project=project)
 
     assert 'uq_photo_provenance_source' in plan, plan
     assert 'ix_claims_photo' in plan, plan

@@ -19,8 +19,8 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import new_project
+from _site_plan import plan_of
 
 from src.db.repos import erasure_text, plate_text_purge as rows
 from src.db.session import async_session_factory, project_tx
@@ -258,14 +258,8 @@ def test_the_counts_and_the_left_probe_see_the_video_stores(
     assert before_90 is False
 
 
-def _plan(pg_env: Any, statement: Any, params: dict[str, Any], project: uuid.UUID) -> str:
-    sql = statement.text
-    for name in params:
-        sql = sql.replace(f':{name}', f'%({name})s')
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
-        rows_ = app_explain(conn, 'EXPLAIN ' + sql, params, project=project).fetchall()
-    return '\n'.join(r[0] for r in rows_)
+def _super(pg_env: Any) -> Any:
+    return psycopg.connect(pg_env.conninfo('super'), autocommit=True)
 
 
 @pytest.mark.parametrize(
@@ -291,7 +285,14 @@ def test_each_statement_is_served_by_an_index_that_starts_with_the_project(
     params: dict[str, Any],
 ) -> None:
     mine, _other = planned_worlds
-    plan = _plan(pg_env, statement, {'project': mine.project, **params}, mine.project)
+    with _super(pg_env) as conn:
+        plan = plan_of(
+            conn,
+            statement.text,
+            {'project': mine.project, **params},
+            project=mine.project,
+            small=True,
+        )
     assert index in plan, plan
 
 
@@ -303,9 +304,14 @@ def test_the_statements_that_take_keys_use_the_primary_keys(
         (rows.DELETE_READINGS_OF, 'pk_still_box_texts'),
         (rows.CLEAR_BOX_TEXT, 'pk_video_still_boxes'),
     ):
-        plan = _plan(
-            pg_env, statement, {'project': mine.project, 'keys': mine.old_boxes}, mine.project
-        )
+        with _super(pg_env) as conn:
+            plan = plan_of(
+                conn,
+                statement.text,
+                {'project': mine.project, 'keys': mine.old_boxes},
+                project=mine.project,
+                small=True,
+            )
         assert index in plan, plan
 
 
@@ -313,10 +319,12 @@ def test_the_erasure_of_region_boxes_reads_the_partial_index_of_boxes_with_a_par
     pg_env: Any, planned_worlds: tuple[World, World]
 ) -> None:
     mine, _other = planned_worlds
-    plan = _plan(
-        pg_env,
-        erasure_text.DELETE_REGION_BOXES,
-        {'project': mine.project, 'limit': 1000},
-        mine.project,
-    )
+    with _super(pg_env) as conn:
+        plan = plan_of(
+            conn,
+            erasure_text.DELETE_REGION_BOXES.text,
+            {'project': mine.project, 'limit': 1000},
+            project=mine.project,
+            small=True,
+        )
     assert 'ix_video_still_boxes_parent' in plan, plan

@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import seed_plan_world
+from _site_plan import plan_of
 from _storage_seed import analyser, detection, item, photo, wire
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -256,10 +256,6 @@ async def _claim_count(seeded: Seeded, op_id: str) -> int:
 # --- plan tests: the statements this lane added -------------------------------------------------
 
 
-def _plan(conn: Any, sql: str) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
-
-
 OPS = [uuid.UUID(f'00000000-0000-4000-8000-{n:012x}') for n in range(10)]
 """Fixed ids: the seed is cached, so the operation ids it writes cannot be made at import."""
 
@@ -296,13 +292,13 @@ def plan_conn(pg: Any) -> Any:
 
 def test_the_class_op_count_reads_the_class_op_index(plan_conn: Any) -> None:
     sql = str(records_repo._CLASS_OP_COUNTS).replace(':ops', f"ARRAY['{OPS[0]}']::uuid[]")
-    plan = _plan(plan_conn, sql)
+    plan = plan_of(plan_conn, sql)
     assert 'ix_item_state_class_op' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
 
 def test_the_opinion_walk_and_delete_use_the_op_index(plan_conn: Any) -> None:
-    walk = _plan(
+    walk = plan_of(
         plan_conn,
         str(records_repo._OPINION_KEYS)
         .replace(':op', f"'{OPS[0]}'")
