@@ -65,7 +65,8 @@ repos:
         exclude: ^export/
       - id: python-use-type-annotations
 
-  # Every coded noqa says why. A bare `# noqa: CODE` is how a silenced rule is forgotten.
+  # Every coded noqa says why, in every Python file of the repo (the rule found no violation outside the folders it
+  # once listed). A bare `# noqa: CODE` is how a silenced rule is forgotten.
   - repo: local
     hooks:
       - id: noqa-needs-reason
@@ -73,7 +74,6 @@ repos:
         language: pygrep
         entry: '# noqa: ?[A-Z][A-Z0-9, ]*$'
         types: [python]
-        files: ^(src|scripts|docker|export)/
 
   # The video engine's C++ and proto (engine/video_engine/, CMake, not a Cargo member): clang-format
   # with the tree's .clang-format. https://github.com/pre-commit/mirrors-clang-format
