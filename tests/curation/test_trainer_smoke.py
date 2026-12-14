@@ -6,14 +6,12 @@ module runs the genuine thing -- ``trainer.run_training`` -> ``ultralytics`` ->
 ``best.pt`` -> ``results.csv`` -> the run state and manifest -- on a
 synthetic four-image dataset, one epoch, CPU only.
 
-It is **opt-in**: set ``OP_TRAINER_SMOKE=1`` to enable. It needs
-``ultralytics``, ``torch`` and ``cv2`` importable in the running environment
-and takes tens of seconds, so it stays out of the default gate. It never
+It runs in the offline tier: ``ultralytics``, ``torch`` and ``cv2`` are in
+``requirements-test.txt`` and it takes tens of seconds. It never
 touches a GPU, downloads no weights (the model is built from an architecture
 YAML, not a pretrained checkpoint), and writes only under ``tmp_path``.
 
-    OP_TRAINER_SMOKE=1 .venv/bin/python -m pytest \\
-        tests/curation/test_trainer_smoke.py -v --no-cov
+    .venv/bin/python -m pytest tests/curation/test_trainer_smoke.py -v --no-cov
 """
 
 from __future__ import annotations
@@ -30,11 +28,6 @@ import pytest
 TRAINER_DIR = Path(__file__).resolve().parents[2] / 'docker' / 'trainer'
 if str(TRAINER_DIR) not in sys.path:
     sys.path.insert(0, str(TRAINER_DIR))
-
-pytestmark = pytest.mark.skipif(
-    os.environ.get('OP_TRAINER_SMOKE') != '1',
-    reason='real training run; set OP_TRAINER_SMOKE=1 to enable',
-)
 
 # Architecture YAML rather than a ``.pt``: Ultralytics builds it from its own
 # packaged config with no download, so the smoke test needs no network. Any
@@ -90,9 +83,6 @@ def _build_synthetic_export(root: Path) -> Path:
 def test_a_real_training_run_completes_end_to_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytest.importorskip('ultralytics')
-    pytest.importorskip('torch')
-    pytest.importorskip('cv2')
 
     import job_spec
     import job_status

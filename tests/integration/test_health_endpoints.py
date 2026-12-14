@@ -162,7 +162,8 @@ def test_ready_carries_no_cuda_context_of_the_api_process(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The API holds no CUDA context, so /ready names no per-process CUDA memory, even where torch sees a card."""
-    torch = pytest.importorskip('torch')
+    import torch  # in requirements-test.txt: the offline tier has it, a missing one is a failure
+
     monkeypatch.setattr(torch.cuda, 'is_available', lambda: True)
     monkeypatch.setattr(torch.cuda, 'memory_allocated', lambda: 0)
     monkeypatch.setattr(torch.cuda, 'memory_reserved', lambda: 0)

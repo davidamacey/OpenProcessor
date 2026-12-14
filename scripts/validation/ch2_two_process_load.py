@@ -217,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         slug = seed.require_project(args.project)
         if min(args.processes, args.ops, args.objects) < 1:
             raise seed.GateScriptError('--processes, --ops and --objects must be at least 1')
+        seed.bind_gate_actor('write claims to the gate project from several processes')
         if args.worker is not None:
             return _child(slug, args.objects, args.ops, args.worker)
         return (

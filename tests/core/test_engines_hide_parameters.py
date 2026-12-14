@@ -29,12 +29,23 @@ def _name(func: ast.expr) -> str | None:
     return func.attr if isinstance(func, ast.Attribute) else None
 
 
+def _sources_naming_a_builder() -> list[tuple[Path, str]]:
+    """The files that spell a builder's name: parsing is the cost of this scan at collection, and a call of
+    ``create_engine`` cannot exist in a file whose text lacks the name."""
+    found = []
+    for folder in ('src', 'scripts'):
+        for path in sorted((ROOT / folder).rglob('*.py')):
+            text = path.read_text(encoding='utf-8')
+            if any(name in text for name in BUILDERS):
+                found.append((path, text))
+    return found
+
+
 def _builder_calls() -> list[tuple[str, int, ast.Call]]:
     return [
         (str(path.relative_to(ROOT)), node.lineno, node)
-        for folder in ('src', 'scripts')
-        for path in sorted((ROOT / folder).rglob('*.py'))
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        for path, text in _sources_naming_a_builder()
+        for node in ast.walk(ast.parse(text))
         if isinstance(node, ast.Call) and _name(node.func) in BUILDERS
     ]
 

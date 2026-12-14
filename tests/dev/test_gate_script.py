@@ -50,7 +50,7 @@ def tree(tmp_path: Path):
     )
     for n in ('pip', 'pre-commit', 'python'):
         _exe(root / '.venv' / 'bin' / n)
-    for n in ('gate_verdict.py', 'gate_collect_ids.sh', 'gate_skips.txt'):
+    for n in ('gate_verdict.py', 'gate_skips.py', 'gate_collect_ids.sh', 'gate_skips.txt'):
         shutil.copy(SCRIPT.parent / n, root / 'scripts' / 'dev' / n)
     bindir = tmp_path / 'bin'
     for n in ('npm', 'npx', 'make'):

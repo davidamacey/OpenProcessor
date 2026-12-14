@@ -7,7 +7,6 @@ import {
   addBox,
   buildRegionsPutBoxes,
   confirmProposedBoxes,
-  hasAcceptedBox,
   type EditableBox,
 } from './multiBox';
 import { makeSlotBox } from '$lib/test/fixtures/slotBox';
@@ -219,21 +218,6 @@ describe('confirmProposedBoxes (Enter — owner decision)', () => {
       'false_positive',
       'accepted',
     ]);
-  });
-});
-
-describe('hasAcceptedBox', () => {
-  it('is false when every box is rejected (server would 422 no_accepted_box)', () => {
-    const boxes: EditableBox[] = [
-      { boxId: 'b1', state: 'rejected', box: null, dirty: false, displayName: null },
-    ];
-    expect(hasAcceptedBox(boxes)).toBe(false);
-  });
-  it('is true with at least one accepted box', () => {
-    const boxes: EditableBox[] = [
-      { boxId: 'b1', state: 'accepted', box: null, dirty: false, displayName: null },
-    ];
-    expect(hasAcceptedBox(boxes)).toBe(true);
   });
 });
 

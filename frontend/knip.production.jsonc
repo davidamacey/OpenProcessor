@@ -1,0 +1,40 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // `knip --production -c knip.production.jsonc` (https://knip.dev/features/production-mode): only the
+  // patterns marked with a trailing `!` count, so a file or an export that only tests reach is
+  // reported. It is a second configuration because a pattern without `!` in `project` turns
+  // production mode off for the whole run. `knip.json` is the default run, where tests are users.
+  // An export a test needs and production also calls is tagged `/** @internal */`
+  // (https://knip.dev/reference/jsdoc-tsdoc-tags).
+  "ignoreExportsUsedInFile": true,
+  "entry": [
+    // Built and unit-tested account screens whose routes are not mounted yet; the only users of
+    // their api_sharing calls.
+    "src/lib/components/sharing/owner/{EmailSection,GroupsSection,RemoteAccessPage}.svelte!",
+  ],
+  "project": [
+    "src/**/*.{js,ts,svelte}!",
+    // Test support is not production code: specs, mounts, harnesses, fixtures, kits and mocks.
+    "!src/**/*.test.*!",
+    "!src/lib/test/**!",
+    "!src/lib/testing/**!",
+    "!src/**/*TestKit.ts!",
+    "!src/**/testSupport.ts!",
+    "!src/lib/contract/apiCallScanner.ts!",
+    "!src/lib/editor/editorApiMock.ts!",
+    "!src/lib/openVocab/fixtures.ts!",
+    "!src/lib/plateText/wordsFixture.ts!",
+  ],
+  "ignoreDependencies": ["axe-core", "jscpd"],
+  "exclude": ["types"],
+  "ignore": ["static/runtime-config.js"],
+  "ignoreIssues": {
+    "src/lib/annotations/registeredSlots.ts": ["duplicates"],
+    // Wrappers of served sharing routes whose screens are not mounted yet (link edit, link
+    // uploads, unsubscribe page); reviewed with the three unmounted screens above.
+    "src/lib/api_sharing.ts": ["exports"],
+    // The cohort resolution rule, read by five spec files; no screen resolves cohorts on the
+    // client any more. Deleting it cascades through this module and those specs.
+    "src/lib/annotations/cohorts.ts": ["exports"],
+  },
+}

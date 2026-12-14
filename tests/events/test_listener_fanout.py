@@ -69,8 +69,9 @@ async def test_a_dropped_subscription_recovers_and_the_catch_up_delivers_the_gap
     seed_project(pg_env, 'recover')
     async with running_listener(broker, tick_s=3600) as listener:  # only a wake-up can deliver
         sub = await listener.subscribe('recover')
-        await asyncio.sleep(1.2)  # let the first subscription settle
-        assert listener.pubsub_connected
+        async with asyncio.timeout(10):  # the first subscription is settled
+            while not listener.pubsub_connected:
+                await asyncio.sleep(0.02)
         broker.disconnect_subscribers()
         await apublish('crop.created', {'crop_id': 'during-outage'}, project='recover')
         got = await take(sub, 1, timeout=8)
@@ -108,7 +109,9 @@ async def test_a_slow_client_is_dropped_with_a_final_marker_and_never_blocks_the
         task = asyncio.create_task(drain())
         for i in range(6):
             await apublish('crop.created', {'crop_id': str(i)}, project='slow')
-            await asyncio.sleep(0.4)  # one catch-up per event keeps `fast` below its cap
+            async with asyncio.timeout(10):  # one event at a time keeps `fast` below its cap
+                while len(drained) <= i:
+                    await asyncio.sleep(0.02)
         await asyncio.wait_for(task, 5)
         assert [r.payload['crop_id'] for r in drained] == [str(i) for i in range(6)]
         assert isinstance(slow.queue.get_nowait(), Overflow)

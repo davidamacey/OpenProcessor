@@ -3,7 +3,6 @@ import { WIDGET_TAG_PROFILE, widgetTagSlot } from '$lib/test/fixtures/regionSlot
 import { registeredSlots, resetDeploymentSlots } from './annotations/registeredSlots';
 import {
   buildReviewTabs,
-  endpointForTab,
   isSlotTab,
   REVIEW_TABS,
   slotTabId,
@@ -82,21 +81,18 @@ describe('isSlotTab', () => {
   });
 });
 
-describe('tabForQueue and endpointForTab', () => {
+describe('tabForQueue', () => {
   it('a served queue no slot reads is its own tab and endpoint', () => {
     expect(tabForQueue('to_label')).toBe('to_label');
-    expect(endpointForTab('to_label')).toBe('to_label');
   });
 
   it('no queue (walking /crops) has no tab', () => {
     expect(tabForQueue(null)).toBe('');
   });
 
-  it("each registered slot's queue resolves to its slot tab and back to its endpoint", () => {
+  it("each registered slot's queue resolves to its slot tab", () => {
     for (const s of queueSlots) {
-      const tab = tabForQueue(s.capabilities.queue!.endpointId);
-      expect(tab).toBe(`slot:${s.key}`);
-      expect(endpointForTab(tab)).toBe(s.capabilities.queue!.endpointId);
+      expect(tabForQueue(s.capabilities.queue!.endpointId)).toBe(`slot:${s.key}`);
     }
   });
 });

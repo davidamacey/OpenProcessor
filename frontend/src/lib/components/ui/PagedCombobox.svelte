@@ -55,7 +55,6 @@
   let open = $state(false);
   let query = $state('');
   let active = $state(0);
-  let input = $state<HTMLInputElement | null>(null);
 
   /** A filtered list may not hold the chosen row, so the text of the last pick is kept. */
   let pickedText = $state<{ id: string; text: string } | null>(null);
@@ -142,7 +141,6 @@
   <label class="mb-1 block text-meta text-fg-2" for="{uid}-input">{label}</label>
   <div class="relative">
     <input
-      bind:this={input}
       id="{uid}-input"
       class="input w-full pr-9 touch:min-h-11"
       type="text"

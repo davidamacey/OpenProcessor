@@ -40,8 +40,9 @@ def test_the_live_gauge_files_of_a_dead_process_go_and_its_counters_stay(
     assert all(f.exists() for f in other)
 
 
-def test_without_a_multiprocess_directory_nothing_happens(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_without_a_multiprocess_directory_nothing_happens(  # smoke: forgetting a process returns without a multiprocess directory
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv('PROMETHEUS_MULTIPROC_DIR', raising=False)
     forget_process(4242)

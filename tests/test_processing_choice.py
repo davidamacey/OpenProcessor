@@ -48,6 +48,9 @@ def _set(name: PresetName, kind: ChoiceKind) -> frozenset[ProcessingStage]:
 
 _STORED_KEYS = [s for s in STAGES if s not in FAMILIES['library'].switched]
 NAMED = tuple(p for p in PRESETS if p != 'custom')
+SUPPORTED = [
+    (kind, name) for kind in KINDS for name in NAMED if PRESET_STAGES[name][kind] is not None
+]
 
 
 def _refused(kind: ChoiceKind, **kw) -> ChoiceError:
@@ -131,14 +134,12 @@ class TestPresets:
             'clustering',
         }
 
-    @pytest.mark.parametrize('kind', KINDS)
-    @pytest.mark.parametrize('name', NAMED)
+    @pytest.mark.parametrize(('kind', 'name'), SUPPORTED)
     def test_a_stage_set_equal_to_a_preset_stores_that_preset_else_custom(
         self, kind: ChoiceKind, name: PresetName
     ) -> None:
         wanted = PRESET_STAGES[name][kind]
-        if wanted is None:
-            return
+        assert wanted is not None
         assert resolve_choice(kind, stages=wanted, allowed=faces_switch(True)).preset == name
 
     def test_a_set_that_is_no_preset_is_custom(self) -> None:
@@ -422,11 +423,8 @@ class TestStoredChoice:
         off = stored_choice('library', None, allowed=faces_switch(True), on=faces_switch(False))
         assert off.stages == _set('full', 'library') - {'faces', 'expressions'}
 
-    @pytest.mark.parametrize('kind', KINDS)
-    @pytest.mark.parametrize('name', NAMED)
+    @pytest.mark.parametrize(('kind', 'name'), SUPPORTED)
     def test_a_written_choice_reads_back_the_same(self, kind: ChoiceKind, name: PresetName) -> None:
-        if PRESET_STAGES[name][kind] is None:
-            return
         written = resolve_choice(kind, preset=name, allowed=faces_switch(True))
         faces = None if kind == 'workspace' else 'faces' in written.stages
         assert (

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled
 from playwright.sync_api import expect
 from test_bulk_ingest import _base
 
@@ -183,8 +184,8 @@ def test_bulk_dialog_sends_the_stages_to_skip(stub, page, app_url, screenshots_d
     page.get_by_test_id('skip-stage-faces').check()
     expect(page.get_by_test_id('skip-stages')).to_contain_text('Skip for this run (1)')
     _shot(page, screenshots_dir, 'bulk-430-skip-stages')
-    page.get_by_test_id('bulk-start').click()
-    page.wait_for_timeout(500)
+    with expect_handled(page, lambda r: r.url.endswith('/ingest/bulk')):
+        page.get_by_test_id('bulk-start').click()
     assert started and started[0]['stages'] == {'faces': False}
 
 

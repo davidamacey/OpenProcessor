@@ -352,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         slug = seed.require_project(args.project)
+        seed.bind_gate_actor('rebuild the derived rows of the gate project')
         with seed.connect_super() as sa:
             conn = seed.raw_of(sa)
             project = seed.project_id_of(conn, slug)
