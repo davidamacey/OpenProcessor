@@ -258,14 +258,16 @@ def _env_corpus() -> str:
 
 def check_env() -> list[str]:
     corpus = _env_corpus()
-    errors = []
+    errors: list[str] = []
     for doc in doc_files():
         if _is_design_doc(doc) or {'releases', 'research'} & set(doc.parts):
             continue  # historical notes name the variables of their day
         text = doc.read_text(encoding='utf-8', errors='replace')
-        for var in sorted(set(_ENV_RE.findall(text))):
-            if var not in corpus:
-                errors.append(f'{_rel(doc)}: {var} is not read by any code')  # noqa: PERF401  # the append carries a formatted message built next to its check
+        errors.extend(
+            f'{_rel(doc)}: {var} is not read by any code'
+            for var in sorted(set(_ENV_RE.findall(text)))
+            if var not in corpus
+        )
     return errors
 
 
@@ -292,14 +294,14 @@ def _retired_env_names() -> set[str]:
 
 def check_compose_vars() -> list[str]:
     documented = _template_names() | _retired_env_names()
-    errors = []
+    errors: list[str] = []
     for compose in sorted(REPO_ROOT.glob('docker-compose*.yml')):
         text = compose.read_text(encoding='utf-8', errors='replace')
-        for var in sorted(set(_COMPOSE_VAR_RE.findall(text))):
-            if var not in documented:
-                errors.append(  # noqa: PERF401  # the append carries a formatted message built next to its check
-                    f'{_rel(compose)}: ${{{var}}} is not in env.template (commented is fine)'
-                )
+        errors.extend(
+            f'{_rel(compose)}: ${{{var}}} is not in env.template (commented is fine)'
+            for var in sorted(set(_COMPOSE_VAR_RE.findall(text)))
+            if var not in documented
+        )
     return errors
 
 
@@ -467,9 +469,11 @@ def check_screenshots() -> list[str]:
     root = REPO_ROOT / 'docs-site' / 'static' / 'img' / 'screenshots'
     errors: list[str] = []
     for doc in _user_docs():
-        for name in _SCREENSHOT_RE.findall(doc.read_text(encoding='utf-8', errors='replace')):
-            if '<' not in name and not (root / name).is_file():
-                errors.append(f'{_rel(doc)}: screenshot {name} has no file under {_rel(root)}')  # noqa: PERF401  # formatted message built next to its check
+        errors.extend(
+            f'{_rel(doc)}: screenshot {name} has no file under {_rel(root)}'
+            for name in _SCREENSHOT_RE.findall(doc.read_text(encoding='utf-8', errors='replace'))
+            if '<' not in name and not (root / name).is_file()
+        )
     return errors
 
 

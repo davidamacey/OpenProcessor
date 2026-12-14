@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _spec import spec_and_accepted
+from fastapi import HTTPException
 from fixtures.job_rows import make_project, sql
 
 from src.db.session import async_session_factory
@@ -67,9 +68,9 @@ async def test_run_starts_a_bakeoff_job_with_its_row_and_writes_no_job_file(worl
 @pytest.mark.asyncio
 async def test_the_same_job_id_twice_is_a_conflict_and_starts_one_job(world) -> None:
     await run()
-    with pytest.raises(Exception) as caught:  # noqa: PT011 - HTTPException, status checked below
+    with pytest.raises(HTTPException) as caught:
         await run()
-    assert getattr(caught.value, 'status_code', None) == 409
+    assert caught.value.status_code == 409
     assert sql(
         world['pg'],
         "SELECT count(*) FROM jobs WHERE kind = 'bakeoff' AND project_id = %s",

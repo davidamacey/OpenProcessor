@@ -31,7 +31,7 @@ class FakeStack:
         self.drain_polls = 0
         self.cluster_polls = 0
 
-    def handler(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911
+    def handler(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911  # a fake HTTP handler: one return per route
         path = request.url.path
         body = request.content.decode()
         self.calls.append((request.method, path, str(request.url.query, 'utf-8') + body))

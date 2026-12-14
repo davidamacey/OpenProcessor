@@ -194,7 +194,7 @@ class Fake:
                 self.end_headers()
                 self.wfile.write(raw.encode())
 
-            do_GET = do_POST = do_PUT = do_DELETE = _do  # noqa: N815
+            do_GET = do_POST = do_PUT = do_DELETE = _do  # noqa: N815  # http.server dispatches on these exact method names
 
             def log_message(self, *a: object) -> None:
                 pass

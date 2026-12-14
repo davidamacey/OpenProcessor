@@ -116,7 +116,7 @@ def test_no_import_time_read_of_a_project_scoped_field() -> None:
                         )
                     )
                 ):
-                    offenders.append(f'{_rel(path)}:{sub.lineno} {ast.unparse(sub)}')  # noqa: PERF401
+                    offenders.append(f'{_rel(path)}:{sub.lineno} {ast.unparse(sub)}')  # noqa: PERF401  # the append sits inside a multi-condition AST walk, not a plain filter
     assert offenders == []
 
 
