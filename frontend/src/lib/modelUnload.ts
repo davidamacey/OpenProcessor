@@ -120,10 +120,7 @@ export function unloadRefusal(e: unknown): UnloadRefusal | null {
 }
 
 /** Confirm text for the force retry after an `UnloadRefusal`. */
-export function unloadRefusalConfirmMessage(
-  model: Pick<ModelInfo, 'name'>,
-  r: UnloadRefusal,
-): string {
+export function unloadRefusalConfirmMessage(r: UnloadRefusal): string {
   const tail =
     r.kind === 'detector_in_use'
       ? 'Delete it anyway? Ingest will fail until another detector is set.'

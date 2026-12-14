@@ -12,7 +12,6 @@ import { ApiError } from '$lib/api_errors';
 import {
   batchRegionStatus,
   putRegionBoxes,
-  putBatchRegions,
   patchRegionBox,
   postBatchBoxState,
   regionConflictDetail,
@@ -178,7 +177,7 @@ describe('vector_refresh on the region writes', () => {
     expect((await putRegionBoxes('c1', [])).vectorRefresh).toBeNull();
   });
 
-  it('putBatchRegions and postBatchBoxState return it too', async () => {
+  it('postBatchBoxState returns it too', async () => {
     const fetchMock = vi.fn(async () =>
       okResponse({
         updated: 1,
@@ -189,26 +188,9 @@ describe('vector_refresh on the region writes', () => {
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
-    expect((await putBatchRegions(['a'], [])).vectorRefresh).toEqual(refresh);
     expect(
       (await postBatchBoxState([{ cropId: 'a', boxId: 'b' }], 'accepted')).vectorRefresh,
     ).toEqual(refresh);
-  });
-});
-
-describe('putBatchRegions (PUT /crops/batch_regions)', () => {
-  it('sends only the keys the batch route declares (no frame: the route forbids extras)', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(okResponse({}));
-    vi.stubGlobal('fetch', fetchMock);
-    await putBatchRegions(['a', 'b'], [], { regionStatus: 'no_region_visible' });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(`${API_PREFIX}/crops/batch_regions`);
-    expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body)).toEqual({
-      crop_ids: ['a', 'b'],
-      boxes: [],
-      region_status: 'no_region_visible',
-    });
   });
 });
 

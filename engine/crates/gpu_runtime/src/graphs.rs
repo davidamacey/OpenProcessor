@@ -162,11 +162,6 @@ impl<B> CapturedGraph<B> {
     pub fn buffers(&self) -> &B {
         &self.buffers
     }
-
-    /// The captured buffers, to refill the inputs in place.
-    pub fn buffers_mut(&mut self) -> &mut B {
-        &mut self.buffers
-    }
 }
 
 impl<B> Drop for CapturedGraph<B> {

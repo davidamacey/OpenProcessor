@@ -93,12 +93,23 @@ def _missing(dumped: Any, given: Any, path: str = '') -> list[str]:
     return []
 
 
+_COMPLETE_CASES = [
+    pytest.param(model, index, id=f'{model.__module__}.{model.__qualname__}[{index}]')
+    for model in _all_models()
+    if model.model_config.get('json_schema_serialization_defaults_required')
+    for index in range(len(_examples(model)))
+]
+
+
 @pytest.mark.parametrize(('model', 'index'), _CASES)
-def test_example_validates_and_is_complete(model: type[BaseModel], index: int) -> None:
+def test_example_validates(model: type[BaseModel], index: int) -> None:
+    model.model_validate(_examples(model)[index])
+
+
+@pytest.mark.parametrize(('model', 'index'), _COMPLETE_CASES)
+def test_example_is_complete(model: type[BaseModel], index: int) -> None:
     example = _examples(model)[index]
     instance = model.model_validate(example)
-    if not model.model_config.get('json_schema_serialization_defaults_required'):
-        return
     assert _missing(instance.model_dump(mode='json', by_alias=True), example) == []
 
 

@@ -467,3 +467,43 @@ def test_a1_the_acted_rows_are_inserted_against_the_primary_key(planner) -> None
     extra = {'action': 'set_favourite', 'op': str(uuid.UUID(int=1))}
     plan = _automation_plan(planner, repo.RECORD_SQL.text, extra=extra)
     assert 'Conflict Arbiter Indexes: pk_automation_runs' in plan, plan
+
+
+def test_a1_each_clause_of_a_candidate_probes_its_own_table_by_index(planner) -> None:
+    """The clauses ``candidate_statement`` is made of, each over the chunk of photos by key: the trigger's ledger
+    row, the lock of each action, the holdout and "not acted on yet" (the primary key of ``automation_runs``)."""
+    from src.db.repos import automation_runs as repo
+
+    clauses = {
+        'trigger': (repo.trigger_clause('text_read'), 'pk_analysis_ledger'),
+        'confirmed': (repo.trigger_clause('person_confirmed'), 'ix_claims_photo'),
+        'album lock': (repo.lock_clause('add_to_album', entity_param='entity'), 'ix_membership_state'),
+        'favourite lock': (repo.lock_clause('set_favourite', entity_param=None), 'ix_claims_mark_photo'),
+        'holdout': (repo.NOT_HELD_OUT, 'ix_item_state_photo_rank'),
+        'acted': (repo.not_acted_clause('rule', 'action_id'), 'pk_automation_runs'),
+    }  # fmt: skip
+    for name, (clause, index) in clauses.items():
+        sql = (
+            'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+            f'AND s.photo_key = ANY(CAST(:keys AS bigint[])) AND {clause} ORDER BY s.photo_key LIMIT :lim'
+        )
+        plan = _automation_plan(planner, sql, extra={'entity': ALBUM})
+        assert re.search(rf'{index}|pk_membership_state', plan), f'{name}:\n{plan}'
+        _no_scan(plan, 'photo_state', 'automation_runs', 'analysis_ledger', 'item_state', 'claims')
+
+
+def test_a1_the_candidates_function_sends_the_statement_it_is_given(planner) -> None:
+    from _site_plan import assert_plan, plan_of_call
+
+    from src.db.repos import automation_runs as repo
+
+    conn, params = planner
+    project = params['p']
+    sql = repo.candidate_statement(
+        ('s.project_id = :project',), trigger='ingested', action='archive', entity_param=None
+    )
+    bound = _automation_params(conn, project, list(range(50_001, 51_001)))
+    plan = plan_of_call(
+        conn, lambda s: repo.candidates(s, sql, bound), project=project, tolerate=True
+    )
+    assert_plan(plan, ('pk_automation_runs',), never_scanned=('automation_runs', 'photo_state'))

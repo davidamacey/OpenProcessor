@@ -1,7 +1,8 @@
 """Live tier (writes): the documents the read-only route sweep needs a real id of.
 
-Three pages of the app open by the name or id of a document the deployment may not have yet: a smart
-album (`/library/smart-albums/[id]`, in the library project), an open-vocab set and a region profile
+Four pages of the app open by the name or id of a document the deployment may not have yet: a smart
+album (`/library/smart-albums/[id]`, in the library project), a share link with a custom address
+(`/s/[slug]`), an open-vocab set and a region profile
 (`/settings/open-vocab/[name]`, `/settings/region-profiles/[name]`, in the workspace project). This
 module makes sure each exists, through the public API and by name (`fixtures/live_seeds.py`): a
 document that is already there is reused, so running it twice creates nothing the second time.
@@ -14,6 +15,7 @@ Run it before the read-only sweep, in the same writes step as the other live wri
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from fixtures import live_seeds
@@ -63,3 +65,18 @@ def test_a_region_profile_exists_in_the_workspace_project(
     api: Any, live_workspace: dict[str, Any]
 ) -> None:
     _seed(api, live_seeds.REGION_PROFILE, live_workspace)
+
+
+def test_a_share_link_with_a_custom_address_exists_in_the_library_project(
+    api: Any, live_library: dict[str, Any]
+) -> None:
+    prefix = live_library['prefix']
+    get = _get(api)
+    months = get(f'{prefix}/library/timeline/buckets?granularity=month')['buckets']
+    month = next(b['key'] for b in months if b.get('count', 0) > 0)
+    photos = get(f'{prefix}/library/timeline/photos?bucket={quote(str(month), safe="")}&limit=1')
+    created = live_seeds.ensure_share_link(prefix, photos['photos'][0]['image_id'], get, _post(api))
+    links = get(f'{prefix}{live_seeds.SHARE_LINKS_PATH}?limit=100')['links']
+    assert live_seeds.SHARE_SLUG in [link.get('slug') for link in links], (
+        f'the share link {live_seeds.SHARE_SLUG!r} is not listed after creating it ({created})'
+    )

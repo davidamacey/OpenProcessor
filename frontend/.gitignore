@@ -20,6 +20,7 @@ __pycache__/
 # test-audit-2026-09-24.md recommendation 5) — its own per-project venv,
 # never installed on the host.
 e2e/.venv/
+e2e/.visual-failures/
 e2e/.pytest_cache/
 test-results/
 

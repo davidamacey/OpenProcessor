@@ -1,0 +1,67 @@
+{
+  "devices": [{"deviceName": "iPhone 17", "osVersion": "26.0"}],
+  "testNodes": [
+    {
+      "nodeType": "Test Plan",
+      "name": "CropwrightUITests",
+      "result": "Failed",
+      "children": [
+        {
+          "nodeType": "UI test bundle",
+          "name": "CropwrightUITests",
+          "result": "Failed",
+          "children": [
+            {
+              "nodeType": "Test Suite",
+              "name": "BrowseUITests",
+              "result": "Failed",
+              "children": [
+                {
+                  "nodeType": "Test Case",
+                  "name": "testGridOpens()",
+                  "nodeIdentifier": "BrowseUITests/testGridOpens()",
+                  "result": "Passed",
+                  "durationInSeconds": 4.2
+                },
+                {
+                  "nodeType": "Test Case",
+                  "name": "testOfflineReopen()",
+                  "nodeIdentifier": "BrowseUITests/testOfflineReopen()",
+                  "result": "Failed",
+                  "durationInSeconds": 11.7,
+                  "children": [
+                    {"nodeType": "Failure Message", "name": "XCTAssertTrue failed - the cached grid is empty"}
+                  ]
+                },
+                {
+                  "nodeType": "Test Case",
+                  "name": "testSlowFirstLaunch()",
+                  "nodeIdentifier": "BrowseUITests/testSlowFirstLaunch()",
+                  "result": "Expected Failure",
+                  "durationInSeconds": 30.0
+                }
+              ]
+            },
+            {
+              "nodeType": "Test Suite",
+              "name": "HdrUITests",
+              "result": "Skipped",
+              "children": [
+                {
+                  "nodeType": "Test Case",
+                  "name": "testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange()",
+                  "nodeIdentifier": "HdrUITests/testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange()",
+                  "result": "Skipped",
+                  "durationInSeconds": 0.4,
+                  "children": [
+                    {"nodeType": "Failure Message", "name": "Test skipped - needs an HDR display"}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -26,7 +26,9 @@ def test_the_sink_gets_the_explained_statement_and_the_test(
     assert 'test_the_sink_gets_the_explained_statement_and_the_test' in sink[0]['node']
 
 
-def test_nothing_is_recorded_without_a_sink(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nothing_is_recorded_without_a_sink(  # smoke: recording coverage returns without a sink
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(_app_plan, 'COVERAGE_SINK', None)
     _app_plan._record_coverage(_Conn(), 'SELECT 1')
 

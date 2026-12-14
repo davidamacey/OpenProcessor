@@ -11,12 +11,13 @@ from _route_helpers import api_routes
 from fastapi.testclient import TestClient
 
 from src.app.factory import create_app
+from src.main import app as served_app
 
 
 def _removal_routes() -> list[tuple[str, str]]:
     return sorted(
         (method, route.path)
-        for route in api_routes(create_app())
+        for route in api_routes(served_app)
         if '{model_name}' in route.path
         for method in route.methods
         if method == 'DELETE' or route.path.endswith('/unload')

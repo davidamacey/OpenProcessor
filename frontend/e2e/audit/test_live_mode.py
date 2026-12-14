@@ -277,12 +277,19 @@ def test_the_video_page_is_not_opened_read_only_and_names_the_writes_test_that_c
 
 def test_the_gate_skip_list_names_the_video_page_skip_of_the_sweep():
     sys.path.insert(0, str(REPO / 'scripts' / 'dev'))
-    gate_verdict = importlib.import_module('gate_verdict')
+    gate_skips = importlib.import_module('gate_skips')
     route = live_routes.VIDEO_PAGE_ROUTE
     reason = f'{route}: {resolve([route], library_lists())[route].reason}'
     test_id = f'e2e/live/test_route_sweep.py::test_every_app_route_mounts_with_real_ids[{route}]'
-    entries = gate_verdict.load_skip_list(gate_verdict.DEFAULT_SKIPS)
-    assert gate_verdict.skip_allowed(entries, test_id, reason)
+    entry = gate_skips.find_entry(gate_skips.load_skip_list(), test_id, reason)
+    assert entry is not None
+    # the covering test is a test of the file the route's own record names, run by the writes tier
+    assert entry.tier == 'fe-live-writes'
+    assert entry.covering_test is not None
+    assert (
+        f'def {entry.covering_test.pattern}('
+        in (FRONTEND / live_routes.VIDEO_PAGE_TEST).read_text()
+    )
 
 
 def test_redirect_routes_are_opened_and_say_where_they_must_land():
@@ -560,7 +567,12 @@ def test_a_press_that_leaves_the_screen_records_where_the_reopen_took_its_time(p
             session.close()
     away = next(r for r in records if r['name'] == 'Away')
     assert set(away['reopen_parts_ms']) == {'goto', 'mounted', 'loaded', 'idle'}
-    assert away['reopen_parts_ms']['idle'] >= 400  # Playwright's own quiet period of 500 ms
+    # Playwright's `networkidle` needs 500 ms with no request, counted from the last one; the last request
+    # ends when `goto` returns, so the three waits after it add up to that period. A loaded host spends part
+    # of it in `mounted` and `loaded`, which left `idle` alone at 372 ms (under 400), so the sum is what is
+    # compared, not the one part.
+    after_goto = {k: v for k, v in away['reopen_parts_ms'].items() if k != 'goto'}
+    assert sum(after_goto.values()) >= 400, after_goto
     assert sum(away['reopen_parts_ms'].values()) <= away['reopen_ms']
 
 

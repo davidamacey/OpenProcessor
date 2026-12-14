@@ -103,7 +103,7 @@ describe('projectPauseStore', () => {
 
   it('a late read never overwrites a newer write', async () => {
     let releaseRead: (r: Response) => void = () => {};
-    respond = (url, method) =>
+    respond = (_url, method) =>
       method === 'GET'
         ? (new Promise<Response>((r) => (releaseRead = r)) as unknown as Response)
         : state({ paused: true });

@@ -413,8 +413,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     from tests.live._classes import ISOLATED, NEEDS_S3_OVERLAY
 
     no_s3 = pytest.mark.skip(reason=S3_OVERLAY_MISSING)
+    live_dir = Path(__file__).parent
     for item in items:
-        if Path(str(item.path)).parent == Path(__file__).parent and item.path.stem not in ISOLATED:
+        if item.path.parent == live_dir and item.path.stem not in ISOLATED:
             item.add_marker(pytest.mark.live_serial)
         if item.path.stem in NEEDS_S3_OVERLAY and not s3_overlay_named(os.environ):
             item.add_marker(no_s3)

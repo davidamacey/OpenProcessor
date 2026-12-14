@@ -82,7 +82,8 @@ def test_a_finished_run_writes_the_same_shape_with_every_state(dies_on, tmp_path
     assert press_controls.main([str(tmp_path), '--widths', '360'], _views(['a', 'b'])) == 0
     done = json.loads((tmp_path / 'presses.json').read_text())
     assert [r['view'] for r in done['results']] == ['a', 'b']
-    assert set(done) == {'results', 'uncovered_routes'}
+    assert set(done) == {'results', 'uncovered_routes', 'build'}
+    assert done['build'] == ''  # no app answers here, so no build is named
 
 
 def test_a_worker_keeps_its_finished_states_in_its_own_file(dies_on, monkeypatch, tmp_path):

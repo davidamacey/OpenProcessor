@@ -6,3 +6,4 @@ pytest-playwright==0.10.0
 playwright==1.65.2
 pytest-xdist==3.8.0
 pillow==13.0.0
+pytest-playwright-visual-snapshot==0.5.1

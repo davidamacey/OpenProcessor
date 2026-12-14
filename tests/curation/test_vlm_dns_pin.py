@@ -385,6 +385,9 @@ async def test_an_unmapped_connect_failure_is_a_connect_error(
             await client.get('http://vlm.corp.example/')
 
 
+# A pytest process of its own: the whole tests/ configuration loads in it (206 and 231 s at 16 workers on a
+# loaded host), over the unit-test default.
+@pytest.mark.timeout(400)
 @pytest.mark.parametrize('mode', ['gaierror', 'empty'])
 def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> None:
     """The whole selection-path file, run with ``socket.getaddrinfo`` failing
@@ -406,8 +409,10 @@ def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> Non
             'nodns_plugin',
             '-q',
             '--no-cov',
+            # A test's first setup imports the whole app (20 s of CPU, 40 s on a host at load 150); the
+            # bound is for a hang, the promptness the test proves is the sleep it measures below.
             '--timeout',
-            '30',
+            '120',
             '-p',
             'no:cacheprovider',
             str(here / 'test_vlm_selection_paths.py'),

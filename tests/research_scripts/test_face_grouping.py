@@ -170,7 +170,6 @@ def test_mutual_knn_needs_mutual_neighbours_and_merge_pass_joins_close_clusters(
 
 
 def test_chinese_whispers_splits_two_cliques_joined_below_the_edge_floor():
-    pytest.importorskip('chinese_whispers')
     x = unit(0, 1, 2, 60, 61, 62)
     lab = gp.chinese_whisper_groups(graph(x), floor=0.9, seed=0)
     assert same(lab, 0, 1, 2)
@@ -179,7 +178,6 @@ def test_chinese_whispers_splits_two_cliques_joined_below_the_edge_floor():
 
 
 def test_finch_levels_include_the_two_group_partition():
-    pytest.importorskip('finch')
     x = unit(0, 1, 2, 3, 80, 81, 82, 83)
     levels = gp.finch_levels(x)
     assert any(
@@ -285,8 +283,6 @@ def _fake_set(root, name, fmt, rng):
 
 
 def test_run_eval_produces_every_section_end_to_end(tmp_path):
-    pytest.importorskip('finch')
-    pytest.importorskip('chinese_whispers')
     from scripts.research.face_grouping import run_eval
 
     rng = np.random.default_rng(0)

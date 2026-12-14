@@ -1,8 +1,8 @@
-//! The sidecar writer against the real ExifTool (12.15 or newer, with `setpriv`), so the tests are
-//! `#[ignore]`d in the offline suite and run by the sweep:
+//! The sidecar writer against the real ExifTool (12.15 or newer, with `setpriv`). The tests run in
+//! the default suite and need both on the PATH:
 //!
 //! ```text
-//! cargo test -p op_media --test sidecar_real -- --ignored --test-threads=1
+//! cargo test -p op_media --test sidecar_real -- --test-threads=1
 //! ```
 //!
 //! The file is read back with `exiftool` itself (the capture reader never reads the exporter's
@@ -60,7 +60,6 @@ async fn read_back(
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv (the op-server image)"]
 async fn a_written_sidecar_holds_the_given_tags_and_no_others() {
     let pool = real_pool().await;
     let scratch = tempfile::tempdir().unwrap();
@@ -96,7 +95,6 @@ async fn a_written_sidecar_holds_the_given_tags_and_no_others() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv (the op-server image)"]
 async fn a_bad_tag_or_value_writes_nothing_and_a_second_file_can_follow() {
     let pool = real_pool().await;
     let scratch = tempfile::tempdir().unwrap();
@@ -118,7 +116,6 @@ async fn a_bad_tag_or_value_writes_nothing_and_a_second_file_can_follow() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv (the op-server image)"]
 async fn a_region_list_is_one_structure_whose_names_keep_every_syntax_character() {
     let pool = real_pool().await;
     let scratch = tempfile::tempdir().unwrap();
