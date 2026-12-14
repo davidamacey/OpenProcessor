@@ -7,6 +7,9 @@
 installed). The references are ``phone/ios/screens/reference/<device>/``: the same file names, and ``reference.json``
 naming the one device and runtime they were taken on. Pictures from another device or runtime are not comparable
 (layout and text rendering differ), and a run that cannot be compared fails, it never passes by default.
+``reference.json`` may also list ``scroll_dependent``: name prefixes of states the test reaches by scrolling a list
+(XCUITest swipes land a few points apart from run to run, so two runs differ by that offset); such a picture is
+checked for existence and size only, and ``--update`` keeps the list.
 
     compare_screens.py --run DIR [--reference DIR] [--only PREFIX] [--diff-dir DIR]
     compare_screens.py --run DIR --reference DIR --update      write the references from a run
@@ -63,6 +66,15 @@ class Verdict:
         return not (self.differing or self.resized or self.missing or self.unreferenced)
 
 
+def _scroll_dependent(reference: Path) -> tuple[str, ...]:
+    listed = json.loads((reference / REFERENCE_INFO).read_text()).get('scroll_dependent', [])
+    if not isinstance(listed, list) or not all(isinstance(item, str) and item for item in listed):
+        raise NotComparableError(
+            f'{reference / REFERENCE_INFO}: scroll_dependent must be a list of name prefixes'
+        )
+    return tuple(listed)
+
+
 def _info(folder: Path, name: str) -> dict[str, str]:
     path = folder / name
     if not path.is_file():
@@ -108,12 +120,15 @@ def compare(
             f'the run was taken on {_info(run, SIM_INFO)}, the references on {_info(reference, REFERENCE_INFO)}'
         )
     wanted, taken = _pictures(reference, only), _pictures(run, only)
+    scrolled = _scroll_dependent(reference)
     differing: dict[str, float] = {}
     resized: list[str] = []
     for name in sorted(wanted.keys() & taken.keys()):
         with Image.open(wanted[name]) as expected, Image.open(taken[name]) as shot:
             if expected.size != shot.size:
                 resized.append(name)
+                continue
+            if name.startswith(scrolled):
                 continue
             mask = differing_pixels(expected, shot, channel_tolerance)
             fraction = float(mask.mean())
@@ -147,7 +162,10 @@ def update(run: Path, reference: Path, *, only: str = '') -> int:
     for name, path in pictures.items():
         with Image.open(path) as shot:
             shot.save(reference / name, optimize=True)
-    (reference / REFERENCE_INFO).write_text(json.dumps(info, indent=2) + '\n')
+    kept = _scroll_dependent(reference) if (reference / REFERENCE_INFO).is_file() else ()
+    (reference / REFERENCE_INFO).write_text(
+        json.dumps({**info, 'scroll_dependent': list(kept)}, indent=2) + '\n'
+    )
     return len(pictures)
 
 
