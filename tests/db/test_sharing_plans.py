@@ -38,6 +38,7 @@ from _sharing_rows import (
     link_session,
     partner,
 )  # fmt: skip
+from _site_plan import assert_plan, run_real
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text, update
 from sqlalchemy.dialects import postgresql
@@ -1421,3 +1422,27 @@ def test_the_photos_that_pass_the_share_rule_are_read_by_the_primary_key_of_phot
     ), found
     assert 'ix_photo_state_taken' not in found, found
     _no_scan(found, 'photo_state')
+
+
+def test_s8_the_months_function_reads_the_summary_and_the_rule_only(
+    months_world, bound_async_engine
+) -> None:
+    """``share_reads.months`` as the application runs it (a real session in ``project_tx``): the summary buckets
+    and the left-out count, two statements, neither reading ``photo_state`` in full."""
+    owner: Library = months_world['owner']
+    scope = LibraryScope(project_id=owner.project, location_policy='store')
+    found, plans = run_real(
+        months_world['conn'],
+        owner.project,
+        lambda s: share_reads.months(s, owner.project, scope, SHARE_RULE, {}),
+    )
+    assert found
+    assert len(plans) == 2
+    for plan in plans:
+        assert_plan(
+            plan,
+            never_scanned=(
+                'photo_state',
+                'analysis_ledger',
+            ),
+        )

@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from _app_plan import app_explain
 from _research_seed import make_project
+from _site_plan import assert_plan, reads_by_index, run_real_sync
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.training_runs import list_page_statement
@@ -86,3 +87,106 @@ def test_a_page_of_runs_reaches_the_jobs_by_key_without_offset(seeded, after) ->
     assert 'JIT' not in plan[0], plan
     assert 'OFFSET' not in json.dumps(plan).upper(), plan
     assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > LIMIT for n in nodes), plan
+
+
+# --- the worker-side reads and writes of a run (``training_runs`` functions, a sync session) ----------------
+
+_ENGINE = pytest.mark.usefixtures('bound_async_engine')
+
+
+def _job_of_a_run(conn: Any, project: Any) -> uuid.UUID:
+    return conn.execute(
+        'SELECT job_id FROM training_runs WHERE project_id = %s LIMIT 1', (project,)
+    ).fetchone()[0]
+
+
+@_ENGINE
+def test_the_runs_of_the_project_reach_their_jobs_by_key(seeded) -> None:
+    from src.db.repos import training_runs
+
+    conn, project = seeded
+    found, plans = run_real_sync(conn, project, training_runs.refs)
+    assert len(found) == RUNS
+    assert_plan(plans[0], never_scanned=('jobs',))
+    total, plans = run_real_sync(conn, project, training_runs.count)
+    assert total == RUNS
+    assert 'training_runs' in plans[0], plans[0]
+    dirs, plans = run_real_sync(conn, project, training_runs.export_dirs)
+    assert dirs == set()
+    trained, plans = run_real_sync(conn, project, training_runs.job_ids_with_trained_models)
+    assert trained == set()
+    assert 'ix_models_training_run_id' in plans[0] or 'models' in plans[0], plans[0]
+    assert_plan(plans[0], never_scanned=('jobs',))
+
+
+@_ENGINE
+def test_a_run_is_written_and_stamped_by_its_job_key(seeded) -> None:
+    from src.db.repos import training_runs
+
+    conn, project = seeded
+    job = _job_of_a_run(conn, project)
+    _, plans = run_real_sync(
+        conn, project, lambda s: training_runs.set_manifest(s, job, {'k': 1}, 'mlflow-1')
+    )
+    reads_by_index(plans[0], 'training_runs')
+    _, plans = run_real_sync(
+        conn, project, lambda s: training_runs.set_gpu_uuids(s, job, ['GPU-1'])
+    )
+    reads_by_index(plans[0], 'training_runs')
+    stamped, plans = run_real_sync(
+        conn, project, lambda s: training_runs.stamp_promotion(s, job, {'model': 'm'})
+    )
+    assert stamped is True
+    reads_by_index(plans[0], 'training_runs')
+    assert_plan(plans[0], never_scanned=('jobs',))
+
+
+@_ENGINE
+def test_a_campaign_skip_reads_the_runs_of_the_project_and_cancels_by_key(seeded) -> None:
+    from src.db.repos import training_runs
+
+    conn, project = seeded
+    job = _job_of_a_run(conn, project)
+    skipped, plans = run_real_sync(
+        conn, project, lambda s: training_runs.skip_queued(s, 'no-such-campaign', job, 'x', 'y')
+    )
+    assert skipped == 0
+    assert_plan(plans[0], never_scanned=('jobs',))
+
+
+@_ENGINE
+def test_a_model_is_linked_to_its_run_by_the_job_key(seeded) -> None:
+    from src.db.repos import training_runs
+
+    conn, project = seeded
+    job = _job_of_a_run(conn, project)
+    linked, plans = run_real_sync(
+        conn, project, lambda s: training_runs.link_model(s, uuid.uuid4(), job)
+    )
+    assert linked is False
+    assert 'training_runs' in plans[0], plans[0]
+
+
+@_ENGINE
+def test_deleting_runs_deletes_by_their_job_keys(seeded) -> None:
+    from src.db.repos import training_runs
+
+    conn, project = seeded
+    jobs = [
+        r[0]
+        for r in conn.execute(
+            'SELECT job_id FROM training_runs WHERE project_id = %s ORDER BY job_id LIMIT 3',
+            (project,),
+        )
+    ]
+    removed, plans = run_real_sync(conn, project, lambda s: training_runs.delete_runs(s, jobs))
+    assert removed == 3
+    assert len(plans) == 2
+    for plan in plans:
+        assert_plan(
+            plan,
+            never_scanned=(
+                'jobs',
+                'training_runs',
+            ),
+        )
