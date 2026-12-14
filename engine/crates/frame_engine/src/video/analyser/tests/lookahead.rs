@@ -182,8 +182,15 @@ fn encoder_config(clip: &Clip, class: &str) -> AnalyserConfig {
 }
 
 /// The most slots a run of `clip` held, as one of `active` videos on the card, and the encoder
-/// calls it made.
-fn peak_and_embeds(clip: &Clip, cfg: AnalyserConfig, active: u32) -> (usize, usize) {
+/// calls it made. With `grows_past`, the first encoder call waits until the ring has held more
+/// slots than that at once, so the decode side is ahead of the track side by a fact the run
+/// reaches, not by the time a loaded host gives it.
+fn peak_and_embeds(
+    clip: &Clip,
+    cfg: AnalyserConfig,
+    active: u32,
+    grows_past: Option<usize>,
+) -> (usize, usize) {
     let card = GoldenCard {
         slots: HostSlots::default(),
         scramble: Some(Arc::default()),
@@ -191,8 +198,11 @@ fn peak_and_embeds(clip: &Clip, cfg: AnalyserConfig, active: u32) -> (usize, usi
     let peak = Arc::clone(&card.slots.peak);
     let embeds = EmbedLog::default();
     // a slow encoder keeps the track side behind, so the decode side grows the ring to its target
-    let track = HostTrack::embedding(&embeds, &FenceLog::default(), 2)
+    let mut track = HostTrack::embedding(&embeds, &FenceLog::default(), 2)
         .slow_embeds(Duration::from_millis(40));
+    if let Some(slots) = grows_past {
+        track = track.first_embed_waits_for_slots_past(&peak, slots);
+    }
     observations_with(
         clip,
         cfg,
@@ -210,7 +220,12 @@ fn an_encoder_alone_holds_the_detector_frames_only_not_the_lookahead_of_every_fr
     let sort = clip("sort");
     assert!(!sort.visual);
     for (active, w) in [(1u32, 4usize), (2, 2), (4, 1)] {
-        let (peak, calls) = peak_and_embeds(&sort, encoder_config(&sort, "person"), active);
+        let (peak, calls) = peak_and_embeds(
+            &sort,
+            encoder_config(&sort, "person"),
+            active,
+            (w == 4).then_some(BASE_SLOTS),
+        );
         assert!(calls > 0, "the encoder was called");
         let detector_frames = BASE_SLOTS.max(w + 2);
         if w == 4 {
@@ -252,7 +267,7 @@ fn a_group_this_video_cannot_reach_holds_nothing() {
     let sort = clip("sort");
     let mut cfg = encoder_config(&sort, "person");
     cfg.objects = None;
-    let (peak, calls) = peak_and_embeds(&sort, cfg, 1);
+    let (peak, calls) = peak_and_embeds(&sort, cfg, 1, None);
     assert_eq!(calls, 0);
     assert_eq!(peak, BASE_SLOTS, "nothing outlives its frame's submit");
 }
