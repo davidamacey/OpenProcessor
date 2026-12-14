@@ -31,8 +31,8 @@ tests/db/test_ingest_sources_site_plans.py
 tests/db/test_item_filter_site_plans.py
 tests/db/test_item_notes_site_plans.py
 tests/db/test_item_reads_site_plans.py
-tests/db/test_items_site_plans.py
 tests/db/test_item_vector_states_site_plans.py
+tests/db/test_items_site_plans.py
 tests/db/test_job_items_site_plans.py
 tests/db/test_jobs_reaper_site_plans.py
 tests/db/test_jobs_site_plans.py
