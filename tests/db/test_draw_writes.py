@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import claims, library, neighbour
 from _research_seed import make_project
+from _site_plan import assert_plan, connect, plan_of
 from _storage_seed import analyser, detection, item, photo, wire
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -240,10 +240,6 @@ def test_an_item_drawn_on_a_photo_whose_items_are_held_out_is_held_out_too(
 # --- plan tests: the reads the draw runs inside the photo lock ---------------------------------
 
 
-def _plan(conn: Any, sql: str) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
-
-
 def _seed_plan(conn: psycopg.Connection) -> dict[str, Any]:
     project = make_project(conn, f'drw-{uuid.uuid4().hex[:8]}')
     library(conn, project)
@@ -267,13 +263,13 @@ def planner(pg: Any) -> Any:
     """``(connection, item key, photo key)`` of a project at the size a library holds with a claim on
     every photo, another project's rows beside it; analysed, no planner option set."""
     handle = seed_handle(pg, PG_SEED)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with connect(pg) as conn:
         yield conn, handle['item_key'], handle['photo_key']
 
 
 def test_the_siblings_of_a_photo_are_read_through_the_photo_key_index(planner: Any) -> None:
     conn, _item_key, photo_key = planner
-    plan = _plan(
+    plan = plan_of(
         conn, f'SELECT item_key FROM items WHERE photo_key = ANY(ARRAY[{photo_key}]::bigint[])'
     )
     assert 'Index' in plan, plan
@@ -282,9 +278,10 @@ def test_the_siblings_of_a_photo_are_read_through_the_photo_key_index(planner: A
 
 def test_the_claims_of_the_siblings_are_read_through_the_photo_claim_index(planner: Any) -> None:
     conn, item_key, _photo_key = planner
-    plan = _plan(conn, str(claims_repo._FOR_ITEMS).replace(':keys', f'ARRAY[{item_key}]::bigint[]'))
-    assert 'ix_claims_photo' in plan, plan
-    assert 'Seq Scan on claims' not in plan, plan
+    plan = plan_of(
+        conn, str(claims_repo._FOR_ITEMS).replace(':keys', f'ARRAY[{item_key}]::bigint[]')
+    )
+    assert_plan(plan, ('ix_claims_photo',), never_scanned=('claims',))
 
 
 class Engine:

@@ -10,17 +10,16 @@ scan shows when an index is not used.
 from __future__ import annotations
 
 import asyncio
-import re
 import secrets
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import photos_only
 from _research_seed import make_partition, make_project, primary_field
-from sqlalchemy.dialects import postgresql
+from _site_plan import plan_of
+from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, visibility_clauses
 from src.db.repos import cluster_card_reads as reads
@@ -94,11 +93,6 @@ def seeded(pg):
         yield conn, partition, row[0], project
 
 
-def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    plan = app_explain(conn, 'EXPLAIN ' + sql, params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 class _Recorder:
     """Stands in for the session: keeps the statement the repository function sends."""
 
@@ -127,16 +121,15 @@ def _page_plan(conn: Any, project: uuid.UUID, f: ItemFilter, sort_id: str) -> st
         )
     )
     [(statement, params)] = recorder.statements
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    return explain(conn, str(compiled), {**compiled.params, **(params or {})})
+    return plan_of(conn, statement, params)
 
 
 def test_a_clusters_members_are_read_by_the_member_index_in_score_order(seeded) -> None:
     conn, partition, uid, _project = seeded
-    plan = explain(
+    plan = plan_of(
         conn,
         'SELECT subject_key, score FROM cluster_memberships '
-        'WHERE partition_id = %(p)s AND cluster_uid = %(u)s '
+        'WHERE partition_id = :p AND cluster_uid = :u '
         'ORDER BY score DESC NULLS LAST, subject_key DESC LIMIT 51',
         {'p': partition, 'u': uid},
     )
@@ -147,10 +140,10 @@ def test_a_clusters_members_are_read_by_the_member_index_in_score_order(seeded) 
 
 def test_the_cluster_fit_sort_walks_the_score_index(seeded) -> None:
     conn, partition, _uid, _project = seeded
-    plan = explain(
+    plan = plan_of(
         conn,
         'SELECT subject_key, score FROM cluster_memberships '
-        'WHERE partition_id = %(p)s AND score IS NOT NULL '
+        'WHERE partition_id = :p AND score IS NOT NULL '
         'ORDER BY score, subject_key LIMIT 51',
         {'p': partition},
     )
@@ -161,10 +154,10 @@ def test_the_cluster_fit_sort_walks_the_score_index(seeded) -> None:
 
 def test_the_cluster_filter_probes_the_member_index_for_the_named_clusters(seeded) -> None:
     conn, partition, uid, _project = seeded
-    plan = explain(
+    plan = plan_of(
         conn,
         'SELECT m.subject_key FROM cluster_memberships m '
-        'WHERE m.partition_id = %(p)s AND m.cluster_uid = ANY(%(u)s::uuid[])',
+        'WHERE m.partition_id = :p AND m.cluster_uid = ANY(:u::uuid[])',
         {'p': partition, 'u': [str(uid)]},
     )
     assert 'ix_cluster_memberships_cluster' in plan, plan
@@ -190,11 +183,6 @@ def test_core_first_reads_a_clusters_members_without_a_sequential_scan(seeded) -
     assert 'Seq Scan' not in plan, plan
 
 
-def _psycopg_style(statement: Any) -> str:
-    """A SQLAlchemy ``text`` statement with ``:name`` placeholders as ``%(name)s``."""
-    return re.sub(r'(?<![:\w]):([a-z_][a-z_0-9]*)', r'%(\1)s', str(statement))
-
-
 def _card_params(partition: uuid.UUID, project: uuid.UUID, uid: uuid.UUID | None) -> dict[str, Any]:
     return {'p': project, 'part': partition, 'cap': 1000, 'only': uid}
 
@@ -205,9 +193,7 @@ def test_the_card_page_reads_the_card_rows_of_the_partition_by_its_primary_key(s
     tables are small here, so only the member tables are asserted free of a sequential scan."""
     conn, partition, uid, project = seeded
     for only in (uid, None):
-        plan = explain(
-            conn, _psycopg_style(reads._CARD_ROWS), _card_params(partition, project, only)
-        )
+        plan = plan_of(conn, text(str(reads._CARD_ROWS)), _card_params(partition, project, only))
         assert 'sum_cluster_card' in plan, plan
         assert 'cluster_memberships' not in plan, plan
         assert 'item_state' not in plan, plan
@@ -216,9 +202,9 @@ def test_the_card_page_reads_the_card_rows_of_the_partition_by_its_primary_key(s
 def test_the_representatives_read_each_clusters_members_on_the_member_index(seeded) -> None:
     """Row 12: a ``LATERAL`` per cluster of the page, each a short walk of X22 in score order."""
     conn, partition, uid, project = seeded
-    plan = explain(
+    plan = plan_of(
         conn,
-        _psycopg_style(reads._REPRESENTATIVES),
+        text(str(reads._REPRESENTATIVES)),
         {'p': project, 'part': partition, 'uids': [str(uid)], 'per': 4},
     )
     assert 'ix_cluster_memberships_cluster' in plan, plan
@@ -240,6 +226,6 @@ def test_the_representatives_cluster_page_reads_card_rows_only_by_keyset(seeded,
     [(statement, params)] = recorder.statements
     sql = str(statement)
     assert 'OFFSET' not in sql.upper()
-    plan = explain(conn, _psycopg_style(statement), params)
+    plan = plan_of(conn, text(str(statement)), params)
     assert 'sum_cluster_card' in plan, plan
     assert 'Seq Scan on cluster_memberships' not in plan, plan

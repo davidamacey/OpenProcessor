@@ -17,16 +17,14 @@ No plan scans ``photos`` or ``photo_state`` in sequence.
 from __future__ import annotations
 
 import os
-import re
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_seed as seed
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import library, photos_only
 from _research_seed import make_project
+from _site_plan import assert_plan, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.library_filter import LibraryScope, capped_count_sql
@@ -35,6 +33,10 @@ from src.db.repos import library_folders as reads
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP
 from src.services.library import query
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -64,10 +66,6 @@ _NEIGHBOUR_STATE = (
 whole by the cheapest plan, which is that library's rows and no one else's."""
 
 
-def _psycopg(sql: str) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
-
-
 def _load(conn: psycopg.Connection, rows: int) -> uuid.UUID:
     with seed.unchecked_loading(conn):
         project = make_project(conn, f'ft-{uuid.uuid4().hex[:8]}')
@@ -90,18 +88,11 @@ PG_SEED = Seed(_seed)
 
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         if ROWS == DEFAULT_ROWS:
             yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         else:  # a size the gate asks for is built in place, not cached
             yield conn, _load(conn, ROWS)
-
-
-def _plan(conn: Any, project: Any, sql: str, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params, project=project).fetchall()
-    return '\n'.join(r[0] for r in rows)
 
 
 def _names(base: str, after: str | None = None) -> dict[str, Any]:
@@ -115,17 +106,13 @@ def _names(base: str, after: str | None = None) -> dict[str, Any]:
     }
 
 
-def _no_sequential_scan(plan: str) -> None:
-    for table in LARGE:
-        assert f'Seq Scan on {table}' not in plan, plan
-        assert f'Parallel Seq Scan on {table}' not in plan, plan
-
-
 @pytest.mark.parametrize('base', ['src/', 'src/big/', 'src/y7/'])
 def test_f1_one_level_walks_the_byte_order_index_per_child(planner, base: str) -> None:
     conn, project = planner
-    plan = _plan(conn, project, str(reads.CHILD_NAMES), {**_names(base), 'project': project})
-    assert f'using {INDEX}' in plan, plan
+    plan = plan_of(
+        conn, str(reads.CHILD_NAMES), {**_names(base), 'project': project}, project=project
+    )
+    assert_plan(plan, (INDEX,))
     assert 'Seq Scan' not in plan, plan
     assert 'CTE Scan' in plan or 'Recursive Union' in plan, plan
 
@@ -133,9 +120,8 @@ def test_f1_one_level_walks_the_byte_order_index_per_child(planner, base: str) -
 def test_f1_a_later_page_starts_at_the_first_key_above_the_named_folder(planner) -> None:
     conn, project = planner
     params = {**_names('src/', 'big'), 'project': project}
-    plan = _plan(conn, project, str(reads.CHILD_NAMES), params)
-    assert f'using {INDEX}' in plan, plan
-    _no_sequential_scan(plan)
+    plan = plan_of(conn, str(reads.CHILD_NAMES), params, project=project)
+    assert_plan(plan, (INDEX,), never_scanned=LARGE)
 
 
 def test_f2_counts_a_page_of_folders_index_only_on_the_byte_order_index(planner) -> None:
@@ -147,9 +133,9 @@ def test_f2_counts_a_page_of_folders_index_only_on_the_byte_order_index(planner)
         'highs': [high for _, high in ranges],
         'cap_plus': TOTAL_CAP + 1,
     }
-    plan = _plan(conn, project, str(reads.CHILD_COUNTS), params)
+    plan = plan_of(conn, str(reads.CHILD_COUNTS), params, project=project)
     assert f'Index Only Scan using {INDEX}' in plan, plan
-    _no_sequential_scan(plan)
+    assert_plan(plan, never_scanned=LARGE)
 
 
 def _page(project: Any, folder: str) -> tuple[str, dict[str, Any]]:
@@ -161,17 +147,15 @@ def _page(project: Any, folder: str) -> tuple[str, dict[str, Any]]:
 def test_f3_a_small_folder_is_read_from_the_byte_order_index(planner) -> None:
     conn, project = planner
     sql, params = _page(project, 'src/small/')
-    plan = _plan(conn, project, sql, params)
-    assert INDEX in plan, plan
-    _no_sequential_scan(plan)
+    plan = plan_of(conn, sql, params, project=project)
+    assert_plan(plan, (INDEX,), never_scanned=LARGE)
 
 
 def test_f3_a_large_folder_is_read_from_an_index_and_never_in_sequence(planner) -> None:
     conn, project = planner
     sql, params = _page(project, 'src/big/')
-    plan = _plan(conn, project, sql, params)
-    assert 'ix_photo_state_taken' in plan or INDEX in plan, plan
-    _no_sequential_scan(plan)
+    plan = plan_of(conn, sql, params, project=project)
+    assert_plan(plan, (f'ix_photo_state_taken|{INDEX}',), never_scanned=LARGE)
 
 
 def test_f3_the_count_of_a_folder_stops_at_the_cap_on_an_index(planner) -> None:
@@ -179,6 +163,5 @@ def test_f3_the_count_of_a_folder_stops_at_the_cap_on_an_index(planner) -> None:
     scope = LibraryScope(project_id=project, location_policy='store')
     built = query.build(scope, query.ListSpec(LibraryFilterSpec(folder='src/big/')))
     sql = capped_count_sql(built.where, cap_param='cap_plus', joins=built.joins)
-    plan = _plan(conn, project, sql, {**built.params, 'cap_plus': TOTAL_CAP + 1})
-    assert 'ix_photo_state_taken' in plan or INDEX in plan, plan
-    _no_sequential_scan(plan)
+    plan = plan_of(conn, sql, {**built.params, 'cap_plus': TOTAL_CAP + 1}, project=project)
+    assert_plan(plan, (f'ix_photo_state_taken|{INDEX}',), never_scanned=LARGE)

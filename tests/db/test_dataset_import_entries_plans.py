@@ -15,11 +15,9 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
-import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_project
-from sqlalchemy.dialects import postgresql
+from _site_plan import Statement, compiled, connect, plan_nodes
 
 from src.db.repos.dataset_import_rows import EntryFilter, entry_rows, entry_total
 
@@ -53,9 +51,7 @@ class _Recorder:
 
 @pytest.fixture(scope='module')
 def seeded(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         project = make_project(conn, f'entries-{uuid.uuid4().hex[:8]}')
         ids = []
         for name in ('main', *(f'other-{n}' for n in range(IMPORTS - 1))):
@@ -77,20 +73,8 @@ def seeded(pg):
         yield conn, project, ids[0]
 
 
-def _plan(conn: Any, project: Any, statement: Any) -> list[dict[str, Any]]:
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    raw = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + str(compiled), compiled.params, project=project
-    ).fetchone()[0]
-    return raw if isinstance(raw, list) else json.loads(raw)
-
-
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
+def _nodes(conn: Any, project: Any, statement: Any) -> list[dict[str, Any]]:
+    return plan_nodes(conn, Statement(*compiled(statement)), project)
 
 
 @pytest.mark.parametrize('after', [None, ['img/010000.jpg']])
@@ -110,17 +94,17 @@ def test_a_page_of_entries_reads_the_import_by_its_primary_key_without_offset(
         )
     )
     [statement] = recorder.statements
-    plan = _plan(conn, project, statement)
-    nodes = list(_nodes(plan[0]['Plan']))
+    nodes = _nodes(conn, project, statement)
     scans = [n for n in nodes if n.get('Relation Name') == 'dataset_import_images']
-    assert scans, plan
+    assert scans, nodes
     for node in scans:
-        assert node['Node Type'] != 'Seq Scan', plan
-        assert node.get('Index Name') == 'pk_dataset_import_images', plan
-    assert not any(n['Node Type'] == 'Sort' for n in nodes), plan
-    assert 'JIT' not in plan[0], plan
-    assert 'OFFSET' not in json.dumps(plan).upper(), plan
-    assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > LIMIT for n in nodes), plan
+        assert node['Node Type'] != 'Seq Scan', nodes
+        assert node.get('Index Name') == 'pk_dataset_import_images', nodes
+    assert not any(n['Node Type'] == 'Sort' for n in nodes), nodes
+    assert 'OFFSET' not in json.dumps(nodes).upper(), nodes
+    assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > LIMIT for n in nodes), (
+        nodes
+    )
 
 
 def test_the_first_page_counts_the_import_by_its_primary_key(seeded) -> None:
@@ -139,10 +123,7 @@ def test_the_first_page_counts_the_import_by_its_primary_key(seeded) -> None:
     counter = _Count()
     asyncio.run(entry_total(cast('AsyncSession', counter), import_id, EntryFilter()))
     [statement] = counter.statements
-    plan = _plan(conn, project, statement)
-    scans = [
-        n for n in _nodes(plan[0]['Plan']) if n.get('Relation Name') == 'dataset_import_images'
-    ]
-    assert scans, plan
-    assert all(n['Node Type'] != 'Seq Scan' for n in scans), plan
-    assert 'JIT' not in plan[0], plan
+    nodes = _nodes(conn, project, statement)
+    scans = [n for n in nodes if n.get('Relation Name') == 'dataset_import_images']
+    assert scans, nodes
+    assert all(n['Node Type'] != 'Seq Scan' for n in scans), nodes

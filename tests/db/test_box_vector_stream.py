@@ -18,16 +18,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _site_plan import connect, plan_of
 from _vector_world import WORLD_TABLES, search_world_seed
 from fixtures.seed_cache import Seed
+from sqlalchemy import text
 
-from src.db.repos.vector_stream import (
-    BoxVectorBlock,
-    box_stream_sql,
-    client_side,
-    stream_box_vectors,
-)
+from src.db.repos.vector_stream import BoxVectorBlock, box_stream_sql, stream_box_vectors
 from src.db.session import async_session_factory, project_tx
 
 
@@ -155,11 +151,12 @@ def test_the_statement_at_100k_boxes_reads_the_vectors_in_key_order_without_a_so
 ) -> None:
     sql = box_stream_sql(search_world.box_space.vector_table, where='')
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
-    statement, values = client_side(
-        inner, {'stream_project': search_world.project, 'stream_states': ['accepted']}
-    )
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
+    with connect(pg) as conn:
+        plan = plan_of(
+            conn,
+            text(inner),
+            {'stream_project': search_world.project, 'stream_states': ['accepted']},
+        )
     table = search_world.box_space.vector_table.split('.', 1)[1]
     assert f'Seq Scan on {table}' not in plan, plan
     lines = plan.splitlines()

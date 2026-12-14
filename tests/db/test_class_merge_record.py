@@ -16,12 +16,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import fill_item_summary
 from _research_seed import make_project
+from _site_plan import assert_plan, plan_of
 from _storage_seed import analyser, detection, item, photo, wire
 from sqlalchemy import text
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import classes as class_repo
 from src.db.session import async_session_factory, project_tx
@@ -204,12 +203,6 @@ class _Recorder:
         return _Rows()
 
 
-def _explain(conn: Any, statement: Any, params: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 PLAN_ROWS = 100_000
 
 
@@ -264,9 +257,9 @@ async def test_the_chunk_read_uses_x2_and_no_sequential_scan(planner) -> None:
     await class_repo.class_item_chunk(session, project, 0, validated=False, after=after, limit=1000)
     [(statement, params)] = recorder.statements
 
-    plan = _explain(conn, statement, params)
+    plan = plan_of(conn, statement, params)
 
-    assert 'ix_item_state_class_updated' in plan, plan
+    assert_plan(plan, ('ix_item_state_class_updated',))
     assert 'Seq Scan' not in plan, plan
 
 
@@ -276,7 +269,6 @@ async def test_the_class_counts_read_the_summary_by_primary_key(planner) -> None
     await class_repo.class_item_counts(cast('AsyncSession', recorder), project, 0)
 
     for statement, params in recorder.statements:
-        plan = _explain(conn, statement, params)
-        assert 'pk_sum_items' in plan, plan
-        assert 'pk_sum_deltas' in plan, plan
+        plan = plan_of(conn, statement, params)
+        assert_plan(plan, ('pk_sum_items', 'pk_sum_deltas'))
         assert 'Seq Scan' not in plan, plan

@@ -13,18 +13,21 @@ nearest-box search itself is chapter 2's ``vector_index.search`` (its own plan t
 
 from __future__ import annotations
 
-import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_people_seed as seed
-import psycopg
 import pytest
-from _app_plan import APP_ROLE, app_explain
+from _app_plan import APP_ROLE
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _site_plan import assert_plan, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import exclusion_body_link as repo, exclusion_sweep as sweep
 from src.domain.exclusion_body_link import PERSON_CLASS
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -39,19 +42,15 @@ _FILTER = (
 )
 
 
-def _psycopg(statement: Any) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
-
-
 # (case, index alternatives, statement, bound values beside the planner's)
 CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
-    ('the anchors of a person', 'ix_face_state_person_entity_key', _psycopg(repo._ANCHORS), {}),
+    ('the anchors of a person', 'ix_face_state_person_entity_key', str(repo._ANCHORS), {}),
     ('the filter of an anchor search', 'membership_state_pkey|pk_membership_state',
-     _psycopg(_FILTER), {}),
-    ('the photos of some boxes', 'item_state_pkey|pk_item_state', _psycopg(repo._PHOTOS_OF_ITEMS), {}),
+     str(_FILTER), {}),
+    ('the photos of some boxes', 'item_state_pkey|pk_item_state', str(repo._PHOTOS_OF_ITEMS), {}),
     ('the candidate write', 'uq_exclusion_candidates_rule_photo_evidence_face', 'EXPLAIN-INSERT', {}),
     ('the labeled boxes of a page of events', 'entities_pkey|pk_entities',
-     _psycopg(repo._LABELLED), {}),
+     str(repo._LABELLED), {}),
 )  # fmt: skip
 
 
@@ -118,9 +117,7 @@ def planner(pg):
     handle = seed_handle(pg, PG_SEED)
     people = people_from_handle(handle)
     project, person = people.project, people.person_keys[0]
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         event = handle['event']
         yield (
             conn,
@@ -147,7 +144,7 @@ def planner(pg):
 
 
 def _insert_statement() -> str:
-    return _psycopg(repo._UPSERT)
+    return str(repo._UPSERT)
 
 
 @pytest.mark.parametrize(('case', 'index', 'statement', 'extra'), CASES, ids=[c[0] for c in CASES])
@@ -156,8 +153,5 @@ def test_each_body_link_statement_uses_its_index_and_never_scans_a_probed_table(
 ) -> None:
     conn, base = planner
     sql = _insert_statement() if statement == 'EXPLAIN-INSERT' else statement
-    params = {**base, **extra}
-    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
-    assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
-    for table in _PROBED:
-        assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
+    plan = plan_of(conn, sql, {**base, **extra})
+    assert_plan(plan, (index,), never_scanned=_PROBED)

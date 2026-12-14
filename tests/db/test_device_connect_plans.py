@@ -10,16 +10,14 @@ constants ``src.db.repos.phone_connect`` sends.
 
 from __future__ import annotations
 
-import re
 import uuid
 from typing import Any
 
-import psycopg
 import pytest
 from _accounts_rows import person
-from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import assert_plan, connect, plan_of
 
 from src.db.repos import phone_connect as repo, phone_pairing
 
@@ -30,16 +28,10 @@ CODES = 100_000
 MEMBERS = 100_000
 
 
-def _text(statement: Any) -> str:
-    return re.sub(r':(\w+)', r'%(\1)s', str(statement))
-
-
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
     """A library owned by a person among ``MEMBERS`` other memberships, and one code among ``CODES``."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         slug = f'dcp-{uuid.uuid4().hex[:8]}'
         project = make_project(conn, slug)
         owner = person(conn)
@@ -67,32 +59,31 @@ def planner(pg: Any) -> Any:
         yield conn, {'slug': slug, 'user': owner, 'digest': digest, 'now': '2999-01-01T00:00:00Z'}
 
 
-def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + _text(statement), params, actor=params.get('user'))
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_the_owned_library_is_found_by_its_slug_and_the_members_key(planner: Any) -> None:
     conn, params = planner
-    found = _plan(conn, repo.OWNED_SQL, {'slug': params['slug'], 'user': params['user']})
+    found = plan_of(
+        conn,
+        str(repo.OWNED_SQL),
+        {'slug': params['slug'], 'user': params['user']},
+        actor=params['user'],
+    )
     assert 'Seq Scan' not in found, found
-    assert 'uq_projects_slug' in found, found
     # measured: the slug finds the project, then ``uq_project_members_owner`` (the partial unique index
     # of the role ``owner``, one row per project) finds the owner and the person is a filter on that row
-    assert 'uq_project_members_owner' in found, found
+    assert_plan(found, ('uq_projects_slug', 'uq_project_members_owner'))
 
 
 def test_a_code_is_locked_by_the_primary_key_of_its_table(planner: Any) -> None:
     conn, params = planner
-    found = _plan(conn, repo.LOCK_SQL, {'digest': params['digest'], 'now': params['now']})
-    assert 'pk_phone_connect_codes' in found, found
+    found = plan_of(conn, str(repo.LOCK_SQL), {'digest': params['digest'], 'now': params['now']})
+    assert_plan(found, ('pk_phone_connect_codes',))
     assert 'Seq Scan' not in found, found
 
 
 def test_a_code_is_spent_by_the_primary_key_of_its_table(planner: Any) -> None:
     conn, params = planner
-    found = _plan(conn, repo.USE_SQL, {'digest': params['digest'], 'now': params['now']})
-    assert 'pk_phone_connect_codes' in found, found
+    found = plan_of(conn, str(repo.USE_SQL), {'digest': params['digest'], 'now': params['now']})
+    assert_plan(found, ('pk_phone_connect_codes',))
     assert 'Seq Scan' not in found, found
 
 
@@ -136,22 +127,22 @@ def test_the_phone_finds_a_pairing_by_the_primary_key(
     pairing_planner: Any, name: str, extra: dict[str, Any]
 ) -> None:
     conn, params = pairing_planner
-    found = _plan(
+    found = plan_of(
         conn,
-        getattr(phone_pairing, name),
+        str(getattr(phone_pairing, name)),
         {'digest': params['digest'], 'now': params['now'], **extra},
     )
-    assert 'pk_phone_connect_codes' in found, found
-    assert 'Seq Scan on phone_connect_codes' not in found, found
+    assert_plan(found, ('pk_phone_connect_codes',), never_scanned=('phone_connect_codes',))
 
 
 @pytest.mark.parametrize('name', ['STATUS_SQL', 'APPROVE_SQL', 'DENY_SQL'])
 def test_the_computer_finds_its_pairing_by_the_public_id(pairing_planner: Any, name: str) -> None:
     conn, params = pairing_planner
-    found = _plan(
+    found = plan_of(
         conn,
-        getattr(phone_pairing, name),
+        str(getattr(phone_pairing, name)),
         {'pairing': params['pairing'], 'user': params['user'], 'now': params['now']},
+        actor=params['user'],
     )
-    assert 'uq_phone_connect_codes_pairing_id' in found, found
+    assert_plan(found, ('uq_phone_connect_codes_pairing_id',))
     assert 'Seq Scan' not in found, found

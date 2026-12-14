@@ -12,8 +12,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import seed_plan_world
+from _site_plan import assert_plan, connect, plan_of
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
 from test_label_writes import CARS, TRUCKS, Seeded, _label
@@ -137,9 +137,7 @@ PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_
 def audit_world(pg: Any) -> Any:
     """``(connection, project)`` of the seeded world."""
     handle = seed_handle(pg, PG_SEED)
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+    with connect(pg) as conn:
         yield conn, uuid.UUID(handle['project'])
 
 
@@ -152,11 +150,12 @@ def test_the_two_reads_are_one_statement_each_and_use_the_project_scoped_indexes
         ('candidates', audit_reads.CANDIDATES_SQL),
         ('verdicts', audit_reads.VERDICTS_SQL),
     ):
-        sql = str(statement).replace(':project', f"'{project}'")
-        sql = sql.replace(':import_source', "'external_label'").replace(':limit', '500')
-        plans[name] = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
-        assert 'Seq Scan on item_state' not in plans[name], plans[name]
-        assert 'Seq Scan on claims' not in plans[name], plans[name]
+        plans[name] = plan_of(
+            conn,
+            str(statement),
+            {'project': project, 'import_source': 'external_label', 'limit': 500},
+        )
+        assert_plan(plans[name], never_scanned=('item_state', 'claims'))
     # the candidates are the project's undecided machine-labelled rows: the review partial index or
     # the class index (its class_id and class_validated prefix) reads them, whichever costs less
     assert any(
