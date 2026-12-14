@@ -65,9 +65,10 @@ final class ViewerModel {
     }
   }
 
-  /// What the info sheet shows, asked of the server once per photo.
+  /// What the info sheet shows, asked of the server once per photo; asked again while the analysis that finds the
+  /// boxes to cover has not settled.
   func info(for imageId: String) async throws -> PhotoInfo {
-    if let held = details[imageId] { return held }
+    if let held = details[imageId], !held.redactPending { return held }
     let fresh = try await hub.browse.detail(imageId: imageId, cancel: CancelToken())
     details[imageId] = fresh
     return fresh
