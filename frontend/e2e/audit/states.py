@@ -38,6 +38,7 @@ import people_settings_views
 import phone_views
 import plate_text_views
 import prints_views
+import processing_views
 import project_views
 import recipient_views
 import running_views
@@ -48,6 +49,7 @@ import things_views
 import tidy_views
 import today_views
 import trash_views
+import vehicles_views
 import video_views
 import videos_list_views
 import viewer9_views
@@ -1340,7 +1342,9 @@ def _dedicated_views() -> list[View]:
         + export_views.build()
         + video_views.build()
         + trash_views.build()
+        + vehicles_views.build()
         + plate_text_views.build()
+        + processing_views.build()
         + exclusions_views.build()
         + things_views.build()
         + calendar_views.build()

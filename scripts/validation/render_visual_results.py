@@ -5,7 +5,7 @@ Visual validation script - draws bounding boxes and saves annotated images.
 Tests detection, face detection, and OCR results by drawing them on images.
 
 Usage:
-    python tests/validate_visual_results.py
+    python scripts/validation/render_visual_results.py
 """
 
 import os
@@ -21,11 +21,10 @@ import requests
 # Configuration
 # =============================================================================
 
-# Same convention as test_full_system.py: the port this deployment publishes.
+# The convention of the API checks: the port this deployment publishes.
 API_BASE = f'http://localhost:{os.environ.get("API_PORT", "4603")}'
-# Public COCO val2017 image fetched by tests/test_full_system.py.
+# A public COCO val2017 image; the tool does not fetch it (scripts/datasets/bench_set.py does).
 TEST_IMAGE = Path('test_images/coco/000000000139.jpg')
-OCR_IMAGE = Path('test_images/ocr-real/testocr_rgb.jpg')
 OUTPUT_DIR = Path('test_results')
 
 # Colors (BGR format for OpenCV)
@@ -148,7 +147,7 @@ def draw_ocr_boxes(image: np.ndarray, regions: list) -> np.ndarray:
 # =============================================================================
 
 
-def test_detection_visual() -> bool:
+def render_detection_visual() -> bool:
     """Test and visualize object detection."""
     print('\n[1/4] Testing Object Detection...')
 
@@ -189,7 +188,7 @@ def test_detection_visual() -> bool:
     return True
 
 
-def test_faces_visual() -> bool:
+def render_faces_visual() -> bool:
     """Test and visualize face detection."""
     print('\n[2/4] Testing Face Detection...')
 
@@ -231,7 +230,7 @@ def test_faces_visual() -> bool:
     return True
 
 
-def test_ocr_visual() -> bool:
+def render_ocr_visual() -> bool:
     """Test and visualize OCR."""
     print('\n[3/4] Testing OCR...')
 
@@ -279,7 +278,7 @@ def test_ocr_visual() -> bool:
     return True
 
 
-def test_analyze_visual() -> bool:
+def render_analyze_visual() -> bool:
     """Test and visualize combined analysis."""
     print('\n[4/4] Testing Combined Analysis...')
 
@@ -345,10 +344,10 @@ def main() -> int:
 
     # Run all visual tests
     results = []
-    results.append(test_detection_visual())
-    results.append(test_faces_visual())
-    results.append(test_ocr_visual())
-    results.append(test_analyze_visual())
+    results.append(render_detection_visual())
+    results.append(render_faces_visual())
+    results.append(render_ocr_visual())
+    results.append(render_analyze_visual())
 
     # Summary
     print('\n' + '=' * 80)

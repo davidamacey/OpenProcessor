@@ -4,7 +4,6 @@ import {
   addCondition,
   addGroup,
   canAddGroup,
-  conditionAt,
   countConditions,
   depthOf,
   emptyRule,
@@ -67,7 +66,7 @@ describe('rule edits', () => {
   it('changing the field resets the operator and the value', () => {
     const rule = setValue(emptyRule(schema), [0], false);
     const next = setField(rule, [0], schema.fields[1]!);
-    expect(conditionAt(next, [0])).toEqual({
+    expect(next.rules[0]).toEqual({
       field: 'class_name',
       op: 'contains_any',
       value: [],

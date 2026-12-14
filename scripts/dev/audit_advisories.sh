@@ -1,0 +1,85 @@
+#!/bin/bash
+# Known-vulnerability check of the pinned dependencies that cargo-deny does not cover.
+#
+#   scripts/dev/audit_advisories.sh [pip|npm|all]     (default: all)
+#
+# pip: pip-audit over every pinned requirements file the images and the test harness install, one run
+#      per file (https://github.com/pypa/pip-audit; `--no-deps` because every line is an exact pin,
+#      which tests/test_requirements_contract.py enforces). A vulnerability id the owner accepted is in
+#      scripts/release/pip-audit-allowlist.txt as "ID # reason" and passed as `--ignore-vuln`.
+# npm: `npm audit --audit-level=high --package-lock-only` in frontend/ and docs-site/ (the lock file is
+#      read, nothing is installed; https://docs.npmjs.com/cli/v11/commands/npm-audit). Dev dependencies
+#      count: the build tools run on a contributor's machine and in CI.
+#
+# Why next to cargo-deny and the Trivy filesystem scan: Trivy reads only a file named requirements.txt and
+# leaves dev dependencies of an npm lock file out, so requirements-test.txt, requirements-ml.txt, the
+# side-car requirements and the dev tree of frontend/ and docs-site/ were unchecked. It needs the network
+# (PyPI and the npm registry), so the pre-commit hooks run at push, as `cargo-deny-advisories` does,
+# and CI runs it in the Security Scan workflow, which also runs weekly: a new advisory is found without a
+# code change. pip-audit needs a Python 3.12 on PATH: it asks pip for the wheels these pins resolve to.
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+fi
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$ROOT"
+
+what=${1:-all}
+case $what in
+    pip | npm | all) ;;
+    *)
+        echo "usage: $0 [pip|npm|all]" >&2
+        exit 2
+        ;;
+esac
+
+# The pinned files the images and the harness install; the research folders under scripts/ are not shipped.
+REQUIREMENTS=(
+    requirements.txt
+    requirements-test.txt
+    requirements-ml.txt
+    requirements-export.txt
+    requirements-bench.txt
+    docker/library-render/requirements.txt
+    docker/trainer/requirements.txt
+    scripts/curation/bakeoff/requirements.txt
+    frontend/e2e/requirements.txt
+)
+ALLOWLIST=scripts/release/pip-audit-allowlist.txt
+
+audit_pip() {
+    command -v pip-audit > /dev/null || {
+        echo "pip-audit not found: pip install pip-audit==2.10.1" >&2
+        return 1
+    }
+    local ignores=() id failed=0 file
+    while IFS= read -r id; do
+        ignores+=(--ignore-vuln "$id")
+    done < <(sed -E 's/[[:space:]]*#.*$//; /^[[:space:]]*$/d' "$ALLOWLIST")
+    for file in "${REQUIREMENTS[@]}"; do
+        echo "pip-audit: $file"
+        pip-audit --no-deps --progress-spinner off ${ignores[@]+"${ignores[@]}"} -r "$file" || failed=1
+    done
+    return "$failed"
+}
+
+audit_npm() {
+    command -v npm > /dev/null || {
+        echo "npm not found" >&2
+        return 1
+    }
+    local dir failed=0
+    for dir in frontend docs-site; do
+        echo "npm audit: $dir"
+        (cd "$dir" && npm audit --audit-level=high --package-lock-only) || failed=1
+    done
+    return "$failed"
+}
+
+status=0
+if [[ $what == pip || $what == all ]]; then audit_pip || status=1; fi
+if [[ $what == npm || $what == all ]]; then audit_npm || status=1; fi
+exit "$status"

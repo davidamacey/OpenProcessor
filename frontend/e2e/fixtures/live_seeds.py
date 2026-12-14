@@ -7,11 +7,13 @@ when the name is not there yet, so a run is repeatable and the later read-only s
 (`fixtures/live_routes.py`) finds a real id on `/library/smart-albums/[id]`,
 `/settings/open-vocab/[name]` and `/settings/region-profiles/[name]`. Every request body follows the
 request schema of `contracts/openapi/curation.json`; `stubbed/test_live_seeds.py` checks that.
-The names are neutral on purpose: nothing of a real library or domain.
+A share link with a custom address is the fourth: its body names one photo of the library, so it is built
+from that photo (`share_link_body`) and made by `ensure_share_link`. The names are neutral on purpose: nothing of a real library or domain.
 """
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -125,4 +127,36 @@ def ensure_seed(seed: Seed, prefix: str, get: Get, post: Post) -> bool:
     status, text = post(f'{prefix}{seed.create_path}', seed.body)
     if status != 201:
         raise RuntimeError(f'creating the {seed.label} {seed.name!r} answered {status}: {text}')
+    return True
+
+
+SHARE_SLUG = 'gate-share-link'
+SHARE_LINKS_PATH = '/library/shares/links'
+
+
+def share_link_body(image_id: str) -> dict[str, Any]:
+    """The request that makes the seed share link: one photo, a custom address (which needs a password,
+    here a random one nobody keeps: the sweep only opens the page that asks for it)."""
+    return {
+        'target': 'photos',
+        'image_ids': [image_id],
+        'details': 'strip',
+        'allow_download': False,
+        'allow_upload': False,
+        'include_plate_text': False,
+        'expires_in_days': 30,
+        'title': 'gate share link',
+        'slug': SHARE_SLUG,
+        'password': secrets.token_urlsafe(16),
+    }
+
+
+def ensure_share_link(prefix: str, image_id: str, get: Get, post: Post) -> bool:
+    """Create the seed share link unless a link with its address is listed; True when it was created."""
+    links = get(f'{prefix}{SHARE_LINKS_PATH}?limit=100').get('links') or []
+    if any(link.get('slug') == SHARE_SLUG for link in links):
+        return False
+    status, text = post(f'{prefix}{SHARE_LINKS_PATH}', share_link_body(image_id))
+    if status != 201:
+        raise RuntimeError(f'creating the share link {SHARE_SLUG!r} answered {status}: {text}')
     return True

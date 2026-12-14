@@ -57,8 +57,3 @@ export function withTrack(
     : { track_id: trackId, ...FIRST_TRACK_MIX };
   return { ...doc, music };
 }
-
-/** The order of photos in a timeline, to compare two of them. */
-export function orderOf(doc: TimelineDocument): string[] {
-  return doc.items.map((s) => s.image_id);
-}

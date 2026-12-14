@@ -7,6 +7,8 @@ chapter 14 (lane L-VI1a) and added here after the contract-checked body is built
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -159,6 +161,9 @@ def serve_video_viewer(
     return v
 
 
+PROCESSING_SERVED = (
+    Path(__file__).resolve().parents[3] / 'src/lib/test/fixtures/processingServed.json'
+)
 HIT_T_S = 4.0
 """The second the search hit's moment names; the moments list of the same video opens earlier, so a player
 that opens at the hit's second proves it used the hit and not the first listed moment."""
@@ -170,6 +175,8 @@ def serve_video_search_hit(stub: Any) -> dict[str, list]:
     from stub_places_search import _counted, search_tile
 
     serve_video_viewer(stub, moments=True)
+    # The search screen reads what the library processes, to say what a search can find.
+    stub.on('GET', r'/processing$', json.loads(PROCESSING_SERVED.read_text())['library_full'])
     stub.on(
         'GET',
         rf'/library/videos/{VIDEO_ID}/moments$',

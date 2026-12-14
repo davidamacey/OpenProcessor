@@ -8,46 +8,20 @@
 
 use std::cmp::Ordering;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use op_phone_core::store::browse::{self, Page};
 use op_phone_core::store::{Reader, Store, StoreError, albums, photos};
-use op_phone_core::wire::{AlbumMemberRow, AlbumRow, Media, PhotoRow};
+use op_phone_core::wire::{AlbumMemberRow, AlbumRow, PhotoRow};
 use rusqlite::{Connection, ToSql};
+
+mod browse_seed;
+use browse_seed::{photo, seeded_photos};
 
 const PHOTOS: u32 = 10_000;
 const MONTHS: u32 = 40;
 const MAX_PAGE_FOR_TEST: u32 = 500;
 const UNDATED_FROM: u32 = 9_970;
-
-fn photo(n: u32, months: u32, undated_from: u32) -> PhotoRow {
-    let taken_local = (n < undated_from).then(|| {
-        let month = n % months;
-        let (year, mo) = (2023 + month / 12, 1 + month % 12);
-        let day = 1 + (n / 7) % 28;
-        // Three hours only, so many photos share one capture time and the image id breaks the tie.
-        let hour = n % 3;
-        format!("{year:04}-{mo:02}-{day:02}T{hour:02}:00:00")
-    });
-    PhotoRow {
-        image_id: format!("p{n:06}"),
-        aspect: 1.5,
-        thumbhash: None,
-        taken_local,
-        taken_utc: None,
-        favourite: n.is_multiple_of(7),
-        in_timeline: !n.is_multiple_of(50),
-        media: Media::Photo,
-        duration_s: None,
-        stack_id: None,
-        stack_pick: None,
-        badges: Vec::new(),
-        alt: "Photo".into(),
-        updated: "2026-12-01T10:00:00Z".into(),
-        hdr_kind: None,
-        content_etag: None,
-    }
-}
 
 fn album(id: &str, name: &str, sort: &str) -> AlbumRow {
     AlbumRow {
@@ -72,13 +46,7 @@ struct World {
 }
 
 fn seed(photo_count: u32, months: u32, undated_from: u32) -> World {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("phone.sqlite");
-    let mut store = Store::open(&path).unwrap();
-    let reader = Store::open_reader(&path).unwrap();
-    let all: Vec<PhotoRow> = (0..photo_count)
-        .map(|n| photo(n, months, undated_from))
-        .collect();
+    let (dir, path, mut store, reader, all) = seeded_photos(photo_count, months, undated_from);
     let mut shelves = vec![
         album("a-zeta", "Zeta trip", "position"),
         album("a-alpha", "alpha", "taken_asc"),
@@ -104,9 +72,6 @@ fn seed(photo_count: u32, months: u32, undated_from: u32) -> World {
     }
     store
         .write::<_, StoreError>(|tx| {
-            for p in &all {
-                photos::upsert(tx, p)?;
-            }
             for a in &shelves {
                 albums::upsert_album(tx, a)?;
             }
@@ -560,23 +525,5 @@ fn a_read_through_the_reader_answers_while_a_write_transaction_is_open() {
     assert_eq!(
         after[0].month, "2031-01",
         "committed rows show at the next read"
-    );
-}
-
-#[test]
-#[ignore = "a timing row for the commit message: run with --ignored --nocapture"]
-fn timing_of_the_two_hot_reads_over_a_hundred_thousand_photos() {
-    let w = seed(100_000, 120, 99_970);
-    let c = w.reader.conn();
-    let started = Instant::now();
-    let months = browse::months(c).unwrap();
-    let months_ms = started.elapsed();
-    let started = Instant::now();
-    let page = browse::timeline_page(c, &months[10].month, None, 200).unwrap();
-    println!(
-        "100000 photos: months ({} rows) {months_ms:?}, a 200-row page ({} rows) {:?}",
-        months.len(),
-        page.items.len(),
-        started.elapsed()
     );
 }

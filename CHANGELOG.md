@@ -45,6 +45,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Added
 
+- **Four more dead-code and supply-chain gates.** `knip --production` (`frontend/knip.production.jsonc`) reports an export or a file that only tests use; `noUnusedLocals`, `noUnusedParameters` and `allowUnreachableCode: false` are on in `frontend/tsconfig.json`; `scripts/codegen/check_rust_unused_pub.py` finds `pub` Rust items nothing names (rustc cannot see them in a library crate; its baseline is empty and only shrinks); `scripts/codegen/check_unreferenced_files.py` finds tracked scripts, docs, fixtures and examples that no reached file names (a reviewed allow-list holds the files a tool or loader reaches by layout). `scripts/dev/audit_advisories.sh` runs `pip-audit` over the pinned requirements files and `npm audit --audit-level=high` over the frontend and docs-site lock files, at push (`advisories-pip`, `advisories-npm`) and in the Security Scan workflow (weekly too). Dependabot now also watches the `op-server`, `postgres` and `segmenter` Dockerfiles, and its Docker updates are weekly.
+
 - **The analyst of one vehicle.** `GET .../library/vehicles/{vehicle_id}/map` (positioned sightings as drives, at most 2,000 points), `/together` (plates read in the same photo, or in the same video within `window_s` seconds) and `/nearby` (plates read within `radius_m` metres of its places); `GET .../library/videos/{image_id}/plates` (the plates read in one video, by track, with the second to seek to) and `GET .../library/videos/{image_id}/still?t_ms=` (the kept still a plate was read on).
 - A project runs only the stages it needs. Every project has a **processing choice** (a preset or a custom set of stages: detection, region stage, object vectors, whole-photo vectors, faces, text, near-duplicates, quality signals, clustering, previews), read and written with `GET`, `PUT` and `POST .../preview` of `/curation/projects/{project}/processing`. An impossible set is refused with 422 `processing_invalid` and a reason; nothing is added or dropped to make it valid. Ingest follows it: the engine plan holds exactly the branches the choice runs, so a project with detection off needs no detector, one with whole-photo vectors off computes none, and one with clustering off places no new object in a cluster. A stage that is left out writes a `skipped` ledger row with the reason `stage_off`. The plate pass does nothing while detection is off. A project that never picked a choice runs everything, as before.
 - One run can leave stages out of the project's choice, never add one: `stages` (only the stages to skip, each `false`; the stages that need them go too) on `POST /ingest/batch`, `/ingest/objects`, the bulk start, a source (`POST` and `PATCH`, `{}` clears; served on the source status), the upload form and the direct-upload finish, dataset import options, and `--skip STAGE` of `bulk_ingest.py` and `ingest_upload.py`. A `true` for a stage the choice has off is refused with 422 `processing_invalid`, reason `stage_not_in_choice`. The core `enable_*` and `detect_near_duplicates` switches (and `defer_heavy_ops`) of `/ingest` and `/ingest/directory` are the same override: absent says nothing, `false` skips, an explicit `true` for a stage the library has off is refused; `/ingest/directory` now honors them instead of answering 422.
@@ -127,6 +129,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Removed
 
+- **Dead code the new gates found.** Thirteen `pub` engine items nothing used (`has_fp16`, `check_clip_built`, `linear_plans`, `stream_priority_range`, the fake device's `refuse_allocations` and the fake probe's `set_free`, `buffers_mut`, `Refusal::missing_images`, `JOBS_CHANNEL`, the job context's `slice_due` and its `started` field, `default_owner`, `source_objects::allowlist`, `run_image_from_device`), seven frontend helpers only their own specs called (`hasAcceptedBox`, `dominantShareTitle`, `conditionAt`, `orderOf`, `rejectKeyGlyph`, `endpointForTab`, `putBatchRegions` and the unused locals and parameters `tsc` reports), seventeen stale `vulture_whitelist.py` lines, the Triton-era label files under `pytorch_models/`, `scripts/create_ocr_test_images.py`, `scripts/validation/scrfd_pipeline_check.py` with its two helpers (it needed Triton), and the finished batch record `cc10_vlm_batch_evidence.md`.
+
 - NVIDIA Triton, the TensorRT engine builds and the `.plan` files, the Triton model-server path in the API and the benchmark scripts
   that read Triton's metrics.
 - The promote request's `fp16` field (precision is the engine's setting).
@@ -163,6 +167,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
   screenshot, so a cold simulator no longer fails the run with "Timed out while requesting screenshot".
 
 ### Security
+
+- The frontend lock file moves `cross-spawn` from 7.0.6 to 7.1.2 (three advisories, one critical: argument and command injection when a Windows batch file is spawned), found by the new `npm audit` gate. It is a dev-only dependency of the build tools.
 
 - An uploaded `.pt` is read with PyTorch's restricted loader (`weights_only`, plus a short allow-list of classes for original YOLOv5);
   nothing else in the file runs, and the upload is refused when it needs more.

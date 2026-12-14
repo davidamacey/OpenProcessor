@@ -115,17 +115,6 @@ impl RunnerConfig {
     }
 }
 
-/// The name a worker puts in `jobs.owner`: the host name and the process id.
-#[must_use]
-pub fn default_owner() -> String {
-    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|h| h.trim().to_owned())
-        .ok()
-        .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| "unknown-host".to_owned());
-    format!("{host}:{}", std::process::id())
-}
-
 /// A task that is aborted when its guard is dropped.
 struct AbortOnDrop<T>(JoinHandle<T>);
 

@@ -1,8 +1,8 @@
-//! `export_copy` against the real ExifTool (12.15 or newer, with `setpriv`), so the tests are
-//! `#[ignore]`d in the offline suite and run by the sweep:
+//! `export_copy` against the real ExifTool (12.15 or newer, with `setpriv`). The tests run in the
+//! default suite and need both on the PATH:
 //!
 //! ```text
-//! cargo test -p op_media --test export_real -- --ignored --test-threads=1
+//! cargo test -p op_media --test export_real -- --test-threads=1
 //! ```
 //!
 //! A copy is made with the tags and the position of a request, then read back with ExifTool itself
@@ -131,7 +131,6 @@ fn assert_tags_read_back(after: &serde_json::Map<String, Value>, name: &str) {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_keep_copy_of_each_format_reads_back_every_tag_and_the_source_is_unchanged() {
     let pool = real_pool().await;
     let position = Position {
@@ -162,7 +161,6 @@ async fn a_keep_copy_of_each_format_reads_back_every_tag_and_the_source_is_uncha
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn the_keywords_reach_iptc_only_where_the_file_already_holds_it() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -198,7 +196,6 @@ async fn the_keywords_reach_iptc_only_where_the_file_already_holds_it() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_burned_source_gets_the_stored_position_exact_under_keep_and_rounded_under_coarse() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -246,7 +243,6 @@ async fn a_burned_source_gets_the_stored_position_exact_under_keep_and_rounded_u
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_drop_copy_takes_tags_and_holds_no_place_and_a_position_or_place_tag_is_refused() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -301,7 +297,6 @@ async fn a_drop_copy_takes_tags_and_holds_no_place_and_a_position_or_place_tag_i
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_strip_copy_with_a_tag_is_refused_and_none_is_written() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -319,7 +314,6 @@ async fn a_strip_copy_with_a_tag_is_refused_and_none_is_written() {
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_region_list_is_written_as_one_structure_and_the_pool_still_reads_flattened_tags() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
@@ -343,7 +337,6 @@ async fn a_region_list_is_written_as_one_structure_and_the_pool_still_reads_flat
 }
 
 #[tokio::test]
-#[ignore = "owed to the sweep: needs the real exiftool and setpriv"]
 async fn a_write_through_the_mwg_tags_does_not_change_what_the_next_read_back_sees() {
     let pool = real_pool().await;
     let dir = tempfile::tempdir().unwrap();
