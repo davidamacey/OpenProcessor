@@ -14,6 +14,7 @@ import io.github.davidamacey.cropwright.core.AlbumPage
 import io.github.davidamacey.cropwright.core.BrowseInterface
 import io.github.davidamacey.cropwright.core.CacheInterface
 import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.CellCover
 import io.github.davidamacey.cropwright.core.CoverBox
 import io.github.davidamacey.cropwright.core.CoverKind
 import io.github.davidamacey.cropwright.core.CoverStyle
@@ -150,6 +151,11 @@ class ViewerTest {
       after: String?,
       limit: UInt,
     ) = AlbumPage(emptyList(), null)
+
+    override suspend fun covers(
+      imageIds: List<String>,
+      cancel: CancelToken,
+    ): List<CellCover> = error("the grids are not shown here")
 
     override suspend fun detail(
       imageId: String,
