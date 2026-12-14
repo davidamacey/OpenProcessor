@@ -1,0 +1,5 @@
+# Lane v8-ti-phone (plan 20, row C-C6): the iOS simulator skip allow-list left lib.sh; the gate verdict judges a simulator skip against gate_skips.txt (covered-by:ios-device).
+tests/phone/test_ios_scripts_offline.py::test_the_four_device_only_skips_are_named_and_exist_in_the_swift_sources	gone: the list of the four device-only skips moved out of lib.sh to scripts/dev/gate_skips.txt (covered-by:ios-device, v8-ti-skipgate), whose stale check fails on a listed test no run reports
+tests/phone/test_ios_scripts_offline.py::test_the_named_device_only_skips_are_no_unexpected_skip_on_a_simulator	python: tests/phone/test_ios_scripts_offline.py::test_a_simulator_run_names_each_skip_for_the_verdict
+tests/phone/test_ios_scripts_offline.py::test_any_other_skip_stays_a_failure	python: tests/phone/test_ios_scripts_offline.py::test_a_device_run_allows_no_skip
+tests/phone/test_ios_scripts_offline.py::test_a_skip_the_document_does_not_name_is_unexpected	python: tests/phone/test_ios_scripts_offline.py::test_the_skipped_tests_are_named_from_the_result_document
