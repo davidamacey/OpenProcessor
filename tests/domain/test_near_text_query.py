@@ -17,19 +17,19 @@ from src.domain.region_text import (
 
 def test_two_edits_ask_for_the_deletion_key_probe_with_the_folded_key() -> None:
     q = box_text_query('ab-12 cd', 'fuzzy', {}, '[A-Z0-9]', max_edits=2)
-    assert q == BoxTextQuery(near=('AB12CD', 2))
+    assert q == BoxTextQuery(near=('A812C0', 2))  # the look-alike key of AB12CD: B to 8, D to 0
 
 
 def test_the_confusable_map_folds_the_key_before_the_probe() -> None:
     q = box_text_query('ABO12', 'fuzzy', {'O': '0'}, '[A-Z0-9]', max_edits=2)
-    assert q.near == ('AB012', 2)
+    assert q.near == ('A8012', 2)  # the map folds O to 0, then the look-alike key folds B to 8
 
 
 def test_one_edit_is_the_variant_list_as_before() -> None:
     q = box_text_query('AB12', 'fuzzy', {}, '[A-Z0-9]')
     assert q.near is None
-    assert q.folds is not None
-    assert 'AB12' in q.folds
+    assert q.keys is not None
+    assert 'A812' in q.keys  # the look-alike key of the typed text itself
 
 
 @pytest.mark.parametrize('key', ['AB', 'A'])

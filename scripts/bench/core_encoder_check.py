@@ -79,6 +79,7 @@ ENCODER_SERVICES = (
     'library-worker',
     'library-scan-worker',
     'media-analyse-worker',
+    'phone-ingest-worker',
 )
 """The services whose environment reads ``OP_CORE_ENCODER`` besides ``db-migrate`` (docker-compose.yml)."""
 

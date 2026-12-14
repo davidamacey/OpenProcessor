@@ -21,7 +21,7 @@ from _app_plan import app_explain
 from src.db.repos import analysers as repo
 
 
-pytestmark = pytest.mark.db
+pytestmark = [pytest.mark.db, pytest.mark.timeout(seed.SEED_TIMEOUT_S)]
 
 KIND = 'face_grouping'
 

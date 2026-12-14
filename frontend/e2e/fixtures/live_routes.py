@@ -221,10 +221,6 @@ VIDEO_PAGE_TEST = 'e2e/live/test_live_video_page.py'
 # Routes the read-only sweep never opens, with the reason shown for the skip: no list route can name
 # an id for them, or the screen writes when it opens and a writes-tier test covers it.
 _NOT_OPENED = {
-    '/projects/combine/[job_id]': (
-        'no list route: a combine job id exists only after a combine has run '
-        '(set it by opening /projects/combine/<job_id> by hand)'
-    ),
     '/setup/[token]': (
         'no list route: a setup link exists only after an admin made one, and opening it spends it '
         '(the accounts tests of the gate open one)'
@@ -260,7 +256,7 @@ def resolve_routes(
     lib = _Scope(library_row['slug'], library_row['prefix'], api)
     ws = _Scope(workspace_row['slug'], workspace_row['prefix'], api)
     others = [] if library else _other_libraries(projects, lib.slug, api)
-    return [_resolve_one(route, api, lib, ws, others) for route in routes]
+    return [_resolve_one(route, api, lib, ws, others, projects) for route in routes]
 
 
 def _other_libraries(projects: dict[str, Any], chosen: str, api: GetJson) -> list[_Scope]:
@@ -271,14 +267,19 @@ def _other_libraries(projects: dict[str, Any], chosen: str, api: GetJson) -> lis
 
 
 def _resolve_one(
-    route: str, api: GetJson, lib: _Scope, ws: _Scope, others: list[_Scope]
+    route: str,
+    api: GetJson,
+    lib: _Scope,
+    ws: _Scope,
+    others: list[_Scope],
+    projects: dict[str, Any],
 ) -> LiveRoute:
-    if route == '/':
-        return LiveRoute(route, '/', redirects_to='/p/')
-    if route == '/[...legacy]':
-        return LiveRoute(route, LEGACY_PROBE, redirects_to='/p/')
+    if route in ('/', '/[...legacy]'):
+        return LiveRoute(route, '/' if route == '/' else LEGACY_PROBE, redirects_to='/p/')
     if route in _NOT_OPENED:
         return LiveRoute(route, None, False, _NOT_OPENED[route])
+    if route in _PUBLIC_IDS:
+        return _resolve_public(route, api, lib, projects)
     if not route.startswith('/p/[project]'):
         return LiveRoute(route, route)
     sub = route.removeprefix('/p/[project]')
@@ -291,6 +292,59 @@ def _resolve_one(
     if '[' not in sub:
         return LiveRoute(route, f'{base}{sub}', project=scope.slug)
     return _resolve_with_ids(route, sub, scope, api, base, others if scope is lib else [])
+
+
+# Pages outside a project whose id comes from a list the owner reads: a share link with a custom address
+# is `/s/<slug>`, one already opened in the browser `/s/l/<link_id>` (the writes tier makes one,
+# `live_seeds.SHARE_LINK`); an album or a partner shared with the owner; a combine job is found
+# through the project it built. Value: what is missing when the list is empty, and whether that fails.
+_PUBLIC_IDS = {
+    '/s/[slug]': ('the library project has no share link with a custom address', True),
+    '/s/l/[link_id]': ('the library project has no share link', True),
+    '/shared/albums/[share_id]': ('no album is shared with the owner', True),
+    '/shared/partners/[partner_id]': ('no partner shares with the owner', True),
+    '/projects/combine/[job_id]': ('no combine job exists yet: a combine has to run first', False),
+}
+LINK_PAGE_LIMIT = 100
+
+
+def _resolve_public(route: str, api: GetJson, lib: _Scope, projects: dict[str, Any]) -> LiveRoute:
+    empty, required = _PUBLIC_IDS[route]
+    try:
+        found = _public_id(route, api, lib, projects)
+    except (OSError, ValueError, KeyError) as exc:
+        return LiveRoute(route, None, required, f'reading its id failed: {exc}', '', lib.slug)
+    if found is None:
+        return LiveRoute(route, None, required, empty, '', lib.slug)
+    return LiveRoute(route, _fill('', route, found), required, '', '', lib.slug)
+
+
+def _public_id(route: str, api: GetJson, lib: _Scope, projects: dict[str, Any]) -> str | None:
+    if route == '/projects/combine/[job_id]':
+        return _combine_job(api, projects)
+    if route == '/shared/albums/[share_id]':
+        return _first_of(api(f'{API_PREFIX}/shared'), 'albums', 'share_id')
+    if route == '/shared/partners/[partner_id]':
+        return _first_of(api(f'{API_PREFIX}/shared/partners'), 'partners', 'partner_id')
+    links = lib.get(f'/library/shares/links?limit={LINK_PAGE_LIMIT}').get('links') or []
+    if route == '/s/l/[link_id]':
+        return str(links[0]['link_id']) if links else None
+    return next((str(link['slug']) for link in links if link.get('slug')), None)
+
+
+def _first_of(page: dict[str, Any], key: str, field: str) -> str | None:
+    rows = page.get(key) or []
+    return str(rows[0][field]) if rows else None
+
+
+def _combine_job(api: GetJson, projects: dict[str, Any]) -> str | None:
+    """The newest combine job of the first project a combine built."""
+    for row in projects['projects']:
+        if (row.get('origin') or {}).get('kind') == 'combine':
+            jobs = api(f'{row["prefix"]}/jobs?kind=combine&limit=1').get('items') or []
+            if jobs:
+                return str(jobs[0]['id'])
+    return None
 
 
 def _resolve_with_ids(

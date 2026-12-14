@@ -184,7 +184,8 @@ export function installDeploymentSlots(
  *  deployment slots). Reassigns straight back to the original `initial`
  *  resolution (and `builtinSlots` by reference) so a never-installed
  *  registry stays identical by reference (see `deploymentProfiles.test.ts`'s
- *  case 12). */
+ *  case 12).
+ *  @internal */
 export function resetDeploymentSlots(): void {
   servedProfile = undefined;
   deploymentSlots = [];

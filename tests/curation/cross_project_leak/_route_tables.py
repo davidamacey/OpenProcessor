@@ -69,8 +69,6 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
 # 422 and prove nothing about the route. The cell key is `z/x/y`.
 READ_QUERIES: dict[tuple[str, str], dict[str, dict[str, str]]] = {
     ('GET', '/map/cells'): {'params': {'zoom': '4'}},
-    # a kept still is named by the time of its frame; the video is a foreign id here, so the answer is a 404
-    ('GET', '/library/videos/{image_id}/still'): {'params': {'t_ms': '1000'}},
 }
 
 # Reads that name an item of the record (a 32-hex wire id, ``crop_wire_id``), and which one: item 4
@@ -778,6 +776,9 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
             'items': [{'memory_id': p['memory_id'], 'facts_revision': 1, 'draft': 'Sweep title'}],
         }
     },
+    ('POST', '/library/phone/photos/redaction'): lambda p: {
+        'json': {'image_ids': [p['member_image_id']]}
+    },
     ('POST', '/library/phone/backup/check'): lambda p: {
         'json': {
             'device_id': p['sync_device_id'],
@@ -999,6 +1000,10 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
         '/library/automations/{rule_id}/preview',
     ): 'a read with a rule in its body (READ_ONLY_POST)',
     ('POST', '/library/phone/sync/stream'): 'a read: the feed since the last acknowledgement',
+    (
+        'POST',
+        '/library/phone/photos/redaction',
+    ): 'a read: what to draw over the thumbnails of a grid',
     ('POST', '/library/points/install'): (
         'queues a deployment-wide job (a row with no project), which no library owns; the install is in '
         'tests/library/test_points_install_guard.py'

@@ -8,9 +8,11 @@ catches, like a killed worker) is simulated after every statement of a whole run
 
 from __future__ import annotations
 
+import tempfile
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -26,7 +28,6 @@ from src.utils import maintenance_state
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
-    from pathlib import Path
 
     from fixtures.postgres import PgDatabase
 
@@ -269,11 +270,11 @@ def test_an_uninterrupted_run_swaps_the_names_and_ends_maintenance(
     assert world.slept >= policy.DRAIN_S
 
 
-@pytest.fixture(scope='module')
-def whole_run_count(tmp_path_factory: pytest.TempPathFactory) -> int:
-    path = tmp_path_factory.mktemp('count') / 'maintenance' / 'state.json'
-    path.parent.mkdir()
-    with pytest.MonkeyPatch.context() as mp:
+def _count_whole_run() -> int:
+    """The statements of one uninterrupted run, counted by running it once."""
+    with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as mp:
+        path = Path(tmp) / 'maintenance' / 'state.json'
+        path.parent.mkdir()
         mp.setattr(maintenance_state, 'state_path', lambda: path)
         w = World()
         _counting(w, mp)
@@ -282,15 +283,14 @@ def whole_run_count(tmp_path_factory: pytest.TempPathFactory) -> int:
         return w.count
 
 
-CRASH_POINTS = range(1, 36)
+# Derived at collection, so a statement added to `swap.run` adds a crash point and none is skipped.
+CRASH_POINTS = range(1, _count_whole_run() + 1)
 
 
 @pytest.mark.parametrize('crash_at', CRASH_POINTS)
 def test_a_crash_after_any_statement_then_a_second_run_ends_like_an_uninterrupted_run(
-    world: World, state_file: Path, crash_at: int, whole_run_count: int
+    world: World, state_file: Path, crash_at: int
 ) -> None:
-    if crash_at > whole_run_count:
-        pytest.skip(f'a whole run has {whole_run_count} statements')
     _prepared(state_file)
     world.crash_at = crash_at
     with pytest.raises(Crash) as crashed:
@@ -316,10 +316,8 @@ def test_a_crash_after_any_statement_then_a_second_run_ends_like_an_uninterrupte
 
 @pytest.mark.parametrize('crash_at', CRASH_POINTS)
 def test_at_every_point_exactly_one_database_carries_the_live_name(
-    world: World, state_file: Path, crash_at: int, whole_run_count: int
+    world: World, state_file: Path, crash_at: int
 ) -> None:
-    if crash_at > whole_run_count:
-        pytest.skip(f'a whole run has {whole_run_count} statements')
     _prepared(state_file)
     world.crash_at = crash_at
     with pytest.raises(Crash):
@@ -331,8 +329,10 @@ def test_at_every_point_exactly_one_database_carries_the_live_name(
     assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
 
 
-def test_the_whole_run_count_covers_every_crash_point(whole_run_count: int) -> None:
-    assert 20 < whole_run_count <= max(CRASH_POINTS)
+def test_the_whole_run_count_covers_every_crash_point() -> None:
+    whole_run_count = _count_whole_run()
+    assert whole_run_count == len(CRASH_POINTS)
+    assert whole_run_count > 20
 
 
 def test_steps_4_to_6_cannot_be_left_by_hand_while_a_crash_leaves_them_pending(

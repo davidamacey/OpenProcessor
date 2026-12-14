@@ -188,6 +188,7 @@ def planner(pg):
                 'wire_texts': [r[0].hex for r in rows],
                 'wires': [r[0] for r in rows],
                 'hexes': hexes,
+                'shas': [bytes.fromhex(h) for h in hexes],
                 'set': handle['persons'],
                 'face_ids': face_ids,
                 'only': None,

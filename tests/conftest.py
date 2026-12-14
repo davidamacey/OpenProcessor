@@ -54,6 +54,7 @@ for _git_var in (
 
 # The `db` tier's PostgreSQL fixtures (pg, two_sessions); inert unless a test asks for them.
 pytest_plugins = [
+    '_gate_plugin',
     'fixtures.postgres',
     'fixtures.seed_timeout',
     'fixtures.timeout_budgets',

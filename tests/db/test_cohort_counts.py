@@ -21,10 +21,13 @@ from _candidate_world import PROFILE, build_world
 from _item_read_support import seed_plan_world, seeded_project
 from fixtures.seed_cache import Seed, seed_handle
 
+from src.db.queries import totals
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, visibility_clauses
+from src.db.queries.totals import count_items
 from src.db.repos.cohort_counts import grouped_item_counts, grouped_statement
 from src.db.session import async_session_factory, project_tx
 from src.domain.item_filter import ItemFilter
+from src.services.curation import cohort_counts
 from src.services.curation.cohort_counts import CohortQuery, cohort_summary_counts, cohort_totals
 
 
@@ -37,6 +40,18 @@ MODES = (
     'human_corrected',
     'false_positives',
 )
+
+
+# The product budgets (``COUNT_BUDGET_MS`` is 50 ms) are for a page a person waits on; a test that checks the counts
+# must not depend on how busy the host is, so it reads them with a budget no host reaches. The tests of the budget
+# itself pass their own (``test_a_count_over_its_budget_...``).
+TEST_BUDGET_MS = 60_000
+
+
+@pytest.fixture(autouse=True)
+def _generous_budgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(totals, 'COUNT_BUDGET_MS', TEST_BUDGET_MS)
+    monkeypatch.setattr(cohort_counts, 'GROUPED_BUDGET_MS', TEST_BUDGET_MS)
 
 
 @pytest.fixture
@@ -189,6 +204,29 @@ async def test_a_grouped_count_over_its_budget_answers_none_not_a_partial_matrix
         )
 
     assert answered is None
+
+
+@pytest.mark.asyncio
+async def test_a_count_over_its_budget_is_not_counted_and_inside_it_is_the_count(
+    world: Any,
+) -> None:
+    _pg, project, _k = world
+    async with async_session_factory()() as session, project_tx(session, project):
+        where = item_filter_sql(
+            ItemFilter(),
+            FilterScope(),
+            extra=visibility_clauses(include_test=False, include_excluded=False),
+        )
+        # pg_sleep inside the statement's own filter makes every row slow: 0.05 s each, so the one-millisecond
+        # budget is always over and the test budget never
+        slow = FilterSql(where.where + ' AND pg_sleep(0.05) IS NOT NULL', where.params)
+        over = await count_items(session, project, slow, cap=100, budget_ms=1)
+        inside = await count_items(session, project, slow, cap=100)
+        fast = await count_items(session, project, where, cap=100)
+
+    assert over.unknown
+    assert not inside.unknown
+    assert inside.n == fast.n > 0
 
 
 # --- plans -----------------------------------------------------------------------------------

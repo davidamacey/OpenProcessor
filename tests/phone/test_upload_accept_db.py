@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,9 @@ from fixtures.job_rows import make_project, sql
 from sqlalchemy import text
 
 from phone._upload_world import CREDENTIAL, DEVICE_ID, LOCAL_REF, FakeAccess, FakeOutbox
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import new_project_record
 from src.db.repos import phone_uploads as uploads
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.session import async_session_factory, project_tx
@@ -27,6 +31,8 @@ from src.services.phone.upload_refusal import UploadRefusedError
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from src.services.phone.upload_admission import Admitted
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -42,10 +48,15 @@ def _kept(key: int, sha: str) -> str:
     return f'store/projects/{key}/originals/{sha[:2]}/{sha}'
 
 
-def _library(pg: Any) -> tuple[uuid.UUID, int]:
+@pytest.fixture
+def library(pg: Any) -> Iterator[tuple[uuid.UUID, int]]:
+    """A library and its lock key, bound for the test as the request that serves a hook binds it: the dedup read
+    after the keep resolves the bound project's id."""
     project = make_project(pg)
     sql(pg, "UPDATE projects SET kind = 'library' WHERE id = %s", project)
-    return project, sql(pg, 'SELECT lock_key FROM projects WHERE id = %s', project)[0][0]
+    [(slug, key)] = sql(pg, 'SELECT slug, lock_key FROM projects WHERE id = %s', project)
+    with bind_project(replace(new_project_record(slug, base_curation_config()), kind='library')):
+        yield project, key
 
 
 def _device(pg: Any, project: uuid.UUID) -> int:
@@ -146,9 +157,9 @@ def _photo(pg: Any, project: uuid.UUID, sha: str) -> tuple[int, str]:
 
 
 def test_two_concurrent_accepts_of_the_same_bytes_make_one_row_and_one_active_job(
-    pg: Any, monkeypatch: pytest.MonkeyPatch
+    pg: Any, monkeypatch: pytest.MonkeyPatch, library: tuple[uuid.UUID, int]
 ) -> None:
-    project, key = _library(pg)
+    project, key = library
     _device(pg, project)
     sha = _sha(1)
     _front(monkeypatch, key, sha)
@@ -166,9 +177,9 @@ def test_two_concurrent_accepts_of_the_same_bytes_make_one_row_and_one_active_jo
 
 
 def test_a_repeat_after_the_job_started_answers_the_same_id_and_joins_the_active_job(
-    pg: Any, monkeypatch: pytest.MonkeyPatch
+    pg: Any, monkeypatch: pytest.MonkeyPatch, library: tuple[uuid.UUID, int]
 ) -> None:
-    project, key = _library(pg)
+    project, key = library
     _device(pg, project)
     sha = _sha(2)
     _front(monkeypatch, key, sha)
@@ -183,11 +194,11 @@ def test_a_repeat_after_the_job_started_answers_the_same_id_and_joins_the_active
 
 
 def test_a_member_inserted_before_the_close_of_its_original_is_released_by_it(
-    pg: Any, monkeypatch: pytest.MonkeyPatch
+    pg: Any, monkeypatch: pytest.MonkeyPatch, library: tuple[uuid.UUID, int]
 ) -> None:
     """The hook holds the share lock of the original's row: the close, which deletes that row, waits for it and then
     finds the waiting member and queues it."""
-    project, key = _library(pg)
+    project, key = library
     _device(pg, project)
     original, clip = _sha(3), _sha(4)
     _front(monkeypatch, key, original)
@@ -211,9 +222,9 @@ def test_a_member_inserted_before_the_close_of_its_original_is_released_by_it(
 
 
 def test_a_member_inserted_after_the_close_sees_the_photo_stored_and_is_queued(
-    pg: Any, monkeypatch: pytest.MonkeyPatch
+    pg: Any, monkeypatch: pytest.MonkeyPatch, library: tuple[uuid.UUID, int]
 ) -> None:
-    project, key = _library(pg)
+    project, key = library
     _device(pg, project)
     original, clip = _sha(5), _sha(6)
     _front(monkeypatch, key, clip)
@@ -227,9 +238,9 @@ def test_a_member_inserted_after_the_close_sees_the_photo_stored_and_is_queued(
 
 
 def test_a_member_of_an_original_that_failed_is_refused_not_stranded(
-    pg: Any, monkeypatch: pytest.MonkeyPatch
+    pg: Any, monkeypatch: pytest.MonkeyPatch, library: tuple[uuid.UUID, int]
 ) -> None:
-    project, key = _library(pg)
+    project, key = library
     _device(pg, project)
     original, clip = _sha(7), _sha(8)
     _front(monkeypatch, key, original)

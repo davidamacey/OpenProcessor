@@ -13,8 +13,8 @@ for the Rust ones) and again in CI. Install the hooks once with `.venv/bin/pre-c
 | Language | Formatter | Linter | Unused code | Configuration |
 |---|---|---|---|---|
 | Python | ruff format | ruff, mypy, bandit | vulture (`check_vulture.py`) | `pyproject.toml` |
-| TypeScript, Svelte | prettier | eslint, svelte-check | knip | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json` |
-| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` through clippy, cargo-shear for dependencies | `engine/rustfmt.toml`, `engine/Cargo.toml`, `engine/clippy.toml` |
+| TypeScript, Svelte | prettier | eslint, svelte-check | knip, `knip --production` | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json`, `frontend/knip.production.jsonc` |
+| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` through clippy, `check_rust_unused_pub.py` for `pub` items nothing names, cargo-shear for dependencies | `engine/rustfmt.toml`, `engine/Cargo.toml`, `engine/clippy.toml` |
 | Swift | swift-format | SwiftLint | Periphery | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
 | Kotlin | ktlint | Android Lint, compiler warnings as errors | the compiler | `phone/android/gradle/libs.versions.toml` |
 | C++ | clang-format | clang-tidy in the image build | none | `engine/video_engine/.clang-format`, `.clang-tidy` |

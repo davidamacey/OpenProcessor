@@ -206,6 +206,11 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_JOBS_CONCURRENCY',
     'OP_JOBS_MAX_MEMORY_PER_CHILD_KB',
     'OP_JOBS_MEM_LIMIT',
+    # The phone upload drain's worker (docker-compose.yml `phone-ingest-worker`): its concurrency, recycle
+    # threshold and memory limit, as for the jobs worker above.
+    'OP_PHONE_INGEST_CONCURRENCY',
+    'OP_PHONE_INGEST_MAX_MEMORY_PER_CHILD_KB',
+    'OP_PHONE_INGEST_MEM_LIMIT',
     'OP_INTERACTIVE_CONCURRENCY',
     'OP_INTERACTIVE_MEM_LIMIT',
     'OP_STOP_GRACE_JOBS',

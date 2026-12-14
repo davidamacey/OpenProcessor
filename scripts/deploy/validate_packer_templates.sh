@@ -21,9 +21,14 @@ for dir in "${root}"/deploy/cloud/*/; do
     echo "== ${dir#"${root}"/}"
     packer fmt -check -diff "$dir"
     # Placeholder values: the template's variables have no defaults where a real value is the owner's.
-    packer validate -syntax-only \
-        -var openprocessor_version=0.0.0 -var base_image=placeholder -var droplet_size=placeholder \
-        -var do_token=placeholder "$dir"
+    case "$(basename "$dir")" in
+        digitalocean)
+            vars=(-var openprocessor_version=0.0.0 -var base_image=placeholder -var droplet_size=placeholder
+                -var do_token=placeholder)
+            ;;
+        *) vars=(-var openprocessor_version=0.0.0) ;;
+    esac
+    packer validate -syntax-only "${vars[@]}" "$dir"
 done
 [[ "$found" == 1 ]] || {
     echo "error: no Packer template under deploy/cloud" >&2

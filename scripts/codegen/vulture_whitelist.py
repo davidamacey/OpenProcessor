@@ -28,8 +28,6 @@ _.branch_labels  # Alembic reads the revision module attributes by name
 _.depends_on  # Alembic reads the revision module attributes by name
 _.get_col_spec  # SQLAlchemy UserDefinedType hook, called by the DDL compiler
 _.get_next  # onnxruntime CalibrationDataReader protocol, called by the quantizer
-_.rewind  # onnxruntime CalibrationDataReader protocol, called by the quantizer
-_.TritonPythonModel  # Triton's Python backend instantiates the class of this name in a model's model.py
 
 _.on_start  # Locust calls a user class's hook by name (scripts/bench/sqlaudit/load/locustfile.py)
 _.pytest_addoption  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
@@ -99,10 +97,6 @@ _.put_one  # src/routers/curation/research_configs.py; route handler (PUT /{kind
 _.delete_one  # src/routers/curation/research_configs.py; route handler (DELETE /{kind}/{name}) registered by decorator inside the factory
 _.get_schema  # src/routers/curation/research_configs.py; route handler (GET /{kind}/schema) registered by decorator inside the factory
 _.__getattr__  # type: ignore[attr-defined]  # src/clients/__init__.py; PEP 562 module attribute hook
-_.ServerReady  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
-_.ModelReady  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
-_.RepositoryModelLoad  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
-_.ModelInfer  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
 _.__qualname__  # src/tasks/runtime/register.py; assigned so Celery names the task by it
 _.trust_env  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: the system's proxy variables are ignored for a CalDAV server
 _.max_redirects  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: caps the redirects it follows itself
@@ -131,8 +125,6 @@ _.is_trained  # src/services/curation/item_scores/uniqueness.py: set on a faiss 
 _.RenderStaleDetail  # src/schemas/curation/library_create.py: the documented wire model of the 410 `render_stale` answer (docs/design/curation_api_contract.md); no route declares it in `responses` yet, tests/schemas/test_library_create_wire.py pins it
 _.named_modules  # src/domain/outbound.py: the registry's module list, read by tests/domain/test_outbound_registry.py (vulture scans without tests)
 _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test looks for, read by tests/domain/test_outbound_registry.py
-_.AskRequest  # src/schemas/curation/library_understand.py: the wire model the search page's `ask` call sends (frontend/src/lib/api_libraryPlaces.ts); the route `POST {L}/search/ask` is not built
-_.AskAnswer  # src/schemas/curation/library_understand.py: the wire model the search page's `askAnswer` call reads (frontend/src/lib/api_libraryPlaces.ts); the route `GET {L}/search/ask/{job_id}` is not built
 _.CLASS_SCOPES  # src/domain/access.py: the scope rule of each route class; read by tests/domain/test_access_catalogue.py (vulture scans without tests)
 _.ROUTE_CLASSES  # src/domain/access.py: the closed list of route classes; read by tests/domain/test_access_catalogue.py and tests/auth/test_route_access.py (vulture scans without tests)
 _.SESSION_REVOKED_LABELS  # src/domain/account_words.py: the served words of each session end reason; tests/domain/test_account_words.py checks that every reason has one (vulture scans without tests)
@@ -147,11 +139,6 @@ _.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard 
 _.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py
 _.end_all  # src/services/sharing/link_sessions.py: ends every session of a link; the revoke and password-change paths of the sharing service do not call it yet, tests/sharing/test_guard.py does
 _.text_det_max_side_limit  # scripts/research/copy_text_ocr/arms.py: PaddleX's OCR pipeline reads this attribute (set from the arm's long-side cap); kept while the harness exists
-_.write_model  # export/weights/common.py: the converter framework's writer, called by the per-model converters of the native-model phases; tests/export/test_weights_converter.py runs it (vulture scans without tests)
-_.verify_model  # export/weights/common.py: the converter framework's verifier, called by the per-model converters of the native-model phases; tests/export/test_weights_converter.py runs it
-_.fold_batch_norm  # export/weights/common.py: the shared batch-norm fold of the per-model converters; tests/export/test_weights_converter.py runs it
-_.compare_modules  # export/weights/reference.py: the per-module numeric check of the per-model converters; tests/export/test_weights_converter.py runs it
-_.compare_final_outputs  # export/weights/reference.py: the final-output check of the per-model converters; tests/export/test_weights_converter.py runs it
 _.execution_mode  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (the frozen golden's session policy)
 _.graph_optimization_level  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (ORT_DISABLE_ALL)
 _.inter_op_num_threads  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime
@@ -163,9 +150,5 @@ _.nearest_tracks  # src/db/repos/video_track_vectors.py: the nearest-track read 
 _.read_vector  # src/db/repos/video_track_vectors.py: the one-track vector read plan 15 calls (track to track, a box to a track); tests/library/test_video_window_store_db.py runs it
 
 # Plan 15 cores whose first callers are later lanes of the same plan (delete each line when its caller lands)
-_.lookalike_key  # src/domain/region_text.py: the look-alike search key, called by the search side of lane PV5 (docs/design/v080_rust/15_plates_vehicles_privacy_plan.md); tests/domain/test_lookalike_key.py runs it
-_.text_served  # src/domain/privacy_display.py: the text gate of the shares and the viewer, called by lanes PV2 and PV7; tests/domain/test_privacy_display.py runs it
-_.share_file_action  # src/domain/privacy_display.py: the stricter action of a file sent through a share, called by lane PV8; tests/domain/test_privacy_display.py runs it
-_.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the privacy closure (lane PV1), the following sweep (lane PV6) and the erasure runner; tests/storage/test_following_alerts_repo_offline.py runs it
 
 _.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)

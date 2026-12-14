@@ -2,10 +2,12 @@
 //! {L}/photos/annotations`), and the rule that goes with them: the core only asks about photos its
 //! own copy holds, and it writes the favourite to its copy after the server's answer, never before.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
+use super::covers::{COVER_BATCH, Cover, CoverCache};
 use super::download::{MediaPart, Progress};
 use super::{ApiClient, CancelToken, ClientError, Request, Route, Transport};
 use crate::cache::{Cache, CacheError};
@@ -172,6 +174,7 @@ pub struct PhotoCalls {
     changes: Arc<Changes>,
     originals: Arc<Cache>,
     downloading: Arc<Mutex<HashSet<(String, MediaPart)>>>,
+    covers: Arc<Mutex<CoverCache>>,
 }
 
 /// Held while one download of a photo's part runs; a second one for the same part is refused.
@@ -206,6 +209,7 @@ impl PhotoCalls {
             changes,
             originals,
             downloading: Arc::default(),
+            covers: Arc::default(),
         }
     }
 
@@ -236,8 +240,79 @@ impl PhotoCalls {
         image_id: &str,
         cancel: &CancelToken,
     ) -> Result<PhotoDetail, LibraryError> {
-        self.require(image_id)?;
-        Ok(self.client.detail(image_id, cancel).await?)
+        let row = self.require(image_id)?;
+        let detail = self.client.detail(image_id, cancel).await?;
+        self.note_detail(image_id, &row.updated, &detail);
+        Ok(detail)
+    }
+
+    /// What to draw over the thumbnails of `image_ids`, one answer per distinct id in the order first
+    /// given. The photos the core holds are asked in calls of at most [`COVER_BATCH`]; a settled
+    /// answer for an unchanged row is kept for a short while and not asked again (`CoverCache`).
+    ///
+    /// It never fails: a photo the core does not hold (nothing is asked for it), an id the server
+    /// leaves out and every photo of a call that failed are [`Cover::whole`], and such answers are not
+    /// kept, so the next ask tries again.
+    pub async fn covers(&self, image_ids: &[String], cancel: &CancelToken) -> Vec<(String, Cover)> {
+        let mut distinct: Vec<&String> = Vec::new();
+        for id in image_ids {
+            if !distinct.contains(&id) {
+                distinct.push(id);
+            }
+        }
+        let now = Instant::now();
+        let mut answers: HashMap<&String, Cover> = HashMap::new();
+        let mut to_ask: Vec<(&String, String)> = Vec::new();
+        for id in &distinct {
+            let Ok(Some(row)) = photos::get(self.reader().conn(), id) else {
+                answers.insert(id, Cover::whole());
+                continue;
+            };
+            let kept = self.kept_covers().fresh(id, &row.updated, now);
+            match kept {
+                Some(cover) => {
+                    answers.insert(id, cover);
+                }
+                None => to_ask.push((id, row.updated)),
+            }
+        }
+        for chunk in to_ask.chunks(COVER_BATCH) {
+            let asked: Vec<String> = chunk.iter().map(|(id, _)| (*id).clone()).collect();
+            let served = self.client.covers(&asked, cancel).await.ok();
+            let now = Instant::now();
+            for (id, updated) in chunk {
+                let cover = served
+                    .as_ref()
+                    .and_then(|answer| answer.items.iter().find(|item| item.image_id == **id))
+                    .map_or_else(Cover::whole, |item| Cover::from(item.clone()));
+                self.kept_covers().keep(id, updated, cover.clone(), now);
+                answers.insert(id, cover);
+            }
+        }
+        distinct
+            .into_iter()
+            .map(|id| {
+                let cover = answers.remove(id).unwrap_or_else(Cover::whole);
+                (id.clone(), cover)
+            })
+            .collect()
+    }
+
+    fn kept_covers(&self) -> MutexGuard<'_, CoverCache> {
+        self.covers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The viewer drew from this detail: when it names other boxes than the grids hold for the photo,
+    /// the grids are told to read again, and the detail's answer is the one kept.
+    fn note_detail(&self, image_id: &str, updated: &str, detail: &PhotoDetail) {
+        let disagrees =
+            self.kept_covers()
+                .observe(image_id, updated, Cover::from(detail), Instant::now());
+        if disagrees {
+            self.changes.publish(true, false, false, Vec::new());
+        }
     }
 
     /// Set a photo's favourite flag: the server first, then the phone's copy, which tells the

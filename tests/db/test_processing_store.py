@@ -120,7 +120,7 @@ async def test_faces_cannot_turn_on_while_a_purge_runs_and_nothing_is_written(
 async def test_a_stored_choice_that_breaks_the_rules_is_invalid_until_a_write_repairs_it(
     pg_env, pg, project
 ) -> None:
-    bad = '{"preset": "custom", "stages": {"detect": false, "pose": false, "open_vocab": false, "region": false, "embed_crops": true, "embed_frame": false, "ocr": false, "near_duplicates": false, "signals": false, "clustering": false, "previews": false}}'
+    bad = '{"preset": "custom", "stages": {"detect": false, "pose": false, "open_vocab": false, "region": false, "embed_crops": true, "embed_frame": false, "expressions": false, "ocr": false, "near_duplicates": false, "signals": false, "clustering": false, "previews": false}}'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
             'UPDATE project_settings SET processing = %s::jsonb WHERE project_id = %s',

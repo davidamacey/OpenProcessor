@@ -24,6 +24,14 @@
 # metadata from the library and uniffi.toml's [bindings.kotlin]
 # (https://mozilla.github.io/uniffi-rs/latest/kotlin/configuration.html). On the build host the
 # CARGO_TARGET_DIR of the environment is honoured.
+#
+# Why the release library is built unstripped and stripped afterwards: the generator finds UniFFI's metadata in the
+# library's symbol table (the symbols named UNIFFI_META_*; uniffi_bindgen's macro_metadata/extract.rs reads the ELF
+# .symtab). The workspace's release profile sets `strip = "symbols"` (engine/Cargo.toml), which removes that table,
+# and the generator then stops with "No UniFFI metadata found". So the library is built with the profile's strip
+# turned off (`CARGO_PROFILE_RELEASE_STRIP=none`, https://doc.rust-lang.org/cargo/reference/config.html#profile),
+# read by the generator, and only the copies cargo-ndk placed in jniLibs are stripped, with the NDK's llvm-strip: the
+# shipped library is as small as the profile makes it, and the dynamic symbol table JNA needs stays.
 set -euo pipefail
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -118,13 +126,22 @@ run rm -rf "$JNILIBS" "$GENERATED"
 run mkdir -p "$JNILIBS" "$GENERATED"
 TARGET_ARGS=()
 for abi in "${ABIS[@]}"; do TARGET_ARGS+=(-t "$abi"); done
-run cargo ndk "${TARGET_ARGS[@]}" -o "$JNILIBS" build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}"
+run env CARGO_PROFILE_RELEASE_STRIP=none \
+    cargo ndk "${TARGET_ARGS[@]}" -o "$JNILIBS" build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}"
 
 # The bindings do not depend on the ABI: read the first library.
 BUILT=$CARGO_TARGET_DIR/$(triple "${ABIS[0]}")/$PROFILE/libop_phone_ffi.so
 # The generator runs on the host and is never shipped: always a debug build.
 run cargo run -q -p op_phone_ffi --locked --features bindgen \
     --bin uniffi-bindgen -- generate --library "$BUILT" --language kotlin --no-format --out-dir "$GENERATED"
+
+if [[ $PROFILE == release ]]; then
+    # The NDK ships llvm-strip under toolchains/llvm/prebuilt/<host>/bin, whichever host this is.
+    STRIP=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
+    for abi in "${ABIS[@]}"; do
+        run "${STRIP[0]}" "$JNILIBS/$abi/libop_phone_ffi.so"
+    done
+fi
 
 if [[ $DRY == 0 ]]; then
     for abi in "${ABIS[@]}"; do

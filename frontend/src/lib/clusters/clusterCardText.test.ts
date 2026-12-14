@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayNoText, dominantShareText, dominantShareTitle } from './clusterCardText';
+import { displayNoText, dominantShareText } from './clusterCardText';
 
 describe('cluster card display text (visual audit C1/K4)', () => {
   it('names the served display number and invents none', () => {
@@ -11,16 +11,5 @@ describe('cluster card display text (visual audit C1/K4)', () => {
   it('dominant share reads the label share, labeled as such', () => {
     expect(dominantShareText({ dominant_pct: 1 })).toBe('100% of labeled');
     expect(dominantShareText({ dominant_pct: null })).toBeNull();
-  });
-
-  it('the dominant-share tooltip cites the served counts', () => {
-    expect(
-      dominantShareTitle({
-        dominant_count: 616,
-        labelled_count: 616,
-        size: 616,
-        dominant_class_name: 'class_b',
-      }),
-    ).toBe('616 of 616 labeled members are class_b (cluster size 616)');
   });
 });

@@ -12,6 +12,8 @@ the phone's media).
   only inside the person's view (410 ``photo_withheld`` otherwise); ``original`` and the members answer one
   ``Range`` (RFC 9110 section 14: ``206``, ``416``, ``Accept-Ranges``) so a video plays by byte ranges
 
+- ``POST   {L}/phone/photos/redaction``      what to draw over the thumbnails of up to 200 photos (hidden faces, plates)
+
 - ``POST   {L}/phone/sync/stream``, ``POST`` and ``DELETE {L}/phone/sync/ack``  the change feed (lane L-SF)
 
 Chapter 16's lanes append their routes here, each a thin adapter over one service function. The wire
@@ -72,6 +74,7 @@ from src.schemas.curation.phone_backup import (
     VerifyAnswer,
     VerifyRequest,
 )
+from src.schemas.curation.phone_covers import PhoneCoverAnswer, PhoneCoverRequest
 from src.schemas.curation.phone_titles import TitleDraftAnswer, TitleDraftBatch, TitleRequests
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library, require_unreserved_library
@@ -79,6 +82,7 @@ from src.services.phone import (
     acks,
     backup,
     config as phone_config,
+    covers,
     devices,
     feed,
     hints,
@@ -290,6 +294,19 @@ async def post_backup_verify(
         )
     except (PhotoPathUnavailableError, PhotoPathCallError) as exc:
         raise api_error(503, 'image_engine_unavailable', str(exc)) from exc
+
+
+@router.post(
+    '/library/phone/photos/redaction',
+    response_model=PhoneCoverAnswer,
+    dependencies=LIBRARY,
+    tags=[TAG],
+)
+async def post_phone_covers(body: PhoneCoverRequest, session: DbSessionDep) -> PhoneCoverAnswer:
+    """What to draw over the thumbnails of up to 200 photos (422 above): each answer carries the `redact` boxes
+    and `redact_pending` the photo's detail serves, read from the library's privacy settings now. A photo the
+    phone may not see, or the library does not hold, answers `redact_pending`: the picture stays covered."""
+    return await covers.read(session, current_project_id(), body)
 
 
 @router.post(

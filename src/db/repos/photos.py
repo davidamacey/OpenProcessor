@@ -174,6 +174,23 @@ async def insert_photos(
     return stored
 
 
+def photo_keys_by_image_id_statement(
+    project_id: uuid.UUID, wanted: Sequence[uuid.UUID], *, with_locked: bool = False
+) -> Select[*tuple[Any, ...]]:
+    """The statement of :func:`photo_keys_by_image_id`, for ``wanted`` ids; its plan is tested as the
+    application role."""
+    statement = (
+        select(Photo.image_id, Photo.photo_key)
+        .where(Photo.project_id == project_id, any_of(Photo.image_id, wanted))
+        .order_by(Photo.photo_key)
+    )
+    if not with_locked:
+        statement = statement.where(
+            ~exists().where(PhotoState.photo_key == Photo.photo_key, PhotoState.locked)
+        )
+    return statement
+
+
 async def photo_keys_by_image_id(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -189,16 +206,9 @@ async def photo_keys_by_image_id(
     wanted = sorted({to_uuid(i) for i in image_ids})
     if not wanted:
         return {}
-    statement = (
-        select(Photo.image_id, Photo.photo_key)
-        .where(Photo.project_id == project_id, any_of(Photo.image_id, wanted))
-        .order_by(Photo.photo_key)
+    rows = await session.execute(
+        photo_keys_by_image_id_statement(project_id, wanted, with_locked=with_locked)
     )
-    if not with_locked:
-        statement = statement.where(
-            ~exists().where(PhotoState.photo_key == Photo.photo_key, PhotoState.locked)
-        )
-    rows = await session.execute(statement)
     return {to_wire(r.image_id): r.photo_key for r in rows}
 
 

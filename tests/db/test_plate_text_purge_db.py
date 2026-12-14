@@ -76,7 +76,7 @@ async def snapshot(project: uuid.UUID) -> dict[str, Any]:
         )
         boxes = await session.execute(
             text(
-                "SELECT (to_jsonb(b) - ARRAY['text', 'text_fold', 'text_frame', 'text_tier', "
+                "SELECT (to_jsonb(b) - ARRAY['text', 'text_fold', 'text_key', 'text_frame', 'text_tier', "
                 "'text_reader', 'text_reader_version', 'text_conf_char_min', 'text_frames', "
                 "'text_frames_agree', 'text_vote_id', 'text_choice', 'text_source', "
                 "'text_confidence', 'text_disagreement', 'updated_at']) AS row "

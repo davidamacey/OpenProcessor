@@ -1,9 +1,12 @@
 package io.github.davidamacey.cropwright.browse
 
 import io.github.davidamacey.cropwright.core.Album
+import io.github.davidamacey.cropwright.core.CoverBox
+import io.github.davidamacey.cropwright.core.MediaKind
 import io.github.davidamacey.cropwright.core.MonthCount
 import io.github.davidamacey.cropwright.core.Photo
 import io.github.davidamacey.cropwright.core.PhotoHdr
+import io.github.davidamacey.cropwright.core.PhotoInfo
 import io.github.davidamacey.cropwright.core.PhotoMedia
 import io.github.davidamacey.cropwright.core.PhotoPage
 import io.github.davidamacey.cropwright.support.UiText
@@ -31,6 +34,46 @@ fun photo(
   updated = "2026-11-02T10:00:00Z",
   hdrKind = hdr,
   contentEtag = null,
+)
+
+fun photoInfo(
+  id: String,
+  redact: List<CoverBox> = emptyList(),
+  redactPending: Boolean = false,
+) = PhotoInfo(
+  imageId = id,
+  fileName = "$id.jpg",
+  fileSizeBytes = 1_000uL,
+  fileFormat = "JPEG",
+  width = 4u,
+  height = 3u,
+  mediaKind = MediaKind.PHOTO,
+  panorama = null,
+  motionNote = null,
+  hdrKind = null,
+  hdrLabel = null,
+  title = null,
+  caption = null,
+  keywords = emptyList(),
+  takenLocal = null,
+  takenUtc = null,
+  offsetMinutes = null,
+  cameraMake = null,
+  cameraModel = null,
+  lensModel = null,
+  focalLengthMm = null,
+  focalLength35mm = null,
+  placeLabel = null,
+  albums = emptyList(),
+  people = emptyList(),
+  objects = emptyList(),
+  files = emptyList(),
+  textOcr = null,
+  favourite = false,
+  phoneHints = emptyList(),
+  redact = redact,
+  redactPending = redactPending,
+  facesHidden = false,
 )
 
 fun album(

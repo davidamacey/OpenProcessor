@@ -266,6 +266,10 @@ fun SharedAlbumFull() = SharedAlbumPage(BrowseState.Content, (1..14).map(::share
 @Composable
 fun SharedAlbumOfflineBanner() = SharedAlbumPage(BrowseState.Content, (1..6).map(::sharedPhoto), UiText.Served(OFFLINE))
 
+/** The state of a photo whose detail has been read and names nothing to cover, so its clips can be played. */
+private fun plain(state: ViewerState) =
+    state.copy(covers = mapOf(state.photo!!.imageId to PhotoCover.Served(emptyList(), pending = false)))
+
 @Composable
 private fun Chrome(state: ViewerState) {
     CropwrightTheme {
@@ -295,7 +299,7 @@ fun ViewerHdrOriginalShown() =
 @PreviewTest
 @ScreenMatrix
 @Composable
-fun ViewerVideo() = Chrome(ViewerState(photo = photo(4, video = true)))
+fun ViewerVideo() = Chrome(plain(ViewerState(photo = photo(4, video = true))))
 
 @PreviewTest
 @ScreenMatrix
@@ -306,13 +310,13 @@ fun ViewerVideoLoading() =
 @PreviewTest
 @ScreenMatrix
 @Composable
-fun ViewerLivePhoto() = Chrome(ViewerState(photo = photo(6).copy(media = PhotoMedia.LIVE)))
+fun ViewerLivePhoto() = Chrome(plain(ViewerState(photo = photo(6).copy(media = PhotoMedia.LIVE))))
 
 @PreviewTest
 @ScreenMatrix
 @Composable
 fun ViewerLivePhotoMotionFailed() =
-    Chrome(ViewerState(photo = photo(6).copy(media = PhotoMedia.LIVE), motion = OriginalState.Failed(UiText.Served(OFFLINE))))
+    Chrome(plain(ViewerState(photo = photo(6).copy(media = PhotoMedia.LIVE), motion = OriginalState.Failed(UiText.Served(OFFLINE)))))
 
 @PreviewTest
 @ScreenMatrix
@@ -352,6 +356,9 @@ private val INFO =
         textOcr = null,
         favourite = false,
         phoneHints = emptyList(),
+        redact = emptyList(),
+        redactPending = false,
+        facesHidden = false,
     )
 
 @Composable

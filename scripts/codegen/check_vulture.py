@@ -34,7 +34,7 @@ MIN_CONFIDENCE = '60'
 GENERATED_PATHS = 'src/clients/_video_engine_pb'
 IGNORE_DECORATORS = (
     '@*router.*,@app.*,@application.*,@*.on_event,@field_validator,@model_validator,@validator,'
-    '@computed_field,@asynccontextmanager,@pytest.fixture,@abstractmethod,@*.setter'
+    '@computed_field,@asynccontextmanager,@pytest.fixture,@pytest.hookimpl*,@abstractmethod,@*.setter'
 )
 _FINDING = re.compile(r"^(?P<path>.+?):(?P<line>\d+): unused (?P<kind>\w+) '(?P<name>.+)' \(")
 

@@ -248,8 +248,8 @@ def test_faces_all_removes_the_face_quality_hints_a_phone_read_and_no_other_kind
     pg: Any, monkeypatch: pytest.MonkeyPatch, chunk: int
 ) -> None:
     monkeypatch.setattr(runner, 'CHUNK', chunk)
-    world: World = _world(pg, f'purge-faces-hints-{chunk}')
-    other: World = _world(pg, f'purge-faces-hints-other-{chunk}')
+    world: World = _world(pg, f'purge-hints-{chunk}')
+    other: World = _world(pg, f'purge-hints-other-{chunk}')
     for w in (world, other):
         _seed_hints(pg, w)
     n = len(world.photos)
@@ -330,8 +330,8 @@ def test_faces_all_removes_the_scores_the_counts_and_the_ledger_rows_of_the_expr
     pg: Any, monkeypatch: pytest.MonkeyPatch, chunk: int
 ) -> None:
     monkeypatch.setattr(runner, 'CHUNK', chunk)
-    world: World = _world(pg, f'purge-faces-expr-{chunk}')
-    other: World = _world(pg, f'purge-faces-expr-other-{chunk}')
+    world: World = _world(pg, f'purge-expr-{chunk}')
+    other: World = _world(pg, f'purge-expr-other-{chunk}')
     _seed_expressions(pg, world)
     _seed_expressions(pg, other)
     job = _job(pg, world.project)

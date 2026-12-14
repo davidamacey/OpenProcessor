@@ -14,7 +14,8 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from conftest import _auth_headers, api_get, skip_unless_seeded
+import pytest
+from conftest import _auth_headers, api_get
 
 
 TIMEOUT_S = 30
@@ -33,7 +34,7 @@ def _get(url: str, **headers: str) -> tuple[int, Any, bytes]:
 def _first_video_url(live_url: str, live_library: dict[str, Any]) -> str:
     videos = api_get(live_url, live_library, '/library/videos?limit=1')['videos']
     if not videos:
-        skip_unless_seeded(f'project {live_library["slug"]} has no video')
+        pytest.skip(f'project {live_library["slug"]} has no video')
     return f'{live_url}{live_library["prefix"]}/library/videos/{videos[0]["image_id"]}/file'
 
 

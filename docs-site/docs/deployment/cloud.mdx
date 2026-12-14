@@ -34,6 +34,10 @@ To pin another release or choose a footprint, encoder or bucket, edit the `cloud
 2. Open the address. The browser warns once: the certificate is made by the box, so passkeys do not work until you put a trusted certificate in `secrets/tls` or place a proxy with your own domain in front.
 3. Claim the box soon: until someone sets up the owner account, the server answers sign-in routes only.
 
+## Marketplace images
+
+Packer templates for a DigitalOcean snapshot and an AWS AMI are in `deploy/cloud/digitalocean/` and `deploy/cloud/aws/`, with the owner's build and submit steps in each README. Both images hold only the first-boot hook; pulling images and building engines happens on the first boot, as with the user-data route. Neither is built or listed yet. Listings stay free because the face and MobileCLIP model weights are not licensed for commercial use.
+
 ## Model licenses
 
 The banner points to `/usr/share/doc/openprocessor/model-licences.txt`: every model with its license and a link. InsightFace's face weights are for non-commercial research use, and MobileCLIP (only if you choose it) is research only; check them before any commercial use. The source offer for the AGPL parts is in `/usr/share/doc/openprocessor/SOURCE-OFFER.txt`.

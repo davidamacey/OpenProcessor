@@ -164,13 +164,13 @@ async def count_items(
     where: FilterSql,
     *,
     cap: int,
-    budget_ms: int = COUNT_BUDGET_MS,
+    budget_ms: int | None = None,
     joins: str = '',
     order: str | None = None,
 ) -> Total:
     """P4: how many items match ``where`` (over ``item_state s``, plus ``joins``), counted up to
-    ``cap + 1`` inside ``budget_ms``. A count over budget answers ``Total.not_counted()`` and
-    leaves the page's transaction usable (a savepoint), so the page still serves its rows.
+    ``cap + 1`` inside ``budget_ms`` (``None``: ``COUNT_BUDGET_MS``, read when the count runs). A count
+    over budget answers ``Total.not_counted()`` and leaves the page's transaction usable (a savepoint), so the page still serves its rows.
 
     ``order`` is an ``ORDER BY`` (without the keyword) that an index serves: the count then reads
     that index from where the filter starts and stops at ``cap + 1`` entries, where the planner's
@@ -178,7 +178,10 @@ async def count_items(
     matched = _matched(where, joins, order).limit(cap + 1).subquery('t')
     statement: Select[Any] = select(func.count()).select_from(matched)
     n = await scalar_in_budget(
-        session, statement, {**where.params, 'flt_project': project_id}, budget_ms
+        session,
+        statement,
+        {**where.params, 'flt_project': project_id},
+        COUNT_BUDGET_MS if budget_ms is None else budget_ms,
     )
     return Total.not_counted() if n is None else Total.of_count(int(n), cap)
 

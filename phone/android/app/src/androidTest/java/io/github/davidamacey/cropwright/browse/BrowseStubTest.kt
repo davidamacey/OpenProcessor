@@ -67,6 +67,15 @@ class BrowseStubTest : StubActivityTest() {
   private fun tab(label: Int) = compose.onAllNodes(hasText(string(label)) and hasClickAction())[0]
 
   @Test
+  fun aTileStaysCoveredUntilTheCoreHasAnsweredForItAndThenShowsItsPicture() {
+    launchTabs("full")
+    waitForTag("timeline.tile")
+    // The cover read goes through the whole path (grid, bindings, core, the stub's route): no answer would leave the
+    // placeholder over the tile for good.
+    compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTag("viewer.covered").fetchSemanticsNodes().isEmpty() }
+  }
+
+  @Test
   fun theFullLibraryShowsItsPhotosAndOpensTheViewer() {
     launchTabs("full")
     waitForTag("timeline.tile")

@@ -119,6 +119,9 @@ extension CropwrightUITestCase {
     let tab = app.tabBars.buttons["Backup"]
     XCTAssertTrue(tab.waitForExistence(timeout: 15), "the Backup tab")
     tab.tap()
+    let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
+    XCTAssertEqual(
+      XCTWaiter().wait(for: [selected], timeout: 10), .completed, "the Backup tab is selected after the tap")
     return app
   }
 }

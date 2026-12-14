@@ -140,6 +140,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.shared_video',
     'src.schemas.curation.phone',
     'src.schemas.curation.phone_backup',
+    'src.schemas.curation.phone_covers',
     'src.schemas.curation.phone_titles',
     'src.schemas.curation.phone_shared',
     'src.schemas.curation.privacy_display',

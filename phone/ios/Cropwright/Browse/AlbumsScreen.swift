@@ -96,27 +96,36 @@ private struct AlbumRow: View {
   }
 }
 
-/// A small thumbnail for a list row: the picture when the photo is held, else a plain stand-in.
+/// A small thumbnail for a list row: the picture when the photo is held, else a plain stand-in, with what the server
+/// said to cover drawn over it (the whole thumbnail while that is unknown or pending).
 struct PhotoThumb: View {
   @Environment(LibraryHub.self) private var hub
   @State private var image: UIImage?
   let imageId: String?
 
   var body: some View {
-    ZStack {
-      Color(.secondarySystemBackground)
-      if let image {
-        Image(uiImage: image).resizable().scaledToFill()
-      } else {
-        Image(systemName: "photo").foregroundStyle(.secondary)
+    CoveredPicture(cover: cover, aspect: aspect, image: image, fill: true) {
+      ZStack {
+        Color(.secondarySystemBackground)
+        if let image {
+          Image(uiImage: image).resizable().scaledToFill()
+        } else {
+          Image(systemName: "photo").foregroundStyle(.secondary)
+        }
       }
     }
     .frame(width: 56, height: 56)
     .clipShape(RoundedRectangle(cornerRadius: 8))
     .accessibilityHidden(true)
+    .onAppear { if let imageId { hub.covers.show(imageId) } }
+    .onDisappear { if let imageId { hub.covers.hide(imageId) } }
     .task(id: imageId) {
       guard let imageId else { return }
       if case .image(let loaded) = await hub.loader.image(imageId, kind: .thumbnail) { image = loaded }
     }
   }
+
+  private var cover: PictureCover { imageId.map { hub.covers.coverOf($0) } ?? .unknown }
+
+  private var aspect: Double { imageId.flatMap { try? hub.reader.photo(imageId: $0)?.aspect } ?? 0 }
 }

@@ -45,6 +45,9 @@ jobs:
       - name: Unused files, exports and dependencies (knip)
         run: npx knip
 
+      - name: Exports and files only tests use (knip --production)
+        run: npx knip --production -c knip.production.jsonc
+
       - name: Unit and contract tests
         run: npm test
 

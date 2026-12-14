@@ -295,7 +295,7 @@ def test_the_erasure_count_of_an_original_reads_the_uploads_by_the_content_key(
         conn,
         project,
         erasure._ROWS_NAMING_ORIGINAL,
-        {'p': project, 'hexes': [s.hex() for s in shas]},
+        {'p': project, 'hexes': [s.hex() for s in shas], 'shas': list(shas)},
     )
     assert 'uq_phone_uploads_content' in found, found
     assert 'Seq Scan on phone_uploads' not in found, found

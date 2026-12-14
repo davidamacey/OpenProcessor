@@ -41,6 +41,8 @@ final class PageModel {
   private(set) var transfer: Transfer = .idle
   private(set) var player: AVPlayer?
   private(set) var sizeBytes: UInt64?
+  /// What the server said to draw over the picture; unknown (covered whole) until the detail has been read.
+  private(set) var cover: PictureCover = .unknown
   private let viewer: ViewerModel
   private let hdr: HdrContext
   private var token = CancelToken()
@@ -61,6 +63,14 @@ final class PageModel {
     case .gone: viewer.remove(imageId)
     case .skipped: break
     }
+  }
+
+  /// What to draw over the picture, from the photo's detail; a read that failed leaves the picture covered whole
+  /// and is tried again when the page next becomes the current one.
+  func loadCover() async {
+    if case .served(_, false) = cover { return }
+    guard let info = try? await viewer.info(for: imageId) else { return }
+    cover = .served(boxes: info.redact, pending: info.redactPending)
   }
 
   /// The original's size, for the button; the info sheet asks the same call, which keeps its answer.
@@ -113,7 +123,7 @@ final class PageModel {
 
   /// Play a video, or a Live Photo's clip, from its downloaded file.
   func play(_ part: MediaPart) async {
-    guard let file = await download(part) else { return }
+    guard !cover.coversAnything, let file = await download(part) else { return }
     let player = AVPlayer(url: URL(fileURLWithPath: file.path))
     self.player = player
     player.play()
@@ -164,6 +174,8 @@ private struct LiveTextTrigger: Hashable {
   let current: Bool
   // periphery:ignore - see above
   let picture: ObjectIdentifier?
+  // periphery:ignore - see above
+  let covered: Bool
 }
 
 struct ViewerPage: View {
@@ -183,19 +195,33 @@ struct ViewerPage: View {
         .background(.ultraThinMaterial)
     }
     .task { await page.loadPreview() }
+    .task(id: page.isCurrent) { await page.loadCover() }
     .task { await page.loadSize() }
     .task { await page.planOriginal() }
-    .task(id: LiveTextTrigger(current: page.isCurrent, picture: page.analysable.map(ObjectIdentifier.init))) {
-      guard page.isCurrent, let image = page.analysable else { return }
+    .task(
+      id: LiveTextTrigger(
+        current: page.isCurrent, picture: page.analysable.map(ObjectIdentifier.init),
+        covered: page.cover.coversAnything)
+    ) {
+      // Live Text reads the picture itself, text on a covered plate included: it waits for a plain picture.
+      guard page.isCurrent, !page.cover.coversAnything, let image = page.analysable else { return }
       await page.liveText.settle(on: image)
     }
     .onDisappear { page.leave() }
   }
 
   @ViewBuilder private var picture: some View {
-    if let player = page.player {
+    if let player = page.player, !page.cover.coversAnything {
       VideoPlayer(player: player)
-    } else if let original = page.original {
+    } else {
+      CoveredPicture(cover: page.cover, aspect: page.photo?.aspect ?? 0, image: page.analysable) {
+        stills
+      }
+    }
+  }
+
+  @ViewBuilder private var stills: some View {
+    if let original = page.original {
       still(original)
     } else if case .ready(let image) = page.preview {
       still(image)
@@ -256,6 +282,10 @@ struct ViewerPage: View {
       if page.player != nil {
         Button("Stop", systemImage: "stop.fill") { page.stop() }
           .accessibilityIdentifier("viewer.stop")
+      } else if page.cover.coversAnything, page.photo?.media == .video || page.photo?.media == .live {
+        Text("Clips are not played while something in this photo is covered.")
+          .font(.footnote)
+          .accessibilityIdentifier("viewer.clips.withheld")
       } else {
         switch page.photo?.media {
         case .video:

@@ -43,6 +43,7 @@ jni = { workspace = true }
 rustls-platform-verifier = { workspace = true }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import io.github.davidamacey.cropwright.core.SharedAlbum
 import io.github.davidamacey.cropwright.core.SharedAlbumsInterface
 import io.github.davidamacey.cropwright.support.UiText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
 
 private val ALBUMS_EMPTY = EmptyText(R.string.albums_empty_title, R.string.albums_empty_help)
 private val COVER_SIZE = 56.dp
@@ -148,9 +151,7 @@ private fun AlbumList(
     onFavourites = onFavourites,
     onAlbum = onAlbum,
     onSharedAlbum = onSharedAlbum,
-    cover = { id ->
-      PictureLayers(id, null, PictureKind.THUMBNAIL, browse.loader, ContentScale.Crop, Modifier.size(COVER_SIZE))
-    },
+    cover = { id -> CoveredAlbumCover(browse, id) },
     sharedCover = { share, id ->
       PictureLayers(
         id,
@@ -163,6 +164,26 @@ private fun AlbumList(
     },
     modifier = modifier,
   )
+}
+
+/** An album's cover: the cover photo's thumbnail with the server's covers drawn over it, as in every grid. */
+@Composable
+private fun CoveredAlbumCover(
+  browse: BrowseEnvironment,
+  imageId: String,
+) {
+  val cover by browse.covers.coverFor(imageId)
+  val aspect by produceState(0.0, imageId) {
+    value =
+      withContext(browse.hub.io) {
+        browse.hub.browse
+          .photo(imageId)
+          ?.aspect ?: 0.0
+      }
+  }
+  CoveredPicture(cover, aspect, Modifier.size(COVER_SIZE), fill = true) {
+    PictureLayers(imageId, null, PictureKind.THUMBNAIL, browse.loader, ContentScale.Crop, Modifier.fillMaxSize())
+  }
 }
 
 /** What the Albums tab draws, with nothing behind it: the screenshots use it too. */

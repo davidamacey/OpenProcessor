@@ -2,3 +2,5 @@ tests/db/test_phone_plans.py
 tests/db/test_phone2_plans.py
 tests/db/test_device_connect_plans.py
 tests/db/test_phone_shared_plans.py
+tests/db/test_phone_uploads_plans.py
+tests/db/test_phone_covers_plans.py

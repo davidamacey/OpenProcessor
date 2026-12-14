@@ -76,6 +76,7 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::ListProjects(_)
         | Route::ForgetDevice
         | Route::Hints
+        | Route::PhotoCovers
         | Route::TitleRequests { .. }
         | Route::TitleDrafts => true,
     }
