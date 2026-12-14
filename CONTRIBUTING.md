@@ -40,8 +40,9 @@ binary path.
 ## Running the offline test suite
 
 ```bash
-# The Docker-free tier: everything except the `live`, `families`, `db` and `native` markers (no Docker, no GPU)
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'
+# The Docker-free tier: everything except the `live`, `families`, `db` and `native` markers (no Docker, no GPU).
+# In parallel, as `make test` runs it: one worker per core, `--dist worksteal` (see "Parallel runs" below)
+.venv/bin/python -m pytest tests/ -q --no-cov -n 16 --dist worksteal -m 'not live and not families and not db and not native and not differential'
 
 # With coverage (also run in CI)
 .venv/bin/python -m pytest tests/ -q -m 'not live and not families and not db and not native and not differential' --cov=src --cov=scripts \
@@ -53,6 +54,25 @@ binary path.
 
 `pyproject.toml`'s `addopts` deselects the `live`, `families`, `db` and `native` markers by default, so
 a plain `pytest tests/` never touches Docker or the network.
+
+**Parallel runs.** Use `-n` equal to the cores you can give the run (`make test` takes `TEST_WORKERS`, default 16)
+and `--dist worksteal` (pytest-xdist 3.8,
+[Running tests across multiple CPUs](https://pytest-xdist.readthedocs.io/en/stable/distribution.html):
+tests start out spread evenly over the workers, and a worker that is nearly done steals queued tests from the
+others; the docs name it for tests of widely varying duration). The offline tier is that case: 45,000 tests, most under a millisecond, and 1,800 installer
+tests that each run the real installer script for seconds. The default `load` mode hands each worker a
+contiguous block of the collection and cannot take a block back, so the installer folder ended up on two
+workers while the other fourteen were idle; one run took 86 minutes at `-n 16` and was still going, replaying
+the schedulers on its per-test times gives 4,562 s for `load` against 2,260 s for `worksteal` (2,117 s is the
+floor, total test seconds over workers). Measured on a 16-core slice of the tier, `-n 16` was as fast as `-n 24` and
+`-n 8` took about 1.7 times longer, so give a worker to every core and no more: each extra worker collects the
+whole tree again (about two minutes of CPU) before it runs a test. Do not use `worksteal` with `-m db`: it splits
+a module over workers, and each rebuilds the module's seed (the db tier keeps `loadfile` on its own, see below).
+
+**Time limits.** A unit test has `timeout = 120` seconds (`pyproject.toml`, pytest-timeout's `signal` method: the
+test fails where it stands, the report names it and the worker goes on). The db, live, families, native, differential
+and gpu tiers, `tests/installer/` and `tests/export/` have 400 s, set once in `tests/fixtures/timeout_budgets.py`;
+one test that needs more carries its own `@pytest.mark.timeout(n)`, which that module never overrides.
 
 ### Test tiers
 
