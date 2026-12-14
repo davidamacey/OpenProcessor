@@ -26,7 +26,7 @@ tier_ios_unit_ui() {
 # The screens as PNG files, compared with the committed references (compare_screens.py).
 tier_ios_screens() {
     _mac r3-ios-screens 7200 phone/ios/scripts/test.sh --screens-only
-    step compare "$PY" scripts/dev/compare_screens.py --actual "$OUT/ios-screens.d" \
+    step compare 1800 "$PY" scripts/dev/compare_screens.py --actual "$OUT/ios-screens.d" \
         --references phone/ios/screens/reference --junit "$OUT/ios-screens.compare.xml"
     if [[ $DRY != 1 ]]; then
         "$PY" scripts/dev/junit_from_xcresult.py --results "$OUT/ios-screens.d" --out "$OUT/ios-screens.tests.xml"

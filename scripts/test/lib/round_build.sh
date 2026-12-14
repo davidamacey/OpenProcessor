@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images archive-default archive-db archive-host-data archive-s3-tests archive-stack-tests archive-gpu archive-native-bin archive-postgres-image)
+BUILD_ITEMS=(images archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -24,14 +24,22 @@ build_images() {
         --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
 }
 
-build_archive_default() { _archive default --workspace; }
-build_archive_db() { _archive db -p op_db -p op_jobs --features op_db/db,op_jobs/db; }
-build_archive_host_data() { _archive host-data -p op_media -p op_api --features op_media/host-data,op_api/host-data; }
-build_archive_s3_tests() { _archive s3-tests -p op_storage --features op_storage/s3-tests; }
-build_archive_stack_tests() { _archive stack-tests -p op_engine_client --features op_engine_client/stack-tests; }
+# The features every CPU-side Rust tier builds with, from the `features=` of their `select` in tiers.toml (the one
+# list; the GPU tier's own list is GPU_FEATURES below).
+cpu_features() {
+    tiers_json | jq -r '.[] | select(.kind == "nextest") | .select' | rg -o 'features=\S+' | cut -d= -f2 | tr ',' '\n' | sort -u | paste -sd, -
+}
 
-# The product's PostgreSQL image under the tag the Python fixtures and the Rust db tests start (tests/fixtures/postgres.py).
-build_archive_postgres_image() { stepn postgres-image 3600 make postgres-image; }
+# One debug archive holds every CPU-side test binary with every CPU feature on, built once; each tier runs its own
+# slice of it through the `default-filter` of its profile in engine/.config/nextest.toml
+# (https://nexte.st/docs/filtersets/): db, host, host-data, s3-tests and stack-tests.
+build_archive_cpu() { _archive cpu --workspace --features "$(cpu_features)"; }
+
+# The product's PostgreSQL image is one of the round's images (build_images): the Python fixtures and the Rust db tests
+# start it under the tag openprocessor-postgres:test (tests/fixtures/postgres.py), so that tag is the round's image.
+build_archive_postgres_image() {
+    stepn postgres-image 600 docker tag "$(round_image postgres)" openprocessor-postgres:test
+}
 
 # Every device feature at once, in release; the same list as `features=` of gpu_device_tests.sh
 # (the pre-commit hook cargo-check-device-tests and CI job `native` carry it too).
@@ -44,6 +52,24 @@ build_archive_native_bin() {
     stepn release-build 10800 cargo build --workspace --release --locked
 }
 
+# The partition proof (plan 20 G6, G10): every test there is, listed once, so the verdict can show that each belongs to
+# exactly one tier. The Python tests of tests/ under an expression that names every tier marker (the tier markers
+# of tests/_tiers.py deselect a test unless the expression asks for it), and every test of the CPU archive including
+# the ignored ones. scripts/dev/gate_verdict.py --round reads `ids_universe-pytest.txt` and `ids_universe-nextest.txt`.
+partition_expression() {
+    local markers
+    markers=$(tiers_json | jq -r '.[] | select(.kind == "pytest") | .select' | rg -o '[A-Za-z_][A-Za-z_0-9]*' | rg -vx 'and|or|not' | sort -u | paste -sd' ' - | sed 's/ / or /g')
+    printf 'not no_such_marker or %s' "$markers"
+}
+
+build_partition() {
+    CUR_DIR=$ROOT
+    step collect-pytest 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh universe-pytest "$OUT" tests/ -m "$(partition_expression)"
+    CUR_DIR="$ROOT/engine"
+    local extract="$OUT/extract/universe"
+    step_sh collect-nextest 1800 "set -o pipefail; mkdir -p '$extract' && cargo nextest list --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --run-ignored all --message-format json 2> '$OUT/collect_universe-nextest.log' | jq -r $(printf '%q' "$NEXTEST_IDS_JQ") > '$OUT/ids_universe-nextest.txt' && test -s '$OUT/ids_universe-nextest.txt'; rc=\$?; rm -rf '$extract'; exit \$rc"
+}
+
 # Which build items the selected tiers need. A full run (no --only) needs every item.
 needed_items() {
     local item need tier
@@ -51,10 +77,12 @@ needed_items() {
         printf '%s\n' "${BUILD_ITEMS[@]}"
         return 0
     fi
+    # the partition is proven by a full round only (a partial one has no universe to compare with)
     for tier in "${ONLY[@]}"; do
         while IFS= read -r need; do
             case "$need" in
                 images) echo images ;;
+                archive:postgres-image) printf '%s\n' images archive-postgres-image ;;
                 archive:*) echo "archive-${need#archive:}" ;;
             esac
         done < <(tier_get "$tier" needs)

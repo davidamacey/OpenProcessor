@@ -1,0 +1,315 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # the globals are read by round.sh and the other libraries
+# The preflight of scripts/test/round.sh (`round.sh --preflight`, and the first thing a real round does): about a
+# minute of checks that would otherwise fail hours into a round. Every failure is one line `preflight: ...`; the
+# round exits 3 when any check failed, having checked them all. It reads and links, it never installs or stops anything.
+#
+# Globals set by round.sh: ROOT, MAIN_ROOT, OUT, ONLY, INPUTS_FILE, MAC_HOST, DEVICE_UDID, TEAM_ID, PY.
+# ROUND_MIN_FREE_GB (default 250, the floor of the data disk) and ROUND_MIN_FREE_ROOT_GB (default 15) move the disk floors.
+
+PREFLIGHT_FAILS=0
+
+pf_fail() {
+    printf 'preflight: %s\n' "$*" >&2
+    PREFLIGHT_FAILS=$((PREFLIGHT_FAILS + 1))
+}
+
+# Does a selected tier (or every tier of a full round) carry this need?
+pf_needed() {
+    local pattern=$1 tier need
+    while IFS= read -r tier; do
+        tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] || continue
+        while IFS= read -r need; do
+            [[ $need =~ $pattern ]] && return 0
+        done < <(tier_get "$tier" needs)
+    done < <(tier_names)
+    return 1
+}
+
+pf_tier_selected_any() {
+    local t
+    for t in "$@"; do
+        tier_selected "$t" && return 0
+    done
+    return 1
+}
+
+# pf_tool NAME [tier...]: the tool, when one of the tiers (any tier when none is named) is selected.
+pf_tool() {
+    local tool=$1
+    shift
+    (($# == 0)) || pf_tier_selected_any "$@" || return 0
+    command -v "$tool" > /dev/null || pf_fail "$tool is not installed${*:+ (needed by: $*)}"
+}
+
+pf_tools() {
+    local t
+    for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
+    docker compose version > /dev/null 2>&1 || pf_fail "docker compose is not available"
+    for t in cargo cargo-nextest; do
+        pf_tool "$t" rust-db rust-host rust-host-data rust-s3 rust-stack rust-gpu-device py-native
+    done
+    local want have
+    want=$(sed -n 's/^nextest-version *= *"\(.*\)"/\1/p' "$ROOT/engine/.config/nextest.toml" 2> /dev/null)
+    if [[ -n $want ]] && command -v cargo-nextest > /dev/null; then
+        have=$(cargo nextest --version 2> /dev/null | sed -n 's/^cargo-nextest \([0-9.]*\).*/\1/p')
+        [[ $(printf '%s\n%s\n' "$want" "$have" | sort -V | head -1) == "$want" ]] \
+            || pf_fail "cargo-nextest $have is older than the nextest-version $want of engine/.config/nextest.toml"
+    fi
+    pf_tool cargo-deny rust-host
+    pf_tool cargo-shear rust-host
+    pf_tool xvfb-run fe-e2e
+    pf_tool node fe-unit fe-e2e release-checks
+    pf_tool npm fe-unit fe-e2e release-checks
+    pf_needed '^images$' && pf_tool trivy
+    pf_tool exiftool rust-host-data py-host-data
+    pf_tool setpriv rust-host-data py-host-data
+    pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export
+    pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
+    if pf_tier_selected_any acceptance-upgrade py-differential; then
+        pf_tool gh acceptance-upgrade py-differential
+        gh auth status > /dev/null 2>&1 || pf_fail "gh is not signed in (the 0.7.0 release is downloaded with it)"
+    fi
+}
+
+# The inputs file exists, no input is the owner key, and each input a selected tier needs is set; a value that is an
+# absolute path must exist.
+pf_inputs() {
+    if [[ ! -f $INPUTS_FILE ]]; then
+        pf_fail "the inputs file $INPUTS_FILE does not exist (--inputs FILE; scripts/test/test_inputs.env.example names each input)"
+        return 0
+    fi
+    local name
+    for name in "${INPUT_NAMES[@]}"; do
+        [[ $name == OP_API_KEY ]] \
+            && pf_fail "the inputs file sets OP_API_KEY: the round makes the owner key of each install itself (round_owner_key.py)"
+        local value
+        value=$(input_value "$name")
+        [[ $value == /* && ! -e $value ]] && pf_fail "input $name names $value, which does not exist"
+    done
+    local tier need
+    while IFS= read -r tier; do
+        tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] || continue
+        while IFS= read -r need; do
+            [[ $need == input:* ]] || continue
+            name=${need#input:}
+            [[ -n $(input_value "$name") ]] || pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+        done < <(tier_get "$tier" needs)
+    done < <(tier_names)
+}
+
+pf_disk() {
+    local floor=${ROUND_MIN_FREE_GB:-250} root_floor=${ROUND_MIN_FREE_ROOT_GB:-15} free
+    mkdir -p "$(dirname "$OUT")" 2> /dev/null || true
+    free=$(df --output=avail -BG "$(dirname "$OUT")" 2> /dev/null | tail -1 | tr -dc '0-9')
+    [[ -n $free ]] && ((free >= floor)) || pf_fail "$(dirname "$OUT") has ${free:-?} GB free, the round needs $floor GB"
+    free=$(df --output=avail -BG / 2> /dev/null | tail -1 | tr -dc '0-9')
+    [[ -n $free ]] && ((free >= root_floor)) || pf_fail "/ has ${free:-?} GB free, the round needs $root_floor GB"
+}
+
+# Who holds a port: a container name from docker, else the ss line.
+pf_holder() {
+    local port=$1 held
+    held=$(docker ps --format '{{.Names}} {{.Ports}}' 2> /dev/null | rg -F -- ":$port->" | head -1 | cut -d' ' -f1)
+    [[ -n $held ]] || held=$(ss -ltnpH "sport = :$port" 2> /dev/null | head -1 | awk '{print $NF}')
+    printf '%s' "${held:-an unknown process}"
+}
+
+pf_port_free() { [[ -z $(ss -ltnH "sport = :$1" 2> /dev/null) ]]; }
+
+# pf_ports LABEL PORT...: each port free, or its holder named.
+pf_ports() {
+    local label=$1 port
+    shift
+    for port in "$@"; do
+        pf_port_free "$port" || pf_fail "port $port ($label) is held by $(pf_holder "$port")"
+    done
+}
+
+# The first candidate base whose block (base..base+19 and Cropwright at base+584) is free; empty when none is.
+pf_pick_base() {
+    local avoid=${1:-} base port ok
+    for base in 4700 4900 5100 5300 5500 5700; do
+        [[ $base == "$avoid" ]] && continue
+        ok=1
+        for port in $(seq "$base" $((base + 19))) $((base + 584)); do
+            pf_port_free "$port" || {
+                ok=0; break
+            }
+        done
+        ((ok == 1)) && {
+            printf '%s' "$base"; return 0
+        }
+    done
+    return 1
+}
+
+# The two install blocks are chosen here and kept in <out>/.bases, so a resumed round (--phase 3) uses the same ones.
+pf_install_bases() {
+    pf_needed '^install:' || return 0
+    if [[ -f $OUT/.bases ]]; then
+        # shellcheck source=/dev/null
+        source "$OUT/.bases"
+        return 0
+    fi
+    local inst v070
+    inst=$(pf_pick_base) || {
+        pf_fail "no free block of 20 ports (and base+584) for the fresh install among 4700 4900 5100 5300 5500 5700"; return 0
+    }
+    v070=$(pf_pick_base "$inst") || {
+        pf_fail "no free block of 20 ports for the 0.7.0 install"; return 0
+    }
+    INST_BASE=$inst
+    V070_BASE=$v070
+    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\n' "$inst" "$v070" > "$OUT/.bases"
+    return 0
+}
+
+pf_stack_ports() {
+    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14761 14764 14765
+    pf_needed '^harness:op-r3-s3$' && pf_ports op-r3-s3 14771 14772 14774 14775
+    pf_needed '^harness:op-r3-gpu$' && pf_ports op-r3-gpu 14781 14784 14785
+    return 0
+}
+
+# A container of an op-r3-* project that this round did not start would be torn down with the round's own, or break it.
+pf_no_strays() {
+    local project allowed
+    while IFS= read -r project; do
+        [[ $project == op-r3-* ]] || continue
+        [[ -e $OUT/.up/$project || -e $OUT/.down/$project.sh || -e $OUT/.down/inst-$project.sh ]] && continue
+        allowed=0
+        [[ $project == op-r3-scale ]] && tier_selected db-scale && allowed=1
+        ((allowed == 1)) || pf_fail "a container of compose project $project is running and is not this round's (stop it, or use another --out)"
+    done < <(docker ps --format '{{.Label "com.docker.compose.project"}}' 2> /dev/null | sort -u)
+}
+
+# The environments a checkout shares with the main one (worktree rule): link them, never install. Each is needed by
+# some tiers only.
+pf_link_shared() {
+    local entry rel
+    local -a want=(
+        'frontend/node_modules:fe-unit fe-e2e'
+        'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
+        'docs-site/node_modules:release-checks'
+        'data/samples/coco_va:acceptance acceptance-upgrade'
+    )
+    [[ -x $PY ]] || pf_fail "the Python $PY is missing (the main checkout's .venv, by absolute path)"
+    for entry in "${want[@]}"; do
+        rel=${entry%%:*}
+        # shellcheck disable=SC2086  # the tier names are words
+        pf_tier_selected_any ${entry#*:} || continue
+        [[ -e $ROOT/$rel ]] && continue
+        if [[ $ROOT != "$MAIN_ROOT" && -e $MAIN_ROOT/$rel ]]; then
+            mkdir -p "$(dirname "$ROOT/$rel")"
+            ln -s "$MAIN_ROOT/$rel" "$ROOT/$rel" || pf_fail "cannot link $rel from $MAIN_ROOT"
+        else
+            pf_fail "$ROOT/$rel is missing (a worktree links it from the main checkout; the main checkout sets it up)"
+        fi
+    done
+}
+
+pf_secrets_dir() {
+    [[ -d $OP_SECRETS_DIR ]] || pf_fail "OP_SECRETS_DIR $OP_SECRETS_DIR is not a folder"
+}
+
+# Every script a selected tier calls exists: the paths of scripts/, tools/, phone/ and docker/ in the plan's command lines.
+pf_scripts() {
+    local plan path
+    plan=$( (
+        DRY=1
+        SEEN=()
+        run_phases
+    ) 2> /dev/null)
+    while IFS= read -r path; do
+        [[ -e $ROOT/$path ]] || pf_fail "the plan calls $path, which is not in the tree"
+    done < <(printf '%s\n' "$plan" | rg -o '(scripts|tools|phone|docker)/[A-Za-z0-9_./-]+\.(sh|py|toml)' | sort -u)
+}
+
+# The nextest profiles the selected Rust tiers run exist, with a JUnit path and report-skipped = "all", and the cargo
+# features they build exist (cargo metadata, https://doc.rust-lang.org/cargo/commands/cargo-metadata.html).
+pf_nextest() {
+    pf_tier_selected_any rust-db rust-host rust-host-data rust-s3 rust-stack rust-gpu-device || return 0
+    local tier select profile
+    while IFS= read -r tier; do
+        [[ $(tier_get "$tier" kind) == nextest ]] && tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] || continue
+        select=$(tier_get "$tier" select)
+        profile=${select#profile=}
+        profile=${profile%% *}
+        python3 - "$ROOT/engine/.config/nextest.toml" "$profile" << 'EOF' || pf_fail "nextest profile $profile (tier $tier) is missing in engine/.config/nextest.toml, or lacks junit.path or report-skipped = \"all\""
+import sys, tomllib
+cfg = tomllib.load(open(sys.argv[1], 'rb'))
+p = cfg.get('profile', {}).get(sys.argv[2])
+sys.exit(0 if p and p.get('junit', {}).get('path') and p['junit'].get('report-skipped') == 'all' else 1)
+EOF
+    done < <(tier_names)
+    local feature have
+    command -v cargo > /dev/null || return 0
+    have=$(cd "$ROOT/engine" && cargo metadata --no-deps --format-version 1 --locked 2> /dev/null | jq -r '.packages[] | .name as $n | .features | keys[] | "\($n)/\(.)"')
+    for feature in $(cpu_features | tr ',' ' '); do
+        printf '%s\n' "$have" | grep -qx -- "$feature" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
+    done
+}
+
+pf_gpus() {
+    local n
+    while IFS= read -r n; do
+        nvidia-smi -i "$n" -L > /dev/null 2>&1 || pf_fail "GPU $n is not there"
+    done < <(
+        {
+            for tier in $(tier_names); do
+                tier_selected "$tier" && tier_get "$tier" needs | sed -n 's/^gpu://p'
+            done
+        } | sort -u
+    )
+}
+
+pf_mac() {
+    pf_tier_selected_any ios-unit-ui ios-screens ios-device android-unit-core-device android-screens || return 0
+    ssh -o BatchMode=yes -o ConnectTimeout=15 "$MAC_HOST" true > /dev/null 2>&1 || pf_fail "the Mac $MAC_HOST is not reachable over ssh"
+    if tier_selected ios-device; then
+        [[ -n $DEVICE_UDID && -n $TEAM_ID ]] || pf_fail "tier ios-device needs --device-udid and --team"
+    fi
+}
+
+# db-scale reads the server of a database nobody here starts: its address must answer.
+pf_scale_database() {
+    tier_selected db-scale || return 0
+    [[ -n $(input_value OP_R3_SCALE_DATABASE_URL) ]] || return 0
+    python3 - "$(input_value OP_R3_SCALE_DATABASE_URL)" << 'EOF' || pf_fail "the database of OP_R3_SCALE_DATABASE_URL does not answer on its port"
+import socket, sys
+from urllib.parse import urlsplit
+u = urlsplit(sys.argv[1])
+socket.create_connection((u.hostname, u.port or 5432), timeout=10).close()
+EOF
+}
+
+pf_release() {
+    pf_tier_selected_any acceptance-upgrade py-differential || return 0
+    command -v gh > /dev/null || return 0
+    timeout 60 gh release view v0.7.0 > /dev/null 2>&1 || pf_fail "the release v0.7.0 cannot be read with gh"
+}
+
+# The whole preflight; exit 3 when anything failed.
+preflight() {
+    PREFLIGHT_FAILS=0
+    pf_tools
+    pf_inputs
+    pf_disk
+    pf_secrets_dir
+    pf_link_shared
+    pf_install_bases
+    pf_stack_ports
+    pf_no_strays
+    pf_scripts
+    pf_nextest
+    pf_gpus
+    pf_mac
+    pf_scale_database
+    pf_release
+    if ((PREFLIGHT_FAILS > 0)); then
+        printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2
+        return 3
+    fi
+    printf 'preflight: ok\n'
+}
