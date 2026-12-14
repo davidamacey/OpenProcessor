@@ -16,8 +16,9 @@ from typing import Any
 import _library_organise_seed as seed
 import psycopg
 import pytest
+from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from test_library_organise_plans import _sqlalchemy, explain
+from test_library_organise_plans import _sqlalchemy
 
 from src.db.repos import combine_reads, photos
 
@@ -88,7 +89,7 @@ def test_each_read_of_a_send_uses_its_index_and_never_scans_the_big_tables(
 ) -> None:
     conn, project, keys = planner
     sql, params = make(project, keys)
-    plan = explain(conn, sql, params)
+    plan = plan_of(conn, sql, params)
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     assert 'Seq Scan on photos' not in plan, plan
     assert 'Seq Scan on items' not in plan, plan
