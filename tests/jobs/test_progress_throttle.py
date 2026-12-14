@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 from fixtures.job_rows import make_project, sql, start
@@ -89,9 +90,13 @@ def test_a_later_call_after_the_interval_writes_again(pg, job, kinds, monkeypatc
     monkeypatch.setattr(job_timing, 'PROGRESS_MIN_INTERVAL_S', 0.2)
 
     async def handler(ctx):
+        first = time.monotonic()
         await ctx.progress(1, 3, 'scan')
         await ctx.progress(2, 3, 'scan')  # inside the interval: kept, not written
-        await asyncio.sleep(0.3)
+        while (
+            time.monotonic() - first <= job_timing.PROGRESS_MIN_INTERVAL_S
+        ):  # the interval is over
+            await asyncio.sleep(0.01)
         await ctx.progress(3, 3, 'scan')
 
     run(kinds, job, handler)

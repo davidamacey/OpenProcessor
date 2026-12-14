@@ -125,7 +125,9 @@ def test_the_queue_probe_fails_when_the_broker_does_not_answer(
         startup_gate._queue_probe()  # the probe is private to the gate
 
 
-def test_the_queue_probe_passes_when_the_broker_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_queue_probe_passes_when_the_broker_answers(  # smoke: the probe returns when the broker answers
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from src.clients import task_queue
 
     monkeypatch.setattr(task_queue, 'ping', lambda: True)
