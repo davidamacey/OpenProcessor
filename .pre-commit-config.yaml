@@ -197,7 +197,7 @@ repos:
         entry: python3 scripts/codegen/check_device_tests.py
         language: system
         pass_filenames: false
-        files: ^engine/crates/[^/]+/tests/.*\.rs$|^scripts/codegen/check_device_tests\.py$
+        files: ^engine/crates/[^/]+/(tests|src|benches)/.*\.rs$|^scripts/codegen/(check_device_tests|_baseline)\.py$|^scripts/codegen/baselines/device_print_only\.txt$
 
       - id: check-crate-externals
         name: Crate externals (cudakit, cudarc, tonic, axum, extern "C" only where the v0.8.0 plan section 4.2 allows)
@@ -277,6 +277,34 @@ repos:
         pass_filenames: false
         always_run: true
         # Reads the staged change; it exits at once when no test under tests/ was deleted.
+
+      # The test-integrity guards (plan 20, section 3). Each reads the test files it is handed (all of them when it
+      # gets none, as in CI), keeps a baseline that only shrinks and runs without the venv.
+      - id: check-test-assertions
+        name: A Python test has an assertion, no early return, no unchecked repo scan (G2)
+        entry: python3 scripts/codegen/check_test_assertions.py
+        language: system
+        files: ^((tests|frontend/e2e)/|scripts/.*/tests/).*\.py$|^scripts/codegen/(check_test_assertions|_ast_scan|_baseline|_test_paths)\.py$|^scripts/codegen/baselines/test_assertions\.txt$
+
+      - id: check-test-skips
+        name: Skipped and ignored tests only fall in number (G7)
+        entry: python3 scripts/codegen/check_test_skips.py
+        language: system
+        files: ^((tests|frontend/e2e)/|scripts/.*/tests/).*\.py$|^engine/.*\.rs$|^frontend/.*\.(test|spec)\.ts$|^phone/(ios/[^/]*Tests|android/.*/src/[^/]*[Tt]est[^/]*)/.*\.(swift|kt)$|^scripts/codegen/(check_test_skips|check_device_tests|_baseline|_test_paths)\.py$|^scripts/codegen/baselines/test_skips\.txt$
+
+      - id: check-tier-matrix
+        name: Every test, marker, feature and test folder belongs to a tier of scripts/test/tiers.toml (G6)
+        entry: python3 scripts/codegen/check_tier_matrix.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        # Static mode, under a second; the collection mode (--ids) runs in the round and the CI pytest job.
+
+      - id: check-phone-tests
+        name: A Swift or Kotlin test has an assertion and is not skipped on the quiet (G4)
+        entry: python3 scripts/codegen/check_phone_tests.py
+        language: system
+        files: ^phone/(ios/[^/]*Tests|android/.*/src/[^/]*[Tt]est[^/]*)/.*\.(swift|kt)$|^scripts/(codegen/(check_phone_tests|_source_mask|_test_paths)|dev/(gate_skips\.py|gate_skips\.txt))$
 
       - id: check-vulture
         name: No new unused code (vulture)
