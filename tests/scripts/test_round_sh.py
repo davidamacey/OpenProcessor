@@ -490,6 +490,17 @@ def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(
     assert re.search(r'^DETACHED_TRACKS=\(scale mac\)', core, re.MULTILINE)
 
 
+def test_rust_stack_writes_the_python_answers_from_its_own_engine(full_plan: str) -> None:
+    tier = next(t for t in TIERS if t['name'] == 'rust-stack')
+    assert 'input:OP_R1E_EXPECTED' not in tier['needs']
+    assert 'input:OP_R1E_LIST' in tier['needs']
+    line = next(ln for ln in command_lines(full_plan) if ln.startswith('[rust-stack] nextest:'))
+    flat = line.replace('\\', '')
+    assert flat.index('frame_engine_client_answers.py') < flat.index('cargo nextest')
+    assert 'r1e_expected.jsonl' in flat
+    assert '--url $addr' in flat
+
+
 def test_the_gate_script_bounds_are_the_ones_the_round_sums() -> None:
     gate = (REPO / 'scripts' / 'validation' / 'ch2_gate.sh').read_text(encoding='utf-8')
     found = re.search(

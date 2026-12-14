@@ -282,7 +282,7 @@ select = "profile=stack-tests features=op_engine_client/stack-tests"
 paths = ["engine/"]
 round = "stack-gpu"
 ci = "none: needs the real-engine stack on a card"
-needs = ["archive:cpu", "harness:op-r3-gpu", "input:OP_R1E_LIST", "input:OP_R1E_EXPECTED"]
+needs = ["archive:cpu", "harness:op-r3-gpu", "input:OP_R1E_LIST"]
 junit = "rust-stack.xml"
 covers_hooks = []
 

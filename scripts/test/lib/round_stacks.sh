@@ -116,14 +116,17 @@ tier_py_gpu() {
 }
 
 # The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the engine of the real-engine
-# stack; its photo list and the Python client's answers (OP_R1E_LIST, OP_R1E_EXPECTED) are inputs of the host.
+# stack; its photo list (OP_R1E_LIST) is an input of the host, the Python client's answers (OP_R1E_EXPECTED) are
+# written by the round from that same engine (scripts/bench/frame_engine_client_answers.py, one photo in flight)
+# into the out folder, just before the test reads them. The detector is the fused one the stack preloads.
+R1E_DETECTOR=yolov11_small_trt_end2end
 tier_rust_stack() {
     local extract
     extract=$(nextest_extract_dir "$CUR_TIER")
     nextest_prepare stack-tests
     ids_nextest cpu stack-tests
     CUR_DIR="$ROOT/engine"
-    step_sh nextest 3600 "set -e; $_gpu_engine_addr; export OP_R1E_URL=\$addr; exec cargo nextest run --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --profile stack-tests --no-fail-fast"
+    step_sh nextest 3600 "set -e; $_gpu_engine_addr; export OP_R1E_URL=\$addr OP_R1E_EXPECTED='$OUT/r1e_expected.jsonl'; \"$PY\" '$ROOT/scripts/bench/frame_engine_client_answers.py' --url \$addr --list \"\$OP_R1E_LIST\" --out \"\$OP_R1E_EXPECTED\" --detector $R1E_DETECTOR; exec cargo nextest run --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --profile stack-tests --no-fail-fast"
     junit_nextest stack-tests
 }
 
