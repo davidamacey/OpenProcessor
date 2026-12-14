@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+
 from compose._helpers import REPO_ROOT, render
 
 
@@ -97,5 +99,36 @@ def test_the_built_overlay_runs_the_media_workers_from_the_api_image() -> None:
         {'OP_TEST_IMAGE_TAG': 'x1'}, 'docker/test/compose.yml', 'docker/test/compose.built.yml'
     )
     for name in ('media-remux-worker', 'media-transcode-worker'):
-        assert cfg[name]['image'] == 'op-local/openprocessor-api:x1', name
-    assert cfg['media-analyse-worker']['image'] == 'op-local/openprocessor-api:x1'
+        assert cfg[name]['image'] == 'op-local/openprocessor:x1', name
+    assert cfg['media-analyse-worker']['image'] == 'op-local/openprocessor:x1'
+
+
+def _release_image_names() -> set[str]:
+    """The image names of the release images: the one table `scripts/lib/image_keys.sh` that the release
+    script, the installer and the test round all read."""
+    script = (
+        'source scripts/lib/image_keys.sh; for key in $(image_keys build); do '
+        'image_key_field "$key" image; done'
+    )
+    done = subprocess.run(
+        ['bash', '-c', script], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+    )
+    return set(done.stdout.split())
+
+
+# Images the harness builds or builds locally, which the release script does not publish.
+_NOT_RELEASE_IMAGES = {'openprocessor-fake-vlm', 'openprocessor-video-engine'}
+
+
+def test_the_built_overlay_names_release_images_as_the_image_table_does() -> None:
+    cfg = render(
+        {'OP_TEST_IMAGE_TAG': 'x1'}, 'docker/test/compose.yml', 'docker/test/compose.built.yml'
+    )
+    named = {
+        svc['image'].split(':')[0].removeprefix('op-local/')
+        for svc in cfg.values()
+        if svc['image'].startswith('op-local/')
+    }
+    release = _release_image_names()
+    assert named - release - _NOT_RELEASE_IMAGES == set()
+    assert 'openprocessor' in named, 'the api image is the one the table calls `openprocessor`'

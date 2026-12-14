@@ -200,8 +200,8 @@ one of its tests.
 `compose.built.yml` runs the harness on the release images with no `src/`, `scripts/` or
 `VERSION` bind mount, so a file missing from the image, a wrong entrypoint or a permission
 problem for the non-root user fails here. `OP_TEST_IMAGE_TAG` selects the
-`op-local/openprocessor-api` and `op-local/openprocessor-fake-vlm` tag (the api name is the one the release
-script and the sweep tag, `op-local/openprocessor-api:<tag>`); start with `--no-build`:
+`op-local/openprocessor` and `op-local/openprocessor-fake-vlm` tag (the api name is the one the release
+script and the sweep tag, `op-local/openprocessor:<tag>`); start with `--no-build`:
 
 ```bash
 export OP_TEST_IMAGE_TAG=b4-9629e5c VERIFY_CONTAINER_PREFIX=op-live-built VERIFY_COMPOSE_PROJECT=op-live-built
@@ -260,7 +260,7 @@ export OP_GATE_HOSTNAME=<the host name on the certificate>            # Q19: a r
 export OP_GATE_TLS_DIR=<folder with fullchain.pem and privkey.pem>    # readable by uid 101; a public CA's certificate for the HSTS row
 export OP_GATE_CROPWRIGHT_IMAGE=op-local/cropwright:<tag>             # built from frontend/, the overlay builds nothing
 export OP_GATE_PORT=5438 OP_GATE_BIND=127.0.0.1 OP_GATE_HSTS=true
-export OP_GATE_PY_IMAGE=op-local/openprocessor-api:<tag>              # built stacks; omit on a source-mounted harness
+export OP_GATE_PY_IMAGE=op-local/openprocessor:<tag>              # built stacks; omit on a source-mounted harness
 export VERIFY_COMPOSE_PROJECT=op-gate34 VERIFY_CONTAINER_PREFIX=op-gate34
 W=.claude/tmp/op-gate34; mkdir -p $W/dex
 .venv/bin/python scripts/bench/accounts_eval.py --work $W --print-dex-env > $W/dex.env   # Dex's user hashes and OP_TEST_OIDC_SECRET (secrets, mode 600)
