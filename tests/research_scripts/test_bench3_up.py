@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -86,10 +88,34 @@ def test_secrets_of_b_and_c_are_throwaway_and_never_the_main_checkouts() -> None
         assert f'/worktrees/bench-{stack}/.claude/tmp/bench-secrets/secrets' in line
 
 
-def test_stack_b_is_pulled_by_digest_only() -> None:
-    done = _run('images', 'b', env={'HOME': '/nonexistent'})
+def test_stack_b_is_pulled_by_digest_only(tmp_path: Path) -> None:
+    here = tmp_path / 'docker/bench/three_stacks'
+    here.mkdir(parents=True)
+    shutil.copy(UP, here / 'up.sh')
+    (here / 'config.env').write_text(
+        '\n'.join(
+            line.split('=')[0] + '=' if line.startswith('BENCH_DIGEST_B_TRITON=') else line
+            for line in CONFIG.read_text().splitlines()
+        )
+        + '\n'
+    )
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True, timeout=30)
+    done = subprocess.run(
+        ['bash', str(here / 'up.sh'), 'images', 'b'],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, 'HOME': '/nonexistent'},
+        check=False,
+    )
     assert done.returncode == 2
     assert 'pulled by digest only' in done.stderr
+
+
+def test_the_committed_config_pins_every_stack_b_image_by_sha256() -> None:
+    text = CONFIG.read_text()
+    for name in ('TRITON', 'FRAME_ENGINE', 'API', 'SERVER', 'POSTGRES', 'EXPORT'):
+        assert re.search(rf'\nBENCH_DIGEST_B_{name}=sha256:[0-9a-f]{{64}}\n', text), name
 
 
 def test_the_tags_are_never_latest_and_ports_do_not_collide() -> None:
