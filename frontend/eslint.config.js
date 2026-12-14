@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import vitest from '@vitest/eslint-plugin';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import ts from 'typescript-eslint';
@@ -64,5 +65,20 @@ export default ts.config(
     // `.svelte.ts` file ("Parsing error: Unexpected token {").
     files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
     languageOptions: { parserOptions: { parser: ts.parser, svelteConfig } },
+  },
+  {
+    // A vitest test that cannot fail (no expect), one switched off or one left focused hides a regression:
+    // plugin docs https://github.com/vitest-dev/eslint-plugin-vitest/tree/main/docs/rules
+    files: ['**/*.test.ts', '**/*.spec.ts'],
+    plugins: { vitest },
+    rules: {
+      'vitest/expect-expect': [
+        'error',
+        { assertFunctionNames: ['expect', 'expect*', 'pin'] },
+      ],
+      'vitest/no-disabled-tests': 'error',
+      'vitest/no-focused-tests': 'error',
+      'vitest/valid-expect': ['error', { maxArgs: 2 }], // expect(value, 'message') is vitest's own form
+    },
   },
 );

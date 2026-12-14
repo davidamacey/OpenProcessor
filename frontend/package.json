@@ -49,6 +49,7 @@
     "@types/justified-layout": "4.1.4",
     "@types/node": "^26.6.11",
     "@types/qrcode": "1.5.6",
+    "@vitest/eslint-plugin": "^1.6.28",
     "axe-core": "^4.14.1",
     "eslint": "^10.16.0",
     "eslint-plugin-svelte": "^3.24.1",
