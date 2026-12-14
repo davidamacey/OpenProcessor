@@ -3,6 +3,14 @@
 # Run manually: .venv/bin/pre-commit run --all-files
 
 repos:
+  # Meta hooks (https://pre-commit.com/#meta-hooks): every hook below applies to at least one file of the repo,
+  # and every `exclude` matches at least one file. A hook that passes on zero files, or an exclude left behind
+  # after its files moved, fails here instead of going unnoticed.
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+      - id: check-useless-excludes
+
   # Standard pre-commit hooks (basic file checks)
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -523,7 +531,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^engine/(.*\.rs|.*Cargo\.toml|Cargo\.lock)$
-        exclude: ^engine/video_engine/
       # The kernel toolchain's GPU-free check (engine/xtask/src/kernels/): committed PTX and cubins match their
       # source and manifests by hash, the generated embed module is current, every entry point is in the source,
       # the PTX and tolerances.toml, and kernel features stay off while an area is source-only; the frame engine's
