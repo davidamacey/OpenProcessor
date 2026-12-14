@@ -120,3 +120,17 @@ def test_staged_files_narrow_the_check(
 
 def test_the_tree_is_clean_against_its_baseline() -> None:
     assert guard.main([]) == 0
+
+
+def test_a_skip_inside_a_string_or_a_template_of_a_vitest_or_swift_file_is_not_a_site(
+    scratch_repo: ScratchRepo,
+) -> None:
+    scratch_repo.write(
+        'frontend/src/lib/a.test.ts',
+        "const a = `it.skip('x')`;\nconst b = \"it.only('y')\";\nconst c = 'describe.todo(1)';\n",
+    )
+    scratch_repo.write(
+        'phone/ios/CropwrightUITests/A.swift',
+        'func testA() {\n  let s = "XCTSkip and .disabled"\n}\n',
+    )
+    assert counts(scratch_repo) == {}

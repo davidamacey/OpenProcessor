@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _ast_scan
 import _baseline
+import _source_mask
 import _test_paths
 import check_device_tests
 
@@ -49,6 +50,11 @@ _VITEST_SKIP = re.compile(
 _SWIFT_SKIP = re.compile(r'\bXCTSkip|\bXCTExpectFailure\b|\.disabled\b|\bwithKnownIssue\b')
 _KOTLIN_SKIP = re.compile(r'@Ignore\b|\bassume[A-Z]\w*\s*\(')
 _LINE_COMMENT = re.compile(r'//.*$')
+# Comments and string or template literals of a TypeScript file, blanked before the vitest scan (a planted source
+# in a string is not a skip).
+_TS_NON_CODE = re.compile(
+    r"//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`", re.DOTALL
+)
 
 
 def python_sites(text: str) -> int:
@@ -82,8 +88,11 @@ def rust_sites(rel: str, text: str) -> int:
     )
 
 
-def _regex_sites(pattern: re.Pattern[str], text: str) -> int:
-    code = '\n'.join(_LINE_COMMENT.sub('', line) for line in text.splitlines())
+def _blank(match: re.Match[str]) -> str:
+    return re.sub(r'[^\n]', ' ', match.group(0))
+
+
+def _regex_sites(pattern: re.Pattern[str], code: str) -> int:
     return len(pattern.findall(code))
 
 
@@ -93,11 +102,11 @@ def sites_in(rel: str, text: str) -> int:
     if _test_paths.is_rust(rel):
         return rust_sites(rel, text)
     if _test_paths.is_vitest(rel):
-        return _regex_sites(_VITEST_SKIP, text)
+        return _regex_sites(_VITEST_SKIP, _TS_NON_CODE.sub(_blank, text))
     if _test_paths.is_swift_test(rel):
-        return _regex_sites(_SWIFT_SKIP, text)
+        return _regex_sites(_SWIFT_SKIP, _source_mask.mask(text, kotlin=False))
     if _test_paths.is_kotlin_test(rel):
-        return _regex_sites(_KOTLIN_SKIP, text)
+        return _regex_sites(_KOTLIN_SKIP, _source_mask.mask(text, kotlin=True))
     return 0
 
 
