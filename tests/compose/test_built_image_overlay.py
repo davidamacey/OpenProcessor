@@ -11,7 +11,7 @@ def test_built_overlay_has_no_source_mounts_or_builds() -> None:
     files = ('docker/test/compose.yml', 'docker/test/compose.built.yml')
     cfg = render({'OP_TEST_IMAGE_TAG': 'x1'}, *files)
     for name, svc in cfg.items():
-        if name in {'postgres', 'valkey', 'backup-verify-db'}:
+        if name in {'valkey', 'backup-verify-db'}:
             continue
         assert 'build' not in svc, name
         assert svc['image'].endswith(':x1'), name
@@ -132,3 +132,25 @@ def test_the_built_overlay_names_release_images_as_the_image_table_does() -> Non
     release = _release_image_names()
     assert named - release - _NOT_RELEASE_IMAGES == set()
     assert 'openprocessor' in named, 'the api image is the one the table calls `openprocessor`'
+
+
+def test_the_built_overlay_gives_every_built_harness_service_its_built_image() -> None:
+    """A service of the harness file that has a `build:` block must get an `image:` in the built
+    overlay: without one a built-image stack looks for the harness's own local tag
+    (`<prefix>-postgres:latest`), which the round never builds."""
+    from compose._helpers import _load_yaml as load_compose_file
+
+    base = load_compose_file(REPO_ROOT / 'docker/test/compose.yml')['services']
+    built = load_compose_file(REPO_ROOT / 'docker/test/compose.built.yml')['services']
+    missing = sorted(
+        n for n, svc in base.items() if 'build' in svc and 'image' not in built.get(n, {})
+    )
+    assert missing == []
+
+
+def test_the_built_overlay_runs_postgres_from_the_round_image() -> None:
+    cfg = render(
+        {'OP_TEST_IMAGE_TAG': 'x1'}, 'docker/test/compose.yml', 'docker/test/compose.built.yml'
+    )
+    assert cfg['postgres']['image'] == 'op-local/openprocessor-postgres:x1'
+    assert 'build' not in cfg['postgres']
