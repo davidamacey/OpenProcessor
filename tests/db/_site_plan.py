@@ -342,6 +342,15 @@ class Capture:
         self.expected[name] = index
         self.steps.setdefault(name, [])
 
+    async def read(self, name: str, index: Index, call: Any) -> Any:
+        """:meth:`step`, then await ``call`` (a coroutine built but not yet awaited) and answer what it answers;
+        statements sent after it (the reads that set up the next step) belong to no step."""
+        self.step(name, index)
+        try:
+            return await call
+        finally:
+            self._label = None
+
     def statement(self, name: str, index: Index, sql: Any, params: Any) -> None:
         """A statement the module holds as a constant or builds in a pure function (``text(...)`` or its
         string, ``:name`` binds), explained as it is with ``params``."""
@@ -811,6 +820,31 @@ def _probe(
     return used, scanned, found
 
 
+@contextmanager
+def queued_backlog(conn: Any, project: uuid.UUID, queued: int = 100_000) -> Iterator[None]:
+    """A busy server's queue inside a transaction that is rolled back: ``queued`` queued jobs of ``project`` and
+    the table analysed. A statement over the queued or live jobs plans differently on a seed with a handful of
+    them (a bitmap of two small partial indexes) than on a backlog (the ordered ``ix_jobs_queued``, the live
+    ``ix_jobs_live``): the plan under test is the backlog's."""
+    with conn.transaction(force_rollback=True):
+        conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, queued_at) '
+            "SELECT %s, 'backlog', 'library', 'queued', interval '1 hour', 'plan test', "
+            "now() - g * interval '1 second' FROM generate_series(1, %s) g",
+            (project, queued),
+        )
+        conn.execute('ANALYZE jobs')
+        yield
+
+
+def plan_nodes(
+    conn: Any, statement: Statement, project: uuid.UUID | str | None
+) -> list[dict[str, Any]]:
+    """The nodes of ``statement``'s plan as the application role (the root first), for a check on the shape of a
+    plan that :func:`check` does not make (a sort node, the condition an index is read with)."""
+    return _probe(conn, statement, project, analyze=False, small=False)[2]
+
+
 def check(
     conn: Any,
     statements: list[Statement],
@@ -862,9 +896,11 @@ def check_captured(
     *,
     project: uuid.UUID | None,
     large: set[str],
+    allowed: dict[str, set[str]] | None = None,
 ) -> None:
     """:func:`check` for every step of ``capture`` against the index it names, no table of ``large`` read in
-    full; fails with every problem, one per line."""
+    full (``allowed``: the tables a named step may read in full, as the one whole-library aggregate does);
+    fails with every problem, one per line."""
     found: list[str] = []
     for name, index in capture.expected.items():
         try:
@@ -872,7 +908,7 @@ def check_captured(
                 conn,
                 capture.steps[name],
                 project,
-                never_scanned=tuple(sorted(large)),
+                never_scanned=tuple(sorted(large - (allowed or {}).get(name, set()))),
                 indexes=_wanted(index),
             )
         except AssertionError as problem:

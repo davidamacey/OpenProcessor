@@ -4,29 +4,25 @@ photo, 300 events, 3,000 calendar entries and 2,000 accepted matches beside a ne
 
 Every statement of ``theme_reads`` (T1 person groups, T2 place groups, T3 generic groups, T4 the photos of one
 scope) and ``library_occasion_reads`` (the window counts, the linked birthdays, the accepted matches) is
-captured from the code that runs it, then explained as the owner role with the planner at its defaults: the
+captured from the code that runs it, then planned as the application role under row-level security with the planner at its defaults: the
 plan must name the index of the statement and hold no sequential scan of a large table.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import json
 import uuid
-from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
+from _site_plan import capturing, check_captured, undone_session
 from _storage_seed import analyser
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
-from test_memory_plans import LARGE, MEMBERS_OF_ENTITY, _check
+from test_memory_plans import LARGE, MEMBERS_OF_ENTITY
 
 from src.config.project_context import bind_project
 from src.db.repos import library_occasion_reads as occasions, theme_reads as themes
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory
 from src.services.library.calendar.birthdays import BIRTHDAY
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
@@ -154,35 +150,11 @@ def library(pg):
         yield conn, project
 
 
-def _insert_free(statement: str) -> bool:
-    return statement.lstrip().upper().startswith(('SELECT', 'WITH'))
-
-
 async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_large_table(
     library,
 ) -> None:
     conn, project = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if label['name'] and _insert_free(statement) and not binds_settings(statement):
-            captured.append((label['name'], statement, parameters))
-
-    expected: dict[str, str | None] = {}
-
-    async def step(name: str, index: str | None, call: Any) -> Any:
-        label['name'] = name
-        expected[name] = index
-        try:
-            return await call
-        finally:
-            label['name'] = ''
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
+    with capturing() as capture:
         ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
         with bind_project(record_from_row(await get_row(slug))):
             async with async_session_factory()() as session:
@@ -205,27 +177,27 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
             for i in range(40)
         ]
         where, params = e.where, e.params
-        async with async_session_factory()() as session, project_tx(session, project):
-            await step(
+        async with undone_session(project) as session:
+            await capture.read(
                 'person groups',
                 MEMBERS_OF_ENTITY,
                 themes.person_groups(
                     session, project, meanings, where, params, min_photos=20, top=20
                 ),
             )
-            await step(
+            await capture.read(
                 'place groups',
                 MEMBERS_OF_ENTITY,
                 themes.place_groups(
                     session, project, meanings, where, params, min_photos=20, top=20
                 ),
             )
-            await step(
+            await capture.read(
                 'generic groups',
                 MEMBERS_OF_ENTITY,
                 themes.generic_groups(session, project, meanings, where, params),
             )
-            await step(
+            await capture.read(
                 'scoped photos of a person',
                 # a person scope starts from that person's faces, which is the bound that matters
                 f'{MEMBERS_OF_ENTITY}|ix_face_state_person_entity_key',
@@ -240,7 +212,7 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
                     limit=5_000,
                 ),
             )
-            await step(
+            await capture.read(
                 'scoped photos of a place',
                 MEMBERS_OF_ENTITY,
                 themes.scoped_photos(
@@ -254,58 +226,27 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
                     limit=5_000,
                 ),
             )
-            await step(
+            await capture.read(
                 'window counts',
                 'ix_photo_state_taken',
                 occasions.range_counts(session, project, windows, where, params, 5_000),
             )
             # birthday_days runs two statements since 9685fedff (L-P): the birth dates (ix_person_details_birthday;
             # its plan is proven in test_memories8_plans) and the linked entries
-            await step(
+            await capture.read(
                 'linked birthdays',
                 'ix_calendar_events_person_entity_key|ix_calendar_events_date'
                 '|ix_person_details_birthday',
                 occasions.birthday_days(session, project, BIRTHDAY),
             )
-            await step(
+            await capture.read(
                 'accepted matches',
                 'uq_calendar_matches_match_id',
                 occasions.accepted_matches(session, project, occasions.NO_MATCH, 500),
             )
-            await step(
+            await capture.read(
                 'accepted matches after a key',
                 'uq_calendar_matches_match_id',
                 occasions.accepted_matches(session, project, uuid.UUID(int=1 << 126), 500),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems = [
-        f'{name}: no statement was captured'
-        for name in expected
-        if name not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _check_in(conn, name, expected[name], statement, parameters)
-    assert not problems, '\n'.join(problems)
-
-
-def _check_in(conn: Any, name: str, index: str | None, statement: str, params: Any) -> list[str]:
-    """:func:`test_memory_plans._check` with the larger tables of this fixture counted as large."""
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_walk(plan[0]['Plan']))
-    problems = _check(conn, name, index, statement, params)
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]} (plan rows {n.get("Plan Rows")})'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in THE_LARGE - LARGE
-    ]
-    return problems
-
-
-def _walk(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _walk(child)
+    check_captured(conn, capture, project=project, large=THE_LARGE)

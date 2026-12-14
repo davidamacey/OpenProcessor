@@ -1,7 +1,7 @@
 """Plans of lane L-C7a's meaning reads, statements R1 to R8 (pending the wave run: needs PostgreSQL 18 and
 a library of 100,000 photos with 40 meanings, ten of them of kind ``utility``).
 
-Every statement is captured from the code that runs it, then explained as the owner role with the planner
+Every statement is captured from the code that runs it, then planned as the application role under row-level security with the planner
 at its defaults: the plan must name the index of the statement (``a|b``: either) and hold no sequential
 scan of a large table (``photo_state``, ``membership_state``, ``entity_edges``, ``photos``, the ledger).
 Row-level security is checked on the same reads: another project's rows never come back.
@@ -9,18 +9,15 @@ Row-level security is checked on the same reads: another project's rows never co
 
 from __future__ import annotations
 
-import json
 import uuid
-from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
 from _plan_seed import analyse
+from _site_plan import capturing, check_captured, undone_session
 from _storage_seed import analyser
-from sqlalchemy import event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
 
 from src.db.queries.library_filter.meanings import KEEP_OUT_SQL, utility_clause
 from src.db.repos import meaning_reads as reads
@@ -129,71 +126,23 @@ def library(pg):
         yield conn, project
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    problems = []
-    if not used & set(index.split('|')):
-        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_meaning_read_names_its_index_and_scans_no_large_table(library) -> None:
     conn, project = library
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if (
-            label['name']
-            and statement.lstrip().upper().startswith(('SELECT', 'WITH'))
-            and not binds_settings(statement)
-        ):
-            captured.append((label['name'], statement, parameters))
-
-    event.listen(Engine, 'before_cursor_execute', capture)
-    expected: dict[str, str] = {}
-
-    async def step(name: str, index: str, call: Any) -> Any:
-        label['name'] = name
-        expected[name] = index
-        try:
-            return await call
-        finally:
-            label['name'] = (
-                ''  # the set-up reads between two steps are not the statements under test
-            )
-
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+    with capturing() as capture:
+        async with undone_session(project) as session:
             window = list(range(1_000, 1_200))
-            first = await step(
+            first = await capture.read(
                 'utility photos among asked',
                 'ix_membership_state_subject',
                 reads.utility_photo_keys(session, project, window),
             )
             assert isinstance(first, set)
-            page = await step(
+            page = await capture.read(
                 'utility page',
                 'pk_membership_state',
                 reads.utility_photo_page(session, project, None, 200),
             )
-            await step(
+            await capture.read(
                 'utility page after a cursor',
                 'pk_membership_state',
                 reads.utility_photo_page(session, project, page.next_cursor, 200),
@@ -217,12 +166,12 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                 {'p': project},
             )
             events = [int(r.entity_key) for r in found]
-            head = await step(
+            head = await capture.read(
                 'R1 page',
                 'ix_entity_state_list',
                 reads.list_meanings_page(session, project, kinds, None, 51),
             )
-            await step(
+            await capture.read(
                 'R1 page after a cursor',
                 'ix_entity_state_list',
                 reads.list_meanings_page(session, project, kinds, (HEAVY, head[-1].entity_key), 51),
@@ -231,18 +180,18 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
             # primary key. Any index led by the meaning's key serves that read: the partial weight
             # index (entity_key, weight, subject_key; photo rows only) is as good as the primary key
             # (PostgreSQL 18, "Indexes on multiple columns": the leading equality bounds the scan).
-            await step(
+            await capture.read(
                 'R2 counts under a rule',
                 'pk_membership_state|ix_membership_state_weight',
                 reads.counts_under_rules(session, project, meanings, built.where, built.params),
             )
             spec = query.ListSpec(LibraryFilterSpec(), meaning_key=meanings[-1])
-            first = await step(
+            first = await capture.read(
                 'R3 photos of a meaning',
                 'pk_membership_state|ix_photo_state_taken',
                 query.page_keys(session, scope, spec, cursor=None, limit=200),
             )
-            await step(
+            await capture.read(
                 'R3 photos after a cursor',
                 'pk_membership_state|ix_photo_state_taken',
                 query.page_keys(session, scope, spec, cursor=first.next_cursor, limit=200),
@@ -253,59 +202,59 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
             # subject_key; photo rows only, revision 0019d) is led by the same equality as the primary
             # key and the weight index, so it bounds the read to this one meaning's members just as
             # they do; with the view clauses the planner costs the three alike and may pick any.
-            await step(
+            await capture.read(
                 'R3 count',
                 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position|'
                 'ix_photo_state_taken',
                 query.count(session, scope, spec),
             )
-            await step(
+            await capture.read(
                 'R4 meanings of photos',
                 'ix_membership_state_subject',
                 reads.meanings_of_photos(
                     session, project, window, [*kinds, 'event_kind', 'utility']
                 ),
             )
-            await step(
+            await capture.read(
                 'R6 meanings of events',
                 'pk_event_meanings',
                 reads.meanings_of_events(session, events),
             )
-            await step(
+            await capture.read(
                 'R7 best photos of a meaning',
                 'ix_membership_state_weight',
                 reads.top_photos_of_meaning(
                     session, project, meanings[-1], 200, where=built.where, params=built.params
                 ),
             )
-            await step(
+            await capture.read(
                 'best visible photo of each meaning',
                 'ix_membership_state_weight',
                 reads.cover_photos(session, project, meanings, built.where, built.params),
             )
             # the one caller (the removal of a match) asks about one photo: the primary key probe
-            await step(
+            await capture.read(
                 'members among photos',
                 'pk_membership_state',
                 reads.members_among(session, meanings[0], window[:1]),
             )
-            await step(
+            await capture.read(
                 'a meaning by its id',
                 'uq_entities_entity_id',
                 reads.meaning_row(session, project, str(uuid.uuid4())),
             )
-            await step(
+            await capture.read(
                 'a meaning key by its id',
                 'uq_entities_entity_id',
                 reads.meaning_key(session, project, str(uuid.uuid4())),
             )
-            await step(
+            await capture.read(
                 'a meaning by its name',
                 'ix_entity_state_list',
                 reads.meaning_key_named(session, project, 'm1'),
             )
             # R5: a created output reads a bounded set of photos (a period), never the library
-            await step(
+            await capture.read(
                 'utility clause',
                 'ix_membership_state_subject',
                 session.execute(
@@ -317,7 +266,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                     {'project': project, 'lo': 1_000, 'hi': 1_500},
                 ),
             )
-            await step(
+            await capture.read(
                 'keep-out clause',
                 # the probe of the keep-out band leads with the photo
                 'pk_meaning_keep_out',
@@ -329,7 +278,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                     {'project': project, 'lo': 1_000, 'hi': 1_500},
                 ),
             )
-            await step(
+            await capture.read(
                 'metadata clause',
                 # the verdict is a column of the photo_state row the range already reads
                 'pk_photo_state',
@@ -342,18 +291,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                     {'project': project, 'lo': 1_000, 'hi': 1_500},
                 ),
             )
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    problems = [
-        f'{name}: no statement was captured'
-        for name in expected
-        if name not in {c[0] for c in captured}
-    ]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
-    assert not problems, '\n'.join(problems)
+    check_captured(conn, capture, project=project, large=LARGE)
 
 
 async def test_a_meaning_read_never_returns_another_projects_rows(library) -> None:

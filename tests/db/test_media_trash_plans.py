@@ -4,22 +4,18 @@ PostgreSQL 18 and the library of ``_library_media_trash_seed``: 100,000 videos a
 points, 2 percent in the trash, beside a neighbour of the same size).
 
 Each statement is captured from the repository function that runs it (so this test reads the SQL the
-product sends, not a copy), then explained as the owner role with the planner at its defaults: the plan
+product sends, not a copy), then planned as the application role under row-level security with the planner at its defaults: the plan
 must name the index of the statement and hold no sequential scan of a large table.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import json
-from typing import Any
 
 import _library_media_trash_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, binds_settings
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from _site_plan import capturing, check_captured, undone_session
 
 from src.db.repos import (
     library_media_trash as repo,
@@ -27,7 +23,6 @@ from src.db.repos import (
     library_track_reads,
     library_video_reads,
 )
-from src.db.session import async_session_factory, project_tx
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -59,81 +54,33 @@ def world(pg):
         yield conn, project, video, track
 
 
-def _nodes(plan: dict[str, Any]):
-    yield plan
-    for child in plan.get('Plans', []):
-        yield from _nodes(child)
-
-
-def _problems(conn: Any, name: str, indexes: set[str], statement: str, params: Any) -> list[str]:
-    """``indexes`` names what the plan must use; ``a|b`` is either of two (the photo state is found by its
-    primary key or by the project-led key index, which hold the same keys)."""
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    nodes = list(_nodes(plan[0]['Plan']))
-    used = {n.get('Index Name') for n in nodes}
-    unmet = sorted(i for i in indexes if not any(u in used for u in i.split('|')))
-    problems = [f'{name}: the plan does not use {unmet}'] if unmet else []
-    problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
-        for n in nodes
-        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
-    ]
-    return problems
-
-
 async def test_every_statement_names_its_index_and_scans_no_large_table(world) -> None:
     conn, project, video, track = world
     watermark = dt.datetime.now(dt.UTC)
     after = (watermark, 1 << 40)
-    captured: list[tuple[str, str, Any]] = []
-    label = {'name': ''}
-
-    def capture(
-        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
-    ) -> None:
-        if statement.lstrip().upper().startswith(('SELECT', 'UPDATE')) and not binds_settings(
-            statement
-        ):
-            name = label['name']
-            if name == VIDEOS_OF_A_CHUNK and 'library_videos' in statement:
-                name = VIDEO_POINTS_OF_A_CHUNK
-            captured.append((name, statement, parameters))
-
-    steps: list[tuple[str, set[str], Any]] = []
-    event.listen(Engine, 'before_cursor_execute', capture)
-    try:
-        async with async_session_factory()() as session, project_tx(session, project):
+    with capturing() as capture:
+        async with undone_session(project) as session:
             reads = [
-                ('track list', {TRACK_INDEX}, repo.trash_page(session, project, after=None, limit=101)),
-                ('track list, next page', {TRACK_INDEX}, repo.trash_page(session, project, after=after, limit=101)),
-                ('track count', {TRACK_INDEX}, repo.trash_total(session, project)),
-                ('empty counts', {PHOTO_TRASH_INDEX, TRACK_INDEX}, repo.media_counts(session, project, watermark)),
-                ('expiry probe', {TRACK_INDEX}, repo.has_expired_media(session, project, watermark)),
-                ('track chunk page', {TRACK_INDEX}, repo.chunk_page(session, project, watermark, 1000)),
-                ('lock tracks', {'pk_media_tracks'}, repo.lock_tracks_for_erase(session, project, [track[0]], watermark)),
-                ('trash tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, [track[1]], trash=True)),
-                ('restore tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, [track[1]], trash=False)),
-                ('embedded probe', {'uq_media_tracks_track_id'}, repo.embedded_track_ids(session, project, [track[1]])),
-                (VIDEOS_OF_A_CHUNK, {'pk_photo_state|ix_photo_state_added'}, repo.videos_among(session, project, [video[0]])),
-                ('track by id', {'uq_media_tracks_track_id'}, library_track_reads.track_by_id(session, project, track[1])),
-                ('track span', {'uq_media_tracks_track_id'}, library_metadata.track_span(session, project, track[1])),
-                ('covering track', {'ix_media_tracks_start'}, library_metadata.covering_track_id(session, project, track[2].replace(tzinfo=None))),
-                ('covering tracks', {'ix_media_tracks_start'}, library_video_reads.covering_tracks(session, project, start=track[2], end=track[2])),
+                ('track list', TRACK_INDEX, repo.trash_page(session, project, after=None, limit=101)),
+                ('track list, next page', TRACK_INDEX, repo.trash_page(session, project, after=after, limit=101)),
+                ('track count', TRACK_INDEX, repo.trash_total(session, project)),
+                ('empty counts', [PHOTO_TRASH_INDEX, TRACK_INDEX], repo.media_counts(session, project, watermark)),
+                ('expiry probe', TRACK_INDEX, repo.has_expired_media(session, project, watermark)),
+                ('track chunk page', TRACK_INDEX, repo.chunk_page(session, project, watermark, 1000)),
+                ('lock tracks', 'pk_media_tracks', repo.lock_tracks_for_erase(session, project, [track[0]], watermark)),
+                ('trash tracks', 'uq_media_tracks_track_id', repo.set_trashed(session, project, [track[1]], trash=True)),
+                ('restore tracks', 'uq_media_tracks_track_id', repo.set_trashed(session, project, [track[1]], trash=False)),
+                ('embedded probe', 'uq_media_tracks_track_id', repo.embedded_track_ids(session, project, [track[1]])),
+                (VIDEOS_OF_A_CHUNK, 'pk_photo_state|ix_photo_state_added', repo.videos_among(session, project, [video[0]])),
+                ('track by id', 'uq_media_tracks_track_id', library_track_reads.track_by_id(session, project, track[1])),
+                ('track span', 'uq_media_tracks_track_id', library_metadata.track_span(session, project, track[1])),
+                ('covering track', 'ix_media_tracks_start', library_metadata.covering_track_id(session, project, track[2].replace(tzinfo=None))),
+                ('covering tracks', 'ix_media_tracks_start', library_video_reads.covering_tracks(session, project, start=track[2], end=track[2])),
             ]  # fmt: skip
-            expected: dict[str, set[str]] = {}
-            for name, indexes, call in reads:
-                label['name'] = name
-                expected[name] = indexes
-                await call
-            expected[VIDEO_POINTS_OF_A_CHUNK] = {'uq_library_videos_photo'}
-            steps = [(n, i, None) for n, i in expected.items()]
-    finally:
-        event.remove(Engine, 'before_cursor_execute', capture)
-
-    seen = {name for name, _, _ in captured}
-    problems = [f'{name}: no statement was captured' for name, _, _ in steps if name not in seen]
-    for name, statement, parameters in captured:
-        if name in expected:
-            problems += _problems(conn, name, expected[name], statement, parameters)
-    assert problems == []
+            for name, index, call in reads:
+                await capture.read(name, index, call)
+    chunk = capture.steps[VIDEOS_OF_A_CHUNK]
+    capture.steps[VIDEO_POINTS_OF_A_CHUNK] = [s for s in chunk if 'library_videos' in s.text]
+    capture.steps[VIDEOS_OF_A_CHUNK] = [s for s in chunk if 'library_videos' not in s.text]
+    capture.expected[VIDEO_POINTS_OF_A_CHUNK] = 'uq_library_videos_photo'
+    check_captured(conn, capture, project=project, large=LARGE)
