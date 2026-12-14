@@ -75,8 +75,14 @@ def test_a_stack_acting_module_really_uses_one(module: str) -> None:
     source = (LIVE_DIR / f'{module}.py').read_text()
     if stack_acting_uses(source):
         return
-    # Stack-wide assertions without a helper (all exports, the whole queue) are named here.
-    assert module in {'test_live_models_promote', 'test_live_train_promote'}, module
+    # Stack-wide assertions without a helper (all exports, the whole queue, the swap of the library's database
+    # by a restore, the maintenance state a backup holds) are named here.
+    assert module in {
+        'test_live_backup_cli',
+        'test_live_models_promote',
+        'test_live_restore',
+        'test_live_train_promote',
+    }, module
 
 
 def test_the_guard_sees_a_stack_acting_helper() -> None:

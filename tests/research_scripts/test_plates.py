@@ -1,7 +1,7 @@
 """Offline tests of the plate-text research scripts (run R7): metrics, tiers, vote, groups, guards, I/O.
 
 Every plate string here is a canary that fails every plate format (twelve characters), never a real plate.
-Needs ``rapidfuzz`` (the run's venv; ``scripts/research/plates/requirements.txt``).
+Needs ``rapidfuzz`` (pinned in ``requirements-test.txt``, so the offline tier has it; a missing one fails the import).
 """
 
 from __future__ import annotations
@@ -13,9 +13,6 @@ import cv2
 import httpx
 import numpy as np
 import pytest
-
-
-pytest.importorskip('rapidfuzz')
 
 from scripts.research.plates import (
     detect_setp_plates,

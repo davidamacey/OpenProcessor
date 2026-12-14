@@ -1,12 +1,20 @@
-"""`./openprocessor backup now|list|restore` against a live stack (``-m live``, pending the wave run).
+"""`./openprocessor backup now|list|restore|recovery-sheet` against a live stack (``-m live``, stack-acting).
 
 Replaces the test of the old ``db backup`` and ``db restore`` commands. The ownership of the vector and text tables
-after a restore is checked where the restore is: ``tests/db/test_backup_dump_restore_db.py``. This test drives the
-command line the way a person does, on a stack the gate runbook starts under its own compose project
-(``OP_BACKUP_LIVE_PROJECT`` names it; the test is skipped without it and never touches another project). It is not
-under ``tests/db/``: every test there needs the ``db`` marker (``tests/fixtures/db_marker_policy.py``).
+after a restore is checked where the restore is: ``tests/db/test_backup_dump_restore_db.py`` and, through the
+stack's routes, ``test_live_restore.py``. This test drives the command line the way a person does, on the compose
+project of the live harness (``VERIFY_COMPOSE_PROJECT``, ``conftest.COMPOSE_PROJECT``), and never names another
+project. It lives directly in ``tests/live`` so the live conftest classifies it ``live_serial`` (it is in
+``_classes.STACK_ACTING``: a backup holds the library's maintenance state and a restore swaps its database).
 
-Run: ``OP_BACKUP_LIVE_PROJECT=<name> .venv/bin/python -m pytest tests/backup/test_backup_cli_live.py -m live``.
+Known-unproven until pass 3: the command line builds its compose file list from the checkout it lives in
+(``scripts/lib/compose_files.sh``) and refuses a project whose containers came from another folder
+(``assert_project_owned`` in ``openprocessor``), so it reaches the harness only if the harness was started
+from this checkout's own compose files. The harness (``docker/test/compose.yml``) was not, and these tests are
+expected red there until pass 3 either starts the product stack for them or moves them to the install phase.
+A red is a result for the pass-3 fix lane, never a reason to skip.
+
+Run: ``.venv/bin/python -m pytest tests/live/test_live_backup_cli.py -m live``.
 """
 
 from __future__ import annotations
@@ -18,16 +26,17 @@ from typing import Final
 
 import pytest
 
+from tests.live.conftest import COMPOSE_PROJECT
+
 
 pytestmark = pytest.mark.live
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
-PROJECT: Final = os.environ.get('OP_BACKUP_LIVE_PROJECT', '')
 RUN_S: Final = 3600.0
 
 
 def _cli(*args: str, timeout: float = RUN_S) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, 'COMPOSE_PROJECT_NAME': PROJECT}
+    env = {**os.environ, 'OP_PROJECT': COMPOSE_PROJECT}
     return subprocess.run(  # nosec B603  fixed argv, the checkout's own CLI
         [str(REPO_ROOT / 'openprocessor'), *args],
         capture_output=True,
@@ -36,12 +45,6 @@ def _cli(*args: str, timeout: float = RUN_S) -> subprocess.CompletedProcess[str]
         check=False,
         env=env,
     )
-
-
-@pytest.fixture(autouse=True)
-def _project() -> None:
-    if not PROJECT:
-        pytest.skip('OP_BACKUP_LIVE_PROJECT names the live stack to drive')
 
 
 def test_a_backup_made_from_the_command_line_is_listed_as_a_restore_point() -> None:
