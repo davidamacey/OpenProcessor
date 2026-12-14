@@ -287,3 +287,23 @@ def test_help_is_offered() -> None:
     )
     assert done.returncode == 0
     assert '--ids' in done.stdout
+
+
+def test_the_collection_run_finds_a_test_in_two_tiers(tree: ScratchRepo) -> None:
+    """One real pytest collection of a small tree, through the plugin hook of the guard."""
+    tree.write(
+        'tests/test_slow.py',
+        'import pytest\n\n\n@pytest.mark.slow\ndef test_slow():\n    assert True\n',
+    )
+    assert guard.ids_errors(tree.root, sys.executable) == []
+    tree.write(
+        'scripts/test/tiers.toml',
+        tiers_with(
+            '[[tier]]\nname = "py-slow"\nkind = "pytest"\nselect = "slow"\npaths = ["tests/"]\n'
+            'round = "cpu-a"\nci = "none: x"\njunit = "py-slow.xml"\n'
+        ),
+    )
+    found = guard.ids_errors(tree.root, sys.executable)
+    assert found == [
+        '1 test(s) are in the tiers py-offline+py-slow, for example tests/test_slow.py::test_slow'
+    ]

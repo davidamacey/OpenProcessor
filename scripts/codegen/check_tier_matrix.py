@@ -165,7 +165,7 @@ def check_tier_fields(root: Path, tiers: list[tier_list.Tier]) -> list[str]:
     return errors
 
 
-def pytest_markers(root: Path) -> set[str]:
+def declared_markers(root: Path) -> set[str]:
     names: set[str] = set()
     with (root / 'pyproject.toml').open('rb') as handle:
         for line in (
@@ -227,7 +227,7 @@ def check_markers(root: Path, tiers: list[tier_list.Tier]) -> list[str]:
     return [
         f'pytest marker {name!r} is no tier selector and no listed modifier (add it to a tier of scripts/test/tiers.toml, '
         'or to MODIFIERS of check_tier_matrix.py with its reason)'
-        for name in sorted(pytest_markers(root))
+        for name in sorted(declared_markers(root))
         if name not in words and name not in MODIFIERS
     ]
 
