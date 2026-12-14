@@ -89,6 +89,8 @@ class Job(Base):
             'status',
             postgresql_where=text("status IN ('running', 'cancelling')"),
         ),
+        # the jobs of a kind that are queued, running, paused or cancelling: the active bake-offs (0097)
+        Index('ix_jobs_active', 'kind', postgresql_where=text(_ACTIVE_WHERE)),
         # L-J2 clear_short_lived_results, deployment-wide (revision 0032)
         Index(
             'ix_jobs_result_age', 'kind', 'finished_at', postgresql_where=text('result IS NOT NULL')

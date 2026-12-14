@@ -209,6 +209,8 @@ class ApiKey(Base):
             text('key_key DESC'),
             postgresql_where=text("kind = 'person' AND revoked_at IS NULL"),
         ),
+        # ending every live key of a person, job keys included (0097)
+        Index('ix_api_keys_user_live', 'user_key', postgresql_where=text('revoked_at IS NULL')),
         # A7: the live keys of a job
         Index(
             'ix_api_keys_job',
