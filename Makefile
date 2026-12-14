@@ -304,8 +304,8 @@ test-api-health: ## Test API health
 TEST_WORKERS ?= 16
 
 .PHONY: test
-test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs")
-	$(V)/python -m pytest tests/ -q -n $(TEST_WORKERS) --dist worksteal -m 'not live and not families and not db and not native and not differential'
+test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs"); the -m expression is tier py-offline's (scripts/test/tiers.toml)
+	$(V)/python -m pytest tests/ -q -n $(TEST_WORKERS) --dist worksteal -m "$$($(V)/python scripts/test/tiers.py marker py-offline)"
 
 .PHONY: postgres-image
 postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start
@@ -322,13 +322,15 @@ SEED_DATA_DIR := $(abspath $(shell git rev-parse --git-common-dir)/../.claude/ca
 SEED_SERVER_CONTAINER := op-test-seed-seed-pg-1
 
 .PHONY: test-db
-test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU); uses the seed server when it is up
+test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU): tier py-db under xdist, then tier py-db-events in one process; uses the seed server when it is up
 	@seed_url="$${OP_TEST_SEED_SERVER_URL:-}"; \
 	if [ -z "$$seed_url" ] && [ "$$(docker inspect --format '{{.State.Health.Status}}' $(SEED_SERVER_CONTAINER) 2>/dev/null)" = healthy ]; then \
 	  seed_url="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)"; \
 	fi; \
 	if [ -n "$$seed_url" ]; then export OP_TEST_SEED_SERVER_URL="$$seed_url"; fi; \
-	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov
+	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m "$$($(V)/python scripts/test/tiers.py marker py-db)" --no-cov; rc=$$?; \
+	$(V)/python -m pytest tests/ -q -p no:xdist -m "$$($(V)/python scripts/test/tiers.py marker py-db-events)" --no-cov || rc=$$?; \
+	exit $$rc
 
 .PHONY: test-seed-server
 test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620)
@@ -350,9 +352,11 @@ contracts: ## Regenerate the committed API contracts under contracts/
 contracts-check: ## Fail if any committed API contract under contracts/ is stale
 	$(PYTHON) scripts/codegen/generate_contracts.py --check
 
+GATE_TIERS ?= py-offline,fe-unit,fe-e2e
+
 .PHONY: gate
-gate: ## Run the local gate: installs, then the py and fe tracks in parallel (scripts/dev/gate.sh)
-	scripts/dev/gate.sh all
+gate: ## Run the quick tiers of the round (GATE_TIERS) through scripts/test/round.sh, with the verdict
+	scripts/test/round.sh --only $(GATE_TIERS)
 
 # ==================================================================================
 # Release (local, not CI -- see installer plan §11.1 item 2)

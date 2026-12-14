@@ -13,8 +13,11 @@ hook for the markers its tests carry.
 
 from __future__ import annotations
 
+import importlib.util
 import re
-from typing import TYPE_CHECKING
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
@@ -33,3 +36,29 @@ def deselect_unless_asked(config: pytest.Config, items: list[pytest.Item], marke
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = [i for i in items if i.get_closest_marker(marker) is None]
+
+
+_TIERS_SCRIPT: Final = Path(__file__).resolve().parents[1] / 'scripts' / 'test' / 'tiers.py'
+_MARKER_SUBSTITUTION: Final = re.compile(r'"\$+\(.*?tiers\.py marker ([\w-]+)\)"')
+
+
+def tiers_module():
+    spec = importlib.util.spec_from_file_location('op_tiers', _TIERS_SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules['op_tiers'] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def resolve_tier_markers(text: str) -> str:
+    """``text`` with each ``-m "$(... tiers.py marker TIER)"`` of a runner replaced by the quoted ``-m``
+    expression the tier list gives that tier, so a test reads a CI job or a Makefile target as it runs."""
+    tiers = tiers_module()
+    by_name = {tier.name: tier for tier in tiers.load()}
+
+    def expression(match: re.Match[str]) -> str:
+        return f"'{tiers.marker_expression(by_name[match.group(1)])}'"
+
+    return _MARKER_SUBSTITUTION.sub(expression, text)

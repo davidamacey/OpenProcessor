@@ -1,9 +1,11 @@
 name: CI
 
+# Pushes to the integration branches (`int/**`) run the suites too, so a round on `int/*` has CI beside it.
+# https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#onpushbranchestagsbranches-ignoretags-ignore
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'int/**']
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -78,7 +80,7 @@ jobs:
           mapfile -t files < <(git grep -lE "\.mdx?['\"]|['\"]docs/|docs-site|README|CHANGELOG|CLAUDE\.md" \
             -- 'tests/*.py' ':!tests/live/*' ':!*conftest.py')
           echo "running ${#files[@]} test files"
-          python -m pytest "${files[@]}" -q -n auto --no-cov -m 'not live and not families and not db and not native'
+          python -m pytest "${files[@]}" -q -n auto --no-cov -m "$(python scripts/test/tiers.py marker py-offline)"
 
   # The offline suite in 4 parallel shards (pytest-split, balanced by the committed
   # .test_durations file), each with pytest-xdist across the runner's cores. One job took
@@ -95,6 +97,8 @@ jobs:
         group: [1, 2, 3, 4]
     env:
       COVERAGE_FILE: .coverage.shard${{ matrix.group }}
+      # An unlisted skip is a failure (scripts/dev/gate_pytest.py): every tool a test needs is installed below.
+      OP_GATE_STRICT: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -110,6 +114,18 @@ jobs:
       - name: Install exiftool (the capture-metadata tests run the real binary)
         run: sudo docker/buildlib/install_exiftool.sh
 
+      # The media tests run ffmpeg and ffprobe (one package); the chart tests run helm; the deploy listing
+      # tests run packer. A tool that is missing is a skip, and a skip is a failure under strict mode.
+      # https://github.com/Azure/setup-helm and https://github.com/hashicorp/setup-packer
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.0
+
+      - uses: hashicorp/setup-packer@v3
+
       - name: Install CPU torch/torchvision, then the rest of requirements-test.txt
         run: |
           python -m pip install --upgrade pip
@@ -119,11 +135,15 @@ jobs:
       - name: Import sanity
         run: python -c "import src.main"
 
+      # The -m expression is the tier's own (scripts/test/tiers.toml, tier py-offline), read through tiers.py.
       - name: Run shard ${{ matrix.group }} of the offline suite
         run: >-
-          python -m pytest tests/ -q -n auto -m 'not live and not families and not db and not native'
+          python -m pytest tests/ -q -n auto -m "$(python scripts/test/tiers.py marker py-offline)"
           --splits 4 --group ${{ matrix.group }} --splitting-algorithm least_duration
-          --cov=src --cov=scripts --cov-report=
+          --cov=src --cov=scripts --cov-report= --junitxml=py-offline-shard${{ matrix.group }}.xml
+
+      - name: Verdict (ran tests, no unlisted skip)
+        run: python scripts/dev/gate_verdict.py --junit py-offline-shard${{ matrix.group }}.xml
 
       - uses: actions/upload-artifact@v7
         with:
@@ -164,6 +184,7 @@ jobs:
         group: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       COVERAGE_FILE: .coverage.shard-db${{ matrix.group }}
+      OP_GATE_STRICT: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -190,10 +211,27 @@ jobs:
           scripts/dev/ci_resource_sampler.sh &
           sampler=$!
           trap 'kill "$sampler" 2>/dev/null || true' EXIT
-          python -m pytest tests/ -q -n 2 --dist loadfile -m db \
+          python -m pytest tests/ -q -n 2 --dist loadfile -m "$(python scripts/test/tiers.py marker py-db)" \
             --splits 8 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks \
             --durations-path .test_durations_db \
-            --cov=src --cov=scripts --cov-report=
+            --cov=src --cov=scripts --cov-report= --junitxml=py-db-shard${{ matrix.group }}.xml
+
+      # The event-cursor tests (marker events_server) own a server's LISTEN channel, so they run in one
+      # process, once, after the xdist run that deselects them (tiers py-db and py-db-events). Shard 1 runs them
+      # with their own coverage file; the `coverage` job's pattern coverage-shard* picks it up.
+      - name: The events_server tests (one process, shard 1 only)
+        if: matrix.group == 1
+        env:
+          COVERAGE_FILE: .coverage.shard-db-events
+        run: |
+          python -m pytest tests/ -q -p no:xdist -m "$(python scripts/test/tiers.py marker py-db-events)" \
+            --cov=src --cov=scripts --cov-report= --junitxml=py-db-events.xml
+
+      - name: Verdict (ran tests, no unlisted skip)
+        run: |
+          files=(py-db-shard${{ matrix.group }}.xml)
+          if [ "${{ matrix.group }}" = 1 ]; then files+=(py-db-events.xml); fi
+          python scripts/dev/gate_verdict.py --junit "${files[@]}"
 
       - name: Memory and disk at the end of a failed shard
         if: failure()
@@ -208,6 +246,15 @@ jobs:
         with:
           name: coverage-shard-db${{ matrix.group }}
           path: .coverage.shard-db${{ matrix.group }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.group == 1
+        with:
+          name: coverage-shard-db-events
+          path: .coverage.shard-db-events
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -255,6 +302,7 @@ jobs:
     timeout-minutes: 15
     env:
       YOLOV5_COMMIT: 0a85386d269bf8b49873a24591491c1a4b7024a8
+      OP_GATE_STRICT: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -307,7 +355,12 @@ jobs:
       # Collects tests/export/test_family_matrix.py (the U-6.1 family matrix) with the other
       # `families` tests; the 15-minute budget is the job's timeout, the slowest tests are listed.
       - name: Run the families tests (family matrix included)
-        run: python -m pytest tests/ -q -m families --no-cov --durations=10
+        run: >-
+          python -m pytest tests/ -q -m "$(python scripts/test/tiers.py marker py-families)" --no-cov --durations=10
+          --junitxml=py-families.xml
+
+      - name: Verdict (ran tests, no unlisted skip)
+        run: python scripts/dev/gate_verdict.py --junit py-families.xml
 
   # The native frame engine (engine/, plan 17 section 3.1). The cargo hooks of pre-commit run
   # here, once; the `pre-commit` job below skips them. Toolchain: the version engine/rust-toolchain.toml
@@ -325,6 +378,7 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
+      OP_GATE_STRICT: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -421,10 +475,113 @@ jobs:
         working-directory: engine
         run: cargo build --workspace --release --locked
 
-      - name: Binary tests (tests/native/, marker native)
+      # Path-wide, so a native-marked test outside tests/native/ is not left out (tier py-native).
+      - name: Binary tests (marker native)
         run: |
           pip install -r requirements-test.txt
-          python -m pytest -m native tests/native/ -q --no-cov
+          python -m pytest tests/ -q --no-cov -m "$(python scripts/test/tiers.py marker py-native)" --junitxml=py-native.xml
+          python scripts/dev/gate_verdict.py --junit py-native.xml
+
+  # The `db` feature of op_db and op_jobs (tier rust-db): the tests start the product's PostgreSQL image through
+  # testcontainers-modules, one server per test, so the profile `db` runs one test at a time
+  # (engine/.config/nextest.toml). nextest runs every test as its own process and keeps `--features` per package:
+  # https://nexte.st/docs/configuration/ and https://nexte.st/docs/running/
+  rust-db:
+    name: rust-db (op_db and op_jobs against the product's PostgreSQL)
+    needs: changes
+    if: needs.changes.outputs.native == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain
+        working-directory: engine
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engine/target
+          key: rust-db-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/rust-toolchain.toml') }}
+          restore-keys: |
+            rust-db-${{ runner.os }}-
+
+      # The tag the harness starts (engine/crates/op_db/src/testing.rs), built from the same context
+      # as `ensure_postgres_image` in tests/fixtures/postgres.py (`make postgres-image`).
+      - name: Build the product's PostgreSQL image (docker/postgres)
+        run: docker build -t openprocessor-postgres:test docker/postgres
+
+      - name: Database tests of op_db and op_jobs
+        working-directory: engine
+        run: >-
+          cargo nextest run -p op_db -p op_jobs --features op_db/db,op_jobs/db --profile db --locked
+
+  # The `s3-tests` feature of op_storage (tier rust-s3): the object store against a real S3-compatible
+  # server, the same Silo image the live harness uses (docker/test/compose.s3.yml, read from there so the two
+  # cannot drift). A GitHub service container cannot pass the `server /data` command, so the step runs it.
+  # https://docs.github.com/en/actions/using-containerized-services/about-service-containers
+  rust-s3:
+    name: rust-s3 (op_storage against a real S3 server)
+    needs: changes
+    if: needs.changes.outputs.native == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      AWS_ACCESS_KEY_ID: verify-s3-access
+      AWS_SECRET_ACCESS_KEY: verify-s3-secret
+      AWS_DEFAULT_REGION: us-east-1
+      OP_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+      OP_TEST_S3_BUCKET: op-ci-s3
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain
+        working-directory: engine
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engine/target
+          key: rust-s3-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/rust-toolchain.toml') }}
+          restore-keys: |
+            rust-s3-${{ runner.os }}-
+
+      - name: Start the S3 server and create the bucket
+        run: |
+          image="$(sed -n 's/^ *image: *\(docker.io\/pgsty\/silo[^ ]*\)$/\1/p' docker/test/compose.s3.yml)"
+          test -n "$image"
+          docker run -d --name op-ci-s3 -p 127.0.0.1:9000:9000 \
+            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" \
+            "$image" server /data
+          curl -fs --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:9000/minio/health/live
+          aws --endpoint-url "$OP_TEST_S3_ENDPOINT" s3 mb "s3://$OP_TEST_S3_BUCKET"
+
+      - name: Object store tests against the S3 server
+        working-directory: engine
+        run: cargo nextest run -p op_storage --features op_storage/s3-tests --profile s3-tests --locked
+
+      - name: S3 server log at the end of a failed run
+        if: failure()
+        run: docker logs op-ci-s3 || true
 
   pre-commit:
     name: pre-commit (all hooks)

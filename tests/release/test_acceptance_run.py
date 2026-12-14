@@ -425,6 +425,33 @@ def test_failed_required_phase_exits_nonzero(fake, tmp_path):
     assert data['summary']['required_failed'] == 1
 
 
+def _optional_loop_only(fake, tmp_path, *args: str):
+    # `loop` is optional, and `--only` would make it required, so every other phase is skipped instead.
+    # Its loop list has no `loops` array, so the phase fails.
+    routes = _happy_routes()
+    routes[('GET', f'{P}/vlm/endpoints/active')] = (200, {'active': {'name': 'vlm-a'}})
+    routes[('GET', f'{P}/assist/loops')] = (200, {'loops': 'not-a-list'})
+    phases = subprocess.run(
+        ['bash', str(SCRIPT), '--list'], capture_output=True, text=True, check=True
+    ).stdout.split()
+    skipped = ','.join(name for name in phases if name != 'loop')
+    return run(fake(routes), tmp_path, '--skip', skipped, *args)
+
+
+def test_a_failed_optional_phase_leaves_the_exit_status_zero(fake, tmp_path):
+    proc, data = _optional_loop_only(fake, tmp_path)
+    assert by_name(data)['loop']['status'] == 'fail'
+    assert data['summary']['required_failed'] == 0
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_strict_makes_a_failed_optional_phase_fail_the_run(fake, tmp_path):
+    proc, data = _optional_loop_only(fake, tmp_path, '--strict')
+    assert by_name(data)['loop']['status'] == 'fail'
+    assert data['summary']['required_failed'] == 1
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+
+
 def test_skip_flag_marks_phase_skipped(fake, tmp_path):
     proc, data = run(
         fake(), tmp_path, '--only', 'health,resource_links', '--skip', 'resource_links'
