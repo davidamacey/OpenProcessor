@@ -461,6 +461,7 @@ services:
       # writable-checkout mount for hot-reload editing.
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       # The Processing page asks each video engine whether it runs the tasks a video choice names.
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
@@ -964,6 +965,7 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1056,6 +1058,7 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1203,6 +1206,7 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1475,6 +1479,7 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -1611,6 +1616,7 @@ services:
         required: false
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1701,6 +1707,7 @@ services:
         required: false
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1891,6 +1898,7 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
@@ -2383,6 +2391,7 @@ services:
       # with a writable-checkout mount.
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2538,6 +2547,7 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
