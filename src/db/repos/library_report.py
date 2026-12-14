@@ -94,7 +94,7 @@ async def photo_groups(
     view_params: Mapping[str, Any] | None = None,
 ) -> list[PhotoGroup]:
     """The project's capture rows grouped by camera, time source and offset: one pass over the
-    project's ``photo_capture`` rows (its primary-key range), and while ``view`` holds the conjuncts
+    project's ``photo_capture`` rows (read through ``ix_photo_capture_project_key``), and while ``view`` holds the conjuncts
     of the exclusion rules over ``photo_state s``, only the photos they keep (``photo_state``
     primary key per row)."""
     if view:
