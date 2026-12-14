@@ -1,3 +1,5 @@
 # Lane v8-ti-py (test integrity, plan 20): script-style checks and copies removed or moved.
 tests/test_scale_run.py::test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file	python: tests/bench/test_footprint_sample.py::test_io_stall_fields_read_cumulative_seconds_from_the_pressure_file
 tests/schemas/test_wire_examples.py::test_example_validates_and_is_complete	python: tests/schemas/test_wire_examples.py::test_example_is_complete
+tests/differential/test_stacks.py::test_every_operation_has_cases	python: tests/differential/test_operation_cases.py::test_every_operation_has_cases
+tests/differential/test_stacks.py::test_a_read_only_run_leaves_out_the_family_that_only_has_posts	python: tests/differential/test_operation_cases.py::test_a_read_only_run_leaves_out_the_family_that_only_has_posts
