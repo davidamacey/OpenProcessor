@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 import test_library_index_plans as library_plans
+from _site_plan import plan_of
 
 from src.db.repos import video_playables as repo
 
@@ -26,7 +27,7 @@ from src.db.repos import video_playables as repo
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
-explain = library_plans.explain
+
 MAX_ROWS = 10_000
 UNIQUE = 'uq_video_playables_photo_mode'
 LRU = 'ix_video_playables_lru'
@@ -93,7 +94,7 @@ def test_each_playable_statement_uses_its_index_and_never_scans_the_table(
     statement: Any,
 ) -> None:
     conn, _ = planner
-    plan = explain(conn, sql_of(statement), params)
+    plan = plan_of(conn, sql_of(statement), params)
     assert any(index in plan for index in indexes), f'none of {indexes} is used:\n{plan}'
     assert 'Seq Scan on video_playables' not in plan, plan
 
@@ -103,7 +104,7 @@ def test_the_play_routes_one_statement_reads_the_video_and_its_row_by_index(
 ) -> None:
     """The video by its wire id, its row of one mode and the job: no scan of either large table."""
     conn, _ = planner
-    plan = explain(conn, sql_of(repo._VIEW_BY_PHOTO), params)
+    plan = plan_of(conn, sql_of(repo._VIEW_BY_PHOTO), params)
     assert 'uq_photos_image_id' in plan, plan
     assert UNIQUE in plan, plan
     assert 'uq_library_videos_photo' in plan, plan
@@ -114,7 +115,7 @@ def test_the_play_routes_one_statement_reads_the_video_and_its_row_by_index(
 
 def test_the_orphan_check_reads_the_video_index_and_never_scans_the_videos(planner, params) -> None:
     conn, _ = planner
-    plan = explain(conn, sql_of(repo._WITHOUT_ROW), params)
+    plan = plan_of(conn, sql_of(repo._WITHOUT_ROW), params)
     assert 'uq_photos_image_id' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
     assert 'Seq Scan on motion_clips' not in plan, plan
@@ -122,13 +123,13 @@ def test_the_orphan_check_reads_the_video_index_and_never_scans_the_videos(plann
 
 def test_a_new_row_is_arbitrated_by_the_photo_mode_key(planner, params) -> None:
     conn, _ = planner
-    plan = explain(conn, sql_of(repo._INSERT), params)
+    plan = plan_of(conn, sql_of(repo._INSERT), params)
     assert f'Conflict Arbiter Indexes: {UNIQUE}' in plan, plan
 
 
 def test_the_folder_rows_of_the_cache_join_the_photo_by_its_key(planner, params) -> None:
     conn, _ = planner
-    plan = explain(conn, sql_of(repo._DEAD_ROWS), params)
+    plan = plan_of(conn, sql_of(repo._DEAD_ROWS), params)
     assert 'Seq Scan on photos' not in plan, plan
 
 
@@ -167,8 +168,8 @@ def test_the_job_source_reads_a_video_and_a_live_clip_by_their_keys(planner) -> 
     with conn.transaction(force_rollback=True):
         photo, image, job = _seed_live_still(conn, project)
         params = {'project': project, 'image_id': image, 'mode': 'remux', 'job_id': job}
-        clip = explain(conn, sql_of(sources.JOB_SOURCE_SQL), params)
-        found = explain(conn, sql_of(sources.MOTION_SOURCE_SQL), {'photo_key': photo})
+        clip = plan_of(conn, sql_of(sources.JOB_SOURCE_SQL), params)
+        found = plan_of(conn, sql_of(sources.MOTION_SOURCE_SQL), {'photo_key': photo})
     assert 'uq_photos_image_id' in clip, clip
     assert UNIQUE in clip, clip
     assert 'uq_library_videos_photo' in clip, clip
@@ -198,7 +199,7 @@ def test_a_clips_facts_are_written_by_the_primary_key_of_the_still(planner) -> N
     assert 'ON CONFLICT (photo_key) DO UPDATE' in compiled
     with conn.transaction(force_rollback=True):
         photo, _image, _job = _seed_live_still(conn, project)
-        plan = explain(
+        plan = plan_of(
             conn,
             'INSERT INTO motion_clips (project_id, photo_key, storage_key, tracks_reader, size_bytes) '
             "VALUES (%(project)s, %(photo)s, 'k', '3', 1) ON CONFLICT (photo_key) DO UPDATE "
@@ -222,4 +223,4 @@ def test_the_two_statements_that_scan_by_design_read_a_bounded_table(
             ('dead_rows', repo._DEAD_ROWS),
             ('project_keys', repo._PROJECT_KEYS),
         ):
-            print(f'\n-- {name} ({rows} rows)\n{explain(conn, sql_of(statement), params)}')
+            print(f'\n-- {name} ({rows} rows)\n{plan_of(conn, sql_of(statement), params)}')
