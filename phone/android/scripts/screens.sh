@@ -6,6 +6,8 @@
 #
 # Each `@PreviewTest @ScreenMatrix` function in app/src/screenshotTest renders at 360, 411 and 600 dp, at the
 # default font scale and at 200 percent (chapter 17 INTERFACE section 13, rules 2 and 5).
+# This script WRITES the references (app/src/screenshotTestDefaultDebug/reference, committed): run it after a change of
+# look that was meant, and commit the pictures with the change. `scripts/test.sh` compares against them.
 # Output: $OP_RESULTS_DIR/screens/<state>_<size>.png and a count in $OP_RESULTS_DIR/screens-summary.txt.
 #   --only <prefix>   keep only the files whose state name starts with the prefix (for example `Settings`, `Timeline`,
 #                     `Albums`, `Viewer`, `Info`, `Space`, `Deleting` or `BackupStatus`)

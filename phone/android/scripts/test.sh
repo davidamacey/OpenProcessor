@@ -4,7 +4,7 @@
 #   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device] [--apk-only]
 #
 # Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests of the app and of the core
-# (`:core`, against the host build of the Rust core) --device adds the instrumented tests of both (Compose UI tests
+# (`:core`, against the host build of the Rust core) and the screen states against their references. --device adds the instrumented tests of both (Compose UI tests
 # and the core's bindings tests on the Gradle managed device `pixel6api36`, stub mode): those need an
 # emulator, so they run on the Mac build host through tools/mac_build.sh (the Linux host has no KVM). The managed
 # device is removed afterwards (`cleanManagedDevices`).
@@ -51,6 +51,15 @@ say "unit tests"
 gradle :app:testDebugUnitTest :core:testDebugUnitTest
 summarise unit "$ANDROID_DIR/app/build/test-results/testDebugUnitTest"
 summarise core-unit "$ANDROID_DIR/core/build/test-results/testDebugUnitTest"
+
+# The screen states against their committed references (the AGP test-suite task of suite `screenshotTest`, target
+# Default, variant debug; it renders on the JVM with Layoutlib, no emulator). A picture that differs, or a preview with no
+# reference, fails the task; `scripts/screens.sh` rewrites the references after a change of look meant to be.
+# https://developer.android.com/studio/preview/compose-screenshot-testing-with-testsuites
+say "screenshot tests"
+gradle :app:testDebugScreenshotTestDefaultTestSuite
+# The suite task writes its JUnit XML under intermediates (its test-results folder holds only Gradle's binary results).
+summarise screenshots "$ANDROID_DIR/app/build/intermediates/debug/testDebugScreenshotTestDefaultTestSuite/results"
 
 if [[ $DEVICE == 1 ]]; then
     trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
