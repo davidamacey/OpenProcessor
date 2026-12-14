@@ -95,6 +95,21 @@ _WIRE_NAME_RE = re.compile(
 
 # A dotted import path of a repo module (``src.tasks.region_text``) is not a storage name.
 _MODULE_PATH_RE = re.compile(r'(?:src|scripts)(?:\.[A-Za-z_][A-Za-z0-9_]*)+')
+# A file of this repository named by its path (``src/domain/region_text.lookalike_key`` in a SQL comment, the file
+# ``src/domain/region_text.py``) is no storage name. Only a path that resolves to a file here is dropped, so a made-up
+# path around a retired name is still read.
+_FILE_PATH_RE = re.compile(r'(?:src|scripts)(?:/[A-Za-z_][A-Za-z0-9_]*)+')
+
+
+def _without_repo_file_paths(text: str) -> str:
+    def drop(match: re.Match[str]) -> str:
+        path = REPO_ROOT / match.group(0)
+        return (
+            '' if path.with_name(path.name + '.py').is_file() or path.is_file() else match.group(0)
+        )
+
+    return _FILE_PATH_RE.sub(drop, text)
+
 
 # path (relative, posix) -> {wire name: the exact number of times it is
 # spelled in that file}.
@@ -133,9 +148,6 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     'src/services/curation/region_text_reread.py': {'region_text': 1},
     # The scope field that holds that same filter parameter once resolved, named in its docstring.
     'src/db/queries/item_filter/scope.py': {'region_text': 1},
-    # Research run R7 loads the product module ``src.services.detection.region_text`` by its dotted
-    # name (a module path, not the retired item-level scalar).
-    'scripts/research/plates/product.py': {'region_text': 1},
     # The model-choices row id for the profile's detector model (a wire id of
     # `GET /models/choices`, not the retired item-level scalar).
     'src/services/curation/model_choices.py': {'region_detector': 1},
@@ -239,15 +251,18 @@ def _string_findings(tree: ast.AST) -> list[tuple[int, str]]:
     def visit(node: ast.AST) -> None:
         if id(node) in docstrings:
             return
-        folded = (
-            _folded_str(node)
-            if isinstance(node, ast.Constant | ast.JoinedStr | ast.BinOp | ast.Call)
-            else None
-        )
+        if not isinstance(node, ast.Constant | ast.JoinedStr | ast.BinOp | ast.Call):
+            for child in ast.iter_child_nodes(node):
+                visit(child)
+            return
+        folded = _folded_str(node)
         if folded is not None and _MODULE_PATH_RE.fullmatch(folded):
             return
         if folded is not None:
-            found.extend((node.lineno, m.group(1)) for m in _WIRE_NAME_RE.finditer(folded))  # type: ignore[attr-defined]
+            found.extend(
+                (node.lineno, m.group(1))
+                for m in _WIRE_NAME_RE.finditer(_without_repo_file_paths(folded))
+            )
             return
         for child in ast.iter_child_nodes(node):
             visit(child)
@@ -383,3 +398,17 @@ def test_the_allowlist_exempts_only_its_pinned_count() -> None:
     assert len(scan_source(one + "b = 'ctx._source.region_score = 1'\n", sorts)) == 1
     # and a name the file is not allowed is flagged however often it is spelled
     assert scan_source("a = 'region_bbox_norm'\n", sorts) != []
+
+
+def test_a_path_to_a_repo_file_in_a_string_is_not_a_retired_name() -> None:
+    assert scan_source("COMMENT = 'the twin of src/domain/region_text.lookalike_key'") == []
+    assert scan_source("PATH = 'src/domain/region_text.py'") == []
+
+
+def test_a_retired_name_in_an_ordinary_string_or_beside_a_made_up_path_is_still_found() -> None:
+    assert scan_source("TEXT = 'reads region_text of the item'", 'a.py') == [
+        "a.py:1: 'region_text'"
+    ]
+    assert scan_source("TEXT = 'src/nowhere/region_text.lookalike_key'", 'a.py') == [
+        "a.py:1: 'region_text'"
+    ]
