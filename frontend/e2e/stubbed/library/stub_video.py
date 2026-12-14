@@ -372,6 +372,12 @@ def serve_video(
     def people(_request: Any, match: Any) -> dict[str, Any]:
         return library_model('VideoPeople', image_id=match.group(1), people=[], note=NO_PEOPLE)
 
+    def plates(_request: Any, _m: Any) -> dict[str, Any]:
+        return library_model('VideoPlates', tracks=[])
+
+    def redaction(_request: Any, _m: Any) -> dict[str, Any]:
+        return library_model('VideoRedaction', spans=[], pending=False, next_from_s=None)
+
     def storyboard(_request: Any, match: Any) -> Any:
         thumb = f'{LIBRARY_PREFIX}/library/photos/{match.group(1)}/thumbnail'
         return (200, f'WEBVTT\n\n00:00.000 --> 00:06.000\n{thumb}#xywh=0,0,160,90\n', 'text/vtt')
@@ -382,6 +388,8 @@ def serve_video(
     stub.on('GET', r'/library/videos/(vid-[0-9]+)$', one)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/people$', people)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/plates$', plates)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/redaction', redaction)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/storyboard\.vtt$', storyboard)
     stub.on('GET', r'/library/videos/vid-[0-9]+/playback$', get_plan)
     stub.on('POST', r'/library/videos/vid-[0-9]+/playback$', post_plan)
