@@ -124,6 +124,15 @@ nothing is erased from the library by it. Photos deleted on one side wait in the
 The Status screen lists what is backed up, waiting and failed, the last backup, what space was freed so far
 and the photos deleted on one side only.
 
+### Hidden faces and plates
+
+The viewer draws what you chose to hide in the library (Privacy, "In the app": blur or hide) over the picture, as the
+web app does: the library says which boxes, the phone only draws them. A blur is a blurred copy of the picture in the
+box (Android before version 12 draws an opaque fill instead), a hidden box is an opaque fill. While the library has not
+settled where the boxes are, or the phone has not been able to ask, the picture is replaced by a placeholder. A video
+or a Live Photo's clip is not played while anything of the photo is covered, and Live Text does not read a covered
+photo. The photo grid does not draw covers yet: its thumbnails come from the sync feed, which carries no boxes.
+
 ### iPhone extras
 
 - **HDR.** A photo or video with HDR shows with its HDR rendering; "Show HDR original" opens the stored file.

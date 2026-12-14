@@ -125,6 +125,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The phone viewers draw the faces and plates you hid.** The detail the phone reads already named the blur and cover boxes (`redact`, `redact_pending`), but neither app drew them, so a face or plate hidden in the library showed on the phone. The viewer of both apps now draws the served boxes over the picture (blur or opaque fill), shows a placeholder while the boxes are unread or pending, plays no clip and runs no Live Text for a covered photo. The photo grid does not draw covers yet (the sync feed carries no boxes).
 - **The open-vocabulary sweep and drain find the photos ingest marked pending.** The pending-photo read left out every row with no reason (`reason IS DISTINCT FROM NULL` is false for a NULL reason), so the sweep started no drain and a drain read nothing.
 - **The memberless-alert delete probes each alert's members by key.** The `NOT EXISTS` became an anti join over a scan of every project's sightings; it is one probe of `pk_following_alert_sightings` per alert.
 - **The re-analysis read of videos that lack a stage probes each video's ledger row by its primary key.** The `NOT EXISTS` became an anti join that sorted or hashed the refusal rows; it is a per-video probe again.
