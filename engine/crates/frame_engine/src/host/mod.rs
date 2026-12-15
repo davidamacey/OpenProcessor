@@ -365,6 +365,23 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
     admitted(data, kind, max_megapixels).map_err(|refusal| refusal.counted(kind))
 }
 
+/// The label of the container `data` is in (`jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg`, `raw` or
+/// `image`), for a report on a photo that was refused.
+#[must_use]
+pub fn container_label(data: &[u8]) -> &'static str {
+    container(data).label()
+}
+
+/// [`admit`] with the whole refusal (status, reason and the decoder's words), and no count: for the
+/// `host-decode` command, which asks why a photo is refused.
+///
+/// # Errors
+///
+/// The refusal [`admit`] gives, in full.
+pub fn admit_detailed(data: &[u8], max_megapixels: f64) -> Result<Admitted, Refusal> {
+    admitted(data, container(data), max_megapixels)
+}
+
 fn admitted(data: &[u8], kind: Container, max_megapixels: f64) -> Result<Admitted, Refusal> {
     let (w, h, tag) = probe(data, kind)?;
     if !scale::within_pixel_ceiling(w, h)
