@@ -133,7 +133,7 @@ def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page()
 
 def test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_last_cursor() -> None:
     url = '/curation/projects/lib/ingest/bulk/r1/failures'
-    first = {'path': '/data/source/a.dng', 'error_kind': 'no_embedded_jpeg'}
+    first = {'path': '/data/source/a.dng', 'error_kind': 'undecodable_picture'}
     second = {'path': '/data/source/b.raw', 'error_kind': 'not_a_raw'}
     third = {'path': '/data/source/c.dng', 'error_kind': 'decode_failed'}
     pages: Iterator[dict[str, Any]] = iter(
