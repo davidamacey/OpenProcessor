@@ -6,14 +6,11 @@ row-level security: the statement is the repository's own text, not a copy.
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import named
 from _library_seed import vacuum
 from _site_plan import assert_plan, explain, plan_of, plan_of_call
-from fixtures.seed_cache import Seed
 
 
 pytestmark = pytest.mark.db
@@ -22,11 +19,7 @@ planner = video_plans.planner
 world = video_plans.world
 
 
-def _seed(conn: Any) -> dict[str, str]:
-    return video_plans.seed_video_world(conn)
-
-
-PG_MODULE_OWN_SEED = Seed(_seed)
+PG_MODULE_OWN_SEED = video_plans.VIDEO_WORLD_SEED
 
 _WHERE = ['s.trashed_at IS NULL', 'NOT s.locked']
 
