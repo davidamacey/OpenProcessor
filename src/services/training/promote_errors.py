@@ -96,7 +96,7 @@ class ClassRemapMissingError(PromoteError):
         super().__init__(
             f'job {job_id!r} has no class_remap in its manifest or the checkpoint weights dir; '
             'refusing to promote, because class identity is the name and the model cannot be '
-            'labelled without it',
+            'labelled without it; retrain the run on 0.8.0 or later (force does not apply)',
             status_code=422,
         )
 

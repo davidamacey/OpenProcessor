@@ -163,10 +163,9 @@ class Recorded:
     class_remap: Mapping[str, Any] | None
 
 
-def remap_document(remap: ClassRemapResult, run_job_id: str) -> dict[str, Any] | None:
-    """``promotions.class_remap``: the resolved remap by name, ``None`` for a full-class run."""
-    if remap.source == 'none':
-        return None
+def remap_document(remap: ClassRemapResult, run_job_id: str) -> dict[str, Any]:
+    """``promotions.class_remap``: the resolved remap by name. Every promoted run has one; rows
+    promoted before promote refused a run without it hold ``NULL``, which readers still accept."""
     return {
         'original_to_new': {str(k): v for k, v in remap.mapping.items()},
         'single_cls': remap.single_cls,

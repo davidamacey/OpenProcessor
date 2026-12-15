@@ -166,7 +166,7 @@ def test_full_class_promote_uses_class_remap_over_a_registry_gap(
 def test_a_promote_without_a_class_remap_is_refused_and_force_does_not_bypass(
     run_fakes: Any, app_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No class_remap.json anywhere: the trainer has written one for every run since 0.4.0, so a
+    """No class_remap.json anywhere: the trainer has written one for every run since v0.4.0, so a
     run without it is refused whatever the registry looks like (class identity is the name)."""
     job_id = 'gap-no-remap-job'
     run_fakes.specs[job_id] = {'job_id': job_id, 'dataset_export_dir': '/data/exports/gap'}

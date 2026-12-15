@@ -197,7 +197,7 @@ async def _resolve_class_names(
 
     if class_remap.source == 'none':
         # Class identity is the name: a run with no class_remap.json (the trainer has written one
-        # for every run since 0.4.0) is never promoted by guessing registry-index order, forced or not.
+        # for every run since v0.4.0, commit 749a76894b) is never promoted by guessing registry-index order, forced or not.
         raise _gate_refusal(
             str(ClassRemapMissingError(job_id)), 'class_remap_missing', force_allowed=False
         )
