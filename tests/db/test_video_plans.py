@@ -16,11 +16,10 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE, rows_read
-from _library9_frame import named, planner_frame, psycopg_style, seed_planner
+from _library9_frame import named, planner_frame, psycopg_style
 from _site_plan import assert_statement_plan, explain, plan_tree
 from _storage_seed import analyser
-from _video_world import SEEDED
-from fixtures.seed_cache import Seed
+from _video_world import VIDEO_WORLD_SEED
 
 from src.db import vector_ddl
 from src.db.repos import vector_search, video_moment_reads as moment_reads
@@ -1195,18 +1194,7 @@ def test_v44_the_videos_an_older_analysis_made_are_read_by_their_unique_photo_ke
     assert_statement_plan(conn, bound, sql, 'photos', 'pk_photos')
 
 
-def seed_video_world(conn: Any) -> dict[str, str]:
-    """The frame's recipe body, also the body of the recipe of each module that reads this world."""
-    return seed_planner(conn, SEEDED)
-
-
-def _seed(conn: Any) -> dict[str, str]:
-    return seed_video_world(conn)
-
-
-PG_MODULE_OWN_SEED = Seed(_seed)
-"""The modules that re-export ``planner`` and ``world`` declare a recipe of their own over
-``seed_video_world`` (the cache keys a seed by the module that declares it)."""
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 
 @pytest.fixture(scope='module')

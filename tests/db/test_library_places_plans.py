@@ -30,7 +30,7 @@ from _site_plan import (
     plan_of_call,
     undone_session,
 )
-from fixtures.seed_cache import Seed, seed_handle
+from fixtures.seed_cache import seed_handle
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts
@@ -156,11 +156,7 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    return {'project': str(seed.seed_library_query(conn))}
-
-
-PG_SEED = Seed(_seed)
+PG_SEED = seed.LIBRARY_QUERY_SEED
 
 
 @pytest.fixture(scope='module')

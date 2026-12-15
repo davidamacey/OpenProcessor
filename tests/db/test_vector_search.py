@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _site_plan import Session, connect, plan_of, run_pg
-from _vector_world import WORLD_TABLES, World, _bare, _no_scan_of, new_project, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED, World, _bare, _no_scan_of, new_project
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -39,11 +38,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 LIMIT = 50
 EXACT_WHERE = 's.class_id = 1'

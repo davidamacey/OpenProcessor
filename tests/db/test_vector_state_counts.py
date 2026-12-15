@@ -19,15 +19,13 @@ from _site_plan import run_pg
 from _vector_world import (
     ROWS,
     SCRATCH_ROWS,
-    WORLD_TABLES,
+    SEARCH_WORLD_SEED,
     World,
     _space,
     fill_vectors,
     new_project,
-    search_world_seed,
     sync_spaces_catalog,
 )
-from fixtures.seed_cache import Seed
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -45,11 +43,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 MISSING = SCRATCH_ROWS // 5  # every fifth item has no vector

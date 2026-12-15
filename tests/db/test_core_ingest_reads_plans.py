@@ -9,18 +9,14 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import _library_query_seed as seed
 import pytest
 from _site_plan import assert_plan, connect, plan_of
-from fixtures.seed_cache import Seed, seed_handle
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import core_ingest_reads as reads
-
-
-if TYPE_CHECKING:
-    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -44,16 +40,7 @@ CASES = [
 ]
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    return {'project': str(seed.seed_library_query(conn))}
-
-
-PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state', 'membership_state',
-    ),
-)  # fmt: skip
+PG_SEED = seed.LIBRARY_QUERY_SEED
 
 
 @pytest.fixture(scope='module')

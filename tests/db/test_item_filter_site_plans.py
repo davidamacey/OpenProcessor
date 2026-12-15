@@ -19,8 +19,7 @@ import pytest
 from _plan_seed import analyse, projection_rows
 from _research_seed import add_cluster, make_identity, make_partition
 from _site_plan import assert_plan, plan_of, plan_of_call, run_pg
-from _vector_world import WORLD_TABLES, World, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED, World
 
 from src.db.queries import rerun_locks, totals
 from src.db.queries.item_filter import (
@@ -41,11 +40,7 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 pytest_plugins = ['_vector_world']
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 @pytest.fixture(scope='module')

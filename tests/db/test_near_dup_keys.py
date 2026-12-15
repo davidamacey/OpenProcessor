@@ -31,8 +31,7 @@ import psycopg
 import pytest
 from _research_seed import make_profile
 from _site_plan import plan_pg, run_pg
-from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED, _no_scan_of
 
 from src.db.repos import duplicate_verdicts, near_dup as repo, near_dup_export
 from src.db.repos.vector_search import knn_by_keys
@@ -58,11 +57,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 GROUPS = 10_000

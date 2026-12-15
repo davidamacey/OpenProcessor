@@ -8,13 +8,11 @@ application role under row-level security: each statement is the repository's ow
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import named
 from _site_plan import assert_statement_plan, explain
-from fixtures.seed_cache import Seed
+from _video_world import VIDEO_WORLD_SEED
 
 from src.db.repos import (
     still_box_texts,
@@ -30,11 +28,7 @@ planner = video_plans.planner
 world = video_plans.world
 
 
-def _seed(conn: Any) -> dict[str, str]:
-    return video_plans.seed_video_world(conn)
-
-
-PG_MODULE_OWN_SEED = Seed(_seed)
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 
 def test_the_frames_a_window_supersedes_are_cleared_by_the_videos_frame_index(world) -> None:

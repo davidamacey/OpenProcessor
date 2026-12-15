@@ -19,8 +19,7 @@ import numpy as np
 import psycopg
 import pytest
 from _site_plan import connect, plan_of
-from _vector_world import WORLD_TABLES, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED
 from sqlalchemy import text
 
 from src.db.repos.vector_stream import BoxVectorBlock, box_stream_sql, stream_box_vectors
@@ -39,11 +38,7 @@ NARROW_ROW_BYTES = 200  # the sorted box rows are about 31 bytes wide, a vector 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 def _read(

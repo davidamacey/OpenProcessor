@@ -8,29 +8,19 @@ by ``ix_item_state_photo_rank``, never on a sequential scan of the vector table 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
 import pytest
 from _site_plan import assert_plan, connect, run_real
-from _vector_world import WORLD_TABLES, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED
 
 from src.db.repos import vector_search
 from src.domain.embedding_spaces import Target
 
 
-if TYPE_CHECKING:
-    import psycopg
-
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 @pytest.fixture

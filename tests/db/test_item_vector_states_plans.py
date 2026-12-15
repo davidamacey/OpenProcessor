@@ -9,13 +9,12 @@ are the filter's own (a vector wins over a stale gap, a gap says why there is no
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
 from _site_plan import run_pg
-from _vector_world import WORLD_TABLES, World, _no_scan_of, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED, World, _no_scan_of
 
 from src.db.repos.item_vector_states import ItemSpace, states_in_spaces
 
@@ -27,11 +26,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 PAGE = 50

@@ -10,14 +10,13 @@ application calls.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
 
 import pytest
 import test_video_plans as video
 from _site_plan import assert_plan, plan_of, run_real
 from _storage_seed import analyser
+from _video_world import VIDEO_WORLD_SEED
 from fixtures.postgres import point_settings_at
-from fixtures.seed_cache import Seed
 
 from src.db.repos import (
     video_captions,
@@ -39,11 +38,7 @@ BIG = ('video_frames', 'video_captions', 'video_caption_text', 'library_videos',
 WHERE = ['s.trashed_at IS NULL', 'NOT s.locked']
 
 
-def _seed(conn: Any) -> dict[str, str]:
-    return video.seed_video_world(conn)
-
-
-PG_MODULE_OWN_SEED = Seed(_seed)
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 
 @pytest.fixture
