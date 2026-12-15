@@ -379,7 +379,7 @@ these cards share with a card of plans 22 to 24 is ordered in plan 23 section 4.
   that name the variable (the `docs-vs-code` hook is red while a page names a variable nothing reads). A hit in a
   file that an open lane owns (plan 23 section 4) is reported and waits for that lane. The docs lanes Q8a and Q8b
   start after these cards and keep their sentences.
-- **Revision numbers are reserved** (plan 23 section 2, migrations): E2 writes `0101`, E8 writes `0102`.
+- **Revision numbers are reserved** (plan 23 section 2, migrations): E2 writes `0102`, E8 writes `0103`.
 - **A new `scripts/lib/*.sh`** gets its line in `release-manifest.txt` and is loaded where it is used
   (plan 23 section 2: an installed product gets only the listed files).
 - **After the layout lane.** The repo layout lane (plan 26: compose overlays into `deploy/compose/`, the
