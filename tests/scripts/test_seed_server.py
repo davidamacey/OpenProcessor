@@ -153,7 +153,13 @@ def _settings(command: list[str]) -> dict[str, str]:
 
 def test_compose_service_shape() -> None:
     svc = _compose()['services']['seed-pg']
-    assert svc['restart'] == 'unless-stopped'
+    assert (
+        svc['restart'] == 'no'
+    )  # a crashed server is cleared by `make test-seed-server`, not restarted
+    assert (
+        svc['stop_signal'] == 'SIGINT'
+    )  # a fast shutdown, so a clean stop leaves no postmaster.pid
+    assert svc['stop_grace_period'] == '5m'
     assert svc['shm_size'] == '16gb'
     assert svc['healthcheck']['test'][0] in ('CMD', 'CMD-SHELL')
     assert 'pg_isready' in ' '.join(svc['healthcheck']['test'])
@@ -164,9 +170,11 @@ def test_compose_service_shape() -> None:
     assert svc['environment']['POSTGRES_USER'] == 'op_super'
 
 
-def test_compose_is_durable_and_otherwise_shares_the_worker_settings() -> None:
+def test_compose_is_non_durable_like_the_workers_and_keeps_synchronous_commit() -> None:
+    """fsync and full_page_writes off as on every worker server; synchronous_commit on, because with it off a
+    VACUUM after a bulk load cannot mark pages all-visible (the comment of ``postgres.SERVER_COMMAND``)."""
     mine = _settings(_compose()['services']['seed-pg']['command'])
     shared = _settings(postgres.SERVER_COMMAND)
-    durable = {'fsync': 'on', 'full_page_writes': 'on', 'synchronous_commit': 'on'}
+    non_durable = {'fsync': 'off', 'full_page_writes': 'off', 'synchronous_commit': 'on'}
     on_disk = {'max_wal_size': '32GB'}  # the per-worker servers keep their WAL in RAM
-    assert mine == {**shared, **durable, **on_disk}
+    assert mine == {**shared, **non_durable, **on_disk}

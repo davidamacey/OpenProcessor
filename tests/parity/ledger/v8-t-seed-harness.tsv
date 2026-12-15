@@ -1,0 +1,2 @@
+# Lane v8-t-seed-harness (plan 27, D1): the seed server runs without fsync and full_page_writes (owner question OQ-1, answered yes); its compose test says so and keeps the rest of the shared settings under the same assertion.
+tests/scripts/test_seed_server.py::test_compose_is_durable_and_otherwise_shares_the_worker_settings	python: tests/scripts/test_seed_server.py::test_compose_is_non_durable_like_the_workers_and_keeps_synchronous_commit

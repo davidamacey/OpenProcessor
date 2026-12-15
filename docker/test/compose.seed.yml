@@ -15,16 +15,27 @@
 #   OP_TEST_SEED_UID/GID   the developer's ids (`id -u`, `id -g`): the files belong to the developer.
 #   OP_TEST_SEED_SERVER_PORT (default 4620), POSTGRES_IMAGE (default the tag the fixture builds).
 #
-# * Unlike the per-worker test servers, this one is durable: fsync, full_page_writes and synchronous_commit
-#   are on, so a crash cannot leave a damaged seed in a cache that outlives the run. The rest of the
-#   settings are those of SERVER_COMMAND in tests/fixtures/postgres.py (a test compares them), but for
-#   max_wal_size: the per-worker servers keep their WAL in RAM and stay at 1GB; this one writes to the NVMe
-#   drive. At 1GB the round of 13 Dec 2026 (12 workers building seeds at once) checkpointed every 5 to 13 s
-#   ("checkpoints are occurring too frequently", 406 checkpoints in 58 min), and with full_page_writes on
-#   each checkpoint makes the next change of every page log the whole page again, so the builds wrote WAL
-#   and synced it without end and ran past the 400 s test timeout. max_wal_size is the soft limit of WAL
-#   between checkpoints (https://www.postgresql.org/docs/18/wal-configuration.html); a large one is what
-#   "Populating a Database" advises for bulk loads (https://www.postgresql.org/docs/18/populate.html).
+# * Non-durable, like the per-worker test servers: fsync and full_page_writes are off (the settings of
+#   "Non-Durable Settings", https://www.postgresql.org/docs/18/non-durability.html: "durability is still
+#   guaranteed in case of a crash of the database software; only an abrupt operating system crash creates a
+#   risk of data loss or corruption"). The cache is a database clone that is recreated on demand
+#   (https://www.postgresql.org/docs/18/runtime-config-wal.html: "a read-only database clone which gets
+#   recreated frequently"), and the cold builds on the durable server cost about 2.6 times a build with no
+#   fsync (plan 27, finding B1). The harness pays for that in one place: `make test-seed-server` empties the
+#   data folder when the server stopped without finishing its shutdown (a postmaster.pid left behind, see
+#   `fixtures.seed_server forget-unclean`), so a seed damaged by a host crash is never read. For that rule
+#   restart is "no" (after a reboot the server must not start on its own over files that may be damaged), and
+#   a stop is a fast shutdown (SIGINT) with five minutes to finish. synchronous_commit stays on: with it off
+#   a VACUUM right after a bulk load cannot mark pages all-visible and the plan tests that expect an
+#   index-only scan flake (tests/fixtures/postgres.py). The rest of the settings are those of SERVER_COMMAND
+#   in tests/fixtures/postgres.py (a test compares them), but for max_wal_size: the per-worker servers keep
+#   their WAL in RAM and stay at 1GB; this one writes to the NVMe drive. At 1GB the round of 13 Dec 2026 (12
+#   workers building seeds at once) checkpointed every 5 to 13 s ("checkpoints are occurring too
+#   frequently", 406 checkpoints in 58 min), and with full_page_writes on each checkpoint makes the next
+#   change of every page log the whole page again, so the builds wrote WAL and synced it without end and ran
+#   past the 400 s test timeout. max_wal_size is the soft limit of WAL between checkpoints
+#   (https://www.postgresql.org/docs/18/wal-configuration.html); a large one is what "Populating a Database"
+#   advises for bulk loads (https://www.postgresql.org/docs/18/populate.html).
 # * shm_size: PostgreSQL's dynamic shared memory is POSIX shared memory, /dev/shm in the container
 #   (dynamic_shared_memory_type, https://www.postgresql.org/docs/18/runtime-config-resource.html), and a
 #   parallel index build takes a segment of maintenance_work_mem (1GB) from it: pgvector asks for
@@ -39,7 +50,9 @@
 services:
   seed-pg:
     image: ${POSTGRES_IMAGE:-openprocessor-postgres:test}
-    restart: unless-stopped
+    restart: "no"
+    stop_signal: SIGINT
+    stop_grace_period: 5m
     user: "${OP_TEST_SEED_UID:?set by make test-seed-server}:${OP_TEST_SEED_GID:?set by make test-seed-server}"
     shm_size: 16gb
     environment:
@@ -49,9 +62,9 @@ services:
     command:
       - postgres
       - -c
-      - fsync=on
+      - fsync=off
       - -c
-      - full_page_writes=on
+      - full_page_writes=off
       - -c
       - synchronous_commit=on
       - -c
