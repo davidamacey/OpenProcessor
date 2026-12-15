@@ -22,6 +22,7 @@ from src.domain import export_words as words
 from src.services.library import zip_redaction
 from src.services.sharing import share_zip
 from src.services.sharing.guard import LinkPhotos
+from tests._fake_args import fake_job_context
 from tests.library._zip_world import PROJECT_KEY, Ctx, build_world, manifest_of, read_zip, res
 
 
@@ -87,7 +88,7 @@ class ShareJob:
 
     async def run(self) -> Any:
         ctx = Ctx({'link_id': str(LINK_ID), 'location': self.choice, 'n_photos': 4})
-        return await share_zip.run_share_zip(ctx)  # type: ignore[arg-type]
+        return await share_zip.run_share_zip(fake_job_context(ctx))
 
 
 @pytest.fixture

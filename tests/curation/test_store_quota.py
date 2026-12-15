@@ -13,6 +13,7 @@ import pytest
 from src.db.repos.photos import NewPhoto
 from src.services.accounts import quota
 from src.services.curation import ingest_index
+from tests._fake_args import fake_session
 
 
 STORED = 'store/projects/12/originals/ab/' + 'a' * 64
@@ -61,7 +62,7 @@ async def test_a_stored_original_past_the_quota_is_refused_and_not_inserted(
     seen['allow'] = lambda sizes: [i == 0 for i in range(len(sizes))]
     first, second = _photo(STORED + '1', 10), _photo(STORED + '2', 20)
     answer = await ingest_index.store_new_photos(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         uuid.uuid4(),
         12,
         [first, second],
@@ -78,7 +79,7 @@ async def test_a_folder_photo_is_never_asked_of_the_quota(seen: dict[str, Any]) 
     seen['allow'] = lambda sizes: [False] * len(sizes)
     folder = _photo(FOLDER, 10**12)
     answer = await ingest_index.store_new_photos(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         uuid.uuid4(),
         12,
         [folder],
@@ -95,7 +96,7 @@ async def test_a_caller_that_does_not_ask_for_the_quota_is_not_checked(
 ) -> None:
     seen['allow'] = lambda sizes: [False] * len(sizes)
     kept = _photo(STORED, 10)
-    answer = await ingest_index.store_new_photos(object(), uuid.uuid4(), 12, [kept])  # type: ignore[arg-type]
+    answer = await ingest_index.store_new_photos(fake_session(object()), uuid.uuid4(), 12, [kept])
     assert answer.over_quota == set()
     assert set(answer.stored) == {kept.image_id}
     assert seen['asked'] == []

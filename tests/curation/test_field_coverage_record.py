@@ -20,6 +20,7 @@ from src.services.curation import (
     strategy_registry,
     vlm_strategies,
 )
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import Probe, install
 
 
@@ -37,7 +38,7 @@ async def test_the_registry_serves_zero_none_and_the_exact_total(
     monkeypatch: pytest.MonkeyPatch, memory_settings: object
 ) -> None:
     probe = install(monkeypatch, {'cluster_score': False, 'detector_confidence': True}, total=4321)
-    registry = await strategy_registry.get_registry(None, PROJECT)  # type: ignore[arg-type]
+    registry = await strategy_registry.get_registry(fake_session(), PROJECT)
     by_id = {s['id']: s for s in registry['strategies'] if s['axis'] == 'sort'}
     assert by_id['representativeness']['field_coverage'] == 0  # confirmed absent: hidden
     assert by_id['detector_confidence:desc']['field_coverage'] is None  # present: not counted
@@ -64,14 +65,14 @@ async def test_no_serving_partition_or_primary_space_reaches_the_probe_as_absent
         return dict.fromkeys(fields)
 
     monkeypatch.setattr(field_coverage, 'fields_present', fields_present)
-    await field_coverage.field_coverage(None, PROJECT, frozenset({'cluster_score'}))  # type: ignore[arg-type]
+    await field_coverage.field_coverage(fake_session(), PROJECT, frozenset({'cluster_score'}))
     assert seen == {'partition_id': None, 'vector_field': None, 'vector_table': None}
 
 
 @pytest.mark.asyncio
 async def test_no_field_asked_runs_no_statement(monkeypatch: pytest.MonkeyPatch) -> None:
     probe: Probe = install(monkeypatch)
-    assert await field_coverage.field_coverage(None, PROJECT, frozenset()) == {}  # type: ignore[arg-type]
+    assert await field_coverage.field_coverage(fake_session(), PROJECT, frozenset()) == {}
     assert probe.asked == []
 
 

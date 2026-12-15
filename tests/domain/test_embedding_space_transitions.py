@@ -10,6 +10,7 @@ import pytest
 
 from src.domain.embedding_spaces import TRANSITIONS, EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import start
+from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
 
 
@@ -38,7 +39,7 @@ async def test_the_generic_build_still_refuses_a_retired_space(
     monkeypatch.setattr(start, 'project_tx', project_tx)
     with pytest.raises(EmbeddingSpaceError) as err:
         await start.build_again(
-            object(),  # type: ignore[arg-type]
+            fake_session(object()),
             PROJECT,
             object(),  # type: ignore[arg-type]
             target=Target.FRAME,

@@ -19,6 +19,7 @@ from src.config.project_context import current_project
 from src.db.repos import renders
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.render import stale, sweep
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def test_a_page_is_judged_with_two_reads_not_one_per_render(world: World) -> Non
     world.files = [_file(1), _file(2), _file(3)]
     world.members = {1: [10, 11, 12], 2: [10, 11, 12], 3: [10, 11]}
     world.eligible = {10, 11, 12}
-    found = asyncio.run(stale.stale_render_keys(None, PROJECT, ELIGIBILITY, world.files))  # type: ignore[arg-type]
+    found = asyncio.run(stale.stale_render_keys(fake_session(), PROJECT, ELIGIBILITY, world.files))
     assert found == {3}
     assert world.member_reads == [[1, 2, 3]]
     assert world.eligible_reads == [[1, 2, 3]]
@@ -124,7 +125,7 @@ def test_a_rule_added_after_a_render_is_found_through_the_members(world: World) 
     world.files = [_file(1), _file(2)]
     world.members = {1: [10, 11, 12], 2: [20, 21, 22]}
     world.eligible = {10, 11, 12, 20, 22}  # the new rule keeps photo 21 out
-    found = asyncio.run(stale.stale_render_keys(None, PROJECT, ELIGIBILITY, world.files))  # type: ignore[arg-type]
+    found = asyncio.run(stale.stale_render_keys(fake_session(), PROJECT, ELIGIBILITY, world.files))
     assert found == {2}
 
 
@@ -183,7 +184,7 @@ def test_the_sweep_deletes_the_file_of_a_stale_render_and_records_it(swept: Worl
     swept.files = [_file(1), _file(2), _file(3)]
     swept.members = {1: [10, 11, 12], 2: [10, 11], 3: [10, 11, 12]}
     swept.eligible = {10, 11, 12}
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result == {'scanned': 3, 'swept': 1}
     assert swept.deleted == ['projects/home/library/renders/2.mp4']
     assert swept.swept == [[2]]
@@ -193,7 +194,7 @@ def test_a_sweep_with_nothing_stale_deletes_and_records_nothing(swept: World) ->
     swept.files = [_file(1)]
     swept.members = {1: [10, 11, 12]}
     swept.eligible = {10, 11, 12}
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result == {'scanned': 1, 'swept': 0}
     assert swept.deleted == []
     assert swept.swept == []
@@ -206,7 +207,7 @@ def test_the_sweep_walks_pages_by_key_and_keeps_its_cursor(
     swept.files = [_file(k) for k in (1, 2, 3, 4, 5)]
     swept.members = {k: [10, 11, 12] for k in (1, 2, 3, 4, 5)}
     swept.eligible = {10, 11, 12}
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result['scanned'] == 5
     assert swept.checkpoints == [{'after': 2}, {'after': 4}, {'after': 5}]
 
@@ -215,7 +216,7 @@ def test_a_resumed_sweep_starts_after_its_checkpoint(swept: World) -> None:
     swept.files = [_file(1), _file(2), _file(3)]
     swept.members = {}
     swept.eligible = set()
-    result = asyncio.run(sweep.run(_ctx(swept, {'after': 2})))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept, {'after': 2}))))
     assert result == {'scanned': 1, 'swept': 1}
     assert swept.deleted == ['projects/home/library/renders/3.mp4']
 
@@ -227,5 +228,5 @@ def test_a_cancelled_sweep_stops_between_pages(
     swept.files = [_file(1), _file(2), _file(3)]
     swept.members = {}
     swept.cancel_after_pages = 1
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result['scanned'] == 1

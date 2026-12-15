@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_view_reads
 from src.services.library import exclusion_filters
 from src.services.library.exclusion_filters import ViewFilter
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ def _digest(monkeypatch: pytest.MonkeyPatch, fingerprint: list[tuple[int, int]] 
 
     monkeypatch.setattr(exclusion_filters, 'view_filter', view)
     monkeypatch.setattr(library_view_reads, 'rows_in_budget', rows)
-    return asyncio.run(exclusion_filters.view_digest(_Session(), PROJECT))  # type: ignore[arg-type]
+    return asyncio.run(exclusion_filters.view_digest(fake_session(_Session()), PROJECT))
 
 
 def test_the_digest_moves_when_what_the_rules_hide_moves(monkeypatch: pytest.MonkeyPatch) -> None:

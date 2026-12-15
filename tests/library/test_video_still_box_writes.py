@@ -15,6 +15,7 @@ import pytest
 from src.db.repos import video_frames, video_still_boxes
 from src.db.repos.video_frames import FrameWrite, WindowSpaces, WindowWrite, store_window
 from src.db.repos.video_still_boxes import BoxAnalysers, StillBoxWrite
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -82,7 +83,7 @@ def _run(
 ) -> None:
     async def run() -> None:
         await store_window(
-            _Session(log),  # type: ignore[arg-type]
+            fake_session(_Session(log)),
             PROJECT,
             7,
             PHOTO,

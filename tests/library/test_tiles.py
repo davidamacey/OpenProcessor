@@ -11,6 +11,7 @@ import pytest
 from src.db.queries.item_filter.scope import FilterScope
 from src.db.repos.library_tiles import TILES_SQL
 from src.services.library.tiles import tiles_for
+from tests._fake_args import fake_session
 
 
 def _row(key: int, **over: Any) -> dict[str, Any]:
@@ -72,7 +73,7 @@ SCOPE = FilterScope(project_id=uuid.uuid4(), location_policy='store')
 async def test_a_page_of_500_is_one_statement_in_input_order(bound_library) -> None:
     keys = list(range(500, 0, -1))
     session = _Session([_row(k) for k in keys])
-    tiles = await tiles_for(session, SCOPE, keys)  # type: ignore[arg-type]
+    tiles = await tiles_for(fake_session(session), SCOPE, keys)
     assert session.statements == [TILES_SQL]
     assert [t.image_id for t in tiles] == [uuid.UUID(int=k).hex for k in keys]
 
@@ -80,7 +81,7 @@ async def test_a_page_of_500_is_one_statement_in_input_order(bound_library) -> N
 @pytest.mark.asyncio
 async def test_no_keys_reads_nothing(bound_library) -> None:
     session = _Session([])
-    assert await tiles_for(session, SCOPE, []) == []  # type: ignore[arg-type]
+    assert await tiles_for(fake_session(session), SCOPE, []) == []
     assert session.statements == []
 
 
@@ -90,7 +91,7 @@ async def test_every_badge(bound_library) -> None:
         ('archived', 'hidden', 'trashed', 'located', 'edited', 'live', 'raw'), True
     )
     session = _Session([_row(1, **flags), _row(2)])
-    every, none = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
+    every, none = await tiles_for(fake_session(session), SCOPE, [1, 2])
     assert every.badges == ['archived', 'hidden', 'trashed', 'location', 'edited', 'live', 'raw']
     assert none.badges == []
 
@@ -99,7 +100,7 @@ async def test_every_badge(bound_library) -> None:
 async def test_a_drop_policy_serves_no_location_badge(bound_library) -> None:
     session = _Session([_row(1, located=True)])
     scope = FilterScope(project_id=SCOPE.project_id, location_policy='drop')
-    (tile,) = await tiles_for(session, scope, [1])  # type: ignore[arg-type]
+    (tile,) = await tiles_for(fake_session(session), scope, [1])
     assert 'location' not in tile.badges
 
 
@@ -108,7 +109,7 @@ async def test_alt_url_thumbhash_and_time(bound_library) -> None:
     session = _Session(
         [_row(1, locality='Lisbon', thumbhash=b'\x01\x02'), _row(2, taken_local=None)]
     )
-    placed, undated = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
+    placed, undated = await tiles_for(fake_session(session), SCOPE, [1, 2])
     assert placed.alt == 'Photo of June 14, 2019 at 6:22:05 PM in Lisbon'
     assert placed.thumbhash == 'AQI='
     assert placed.taken_local == '2019-06-14T18:22:05'
@@ -124,7 +125,7 @@ async def test_a_video_tile_has_its_kind_and_its_duration_in_seconds_and_words(
     bound_library,
 ) -> None:
     session = _Session([_row(1, media_kind='video', duration_s=62.4), _row(2)])
-    video, photo = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
+    video, photo = await tiles_for(fake_session(session), SCOPE, [1, 2])
 
     assert (video.media_kind, video.duration_s, video.duration_words) == ('video', 62.4, '1:02')
     assert (photo.media_kind, photo.duration_s, photo.duration_words) == ('photo', None, None)
@@ -135,7 +136,7 @@ async def test_a_tile_carries_its_preview_url_only_once_the_preview_is_ready(bou
     session = _Session(
         [_row(1, media_kind='video', preview_ready=True), _row(2, media_kind='video'), _row(3)]
     )
-    ready, waiting, photo = await tiles_for(session, SCOPE, [1, 2, 3])  # type: ignore[arg-type]
+    ready, waiting, photo = await tiles_for(fake_session(session), SCOPE, [1, 2, 3])
     assert ready.preview_url == (
         f'/curation/projects/{bound_library.slug}/library/videos/{uuid.UUID(int=1).hex}/preview'
     )

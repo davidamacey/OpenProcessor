@@ -25,6 +25,7 @@ from src.schemas.curation.privacy_display import RedactBox
 from src.services.privacy import outbound
 from src.services.privacy.redact_boxes import PhotoRedaction
 from src.services.sharing import views
+from tests._fake_args import fake_session
 
 
 pytestmark = pytest.mark.usefixtures('outbound_covers_on')
@@ -173,7 +174,7 @@ class Page:
 
     async def ask(self, keys: list[int] | None = None) -> dict[int, outbound.Copy]:
         return await outbound.page_copies(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             keys or [1, 2, 3, 4],
             'share',
@@ -272,7 +273,9 @@ async def test_a_page_of_more_than_the_jobs_cap_is_asked_for_in_jobs_of_that_cap
 
 @pytest.mark.asyncio
 async def test_a_zip_reads_the_state_and_makes_the_rows_but_starts_no_job(page: Page) -> None:
-    state = await outbound.page_state(None, PROJECT, [1, 2, 3, 4], 'share_file', create=True)  # type: ignore[arg-type]
+    state = await outbound.page_state(
+        fake_session(), PROJECT, [1, 2, 3, 4], 'share_file', create=True
+    )
     assert page.started == []  # the zip job makes the pictures itself
     assert state.pending == {1: 100, 2: 101}
     assert set(state.made) == {100, 101}
@@ -281,7 +284,7 @@ async def test_a_zip_reads_the_state_and_makes_the_rows_but_starts_no_job(page: 
 
 @pytest.mark.asyncio
 async def test_the_start_of_a_zip_creates_nothing(page: Page) -> None:
-    state = await outbound.page_state(None, PROJECT, [1, 2], 'share', create=False)  # type: ignore[arg-type]
+    state = await outbound.page_state(fake_session(), PROJECT, [1, 2], 'share', create=False)
     assert page.made == []
     assert state.pending == {}
     assert state.copies == {
@@ -293,6 +296,6 @@ async def test_the_start_of_a_zip_creates_nothing(page: Page) -> None:
 @pytest.mark.asyncio
 async def test_a_copy_left_pending_by_an_earlier_ask_is_one_the_zip_job_makes(page: Page) -> None:
     page.rows[(1, page.digest_of(1))] = _row(1, page.digest_of(1), 'pending', 5)
-    state = await outbound.page_state(None, PROJECT, [1], 'share', create=True)  # type: ignore[arg-type]
+    state = await outbound.page_state(fake_session(), PROJECT, [1], 'share', create=True)
     assert state.pending == {1: 5}
     assert state.made == ()

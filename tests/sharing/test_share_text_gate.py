@@ -22,6 +22,7 @@ from src.db.repos.privacy_policies import PolicyRow
 from src.domain.privacy_display import PrivacyRowError, PrivacyValues
 from src.schemas.curation import sharing_reads
 from src.services.sharing import views
+from tests._fake_args import fake_session
 
 
 READING = 'AB 12 CD'
@@ -61,7 +62,7 @@ async def test_a_share_with_the_switch_on_and_the_default_row_still_serves_the_t
     monkeypatch: pytest.MonkeyPatch, row: PolicyRow | None
 ) -> None:
     _stub(monkeypatch, row)
-    assert await views.shared_plate_text(None, _scope(switch=True), 7) == [READING]  # type: ignore[arg-type]
+    assert await views.shared_plate_text(fake_session(), _scope(switch=True), 7) == [READING]
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,7 @@ async def test_a_share_whose_plate_action_covers_serves_no_text_whatever_its_swi
     monkeypatch: pytest.MonkeyPatch, outbound_covers_on: None, action: str
 ) -> None:
     _stub(monkeypatch, _row(plate_shares=action))
-    assert await views.shared_plate_text(None, _scope(switch=True), 7) == []  # type: ignore[arg-type]
+    assert await views.shared_plate_text(fake_session(), _scope(switch=True), 7) == []
 
 
 @pytest.mark.asyncio
@@ -79,7 +80,7 @@ async def test_a_stored_plate_action_that_covers_holds_back_no_text_while_the_sw
     monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
     _stub(monkeypatch, _row(plate_shares=action))
-    assert await views.shared_plate_text(None, _scope(switch=True), 7) == [READING]  # type: ignore[arg-type]
+    assert await views.shared_plate_text(fake_session(), _scope(switch=True), 7) == [READING]
 
 
 @pytest.mark.asyncio
@@ -87,7 +88,7 @@ async def test_the_shares_own_plate_text_switch_still_holds_the_text_back_while_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub(monkeypatch, _row(plate_shares='hide'))
-    assert await views.shared_plate_text(None, _scope(switch=False), 7) == []  # type: ignore[arg-type]
+    assert await views.shared_plate_text(fake_session(), _scope(switch=False), 7) == []
 
 
 @pytest.mark.asyncio
@@ -95,7 +96,7 @@ async def test_the_plate_action_of_the_other_surfaces_does_not_hold_back_the_tex
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub(monkeypatch, _row(plate_in_app='hide', plate_exports='hide', face_shares='hide'))
-    assert await views.shared_plate_text(None, _scope(switch=True), 7) == [READING]  # type: ignore[arg-type]
+    assert await views.shared_plate_text(fake_session(), _scope(switch=True), 7) == [READING]
 
 
 @pytest.mark.asyncio
@@ -104,7 +105,7 @@ async def test_a_privacy_row_that_does_not_parse_refuses_the_read_instead_of_ser
 ) -> None:
     _stub(monkeypatch, PrivacyRowError('plate_shares: bad'))
     with pytest.raises(PrivacyRowError):
-        await views.shared_plate_text(None, _scope(switch=True), 7)  # type: ignore[arg-type]
+        await views.shared_plate_text(fake_session(), _scope(switch=True), 7)
 
 
 @pytest.mark.asyncio

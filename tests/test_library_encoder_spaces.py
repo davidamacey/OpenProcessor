@@ -21,6 +21,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.embedding_spaces.catalog import load_catalog
 from src.services.projects import store
 from src.services.projects.records import new_project_for
+from tests._fake_args import fake_session
 
 
 class _Session:
@@ -71,7 +72,7 @@ def created(monkeypatch: pytest.MonkeyPatch) -> list[spaces_repo.NewSpace]:
 
 def _create(kind: str) -> None:
     new = new_project_for('shots', display_name='Shots', kind=kind)
-    asyncio.run(store.create_with_default_spaces(_Session(), new))  # type: ignore[arg-type]
+    asyncio.run(store.create_with_default_spaces(fake_session(_Session()), new))
 
 
 def _spaces(created: list[spaces_repo.NewSpace]) -> dict[Target, str]:

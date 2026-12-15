@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from src.config.library_plates import PLATE_VEHICLE_MIN_PX, VEHICLE_CLASSES
 from src.routers.curation import library_plate_text as routes
 from src.services.library import plate_text_estimate as estimate, plate_text_remove as remove
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=5)
@@ -44,7 +45,7 @@ async def test_the_estimate_counts_the_photos_with_a_vehicle_the_pass_would_sear
 
     monkeypatch.setattr(estimate, 'project_tx', _tx)
     monkeypatch.setattr(estimate.repo, 'photos_with_vehicles', count)
-    answer = await estimate.estimate(SimpleNamespace(), PROJECT)  # type: ignore[arg-type]
+    answer = await estimate.estimate(fake_session(SimpleNamespace()), PROJECT)
     assert (answer.photos, answer.sentence.startswith('41 photos hold')) == (41, True)
     assert asked == {
         'project': PROJECT,
@@ -75,7 +76,7 @@ async def test_removing_the_text_while_reading_is_on_is_refused_and_starts_nothi
 ) -> None:
     started = _remove_with(monkeypatch, 'raw')
     with pytest.raises(remove.StillOnError):
-        await remove.remove_all(SimpleNamespace(), PROJECT)  # type: ignore[arg-type]
+        await remove.remove_all(fake_session(SimpleNamespace()), PROJECT)
     assert started == []
 
 
@@ -84,7 +85,7 @@ async def test_removing_the_text_while_reading_is_off_starts_the_purge_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     started = _remove_with(monkeypatch, 'off')
-    answer = await remove.remove_all(SimpleNamespace(), PROJECT)  # type: ignore[arg-type]
+    answer = await remove.remove_all(fake_session(SimpleNamespace()), PROJECT)
     assert answer.job_id == str(uuid.UUID(int=9))
     assert [(k, p) for k, p, _ in started] == [('plate_text_purge', PROJECT)]
 
@@ -99,7 +100,7 @@ async def test_the_purge_route_answers_409_plate_text_still_on(
     monkeypatch.setattr(routes.plate_text_remove, 'remove_all', still_on)
     monkeypatch.setattr(routes, 'current_project_id', lambda: PROJECT)
     with pytest.raises(HTTPException) as caught:
-        await routes.post_plate_text_purge(SimpleNamespace())  # type: ignore[arg-type]
+        await routes.post_plate_text_purge(fake_session(SimpleNamespace()))
     assert caught.value.status_code == 409
     assert caught.value.detail['error'] == 'plate_text_still_on'  # type: ignore[index]
 

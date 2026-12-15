@@ -24,6 +24,7 @@ from src.domain import job_states
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_labeler_lookup import LOOKUP_QUESTION, LOOKUP_SYSTEM
 from src.services.library import lookup, settings
+from tests._fake_args import fake_job_context, fake_session
 
 
 JPEG = b'\xff\xd8\xff\xe0 the preview \xff\xd9'
@@ -131,7 +132,7 @@ async def test_the_request_holds_one_picture_and_the_fixed_question_only(
     endpoint = Endpoint(url)
     _use(monkeypatch, endpoint)
 
-    result = await lookup.run_lookup_job(_job(monkeypatch))  # type: ignore[arg-type]
+    result = await lookup.run_lookup_job(fake_job_context(_job(monkeypatch)))
 
     assert result == {'answer': f'Red fox ({CANARY})', 'model_label': 'Qwen/Test'}
     [body] = endpoint.seen
@@ -167,7 +168,7 @@ async def test_the_picture_sent_is_a_jpeg_of_at_most_1024_px_on_its_long_side(
     monkeypatch.setattr(lookup, 'crop_store_key', key)
     monkeypatch.setattr(lookup, 'derived_bytes', lambda _key: JPEG)
 
-    await lookup.run_lookup_job(job)  # type: ignore[arg-type]
+    await lookup.run_lookup_job(fake_job_context(job))
 
     assert asked == [((0.0, 0.0, 1.0, 1.0), {'max_side': 1024})]
     [body] = endpoint.seen
@@ -199,13 +200,13 @@ async def test_another_machine_gets_no_picture_and_the_route_answers_409(
     _use(monkeypatch, endpoint)
 
     with pytest.raises(RequestRejectedError) as refused:
-        await lookup.start_lookup(None, PROJECT, IMAGE_ID)  # type: ignore[arg-type]
+        await lookup.start_lookup(fake_session(), PROJECT, IMAGE_ID)
     assert refused.value.status_code == 409
     assert refused.value.detail['error'] == 'vlm_external_not_acknowledged'
     assert refused.value.detail['message'] == WORDS['refused']
     assert await settings_available(endpoint) is False
 
-    assert await lookup.run_lookup_job(_job(monkeypatch)) == {  # type: ignore[arg-type]
+    assert await lookup.run_lookup_job(fake_job_context(_job(monkeypatch))) == {
         'answer': None,
         'model_label': None,
     }
@@ -226,7 +227,7 @@ async def test_a_service_of_this_stack_is_on_this_host(
     dns['vlm'] = ['172.20.0.9']
     _use(monkeypatch, Endpoint('http://vlm:8000/v1'))
 
-    ref = await lookup.start_lookup(None, PROJECT, IMAGE_ID)  # type: ignore[arg-type]
+    ref = await lookup.start_lookup(fake_session(), PROJECT, IMAGE_ID)
 
     assert (ref.kind, ref.label) == ('library_lookup', WORDS['job_label'])
     assert started[0]['params'] == {'image_id': IMAGE_ID}
@@ -239,7 +240,7 @@ async def test_no_active_endpoint_is_refused_with_the_served_sentence(
     _use(monkeypatch, None)
 
     with pytest.raises(RequestRejectedError) as refused:
-        await lookup.start_lookup(None, PROJECT, IMAGE_ID)  # type: ignore[arg-type]
+        await lookup.start_lookup(fake_session(), PROJECT, IMAGE_ID)
     assert refused.value.detail['error'] == 'vlm_not_configured'
     assert refused.value.detail['message'] == WORDS['unavailable']
     assert started == []
@@ -258,7 +259,7 @@ async def test_no_log_line_holds_the_answer(
     caplog.set_level('DEBUG')
     _use(monkeypatch, Endpoint('http://127.0.0.1:8000/v1'))
 
-    await lookup.run_lookup_job(_job(monkeypatch))  # type: ignore[arg-type]
+    await lookup.run_lookup_job(fake_job_context(_job(monkeypatch)))
 
     shown = capsys.readouterr()
     logged = caplog.text + shown.out + shown.err
@@ -279,7 +280,7 @@ async def test_a_failure_after_the_model_answered_carries_no_part_of_the_answer(
 
     monkeypatch.setattr(lookup, '_log', failing)
     with pytest.raises(RuntimeError) as failure:
-        await lookup.run_lookup_job(ctx)  # type: ignore[arg-type]
+        await lookup.run_lookup_job(fake_job_context(ctx))
     assert CANARY not in str(failure.value)
     assert 'Red fox' not in str(failure.value)
 
@@ -290,7 +291,7 @@ async def test_a_reply_that_is_not_an_object_is_a_label_with_no_answer(
 ) -> None:
     _use(monkeypatch, Endpoint('http://127.0.0.1:8000/v1', reply='[1, 2]'))
 
-    result = await lookup.run_lookup_job(_job(monkeypatch))  # type: ignore[arg-type]
+    result = await lookup.run_lookup_job(fake_job_context(_job(monkeypatch)))
 
     assert result == {'answer': None, 'model_label': 'Qwen/Test'}
 
@@ -420,7 +421,9 @@ async def test_the_answer_is_in_the_job_row_for_the_hour_and_nowhere_else(
     async with bound(world), async_session_factory()() as session:
         ref = await lookup.start_lookup(session, project, image_id)
     result = await lookup.run_lookup_job(
-        types.SimpleNamespace(job_id=uuid.UUID(ref.id), params={'image_id': image_id})  # type: ignore[arg-type]
+        fake_job_context(
+            types.SimpleNamespace(job_id=uuid.UUID(ref.id), params={'image_id': image_id})
+        )
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('SET session_replication_role = replica')  # the runtime's own terminal write

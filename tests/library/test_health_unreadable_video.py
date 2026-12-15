@@ -12,6 +12,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.domain import health_words
 from src.domain.video_words import REFUSAL_WORDS
 from src.services.library import health_report as hr
+from tests._fake_args import fake_job_context
 
 
 def _read(width: int | None, height: int | None) -> Any:
@@ -97,7 +98,9 @@ async def test_a_video_the_source_does_not_list_and_the_library_refused_is_found
     monkeypatch.setattr(hr, 'get_photo_path_client', lambda: object())
     root = hr.RootReading('set', base, tmp_path, 'source-id')
     ctx = FakeJobContext()
-    found = await hr._refused_videos(ctx, ctx.project_id, root, {f'{base}already.mp4'})  # type: ignore[arg-type]
+    found = await hr._refused_videos(
+        fake_job_context(ctx), ctx.project_id, root, {f'{base}already.mp4'}
+    )
     assert found == [hr.UnknownFile(f'{base}no_moov.mp4', False, 'video_unreadable')]
     # the held, quarantined, skipped and still-settling files were never read
     assert [k for k, _ in asked[0]] == [f'{base}fine.mp4', f'{base}no_moov.mp4']

@@ -19,6 +19,7 @@ from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 from src.db.repos.privacy_policies import PolicyRow
 from src.services.curation import plate_text_mode as hook, region_text_search as search
 from src.services.record import context as record_context
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -64,7 +65,9 @@ async def test_a_text_search_in_a_library_is_refused_while_the_mode_is_off(
     _policy(monkeypatch, 'off')
     _project(monkeypatch, library=True)
     with pytest.raises(hook.PlateTextOffError):
-        await search.resolve_box_text(object(), PROJECT, 'AB12CD', 'exact', NEUTRAL_REGION_PROFILE)  # type: ignore[arg-type]
+        await search.resolve_box_text(
+            fake_session(object()), PROJECT, 'AB12CD', 'exact', NEUTRAL_REGION_PROFILE
+        )
 
 
 @pytest.mark.asyncio
@@ -74,7 +77,9 @@ async def test_a_workspace_whose_active_profile_marks_plate_text_is_refused_whil
     _policy(monkeypatch, 'off')
     _project(monkeypatch, library=False, active=MARKED)
     with pytest.raises(hook.PlateTextOffError):
-        await search.resolve_box_text(object(), PROJECT, 'AB12CD', 'exact', NEUTRAL_REGION_PROFILE)  # type: ignore[arg-type]
+        await search.resolve_box_text(
+            fake_session(object()), PROJECT, 'AB12CD', 'exact', NEUTRAL_REGION_PROFILE
+        )
 
 
 @pytest.mark.asyncio
@@ -84,7 +89,7 @@ async def test_a_workspace_whose_active_profile_is_ordinary_text_is_not_gated(
     _policy(monkeypatch, 'off')
     _project(monkeypatch, library=False, active=NEUTRAL_REGION_PROFILE)
     resolved = await search.resolve_box_text(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         'AB12CD',
         'exact',

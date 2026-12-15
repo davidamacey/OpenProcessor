@@ -24,6 +24,7 @@ from src.services.curation.ingest_index import index_items
 from src.services.curation.ingest_objects import VideoStillOrigin
 from src.services.curation.ingest_rerun import Replaces, delete_replaced
 from src.services.curation.item_doc import DetectedItem
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -132,7 +133,7 @@ async def test_a_resend_replaces_the_detections_of_the_origins_analysers_and_of_
     monkeypatch.setattr(ingest_rerun, 'analyser_ids_of_kind', of_kind)
     monkeypatch.setattr(ingest_rerun, 'delete_detections', delete_detections)
     await delete_replaced(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         [],
         {Replaces(video_still=(71, 72)): [5, 6], Replaces(): [9]},
     )

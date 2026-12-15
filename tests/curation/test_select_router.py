@@ -31,6 +31,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.curation.selection.pool_fetch import PoolRead
+from tests._fake_args import fake_session
 
 
 class _Client(TestClient):
@@ -211,7 +212,7 @@ async def test_compute_diverse_order_disabled_returns_none_without_any_read(
 
     monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
     record = _fake_record(monkeypatch, _orthonormal_pool(5))
-    assert await compute_diverse_order(None, PROJECT, _where()) is None  # type: ignore[arg-type]
+    assert await compute_diverse_order(fake_session(), PROJECT, _where()) is None
     assert record.reads == 0
 
 
@@ -224,7 +225,7 @@ async def test_compute_diverse_order_returns_full_ranking_when_enabled_and_small
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     pool = _orthonormal_pool(6)
     _fake_record(monkeypatch, pool)
-    result = await compute_diverse_order(None, PROJECT, _where())  # type: ignore[arg-type]
+    result = await compute_diverse_order(fake_session(), PROJECT, _where())
     assert result is not None
     assert set(result) == {cid for cid, _ in pool}
     assert len(result) == 6
@@ -244,7 +245,7 @@ async def test_compute_diverse_order_falls_back_above_inline_cap(
     # sync_max_ops=4 -> isqrt(4) == 2 -> the inline cap is 2 rows; a pool of 5 is truncated.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '4')
     record = _fake_record(monkeypatch, _orthonormal_pool(5))
-    assert await compute_diverse_order(None, PROJECT, _where()) is None  # type: ignore[arg-type]
+    assert await compute_diverse_order(fake_session(), PROJECT, _where()) is None
     assert record.caps == [2]
 
 
@@ -256,7 +257,7 @@ async def test_compute_diverse_order_empty_pool_returns_empty_list(
 
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     _fake_record(monkeypatch, [])
-    assert await compute_diverse_order(None, PROJECT, _where()) == []  # type: ignore[arg-type]
+    assert await compute_diverse_order(fake_session(), PROJECT, _where()) == []
 
 
 @pytest.mark.asyncio
@@ -272,18 +273,18 @@ async def test_compute_diverse_order_cache_hits_when_k_caps_the_order(
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     record = _fake_record(monkeypatch, _orthonormal_pool(6))
 
-    first = await compute_diverse_order(None, PROJECT, _where(), current_count=6, k=2)  # type: ignore[arg-type]
+    first = await compute_diverse_order(fake_session(), PROJECT, _where(), current_count=6, k=2)
     assert first is not None
     assert len(first) == 2
     assert record.reads == 1
 
-    second = await compute_diverse_order(None, PROJECT, _where(), current_count=6, k=2)  # type: ignore[arg-type]
+    second = await compute_diverse_order(fake_session(), PROJECT, _where(), current_count=6, k=2)
     assert second == first
     assert record.reads == 1  # the second call hit the cache instead of reading the pool again
 
     # Another filter, another count: a read, not a stale answer.
-    await compute_diverse_order(None, PROJECT, _where(2), current_count=6, k=2)  # type: ignore[arg-type]
-    await compute_diverse_order(None, PROJECT, _where(), current_count=7, k=2)  # type: ignore[arg-type]
+    await compute_diverse_order(fake_session(), PROJECT, _where(2), current_count=6, k=2)
+    await compute_diverse_order(fake_session(), PROJECT, _where(), current_count=7, k=2)
     assert record.reads == 3
 
 

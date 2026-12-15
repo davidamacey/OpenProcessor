@@ -11,6 +11,7 @@ import pytest
 from src.db.repos.redact_box_reads import TrackRow, VideoRow
 from src.domain.redaction_track import BestStill
 from src.services.privacy import redact_boxes as service
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -68,7 +69,7 @@ def _video(reads: Reads, key: int = 7) -> None:
 
 @pytest.mark.asyncio
 async def test_show_serves_no_box_and_reads_nothing(reads: Reads) -> None:
-    got = await service.redact_for_frames(None, PROJECT, [(7, 2.0)], {})  # type: ignore[arg-type]
+    got = await service.redact_for_frames(fake_session(), PROJECT, [(7, 2.0)], {})
     assert got == {(7, 2.0): service.PhotoRedaction()}
     assert reads.asked == []
 
@@ -124,7 +125,7 @@ async def test_a_frame_is_pending_until_the_analyses_are_done(reads: Reads) -> N
 async def test_a_frame_whose_tracks_lack_their_sample_boxes_is_pending(reads: Reads) -> None:
     _video(reads)
     reads.tracks = {(7, 2.0): [TrackRow(7, 1, None, None)]}
-    got = await service.redact_for_frames(None, PROJECT, [(7, 2.0)], {'plate': 'blur'})  # type: ignore[arg-type]
+    got = await service.redact_for_frames(fake_session(), PROJECT, [(7, 2.0)], {'plate': 'blur'})
     assert got[(7, 2.0)].pending
 
 
@@ -133,7 +134,9 @@ async def test_only_the_asked_subjects_are_read(reads: Reads) -> None:
     _video(reads)
     reads.states[7] = {'face_detector': 'done'}
     reads.faces = {(7, 2.0): [(0.4, 0.4, 0.6, 0.6)]}
-    got = (await service.redact_for_frames(None, PROJECT, [(7, 2.0)], {'face': 'blur'}))[(7, 2.0)]  # type: ignore[arg-type]
+    got = (await service.redact_for_frames(fake_session(), PROJECT, [(7, 2.0)], {'face': 'blur'}))[
+        (7, 2.0)
+    ]
     assert [b.kind for b in got.boxes] == ['face']
     assert not got.pending
     assert 'frame_tracks_at' not in [n for n, _ in reads.asked]

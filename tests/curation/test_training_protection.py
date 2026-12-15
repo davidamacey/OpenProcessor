@@ -16,6 +16,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.services.curation import training_protection as svc
 from src.services.curation.dataset_import import undo
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -50,20 +51,20 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
 async def test_more_than_the_cap_is_a_value_error_before_any_statement(reads: Reads) -> None:
     too_many = [f'{i:032x}' for i in range(svc.MAX_PROTECTION_IDS + 1)]
     with pytest.raises(ValueError, match='at most 1000'):
-        await svc.protected_by_models(None, PROJECT, too_many)  # type: ignore[arg-type]
+        await svc.protected_by_models(fake_session(), PROJECT, too_many)
     assert reads.calls == []
 
 
 @pytest.mark.asyncio
 async def test_the_cap_itself_is_accepted(reads: Reads) -> None:
     ids = [f'{i:032x}' for i in range(svc.MAX_PROTECTION_IDS)]
-    await svc.protected_by_models(None, PROJECT, ids)  # type: ignore[arg-type]
+    await svc.protected_by_models(fake_session(), PROJECT, ids)
     assert reads.calls == ['keys', 'models']
 
 
 @pytest.mark.asyncio
 async def test_only_the_photos_a_model_saw_come_back_by_image_id(reads: Reads) -> None:
-    got = await svc.protected_by_models(None, PROJECT, ['a' * 32, 'b' * 32])  # type: ignore[arg-type]
+    got = await svc.protected_by_models(fake_session(), PROJECT, ['a' * 32, 'b' * 32])
     assert got == {'b' * 32: 'old-model'}
 
 
@@ -74,7 +75,7 @@ async def test_a_database_error_propagates(monkeypatch: pytest.MonkeyPatch, read
 
     monkeypatch.setattr(svc, 'models_protecting', broken)
     with pytest.raises(ConnectionError):
-        await svc.protected_by_models(None, PROJECT, ['a' * 32])  # type: ignore[arg-type]
+        await svc.protected_by_models(fake_session(), PROJECT, ['a' * 32])
 
 
 def test_the_sentence_for_one_model() -> None:

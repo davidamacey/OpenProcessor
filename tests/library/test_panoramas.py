@@ -11,6 +11,7 @@ import pytest
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.scope import FilterScope
 from src.services.library.tiles import tiles_for
+from tests._fake_args import fake_session
 
 
 def _row(key: int, **over: Any) -> dict[str, Any]:
@@ -47,7 +48,7 @@ SCOPE = FilterScope(project_id=uuid.uuid4(), location_policy='store')
 
 
 async def _tile(bound_library: Any, **over: Any) -> Any:
-    (tile,) = await tiles_for(_Session([_row(1, **over)]), SCOPE, [1])  # type: ignore[arg-type]
+    (tile,) = await tiles_for(fake_session(_Session([_row(1, **over)])), SCOPE, [1])
     return tile
 
 
@@ -80,7 +81,7 @@ async def test_a_refused_motion_photo_is_served_with_its_sentence_and_others_wit
         return answers[key]
 
     monkeypatch.setattr(photo_detail.reads, 'motion_reason', reason)
-    got = [await photo_detail.motion_of(None, k) for k in answers]  # type: ignore[arg-type]
+    got = [await photo_detail.motion_of(fake_session(), k) for k in answers]
     assert got == [
         PhotoMotion(code='no_ftyp', note=REFUSAL_NOTES['no_ftyp']),
         None,

@@ -24,6 +24,7 @@ from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts, probe_specs
 from src.services.library.video import ffmpeg, gpu_media, job_common, transcode
+from tests._fake_args import fake_job_context
 
 
 def facts(**overrides: Any) -> VideoFacts:
@@ -308,7 +309,7 @@ def test_progress_writes_are_throttled_to_one_per_five_seconds(
             return False
 
     async def go() -> None:
-        progress = job_common.Progress(Ctx(), 1, lambda seconds: (seconds, 7))  # type: ignore[arg-type]
+        progress = job_common.Progress(fake_job_context(Ctx()), 1, lambda seconds: (seconds, 7))
 
         async def fake(ready_s: float, size_bytes: int) -> bool:
             written.append((ready_s, size_bytes))

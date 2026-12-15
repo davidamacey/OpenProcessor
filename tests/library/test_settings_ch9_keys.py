@@ -10,6 +10,7 @@ from src.core.exceptions import RequestRejectedError
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch
 from src.services.library import settings
 from src.services.system_capabilities import PlateTextStatus
+from tests._fake_args import fake_session
 
 
 def _patch(**fields: object) -> LibrarySettingsPatch:
@@ -122,7 +123,7 @@ async def test_the_settings_serve_whether_the_deployment_has_faces_on(
     monkeypatch.setattr(settings, 'home_inferred', no_home)
     monkeypatch.setattr(settings, '_plate_reading', served_reading)
     wire = await settings._wire(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         uuid.uuid4(),
         settings.values_of({'faces_enabled': True}),
         plates=PlateTextStatus(True, None, 'ok', 'pair'),

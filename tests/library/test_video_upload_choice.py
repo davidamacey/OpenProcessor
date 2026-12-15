@@ -23,6 +23,7 @@ from src.services.library.video import upload_choice, uploads
 from src.services.library.video.analyse_choice import ChoiceInputs
 from src.services.library.video.register import Registered
 from src.services.library.video.upload_choice import file_choice_document
+from tests._fake_args import fake_session
 
 
 DEFAULT = 'yolo26_small_trt'
@@ -187,5 +188,5 @@ async def test_a_registered_video_stores_its_own_choice_through_the_one_writer(
         Registered('k3', 'registered', photo_key=13),
         Registered('k4', 'duplicate', image_id='x'),
     ]
-    await uploads._store_requested_choices(None, list(zip(videos, answers, strict=True)))  # type: ignore[arg-type]
+    await uploads._store_requested_choices(fake_session(), list(zip(videos, answers, strict=True)))
     assert written == [([11, 13], own)]

@@ -13,6 +13,7 @@ from src.db.repos.redact_box_reads import TrackRow, VideoRow
 from src.domain.privacy_display import Action, PrivacyValues
 from src.domain.redaction_track import BestStill
 from src.services.privacy import redact_boxes as service
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -75,7 +76,7 @@ STYLES = {'face': 'blur', 'plate': 'cover'}
 
 @pytest.mark.asyncio
 async def test_show_serves_no_box_and_reads_nothing(reads: Reads) -> None:
-    got = await service.redact_for_photos(None, PROJECT, [1, 2], {})  # type: ignore[arg-type]
+    got = await service.redact_for_photos(fake_session(), PROJECT, [1, 2], {})
     assert got == {1: service.PhotoRedaction(), 2: service.PhotoRedaction()}
     assert reads.asked == []
 
@@ -98,7 +99,7 @@ async def test_blur_and_hide_serve_boxes_grown_by_a_tenth_with_their_style(reads
 async def test_only_the_asked_subjects_are_read(reads: Reads) -> None:
     reads.states = {1: {'face_detector': 'done'}}
     reads.faces = {1: [(0.4, 0.4, 0.6, 0.6)]}
-    got = (await service.redact_for_photos(None, PROJECT, [1], {'face': 'blur'}))[1]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [1], {'face': 'blur'}))[1]
     assert [b.kind for b in got.boxes] == ['face']
     assert 'photo_plates' not in reads.asked
 
@@ -160,7 +161,7 @@ async def test_a_searched_vehicle_with_no_plate_is_not_covered_but_a_small_one_i
         55: BestStill((0.1, 0.1, 0.9, 0.9), ()),
         56: BestStill((0.1, 0.1, 0.15, 0.15), ()),
     }
-    got = (await service.redact_for_photos(None, PROJECT, [7], {'plate': 'blur'}))[7]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [7], {'plate': 'blur'}))[7]
     assert len(got.boxes) == 1
     assert got.boxes[0].box[2] < 0.2
 
@@ -170,7 +171,7 @@ async def test_a_video_whose_tracks_lack_their_sample_boxes_is_pending(reads: Re
     reads.videos = {7: VideoRow(2.0, 2.0, (1920, 1080))}
     reads.states = {7: dict(VIDEO_DONE)}
     reads.tracks = [TrackRow(7, 1, None, None)]
-    got = (await service.redact_for_photos(None, PROJECT, [7], {'plate': 'blur'}))[7]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [7], {'plate': 'blur'}))[7]
     assert got.pending
 
 
@@ -207,26 +208,26 @@ def library(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_project_with_no_row_or_all_show_draws_nothing_and_reads_no_settings(
     library: dict[str, Any],
 ) -> None:
-    assert await service.surface_styles(None, PROJECT) == {}  # type: ignore[arg-type]
+    assert await service.surface_styles(fake_session(), PROJECT) == {}
     library['row'] = _row()
-    assert await service.surface_styles(None, PROJECT) == {}  # type: ignore[arg-type]
+    assert await service.surface_styles(fake_session(), PROJECT) == {}
     assert library['settings_read'] == 0
 
 
 @pytest.mark.asyncio
 async def test_hide_is_served_as_a_cover_and_a_surface_is_its_own(library: dict[str, Any]) -> None:
     library['row'] = _row(face_in_app='hide', plate_shares='blur')
-    assert await service.surface_styles(None, PROJECT) == {'face': 'cover'}  # type: ignore[arg-type]
-    assert await service.surface_styles(None, PROJECT, 'shares') == {'plate': 'blur'}  # type: ignore[arg-type]
+    assert await service.surface_styles(fake_session(), PROJECT) == {'face': 'cover'}
+    assert await service.surface_styles(fake_session(), PROJECT, 'shares') == {'plate': 'blur'}
 
 
 @pytest.mark.asyncio
 async def test_a_subject_whose_feature_is_off_is_not_drawn_over(library: dict[str, Any]) -> None:
     library['row'] = _row(face_in_app='blur', plate_in_app='blur')
     library['faces_on'] = False
-    assert await service.surface_styles(None, PROJECT) == {'plate': 'blur'}  # type: ignore[arg-type]
+    assert await service.surface_styles(fake_session(), PROJECT) == {'plate': 'blur'}
     library['row'] = SimpleNamespace(
         plate_mode='off', actions=PrivacyValues(face_in_app='blur', plate_in_app='blur')
     )
     library['faces_on'] = True
-    assert await service.surface_styles(None, PROJECT) == {'face': 'blur'}  # type: ignore[arg-type]
+    assert await service.surface_styles(fake_session(), PROJECT) == {'face': 'blur'}

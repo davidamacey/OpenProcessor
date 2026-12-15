@@ -24,6 +24,7 @@ from src.domain import phone_processing
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.periodic import phone_upload_drain, runner
 from src.services.phone import upload_process
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -258,7 +259,7 @@ def test_the_whole_job_runs_real_rows_with_a_fake_engine(
         assert originals[0].image_id is not None
         await _accept(project, _new(9, 'motion', originals[0].image_id, 'waiting'))
         monkeypatch.setattr(upload_process, '_record_member', _stored_member)
-        result = await upload_process.run_job(Ctx())  # type: ignore[arg-type]
+        result = await upload_process.run_job(fake_job_context(Ctx()))
         assert result == {'processed': 6}
         assert await _rows(project) == {}
 

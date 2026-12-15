@@ -24,6 +24,7 @@ from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_curate import ExclusionRuleCreate, ExclusionRulePatch
 from src.services.curation import location_policy_store as store
 from src.services.library import exclusions, query
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -112,11 +113,13 @@ def test_a_place_rule_is_not_made_or_enabled_under_drop(monkeypatch: pytest.Monk
     calls = _stub_rules(monkeypatch, 'drop')
     with pytest.raises(RequestRejectedError) as made:
         asyncio.run(
-            exclusions.create_rule(None, PROJECT, ExclusionRuleCreate.model_validate(PLACE))  # type: ignore[arg-type]
+            exclusions.create_rule(
+                fake_session(), PROJECT, ExclusionRuleCreate.model_validate(PLACE)
+            )
         )
     patch = ExclusionRulePatch(enabled=True, expected_revision=1)
     with pytest.raises(RequestRejectedError) as enabled:
-        asyncio.run(exclusions.patch_rule(None, PROJECT, str(uuid.UUID(int=1)), patch))  # type: ignore[arg-type]
+        asyncio.run(exclusions.patch_rule(fake_session(), PROJECT, str(uuid.UUID(int=1)), patch))
     for raised in (made, enabled):
         assert (raised.value.status_code, raised.value.detail['error']) == (
             422,

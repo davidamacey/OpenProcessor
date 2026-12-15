@@ -26,6 +26,7 @@ from src.db.repos import path_repair as repo
 from src.services.erasure import files, runner
 from src.services.library import path_repair as pr
 from src.services.library.settings import LibraryValues
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -271,7 +272,7 @@ async def test_the_job_removes_the_newer_photos_then_sends_the_path_once_and_lea
     sender = Sender()
     erased = _wire_job(monkeypatch, pages, sender)
 
-    result = await pr.run(Ctx())  # type: ignore[arg-type]
+    result = await pr.run(fake_job_context(Ctx()))
 
     assert erased == [(2, 3)], 'only the plain group goes, and never its oldest photo'
     assert sender.batches == [['/data/source/photos/plain.jpg']]
@@ -294,7 +295,7 @@ async def test_include_claimed_repairs_the_group_with_a_claim(
     pages = Pages([_found('source/photos/claimed.jpg', 6, 7)], {7: repo.PhotoFacts(False, 1)})
     erased = _wire_job(monkeypatch, pages, Sender())
 
-    await pr.run(Ctx({'include_claimed': True}))  # type: ignore[arg-type]
+    await pr.run(fake_job_context(Ctx({'include_claimed': True})))
 
     assert erased == [(7,)]
 
@@ -307,7 +308,7 @@ async def test_a_path_the_route_refuses_is_counted_and_ends_the_job_with_errors(
     sender = Sender(failing=frozenset({'/data/source/photos/b.jpg'}))
     _wire_job(monkeypatch, pages, sender)
 
-    result = await pr.run(Ctx())  # type: ignore[arg-type]
+    result = await pr.run(fake_job_context(Ctx()))
 
     assert result.with_errors is True
     assert result.result is not None
@@ -321,7 +322,7 @@ async def test_a_cancelled_job_changes_nothing(monkeypatch: pytest.MonkeyPatch) 
     sender = Sender()
     erased = _wire_job(monkeypatch, pages, sender)
 
-    result = await pr.run(Ctx(cancelled=True))  # type: ignore[arg-type]
+    result = await pr.run(fake_job_context(Ctx(cancelled=True)))
 
     assert erased == []
     assert sender.batches == []

@@ -21,6 +21,7 @@ from src.domain.object_classes import (
 )
 from src.domain.wire_ids import public_image_id
 from src.services import core_search
+from tests._fake_args import fake_session
 
 
 def _photo(identifier: str | None, meta: Any = None) -> PhotoRow:
@@ -66,7 +67,7 @@ def test_a_text_query_matches_words_as_prefixes_or_as_a_phrase() -> None:
 @pytest.mark.asyncio
 async def test_a_page_deeper_than_the_bound_is_refused_before_any_read() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        await core_search.search_by_ocr(None, 'stop', 100, 0.0, 101, fuzzy=True)  # type: ignore[arg-type]
+        await core_search.search_by_ocr(fake_session(), 'stop', 100, 0.0, 101, fuzzy=True)
     assert refused.value.status_code == 400
 
 
@@ -75,7 +76,7 @@ async def test_a_text_with_no_word_finds_nothing_without_a_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(core_search, 'current_project_id', lambda: uuid.UUID(int=1))
-    answer = await core_search.search_by_ocr(None, '...', 10, 0.0, 0, fuzzy=True)  # type: ignore[arg-type]
+    answer = await core_search.search_by_ocr(fake_session(), '...', 10, 0.0, 0, fuzzy=True)
     assert answer.results == []
     assert answer.total_results == 0
 
@@ -99,7 +100,7 @@ async def test_an_object_of_a_class_with_no_object_search_is_422(
 ) -> None:
     monkeypatch.setattr(core_search, '_detect_objects', _detections(56))
     with pytest.raises(RequestRejectedError) as refused:
-        await core_search.search_by_object(None, b'x', 0, 10, 0.5, None)  # type: ignore[arg-type]
+        await core_search.search_by_object(fake_session(), b'x', 0, 10, 0.5, None)
     assert refused.value.status_code == 422
     assert refused.value.detail['error'] == 'object_class_not_indexed'
 
@@ -108,10 +109,10 @@ async def test_an_object_of_a_class_with_no_object_search_is_422(
 async def test_no_object_or_a_box_out_of_range_is_400(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(core_search, '_detect_objects', _detections(2, count=0))
     with pytest.raises(RequestRejectedError, match='No objects detected'):
-        await core_search.search_by_object(None, b'x', 0, 10, 0.5, None)  # type: ignore[arg-type]
+        await core_search.search_by_object(fake_session(), b'x', 0, 10, 0.5, None)
     monkeypatch.setattr(core_search, '_detect_objects', _detections(2, count=2))
     with pytest.raises(RequestRejectedError, match=r'out of range \(0-1\)'):
-        await core_search.search_by_object(None, b'x', 5, 10, 0.5, None)  # type: ignore[arg-type]
+        await core_search.search_by_object(fake_session(), b'x', 5, 10, 0.5, None)
 
 
 @pytest.mark.asyncio
@@ -121,4 +122,4 @@ async def test_no_face_in_the_query_photo_is_400(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(core_search.engine_inference, 'detect_faces', none_found)
     with pytest.raises(RequestRejectedError, match='No faces detected'):
-        await core_search.search_by_face(None, b'x', 0, 10, 0.7)  # type: ignore[arg-type]
+        await core_search.search_by_face(fake_session(), b'x', 0, 10, 0.7)

@@ -21,6 +21,7 @@ from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.curation.list_cursor import CursorError
 from src.services.library import query
 from src.services.library.meanings import browse, document, status
+from tests._fake_args import fake_session
 
 
 MODEL = 'pe_core_l14_336@1'
@@ -558,7 +559,7 @@ async def test_a_query_that_names_a_thing_fuses_its_stored_matches_inside_the_fi
     seen = _search_patches(monkeypatch, words=[10, 4], stored=[3, 10])
     scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
     ranked = await search.rank(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         scope,
         scope.project_id,  # type: ignore[arg-type]
         LibraryFilterSpec(),
@@ -586,7 +587,7 @@ async def test_without_a_named_thing_the_stored_matches_are_not_read(
     seen = _search_patches(monkeypatch, words=[10], stored=[3])
     scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
     ranked = await search.rank(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         scope,
         scope.project_id,  # type: ignore[arg-type]
         LibraryFilterSpec(),
@@ -610,7 +611,7 @@ async def test_a_typed_query_names_a_thing_in_the_libraries_language(
     monkeypatch.setattr(search.settings, 'read_values', values)
     loaded = document.LoadedSet(_body(_entry('beach')), 1)
     project = uuid.uuid4()
-    assert await search.named_thing(None, project, loaded, 'Beach-de') == 'beach'  # type: ignore[arg-type]
-    assert await search.named_thing(None, project, loaded, 'dogs') is None  # type: ignore[arg-type]
-    assert await search.named_thing(None, project, None, 'beach') is None  # type: ignore[arg-type]
-    assert await search.named_thing(None, project, loaded, None) is None  # type: ignore[arg-type]
+    assert await search.named_thing(fake_session(), project, loaded, 'Beach-de') == 'beach'
+    assert await search.named_thing(fake_session(), project, loaded, 'dogs') is None
+    assert await search.named_thing(fake_session(), project, None, 'beach') is None
+    assert await search.named_thing(fake_session(), project, loaded, None) is None

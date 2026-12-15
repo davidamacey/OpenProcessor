@@ -33,6 +33,7 @@ from src.domain.wire_ids import to_wire
 from src.routers.curation.sharing import _videos
 from src.services.privacy import outbound
 from src.services.sharing import videos
+from tests._fake_args import fake_session
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -156,7 +157,7 @@ class Check:
 
     async def ok(self, copy_id: uuid.UUID = COPY, sends: str = 'share') -> bool:
         return await outbound.video_file_current(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             VIDEO.photo_key,
             copy_id,

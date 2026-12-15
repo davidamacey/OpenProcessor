@@ -13,6 +13,7 @@ import pytest
 
 from curation.crops_route_fakes import record
 from src.services.curation import region_box_page
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=77)
@@ -53,7 +54,7 @@ async def test_each_pair_is_a_row_in_the_order_given_with_its_own_row_keys(
     reads = _Reads(monkeypatch, 1, 2)
 
     rows = await region_box_page.rows_for_pairs(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         [
             (_crop(2), 'b2', {'d': 0.1}),
@@ -78,7 +79,7 @@ async def test_an_item_that_no_longer_exists_yields_no_row(monkeypatch: pytest.M
     _Reads(monkeypatch, 1)
 
     rows = await region_box_page.rows_for_pairs(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         [(_crop(5), 'b1', {}), (_crop(1), 'b1', {})],
     )
@@ -93,7 +94,7 @@ async def test_an_id_that_is_not_a_crop_id_yields_no_row_and_no_read(
     reads = _Reads(monkeypatch, 1)
 
     rows = await region_box_page.rows_for_pairs(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         # the wire form is 32 hex digits; the dashed form of the same uuid is not a crop id
         [('not-a-uuid', 'b1', {}), (str(uuid.UUID(int=1)), 'b1', {})],
@@ -107,5 +108,5 @@ async def test_an_id_that_is_not_a_crop_id_yields_no_row_and_no_read(
 async def test_no_pairs_is_no_read(monkeypatch: pytest.MonkeyPatch) -> None:
     reads = _Reads(monkeypatch)
 
-    assert await region_box_page.rows_for_pairs(object(), PROJECT, []) == []  # type: ignore[arg-type]
+    assert await region_box_page.rows_for_pairs(fake_session(object()), PROJECT, []) == []
     assert reads.key_asks == []

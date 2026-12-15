@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.library_calendar import EntryRow
 from src.schemas.curation.library_calendar import CalendarEventsQuery
 from src.services.library.calendar import events
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ def test_a_read_asks_the_repository_for_stored_rows_and_their_count_only(
     monkeypatch.setattr(events, 'project_tx', tx)
     query = CalendarEventsQuery.model_validate({'from': '2026-06-01', 'to': '2026-06-30'})
     began = time.process_time()
-    shown = asyncio.run(events.list_events(None, PROJECT, query))  # type: ignore[arg-type]
+    shown = asyncio.run(events.list_events(fake_session(), PROJECT, query))
     assert time.process_time() - began < LIMIT_S
     assert asked == ['window_page', 'window_total']
     assert [e.summary for e in shown.events] == ['Entry 0', 'Entry 1', 'Entry 2']

@@ -20,6 +20,7 @@ from src.domain.motion_style import style_of
 from src.services.library import timelines
 from src.services.library.memories import clips
 from src.services.library.render import music
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=1)
@@ -133,7 +134,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def _served() -> Any:
-    return asyncio.run(timelines.get_timeline(None, PROJECT, str(uuid.UUID(int=7))))  # type: ignore[arg-type]
+    return asyncio.run(timelines.get_timeline(fake_session(), PROJECT, str(uuid.UUID(int=7))))
 
 
 def _distance_to_beat(t: float) -> float:
@@ -200,7 +201,7 @@ def test_a_render_asks_the_length_it_was_asked_for_when_it_picks_the_track(world
 
     async def go(length: str | None) -> Any:
         timeline, _key = await timelines.timeline_for_render(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             str(uuid.UUID(int=7)),
             'landscape_1080p',
@@ -222,7 +223,7 @@ def test_a_chosen_track_is_not_cut_again_for_a_render(world: World) -> None:
     world.stored = reads.StoredTimeline(stored, 1)
     timeline, _key = asyncio.run(
         timelines.timeline_for_render(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             str(uuid.UUID(int=7)),
             'landscape_1080p',

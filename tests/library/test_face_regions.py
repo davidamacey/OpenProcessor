@@ -17,6 +17,7 @@ from src.db.repos.face_regions import FaceRow, PhotoRow
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.face_regions import REFUSED_SIZE_WORDS
 from src.services.library.metadata import face_regions
+from tests._fake_args import fake_job_context, fake_session
 
 
 PROJECT = uuid.UUID('6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11')
@@ -173,7 +174,7 @@ async def test_no_job_starts_while_the_setting_is_off(
 @pytest.mark.asyncio
 async def test_the_route_refuses_while_the_setting_is_off(setting: dict[str, bool]) -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        await face_regions.start_import(object(), PROJECT)  # type: ignore[arg-type]
+        await face_regions.start_import(fake_session(object()), PROJECT)
     assert refused.value.status_code == 409
     assert 'Read face names from files' in str(refused.value.detail)
 
@@ -201,7 +202,7 @@ async def test_a_library_photo_run_starts_the_region_job_with_no_route_call(
     monkeypatch.setattr(face_regions, 'start_after_run', record)
     run = uuid.uuid4()
     await jobs_c._start_after_library_run(
-        SimpleNamespace(project_id=PROJECT, job_id=run)  # type: ignore[arg-type]
+        fake_job_context(SimpleNamespace(project_id=PROJECT, job_id=run))
     )
     assert started == [(PROJECT, run)]
 

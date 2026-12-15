@@ -24,6 +24,7 @@ from src.domain.item_geometry import crop_revision
 from src.services.curation import vlm_record_write as writer
 from src.services.curation.assist.slot_write import RunMeta
 from src.services.curation.vlm_rows import assist_answer_row, opinion_row
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -288,7 +289,7 @@ class _Recorder:
 async def _upsert_sql(rows: list[dict[str, Any]]) -> str:
     recorder = _Recorder()
     await results.upsert_results(
-        recorder,  # type: ignore[arg-type]
+        fake_session(recorder),
         PROJECT,
         [results.ResultWrite('assist_answers', rows)],
     )
@@ -325,7 +326,7 @@ async def test_the_opinion_statement_moves_created_at_even_for_an_unchanged_empt
     recorder = _Recorder()
     row = {'item_key': 1, 'project_id': PROJECT, 'analyser_id': 2, **opinion_row(outcome='empty')}
     await upsert_distinct(
-        recorder,  # type: ignore[arg-type]
+        fake_session(recorder),
         results.RESULT_SPECS['class_opinions'].model,
         [row],
         key=('item_key', 'source'),

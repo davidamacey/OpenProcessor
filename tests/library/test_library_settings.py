@@ -26,6 +26,7 @@ from src.schemas.curation.library_create import (
 from src.services.library import settings
 from src.services.library.settings import TITLE_LANGUAGES
 from src.services.system_capabilities import PlateTextStatus
+from tests._fake_args import fake_session
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -206,7 +207,9 @@ def writes(monkeypatch: pytest.MonkeyPatch):
 
 def _run_patch(**fields: object) -> None:
     project = uuid.uuid4()
-    asyncio.run(settings.patch_settings(None, project, _patch(expected_revision=1, **fields)))  # type: ignore[arg-type]
+    asyncio.run(
+        settings.patch_settings(fake_session(), project, _patch(expected_revision=1, **fields))
+    )
 
 
 def test_turning_store_descriptions_off_clears_the_stored_descriptions_in_the_same_write(
@@ -287,7 +290,7 @@ def _plates(
     project = uuid.uuid4()
     with bound_library(monkeypatch, project) as state:
         state['row'] = row
-        return asyncio.run(settings._plate_reading(None, project, status))  # type: ignore[arg-type]
+        return asyncio.run(settings._plate_reading(fake_session(), project, status))
 
 
 _AVAILABLE = PlateTextStatus(True, None, 'ok', 'pair')
@@ -323,7 +326,7 @@ def test_the_ceiling_off_wins_over_the_row_and_names_itself_as_the_reason(
     with bound_library(monkeypatch, project) as state:
         state['row'] = 'raw'
         monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
-        got = asyncio.run(settings._plate_reading(None, project, _AVAILABLE))  # type: ignore[arg-type]
+        got = asyncio.run(settings._plate_reading(fake_session(), project, _AVAILABLE))
     assert got['plate_text_mode'] == 'off'
     assert got['plate_text_available'] is False
     assert got['plate_text_unavailable_reason'] == 'ceiling_off'

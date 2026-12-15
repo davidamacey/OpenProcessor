@@ -24,6 +24,7 @@ from src.db.repos.region_text_reread import ReadableBox, ReadableItem
 from src.domain.plate_finds import VehicleBox, cut_out
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.library import plate_pass as passes
+from tests._fake_args import fake_job_context
 
 
 PROJECT = uuid.uuid4()
@@ -221,7 +222,7 @@ async def test_a_photo_with_no_vehicle_settles_both_ledgers_with_no_engine_call(
     world.vehicles = [_vehicle(1, 10, width=PLATE_VEHICLE_MIN_PX - 1, height=10)]
     counts = _counts()
 
-    await passes.find_plates(_Ctx(), PROJECT, [2, 3], PLAN, counts)  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [2, 3], PLAN, counts)
 
     assert world.detector_calls == []
     assert _states(world) == {
@@ -243,7 +244,7 @@ async def test_a_plate_on_a_vehicle_too_small_to_cut_out_is_found_on_the_whole_p
     world.candidates = {0: [_plate(0.8, (0.3, 0.4, 0.5, 0.5))]}  # index 0: the whole photo
     counts = _counts()
 
-    await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, counts)  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, counts)
 
     assert world.detector_calls == [[passes.WHOLE_PHOTO]]
     (item,) = world.prepared
@@ -268,7 +269,7 @@ async def test_a_plate_found_in_the_vehicle_and_on_the_whole_photo_is_stored_onc
     }
     counts = _counts()
 
-    await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, counts)  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, counts)
 
     assert world.detector_calls == [[big.bbox, passes.WHOLE_PHOTO]]
     (item,) = world.prepared
@@ -285,7 +286,7 @@ async def test_a_plate_in_no_vehicle_is_counted_and_not_stored(world: _World) ->
     world.candidates = {0: [_plate(0.9, (0.6, 0.6, 0.8, 0.7))]}  # the whole photo
     counts = _counts()
 
-    await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, counts)  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, counts)
 
     (item,) = world.prepared
     assert item.boxes == []
@@ -304,7 +305,7 @@ async def test_found_plates_are_stored_and_the_reading_of_that_photo_is_opened_a
     world.candidates = {0: [_plate(0.9), _plate(0.8), _plate(0.7)]}
     counts = _counts()
 
-    await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, counts)  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, counts)
 
     assert world.detector_calls == [
         [world.vehicles[0].bbox, world.vehicles[1].bbox, passes.WHOLE_PHOTO]
@@ -321,7 +322,7 @@ async def test_found_plates_are_stored_and_the_reading_of_that_photo_is_opened_a
 async def test_a_photo_where_no_plate_was_found_settles_both_ledgers(world: _World) -> None:
     world.vehicles = [_vehicle(1, 10)]
 
-    await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, _counts())  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, _counts())
 
     assert _states(world) == {
         (1, 'plate_boxes', 'done', 'no_plate'),
@@ -337,7 +338,7 @@ async def test_a_photo_whose_file_is_gone_is_failed_so_the_next_run_asks_again(
     world.vehicles = [_vehicle(1, 10)]
     world.file_missing = True
 
-    await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, _counts())  # type: ignore[arg-type]
+    await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, _counts())
 
     assert _states(world) == {(1, 'plate_boxes', 'failed', 'file_missing')}
     assert world.prepared == []
@@ -349,7 +350,7 @@ async def test_an_engine_that_is_down_writes_nothing_and_raises(world: _World) -
     world.detector_error = EngineUnavailableError('down')
 
     with pytest.raises(EngineUnavailableError):
-        await passes.find_plates(_Ctx(), PROJECT, [1], PLAN, _counts())  # type: ignore[arg-type]
+        await passes.find_plates(fake_job_context(_Ctx()), PROJECT, [1], PLAN, _counts())
 
     assert world.ledger == []
     assert world.prepared == []

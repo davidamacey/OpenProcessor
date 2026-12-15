@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from src.services.curation import raw_label_clusters as rlc
+from tests._fake_args import fake_session
 
 
 # =============================================================================
@@ -175,7 +176,7 @@ async def test_script_writes_one_row_per_raw_label_that_the_review_endpoint_read
     record.install(monkeypatch, script_mod)
 
     # Before the script runs, the endpoint is the documented empty state.
-    before = await review_terms.raw_label_clusters(None, uuid.UUID(int=1), 50, 5)  # type: ignore[arg-type]
+    before = await review_terms.raw_label_clusters(fake_session(), uuid.UUID(int=1), 50, 5)
     assert before['status'] == 'empty'
 
     summary = await script_mod.run(embed=rlc.hash_embed, distance_threshold=0.6)
@@ -189,7 +190,7 @@ async def test_script_writes_one_row_per_raw_label_that_the_review_endpoint_read
         assert row['analyser_id'] == 7
     assert record.upserts == [sorted(record.rows)]  # in label order, so two runs cannot deadlock
 
-    after = await review_terms.raw_label_clusters(None, uuid.UUID(int=1), 50, 5)  # type: ignore[arg-type]
+    after = await review_terms.raw_label_clusters(fake_session(), uuid.UUID(int=1), 50, 5)
     assert after['status'] == 'ok'
     by_name = {c['cluster_name']: c for c in after['clusters']}
     pickup = by_name['pickup truck']
@@ -287,7 +288,7 @@ async def test_unmatched_terms_serves_the_total_and_the_top_labels(
     monkeypatch.setattr(review_terms, 'project_tx', tx)
     monkeypatch.setattr(review_terms.raw_labels, 'unmatched_total', total)
     monkeypatch.setattr(review_terms.raw_labels, 'unmatched_terms', terms)
-    assert await review_terms.unmatched_terms(None, uuid.UUID(int=1), 2) == {  # type: ignore[arg-type]
+    assert await review_terms.unmatched_terms(fake_session(), uuid.UUID(int=1), 2) == {
         'total_unmatched': 14,
         'top_terms': [
             {'label': 'pickup truck', 'count': 10},

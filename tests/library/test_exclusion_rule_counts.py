@@ -20,6 +20,7 @@ from src.domain.library_visibility import ActiveRule
 from src.schemas.curation.library_curate import ExclusionCoverage, ExclusionRule
 from src.schemas.curation.library_organise import sample
 from src.services.library import exclusions
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -54,7 +55,7 @@ def test_over_the_budget_the_counts_are_unknown(monkeypatch: pytest.MonkeyPatch)
         seen.append(budget_ms)
 
     monkeypatch.setattr(library_exclusions, 'rows_in_budget', over)
-    covered, waiting = asyncio.run(exclusions._counts(None, SCOPE, [PERSON, DATES]))  # type: ignore[arg-type]
+    covered, waiting = asyncio.run(exclusions._counts(fake_session(), SCOPE, [PERSON, DATES]))
     assert (covered, waiting) == ([None, None], None)
     assert seen == [exclusions.RULE_COUNT_BUDGET_MS]
 
@@ -64,7 +65,7 @@ def test_inside_the_budget_the_counts_are_read(monkeypatch: pytest.MonkeyPatch) 
         return [(4, 7, 2)]
 
     monkeypatch.setattr(library_exclusions, 'rows_in_budget', inside)
-    assert asyncio.run(exclusions._counts(None, SCOPE, [PERSON, DATES])) == ([4, 7], 2)  # type: ignore[arg-type]
+    assert asyncio.run(exclusions._counts(fake_session(), SCOPE, [PERSON, DATES])) == ([4, 7], 2)
 
 
 def test_an_unknown_count_is_null_on_the_wire() -> None:

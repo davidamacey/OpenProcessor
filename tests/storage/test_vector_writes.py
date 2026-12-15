@@ -17,6 +17,7 @@ import pytest
 from src.db import vector_ddl
 from src.db.repos import vectors
 from src.db.repos.vectors import VectorRow
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -137,7 +138,7 @@ def test_no_rows_send_nothing() -> None:
 
 def test_has_current_vector_probes_the_table_by_key_and_revision() -> None:
     session = _Session(has_vector=True)
-    found = asyncio.run(vectors.has_current_vector(session, 7, SPACE, 11, 3))  # type: ignore[arg-type]
+    found = asyncio.run(vectors.has_current_vector(fake_session(session), 7, SPACE, 11, 3))
 
     assert found is True
     [(sql, params)] = [v for k, v in session.log if k == 'sql']
@@ -160,7 +161,7 @@ def _replace_boxes(
 
     monkeypatch.setattr(vectors, 'get_space', get_space)
     return asyncio.run(
-        vectors.replace_box_vectors(session, PROJECT, 'pe_core_l14_336_v1', rows)  # type: ignore[arg-type]
+        vectors.replace_box_vectors(fake_session(session), PROJECT, 'pe_core_l14_336_v1', rows)
     )
 
 
@@ -197,4 +198,8 @@ def test_a_project_without_the_box_space_is_refused(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(vectors, 'get_space', none)
     with pytest.raises(vectors.VectorSpaceError):
-        asyncio.run(vectors.replace_box_vectors(_Session(), PROJECT, 'nope_space', [(1, [1.0])]))  # type: ignore[arg-type]
+        asyncio.run(
+            vectors.replace_box_vectors(
+                fake_session(_Session()), PROJECT, 'nope_space', [(1, [1.0])]
+            )
+        )

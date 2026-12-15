@@ -14,6 +14,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import VideoDetail
 from src.services.library.video.detail import probe_type, read_video_detail
 from src.services.privacy import redact_boxes
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -26,7 +27,7 @@ def world(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> World:
 
 
 async def _detail(*, transcode_on: bool = True) -> VideoDetail:
-    found = await read_video_detail(None, PROJECT, IMAGE_ID, transcode_on=transcode_on)  # type: ignore[arg-type]
+    found = await read_video_detail(fake_session(), PROJECT, IMAGE_ID, transcode_on=transcode_on)
     assert found is not None
     VideoDetail.model_validate(found.model_dump())
     return found
@@ -226,7 +227,7 @@ async def test_no_track_and_a_drop_policy_have_no_track_id(world: World) -> None
 
 async def test_a_video_this_library_does_not_hold_is_none(world: World) -> None:
     world.video = None
-    assert await read_video_detail(None, PROJECT, IMAGE_ID, transcode_on=True) is None  # type: ignore[arg-type]
+    assert await read_video_detail(fake_session(), PROJECT, IMAGE_ID, transcode_on=True) is None
 
 
 async def test_the_route_is_404_for_a_missing_video_and_a_bad_id(
@@ -248,8 +249,8 @@ async def test_the_route_is_404_for_a_missing_video_and_a_bad_id(
     world.video = None
     for wanted in (to_wire(IMAGE_ID), 'nope'):
         with pytest.raises(HTTPException) as caught:
-            await library_videos.get_video_route(wanted, None)  # type: ignore[arg-type]
+            await library_videos.get_video_route(wanted, fake_session())
         assert caught.value.status_code == 404
     world.video = video_row()
-    got = await library_videos.get_video_route(to_wire(IMAGE_ID), None)  # type: ignore[arg-type]
+    got = await library_videos.get_video_route(to_wire(IMAGE_ID), fake_session())
     assert [p.key for p in got.probe_types] == ['original', 'remux']

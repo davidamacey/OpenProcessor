@@ -18,6 +18,7 @@ from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
 from src.services.embedding_spaces import flip, start, switch
 from src.services.embedding_spaces.reindex import ReindexMode
+from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import (
     KEY_CLIP,
     KEY_PE_CROP,
@@ -130,7 +131,9 @@ def _ready_candidates(**run: Any) -> tuple[list[repo.SpaceRow], dict[Target, dic
 
 
 async def _start(idempotency_key: str | None = None) -> list[start.Started]:
-    return await switch.start_switch(object(), PROJECT, idempotency_key=idempotency_key)  # type: ignore[arg-type]
+    return await switch.start_switch(
+        fake_session(object()), PROJECT, idempotency_key=idempotency_key
+    )
 
 
 # --- the three builds start side by side -----------------------------------------------------
@@ -183,7 +186,7 @@ async def test_each_build_of_one_space_key_has_a_scope_of_its_own(
     monkeypatch.setattr(start.reindex_runs, 'create_run', create_run)
     for target in TARGETS:
         await start._start(
-            object(),  # type: ignore[arg-type]
+            fake_session(object()),
             PROJECT,
             _space(target, KEY_CLIP),
             ReindexMode.BUILD,
@@ -317,7 +320,7 @@ async def test_a_capacity_refusal_on_the_first_post_does_not_block_the_next(
     monkeypatch.setattr(start, 'require_room', require_room)
     with pytest.raises(EmbeddingSpaceError) as err:
         await start.register_and_build(
-            object(),  # type: ignore[arg-type]
+            fake_session(object()),
             PROJECT,
             object(),  # type: ignore[arg-type]
             model_key='mobileclip2_s2',
@@ -612,8 +615,8 @@ async def test_only_the_switch_may_register_a_video_frame_space(
         'model_key': 'x', 'version': 1, 'target': Target.VIDEO_FRAME, 'created_by': 't',
     }  # fmt: skip
     with pytest.raises(EmbeddingSpaceError) as refused:
-        await spaces.register_space(None, uuid.uuid4(), **asked)  # type: ignore[arg-type]
+        await spaces.register_space(fake_session(), uuid.uuid4(), **asked)
     assert refused.value.code == 'embedding_space_target_fixed'
 
     with pytest.raises(PastTheGuardError):
-        await spaces.register_space(None, uuid.uuid4(), switch=True, **asked)  # type: ignore[arg-type]
+        await spaces.register_space(fake_session(), uuid.uuid4(), switch=True, **asked)

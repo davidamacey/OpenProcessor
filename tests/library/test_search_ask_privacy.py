@@ -20,6 +20,7 @@ from _ask_world import CANARY_PERSON, job, stand_in_library
 
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.library import ask, settings
+from tests._fake_args import fake_job_context
 
 
 class Endpoint:
@@ -142,7 +143,9 @@ async def test_a_question_naming_a_person_of_the_library_is_in_the_job_row_only(
     async with bound(world), async_session_factory()() as session:
         ref = await ask.start_ask(session, project, AskRequest(question=question))
     result = await ask.run_ask_job(
-        types.SimpleNamespace(job_id=uuid.UUID(ref.id), params={'question': question})  # type: ignore[arg-type]
+        fake_job_context(
+            types.SimpleNamespace(job_id=uuid.UUID(ref.id), params={'question': question})
+        )
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('SET session_replication_role = replica')  # the runtime's own terminal write

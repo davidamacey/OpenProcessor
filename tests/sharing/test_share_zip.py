@@ -23,6 +23,7 @@ from src.domain import export_words as words
 from src.services.library import zip_export
 from src.services.sharing import share_zip
 from src.services.sharing.guard import LinkAlbum, LinkPhotos
+from tests._fake_args import fake_job_context
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -91,7 +92,7 @@ async def test_a_strip_zip_holds_numbered_pictures_no_sidecar_no_file_name_and_c
     world: SimpleNamespace,
 ) -> None:
     world.choice = 'strip'
-    done = await share_zip.run_share_zip(_ctx('strip'))  # type: ignore[arg-type]
+    done = await share_zip.run_share_zip(fake_job_context(_ctx('strip')))
     archive = read_zip(world, done)
     names = sorted(archive.namelist())
     assert names == ['manifest.json', 'photo-1.heic', 'photo-2.jpg', 'photo-3.jpg']
@@ -113,7 +114,7 @@ async def test_a_keep_zip_holds_the_originals_under_their_names_and_still_no_sid
     world: SimpleNamespace,
 ) -> None:
     world.choice = 'keep'
-    done = await share_zip.run_share_zip(_ctx('keep'))  # type: ignore[arg-type]
+    done = await share_zip.run_share_zip(fake_job_context(_ctx('keep')))
     archive = read_zip(world, done)
     assert sorted(archive.namelist()) == sorted(
         ['manifest.json', 'IMG_1.heic', 'IMG_3.jpg', 'Anna and Bob wedding.JPG']
@@ -127,7 +128,7 @@ async def test_a_keep_zip_holds_the_originals_under_their_names_and_still_no_sid
 async def test_the_result_keeps_the_photos_asked_for_beside_the_zips_key(
     world: SimpleNamespace,
 ) -> None:
-    done = await share_zip.run_share_zip(_ctx('strip'))  # type: ignore[arg-type]
+    done = await share_zip.run_share_zip(fake_job_context(_ctx('strip')))
     result = res(done)
     assert result['photo_keys'] == [2, 1, 3]
     assert result['key'].startswith(f'store/projects/{PROJECT_KEY}/')
@@ -139,7 +140,7 @@ async def test_the_result_names_the_photos_the_zip_holds_not_those_asked_for(
     world: SimpleNamespace,
 ) -> None:
     world.front.fail = {world.files[1].storage_key}
-    result = res(await share_zip.run_share_zip(_ctx('strip')))  # type: ignore[arg-type]
+    result = res(await share_zip.run_share_zip(fake_job_context(_ctx('strip'))))
     assert result['photo_keys'] == [2, 3]
     assert result['n_photos'] == 2
 
@@ -149,7 +150,7 @@ async def test_a_zip_copy_of_a_photo_that_could_not_be_made_is_never_the_origina
     world: SimpleNamespace,
 ) -> None:
     world.front.fail = {world.files[1].storage_key}
-    done = await share_zip.run_share_zip(_ctx('strip'))  # type: ignore[arg-type]
+    done = await share_zip.run_share_zip(fake_job_context(_ctx('strip')))
     archive = read_zip(world, done)
     assert len([n for n in archive.namelist() if n != 'manifest.json']) == 2
     assert SOURCE_BYTES[1] not in b' '.join(archive.read(n) for n in archive.namelist())
@@ -166,7 +167,7 @@ async def test_a_choice_the_policy_no_longer_allows_writes_nothing(
     monkeypatch.setattr(share_zip, 'read_location_policy', drop)
     world.choice = 'keep'
     with pytest.raises(share_zip.ShareZipRefusedError):
-        await share_zip.run_share_zip(_ctx('keep'))  # type: ignore[arg-type]
+        await share_zip.run_share_zip(fake_job_context(_ctx('keep')))
     assert world.front.asked == []
 
 
@@ -228,7 +229,7 @@ class _JobCtx:
 async def test_the_photos_are_the_links_under_the_share_rule_at_the_jobs_start(
     links: _Links,
 ) -> None:
-    choice, order = await share_zip._job_photos(_JobCtx(), PROJECT, LINK_ID)  # type: ignore[arg-type]
+    choice, order = await share_zip._job_photos(fake_job_context(_JobCtx()), PROJECT, LINK_ID)
     assert choice == 'strip'
     assert [o.photo_key for o in order] == [5, 6]  # the link's order, not the capture order
     ((source, rule_),) = links.seen
@@ -239,7 +240,7 @@ async def test_the_photos_are_the_links_under_the_share_rule_at_the_jobs_start(
 @pytest.mark.asyncio
 async def test_an_album_link_reads_the_album_of_its_share(links: _Links) -> None:
     links.link.target, links.link.share_key = 'album', 3
-    await share_zip._job_photos(_JobCtx(), PROJECT, LINK_ID)  # type: ignore[arg-type]
+    await share_zip._job_photos(fake_job_context(_JobCtx()), PROJECT, LINK_ID)
     assert links.seen[0][0] == LinkAlbum(9, 3)
 
 
@@ -258,14 +259,14 @@ async def test_a_link_that_ended_or_changed_its_choice_writes_no_zip(
     for name, value in change.items():
         setattr(links.link, name, value)
     with pytest.raises(share_zip.ShareZipRefusedError):
-        await share_zip._job_photos(_JobCtx(), PROJECT, LINK_ID)  # type: ignore[arg-type]
+        await share_zip._job_photos(fake_job_context(_JobCtx()), PROJECT, LINK_ID)
 
 
 @pytest.mark.asyncio
 async def test_photos_over_the_limits_at_the_start_write_no_zip(links: _Links) -> None:
     links.chosen = share_zip.LinkPhotoKeys([1], words.ZIP_MAX_BYTES + 1, capped=False)
     with pytest.raises(share_zip.ShareZipRefusedError):
-        await share_zip._job_photos(_JobCtx(), PROJECT, LINK_ID)  # type: ignore[arg-type]
+        await share_zip._job_photos(fake_job_context(_JobCtx()), PROJECT, LINK_ID)
 
 
 def test_the_limits_are_the_owners_zip_limits() -> None:

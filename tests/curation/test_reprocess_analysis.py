@@ -31,6 +31,7 @@ from src.services.curation.reprocess_models import (
     ReprocessTargets,
 )
 from src.services.curation.reprocess_targets import ReprocessTargetsError, validate_targets
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -341,7 +342,9 @@ async def test_the_skipped_selection_binds_the_stage_off_reason_and_no_other() -
             seen.append(params)
             return []
 
-    await rerun_reads.photos_stage_off(Session(), PROJECT, 'signals', after=0, limit=5)  # type: ignore[arg-type]
-    await pending_analysis.waiting_among(Session(), PROJECT, 'signals', [1])  # type: ignore[arg-type]
+    await rerun_reads.photos_stage_off(
+        fake_session(Session()), PROJECT, 'signals', after=0, limit=5
+    )
+    await pending_analysis.waiting_among(fake_session(Session()), PROJECT, 'signals', [1])
     assert [p['stage_off'] for p in seen] == ['stage_off', 'stage_off']
     assert "state = 'skipped'" in str(rerun_reads.STAGE_OFF_PAGE)

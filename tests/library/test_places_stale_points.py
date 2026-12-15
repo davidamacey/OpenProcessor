@@ -15,6 +15,7 @@ import pytest
 
 from src.db.repos import library_places as places_repo
 from src.services.library import places
+from tests._fake_args import fake_job_context
 
 
 OLD, NEW = 'overture-2026-11-18.0', 'overture-2026-12-16.0'
@@ -170,7 +171,7 @@ def test_the_job_re_reads_the_versions_and_the_analyser_and_runs_the_batch_again
         return {'placed': len(keys), 'cleared': 0}
 
     monkeypatch.setattr(places, 'place_batch', batch)
-    totals = asyncio.run(places.run_places_job(_Ctx()))  # type: ignore[arg-type]
+    totals = asyncio.run(places.run_places_job(fake_job_context(_Ctx())))
     assert job.batches == [((1, 2), OLD, 1), ((1, 2), NEW, 2)]
     assert job.analysers == [f'geonames-1+{OLD}', f'geonames-1+{NEW}']
     assert (totals['photos'], totals['placed']) == (2, 2)
@@ -185,6 +186,6 @@ def test_a_set_that_keeps_changing_ends_the_job_with_the_rows_left_open(
         raise places.PointsChangedError
 
     monkeypatch.setattr(places, 'place_batch', batch)
-    totals = asyncio.run(places.run_places_job(_Ctx()))  # type: ignore[arg-type]
+    totals = asyncio.run(places.run_places_job(fake_job_context(_Ctx())))
     assert totals['reason'] == 'points_changing'
     assert totals['photos'] == 0

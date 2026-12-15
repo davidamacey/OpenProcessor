@@ -28,6 +28,7 @@ from src.schemas.curation.library_organise import PageQuery
 from src.services.curation.list_cursor import CursorError
 from src.services.library.metadata import tracks as service
 from src.services.library.scope import require_library
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -85,7 +86,7 @@ async def test_a_track_id_that_is_no_uuid_is_a_404_not_a_500(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(HTTPException) as caught:
-        await routes.get_track_route('nope', None, TrackQuery())  # type: ignore[arg-type]
+        await routes.get_track_route('nope', fake_session(), TrackQuery())
     assert caught.value.status_code == 404
 
 
@@ -99,7 +100,7 @@ async def test_a_foreign_cursor_is_a_400(
     monkeypatch.setattr(routes.service, 'list_videos', refuse)
     monkeypatch.setattr(routes, 'current_project_id', uuid.uuid4)
     with pytest.raises(HTTPException) as caught:
-        await routes.list_videos_route(None, PageQuery(cursor='x'))  # type: ignore[arg-type]
+        await routes.list_videos_route(fake_session(), PageQuery(cursor='x'))
     assert caught.value.status_code == 400
 
 

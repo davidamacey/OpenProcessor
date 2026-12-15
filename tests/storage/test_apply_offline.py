@@ -38,6 +38,7 @@ from src.domain.results import (
 )
 from src.services.record import apply as apply_module
 from src.services.record.apply import FoldContext, apply
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -154,7 +155,7 @@ class Recorder:
 
 
 def run(**kwargs: Any) -> Any:
-    return asyncio.run(apply(object(), PROJECT, context=CONTEXT, **kwargs))  # type: ignore[arg-type]
+    return asyncio.run(apply(fake_session(object()), PROJECT, context=CONTEXT, **kwargs))
 
 
 def _draft() -> Any:

@@ -22,6 +22,7 @@ from src.schemas.curation.library_trash import KeptForModels
 from src.services.erasure import files, pending as pending_module, runner, transcripts
 from src.services.library.video import transcript_link
 from src.tasks.runtime.context import JobResult
+from tests._fake_args import fake_job_context
 
 
 PROJECT = uuid.UUID(int=3)
@@ -250,7 +251,7 @@ async def test_the_erasure_task_ends_with_errors_only_while_files_are_left(
             return await run(ctx, left=left)
 
         monkeypatch.setattr(runner, 'run', fake)
-        answer = await runner.run_job(object())  # type: ignore[arg-type]
+        answer = await runner.run_job(fake_job_context(object()))
         if errors:
             assert isinstance(answer, JobResult)
             assert answer.with_errors is True

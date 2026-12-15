@@ -21,6 +21,7 @@ from src.config.project_context import current_project
 from src.db.repos import library_memory_reads, print_documents, print_outputs
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.prints import stale, sweep
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -113,7 +114,7 @@ def _held(world: World) -> list[stale.Held]:
 
 
 async def _stale(world: World) -> set[int]:
-    return await stale.stale_print_keys(None, PROJECT, ELIGIBILITY, _held(world))  # type: ignore[arg-type]
+    return await stale.stale_print_keys(fake_session(), PROJECT, ELIGIBILITY, _held(world))
 
 
 # --- the rule ----------------------------------------------------------------------------------
@@ -217,7 +218,7 @@ def test_the_sweep_removes_a_superseded_file_and_leaves_the_newest(swept: World)
     swept.newest_done = {7: 3}
     swept.members = {7: [10, 11]}
     swept.eligible = {10, 11}
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result == {'scanned': 3, 'swept': 2}
     assert swept.deleted == [_output(1, 7).output_key_store, _output(2, 7).output_key_store]
     assert swept.swept == [[1, 2]]
@@ -229,7 +230,7 @@ def test_an_erased_photo_makes_the_sweep_remove_the_documents_newest_file_too(sw
     swept.newest_done = {8: 5, 9: 6}
     swept.members = {8: [10, 11], 9: [20, 21]}  # a photo of document 8 was erased
     swept.eligible = {10, 11, 20, 21}
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result == {'scanned': 2, 'swept': 1}
     assert swept.deleted == [_output(5, 8).output_key_store]
 
@@ -240,7 +241,7 @@ def test_a_person_excluded_after_the_export_makes_the_sweep_remove_the_file(swep
     swept.newest_done = {8: 5}
     swept.members = {8: [10, 11]}
     swept.eligible = {10}
-    assert asyncio.run(sweep.run(_ctx(swept)))['swept'] == 1  # type: ignore[arg-type]
+    assert asyncio.run(sweep.run(fake_job_context(_ctx(swept))))['swept'] == 1
 
 
 def test_a_sweep_with_nothing_stale_deletes_and_records_nothing(swept: World) -> None:
@@ -249,7 +250,7 @@ def test_a_sweep_with_nothing_stale_deletes_and_records_nothing(swept: World) ->
     swept.newest_done = {7: 1}
     swept.members = {7: [10, 11]}
     swept.eligible = {10, 11}
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result == {'scanned': 1, 'swept': 0}
     assert swept.deleted == []
     assert swept.swept == []
@@ -261,7 +262,7 @@ def test_a_resumed_sweep_continues_after_its_checkpoint(swept: World) -> None:
     swept.newest_done = {7: 3}
     swept.members = {7: [10]}
     swept.eligible = {10}
-    result = asyncio.run(sweep.run(_ctx(swept, {'after': 1})))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept, {'after': 1}))))
     assert result == {'scanned': 2, 'swept': 1}
     assert swept.deleted == [_output(2, 7).output_key_store]
     assert swept.checkpoints == [{'after': 3}]
@@ -274,7 +275,7 @@ def test_a_cancelled_sweep_stops_between_pages(swept: World) -> None:
     swept.members = {7: [10]}
     swept.eligible = {10}
     swept.cancel_after_pages = 1
-    result = asyncio.run(sweep.run(_ctx(swept)))  # type: ignore[arg-type]
+    result = asyncio.run(sweep.run(fake_job_context(_ctx(swept))))
     assert result['scanned'] == sweep.PAGE
 
 
@@ -450,7 +451,7 @@ def _refusal(call: Any) -> Any:
 def _file(print_id: str = PRINT_ID) -> Any:
     from src.services.library.prints import exports
 
-    return exports.file_of(None, PROJECT, print_id)  # type: ignore[arg-type]
+    return exports.file_of(fake_session(), PROJECT, print_id)
 
 
 def test_an_erased_photo_makes_the_file_route_answer_410_stale_before_the_sweep_has_run(
@@ -514,11 +515,11 @@ def test_the_output_reads_stale_at_read_time_without_a_file_url(
     routes.report = {
         'warnings': [{'code': 'print_resolution_soft', 'page_id': 'p2', 'slot_id': 's1'}]
     }
-    seen = asyncio.run(exports.read(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    seen = asyncio.run(exports.read(fake_session(), PROJECT, PRINT_ID))
     assert (seen.status, seen.file_url, seen.layout_revision) == ('stale', None, 2)
     world.members = {9: [10, 11, 12]}
     world.eligible = {10, 11, 12}
-    seen = asyncio.run(exports.read(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    seen = asyncio.run(exports.read(fake_session(), PROJECT, PRINT_ID))
     assert seen.status == 'done'
     assert seen.file_url == f'/curation/projects/home/library/prints/{PRINT_ID}/output/file'
     assert seen.progress == 1.0
@@ -544,14 +545,14 @@ def test_a_running_output_reports_the_jobs_progress_and_no_file(
         jobs_repo, 'get', lambda _s, _id, _p: SimpleNamespace(progress={'done': 20, 'total': 80})
     )
     session = SimpleNamespace(run_sync=run_sync)
-    seen = asyncio.run(exports.read(session, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    seen = asyncio.run(exports.read(fake_session(session), PROJECT, PRINT_ID))
     assert (seen.status, seen.progress, seen.file_url) == ('running', 0.25, None)
 
 
 def _start() -> Any:
     from src.services.library.prints import exports
 
-    return exports.start(None, PROJECT, PRINT_ID)  # type: ignore[arg-type]
+    return exports.start(fake_session(), PROJECT, PRINT_ID)
 
 
 def test_a_stale_slot_refuses_the_export_with_the_pages_and_writes_nothing(

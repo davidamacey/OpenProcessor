@@ -16,6 +16,7 @@ from src.db.repos.library_sidecars import SidecarRow
 from src.domain import export_words as words
 from src.schemas.curation.library_tidy import ZipChoice, ZipExportRequest
 from src.services.library import zip_export, zip_job, zip_tags
+from tests._fake_args import fake_job_context
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -43,9 +44,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 async def _share(world: SimpleNamespace, params: dict[str, Any]) -> tuple[Any, Ctx]:
     ctx = Ctx(params)
-    order = await zip_job._ordered(ctx, uuid.uuid4())  # type: ignore[arg-type]
+    order = await zip_job._ordered(fake_job_context(ctx), uuid.uuid4())
     result = await zip_job._write_zip(
-        ctx,  # type: ignore[arg-type]
+        fake_job_context(ctx),
         uuid.uuid4(),
         PROJECT_KEY,
         order,
@@ -93,7 +94,7 @@ async def test_a_strip_job_asks_the_front_for_a_strip_copy_of_each_photo(
 ) -> None:
     world.policy = 'drop'
     ctx = Ctx({'location': 'strip', 'sidecars': False})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     assert {i.location for i in world.front.asked} == {'strip'}
     assert len(world.front.asked) == 3
     z = read_zip(world, result)
@@ -109,7 +110,7 @@ async def test_a_strip_photo_that_could_not_be_prepared_is_left_out_never_packed
 ) -> None:
     world.front.fail = {world.files[1].storage_key}
     ctx = Ctx({'location': 'strip', 'sidecars': False})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     assert result.with_errors
     assert res(result)['left_out'] == 1
     z = read_zip(world, result)
@@ -128,7 +129,7 @@ async def test_a_share_asks_for_allow_list_copies_and_the_owner_for_place_only_o
     await _share(world, {'location': choice, 'sidecars': False})
     assert {i.allow_list for i in world.front.asked} == {True}
     world.front.asked.clear()
-    await zip_job.run_zip_job(Ctx({'location': choice, 'sidecars': False}))  # type: ignore[arg-type]
+    await zip_job.run_zip_job(fake_job_context(Ctx({'location': choice, 'sidecars': False})))
     assert {i.allow_list for i in world.front.asked} == {
         False
     }  # a strip is one in the front itself
@@ -234,7 +235,7 @@ async def test_the_owners_own_zip_keeps_its_names_and_its_sidecars(
     monkeypatch.setattr(zip_tags.sidecar_repo, 'sidecar_rows', rows)
     monkeypatch.setattr(zip_tags.metadata_repo, 'keyword_paths', paths)
     ctx = Ctx({'location': 'keep', 'sidecars': True})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     z = read_zip(world, result)
     assert 'Anna and Bob wedding.JPG.xmp' in z.namelist()
     assert 'image_id' in z.read('manifest.json').decode()

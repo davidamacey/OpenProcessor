@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.services.library.meanings import chain
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -154,7 +155,7 @@ async def test_the_run_end_hook_asks_for_the_build_and_a_failed_start_does_not_f
         project_id = PROJECT
         job_id = RUN
 
-    await jobs_c._start_after_library_run(_Ctx())  # type: ignore[arg-type]
+    await jobs_c._start_after_library_run(fake_job_context(_Ctx()))
 
     assert asked == [str(RUN)]
 

@@ -24,6 +24,7 @@ from src.schemas.curation.library_video_analysis import VideoTrimEdit
 from src.services.library.video import trims
 from src.services.library.video.detail import read_video_detail
 from src.services.record.human import RevisionConflictError
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -287,11 +288,11 @@ def world(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> World:
 
 @pytest.mark.asyncio
 async def test_the_detail_serves_the_trim_with_its_revision_and_its_words(world: World) -> None:
-    bare = await read_video_detail(None, PROJECT, IMAGE_ID, transcode_on=True)  # type: ignore[arg-type]
+    bare = await read_video_detail(fake_session(), PROJECT, IMAGE_ID, transcode_on=True)
     assert bare is not None
     assert bare.trim is None
     world.trim = {'start_s': 3.0, 'end_s': 18.0, 'revision': 2}
-    got = await read_video_detail(None, PROJECT, IMAGE_ID, transcode_on=True)  # type: ignore[arg-type]
+    got = await read_video_detail(fake_session(), PROJECT, IMAGE_ID, transcode_on=True)
     assert got is not None
     assert got.trim is not None
     assert (got.trim.start_s, got.trim.end_s, got.trim.revision) == (3.0, 18.0, 2)

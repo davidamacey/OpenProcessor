@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from src.services.curation import ingest_library
+from tests._fake_args import fake_session
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,10 +94,10 @@ async def test_a_video_gets_its_detector_row_only_and_a_still_gets_both(
 
     monkeypatch.setattr(ingest_library, 'face_detector_analyser', detector)
     monkeypatch.setattr(ingest_library, 'face_grouping_analyser', grouping)
-    entries = await ingest_library.pending_face_work(None, {7: 'photo', 9: 'video'})  # type: ignore[arg-type]
+    entries = await ingest_library.pending_face_work(fake_session(), {7: 'photo', 9: 'video'})
     assert [(e.photo_key, e.kind, e.analyser_id, e.state) for e in entries] == [
         (7, 'face_detector', 11, 'pending'),
         (7, 'face_grouping', 22, 'pending'),
         (9, 'face_detector', 11, 'pending'),
     ]
-    assert await ingest_library.pending_face_work(None, {}) == []  # type: ignore[arg-type]
+    assert await ingest_library.pending_face_work(fake_session(), {}) == []

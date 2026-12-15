@@ -16,6 +16,7 @@ from src.domain.automations import WINDOW_KEYS
 from src.routers.curation import router as curation_router
 from src.schemas.curation.library_tidy import Automation
 from src.services.library import automation_run
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -100,7 +101,7 @@ async def test_a_settled_prefix_is_never_read_twice(monkeypatch: pytest.MonkeyPa
     library.install(monkeypatch)
     after, served = repo.START, []
     for _ in range(4):
-        window = await automation_run.window_of(None, PROJECT, 'ingested', after)  # type: ignore[arg-type]
+        window = await automation_run.window_of(fake_session(), PROJECT, 'ingested', after)
         served.append(len(window.keys))
         after = window.next_after
     assert served == [WINDOW_KEYS, WINDOW_KEYS, 5_000, 0]
@@ -113,7 +114,7 @@ async def test_a_window_stops_before_the_first_photo_whose_text_is_not_read_yet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _Library(list(range(1, 101)), open_keys=frozenset({41, 90})).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'text_read', repo.START)  # type: ignore[arg-type]
+    window = await automation_run.window_of(fake_session(), PROJECT, 'text_read', repo.START)
     assert window.keys == list(range(1, 41))
     assert window.next_after == (40, 40)
     assert window.read == 100
@@ -127,7 +128,7 @@ async def test_photos_added_after_the_last_meanings_build_hold_the_cursor(
     The window stops before 41; the old walk (cut only at an existing row that is not done) passed them all
     and the rule never came back to them."""
     _Library(list(range(1, 101)), no_row=frozenset(range(41, 101))).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'meanings_done', repo.START)  # type: ignore[arg-type]
+    window = await automation_run.window_of(fake_session(), PROJECT, 'meanings_done', repo.START)
     assert (window.keys, window.next_after) == (list(range(1, 41)), (40, 40))
 
 
@@ -137,7 +138,7 @@ async def test_a_failed_or_skipped_stage_is_passed_and_does_not_stall_the_rule(
 ) -> None:
     """Audit B1: a ``failed`` row is settled; the old walk stopped at it for ever."""
     _Library(list(range(1, 21)), failed_keys=frozenset({5})).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'text_read', repo.START)  # type: ignore[arg-type]
+    window = await automation_run.window_of(fake_session(), PROJECT, 'text_read', repo.START)
     assert (window.keys, window.next_after) == (list(range(1, 21)), (20, 20))
 
 
@@ -146,7 +147,7 @@ async def test_the_first_photo_still_open_holds_the_cursor_where_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _Library(list(range(1, 11)), open_keys=frozenset({1})).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'meanings_done', repo.START)  # type: ignore[arg-type]
+    window = await automation_run.window_of(fake_session(), PROJECT, 'meanings_done', repo.START)
     assert (window.keys, window.next_after) == ([], repo.START)
 
 
@@ -155,7 +156,7 @@ async def test_a_pipeline_trigger_with_no_open_photo_reads_every_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _Library(list(range(1, 51))).install(monkeypatch)
-    window = await automation_run.window_of(None, PROJECT, 'text_read', (10, 10))  # type: ignore[arg-type]
+    window = await automation_run.window_of(fake_session(), PROJECT, 'text_read', (10, 10))
     assert window.keys == list(range(11, 51))
 
 
@@ -165,10 +166,10 @@ async def test_a_confirmed_person_is_read_by_claim_and_the_cursor_is_the_last_cl
 ) -> None:
     library = _Library([], claims=[(5, 100), (6, 100), (9, 40), (12, 7)])
     library.install(monkeypatch)
-    first = await automation_run.window_of(None, PROJECT, 'person_confirmed', repo.START)  # type: ignore[arg-type]
+    first = await automation_run.window_of(fake_session(), PROJECT, 'person_confirmed', repo.START)
     assert first.keys == [7, 40, 100]  # one photo once, in key order
     assert first.next_after == (12, 12)
-    again = await automation_run.window_of(None, PROJECT, 'person_confirmed', (12, 12))  # type: ignore[arg-type]
+    again = await automation_run.window_of(fake_session(), PROJECT, 'person_confirmed', (12, 12))
     assert (again.keys, again.next_after, library.rows_read) == ([], (12, 12), 4)
 
 
@@ -184,10 +185,10 @@ async def test_a_photo_whose_ingest_commits_late_is_read_when_it_commits(
         [1, 2, 3, 4, 5], xids={1: 100, 2: 100, 3: 101, 4: 101, 5: 102}, running=frozenset({101})
     )
     library.install(monkeypatch)
-    first = await automation_run.window_of(None, PROJECT, 'ingested', repo.START)  # type: ignore[arg-type]
+    first = await automation_run.window_of(fake_session(), PROJECT, 'ingested', repo.START)
     assert (first.keys, first.next_after) == ([1, 2], (100, 2))
     library.running.clear()
-    then = await automation_run.window_of(None, PROJECT, 'ingested', first.next_after)  # type: ignore[arg-type]
+    then = await automation_run.window_of(fake_session(), PROJECT, 'ingested', first.next_after)
     assert (then.keys, then.next_after) == ([3, 4, 5], (102, 5))
 
 
@@ -205,10 +206,12 @@ async def test_a_confirm_chunk_that_commits_after_a_later_confirm_is_still_read(
         running=frozenset({300}),
     )
     library.install(monkeypatch)
-    first = await automation_run.window_of(None, PROJECT, 'person_confirmed', repo.START)  # type: ignore[arg-type]
+    first = await automation_run.window_of(fake_session(), PROJECT, 'person_confirmed', repo.START)
     assert (first.keys, first.next_after) == ([], repo.START)
     library.running.clear()
-    then = await automation_run.window_of(None, PROJECT, 'person_confirmed', first.next_after)  # type: ignore[arg-type]
+    then = await automation_run.window_of(
+        fake_session(), PROJECT, 'person_confirmed', first.next_after
+    )
     assert (then.keys, then.next_after) == ([50, 60, 70], (301, 12))
 
 
@@ -236,9 +239,9 @@ async def test_a_cursor_ahead_of_this_clusters_transactions_restarts_the_window(
     would sort below it for ever. Such a cursor restarts the rule's window; "not acted on yet" keeps a photo from
     being acted on twice."""
     ahead = _CursorRead(1, '9000000', 500, ahead=True)
-    assert await repo.read_cursor(ahead, uuid.uuid4(), 1) == repo.START  # type: ignore[arg-type]
+    assert await repo.read_cursor(fake_session(ahead), uuid.uuid4(), 1) == repo.START
     behind = _CursorRead(1, '900', 500, ahead=False)
-    assert await repo.read_cursor(behind, uuid.uuid4(), 1) == (900, 500)  # type: ignore[arg-type]
+    assert await repo.read_cursor(fake_session(behind), uuid.uuid4(), 1) == (900, 500)
 
 
 class _Session:
@@ -402,7 +405,7 @@ async def test_run_now_starts_the_rule_through_the_one_run_job(
         return _Started()
 
     asked = _run_now(monkeypatch, _doc(), ok)
-    ref = await automations.start_run(None, PROJECT, str(uuid.UUID(int=7)))  # type: ignore[arg-type]
+    ref = await automations.start_run(fake_session(), PROJECT, str(uuid.UUID(int=7)))
     assert asked == [
         {
             'kind': 'library_automation',
@@ -432,7 +435,7 @@ async def test_run_now_answers_a_run_in_flight_with_the_served_sentence(
 
     _run_now(monkeypatch, _doc(), busy)
     with pytest.raises(RequestRejectedError) as refused:
-        await automations.start_run(None, PROJECT, str(uuid.UUID(int=7)))  # type: ignore[arg-type]
+        await automations.start_run(fake_session(), PROJECT, str(uuid.UUID(int=7)))
     assert refused.value.status_code == 409
     assert refused.value.detail == {
         'error': 'job_busy', 'message': words.RUN_BUSY, 'active_job_id': 'j1'
@@ -452,10 +455,10 @@ async def test_run_now_refuses_an_unknown_rule_and_a_rule_that_is_off(
 
     _run_now(monkeypatch, doc, never)
     with pytest.raises(RequestRejectedError) as refused:
-        await automations.start_run(None, PROJECT, str(uuid.UUID(int=7)))  # type: ignore[arg-type]
+        await automations.start_run(fake_session(), PROJECT, str(uuid.UUID(int=7)))
     assert refused.value.status_code == status
     with pytest.raises(RequestRejectedError) as garbage:
-        await automations.start_run(None, PROJECT, 'not-a-rule')  # type: ignore[arg-type]
+        await automations.start_run(fake_session(), PROJECT, 'not-a-rule')
     assert garbage.value.status_code == 404
 
 

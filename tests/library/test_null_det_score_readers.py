@@ -29,6 +29,7 @@ from src.domain.exclusion_thresholds import Thresholds
 from src.services import core_face_search, core_people, core_search
 from src.services.face_identity.grouping import Decisions, World, plan_people
 from src.services.library import exclusion_sweep as sweep
+from tests._fake_args import fake_session
 
 
 DIM = 8
@@ -130,7 +131,7 @@ def test_the_sweep_counts_a_face_with_no_score_as_recognisable(
     decisions = Decisions(merged={}, anchored_persons=set(), closed=set())
     # 0.33 reaches t_exclude, not t_strict: only a recognisable face is a candidate
     got = asyncio.run(
-        sweep.candidates_of(None, uuid.UUID(int=1), 50, decisions, {1: 0.33}, thresholds)  # type: ignore[arg-type]
+        sweep.candidates_of(fake_session(), uuid.UUID(int=1), 50, decisions, {1: 0.33}, thresholds)
     )
     assert [(c.face_key, c.evidence) for c in got] == [(1, 'face')]
 

@@ -29,6 +29,7 @@ from src.schemas.curation.library_tidy import CleanupMergeRequest
 from src.services.erasure import kept
 from src.services.library import cleanup_merge as merge, operations
 from src.services.record import human
+from tests._fake_args import fake_job_context, fake_session
 
 
 NOON = dt.datetime(2024, 5, 1, 12, tzinfo=dt.UTC)
@@ -250,7 +251,7 @@ async def test_a_cancelled_merge_job_closes_its_operation_with_the_partial_tally
 
     closed = _job_world(monkeypatch, walk)
     ctx = _Ctx()
-    out = await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    out = await merge.run_merge_job(fake_job_context(ctx))
     assert out['complete'] is False
     assert [(str(op), t['n_stacks'], t['n_trashed']) for op, t in closed] == [
         (ctx.params['op_id'], 1, 1)
@@ -269,7 +270,7 @@ async def test_a_failed_merge_job_closes_its_operation_with_the_partial_tally_an
     closed = _job_world(monkeypatch, walk)
     ctx = _Ctx()
     with pytest.raises(RuntimeError, match='went away'):
-        await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+        await merge.run_merge_job(fake_job_context(ctx))
     assert [(t['n_stacks'], t['n_trashed']) for _, t in closed] == [(1, 2)]
 
 
@@ -285,7 +286,7 @@ async def test_a_merge_job_stopped_at_its_time_limit_closes_its_operation(
 
     closed = _job_world(monkeypatch, walk)
     with pytest.raises(asyncio.CancelledError):
-        await merge.run_merge_job(_Ctx())  # type: ignore[arg-type]
+        await merge.run_merge_job(fake_job_context(_Ctx()))
     assert [t['n_stacks'] for _, t in closed] == [1]
 
 
@@ -421,10 +422,10 @@ async def test_every_merge_read_names_the_project_and_does_not_rely_on_row_secur
     project, run, group = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     session = _Sent()
     where = ['s.trashed_at IS NULL']
-    await merge.repo.near_copy_groups(session, project, run, where, {}, None, 10)  # type: ignore[arg-type]
-    await merge.repo.groups_of_lineages(session, project, run, [uuid.uuid4()])  # type: ignore[arg-type]
-    await merge.repo.lock_group(session, project, group)  # type: ignore[arg-type]
-    await merge.repo.keys_kept(session, project, [1, 2], where, {})  # type: ignore[arg-type]
+    await merge.repo.near_copy_groups(fake_session(session), project, run, where, {}, None, 10)
+    await merge.repo.groups_of_lineages(fake_session(session), project, run, [uuid.uuid4()])
+    await merge.repo.lock_group(fake_session(session), project, group)
+    await merge.repo.keys_kept(fake_session(session), project, [1, 2], where, {})
     assert len(session.sent) == 4
     for statement, params in session.sent:
         assert 'project_id' in statement, statement
@@ -663,7 +664,7 @@ async def _cancelled_job(
             params={'all': True},
             op_id=uuid.UUID(ctx.op_id),
         )
-    out = await merge.run_merge_job(ctx)  # type: ignore[arg-type]
+    out = await merge.run_merge_job(fake_job_context(ctx))
     return ctx, out
 
 
@@ -768,7 +769,7 @@ async def test_a_merge_of_two_hundred_stacks_is_undone_in_one_call(
         set_project_registry(registry)
         await registry.refresh_strict()
         ctx.params = {'op_id': done.op_id, 'action': 'undo'}
-        out = await operations.run_bulk_job(ctx)  # type: ignore[arg-type]
+        out = await operations.run_bulk_job(fake_job_context(ctx))
         assert out['complete'] is True
     assert _all_state(world) == before
 
@@ -784,6 +785,6 @@ async def test_a_killed_merge_job_resumes_from_its_checkpoint_and_counts_every_s
     again = _Ctx()
     again.project_id, again.op_id, again.params = world['project'], ctx.op_id, ctx.params
     again.resume_from = ctx.saved
-    out = await merge.run_merge_job(again)  # type: ignore[arg-type]
+    out = await merge.run_merge_job(fake_job_context(again))
     assert (out['complete'], out['n_stacks'], out['n_trashed']) == (True, 3, 6)
     assert sum(1 for r in _all_state(world) if r[3]) == 6

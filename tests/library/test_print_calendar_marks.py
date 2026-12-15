@@ -28,6 +28,7 @@ from src.domain.memory_selection import Shot
 from src.schemas.curation.library_prints import PrintRange, PrintSource
 from src.services.library.people import birthdays
 from src.services.library.prints import calendar_marks as marks, picks
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=12)
@@ -64,7 +65,7 @@ def test_the_people_a_created_output_leaves_out_are_the_block_and_hide_rules_and
         _rule('date', 'block', None),
         _rule('person', 'block', None),
     ]
-    found = asyncio.run(birthdays.left_out_people(None, PROJECT))  # type: ignore[arg-type]
+    found = asyncio.run(birthdays.left_out_people(fake_session(), PROJECT))
     assert found == {10, 11, 40}
 
 
@@ -276,7 +277,7 @@ def _marks(
 ) -> marks.CalendarMarks:
     return asyncio.run(
         marks.calendar_marks(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             SOURCE,
             year=year,
@@ -405,7 +406,9 @@ def test_the_birthdays_statement_takes_all_the_months_and_the_left_out_people_at
         ]
     )
     found = asyncio.run(
-        person_details.birthdays_in_months(session, PROJECT, list(range(12, 0, -1)), {8, 5})  # type: ignore[arg-type]
+        person_details.birthdays_in_months(
+            fake_session(session), PROJECT, list(range(12, 0, -1)), {8, 5}
+        )
     )
     assert [(b.person_key, b.month, b.day, b.year, b.name) for b in found] == [
         (4, 2, 29, 1996, 'Ana'),
@@ -418,7 +421,10 @@ def test_the_birthdays_statement_takes_all_the_months_and_the_left_out_people_at
 
 def test_no_months_ask_nothing() -> None:
     session = _Session([])
-    assert asyncio.run(person_details.birthdays_in_months(session, PROJECT, [], set())) == []  # type: ignore[arg-type]
+    assert (
+        asyncio.run(person_details.birthdays_in_months(fake_session(session), PROJECT, [], set()))
+        == []
+    )
     assert session.asked == []
 
 

@@ -22,6 +22,7 @@ from src.schemas.curation.library_organise import PhotoTile, sample
 from src.services.library.memories import eligibility as elig_module, featured, shots
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -256,7 +257,7 @@ def test_the_strip_applies_the_eligibility_again_at_every_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = _serve(monkeypatch, stored=[1, 2, 3, 4, 5, 6], eligible={1, 2, 4, 5, 6})
-    got = asyncio.run(featured.get_featured(None, PROJECT, DAY))  # type: ignore[arg-type]
+    got = asyncio.run(featured.get_featured(fake_session(), PROJECT, DAY))
     assert seen['keys'] == [1, 2, 3, 4, 5, 6]
     # the view and exclusion clauses of query.build, then the one eligibility function's conjuncts
     assert seen['where'] == (*VIEW.where, *ELIGIBLE.where)
@@ -267,13 +268,13 @@ def test_the_strip_applies_the_eligibility_again_at_every_read(
 
 def test_the_strip_says_how_many_years_ago(monkeypatch: pytest.MonkeyPatch) -> None:
     _serve(monkeypatch, stored=[0, 1, 2], eligible={0, 1, 2})
-    got = asyncio.run(featured.get_featured(None, PROJECT, DAY))  # type: ignore[arg-type]
+    got = asyncio.run(featured.get_featured(fake_session(), PROJECT, DAY))
     assert [p.years_ago for p in got.photos] == [DAY.year - 2019, DAY.year - 2020, DAY.year - 2021]
 
 
 def test_nothing_featured_today_serves_an_empty_strip(monkeypatch: pytest.MonkeyPatch) -> None:
     _serve(monkeypatch, stored=[], eligible=set())
-    assert asyncio.run(featured.get_featured(None, PROJECT, DAY)).photos == []  # type: ignore[arg-type]
+    assert asyncio.run(featured.get_featured(fake_session(), PROJECT, DAY)).photos == []
 
 
 # --- the job --------------------------------------------------------------------------------
@@ -389,5 +390,5 @@ def test_the_strip_of_no_given_day_is_the_day_the_library_scope_carries(
 
     monkeypatch.setattr(featured.query, 'library_scope', scope)
     monkeypatch.setattr(featured.reads, 'photos_of_day', photos_of_day)
-    asyncio.run(featured.get_featured(None, PROJECT))  # type: ignore[arg-type]
+    asyncio.run(featured.get_featured(fake_session(), PROJECT))
     assert asked == [dt.date(2026, 6, 15)]

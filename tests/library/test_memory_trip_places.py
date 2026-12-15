@@ -15,6 +15,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories import candidates
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -69,7 +70,7 @@ def _facts(
     monkeypatch.setattr(reads, 'eligible_counts', counts)
     monkeypatch.setattr(graph_reads, 'trip_places', trip_places)
     ctx = BuildContext(uuid.uuid4(), PROFILE, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
-    found = asyncio.run(candidates.trips(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+    found = asyncio.run(candidates.trips(fake_session(SimpleNamespace()), ctx))
     return {c.subject: dict(c.facts) for c in found}
 
 

@@ -16,6 +16,7 @@ from src.domain.job_failure import JobFailedError
 from src.services.clustering import region_fp_job
 from src.services.clustering.run import RunRefused
 from src.services.jobs.service import start_job
+from tests._fake_args import fake_job_context
 
 
 KIND = 'region_fp_centroids'
@@ -101,14 +102,14 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_threshold_zero_builds_only(calls: list[str]) -> None:
-    result = await region_fp_job.region_fp_centroids(_Ctx(0.0))  # type: ignore[arg-type]
+    result = await region_fp_job.region_fp_centroids(fake_job_context(_Ctx(0.0)))
     assert calls == ['build']
     assert 'auto_fp' not in result
 
 
 @pytest.mark.asyncio
 async def test_a_threshold_pulls_matches_after_the_build(calls: list[str]) -> None:
-    result = await region_fp_job.region_fp_centroids(_Ctx(0.2))  # type: ignore[arg-type]
+    result = await region_fp_job.region_fp_centroids(fake_job_context(_Ctx(0.2)))
     assert calls == ['build', 'auto:0.2']
     assert result['auto_fp']['n_boxes_moved'] == 3
 
@@ -121,7 +122,7 @@ async def test_a_threshold_pulls_matches_after_the_build(calls: list[str]) -> No
 )
 async def test_a_job_with_no_project_fails_as_run_refused(calls: list[str], ctx: _Ctx) -> None:
     with pytest.raises(JobFailedError) as failed:
-        await region_fp_job.region_fp_centroids(ctx)  # type: ignore[arg-type]
+        await region_fp_job.region_fp_centroids(fake_job_context(ctx))
 
     assert failed.value.code == 'run_refused'
     assert 'needs a project' in str(failed.value)
@@ -138,7 +139,7 @@ async def test_a_refusal_of_the_build_fails_the_job_as_run_refused(
     monkeypatch.setattr(region_fp_job, 'build_region_fp_centroids', refuse)
 
     with pytest.raises(JobFailedError) as failed:
-        await region_fp_job.region_fp_centroids(_Ctx(0.2))  # type: ignore[arg-type]
+        await region_fp_job.region_fp_centroids(fake_job_context(_Ctx(0.2)))
 
     assert failed.value.code == 'run_refused'
     assert calls == []

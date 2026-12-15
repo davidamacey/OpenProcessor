@@ -17,6 +17,7 @@ import pytest
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Target
 from src.services.embedding_spaces import start
 from src.services.embedding_spaces.reindex import ReindexMode
+from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import KEY_PE_FRAME, PROJECT, space
 
 
@@ -56,7 +57,7 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 async def _again(capacity: _NoRecordCapacity, mode: ReindexMode) -> Any:
     return await start.build_again(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         capacity,
         target=Target.FACE,

@@ -16,6 +16,7 @@ from src.domain.library_rules import MAX_DEPTH, RuleError
 from src.schemas.curation.library_organise import LibraryFilter, LibrarySelection
 from src.services.library import query, timeline
 from src.services.library.annotations import selection_scope
+from tests._fake_args import fake_session
 
 
 SCOPE = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
@@ -104,11 +105,11 @@ async def test_the_scope_of_a_list_resolves_what_its_rule_names(
 
     monkeypatch.setattr(query, 'library_scope', fake)
     rule = _rule('all', {'field': 'class_name', 'op': 'contains_any', 'value': ['car']})
-    scope = await timeline.scope_for(None, uuid.uuid4(), LibraryFilterSpec(rule=rule))  # type: ignore[arg-type]
+    scope = await timeline.scope_for(fake_session(), uuid.uuid4(), LibraryFilterSpec(rule=rule))
     assert scope is SENTINEL
     assert list(seen['rules']) == [json.loads(rule)]
     seen.clear()
-    await timeline.scope_for(None, uuid.uuid4(), LibraryFilterSpec())  # type: ignore[arg-type]
+    await timeline.scope_for(fake_session(), uuid.uuid4(), LibraryFilterSpec())
     assert list(seen['rules']) == []
 
 
@@ -129,11 +130,11 @@ async def test_the_scope_of_a_bulk_selection_resolves_what_its_rule_names(
         {'field': 'person', 'op': 'contains_any', 'value': [str(uuid.uuid4())]},
     )
     selection = LibrarySelection(filter=LibraryFilter(rule=rule))
-    scope = await selection_scope(None, uuid.uuid4(), selection)  # type: ignore[arg-type]
+    scope = await selection_scope(fake_session(), uuid.uuid4(), selection)
     assert scope is SENTINEL
     assert list(seen['rules']) == [json.loads(rule)]
     seen.clear()
-    await selection_scope(None, uuid.uuid4(), LibrarySelection(image_ids=['a']))  # type: ignore[arg-type]
+    await selection_scope(fake_session(), uuid.uuid4(), LibrarySelection(image_ids=['a']))
     assert list(seen['rules']) == []
 
 
@@ -152,10 +153,10 @@ async def test_a_selection_filtered_by_a_smart_album_resolves_that_albums_rule(
     monkeypatch.setattr(query, 'library_scope', fake)
     album = str(uuid.uuid4())
     chosen = LibrarySelection(filter=LibraryFilter(smart_album=album))
-    await selection_scope(None, uuid.uuid4(), chosen)  # type: ignore[arg-type]
+    await selection_scope(fake_session(), uuid.uuid4(), chosen)
     assert list(seen['smart_albums']) == [album]
     seen.clear()
-    await selection_scope(None, uuid.uuid4(), LibrarySelection(image_ids=['a']))  # type: ignore[arg-type]
+    await selection_scope(fake_session(), uuid.uuid4(), LibrarySelection(image_ids=['a']))
     assert list(seen['smart_albums']) == []
 
 

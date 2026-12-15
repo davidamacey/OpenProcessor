@@ -16,6 +16,7 @@ from src.db.repos import items as items_repo, photos as photos_repo
 from src.services.curation import ingest_reads, region_drain
 from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.region_drain import pending_region_counts
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('01a1f653-62b8-76b4-966a-c935b412020a')
@@ -52,7 +53,9 @@ async def test_known_paths_ask_the_repository_for_the_project_and_return_its_ans
 
     monkeypatch.setattr(photos_repo, 'known_source_identifiers', known)
     monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
-    assert await known_image_paths(object(), ['client-b.jpg', 'x']) == {'client-b.jpg': 'i2'}  # type: ignore[arg-type]
+    assert await known_image_paths(fake_session(object()), ['client-b.jpg', 'x']) == {
+        'client-b.jpg': 'i2'
+    }
     assert asked == [(PROJECT, ['client-b.jpg', 'x'])]
 
 
@@ -73,7 +76,9 @@ async def test_a_library_does_not_answer_the_id_of_a_trashed_or_hidden_photo(
     monkeypatch.setattr(photos_repo, 'known_source_identifiers', known)
     monkeypatch.setattr(ingest_reads.photo_state, 'is_library', library)
     monkeypatch.setattr(ingest_reads.library_hidden, 'hidden_wire_ids', hidden)
-    assert await known_image_paths(object(), ['a.jpg', 'b.jpg', 'c.jpg']) == {'a.jpg': 'i1'}  # type: ignore[arg-type]
+    assert await known_image_paths(fake_session(object()), ['a.jpg', 'b.jpg', 'c.jpg']) == {
+        'a.jpg': 'i1'
+    }
 
 
 class _Rows:
@@ -109,7 +114,9 @@ async def test_known_identifiers_are_read_a_chunk_at_a_time_by_one_query_each(
         [SimpleNamespace(source_identifier='a', image_id=first)],
         [SimpleNamespace(source_identifier='c', image_id=second)],
     )
-    found = await photos_repo.known_source_identifiers(session, PROJECT, ['c', 'a', 'b', 'a'])  # type: ignore[arg-type]
+    found = await photos_repo.known_source_identifiers(
+        fake_session(session), PROJECT, ['c', 'a', 'b', 'a']
+    )
     assert found == {'a': first.hex, 'c': second.hex}
     assert len(session.statements) == 2
 
@@ -154,7 +161,7 @@ async def test_a_photo_ingested_from_a_folder_is_found_by_the_path_of_its_file(
         lambda path: 'source/photos/' + path.removeprefix('/data/source/photos/'),
     )
     found = await known_image_paths(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         ['/data/source/photos/2024/a.jpg', '/data/source/photos/2024/new.jpg', 'client-id'],
     )
     assert found == {'/data/source/photos/2024/a.jpg': 'i1'}
@@ -182,7 +189,7 @@ async def test_a_path_outside_every_source_root_is_not_looked_up_by_key(
     monkeypatch.setattr(photos_repo, 'known_storage_keys', never)
     monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
     monkeypatch.setattr(ingest_reads.photo_path_keys, 'file_key', refuse)
-    assert await known_image_paths(object(), ['/etc/passwd']) == {}  # type: ignore[arg-type]
+    assert await known_image_paths(fake_session(object()), ['/etc/passwd']) == {}
 
 
 @pytest.mark.asyncio
@@ -202,7 +209,7 @@ async def test_a_client_identifier_wins_over_the_key_of_the_same_string(
     monkeypatch.setattr(photos_repo, 'known_storage_keys', at_keys)
     monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
     monkeypatch.setattr(ingest_reads.photo_path_keys, 'file_key', lambda _p: 'source/photos/a.jpg')
-    found = await known_image_paths(object(), ['/data/source/photos/a.jpg'])  # type: ignore[arg-type]
+    found = await known_image_paths(fake_session(object()), ['/data/source/photos/a.jpg'])
     assert found == {'/data/source/photos/a.jpg': 'client-photo'}
 
 
@@ -212,7 +219,7 @@ async def test_summary_has_the_wire_shape_and_an_empty_one_is_zero() -> None:
     session = _Session(
         [SimpleNamespace(source='upload', n=5), SimpleNamespace(source='path', n=2)], [day]
     )
-    out = await photos_repo.ingest_summary(session, PROJECT, None)  # type: ignore[arg-type]
+    out = await photos_repo.ingest_summary(fake_session(session), PROJECT, None)
     assert out['total'] == 7
     assert out['by_source'] == [
         {'key': 'upload', 'doc_count': 5},
@@ -221,7 +228,7 @@ async def test_summary_has_the_wire_shape_and_an_empty_one_is_zero() -> None:
     assert out['by_day'] == [
         {'key_as_string': '2026-11-18T00:00:00+00:00', 'key': 1_794_960_000_000, 'doc_count': 3}
     ]
-    empty = await photos_repo.ingest_summary(_Session([], []), PROJECT, 'run-1')  # type: ignore[arg-type]
+    empty = await photos_repo.ingest_summary(fake_session(_Session([], [])), PROJECT, 'run-1')
     assert empty == {'total': 0, 'by_source': [], 'by_day': []}
 
 
@@ -236,8 +243,8 @@ async def test_summary_service_reads_the_run_tag_through_the_repository(
         return {'total': 0, 'by_source': [], 'by_day': []}
 
     monkeypatch.setattr(photos_repo, 'ingest_summary', summary)
-    await ingest_summary(object(), 'run-1')  # type: ignore[arg-type]
-    await ingest_summary(object(), None)  # type: ignore[arg-type]
+    await ingest_summary(fake_session(object()), 'run-1')
+    await ingest_summary(fake_session(object()), None)
     assert asked == [(PROJECT, 'run-1'), (PROJECT, None)]
 
 
@@ -266,14 +273,14 @@ async def test_pending_counts_answer_the_two_statuses_and_a_failure_is_never_zer
         return {'pending_detection': 4, 'pending_verification': 2}
 
     monkeypatch.setattr(region_drain, 'pending_counts', counts)
-    assert await pending_region_counts(object()) == (4, 2)  # type: ignore[arg-type]
+    assert await pending_region_counts(fake_session(object())) == (4, 2)
 
     async def down(*_a: Any) -> dict[str, int]:
         raise RuntimeError('connection refused')
 
     monkeypatch.setattr(region_drain, 'pending_counts', down)
     with pytest.raises(RuntimeError):
-        await pending_region_counts(object())  # type: ignore[arg-type]
+        await pending_region_counts(fake_session(object()))
 
 
 @pytest.mark.asyncio
@@ -288,9 +295,9 @@ async def test_pending_counts_pass_the_profile_scope_lowercased_and_sorted(
 
     monkeypatch.setattr(region_drain, 'pending_counts', counts)
     monkeypatch.setattr(region_drain, 'active_parent_classes', lambda: ['Truck', ' car ', ''])
-    await pending_region_counts(object())  # type: ignore[arg-type]
+    await pending_region_counts(fake_session(object()))
     monkeypatch.setattr(region_drain, 'active_parent_classes', list)
-    await pending_region_counts(object())  # type: ignore[arg-type]
+    await pending_region_counts(fake_session(object()))
     assert seen == [['car', 'truck'], []]
 
 
@@ -309,7 +316,7 @@ def test_the_pending_statement_is_project_scoped_and_scoped_by_class_or_proposal
 async def test_a_status_with_no_item_counts_zero() -> None:
     session = _Session([SimpleNamespace(status='pending_detection', n=3)])
     got = await items_repo.pending_region_counts(
-        session,  # type: ignore[arg-type]
+        fake_session(session),
         PROJECT,
         ['pending_detection', 'pending_verification'],
         [],

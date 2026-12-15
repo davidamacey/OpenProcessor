@@ -19,6 +19,7 @@ from src.db.repos.vector_stream import (
 from src.db.vector_ddl import VectorDdlError
 from src.services.curation.selection import pool_fetch
 from src.services.curation.selection.pool_fetch import PoolQuery, fetch_pool
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -120,7 +121,7 @@ async def test_a_pool_within_the_cap_is_returned_with_its_wire_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(pool_fetch, 'stream_item_vectors', _stream_of(3))
-    pool = await fetch_pool(object(), uuid.uuid4(), _query(), cap=5)  # type: ignore[arg-type]
+    pool = await fetch_pool(fake_session(object()), uuid.uuid4(), _query(), cap=5)
     assert pool.truncated is False
     assert pool.ids == [uuid.UUID(int=i).hex for i in range(3)]
     assert pool.matrix.shape == (3, 2)
@@ -131,13 +132,13 @@ async def test_a_pool_past_the_cap_is_truncated_not_partial(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(pool_fetch, 'stream_item_vectors', _stream_of(10))
-    pool = await fetch_pool(object(), uuid.uuid4(), _query(), cap=5)  # type: ignore[arg-type]
+    pool = await fetch_pool(fake_session(object()), uuid.uuid4(), _query(), cap=5)
     assert (pool.truncated, pool.ids, pool.matrix.shape) == (True, [], (0, 0))
 
 
 @pytest.mark.asyncio
 async def test_an_empty_pool_has_the_spaces_width(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pool_fetch, 'stream_item_vectors', _stream_of(0, dim=4))
-    pool = await fetch_pool(object(), uuid.uuid4(), _query(dim=4), cap=5)  # type: ignore[arg-type]
+    pool = await fetch_pool(fake_session(object()), uuid.uuid4(), _query(dim=4), cap=5)
     assert pool.ids == []
     assert pool.matrix.shape == (0, 4)

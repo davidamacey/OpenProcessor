@@ -17,6 +17,7 @@ import pytest
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
 from src.db.repos.photos import NewPhoto
 from src.services.curation import ingest_index
+from tests._fake_args import fake_session
 
 
 LOCK_KEY = 7
@@ -74,7 +75,9 @@ async def test_a_gone_original_is_lost_through_the_front_for_either_store(
     _with_front(monkeypatch, front)
     photo = _photo()
 
-    answer = await ingest_index.store_new_photos(object(), uuid.uuid4(), LOCK_KEY, [photo])  # type: ignore[arg-type]
+    answer = await ingest_index.store_new_photos(
+        fake_session(object()), uuid.uuid4(), LOCK_KEY, [photo]
+    )
 
     assert front.calls == [(LOCK_KEY, [KEY])]
     assert answer.lost == {photo.image_id}
@@ -92,7 +95,7 @@ async def test_a_present_original_is_stored_and_a_source_photo_is_not_looked_up(
     kept, mounted = _photo(), _photo('source/source_root/a.jpg')
 
     answer = await ingest_index.store_new_photos(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         uuid.uuid4(),
         LOCK_KEY,
         [kept, mounted],
@@ -111,6 +114,8 @@ async def test_a_lookup_the_store_cannot_answer_refuses_the_row(
     _with_front(monkeypatch, Front([PhotoPathError(KEY, 'failed', 'head of the key: timeout')]))
 
     with pytest.raises(PhotoPathCallError, match='cannot look up the kept original'):
-        await ingest_index.store_new_photos(object(), uuid.uuid4(), LOCK_KEY, [_photo()])  # type: ignore[arg-type]
+        await ingest_index.store_new_photos(
+            fake_session(object()), uuid.uuid4(), LOCK_KEY, [_photo()]
+        )
 
     assert repos == []

@@ -17,6 +17,7 @@ from sqlalchemy.sql.dml import Insert
 
 from src.db.repos import analysers
 from src.db.repos.analysers import get_or_create_analyser
+from tests._fake_args import fake_session
 
 
 PARAMS = {'conf': 0.25}
@@ -96,7 +97,7 @@ def _empty_cache() -> None:
 
 
 async def _call(session: FakeSession) -> int:
-    return await get_or_create_analyser(session, **IDENTITY)  # type: ignore[arg-type]
+    return await get_or_create_analyser(fake_session(session), **IDENTITY)
 
 
 @pytest.mark.asyncio

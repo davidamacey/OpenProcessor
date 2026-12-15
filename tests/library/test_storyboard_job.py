@@ -30,6 +30,7 @@ from src.domain.video_analysis import STORYBOARD_VERSION
 from src.domain.video_codec import facts_of_row
 from src.services.library.video import ffmpeg, storyboard_job as job
 from src.services.library.video.storyboard_files import cues, layout, recorded
+from tests._fake_args import fake_job_context
 
 
 PROJECT_KEY = 7
@@ -353,7 +354,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 
 @pytest.mark.asyncio
 async def test_the_job_commits_every_sheet_and_records_the_grid_and_the_keys(world: World) -> None:
-    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    got = await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
 
     assert got == {
         'sheets': 2,
@@ -378,7 +379,7 @@ async def test_a_worker_with_no_nvdec_decodes_in_software_and_the_result_says_wh
     world: World,
 ) -> None:
     world.nvdec = False
-    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    got = await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     assert '-hwaccel' not in world.argv
     assert (got['decoder'], got['decoder_fallback']) == ('cpu', 'no_nvdec')
 
@@ -389,7 +390,7 @@ async def test_a_run_that_wrote_fewer_sheets_than_the_grid_records_nothing_and_l
 ) -> None:
     world.sheets_written = 1
     with pytest.raises(JobFailedError) as failed:
-        await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+        await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     assert failed.value.code == 'unsupported_input'
     assert world.written == []
     assert not world.folder().exists()
@@ -399,7 +400,7 @@ async def test_a_run_that_wrote_fewer_sheets_than_the_grid_records_nothing_and_l
 async def test_a_failed_ffmpeg_is_a_closed_reason_and_leaves_no_file(world: World) -> None:
     world.result = RunResult(1, 'No space left on device', False, False)
     with pytest.raises(JobFailedError) as failed:
-        await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+        await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     assert failed.value.code == 'out_of_space'
     assert world.written == []
     assert not world.folder().exists()
@@ -410,13 +411,13 @@ async def test_a_video_the_library_does_not_hold_or_that_has_its_storyboard_is_s
     world: World,
 ) -> None:
     world.video = None
-    assert 'skipped' in await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    assert 'skipped' in await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     grid = layout(facts_of_row(video_row(duration_s=245.0)))
     assert grid is not None
     world.video = video_row(
         duration_s=245.0, storyboard=job.stored_value(grid, ['store/a.jpg', 'store/b.jpg'])
     )
-    assert 'skipped' in await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    assert 'skipped' in await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     assert (world.argv, world.written) == ([], [])
 
 
@@ -441,7 +442,7 @@ async def test_a_storyboard_recorded_for_another_grid_is_made_again_and_its_extr
     )
     world.sheets_written = 1
 
-    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    got = await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
 
     assert (got['sheets'], got['tiles']) == (1, 15)
     (_k, forgotten), (_key, stored) = world.written
@@ -453,7 +454,7 @@ async def test_a_storyboard_recorded_for_another_grid_is_made_again_and_its_extr
 
 @pytest.mark.asyncio
 async def test_the_stored_value_carries_the_method_version(world: World) -> None:
-    await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     ((_key, stored),) = world.written
     assert stored is not None
     assert stored['version'] == STORYBOARD_VERSION
@@ -475,7 +476,7 @@ async def test_a_storyboard_made_by_an_older_method_is_made_again_over_its_sheet
     old = {**job.stored_value(grid, keys), 'version': '2'}
     world.video = video_row(path='source/photos/clip.mov', duration_s=245.0, storyboard=old)
 
-    got = await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+    got = await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
 
     assert got['sheets'] == 2
     (_k, forgotten), (_key, stored) = world.written
@@ -490,7 +491,7 @@ async def test_a_storyboard_made_by_an_older_method_is_made_again_over_its_sheet
 async def test_a_video_with_no_duration_has_no_grid_and_fails(world: World) -> None:
     world.video = video_row(duration_s=None, path='source/photos/clip.mov')
     with pytest.raises(JobFailedError) as failed:
-        await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
+        await job.execute(fake_job_context(world.ctx), run_ffmpeg=world.run_ffmpeg)
     assert failed.value.code == 'unsupported_input'
 
 

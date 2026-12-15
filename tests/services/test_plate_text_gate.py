@@ -23,6 +23,7 @@ from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import BoxCreated, BoxMoved, BoxStateSet, BoxTextSet
 from src.services.curation import plate_text_gate as gate
 from src.services.curation.plate_text_mode import PlateTextOffError
+from tests._fake_args import fake_session
 
 
 CANARY = 'ZZ99QQ88CANARY'
@@ -79,7 +80,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 async def admit(results: list[ResultWrite], claims: list[Any]) -> tuple[Any, Any]:
-    return await gate.admit(None, PROJECT, results, claims)  # type: ignore[arg-type]
+    return await gate.admit(fake_session(), PROJECT, results, claims)
 
 
 @pytest.mark.asyncio

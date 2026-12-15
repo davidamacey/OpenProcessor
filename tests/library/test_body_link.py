@@ -21,6 +21,7 @@ from src.db.repos import exclusion_body_link as repo
 from src.domain import exclusion_body_link as rules
 from src.domain.job_failure import JobFailedError
 from src.services.library import exclusion_body_link as link, exclusion_sweep as sweep
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -95,7 +96,9 @@ def test_with_the_setting_off_the_link_asks_for_nothing_and_writes_nothing(
 
     for name in ('embedding_space', '_write', '_neighbours'):
         monkeypatch.setattr(link, name, boom)
-    out = asyncio.run(link.link_bodies(_Job(), PROJECT, rule_key=RULE_KEY, person_key=PERSON))  # type: ignore[arg-type]
+    out = asyncio.run(
+        link.link_bodies(fake_job_context(_Job()), PROJECT, rule_key=RULE_KEY, person_key=PERSON)
+    )
     assert out == {}
 
 
@@ -127,7 +130,7 @@ def test_a_sweep_calls_the_link_only_for_a_finished_sweep_and_merges_its_counts(
             return {'status': status}
 
         monkeypatch.setattr(sweep, '_sweep', swept)
-        result = asyncio.run(sweep.sweep_rule(_Job(), PROJECT, uuid.UUID(int=6)))  # type: ignore[arg-type]
+        result = asyncio.run(sweep.sweep_rule(fake_job_context(_Job()), PROJECT, uuid.UUID(int=6)))
         assert ('body' in result) is (status == 'done')
     assert calls == [{'rule_key': RULE_KEY, 'person_key': PERSON}]
 
@@ -139,8 +142,9 @@ def test_a_crop_model_with_no_cut_fails_the_sweep_by_name(monkeypatch: pytest.Mo
         return SimpleNamespace(model_key='a_model_nobody_fitted')
 
     monkeypatch.setattr(link, 'embedding_space', space)
+    job = fake_job_context(_Job())
     with pytest.raises(JobFailedError) as refused:
-        asyncio.run(link.link_bodies(_Job(), PROJECT, rule_key=RULE_KEY, person_key=PERSON))  # type: ignore[arg-type]
+        asyncio.run(link.link_bodies(job, PROJECT, rule_key=RULE_KEY, person_key=PERSON))
     assert refused.value.code == 'body_cut_missing'
     assert 'a_model_nobody_fitted' in str(refused.value)
 

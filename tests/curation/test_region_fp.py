@@ -20,6 +20,7 @@ from src.db.repos.region_fp_rows import ItemBoxRow, NoBoxSpaceError
 from src.db.repos.vector_stream import BoxVectorBlock
 from src.services.clustering import region_fp as rfp
 from src.services.clustering.run import RunRefused
+from tests._fake_args import fake_session
 
 
 A = (1.0, 0.0, 0.0)
@@ -120,7 +121,7 @@ async def test_fp_centroids_are_sub_typed_from_the_false_positive_boxes_only(
     stream.blocks[('false_positive',)] = [_block([(1, 1, 'b1', B), (2, 2, 'b1', B)])]
     stream.blocks[('accepted',)] = [_block([(3, 3, 'b1', A)])]
 
-    result = await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
+    result = await rfp.build_region_fp_centroids(fake_session(object()), uuid.UUID(int=1))
 
     assert stream.calls == [(('false_positive',), False)]
     assert result['status'] == 'success'
@@ -134,7 +135,7 @@ async def test_fp_centroids_are_sub_typed_from_the_false_positive_boxes_only(
 
 @pytest.mark.asyncio
 async def test_fp_centroids_without_fp_boxes_is_a_noop(fp_store_dir: Any, stream: _Stream) -> None:
-    result = await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
+    result = await rfp.build_region_fp_centroids(fake_session(object()), uuid.UUID(int=1))
 
     assert result == {'status': 'skipped', 'reason': 'no_fp_embeddings', 'n_boxes': 0}
 
@@ -146,7 +147,7 @@ async def test_a_project_without_a_box_space_refuses_the_build(
     stream.missing_space = True
 
     with pytest.raises(RunRefused, match='no primary box embedding space'):
-        await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
+        await rfp.build_region_fp_centroids(fake_session(object()), uuid.UUID(int=1))
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +169,7 @@ async def test_matches_are_the_candidates_within_the_threshold_nearest_first(
         _block([(3, 3, 'b2', B)]),
     ]
 
-    found = await rfp.match_candidates(object(), uuid.UUID(int=1), store, 0.2)  # type: ignore[arg-type]
+    found = await rfp.match_candidates(fake_session(object()), uuid.UUID(int=1), store, 0.2)
 
     assert stream.calls == [(('accepted',), True)]  # the candidate pool, not every accepted box
     assert found.scanned == 3

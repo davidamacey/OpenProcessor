@@ -43,6 +43,7 @@ from src.services.library import (
     stack_ranking,
 )
 from src.services.library.stack_ranking import rank_stacks
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -228,7 +229,7 @@ async def test_a_profile_saved_during_the_pass_makes_it_go_round_again(
     )
     ranked = AsyncMock(return_value=5)
     monkeypatch.setattr(stack_ranking, 'rank_stacks', ranked)
-    result = await stack_ranking.run_rank_job(_Ctx())  # type: ignore[arg-type]
+    result = await stack_ranking.run_rank_job(fake_job_context(_Ctx()))
     assert ranked.await_count == 2
     assert ranked.await_args_list[1].kwargs == {'redo': True}
     assert result == {'groups': 10}

@@ -22,6 +22,7 @@ from src.config.project_context import bind_project
 from src.config.projects import ProjectKind, new_project_record
 from src.db.repos import erasure as erasure_repo, plate_text_claims as claims
 from src.services.curation import plate_text_purge as purge
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -104,7 +105,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_a_chunk_locks_empties_and_refolds_in_that_order(calls: list[str]) -> None:
-    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    done = await purge.purge_chunk(fake_session(), PROJECT, [1, 2], CLASSES)
     assert calls == [
         'scoped',
         'count',
@@ -151,7 +152,7 @@ async def test_a_chunk_with_nothing_to_remove_writes_nothing(
         return next(both)
 
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
-    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    done = await purge.purge_chunk(fake_session(), PROJECT, [1, 2], CLASSES)
     assert calls == ['scoped', 'count', 'count']
     assert done['box_texts_deleted'] == done['claims_emptied'] == 0
 
@@ -175,7 +176,7 @@ async def test_the_claims_and_their_counts_are_read_by_photo_with_the_scoped_ite
     monkeypatch.setattr(purge.rows, 'affected_items', _returning([]))
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
     monkeypatch.setattr(purge.claims, 'empty_reading_claims', empty)
-    done = await purge.purge_chunk(None, PROJECT, [3, 4], CLASSES)  # type: ignore[arg-type]
+    done = await purge.purge_chunk(fake_session(), PROJECT, [3, 4], CLASSES)
     assert seen['counts'] == ([3, 4], [])
     assert seen['empty'] == ([3, 4], [])
     assert done['claims_emptied'] == 1
@@ -198,7 +199,7 @@ async def test_a_fragment_copy_row_left_after_the_chunk_shows_in_the_after_count
 
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
     monkeypatch.setattr(purge.rows, 'affected_items', _returning([]))
-    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    done = await purge.purge_chunk(fake_session(), PROJECT, [1, 2], CLASSES)
     assert (done['before_txt'], done['after_txt']) == (2, 1)
 
 
@@ -218,7 +219,7 @@ async def test_a_search_document_that_still_holds_a_reading_is_rebuilt_with_no_i
 
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
     monkeypatch.setattr(purge.rows, 'affected_items', _returning([]))
-    done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    done = await purge.purge_chunk(fake_session(), PROJECT, [1, 2], CLASSES)
     assert 'refresh_search' in calls
     assert 'apply' not in calls
     assert (done['before_photo_search'], done['after_photo_search']) == (1, 0)
@@ -365,7 +366,7 @@ async def test_a_library_is_purged_without_a_marking_profile_over_every_item(
     job['profile'] = profile
     with bind_project(_record('library')):
         totals = await purge.run_purge_job(FakeJobContext())
-        assert await purge.purge_scope(None, PROJECT) == ()  # type: ignore[arg-type]
+        assert await purge.purge_scope(fake_session(), PROJECT) == ()
     assert job['scopes'] == [(), ()]
     assert job['finished'] == [('plate_text', purge.NAMES)]
     assert totals['before_box_texts'] == 3
@@ -409,7 +410,7 @@ async def test_a_chunk_with_a_retention_keeps_only_the_items_read_before_the_bou
 
     monkeypatch.setattr(purge.rows, 'items_read_before', old)
     monkeypatch.setattr(purge.rows, 'affected_items', affected)
-    await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES, 30)  # type: ignore[arg-type]
+    await purge.purge_chunk(fake_session(), PROJECT, [1, 2], CLASSES, 30)
     assert calls[:2] == ['scoped', 'old']
     assert seen == {'old': ([11, 12], 30), 'affected': [12]}
 
@@ -422,7 +423,7 @@ async def test_a_mode_purge_chunk_does_not_ask_the_age(
         raise AssertionError('the age is a retention question')
 
     monkeypatch.setattr(purge.rows, 'items_read_before', old)
-    await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+    await purge.purge_chunk(fake_session(), PROJECT, [1, 2], CLASSES)
 
 
 def test_the_age_statements_bound_the_runs_by_the_project_and_the_days() -> None:
@@ -437,7 +438,7 @@ async def test_the_scope_is_the_marked_profiles_classes_in_lower_case(job: dict[
     await purge.run_purge_job(FakeJobContext())
     assert job['scopes'] == [('car', 'truck'), ('car', 'truck')]
     job['profile'] = SimpleNamespace(plate_text=True, parent_classes=frozenset())
-    assert await purge.purge_scope(None, PROJECT) == ()  # type: ignore[arg-type]
+    assert await purge.purge_scope(fake_session(), PROJECT) == ()
 
 
 @pytest.mark.asyncio
@@ -630,7 +631,7 @@ async def test_the_project_count_adds_every_page_of_photos_for_the_scoped_items(
 
     monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
     monkeypatch.setattr(purge.rows, 'scoped_items', items)
-    total = await purge.count_project(None, PROJECT, CLASSES)  # type: ignore[arg-type]
+    total = await purge.count_project(fake_session(), PROJECT, CLASSES)
     assert job['after'] == [0, 2, 3]
     assert seen == [CLASSES, CLASSES]
     assert (total['box_texts'], total['crop_lines'], total['box_state']) == (3, 4, 0)
@@ -734,7 +735,7 @@ def video_rows(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
 async def test_a_purge_chunk_takes_every_video_store_including_the_known_vehicles(
     video_rows: list[tuple[Any, ...]],
 ) -> None:
-    moves = await purge.purge_video_chunk(None, PROJECT)  # type: ignore[arg-type]
+    moves = await purge.purge_video_chunk(fake_session(), PROJECT)
     assert moves == {
         'video_readings_deleted': 3,
         'video_boxes_cleared': 3,
@@ -750,7 +751,7 @@ async def test_a_purge_chunk_takes_every_video_store_including_the_known_vehicle
 async def test_a_retention_chunk_takes_old_boxes_and_alerts_and_leaves_the_known_vehicles(
     video_rows: list[tuple[Any, ...]],
 ) -> None:
-    moves = await purge.purge_video_chunk(None, PROJECT, 30)  # type: ignore[arg-type]
+    moves = await purge.purge_video_chunk(fake_session(), PROJECT, 30)
     assert moves == {
         'video_readings_deleted': 3,
         'video_boxes_cleared': 2,
@@ -783,10 +784,10 @@ async def test_the_dry_run_counts_the_videos_of_a_library_only(
 
     monkeypatch.setattr(purge.rows, 'video_counts', video_counts)
     monkeypatch.setattr(purge.rows, 'photo_page', _returning([]))
-    workspace = await purge.count_project(None, PROJECT)  # type: ignore[arg-type]
+    workspace = await purge.count_project(fake_session(), PROJECT)
     assert 'still_box_texts' not in workspace
     with bind_project(_record('library')):
-        library = await purge.count_project(None, PROJECT)  # type: ignore[arg-type]
+        library = await purge.count_project(fake_session(), PROJECT)
     assert (library['still_box_texts'], library['known_vehicles']) == (8, 1)
 
 
@@ -808,7 +809,7 @@ async def test_what_a_library_has_left_names_its_videos(monkeypatch: pytest.Monk
         return 0
 
     monkeypatch.setattr(purge.rows, 'count_box_text', txt)
-    left = await purge.rows.readings_left(Session(), PROJECT)  # type: ignore[arg-type]
+    left = await purge.rows.readings_left(fake_session(Session()), PROJECT)
     assert left == {
         'box_texts': 0,
         'txt': 0,

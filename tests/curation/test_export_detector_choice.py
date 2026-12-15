@@ -27,6 +27,7 @@ from src.routers.curation._export_models import ExportSingleClassRequest, Export
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.training_set import UnknownDetectorError
+from tests._fake_args import fake_session
 
 
 pytestmark = pytest.mark.usefixtures('export_store')
@@ -186,16 +187,16 @@ async def test_an_unknown_detector_id_is_a_422_that_lists_the_valid_ids(
     calls = {
         'export': lambda: export_routes.export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),
-            None,  # type: ignore[arg-type]
+            fake_session(),
             None,  # type: ignore[arg-type]
         ),
         'preview': lambda: export_routes.preview_export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),
-            None,  # type: ignore[arg-type]
+            fake_session(),
         ),
         'single_class': lambda: single_routes.export_single_class(
             ExportSingleClassRequest(class_ids=[0], excluded_detectors=['ghost@9']),
-            None,  # type: ignore[arg-type]
+            fake_session(),
         ),
     }
     with pytest.raises(HTTPException) as caught:

@@ -10,6 +10,7 @@ from typing import get_args
 
 import pytest
 
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import install
 
 
@@ -18,7 +19,7 @@ async def test_methods_axes_ids_are_the_config_axis_ids(monkeypatch: pytest.Monk
     from src.services.curation.strategy_registry import get_registry
 
     install(monkeypatch)
-    registry = await get_registry(None, uuid.uuid4())  # type: ignore[arg-type]
+    registry = await get_registry(fake_session(), uuid.uuid4())
     served_axis_ids = {a['axis'] for a in registry['axes']}
     assert 'region_profile' not in served_axis_ids
     assert {'prompt_pack', 'detection_profile', 'vlm'} <= served_axis_ids

@@ -15,6 +15,7 @@ from src.services.curation.autolabel.run_state import Run
 from src.services.curation.autolabel.selection import SelectionCursor
 from src.tasks import trigger
 from src.tasks.runtime.context import Paused
+from tests._fake_args import fake_job_context
 
 
 class _Ctx:
@@ -73,7 +74,7 @@ async def test_the_run_is_called_once_with_the_params_and_a_progress(
 
     monkeypatch.setattr(trigger, 'run_auto_label', run)
     ctx = _Ctx({'run_vlm': True})
-    assert await trigger.autolabel(ctx) == {'stages': {}}  # type: ignore[arg-type]
+    assert await trigger.autolabel(fake_job_context(ctx)) == {'stages': {}}
     assert len(calls) == 1
     assert calls[0]['run_vlm'] is True
     assert ctx.snapshots[-1] == (4, 10, 'vlm')
@@ -86,7 +87,7 @@ async def test_a_failed_stage_fails_the_job(monkeypatch) -> None:
 
     monkeypatch.setattr(trigger, 'run_auto_label', run)
     with pytest.raises(RuntimeError, match='vlm'):
-        await trigger.autolabel(_Ctx())  # type: ignore[arg-type]
+        await trigger.autolabel(fake_job_context(_Ctx()))
 
 
 @pytest.mark.asyncio
@@ -95,7 +96,7 @@ async def test_a_pause_at_a_boundary_returns_paused(monkeypatch) -> None:
         raise PauseRequestedError
 
     monkeypatch.setattr(trigger, 'run_auto_label', run)
-    assert isinstance(await trigger.autolabel(_Ctx()), Paused)  # type: ignore[arg-type]
+    assert isinstance(await trigger.autolabel(fake_job_context(_Ctx())), Paused)
 
 
 @pytest.mark.asyncio
@@ -108,9 +109,9 @@ async def test_a_cancel_at_a_boundary_ends_quietly_but_a_stray_cancellation_prop
     monkeypatch.setattr(trigger, 'run_auto_label', run)
     cancelled = _Ctx()
     cancelled.cancel = True
-    assert await trigger.autolabel(cancelled) == {}  # type: ignore[arg-type]
+    assert await trigger.autolabel(fake_job_context(cancelled)) == {}
     with pytest.raises(asyncio.CancelledError):
-        await trigger.autolabel(_Ctx())  # type: ignore[arg-type]
+        await trigger.autolabel(fake_job_context(_Ctx()))
 
 
 class _Progress:

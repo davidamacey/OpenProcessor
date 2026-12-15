@@ -17,6 +17,7 @@ from src.db.models.jobs import EVENT_PAYLOAD_MAX_BYTES
 from src.db.repos import events as events_repo
 from src.db.repos.events import EventPayloadTooLargeError
 from src.services.events import publish as publish_module
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -67,7 +68,7 @@ def _rows(n: int) -> list[tuple[str, dict[str, Any]]]:
 @pytest.mark.asyncio
 async def test_200_events_are_one_statement_with_ids_in_order() -> None:
     session = RecordingSession()
-    inserted = await events_repo.insert_events_async(session, PROJECT, _rows(200))  # type: ignore[arg-type]
+    inserted = await events_repo.insert_events_async(fake_session(session), PROJECT, _rows(200))
     assert len(session.statements) == 1
     assert [e.id for e in inserted] == list(range(1000, 1200))
     assert {e.project_id for e in inserted} == {PROJECT}
@@ -79,14 +80,14 @@ async def test_200_events_are_one_statement_with_ids_in_order() -> None:
 @pytest.mark.asyncio
 async def test_zero_events_run_no_statement() -> None:
     session = RecordingSession()
-    assert await events_repo.insert_events_async(session, PROJECT, []) == []  # type: ignore[arg-type]
+    assert await events_repo.insert_events_async(fake_session(session), PROJECT, []) == []
     assert session.statements == []
 
 
 @pytest.mark.asyncio
 async def test_one_event_is_one_statement() -> None:
     session = RecordingSession()
-    inserted = await events_repo.insert_events_async(session, PROJECT, _rows(1))  # type: ignore[arg-type]
+    inserted = await events_repo.insert_events_async(fake_session(session), PROJECT, _rows(1))
     assert len(session.statements) == 1
     assert [e.id for e in inserted] == [1000]
 
@@ -94,7 +95,7 @@ async def test_one_event_is_one_statement() -> None:
 @pytest.mark.asyncio
 async def test_more_events_than_one_insertmanyvalues_batch_is_still_one_execute() -> None:
     session = RecordingSession()
-    inserted = await events_repo.insert_events_async(session, PROJECT, _rows(2500))  # type: ignore[arg-type]
+    inserted = await events_repo.insert_events_async(fake_session(session), PROJECT, _rows(2500))
     assert len(session.statements) == 1
     assert len(inserted) == 2500
 
@@ -104,7 +105,7 @@ async def test_an_oversized_payload_inserts_nothing() -> None:
     session = RecordingSession()
     rows = [*_rows(3), ('crop.created', {'blob': 'x' * (EVENT_PAYLOAD_MAX_BYTES + 1)})]
     with pytest.raises(EventPayloadTooLargeError):
-        await events_repo.insert_events_async(session, PROJECT, rows)  # type: ignore[arg-type]
+        await events_repo.insert_events_async(fake_session(session), PROJECT, rows)
     assert session.statements == []
 
 

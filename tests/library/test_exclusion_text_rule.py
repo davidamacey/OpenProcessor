@@ -17,6 +17,7 @@ from src.core.exceptions import RequestRejectedError
 from src.domain.text_query import EMPTY, NEGATION_ONLY, text_query_fault
 from src.schemas.curation.library_curate import ExclusionPreviewRequest, ExclusionRuleCreate
 from src.services.library import exclusions
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -56,7 +57,7 @@ def test_a_text_rule_without_a_matchable_word_is_refused_at_create_and_preview(
     for model in (ExclusionRuleCreate, ExclusionPreviewRequest):
         request: Any = model.model_validate(_text(query))
         with pytest.raises(RequestRejectedError) as raised:
-            asyncio.run(exclusions._stored_subject(None, PROJECT, request))  # type: ignore[arg-type]
+            asyncio.run(exclusions._stored_subject(fake_session(), PROJECT, request))
         assert (raised.value.status_code, raised.value.detail['error']) == (
             422,
             'text_rule_invalid',
@@ -65,5 +66,5 @@ def test_a_text_rule_without_a_matchable_word_is_refused_at_create_and_preview(
 
 def test_a_text_rule_with_words_is_stored_as_typed() -> None:
     request: Any = ExclusionRuleCreate.model_validate(_text('invoice -draft'))
-    stored = asyncio.run(exclusions._stored_subject(None, PROJECT, request))  # type: ignore[arg-type]
+    stored = asyncio.run(exclusions._stored_subject(fake_session(), PROJECT, request))
     assert stored == {'text': 'invoice -draft'}

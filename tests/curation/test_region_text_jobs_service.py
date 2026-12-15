@@ -12,6 +12,7 @@ import pytest
 from src.domain.item_filter import ItemFilter
 from src.services.curation import region_text_jobs as jobs
 from src.services.curation.list_cursor import CursorError, encode_cursor
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -23,7 +24,7 @@ STARTED = dt.datetime(2026, 1, 1, 12, 0, 0, 123456, tzinfo=dt.UTC)
 async def test_a_filter_that_names_a_text_is_refused_before_a_job_starts(field: str) -> None:
     item_filter = ItemFilter(**{field: 'CANARYAAAA01'})
     with pytest.raises(jobs.RereadRefusedError) as refused:
-        await jobs.start_reread(None, PROJECT, item_filter, None)  # type: ignore[arg-type]
+        await jobs.start_reread(fake_session(), PROJECT, item_filter, None)
     assert refused.value.code == 'plate_text_filter_refused'
     assert 'CANARY' not in str(refused.value)
 
@@ -31,7 +32,7 @@ async def test_a_filter_that_names_a_text_is_refused_before_a_job_starts(field: 
 @pytest.mark.asyncio
 async def test_the_vote_runs_over_every_group_so_a_filter_is_refused() -> None:
     with pytest.raises(jobs.RereadRefusedError) as refused:
-        await jobs.start_vote(None, PROJECT, ItemFilter(), None)  # type: ignore[arg-type]
+        await jobs.start_vote(fake_session(), PROJECT, ItemFilter(), None)
     assert refused.value.code == 'vote_filter_unsupported'
 
 

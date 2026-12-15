@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import following_alerts
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000aa')
@@ -52,6 +53,6 @@ class _Session:
 
 def test_the_function_runs_that_one_statement_and_answers_the_count() -> None:
     session = _Session()
-    deleted = asyncio.run(following_alerts.delete_memberless_alerts(session, PROJECT))  # type: ignore[arg-type]
+    deleted = asyncio.run(following_alerts.delete_memberless_alerts(fake_session(session), PROJECT))
     assert deleted == 3
     assert len(session.statements) == 1

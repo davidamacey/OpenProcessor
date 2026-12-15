@@ -18,6 +18,7 @@ from src.domain.location_policy import COARSE_DECIMALS
 from src.services.library.metadata import tracks as track_service
 from src.services.source_backfill import job, location_purge
 from src.tasks.runtime.context import JobResult
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -212,7 +213,7 @@ async def test_the_end_of_the_photo_walk_purges_the_tracks_under_the_same_policy
 
     monkeypatch.setattr(location_purge, 'photo_page', no_photos)
 
-    counts = await location_purge.purge_page(None, project, 'store_coarse', 41)  # type: ignore[arg-type]
+    counts = await location_purge.purge_page(fake_session(), project, 'store_coarse', 41)
 
     assert counts.last_photo_key is None
     assert tracks_purged == [(project, 'store_coarse')]

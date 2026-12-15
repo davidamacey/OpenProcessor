@@ -25,6 +25,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import LibraryFilter
 from src.schemas.curation.library_understand import AskAnswer, AskRequest
 from src.services.library import ask, settings
+from tests._fake_args import fake_job_context, fake_session
 
 
 @pytest.fixture
@@ -200,18 +201,18 @@ async def test_the_read_says_why_a_question_failed_and_404s_another_kind(
     monkeypatch.setattr(ask, 'project_tx', tx)
     job_id = str(uuid.uuid4())
     found['row'] = row(job_states.FAILED, error_code=ask.QUEUE_WAIT_EXCEEDED)
-    busy = await ask.ask_answer(Session(), PROJECT, job_id)  # type: ignore[arg-type]
+    busy = await ask.ask_answer(fake_session(Session()), PROJECT, job_id)
     assert busy == AskAnswer(
         state='failed', understood=None, note=ask.served('en')['busy'], model_label=None
     )
     found['row'] = row(job_states.COMPLETED, {'state': 'off'})
-    off = await ask.ask_answer(Session(), PROJECT, job_id)  # type: ignore[arg-type]
+    off = await ask.ask_answer(fake_session(Session()), PROJECT, job_id)
     assert (off.state, off.note) == ('off', ask.served('en')['off'])
     found['row'] = row(job_states.COMPLETED, kind='library_lookup')
     with pytest.raises(Exception, match='no question'):
-        await ask.ask_answer(Session(), PROJECT, job_id)  # type: ignore[arg-type]
+        await ask.ask_answer(fake_session(Session()), PROJECT, job_id)
     with pytest.raises(Exception, match='no job'):
-        await ask.ask_answer(Session(), PROJECT, 'not-a-uuid')  # type: ignore[arg-type]
+        await ask.ask_answer(fake_session(Session()), PROJECT, 'not-a-uuid')
 
 
 @pytest.mark.asyncio
@@ -229,7 +230,7 @@ async def test_start_queues_the_question_as_typed_on_its_kind(
 
     monkeypatch.setattr(ask.jobs_service, 'start_job', start_job)
     monkeypatch.setattr(ask, '_values', values)
-    ref = await ask.start_ask(None, PROJECT, AskRequest(question='snow in Florence'))  # type: ignore[arg-type]
+    ref = await ask.start_ask(fake_session(), PROJECT, AskRequest(question='snow in Florence'))
     assert isinstance(ref, JobRefWire)
     assert (ref.kind, ref.label) == (ask.JOB_KIND, ask.served('en')['job_label'])
     [one] = queued
@@ -286,7 +287,9 @@ async def test_a_question_is_read_against_a_real_library_through_its_job_row(
         async with bound(world), async_session_factory()() as session:
             ref = await ask.start_ask(session, project, AskRequest(question=question))
         result = await ask.run_ask_job(
-            types.SimpleNamespace(job_id=uuid.UUID(ref.id), params={'question': question})  # type: ignore[arg-type]
+            fake_job_context(
+                types.SimpleNamespace(job_id=uuid.UUID(ref.id), params={'question': question})
+            )
         )
         with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
             conn.execute(

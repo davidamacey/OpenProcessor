@@ -22,6 +22,7 @@ from src.services.library.photo_detail import (
     effective_capture,
     stored_folder,
 )
+from tests._fake_args import fake_session
 
 
 def _row(**over: Any) -> dict[str, Any]:
@@ -155,7 +156,7 @@ async def test_faces_show_a_person_only_when_assigned_and_follow_merges(
 
     monkeypatch.setattr(reads, 'photo_faces', photo_faces)
     monkeypatch.setattr(reads, 'merged_person_ends', ends)
-    people, wire = await _people_and_faces(None, uuid.uuid4(), 1)  # type: ignore[arg-type]
+    people, wire = await _people_and_faces(fake_session(), uuid.uuid4(), 1)
     assert asked == [[6]]
     assert [(f.person_id, f.name) for f in wire] == [
         (None, None),
@@ -169,7 +170,7 @@ async def test_faces_show_a_person_only_when_assigned_and_follow_merges(
 async def test_a_malformed_id_is_404(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(library_photos, 'current_project_id', uuid.uuid4)
     with pytest.raises(RequestRejectedError) as caught:
-        await library_photos.get_photo_detail('not-an-id', SimpleNamespace())  # type: ignore[arg-type]
+        await library_photos.get_photo_detail('not-an-id', fake_session(SimpleNamespace()))
     assert caught.value.status_code == 404
 
 
@@ -194,7 +195,7 @@ async def test_a_photo_that_vanishes_is_404(bound_library, monkeypatch: pytest.M
     monkeypatch.setattr(library_photos, 'library_scope', scope)
     monkeypatch.setattr(library_photos, 'read_photo_detail', nothing)
     with pytest.raises(HTTPException) as caught:
-        await library_photos.get_photo_detail('a' * 32, SimpleNamespace())  # type: ignore[arg-type]
+        await library_photos.get_photo_detail('a' * 32, fake_session(SimpleNamespace()))
     assert caught.value.status_code == 404
     assert photo_detail.read_photo_detail is not None
 
@@ -218,9 +219,9 @@ async def test_by_content_asks_the_unique_image_id_and_a_malformed_id_is_absent(
     monkeypatch.setattr(library_photos, 'project_tx', tx)
     monkeypatch.setattr(library_photos, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(reads, 'image_present', present)
-    held = await get_photo_by_content(uuid.UUID(int=3).hex, SimpleNamespace())  # type: ignore[arg-type]
-    absent = await get_photo_by_content(uuid.UUID(int=4).hex, SimpleNamespace())  # type: ignore[arg-type]
-    junk = await get_photo_by_content('not-an-id', SimpleNamespace())  # type: ignore[arg-type]
+    held = await get_photo_by_content(uuid.UUID(int=3).hex, fake_session(SimpleNamespace()))
+    absent = await get_photo_by_content(uuid.UUID(int=4).hex, fake_session(SimpleNamespace()))
+    junk = await get_photo_by_content('not-an-id', fake_session(SimpleNamespace()))
     assert (held.present, absent.present, junk.present) == (True, False, False)
     assert asked == [uuid.UUID(int=3), uuid.UUID(int=4)]
 

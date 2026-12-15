@@ -14,6 +14,7 @@ from src.domain.memory_selection import Shot
 from src.services.library.event_graph_facts import GraphFacts
 from src.services.library.memories import about, shots
 from src.services.library.memories.candidate_types import Candidate
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ def _subjects(monkeypatch: pytest.MonkeyPatch, c: Candidate, pool: shots.Pool) -
         return {'holiday:PT:christmas': HOLIDAY}
 
     monkeypatch.setattr(graph_entities, 'holiday_entities', holidays)
-    found = asyncio.run(about.subjects_of(SimpleNamespace(), uuid.uuid4(), c, pool))  # type: ignore[arg-type]
+    found = asyncio.run(about.subjects_of(fake_session(SimpleNamespace()), uuid.uuid4(), c, pool))
     return {s.entity_key: s.weight for s in found}
 
 

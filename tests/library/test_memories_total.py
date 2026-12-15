@@ -23,6 +23,7 @@ from src.db.session import async_session_factory
 from src.schemas.curation.library_create import MemoriesQuery, MemoryKind, MemoryKindCount
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=9)
@@ -46,7 +47,7 @@ def test_the_count_probes_one_eligible_photo_per_memory_with_the_engines_conjunc
     session = FakeSession(3)
     counted = asyncio.run(
         views.total(
-            session,  # type: ignore[arg-type]
+            fake_session(session),
             PROJECT,
             state='suggested',
             kind=None,
@@ -69,7 +70,7 @@ def test_a_count_past_the_cap_is_a_lower_bound() -> None:
     session = FakeSession(views.TOTAL_CAP + 1)
     counted = asyncio.run(
         views.total(
-            session,  # type: ignore[arg-type]
+            fake_session(session),
             PROJECT,
             state=None,
             kind=None,
@@ -168,7 +169,7 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
     monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', no_picks)
     answer = asyncio.run(
-        detail.list_memories(None, PROJECT, MemoriesQuery(limit=10, q=' Sum  trip '))  # type: ignore[arg-type]
+        detail.list_memories(fake_session(), PROJECT, MemoriesQuery(limit=10, q=' Sum  trip '))
     )
     assert seen['title_q'] == 'Sum:* & trip:*'
     assert [m.title for m in answer.memories] == ['Memory 1']
@@ -195,7 +196,7 @@ def test_the_kinds_are_the_counted_statement_grouped_by_kind() -> None:
     session = RowsSession([('trip', 4), ('event', 2)])
     counted = asyncio.run(
         views.kind_counts(
-            session,  # type: ignore[arg-type]
+            fake_session(session),
             PROJECT,
             state='saved',
             stage='ready',
@@ -209,7 +210,7 @@ def test_the_kinds_are_the_counted_statement_grouped_by_kind() -> None:
     counting = FakeSession(0)
     asyncio.run(
         views.total(
-            counting,  # type: ignore[arg-type]
+            fake_session(counting),
             PROJECT,
             state='saved',
             kind=None,

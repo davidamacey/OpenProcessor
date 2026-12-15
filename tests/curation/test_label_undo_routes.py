@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from src.domain.claim_kinds import ClaimKind
 from src.routers.curation import edit_undo
 from src.services.curation import label_undo as svc
+from tests._fake_args import fake_job_context
 
 
 BASE = '/curation/projects/default'
@@ -220,7 +221,7 @@ def test_the_region_undo_job_steps_back_page_by_page_and_checkpoints(
         return svc.StepBack(list(crop_ids[:-1]), list(crop_ids[-1:]), [])
 
     monkeypatch.setattr(svc, 'step_back', step_back)
-    result = asyncio.run(svc.run_region_undo_job(ctx))  # type: ignore[arg-type]
+    result = asyncio.run(svc.run_region_undo_job(fake_job_context(ctx)))
     assert [len(c[0]) for c in rec.calls] == [1000, 1000, 500]
     assert all(c[1]['kinds'] == svc.REGION_CLAIM_KINDS for c in rec.calls)
     assert result['complete'] is True
@@ -241,7 +242,7 @@ def test_the_region_undo_job_resumes_after_its_checkpoint(
     monkeypatch.setattr(svc.job_items, 'read_items', read_items)
     ctx = _Ctx(1500, {'done': 1000, 'undone': ['x'], 'nothing_to_undo': [], 'not_found': []})
     rec.result = svc.StepBack(['c1000'], [], [])
-    result = asyncio.run(svc.run_region_undo_job(ctx))  # type: ignore[arg-type]
+    result = asyncio.run(svc.run_region_undo_job(fake_job_context(ctx)))
     assert [len(c[0]) for c in rec.calls] == [500]
     assert result['undone'] == 2
 

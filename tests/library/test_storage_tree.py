@@ -23,6 +23,7 @@ from src.clients.photo_path_errors import PhotoPathError, PhotoPathRefusedError
 from src.db.repos import storage_tree_links as repo
 from src.services.library import storage_tree as service
 from src.tasks.runtime.context import JobResult
+from tests._fake_args import fake_job_context, fake_session
 
 
 KEY = 7
@@ -174,7 +175,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 async def _build(ctx: Ctx | None = None) -> JobResult:
-    done = await service.run_build_job(ctx or Ctx())  # type: ignore[arg-type]
+    done = await service.run_build_job(fake_job_context(ctx or Ctx()))
     assert isinstance(done, JobResult)
     return done
 
@@ -320,7 +321,7 @@ async def test_the_links_of_erased_photos_are_read_for_the_project_only() -> Non
             sent.append((str(statement), params))
             return []
 
-    assert await repo.paths_of(Session(), PROJECT, [3, 1]) == []  # type: ignore[arg-type]
+    assert await repo.paths_of(fake_session(Session()), PROJECT, [3, 1]) == []
     ((statement, params),) = sent
     assert 'project_id' in statement
     assert params['p'] == PROJECT

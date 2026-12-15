@@ -18,6 +18,7 @@ from src.schemas.curation.library_understand import UnderstandQuery
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.library import settings, understand
 from src.services.library.meanings import document
+from tests._fake_args import fake_session
 
 
 DEFAULT = Path(__file__).resolve().parents[2] / 'examples' / 'meanings' / 'default.json'
@@ -68,9 +69,9 @@ async def test_understand_detects_and_model_words_in_is_told(
     answer = object()
     monkeypatch.setattr(understand, '_answer', lambda *_a, **_k: answer)
     q = UnderstandQuery(q='la playa')
-    assert await understand.understand(None, uuid.uuid4(), q) is answer  # type: ignore[arg-type]
+    assert await understand.understand(fake_session(), uuid.uuid4(), q) is answer
     # nothing resolved: the model may read the whole sentence, its little words included
-    assert await understand.model_words_in(None, uuid.uuid4(), q, 'es') == 'la playa'  # type: ignore[arg-type]
+    assert await understand.model_words_in(fake_session(), uuid.uuid4(), q, 'es') == 'la playa'
     assert seen == [None, 'es']
 
 

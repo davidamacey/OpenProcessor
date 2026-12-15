@@ -19,6 +19,7 @@ from src.db.repos.region_impact import ResultGroup
 from src.domain.list_totals import Total
 from src.services.curation import region_impact
 from src.services.curation.region_impact import compute_activation_impact, impact_of
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -180,7 +181,7 @@ async def test_the_profiles_parent_classes_scope_the_pending_count_in_lower_case
 ) -> None:
     profile = DetectionProfile(name='wheel', parent_classes=frozenset({' Car ', 'Truck'}))
 
-    impact = await compute_activation_impact(object(), profile=profile)  # type: ignore[arg-type]
+    impact = await compute_activation_impact(fake_session(object()), profile=profile)
 
     assert ('pending', ['car', 'truck']) in reads
     assert (impact.items_total, impact.validated_items) == (10, 3)
@@ -191,7 +192,7 @@ async def test_the_profiles_parent_classes_scope_the_pending_count_in_lower_case
 async def test_without_a_profile_the_pending_count_is_asked_once(
     reads: list[tuple[str, Any]],
 ) -> None:
-    impact = await compute_activation_impact(object(), profile=None)  # type: ignore[arg-type]
+    impact = await compute_activation_impact(fake_session(object()), profile=None)
 
     assert [name for name, _ in reads].count('pending') == 1
     assert (impact.pending_items, impact.pending_not_matching) == (7, 0)

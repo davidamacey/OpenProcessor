@@ -16,6 +16,7 @@ from src.domain.library_operations import (
     rule_writer,
 )
 from src.services.record import human
+from tests._fake_args import fake_session
 
 
 def _sql(group: Any) -> str:
@@ -38,7 +39,7 @@ async def test_a_library_operation_prunes_rule_runs_and_imports_apart_from_a_per
     monkeypatch.setattr(records, '_prune_group', prune_group)
     monkeypatch.setattr(human, 'create_label_operation', create)
     await human.open_operation(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         uuid.uuid4(),
         kind='automation_run',
         created_by=rule_writer('r'),

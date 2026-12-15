@@ -13,6 +13,7 @@ import pytest
 from src.domain.list_totals import Total
 from src.services.curation import selection_summary as mod
 from src.services.curation.item_selection import ItemSelection, SelectionError
+from tests._fake_args import fake_session
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +42,7 @@ async def test_over_the_bulk_cap_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
     _counted(monkeypatch, Total.of_count(mod.MAX_BULK_SELECTION + 1, mod.MAX_BULK_SELECTION))
     sel = ItemSelection(crop_ids=[str(uuid.uuid4())])
     with pytest.raises(SelectionError, match='the limit is'):
-        await mod.selection_summary(object(), uuid.uuid4(), sel)  # type: ignore[arg-type]
+        await mod.selection_summary(fake_session(object()), uuid.uuid4(), sel)
 
 
 @pytest.mark.asyncio
@@ -49,7 +50,7 @@ async def test_a_count_that_did_not_finish_is_refused(monkeypatch: pytest.Monkey
     _counted(monkeypatch, Total.not_counted())
     sel = ItemSelection(crop_ids=[str(uuid.uuid4())])
     with pytest.raises(SelectionError, match='narrow'):
-        await mod.selection_summary(object(), uuid.uuid4(), sel)  # type: ignore[arg-type]
+        await mod.selection_summary(fake_session(object()), uuid.uuid4(), sel)
 
 
 def test_summary_text_names_locked_items() -> None:

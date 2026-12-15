@@ -11,6 +11,7 @@ import pytest
 
 from src.domain.region_text import match_fields
 from src.services.curation.region_text_search import same_text_key
+from tests._fake_args import fake_session
 
 
 ITEMS = 'items'
@@ -51,4 +52,4 @@ async def test_same_text_key_missing_box_or_item_or_text_is_a_lookup_error(
     stored_folds[CROP, 'b2'] = None
 
     with pytest.raises(LookupError):
-        await same_text_key(None, PROJECT, ref)  # type: ignore[arg-type]
+        await same_text_key(fake_session(), PROJECT, ref)

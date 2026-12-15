@@ -24,6 +24,7 @@ from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.scope import require_library
 from src.services.library.video import track as service
 from src.services.library.video.track import NOTES, read_track_videos, read_video_track
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -39,7 +40,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 async def _track(world: World) -> VideoTrack:
-    found = await read_video_track(None, PROJECT, IMAGE_ID)  # type: ignore[arg-type]
+    found = await read_video_track(fake_session(), PROJECT, IMAGE_ID)
     assert found is not None
     VideoTrack.model_validate(found.model_dump())
     return found
@@ -234,7 +235,7 @@ async def test_a_gpx_read_is_bounded_by_the_video_and_its_duration(world: World)
 
 async def test_a_video_this_library_does_not_hold_is_none(world: World) -> None:
     world.video = None
-    assert await read_video_track(None, PROJECT, IMAGE_ID) is None  # type: ignore[arg-type]
+    assert await read_video_track(fake_session(), PROJECT, IMAGE_ID) is None
     assert world.calls == ['video']
 
 
@@ -269,8 +270,8 @@ async def test_the_four_routes_need_a_library_and_a_bad_id_is_404(routed: Any) -
     for path, route in found.items():
         assert {d.call for d in route.dependant.dependencies} >= {require_library}, path
     for call in (
-        library_videos.get_video_track_route('nope', None),  # type: ignore[arg-type]
-        library_videos.get_track_videos_route('nope', None, TrackVideosQuery()),  # type: ignore[arg-type]
+        library_videos.get_video_track_route('nope', fake_session()),
+        library_videos.get_track_videos_route('nope', fake_session(), TrackVideosQuery()),
     ):
         with pytest.raises(HTTPException) as caught:
             await call
@@ -282,10 +283,10 @@ async def test_the_track_route_serves_the_service_answer_and_404s_a_missing_vide
 ) -> None:
     world.video = None
     with pytest.raises(HTTPException) as caught:
-        await library_videos.get_video_track_route(to_wire(IMAGE_ID), None)  # type: ignore[arg-type]
+        await library_videos.get_video_track_route(to_wire(IMAGE_ID), fake_session())
     assert caught.value.status_code == 404
     world.video = video_row()
-    answer = await library_videos.get_video_track_route(to_wire(IMAGE_ID), None)  # type: ignore[arg-type]
+    answer = await library_videos.get_video_track_route(to_wire(IMAGE_ID), fake_session())
     assert answer.state == 'no_track'
 
 
@@ -337,7 +338,9 @@ async def test_the_videos_along_a_track_have_their_offset_and_the_total(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = _along(monkeypatch, [_video_at(1), _video_at(2)])
-    got = await read_track_videos(None, PROJECT, uuid.UUID(int=30), TrackVideosQuery(limit=5))  # type: ignore[arg-type]
+    got = await read_track_videos(
+        fake_session(), PROJECT, uuid.UUID(int=30), TrackVideosQuery(limit=5)
+    )
     assert got is not None
     TrackVideos.model_validate(got.model_dump())
     assert [(v.file_name, v.offset_s) for v in got.videos] == [
@@ -361,11 +364,13 @@ async def test_a_capped_count_and_a_timed_out_count_are_served_as_such(
     from src.domain.list_totals import Total
 
     _along(monkeypatch, [_video_at(1)], total=Total.of_count(10_001, 10_000))
-    capped = await read_track_videos(None, PROJECT, uuid.UUID(int=30), TrackVideosQuery())  # type: ignore[arg-type]
+    capped = await read_track_videos(fake_session(), PROJECT, uuid.UUID(int=30), TrackVideosQuery())
     assert capped is not None
     assert (capped.total, capped.total_capped) == (10_000, True)
     _along(monkeypatch, [_video_at(1)], total=Total.not_counted())
-    unknown = await read_track_videos(None, PROJECT, uuid.UUID(int=30), TrackVideosQuery())  # type: ignore[arg-type]
+    unknown = await read_track_videos(
+        fake_session(), PROJECT, uuid.UUID(int=30), TrackVideosQuery()
+    )
     assert unknown is not None
     assert unknown.total_unknown
 
@@ -374,12 +379,14 @@ async def test_the_next_page_carries_the_total_and_does_not_count_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = _along(monkeypatch, [_video_at(i) for i in range(1, 6)])
-    first = await read_track_videos(None, PROJECT, uuid.UUID(int=30), TrackVideosQuery(limit=2))  # type: ignore[arg-type]
+    first = await read_track_videos(
+        fake_session(), PROJECT, uuid.UUID(int=30), TrackVideosQuery(limit=2)
+    )
     assert first is not None
     assert first.next_cursor is not None
     assert seen['counts'] == 1
     second = await read_track_videos(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         PROJECT,
         uuid.UUID(int=30),
         TrackVideosQuery(limit=2, cursor=first.next_cursor),
@@ -395,10 +402,15 @@ async def test_a_foreign_cursor_is_refused_and_an_unknown_track_is_none(
 ) -> None:
     _along(monkeypatch, [])
     with pytest.raises(CursorError):
-        await read_track_videos(None, PROJECT, uuid.UUID(int=30), TrackVideosQuery(cursor='x'))  # type: ignore[arg-type]
+        await read_track_videos(
+            fake_session(), PROJECT, uuid.UUID(int=30), TrackVideosQuery(cursor='x')
+        )
 
     async def nothing(*_a: Any) -> None:
         return None
 
     monkeypatch.setattr(service, 'track_by_id', nothing)
-    assert await read_track_videos(None, PROJECT, uuid.UUID(int=30), TrackVideosQuery()) is None  # type: ignore[arg-type]
+    assert (
+        await read_track_videos(fake_session(), PROJECT, uuid.UUID(int=30), TrackVideosQuery())
+        is None
+    )

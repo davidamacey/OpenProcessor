@@ -24,6 +24,7 @@ from src.domain.cleanup_words import SKIP_LABELS
 from src.domain.raw_pairs import Facts
 from src.services.library import cleanup_merge as merge
 from src.services.near_duplicates.grouping import copied, with_lineage
+from tests._fake_args import fake_session
 
 
 T0 = dt.datetime.fromisoformat('2026-05-04T10:30:15')
@@ -46,7 +47,7 @@ class _Recorder:
 @pytest.mark.asyncio
 async def test_a_raw_pair_group_is_never_offered_to_the_tier_ranking_nor_moved_by_a_redo() -> None:
     session = _Recorder()
-    await stack_repo.groups_needing_a_top(session, uuid.uuid4(), None, 10, redo=True)  # type: ignore[arg-type]
+    await stack_repo.groups_needing_a_top(fake_session(session), uuid.uuid4(), None, 10, redo=True)
     ((sql, params),) = session.calls
     assert stack_pick.UNRANKED_REASONS == ('edited_copy', 'raw_pair')
     assert 'reason <> ALL(' in sql

@@ -22,6 +22,7 @@ from src.db.repos.video_frames import (
     frame_time,
     store_window,
 )
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -112,7 +113,7 @@ def _run(window: WindowWrite, log: list[tuple[str, Any]]) -> list[tuple[str, Any
     stores: list[tuple[str, Any]] = []
     asyncio.run(
         store_window(
-            _Session(stores),  # type: ignore[arg-type]
+            fake_session(_Session(stores)),
             PROJECT,
             7,
             PHOTO,

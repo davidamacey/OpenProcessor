@@ -20,6 +20,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_people_reads as reads
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.people import listing
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> list[Any]:
 def test_a_person_a_hide_rule_names_is_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, ViewFilter(where=('w',), hidden_persons=frozenset({ROW.entity_key})))
     with pytest.raises(RequestRejectedError) as refused:
-        asyncio.run(listing.person_detail(None, PROJECT, str(ROW.person_id)))  # type: ignore[arg-type]
+        asyncio.run(listing.person_detail(fake_session(), PROJECT, str(ROW.person_id)))
     assert refused.value.status_code == 404
 
 
@@ -88,12 +89,12 @@ def test_a_write_answers_with_the_page_of_a_person_a_hide_rule_names(
     """A merge into, or an edit of, a hidden person is an act on a person the caller named: its
     answer is the page, not the read route's 404 (which was a 404 after the write was done)."""
     _install(monkeypatch, ViewFilter(where=('w',), hidden_persons=frozenset({ROW.entity_key})))
-    person = asyncio.run(listing.person_page(None, PROJECT, str(ROW.person_id)))  # type: ignore[arg-type]
+    person = asyncio.run(listing.person_page(fake_session(), PROJECT, str(ROW.person_id)))
     assert (person.name, person.face_count) == ('Ana', 1)
 
 
 def test_the_face_counts_are_those_on_the_photos_in_view(monkeypatch: pytest.MonkeyPatch) -> None:
     asked = _install(monkeypatch, ViewFilter(where=('w',), params={'v': 1}))
-    person = asyncio.run(listing.person_detail(None, PROJECT, str(ROW.person_id)))  # type: ignore[arg-type]
+    person = asyncio.run(listing.person_detail(fake_session(), PROJECT, str(ROW.person_id)))
     assert asked == [(ROW.entity_key, ('w',), {'v': 1})]
     assert (person.face_count, person.suggested_count) == (1, 2)

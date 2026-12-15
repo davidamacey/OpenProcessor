@@ -36,6 +36,7 @@ from src.domain.job_failure import JobFailedError
 from src.schemas.curation.backup import BackupVerifyRequest, BackupVerifyResult
 from src.services.backup import dump_restore, targets, verify
 from src.services.backup.verify import SampleResult, Subject
+from tests._fake_args import fake_session
 
 
 FAKE = Path(__file__).with_name('fake_restic.py')
@@ -545,7 +546,9 @@ def route(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_verify_request_without_a_run_checks_the_newest_by_restoring(
     route: dict[str, Any],
 ) -> None:
-    ref = await verify.start_verify(object(), str(route['target'].target_id), BackupVerifyRequest())  # type: ignore[arg-type]
+    ref = await verify.start_verify(
+        fake_session(object()), str(route['target'].target_id), BackupVerifyRequest()
+    )
     assert route['kind'] == 'backup_verify'
     assert route['project'] is None  # deployment-wide
     assert route['params'] == {'target_id': str(route['target'].target_id), 'mode': 'restore'}
@@ -555,7 +558,7 @@ async def test_a_verify_request_without_a_run_checks_the_newest_by_restoring(
 @pytest.mark.asyncio
 async def test_a_check_request_enqueues_the_job_in_check_mode(route: dict[str, Any]) -> None:
     await verify.start_verify(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         str(route['target'].target_id),
         BackupVerifyRequest(mode='check'),
     )
@@ -566,7 +569,7 @@ async def test_a_check_request_enqueues_the_job_in_check_mode(route: dict[str, A
 async def test_a_verify_request_names_the_backup_it_checks(route: dict[str, Any]) -> None:
     run = route['run']
     await verify.start_verify(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         str(route['target'].target_id),
         BackupVerifyRequest(run_id=str(run.run_id)),
     )
@@ -592,7 +595,9 @@ async def test_a_verify_request_for_something_that_is_not_there_is_a_404_and_sta
     else:
         route['run'] = _run(kind='verify')
     with pytest.raises(RequestRejectedError) as caught:
-        await verify.start_verify(object(), target_id, BackupVerifyRequest(run_id=run_id))  # type: ignore[arg-type]
+        await verify.start_verify(
+            fake_session(object()), target_id, BackupVerifyRequest(run_id=run_id)
+        )
     assert caught.value.status_code == 404
     assert route['params'] is None
 
@@ -604,13 +609,13 @@ async def test_the_one_target_lookup_refuses_an_unknown_place_with_a_404(
 ) -> None:
     route['target'] = None
     with pytest.raises(RequestRejectedError) as caught:
-        await targets.target_or_404(object(), raw)  # type: ignore[arg-type]
+        await targets.target_or_404(fake_session(object()), raw)
     assert caught.value.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_the_one_target_lookup_returns_the_row(route: dict[str, Any]) -> None:
-    found = await targets.target_or_404(object(), str(route['target'].target_id))  # type: ignore[arg-type]
+    found = await targets.target_or_404(fake_session(object()), str(route['target'].target_id))
     assert found is route['target']
 
 

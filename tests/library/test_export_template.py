@@ -15,6 +15,7 @@ from src.schemas.curation.export_template import MAX_TEMPLATE_CHARS, ExportTempl
 from src.schemas.curation.library_tidy import ExportTemplatePut
 from src.services.config_store import research_kinds
 from src.services.library import export_template
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=3)
@@ -51,7 +52,7 @@ async def test_a_library_that_never_saved_one_has_the_empty_template_at_revision
         return None
 
     monkeypatch.setattr(export_template.config_repo, 'get_config', none)
-    loaded = await export_template.load(None, PROJECT)  # type: ignore[arg-type]
+    loaded = await export_template.load(fake_session(), PROJECT)
     assert loaded.revision == 0
     assert loaded.texts.creator is None
 
@@ -66,11 +67,11 @@ async def test_a_stored_template_is_read_and_one_the_model_no_longer_accepts_ref
         return SimpleNamespace(**stored)
 
     monkeypatch.setattr(export_template.config_repo, 'get_config', get)
-    loaded = await export_template.load(None, PROJECT)  # type: ignore[arg-type]
+    loaded = await export_template.load(fake_session(), PROJECT)
     assert (loaded.revision, loaded.texts.creator, loaded.texts.rights) == (4, 'Bob', '(c) Bob')
     stored['body'] = {'creator': 'Bob', 'old_key': 1}
     with pytest.raises(export_template.StoredTemplateError):
-        await export_template.load(None, PROJECT)  # type: ignore[arg-type]
+        await export_template.load(fake_session(), PROJECT)
 
 
 @pytest.mark.asyncio
@@ -91,7 +92,7 @@ async def test_a_stale_revision_is_409_and_a_refused_text_is_422(
 
     monkeypatch.setattr(research_kinds, 'save_document', stale)
     with pytest.raises(RequestRejectedError) as conflict:
-        await export_template.put_template(None, PROJECT, body)  # type: ignore[arg-type]
+        await export_template.put_template(fake_session(), PROJECT, body)
     assert conflict.value.status_code == 409
     assert conflict.value.detail['error'] == 'revision_conflict'
 
@@ -100,7 +101,7 @@ async def test_a_stale_revision_is_409_and_a_refused_text_is_422(
 
     monkeypatch.setattr(research_kinds, 'save_document', invalid)
     with pytest.raises(RequestRejectedError) as refused:
-        await export_template.put_template(None, PROJECT, body)  # type: ignore[arg-type]
+        await export_template.put_template(fake_session(), PROJECT, body)
     assert refused.value.status_code == 422
 
 
@@ -121,7 +122,7 @@ async def test_a_save_stores_the_four_texts_as_the_document_default(
     body = ExportTemplatePut(
         creator='Bob', rights='(c)', credit=None, usage_terms=None, expected_revision=0
     )
-    served: Any = await export_template.put_template(None, PROJECT, body)  # type: ignore[arg-type]
+    served: Any = await export_template.put_template(fake_session(), PROJECT, body)
     assert served == 'served'
     assert saved == [
         (

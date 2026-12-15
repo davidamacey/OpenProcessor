@@ -19,6 +19,7 @@ from src.db.repos import item_reads
 from src.domain.item_filter import ItemFilter
 from src.domain.training_choice import DetectorRef, TrainingChoice
 from src.routers.curation._item_filter_params import item_filter_query
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -131,7 +132,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
 
 @pytest.mark.asyncio
 async def test_the_scope_reads_nothing_when_neither_field_is_set(calls: _Calls) -> None:
-    scope = await item_reads.resolve_scope(SimpleNamespace(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    scope = await item_reads.resolve_scope(fake_session(SimpleNamespace()), PROJECT, ItemFilter())
     assert (scope.detector_family, scope.excluded_detector_ids) == ((), None)
     assert calls.analyser_lookups == []
     assert calls.choice_reads == 0
@@ -142,7 +143,7 @@ async def test_the_scope_resolves_the_detectors_filter_to_every_analyser_of_each
     calls: _Calls,
 ) -> None:
     f = ItemFilter(detectors=['yolo11n@1', 'ghost@9'])
-    scope = await item_reads.resolve_scope(SimpleNamespace(), PROJECT, f)  # type: ignore[arg-type]
+    scope = await item_reads.resolve_scope(fake_session(SimpleNamespace()), PROJECT, f)
     assert scope.detector_family == (4, 9)
     assert scope.excluded_detector_ids is None
     assert calls.choice_reads == 0
@@ -151,7 +152,7 @@ async def test_the_scope_resolves_the_detectors_filter_to_every_analyser_of_each
 @pytest.mark.asyncio
 async def test_the_scope_takes_the_saved_choice_for_in_training_set(calls: _Calls) -> None:
     f = ItemFilter(in_training_set=True)
-    scope = await item_reads.resolve_scope(SimpleNamespace(), PROJECT, f)  # type: ignore[arg-type]
+    scope = await item_reads.resolve_scope(fake_session(SimpleNamespace()), PROJECT, f)
     assert scope.excluded_detector_ids == (6,)
     assert calls.choice_reads == 1
 
@@ -160,7 +161,7 @@ async def test_the_scope_takes_the_saved_choice_for_in_training_set(calls: _Call
 async def test_an_exports_own_ids_win_over_the_saved_choice(calls: _Calls) -> None:
     f = ItemFilter(in_training_set=True)
     scope = await item_reads.resolve_scope(
-        SimpleNamespace(),  # type: ignore[arg-type]
+        fake_session(SimpleNamespace()),
         PROJECT,
         f,
         excluded_detector_ids=(4, 9),

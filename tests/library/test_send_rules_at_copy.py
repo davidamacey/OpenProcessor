@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from src.services.library import send_to_project
 from src.services.projects.combine import source
 from src.services.projects.combine.selection import SendSelection
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ def _rows(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 def test_a_page_reads_only_the_keys_the_rules_still_keep(monkeypatch: pytest.MonkeyPatch) -> None:
     asked = _rows(monkeypatch)
     rows, last, exhausted, left_out = asyncio.run(
-        source._photo_rows(None, PROJECT, (0, 10), _selection([1, 3]))  # type: ignore[arg-type]
+        source._photo_rows(fake_session(), PROJECT, (0, 10), _selection([1, 3]))
     )
     assert ([r.photo_key for r in rows], last, exhausted, left_out) == ([1, 3], 3, True, 1)
     assert asked == [[1, 3]]
@@ -60,7 +61,9 @@ def test_a_page_the_rules_take_whole_is_read_past_and_counted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked = _rows(monkeypatch)
-    page = asyncio.run(source._read(None, PROJECT, 'lib', (0, 10), 'all', False, _selection([])))  # type: ignore[arg-type]
+    page = asyncio.run(
+        source._read(fake_session(), PROJECT, 'lib', (0, 10), 'all', False, _selection([]))
+    )
     assert (page.photos, page.last_key, page.exhausted, page.n_left_out_by_rules) == (
         (),
         3,
@@ -80,7 +83,7 @@ def test_the_send_job_carries_the_created_clauses_of_the_library(
         return {}
 
     monkeypatch.setattr(send_to_project, 'run_send_job', job)
-    asyncio.run(send_to_project.run_library_send('ctx'))  # type: ignore[arg-type]
+    asyncio.run(send_to_project.run_library_send(fake_job_context('ctx')))
     assert seen == [('ctx', send_to_project.still_sendable)]
 
 
@@ -95,4 +98,4 @@ def test_still_sendable_keeps_what_the_created_clauses_keep(
 
     monkeypatch.setattr(send_to_project.query, 'library_scope', scope)
     monkeypatch.setattr(send_to_project, 'created_photo_keys', created)
-    assert asyncio.run(send_to_project.still_sendable(None, PROJECT, [1, 2, 3])) == [1, 3]  # type: ignore[arg-type]
+    assert asyncio.run(send_to_project.still_sendable(fake_session(), PROJECT, [1, 2, 3])) == [1, 3]

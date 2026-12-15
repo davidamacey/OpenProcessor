@@ -23,6 +23,7 @@ from src.schemas.curation.library_video_analysis import MAX_OBJECTS_PER_VIDEO, M
 from src.services.library.video import moments
 from src.services.library.video.detail import read_video_detail
 from src.services.library.video.objects import objects_of
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -99,7 +100,7 @@ def world(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> World:
 
 
 async def _detail() -> VideoDetail:
-    found = await read_video_detail(None, PROJECT, IMAGE_ID, transcode_on=True)  # type: ignore[arg-type]
+    found = await read_video_detail(fake_session(), PROJECT, IMAGE_ID, transcode_on=True)
     assert found is not None
     return found
 

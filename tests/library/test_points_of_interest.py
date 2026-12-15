@@ -38,6 +38,7 @@ from src.services import points_fetch
 from src.services.library import photo_detail, place_list, places, points_job, points_load
 from src.utils import http_download as common
 from src.utils.http_download import FetchError, MissingUpstreamError
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -991,7 +992,7 @@ def test_the_download_progress_total_is_the_content_length_the_server_sent(
     fetched: list[list[str]],
 ) -> None:
     job = FakeJob({})
-    asyncio.run(points_job.run_points_job(job))  # type: ignore[arg-type]
+    asyncio.run(points_job.run_points_job(fake_job_context(job)))
     downloads = [(done, total) for phase, done, total in job.seen if phase == 'download']
     assert downloads
     assert all(total == 10_000_000 for _done, total in downloads)
@@ -1016,14 +1017,14 @@ def test_a_refused_download_fails_the_job_with_the_sentence_and_loads_nothing(
     monkeypatch.setattr(points_job.points_load, 'load', load)
     monkeypatch.setattr(points_job.points_load, 'loaded_version', nothing_loaded)
     with pytest.raises(JobFailedError) as raised:
-        asyncio.run(points_job.run_points_job(FakeJob({})))  # type: ignore[arg-type]
+        asyncio.run(points_job.run_points_job(fake_job_context(FakeJob({}))))
     assert str(raised.value) == poi.NOT_PUBLISHED.format(release='2026-11-18.0')
     assert loaded == []
 
 
 def test_a_cancelled_install_loads_nothing(fetched: list[list[str]]) -> None:
     job = FakeJob({}, cancel=True)
-    assert asyncio.run(points_job.run_points_job(job)) == {'cancelled': True}  # type: ignore[arg-type]
+    assert asyncio.run(points_job.run_points_job(fake_job_context(job))) == {'cancelled': True}
     assert '--countries' not in fetched[0]
 
 
@@ -1085,7 +1086,7 @@ def test_a_second_install_while_one_runs_is_refused_with_a_served_sentence(
     monkeypatch.setattr(points_job.repo, 'last_install', nothing_loaded)
     body = PointsInstallRequest(countries=['fr'])
     with pytest.raises(RequestRejectedError) as raised:
-        asyncio.run(points_job.start(None, body))  # type: ignore[arg-type]
+        asyncio.run(points_job.start(fake_session(), body))
     assert raised.value.status_code == 409
     assert raised.value.detail == {
         'error': 'job_busy',

@@ -14,6 +14,7 @@ from src.db.repos import library_search_reads as search_reads, library_vocabular
 from src.domain import query_sentence as qs
 from src.domain.understand_words import WORDS
 from src.services.library import understand
+from tests._fake_args import fake_session
 
 
 KYOTO_TOWN = reads.Town(1857910, 'Kyoto', 'Kyoto', 'JP', '22', 'Kyoto', 5, ('kyoto', 'kyoto'))
@@ -44,9 +45,9 @@ def _patch(monkeypatch: pytest.MonkeyPatch, towns: list[Any], regions: list[Any]
 
 async def _chip(sentence: str) -> qs.ParsedChip:
     words = qs.load_words('en')
-    by_key = await understand._by_key(None, qs.candidate_names(sentence, words))  # type: ignore[arg-type]
+    by_key = await understand._by_key(fake_session(), qs.candidate_names(sentence, words))
     found = await understand._vocabulary(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         uuid.uuid4(),
         by_key,
         search_reads.NO_VIEW,

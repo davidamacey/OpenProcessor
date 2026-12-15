@@ -33,6 +33,7 @@ from src.services.curation.derived_files import DerivedBusyError
 from src.services.library.memories.eligibility import Eligibility, EligibilityError
 from src.services.library.render import render_job
 from src.services.library.video import ffmpeg
+from tests._fake_args import fake_job_context
 
 
 pytestmark = [
@@ -296,7 +297,7 @@ def _ctx(state: World) -> SimpleNamespace:
 
 
 def _run_job(state: World) -> dict[str, Any]:
-    return asyncio.run(render_job.run(_ctx(state)))  # type: ignore[arg-type]
+    return asyncio.run(render_job.run(fake_job_context(_ctx(state))))
 
 
 def _final_key() -> str:

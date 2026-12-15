@@ -25,6 +25,7 @@ from src.db.repos.photo_reads import (
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
 from src.domain.item_geometry import crop_revision
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -145,7 +146,7 @@ async def test_the_map_grid_holds_the_item_semi_join_and_the_viewport_in_one_sta
     flt = _flt(ItemFilter(class_names=['car'], source='camera'))
     box = GeoBox(west=1.0, south=2.0, east=3.0, north=4.0)
     await map_grid(
-        session,  # type: ignore[arg-type]
+        fake_session(session),
         PROJECT,
         zoom=9,
         flt=flt,
@@ -165,11 +166,11 @@ async def test_the_map_grid_holds_the_item_semi_join_and_the_viewport_in_one_sta
 async def test_unlocated_photos_are_counted_from_photos_with_a_left_join() -> None:
     session = _Session()
     flt = _flt(ItemFilter(class_names=['car']), key='p.photo_key')
-    await count_matching_photos(session, PROJECT, flt, located=False)  # type: ignore[arg-type]
+    await count_matching_photos(fake_session(session), PROJECT, flt, located=False)
     sql = session.sql[0]
     assert 'FROM photos p LEFT JOIN photo_capture c' in sql
     assert 's.photo_key = p.photo_key' in sql
-    await count_matching_photos(session, PROJECT, _flt(ItemFilter()), located=True)  # type: ignore[arg-type]
+    await count_matching_photos(fake_session(session), PROJECT, _flt(ItemFilter()), located=True)
     assert 'FROM photo_capture c' in session.sql[1]
 
 
@@ -214,7 +215,7 @@ _PHOTO_ROW: dict[str, object] = {
 @pytest.mark.asyncio
 async def test_a_photo_is_read_by_its_unique_wire_id_and_its_hashes_become_hex() -> None:
     session = _Rows(_PHOTO_ROW)
-    got = await photo_source(session, PROJECT, uuid.UUID(int=9))  # type: ignore[arg-type]
+    got = await photo_source(fake_session(session), PROJECT, uuid.UUID(int=9))
     assert got is not None
     assert (got.image_id, got.imohash, got.content_sha256) == (
         uuid.UUID(int=9).hex,
@@ -235,13 +236,13 @@ async def test_an_item_is_read_by_its_crop_id_with_its_photo_and_box() -> None:
         'detector_confidence': 0.9,
     }
     session = _Rows(row)
-    got = await crop_source(session, PROJECT, uuid.UUID(int=4))  # type: ignore[arg-type]
+    got = await crop_source(fake_session(session), PROJECT, uuid.UUID(int=4))
     assert got is not None
     assert (got.item_key, got.bbox, got.photo.photo_key) == (3, (0.1, 0.2, 0.3, 0.4), 5)
     assert (got.detector_class_name, got.detector_confidence) == ('car', 0.9)
     assert got.crop_revision == crop_revision((0.1, 0.2, 0.3, 0.4))
     assert 'i.project_id = :project AND i.crop_id = ANY(:ids)' in session.sql[0]
-    assert (await crop_source(_Rows(None), PROJECT, uuid.UUID(int=4))) is None  # type: ignore[arg-type]
+    assert (await crop_source(fake_session(_Rows(None)), PROJECT, uuid.UUID(int=4))) is None
 
 
 @pytest.mark.asyncio
@@ -256,9 +257,9 @@ async def test_crop_sources_reads_every_id_in_one_statement_keyed_by_wire_id() -
     }
     session = _Rows(row)
     wanted = [uuid.UUID(int=4).hex, uuid.UUID(int=8).hex]
-    got = await crop_sources(session, PROJECT, wanted)  # type: ignore[arg-type]
+    got = await crop_sources(fake_session(session), PROJECT, wanted)
     assert list(got) == [uuid.UUID(int=4).hex]
     assert len(session.sql) == 1
     assert session.params[0]['ids'] == [uuid.UUID(int=4), uuid.UUID(int=8)]
-    assert await crop_sources(session, PROJECT, []) == {}  # type: ignore[arg-type]
+    assert await crop_sources(fake_session(session), PROJECT, []) == {}
     assert len(session.sql) == 1

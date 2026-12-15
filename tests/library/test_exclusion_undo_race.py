@@ -18,6 +18,7 @@ import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.services.library import exclusions
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -98,9 +99,7 @@ def test_an_undo_that_lost_the_race_answers_the_conflict_and_inserts_nothing(
     calls: list[str] = []
     _stub(monkeypatch, 'undone', calls)
     with pytest.raises(RequestRejectedError) as raised:
-        asyncio.run(
-            exclusions.undo_rule_delete(_Session(calls), PROJECT, OP, PARAMS)  # type: ignore[arg-type]
-        )
+        asyncio.run(exclusions.undo_rule_delete(fake_session(_Session(calls)), PROJECT, OP, PARAMS))
     assert (raised.value.status_code, raised.value.detail['error']) == (409, 'already_undone')
     assert calls == ['status']
 
@@ -110,9 +109,7 @@ def test_an_undo_of_a_written_delete_runs_after_it_took_the_status_lock(
 ) -> None:
     calls: list[str] = []
     _stub(monkeypatch, 'written', calls)
-    asyncio.run(
-        exclusions.undo_rule_delete(_Session(calls), PROJECT, OP, PARAMS)  # type: ignore[arg-type]
-    )
+    asyncio.run(exclusions.undo_rule_delete(fake_session(_Session(calls)), PROJECT, OP, PARAMS))
     assert calls == [
         'status',
         'claims',
@@ -138,7 +135,5 @@ def test_an_undo_refolds_the_photos_of_the_live_claims_not_the_list_stored_at_th
 
     monkeypatch.setattr(exclusions, 'store_photo_states', store)
     stored = {**PARAMS, 'photo_keys': [99], 'n_photos': 1}
-    n = asyncio.run(
-        exclusions.undo_rule_delete(_Session(calls), PROJECT, OP, stored)  # type: ignore[arg-type]
-    )
+    n = asyncio.run(exclusions.undo_rule_delete(fake_session(_Session(calls)), PROJECT, OP, stored))
     assert (n, folded) == (2, [[3, 4]])

@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from src.db.repos.selection_reads import parse_crop_ids
 from src.services.curation.item_selection import ItemSelection, resolve_selection
+from tests._fake_args import fake_session
 
 
 @pytest.mark.parametrize(
@@ -30,7 +31,7 @@ def test_malformed_selections_are_refused(body: dict) -> None:
 @pytest.mark.asyncio
 async def test_explicit_ids_are_deduplicated_and_keep_order() -> None:
     sel = ItemSelection(crop_ids=['b', 'a', 'b'])
-    assert await resolve_selection(object(), uuid.uuid4(), sel) == ['b', 'a']  # type: ignore[arg-type]
+    assert await resolve_selection(fake_session(object()), uuid.uuid4(), sel) == ['b', 'a']
 
 
 def test_only_uuids_name_an_item_and_repeats_collapse() -> None:

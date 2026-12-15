@@ -11,6 +11,7 @@ import pytest
 
 from src.db.repos import statement_budget
 from src.services.library.graph import scope
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=21)
@@ -86,7 +87,7 @@ class _Execute:
 @pytest.mark.asyncio
 async def test_the_bound_is_set_for_the_transaction_only_as_a_bound_parameter() -> None:
     session = _Execute()
-    await statement_budget.bound_statements(session, 90)  # type: ignore[arg-type]
+    await statement_budget.bound_statements(fake_session(session), 90)
     ((sql, params),) = session.calls
     assert 'set_config' in sql
     assert "'statement_timeout'" in sql
@@ -98,4 +99,4 @@ async def test_the_bound_is_set_for_the_transaction_only_as_a_bound_parameter() 
 @pytest.mark.parametrize('seconds', [0, -5])
 async def test_a_bound_that_would_switch_the_limit_off_is_refused(seconds: int) -> None:
     with pytest.raises(ValueError, match='at least 1'):
-        await statement_budget.bound_statements(_Execute(), seconds)  # type: ignore[arg-type]
+        await statement_budget.bound_statements(fake_session(_Execute()), seconds)

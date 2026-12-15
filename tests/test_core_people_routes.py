@@ -24,6 +24,7 @@ from src.services import core_face_thumbs, core_people
 from src.services.curation import derived_files
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.people import faces as library_faces
+from tests._fake_args import fake_session
 
 
 PID = '0192f0a0-0000-7000-8000-000000000001'
@@ -317,7 +318,7 @@ def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_detail(monkeypatch, ViewFilter())
-    detail = asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
+    detail = asyncio.run(core_people.person_detail(fake_session(), 'p'))
     assert (detail.name, detail.face_count) == ('Ana', 2)
     [face] = detail.faces
     assert (face.image_id, face.image_path) == ('mine-10', '/a/10.jpg')
@@ -328,7 +329,7 @@ def test_a_person_detail_counts_and_lists_the_faces_through_the_view(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = _stub_detail(monkeypatch, HIDE_VIEW)
-    asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
+    asyncio.run(core_people.person_detail(fake_session(), 'p'))
     assert sorted(seen) == [
         ('counts', HIDE_VIEW.where, HIDE_VIEW.params),
         ('faces', HIDE_VIEW.where, HIDE_VIEW.params),
@@ -341,7 +342,7 @@ def test_a_person_a_hide_rule_names_is_404_as_in_the_people_list(
     hidden = ViewFilter(where=HIDE_VIEW.where, params={}, hidden_persons=frozenset({5}))
     seen = _stub_detail(monkeypatch, hidden)
     with pytest.raises(RequestRejectedError) as raised:
-        asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
+        asyncio.run(core_people.person_detail(fake_session(), 'p'))
     assert raised.value.status_code == 404
     assert seen == []
 
@@ -377,7 +378,7 @@ def test_the_cluster_result_counts_no_person_a_hide_rule_names(
     monkeypatch.setattr(core_people.grouping, 'status', status)
     monkeypatch.setattr(core_people.reads, 'last_grouping_job', last)
     monkeypatch.setattr(core_people.reads, 'persons_with_photos', persons)
-    result = asyncio.run(core_people.grouping_result(None))  # type: ignore[arg-type]
+    result = asyncio.run(core_people.grouping_result(fake_session()))
     assert result is not None
     assert (result.n_persons, asked) == (6, [[5, 9]])
 
@@ -407,6 +408,6 @@ def test_the_person_list_takes_its_covers_and_counts_through_the_view(
     monkeypatch.setattr(core_people.library_reads, 'people_page', page)
     monkeypatch.setattr(core_people.listing, 'viewed_rows', viewed)
     monkeypatch.setattr(core_people.reads, 'faces_by_ids', covers)
-    [person] = asyncio.run(core_people.list_persons(None, 10))  # type: ignore[arg-type]
+    [person] = asyncio.run(core_people.list_persons(fake_session(), 10))
     assert (person.reference_face_id, person.reference_thumbnail) == (None, None)
     assert seen == [('counts', HIDE_VIEW.where, HIDE_VIEW.params)]

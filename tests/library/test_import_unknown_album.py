@@ -16,6 +16,7 @@ from src.domain import import_words as words
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_tidy import ImportItem
 from src.services.library import imports
+from tests._fake_args import fake_session
 
 
 IMAGE_A = uuid.UUID(int=1)
@@ -45,7 +46,7 @@ async def test_the_refusal_names_the_album_and_the_other_photos_of_the_batch_sti
     unique = {('photo', named.source_ref): named, ('photo', plain.source_ref): plain}
     tally = imports._Tally()
 
-    accepted = await imports._accept_photos(None, uuid.UUID(int=9), unique, {}, tally)  # type: ignore[arg-type]
+    accepted = await imports._accept_photos(fake_session(), uuid.UUID(int=9), unique, {}, tally)
 
     assert list(accepted) == [('photo', plain.source_ref)]
     refusal = tally.refusals[('photo', named.source_ref)]

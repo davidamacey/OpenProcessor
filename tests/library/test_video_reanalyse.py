@@ -26,6 +26,7 @@ from src.schemas.curation.library_video import (
 )
 from src.services.library.video import reanalyse
 from src.services.library.video.analyse_choice import ChoiceInputs
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -76,7 +77,7 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
     log: list[str] = []
     dropped = asyncio.run(
         video_frames.reset_for_analysis(
-            _Session(log, [11, 12], [91]),  # type: ignore[arg-type]
+            fake_session(_Session(log, [11, 12], [91])),
             7,
             [5, 5, 6],
             video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
@@ -116,7 +117,7 @@ def test_a_reset_deletes_the_still_boxes_of_every_video_including_those_of_a_kep
 
     asyncio.run(
         video_frames.reset_for_analysis(
-            _Recording([], [], []),  # type: ignore[arg-type]
+            fake_session(_Recording([], [], [])),
             7,
             [6, 5, 5],
             video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
@@ -140,7 +141,7 @@ def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
     log: list[str] = []
     asyncio.run(
         video_frames.reset_for_analysis(
-            _Session(log, [11], [91]),  # type: ignore[arg-type]
+            fake_session(_Session(log, [11], [91])),
             7,
             [5],
             video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]

@@ -18,6 +18,7 @@ from src.domain.graph_model import HomeModel, Residence
 from src.domain.graph_triggers import PlaceSight
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import event_graph_facts as facts
+from tests._fake_args import fake_session
 
 
 PROFILE = MemoriesProfileBody()
@@ -77,7 +78,9 @@ class _Reads:
 
     def run(self, rows: list[EventRow], excluded: frozenset[int] = frozenset()) -> dict[int, Any]:
         return asyncio.run(
-            facts.graph_facts(SimpleNamespace(), uuid.uuid4(), rows, PROFILE, excluded, HOME)  # type: ignore[arg-type]
+            facts.graph_facts(
+                fake_session(SimpleNamespace()), uuid.uuid4(), rows, PROFILE, excluded, HOME
+            )
         )
 
 

@@ -17,6 +17,7 @@ from src.domain.item_filter import ItemFilter
 from src.routers.curation import _common
 from src.services.curation import detections_summary as summary
 from src.services.curation.detections_summary import suggested_embed_request
+from tests._fake_args import fake_session
 
 
 P = f'{_common.config.api_prefix}/projects/default'
@@ -78,7 +79,9 @@ def _script(
 
 
 def _run(flt: ItemFilter | None = None) -> summary.DetectionsSummary:
-    return asyncio.run(summary.detections_summary(None, uuid.UUID(int=1), flt or ItemFilter()))  # type: ignore[arg-type]
+    return asyncio.run(
+        summary.detections_summary(fake_session(), uuid.UUID(int=1), flt or ItemFilter())
+    )
 
 
 def test_each_label_carries_its_breakdown_and_the_total_is_the_sum_of_the_states(

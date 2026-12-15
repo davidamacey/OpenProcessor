@@ -11,6 +11,7 @@ import pytest
 from src.db.repos.privacy_policies import PolicyRow
 from src.domain.privacy_display import PrivacyValues
 from src.services.library import export_tags
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=3)
@@ -44,7 +45,7 @@ async def test_people_are_named_in_an_export_whatever_the_stored_action_while_th
     stored: Any, action: str
 ) -> None:
     stored(action)
-    context = await export_tags.read_context(None, PROJECT)  # type: ignore[arg-type]
+    context = await export_tags.read_context(fake_session(), PROJECT)
     assert context.faces_action == 'show'
     assert context.people_allowed('keep') is True
 
@@ -55,5 +56,5 @@ async def test_a_stored_blur_or_hide_keeps_the_names_out_of_an_export_with_the_s
     stored: Any, outbound_covers_on: None, action: str, named: bool
 ) -> None:
     stored(action)
-    context = await export_tags.read_context(None, PROJECT)  # type: ignore[arg-type]
+    context = await export_tags.read_context(fake_session(), PROJECT)
     assert context.people_allowed('keep') is named

@@ -18,6 +18,7 @@ from src.services.curation import vlm_scope
 from src.services.curation.vlm_policy import VlmPolicy, VlmPolicyBody
 from src.services.curation.vlm_policy_store import put_vlm_policy
 from src.services.curation.vlm_scope import ScopeCache, _claimed_representatives, scope_filter
+from tests._fake_args import fake_session
 
 
 ITEMS = 'items'
@@ -107,7 +108,7 @@ async def test_a_policy_revision_change_or_a_restart_does_not_reopen_the_pool(
     attempted: set[str] = set()
     for revision in range(1, 6):
         # a fresh cache each round = a worker restart; the revision moves too
-        policy, reps, part = await ScopeCache().get(None, uuid.UUID(int=1), 'default')  # type: ignore[arg-type]
+        policy, reps, part = await ScopeCache().get(fake_session(), uuid.UUID(int=1), 'default')
         assert (policy.revision, part) == (revision, PART)
         todo = sorted((reps or set()) - world.labelled)
         attempted.update(todo)

@@ -17,6 +17,7 @@ from src.schemas.curation.meaning_set import MeaningEntry, MeaningSetBody
 from src.services.library.meanings.document import LoadedSet
 from src.services.library.memories import captions
 from src.services.library.memories.store import MemoryPlan, chapter_rows
+from tests._fake_args import fake_session
 
 
 TEMPLATES = load_templates('en')
@@ -82,7 +83,7 @@ def run(
     with pytest.MonkeyPatch.context() as m:
         m.setattr(captions.meaning_reads, 'meanings_of_photos', meanings_of_photos)
         read = asyncio.run(
-            captions.read_meanings(SimpleNamespace(), uuid.uuid4(), chosen, ld)  # type: ignore[arg-type]
+            captions.read_meanings(fake_session(SimpleNamespace()), uuid.uuid4(), chosen, ld)
         )
     out = captions.chapter_captions(
         read, chosen, titles, title, loaded=ld, templates=TEMPLATES, language='en'

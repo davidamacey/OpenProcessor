@@ -32,6 +32,7 @@ from src.services.curation import plate_text_mode
 from src.services.erasure.catalogue import cascade_tables
 from src.services.library import plate_text_filter
 from src.services.sharing import views
+from tests._fake_args import fake_session
 
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
@@ -127,9 +128,9 @@ async def test_the_ceiling_off_closes_the_typed_search_and_the_filter(
     monkeypatch.setattr(plate_text_mode, 'read_policy', row)
     monkeypatch.setenv(CEILING_ENV, 'off')
 
-    assert await plate_text_filter.typed_folds(None, PROJECT, 'AB12CD') == ()  # type: ignore[arg-type]
+    assert await plate_text_filter.typed_folds(fake_session(), PROJECT, 'AB12CD') == ()
     with pytest.raises(RequestRejectedError) as refused:
-        await plate_text_filter.resolve(None, PROJECT, 'AB12CD', 'exact')  # type: ignore[arg-type]
+        await plate_text_filter.resolve(fake_session(), PROJECT, 'AB12CD', 'exact')
     assert refused.value.detail['error'] == 'plate_text_off'
 
 

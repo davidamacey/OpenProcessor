@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import duplicate_verdicts as verdicts
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.near_duplicates import status as service
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -70,7 +71,7 @@ def _stub(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> None:
 def _served(level: Any = None) -> list[tuple[str, str]]:
     page = asyncio.run(
         service.decisions(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             uuid.UUID(int=9),
             level=level,
             member_id=None,
@@ -102,7 +103,7 @@ def test_a_pair_with_a_member_that_is_gone_is_kept_with_no_picture_for_that_memb
     monkeypatch.setattr(service.member_views, 'cache_keys', cache_keys_without_c)
     page = asyncio.run(
         service.decisions(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             uuid.UUID(int=9),
             level=None,
             member_id=None,

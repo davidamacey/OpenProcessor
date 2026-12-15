@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from src.services.library import exclusions
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -60,7 +61,9 @@ def _stub(monkeypatch: pytest.MonkeyPatch, kind: str, *, faces: bool) -> None:
 
 
 def _coverage() -> Any:
-    return asyncio.run(exclusions.coverage(_Session(), PROJECT, str(uuid.UUID(int=1))))  # type: ignore[arg-type]
+    return asyncio.run(
+        exclusions.coverage(fake_session(_Session()), PROJECT, str(uuid.UUID(int=1)))
+    )
 
 
 def test_a_person_rule_with_faces_off_says_the_wait_does_not_end_by_itself(

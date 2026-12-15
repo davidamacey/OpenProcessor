@@ -24,6 +24,7 @@ from src.services.curation.vlm_policy import VlmPolicy
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import AttributeValue, VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+from tests._fake_args import fake_session
 
 
 NOW = datetime(2026, 11, 21, 12, 0, tzinfo=UTC)
@@ -278,7 +279,9 @@ class _Session:
 async def test_the_page_is_one_keyset_statement_over_the_eligible_items() -> None:
     session = _Session()
     where = FilterSql('s.class_id = ANY(CAST(:flt0 AS integer[]))', {'flt0': [3]})
-    await vlm_work.autolabel_page(session, PROJECT, where=where, after_key=41, limit=10)  # type: ignore[arg-type]
+    await vlm_work.autolabel_page(
+        fake_session(session), PROJECT, where=where, after_key=41, limit=10
+    )
     sql, params = session.sql[0], session.params[0]
     assert sql.startswith('SELECT s.item_key, s.crop_id FROM item_state s WHERE')
     assert vlm_work.eligible_sql() in sql
@@ -292,8 +295,8 @@ async def test_the_page_is_one_keyset_statement_over_the_eligible_items() -> Non
 async def test_the_count_has_the_same_fragments_and_can_leave_out_the_eligibility() -> None:
     session = _Session()
     where = FilterSql('s.class_id = 3', {})
-    await vlm_work.autolabel_count(session, PROJECT, where=where)  # type: ignore[arg-type]
-    await vlm_work.autolabel_count(session, PROJECT, where=where, eligible=False)  # type: ignore[arg-type]
+    await vlm_work.autolabel_count(fake_session(session), PROJECT, where=where)
+    await vlm_work.autolabel_count(fake_session(session), PROJECT, where=where, eligible=False)
     eligible, unvalidated = session.sql
     assert vlm_work.eligible_sql() in eligible
     assert vlm_work.eligible_sql() not in unvalidated

@@ -16,6 +16,7 @@ from src.db.repos import library_search_reads as search_reads, library_vocabular
 from src.domain import query_sentence as qs
 from src.domain.understand_words import WORDS
 from src.services.library import understand
+from tests._fake_args import fake_session
 
 
 def _row(key: str, alias: str | None) -> tuple[Any, ...]:
@@ -62,9 +63,9 @@ def _held(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def _labels(sentence: str) -> list[str]:
     words = qs.load_words('en')
-    by_key = await understand._by_key(None, qs.candidate_names(sentence, words))  # type: ignore[arg-type]
+    by_key = await understand._by_key(fake_session(), qs.candidate_names(sentence, words))
     found = await understand._vocabulary(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         uuid.uuid4(),
         by_key,
         search_reads.NO_VIEW,

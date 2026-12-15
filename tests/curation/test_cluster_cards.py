@@ -27,6 +27,7 @@ from src.domain import review_tabs
 from src.schemas.curation.clusters import ClusterCard, ClusterListResponse
 from src.services.curation import cluster_cards as cc
 from src.services.curation.cluster_cards import list_cluster_cards
+from tests._fake_args import fake_session
 
 
 def _card(cid: int, **over: Any) -> ClusterCard:
@@ -296,7 +297,7 @@ async def test_filters_and_sort_apply_before_representatives_paging(
     )
     patch_record(monkeypatch, record)
     resp = await list_cluster_cards(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         params(per_cluster=2, dominant_class=('car',), sort='size_asc', limit=1, offset=1),
     )
     assert [c['size'] for c in resp['items']] == [10, 100]
@@ -311,7 +312,7 @@ async def test_filters_and_sort_apply_before_representatives_paging(
 async def test_per_cluster_zero_reads_no_representatives(monkeypatch: pytest.MonkeyPatch) -> None:
     record = Record([card_row(1, 5)])
     patch_record(monkeypatch, record)
-    await list_cluster_cards(None, params(per_cluster=0))  # type: ignore[arg-type]
+    await list_cluster_cards(fake_session(), params(per_cluster=0))
     assert record.calls['reps'] == []
 
 
@@ -356,7 +357,7 @@ async def test_an_item_filter_counts_the_cards_over_the_filtered_members(
     record = Record([card_row(1, 3)])
     patch_record(monkeypatch, record)
     monkeypatch.setattr(cc, 'resolve_scope', _scope)
-    await list_cluster_cards(None, params(item_filter=ItemFilter(min_blur_ratio=0.5)))  # type: ignore[arg-type]
+    await list_cluster_cards(fake_session(), params(item_filter=ItemFilter(min_blur_ratio=0.5)))
     assert len(record.calls['filtered']) == 1
     assert record.calls['cards'] == []
 
@@ -371,7 +372,7 @@ async def _scope(*_a: Any, **_k: Any) -> Any:
 async def test_no_item_filter_reads_the_card_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     record = Record([card_row(1, 3)])
     patch_record(monkeypatch, record)
-    await list_cluster_cards(None, params())  # type: ignore[arg-type]
+    await list_cluster_cards(fake_session(), params())
     assert len(record.calls['cards']) == 1
     assert record.calls['filtered'] == []
 
@@ -383,7 +384,7 @@ async def test_a_filling_partition_answers_filling_and_reads_no_card(
     """The summaries of a partition still being filled are partial: no number is served for them."""
     record = Record([card_row(1, 3)], filling=True)
     patch_record(monkeypatch, record)
-    resp = await list_cluster_cards(None, params(per_cluster=2))  # type: ignore[arg-type]
+    resp = await list_cluster_cards(fake_session(), params(per_cluster=2))
     assert resp['filling'] is True
     assert resp['items'] == []
     assert record.calls == {'cards': [], 'filtered': [], 'reps': []}
@@ -394,7 +395,7 @@ async def test_no_serving_partition_is_empty_and_not_filling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     patch_record(monkeypatch, Record([], serving=False))
-    resp = await list_cluster_cards(None, params())  # type: ignore[arg-type]
+    resp = await list_cluster_cards(fake_session(), params())
     assert (resp['items'], resp['filling']) == ([], False)
 
 
@@ -458,7 +459,7 @@ async def test_a_card_has_no_display_no_until_the_partition_names_one(
 
     monkeypatch.setattr(cc, 'display_numbers', numbers)
     named, unnamed = _card(1), _card(2)
-    await cc.attach_display_nos(None, [named, unnamed])  # type: ignore[arg-type]
+    await cc.attach_display_nos(fake_session(), [named, unnamed])
     assert (named['display_no'], unnamed['display_no']) == (7, None)
 
 

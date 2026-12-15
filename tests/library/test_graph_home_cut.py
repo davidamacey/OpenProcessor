@@ -15,6 +15,7 @@ from src.domain.graph_model import HomeModel, Residence
 from src.domain.graph_places import HOME, INFERRED, PlaceFact, StoredPlace
 from src.services.library import events, settings
 from src.services.library.graph import home_cut
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -45,7 +46,7 @@ async def test_the_stored_home_has_the_fingerprint_of_its_home_model(
         return [_home(HOUSE)]
 
     monkeypatch.setattr(home_cut.graph_entities, 'frequent_places', frequent)
-    got = await home_cut.stored_fingerprint(_Session(), PROJECT)  # type: ignore[arg-type]
+    got = await home_cut.stored_fingerprint(fake_session(_Session()), PROJECT)
     assert got == HomeModel((Residence(HOUSE, None, None),), None, None).fingerprint()
 
 
@@ -57,7 +58,7 @@ async def test_a_library_never_cut_has_been_cut_with_no_home(
         return settings.LibraryValues()
 
     monkeypatch.setattr(home_cut.library_settings, 'read_values', values)
-    assert await home_cut.cut_fingerprint(_Session(), PROJECT) == home_cut.NO_HOME  # type: ignore[arg-type]
+    assert await home_cut.cut_fingerprint(fake_session(_Session()), PROJECT) == home_cut.NO_HOME
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,7 @@ async def test_the_record_is_a_machine_key_that_does_not_move_the_settings_revis
         kept.append((project, keys, by))
 
     monkeypatch.setattr(home_cut.settings_repo, 'merge_library_keys', merge)
-    await home_cut.record_cut(_Session(), PROJECT, 'abc')  # type: ignore[arg-type]
+    await home_cut.record_cut(fake_session(_Session()), PROJECT, 'abc')
     assert kept == [(PROJECT, {'home_model_cut': 'abc'}, home_cut.BY)]
     assert settings.values_of({'home_model_cut': 'abc'}).home_model_cut == 'abc'
 

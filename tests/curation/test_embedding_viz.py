@@ -20,6 +20,7 @@ from config_store.memory_settings import current
 from curation import viz_read_fakes
 from src.domain.item_filter import ItemFilter
 from src.services.curation import embedding_viz_read
+from tests._fake_args import fake_session
 
 
 # =============================================================================
@@ -302,7 +303,9 @@ async def test_get_cached_projection_not_built_when_no_metadata(
     current().projection = None
 
     with pytest.raises(embedding_viz_read.ProjectionNotBuiltError):
-        await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+        await embedding_viz_read.get_cached_projection(
+            fake_session(object()), PROJECT, ItemFilter()
+        )
     assert reads.limits == []
 
 
@@ -330,7 +333,7 @@ async def test_get_cached_projection_never_triggers_a_fit(
     }
 
     result = await embedding_viz_read.get_cached_projection(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         ItemFilter(),
         max_points=10,
@@ -364,11 +367,15 @@ async def test_get_cached_projection_is_stale_when_items_outside_the_holdout_exc
         'n_points': 10,
     }
     viz_read_fakes.Reads(monkeypatch, items=14, holdout=3)  # 11 items to draw, 10 points written
-    result = await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    result = await embedding_viz_read.get_cached_projection(
+        fake_session(object()), PROJECT, ItemFilter()
+    )
     assert result['stale'] is True
 
     viz_read_fakes.Reads(monkeypatch, items=13, holdout=3)
-    result = await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    result = await embedding_viz_read.get_cached_projection(
+        fake_session(object()), PROJECT, ItemFilter()
+    )
     assert result['stale'] is False
 
 
@@ -381,7 +388,7 @@ async def test_get_cached_projection_reads_at_most_max_points_and_passes_the_fil
     reads = viz_read_fakes.Reads(monkeypatch)
 
     await embedding_viz_read.get_cached_projection(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         ItemFilter(class_id=7),
         max_points=5,
@@ -408,7 +415,9 @@ async def test_a_failed_read_is_unavailable_never_not_built(
     monkeypatch.setattr(embedding_viz_read, 'projection_points', down)
 
     with pytest.raises(embedding_viz_read.ProjectionUnavailableError):
-        await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+        await embedding_viz_read.get_cached_projection(
+            fake_session(object()), PROJECT, ItemFilter()
+        )
 
 
 # =============================================================================

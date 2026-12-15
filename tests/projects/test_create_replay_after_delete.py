@@ -16,6 +16,7 @@ import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import lifecycle
+from tests._fake_args import fake_session
 
 
 JOB_ID = uuid.UUID(int=7)
@@ -36,7 +37,7 @@ def _replay(monkeypatch: pytest.MonkeyPatch, stored: object | None) -> None:
 def _create() -> tuple[object, object]:
     return asyncio.run(
         lifecycle.start_project_create(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             slug='gate-rt',
             display_name='Gate',
             idempotency_key='a-key-of-some-length',

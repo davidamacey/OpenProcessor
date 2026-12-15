@@ -30,6 +30,7 @@ from src.schemas.curation.library_create import (
 from src.services.library import music_tracks as service
 from src.services.library.render import music
 from src.services.library.scope import require_library
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -175,7 +176,7 @@ async def _chunks(*parts: bytes) -> AsyncIterator[bytes]:
 
 def _upload(state: World, fields: MusicTrackUpload, name: str | None, *parts: bytes) -> MusicTrack:
     return asyncio.run(
-        service.upload(None, PROJECT, fields, filename=name, stream=_chunks(*parts))  # type: ignore[arg-type]
+        service.upload(fake_session(), PROJECT, fields, filename=name, stream=_chunks(*parts))
     )
 
 
@@ -191,7 +192,7 @@ def _refused(call: Any) -> RequestRejectedError:
 def test_the_first_list_adds_the_starter_set_with_its_licence_and_mood_and_starts_nothing(
     world: World,
 ) -> None:
-    listed = asyncio.run(service.list_tracks(None, PROJECT))  # type: ignore[arg-type]
+    listed = asyncio.run(service.list_tracks(fake_session(), PROJECT))
     assert len(world.added) == len(music.starter_tracks()) >= 6
     assert {t.mood for t in world.added} == {'calm', 'warm', 'upbeat'}
     assert all(
@@ -204,9 +205,9 @@ def test_the_first_list_adds_the_starter_set_with_its_licence_and_mood_and_start
 
 
 def test_a_second_list_adds_nothing(world: World) -> None:
-    asyncio.run(service.list_tracks(None, PROJECT))  # type: ignore[arg-type]
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
     count = len(world.added)
-    asyncio.run(service.list_tracks(None, PROJECT))  # type: ignore[arg-type]
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
     assert len(world.added) == count
 
 
@@ -222,7 +223,7 @@ def test_the_default_track_is_an_analysed_one_of_the_memorys_mood_closest_in_len
         world.row(3, mood='upbeat', duration_s=60.0),
         world.row(4, mood='calm', duration_s=60.0, analysed_at=None, beats_key=None),
     ]
-    picked = asyncio.run(service.pick_for(None, PROJECT, 'calm', 60.0))  # type: ignore[arg-type]
+    picked = asyncio.run(service.pick_for(fake_session(), PROJECT, 'calm', 60.0))
     assert picked is not None
     assert picked.music_track_key == 2
     assert {j['kind'] for j in world.jobs} == {service.ANALYSE_KIND}
@@ -231,14 +232,14 @@ def test_the_default_track_is_an_analysed_one_of_the_memorys_mood_closest_in_len
 def test_a_library_with_no_analysed_track_has_no_default_and_queues_the_starter_analysis(
     world: World,
 ) -> None:
-    assert asyncio.run(service.pick_for(None, PROJECT, 'warm', 30.0)) is None  # type: ignore[arg-type]
+    assert asyncio.run(service.pick_for(fake_session(), PROJECT, 'warm', 30.0)) is None
     assert len(world.jobs) == len(music.starter_tracks())
     assert len({j['track_id'] for j in world.jobs}) == len(world.jobs)
 
 
 def test_a_track_of_another_mood_is_never_the_default(world: World) -> None:
     world.rows = [world.row(1, mood='upbeat')]
-    assert asyncio.run(service.pick_for(None, PROJECT, 'calm', 60.0)) is None  # type: ignore[arg-type]
+    assert asyncio.run(service.pick_for(fake_session(), PROJECT, 'calm', 60.0)) is None
 
 
 # --- an upload ------------------------------------------------------------------------------------
@@ -311,7 +312,7 @@ def test_a_full_library_is_409_and_the_file_is_removed(world: World) -> None:
 
 def test_a_delete_removes_the_row_the_file_and_the_beats_file(world: World) -> None:
     world.rows = [world.row(7)]
-    asyncio.run(service.delete_track(None, PROJECT, str(uuid.UUID(int=7))))  # type: ignore[arg-type]
+    asyncio.run(service.delete_track(fake_session(), PROJECT, str(uuid.UUID(int=7))))
     assert world.deleted_keys == [7]
     assert world.store.deleted == [
         'projects/home/library/music/7.mp3',
@@ -323,7 +324,7 @@ def test_a_starter_track_is_not_deleted(world: World) -> None:
     starter = music.starter_tracks()[0]
     world.rows = [world.row(8, storage_key=music.music_key('home', starter.file_name))]
     refused = _refused(
-        lambda: asyncio.run(service.delete_track(None, PROJECT, str(uuid.UUID(int=8))))  # type: ignore[arg-type]
+        lambda: asyncio.run(service.delete_track(fake_session(), PROJECT, str(uuid.UUID(int=8))))
     )
     assert refused.status_code == 409
     assert world.deleted_keys == []
@@ -331,7 +332,7 @@ def test_a_starter_track_is_not_deleted(world: World) -> None:
 
 @pytest.mark.parametrize('track_id', ['nope', str(uuid.UUID(int=99))])
 def test_a_track_the_library_does_not_hold_is_404(world: World, track_id: str) -> None:
-    refused = _refused(lambda: asyncio.run(service.delete_track(None, PROJECT, track_id)))  # type: ignore[arg-type]
+    refused = _refused(lambda: asyncio.run(service.delete_track(fake_session(), PROJECT, track_id)))
     assert refused.status_code == 404
 
 
@@ -350,7 +351,7 @@ def _audio_client(world: World, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     @probe.get('/audio/{track_id}')
     async def audio(track_id: str) -> Any:
-        return await library_create.get_music_audio(None, track_id)  # type: ignore[arg-type]
+        return await library_create.get_music_audio(fake_session(), track_id)
 
     return TestClient(probe)
 

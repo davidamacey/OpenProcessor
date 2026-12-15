@@ -28,6 +28,7 @@ from src.db.repos import (
     vector_stream,
 )
 from src.services.near_duplicates import vectors
+from tests._fake_args import fake_session
 
 
 STILLS = "media_kind = 'photo'"
@@ -72,7 +73,7 @@ async def test_the_blur_cull_page_keeps_stills_only() -> None:
             seen.append(str(statement))
             return []
 
-    await library_culling.blurry_page(Session(), PROJECT, 0.2, None, [], {}, 10)  # type: ignore[arg-type]
+    await library_culling.blurry_page(fake_session(Session()), PROJECT, 0.2, None, [], {}, 10)
     assert f's.{STILLS}' in seen[0]
 
 

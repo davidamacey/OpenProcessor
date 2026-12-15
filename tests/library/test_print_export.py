@@ -22,6 +22,7 @@ from src.domain.redaction import Styles
 from src.services.curation.derived_files import CropCut, DerivedBusyError, DerivedPhoto
 from src.services.library.prints import export_job, render_document, stale
 from src.services.library.render import crops
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -524,7 +525,7 @@ def _ctx(state: World) -> SimpleNamespace:
 
 
 def _run(state: World) -> dict[str, Any]:
-    return asyncio.run(export_job.run(_ctx(state)))  # type: ignore[arg-type]
+    return asyncio.run(export_job.run(fake_job_context(_ctx(state))))
 
 
 def _keys(media: str = 'pdf') -> export_job.OutputKeys:

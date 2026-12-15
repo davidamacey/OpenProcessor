@@ -7,6 +7,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.services.jobs import request_key, service
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -24,7 +25,9 @@ async def _start(monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> str | None:
 
     monkeypatch.setattr(service, '_insert', fake_insert)
     try:
-        await service.start_job(None, 'x', uuid.uuid4(), outbox=service.Outbox(), **kwargs)  # type: ignore[arg-type]
+        await service.start_job(
+            fake_session(), 'x', uuid.uuid4(), outbox=service.Outbox(), **kwargs
+        )
     except _SeenError as seen:
         return seen.key
     raise AssertionError('the start did not reach the insert')

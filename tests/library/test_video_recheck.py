@@ -29,6 +29,7 @@ from src.domain.video_codec import facts_of_row
 from src.services.curation.processing_store import StoredChoiceInvalidError
 from src.services.library.video import recheck
 from src.services.library.video.analyse_choice import ChoiceInputs
+from tests._fake_args import fake_session
 
 
 @pytest.mark.parametrize(
@@ -390,6 +391,8 @@ async def test_the_outdated_storyboard_read_binds_the_current_version() -> None:
             bound.update(statement=statement, **params)
             return []
 
-    assert await prepare_reads.outdated_storyboard(Session(), uuid.uuid4(), 7, 3) == []  # type: ignore[arg-type]
+    assert (
+        await prepare_reads.outdated_storyboard(fake_session(Session()), uuid.uuid4(), 7, 3) == []
+    )
     assert bound['statement'] is prepare_reads.OUTDATED_STORYBOARD_SQL
     assert (bound['after'], bound['n'], bound['version']) == (7, 3, STORYBOARD_VERSION)

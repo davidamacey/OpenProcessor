@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from src.routers.curation import projects as projects_router
 from src.services.projects import listing
+from tests._fake_args import fake_session
 
 
 class _Registry:
@@ -35,7 +36,7 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> list[int | None]:
 
 
 def test_the_bounds_are_served(seen: list[int | None]) -> None:
-    res = asyncio.run(projects_router.list_projects(session=None))  # type: ignore[arg-type]
+    res = asyncio.run(projects_router.list_projects(session=fake_session()))
     assert (res.default_limit, res.max_limit) == (listing.DEFAULT_LIMIT, listing.MAX_LIMIT)
     assert 1 <= res.default_limit <= res.max_limit
 

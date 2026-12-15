@@ -19,6 +19,7 @@ from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import flip, promotion
 from src.services.jobs.service import Outbox
+from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, TARGETS, pe_primaries, space
 
 
@@ -101,7 +102,7 @@ def _bound(project: uuid.UUID = PROJECT) -> Any:
 
 async def _promote(*, retire_previous: bool = True, keys: Any = KEYS) -> list[flip.FlipResult]:
     return await promotion.promote_and_queue(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         keys,
         force=True,

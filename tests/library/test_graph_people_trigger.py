@@ -20,6 +20,7 @@ from src.services.library.graph import stages, start as graph_start
 from src.services.library.graph.job import JOB_KIND
 from src.services.library.people import edits
 from src.services.record import human
+from tests._fake_args import fake_job_context
 
 
 PROJECT = uuid.UUID(int=11)
@@ -63,7 +64,7 @@ def test_a_grouping_run_that_changed_persons_starts_the_people_graph_build(
 ) -> None:
     started = _recorder(monkeypatch)
     _grouping(monkeypatch, rows_changed=40)
-    asyncio.run(grouping.run_group_job(SimpleNamespace(job_id=JOB)))  # type: ignore[arg-type]
+    asyncio.run(grouping.run_group_job(fake_job_context(SimpleNamespace(job_id=JOB))))
     assert started == [
         {
             'project': PROJECT,
@@ -81,7 +82,7 @@ def test_a_grouping_run_that_changed_nothing_starts_no_graph_build(
 ) -> None:
     started = _recorder(monkeypatch)
     _grouping(monkeypatch, rows_changed=0)
-    asyncio.run(grouping.run_group_job(SimpleNamespace(job_id=JOB)))  # type: ignore[arg-type]
+    asyncio.run(grouping.run_group_job(fake_job_context(SimpleNamespace(job_id=JOB))))
     assert started == []
 
 

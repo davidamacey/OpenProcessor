@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from src.services.curation import review_sorts
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import install
 
 
@@ -24,7 +25,9 @@ def _record_probe(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _build_sort(sort_id: str | None, *, tab: str) -> Any:
-    return await review_sorts.build_sort(sort_id, tab=tab, session=None, project_id=uuid.uuid4())  # type: ignore[arg-type]
+    return await review_sorts.build_sort(
+        sort_id, tab=tab, session=fake_session(), project_id=uuid.uuid4()
+    )
 
 
 # The record sort each queue opens with (``item_reads.object_sort`` reads these ids). Any change

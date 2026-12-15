@@ -21,6 +21,7 @@ from src.services.events.cursor import START
 from src.services.events.listener import OVERFLOW, Subscription
 from src.services.events.sse import Frame, event_stream
 from src.services.events.stream_guard import StreamGuard
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -359,7 +360,9 @@ async def test_a_job_another_person_started_answers_404_like_a_job_that_does_not
 
     job_of(OTHER)
     with pytest.raises(RequestRejectedError) as refused:
-        await status.get_job(_Session(), uuid.uuid4(), project=None, requested_by=PERSON)  # type: ignore[arg-type]
+        await status.get_job(
+            fake_session(_Session()), uuid.uuid4(), project=None, requested_by=PERSON
+        )
     assert refused.value.status_code == 404
     assert refused.value.detail['error'] == 'job_not_found'
 
@@ -373,7 +376,9 @@ async def test_a_job_the_deployment_route_cannot_see_says_where_a_project_job_is
     from src.services.jobs import status
 
     with pytest.raises(RequestRejectedError) as refused:
-        await status.get_job(_Session(), uuid.uuid4(), project=None, requested_by=PERSON)  # type: ignore[arg-type]
+        await status.get_job(
+            fake_session(_Session()), uuid.uuid4(), project=None, requested_by=PERSON
+        )
     assert refused.value.detail['error'] == 'job_not_found'
     assert '/curation/projects/{project}/jobs/' in refused.value.detail['message']
 
@@ -383,10 +388,12 @@ async def test_a_person_reads_the_job_they_started_and_the_system_reads_any(job_
     from src.services.jobs import status
 
     job_of(PERSON)
-    got = await status.get_job(_Session(), uuid.uuid4(), project=None, requested_by=PERSON)  # type: ignore[arg-type]
+    got = await status.get_job(
+        fake_session(_Session()), uuid.uuid4(), project=None, requested_by=PERSON
+    )
     assert got.kind == 'project_create'
     job_of(OTHER)
-    assert await status.get_job(_Session(), uuid.uuid4(), project=None)  # type: ignore[arg-type]
+    assert await status.get_job(fake_session(_Session()), uuid.uuid4(), project=None)
 
 
 @pytest.mark.asyncio
