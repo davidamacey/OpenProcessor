@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.domain import cluster_flags as cf
 
 
-def _flags(**over: object) -> list[str]:
-    base: dict[str, object] = {
+def _flags(**over: Any) -> list[str]:
+    base: dict[str, Any] = {
         'size': 50,
         'detector_top_share': 1.0,
         'label_agreement': 1.0,
@@ -17,7 +19,7 @@ def _flags(**over: object) -> list[str]:
         'validation_state': 'complete',
     }
     base.update(over)
-    return cf.card_flags(**base)  # type: ignore[arg-type]
+    return cf.card_flags(**base)
 
 
 @pytest.mark.parametrize(

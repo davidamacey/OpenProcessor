@@ -11,7 +11,8 @@ from curation.derived_fakes import IMAGE_ID, JPEG, FakeDerivedEngine
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto
 from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
 from src.services.curation.vlm_batch import VLM_CROP_SIZE, CropRequest, crop_jpegs, vlm_crop_jpegs
-from src.services.curation.vlm_class_batch import chunk_crops
+from src.services.curation.vlm_class_batch import VlmContext, chunk_crops
+from tests._fake_args import fake_as
 
 
 BOX_A = (0.1, 0.2, 0.5, 0.6)
@@ -105,6 +106,6 @@ async def test_chunk_crops_sends_the_derived_file_and_drops_an_item_whose_root_i
     ctx = SimpleNamespace(labeler=SimpleNamespace(_pack=GENERIC_ITEM_PACK))
     crops_by_id = {'a': source(photo.image_id, BOX_A, 1), 'b': source('ff' * 16, BOX_B, 2)}
 
-    crops = await chunk_crops(crops_by_id, ctx)  # type: ignore[arg-type]
+    crops = await chunk_crops(crops_by_id, fake_as(VlmContext, ctx))
 
     assert [(c.img_id, c.jpeg_bytes) for c in crops] == [('a', JPEG)]

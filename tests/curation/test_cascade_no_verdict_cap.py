@@ -31,6 +31,7 @@ from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import RegionCrop, VlmCombinedReply, VlmTransportError
+from tests._fake_args import stub_attr
 
 
 if TYPE_CHECKING:
@@ -121,7 +122,7 @@ class TestCombinedNoVerdictIsCapped:
 class TestVerifyPlateTransportSignal:
     def _labeler(self) -> VlmLabeler:
         lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
-        lab._post_chat = AsyncMock(side_effect=httpx.ConnectError('down'))  # type: ignore[method-assign]
+        stub_attr(lab, '_post_chat', AsyncMock(side_effect=httpx.ConnectError('down')))
         return lab
 
     @pytest.mark.asyncio
@@ -140,8 +141,10 @@ class TestVerifyPlateTransportSignal:
     @pytest.mark.asyncio
     async def test_unparseable_reply_is_no_verdict_even_with_opt_in(self) -> None:
         lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
-        lab._post_chat = AsyncMock(  # type: ignore[method-assign]
-            return_value={'choices': [{'message': {'content': 'not json'}}]}
+        stub_attr(
+            lab,
+            '_post_chat',
+            AsyncMock(return_value={'choices': [{'message': {'content': 'not json'}}]}),
         )
         crop = RegionCrop(crop_id='r1', jpeg_bytes=b'x')
         assert await lab.verify_region(crop, raise_on_transport=True) is None

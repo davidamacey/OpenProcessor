@@ -21,6 +21,7 @@ from src.domain.ingest_class_sources import HUMAN_BULK_ACCEPT_LABEL_SOURCE
 from src.services.curation import accept_machine as accept_machine_module
 from src.services.curation.accept_machine import plan_accept, start_accept
 from src.services.curation.label_ops.accept_merge import accept_builder
+from tests._fake_args import as_async_mock
 
 
 if TYPE_CHECKING:
@@ -357,7 +358,7 @@ def test_the_route_dry_run_is_the_default_and_serves_the_counts(
         'locked': 1,
         'deprecated_class': 1,
     }
-    assert accept_machine_module.label_op_record.start.await_count == 0  # type: ignore[attr-defined]
+    assert as_async_mock(accept_machine_module.label_op_record.start).await_count == 0
 
 
 def test_the_route_real_run_queues_the_operation(
@@ -382,7 +383,7 @@ def test_the_route_refuses_a_filter_it_cannot_apply(
         URL, json={'min_confidence': 0.9, 'filter': filter_, 'dry_run': dry_run}
     )
     assert resp.status_code == 422, resp.text
-    assert accept_machine_module.label_op_record.start.await_count == 0  # type: ignore[attr-defined]
+    assert as_async_mock(accept_machine_module.label_op_record.start).await_count == 0
 
 
 @pytest.mark.parametrize(

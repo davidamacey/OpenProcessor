@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
 from src.domain import people_words
-from src.domain.processing_choice import PRESET_STAGES, STAGES, stored_form
+from src.domain.processing_choice import PRESET_STAGES, STAGES, ChoiceKind, PresetName, stored_form
 
 
 if TYPE_CHECKING:
@@ -590,20 +590,20 @@ class TestPreview:
         assert op.get('x-read-only') is not None or 'x-op-read-only' in op or op.get('x-readonly')
 
 
-def stored_form_of(kind: str, preset: str) -> dict:
+def stored_form_of(kind: ChoiceKind, preset: PresetName) -> dict:
     from src.domain.processing_choice import resolve_choice
 
-    return stored_form(resolve_choice(kind, preset=preset, allowed=faces_switch(True)))  # type: ignore[arg-type]
+    return stored_form(resolve_choice(kind, preset=preset, allowed=faces_switch(True)))
 
 
 class TestClone:
     """A settings clone carries the stages but `faces` and refuses, before any write, a set the target cannot run."""
 
     @staticmethod
-    def _source(kind: str, preset: str):
+    def _source(kind: ChoiceKind, preset: PresetName):
         from src.domain.processing_choice import resolve_choice
 
-        return resolve_choice(kind, preset=preset, allowed=faces_switch(True))  # type: ignore[arg-type]
+        return resolve_choice(kind, preset=preset, allowed=faces_switch(True))
 
     def test_faces_is_not_carried(self) -> None:
         from src.services.curation.processing_store import carried_stages

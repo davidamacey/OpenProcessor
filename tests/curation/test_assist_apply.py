@@ -16,11 +16,13 @@ from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.assist import apply as apply_mod
+from src.services.curation.assist.models import AssistRunState
 from src.services.curation.assist.proposal_models import (
     AssistApplyRequest,
     AssistApplyResponse,
     ScopeNow,
 )
+from tests._fake_args import fake_as
 
 
 MEMBERS = ['c1', 'c2', 'c3', 'c4']
@@ -60,7 +62,7 @@ async def _apply(**body: Any) -> AssistApplyResponse:
     state = SimpleNamespace(request=object())
     return await apply_mod.apply_proposal(
         'run-1',
-        state,  # type: ignore[arg-type]
+        fake_as(AssistRunState, state),
         AssistApplyRequest(class_name='widget', **body),
         before=MEMBERS,
     )
@@ -121,7 +123,7 @@ async def test_a_class_that_is_not_in_the_registry_is_refused(
     with pytest.raises(RequestRejectedError) as refused:
         await apply_mod.apply_proposal(
             'run-1',
-            SimpleNamespace(request=object()),  # type: ignore[arg-type]
+            fake_as(AssistRunState, SimpleNamespace(request=object())),
             AssistApplyRequest(class_name='nope', dry_run=False),
             before=MEMBERS,
         )

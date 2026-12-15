@@ -24,6 +24,7 @@ from curation.seen_fakes import BOX, REGISTRY, SETTINGS, T0, seen
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.region_results import plan_box_ids
 from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_payloads import BoxCreated, BoxStateSet, BoxTextSet
 from src.domain.claims import Claim, ClaimDraft, commit
 from src.domain.fold import fold_item
 from src.domain.fold_state import BoxState
@@ -41,14 +42,17 @@ from src.services.curation.region_box_edits import (
     status_builder,
 )
 from src.services.record.human import ActResult, OneResult
+from tests._fake_args import payload_as
 
 
 BASE = '/curation/projects/default'
 AT = datetime(2026, 1, 2, tzinfo=UTC)
 
 
-def _box(box_id: str, bbox: tuple[float, ...], state: str = 'proposed', **kw: Any) -> BoxState:
-    return BoxState(box_id=box_id, bbox=bbox, state=state, ordinal=0, **kw)  # type: ignore[arg-type]
+def _box(
+    box_id: str, bbox: tuple[float, float, float, float], state: str = 'proposed', **kw: Any
+) -> BoxState:
+    return BoxState(box_id=box_id, bbox=bbox, state=state, ordinal=0, **kw)
 
 
 def _kinds(act: Any) -> list[ClaimKind]:
@@ -70,7 +74,7 @@ def test_a_new_box_is_one_created_claim_with_the_next_free_id() -> None:
     )(item)
     created = [c for c in act.claims if c.kind is ClaimKind.BOX_CREATED]
     assert [c.subject.box_id for c in created] == ['b4']
-    assert created[0].payload.region_seq == 2  # type: ignore[attr-defined]
+    assert payload_as(BoxCreated, created[0].payload).region_seq == 2
 
 
 def test_an_id_the_log_ever_named_is_never_minted_again() -> None:
@@ -157,7 +161,7 @@ def test_a_box_in_the_parent_frame_is_projected_through_the_item_box() -> None:
         op_id='op',
     )(item)
     created = next(c for c in act.claims if c.kind is ClaimKind.BOX_CREATED)
-    assert created.payload.bbox == pytest.approx((0.1, 0.1, 0.5, 0.5))  # type: ignore[attr-defined]
+    assert payload_as(BoxCreated, created.payload).bbox == pytest.approx((0.1, 0.1, 0.5, 0.5))
 
 
 def test_a_box_in_the_source_frame_is_kept_as_drawn() -> None:
@@ -169,7 +173,7 @@ def test_a_box_in_the_source_frame_is_kept_as_drawn() -> None:
         op_id='op',
     )(seen(bbox=(0.2, 0.4, 0.6, 0.8)))
     created = next(c for c in act.claims if c.kind is ClaimKind.BOX_CREATED)
-    assert created.payload.bbox == (0.3, 0.5, 0.4, 0.6)  # type: ignore[attr-defined]
+    assert payload_as(BoxCreated, created.payload).bbox == (0.3, 0.5, 0.4, 0.6)
 
 
 def test_the_parent_frame_is_the_item_crop_even_when_the_item_holds_a_region_box() -> None:
@@ -182,7 +186,7 @@ def test_the_parent_frame_is_the_item_crop_even_when_the_item_holds_a_region_box
         op_id='op',
     )(seen(bbox=(0.2, 0.4, 0.6, 0.8), boxes=[held]))
     created = next(c for c in act.claims if c.kind is ClaimKind.BOX_CREATED)
-    assert created.payload.bbox == pytest.approx((0.4, 0.6, 0.6, 0.8))  # type: ignore[attr-defined]
+    assert payload_as(BoxCreated, created.payload).bbox == pytest.approx((0.4, 0.6, 0.6, 0.8))
 
 
 @pytest.mark.parametrize('expected', [0, 5])
@@ -231,7 +235,7 @@ def test_a_typed_text_is_a_text_claim() -> None:
     item = seen(boxes=[_box('b1', (0.2, 0.2, 0.4, 0.4), 'accepted')])
     act = patch_builder('b1', state=None, text='ABC123', expected_revision=None, op_id='o')(item)
     text = next(c for c in act.claims if c.kind is ClaimKind.BOX_TEXT_SET)
-    assert text.payload.text == 'ABC123'  # type: ignore[attr-defined]
+    assert payload_as(BoxTextSet, text.payload).text == 'ABC123'
 
 
 def test_a_batch_state_flips_only_the_named_boxes_and_refuses_an_unknown_one() -> None:
@@ -239,7 +243,9 @@ def test_a_batch_state_flips_only_the_named_boxes_and_refuses_an_unknown_one() -
     crop = item.view.crop_id
     act = batch_state_builder({crop: ['b2']}, 'rejected', expected_revisions={}, op_id='o')(item)
     states = [c for c in act.claims if c.kind is ClaimKind.BOX_STATE_SET]
-    assert [(c.subject.box_id, c.payload.state) for c in states] == [('b2', 'rejected')]  # type: ignore[attr-defined]
+    assert [(c.subject.box_id, payload_as(BoxStateSet, c.payload).state) for c in states] == [
+        ('b2', 'rejected')
+    ]
     with pytest.raises(RegionBoxWriteError, match='unknown box_id'):
         batch_state_builder({crop: ['b9']}, 'rejected', expected_revisions={}, op_id='o')(item)
 
@@ -261,7 +267,7 @@ def test_confirming_with_no_box_is_a_422_rule() -> None:
 def test_a_confirm_states_every_box_so_the_set_is_closed_by_claims() -> None:
     item = seen(boxes=[_box('b1', (0.2, 0.2, 0.4, 0.4), 'proposed')])
     act = status_builder('detected', rejection_reason=None, expected_revision=None, op_id='o')(item)
-    assert [c.payload.state for c in act.claims] == ['accepted']  # type: ignore[attr-defined]
+    assert [payload_as(BoxStateSet, c.payload).state for c in act.claims] == ['accepted']
 
 
 def test_a_reason_only_patch_rewrites_the_reason_of_rejected_boxes_only() -> None:
@@ -273,7 +279,13 @@ def test_a_reason_only_patch_rewrites_the_reason_of_rejected_boxes_only() -> Non
     )
     act = reason_builder('blurry', expected_revision=None, op_id='o')(item)
     # the set is closed (nothing proposed), so each box is restated; only the rejected one has a reason
-    stated = {c.subject.box_id: (c.payload.state, c.payload.rejection_reason) for c in act.claims}  # type: ignore[attr-defined]
+    stated = {
+        c.subject.box_id: (
+            payload_as(BoxStateSet, c.payload).state,
+            payload_as(BoxStateSet, c.payload).rejection_reason,
+        )
+        for c in act.claims
+    }
     assert stated == {'b1': ('rejected', 'blurry'), 'b2': ('accepted', None)}
 
 
@@ -551,13 +563,15 @@ def test_a_box_within_float_noise_of_the_shown_one_is_a_confirmation_not_a_move(
         op_id='o',
     )(item)
     assert ClaimKind.BOX_MOVED not in _kinds(act)
-    assert [c.payload.state for c in act.claims] == ['accepted']  # type: ignore[attr-defined]
+    assert [payload_as(BoxStateSet, c.payload).state for c in act.claims] == ['accepted']
 
 
 def test_accepting_a_false_positive_box_is_one_state_claim() -> None:
     item = seen(boxes=[_box('b1', (0.2, 0.2, 0.4, 0.4), 'false_positive')])
     act = patch_builder('b1', state='accepted', text=None, expected_revision=None, op_id='o')(item)
-    assert [(c.subject.box_id, c.payload.state) for c in act.claims] == [('b1', 'accepted')]  # type: ignore[attr-defined]
+    assert [(c.subject.box_id, payload_as(BoxStateSet, c.payload).state) for c in act.claims] == [
+        ('b1', 'accepted')
+    ]
 
 
 @pytest.mark.asyncio
@@ -620,7 +634,7 @@ def test_a_person_s_reject_carries_the_human_reason() -> None:
 
     item = seen(boxes=[_box('b1', (0.2, 0.2, 0.4, 0.4), 'accepted')])
     act = patch_builder('b1', state='rejected', text=None, expected_revision=None, op_id='o')(item)
-    assert act.claims[0].payload.rejection_reason == REJECT_REASON_HUMAN  # type: ignore[attr-defined]
+    assert payload_as(BoxStateSet, act.claims[0].payload).rejection_reason == REJECT_REASON_HUMAN
 
 
 def test_a_whole_set_confirm_settles_only_the_proposed_boxes() -> None:
@@ -637,7 +651,7 @@ def test_a_whole_set_confirm_settles_only_the_proposed_boxes() -> None:
         expected_revision=None,
         op_id='o',
     )(item)
-    states = {c.subject.box_id: c.payload.state for c in act.claims}  # type: ignore[attr-defined]
+    states = {c.subject.box_id: payload_as(BoxStateSet, c.payload).state for c in act.claims}
     assert states == {'b1': 'accepted', 'b2': 'false_positive'}
 
 

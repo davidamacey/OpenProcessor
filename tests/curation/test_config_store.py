@@ -15,7 +15,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.config_store import documents
-from src.services.config_store.documents import ActiveConflictError
+from src.services.config_store.documents import ActiveConflictError, ConfigKind
 from src.services.config_store.store import ConfigStore, config_store_for
 
 
@@ -37,10 +37,10 @@ def _record(slug: str) -> ProjectRecord:
     )
 
 
-async def _save(slug: str, kind: str, name: str, **kw: Any) -> Any:
+async def _save(slug: str, kind: ConfigKind, name: str, **kw: Any) -> Any:
     with bind_project(_record(slug)):
         saved, _ = await documents.save_config(
-            kind=kind,  # type: ignore[arg-type]
+            kind=kind,
             name=name,
             body={},
             expected_revision=kw.pop('expected_revision', None),
@@ -58,9 +58,9 @@ async def test_a_save_bumps_the_projects_epoch_every_write() -> None:
     assert (first, second) == (1, 2)
 
 
-async def _save_with_epoch(slug: str, kind: str, name: str) -> tuple[Any, int]:
+async def _save_with_epoch(slug: str, kind: ConfigKind, name: str) -> tuple[Any, int]:
     with bind_project(_record(slug)):
-        return await documents.save_config(kind=kind, name=name, body={}, expected_revision=None)  # type: ignore[arg-type]
+        return await documents.save_config(kind=kind, name=name, body={}, expected_revision=None)
 
 
 @pytest.mark.asyncio

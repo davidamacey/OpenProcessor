@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy.orm import Session
 
 from src.domain.job_perf import JobPerfSummary
 from src.services.curation.bulk_ingest import limits, runner, sender as sender_mod
@@ -24,6 +25,7 @@ from src.services.curation.bulk_ingest.source import (
     validate_source,
 )
 from src.services.curation.bulk_ingest.source_queue import failure_row
+from tests._fake_args import fake_as
 
 
 @pytest.fixture(autouse=True)
@@ -545,7 +547,7 @@ def test_the_photos_the_ledger_names_as_the_runs_own_are_in_the_wire_form_of_the
     )
     session = SimpleNamespace(execute=lambda *_a, **_k: [row])
     found = ingest_sources.stored_by_run_unsettled(
-        session,  # type: ignore[arg-type]
+        fake_as(Session, session),
         uuid.uuid4(),
         uuid.uuid4(),
         'run-1',
@@ -595,7 +597,8 @@ def test_cancel_stops_after_in_flight_batches_and_hands_the_claims_back() -> Non
         task = asyncio.create_task(run.run())
         await sender.entered.wait()
         reporter.stop = True
-        sender.gate.set()  # type: ignore[union-attr]
+        assert sender.gate is not None
+        sender.gate.set()
         return await task
 
     result = asyncio.run(scenario())

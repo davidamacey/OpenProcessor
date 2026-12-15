@@ -15,8 +15,9 @@ from types import SimpleNamespace
 import pytest
 
 from src.db.repos.export_reads import _line
-from src.db.repos.item_records import BoxRecord
+from src.db.repos.item_records import BoxRecord, ItemRecord
 from src.services.curation import export_rows, export_single_class_rows, export_support
+from tests._fake_args import fake_as
 
 
 CANARY = 'ZZ99QQ88CANARY'
@@ -87,7 +88,7 @@ def box_with_reading() -> BoxRecord:
 
 def test_a_manifest_line_of_the_region_export_holds_no_reading() -> None:
     region = SimpleNamespace(boxes=[box_with_reading()])
-    line = _line(manifest_row(), region)  # type: ignore[arg-type]
+    line = _line(manifest_row(), fake_as(ItemRecord, region))
     assert CANARY not in line
     boxes = json.loads(line)['boxes']
     assert [b['box_id'] for b in boxes] == ['b1']

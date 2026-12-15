@@ -22,9 +22,11 @@ from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.routers.curation import datasets
 from src.routers.curation._dataset_import_models import DatasetUndoReportWire, DatasetUndoRequest
+from src.services.classes.registry import ClassRegistry
 from src.services.curation.dataset_import.undo import UndoReport, undo_record
 from src.services.erasure import files
 from src.services.rejections import rejection
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -73,7 +75,7 @@ async def test_the_route_answers_409_protected_by_model_before_it_starts_a_job(
             'imp',
             DatasetUndoRequest(dry_run=False),
             Response(),
-            registry=None,  # type: ignore[arg-type]
+            registry=fake_as(ClassRegistry, None),
         )
     assert raised.value.status_code == 409
     assert raised.value.detail['error'] == 'protected_by_model'

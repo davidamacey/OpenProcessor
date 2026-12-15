@@ -71,7 +71,9 @@ def test_the_ref_follows_the_body_so_an_env_change_is_a_new_identity(
     monkeypatch.setenv('OP_VLM_MODEL', 'a')
     first = env_endpoint()
     assert first is not None
-    assert first.ref == env_endpoint().ref  # type: ignore[union-attr]
+    again = env_endpoint()
+    assert again is not None
+    assert first.ref == again.ref
     monkeypatch.setenv('OP_VLM_MODEL', 'b')
     second = env_endpoint()
     assert second is not None

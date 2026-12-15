@@ -7,6 +7,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -66,7 +67,7 @@ def _tree(root: Path, n: int) -> list[Path]:
     return sorted(paths)
 
 
-def _run(server: FakeUploadServer, paths: list[Path], **overrides: object):
+def _run(server: FakeUploadServer, paths: list[Path], **overrides: Any):
     cfg = UploadConfig(
         api_base=API_BASE,
         batch_size=2,
@@ -74,7 +75,7 @@ def _run(server: FakeUploadServer, paths: list[Path], **overrides: object):
         submit_concurrency=2,
         queue_size=1,
         retry_backoff_s=0.0,
-        **overrides,  # type: ignore[arg-type]
+        **overrides,
     )
 
     async def go():

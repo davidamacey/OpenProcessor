@@ -6,6 +6,8 @@ the newest finished partition, so growth is measured against what clustering las
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.services.clustering.refresh_schedule import (
@@ -39,6 +41,11 @@ def obs(
         loop_live=False,
         recent_ingest=recent_ingest,
     )
+
+
+def _request_of(s: ProjectSchedule) -> tuple[str | None, float | None]:
+    """The job and the pending request a step left on ``s`` (a call, so a step's own writes are not narrowed away)."""
+    return s.job_id, s.pending_since
 
 
 def settled(count: int = 1000) -> ProjectSchedule:
@@ -126,7 +133,7 @@ def test_a_completed_run_clears_the_request_when_its_partition_covers_the_growth
     s = settled(1250)
     s.job_id, s.pending_since = 'job-1', 120.0
     assert step(s, obs(1250, built=1250, tracked='completed'), 480.0, POLICY) is Action.NONE
-    assert (s.job_id, s.pending_since) == (None, None)  # type: ignore[comparison-overlap]
+    assert _request_of(s) == (None, None)
 
 
 def test_another_runs_presence_in_the_project_blocks_start() -> None:
@@ -215,7 +222,13 @@ def test_recent_ingest_defers_even_when_count_is_flat_and_nothing_pending() -> N
 
 
 def test_recent_ingest_must_be_given() -> None:
+    without_it: dict[str, Any] = {
+        'count': 1,
+        'built': 0,
+        'unfinished': 0,
+        'tracked_status': None,
+        'busy': False,
+        'loop_live': False,
+    }
     with pytest.raises(TypeError):
-        Observation(  # type: ignore[call-arg]
-            count=1, built=0, unfinished=0, tracked_status=None, busy=False, loop_live=False
-        )
+        Observation(**without_it)

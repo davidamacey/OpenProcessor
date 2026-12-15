@@ -17,7 +17,9 @@ from src.core.exceptions import EngineUnavailableError
 from src.db.repos.face_scores import StoredFace
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services.curation import reprocess_expressions as rx
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.reprocess_models import ReprocessScopeResult
+from tests._fake_args import fake_as
 
 
 PROJECT = uuid.uuid4()
@@ -26,9 +28,13 @@ POINTS = (0.2, 0.2, 0.3, 0.2, 0.25, 0.25, 0.21, 0.3, 0.29, 0.3)
 
 
 def _face(
-    key: int, photo: int = 1, *, box: tuple[float, ...] = (0.1, 0.1, 0.3, 0.4), drawn: bool = False
+    key: int,
+    photo: int = 1,
+    *,
+    box: tuple[float, float, float, float] = (0.1, 0.1, 0.3, 0.4),
+    drawn: bool = False,
 ) -> StoredFace:
-    return StoredFace(photo, key, box, None if drawn else POINTS, W, H)  # type: ignore[arg-type]
+    return StoredFace(photo, key, box, None if drawn else POINTS, W, H)
 
 
 def _photos(*keys: int) -> list[Any]:
@@ -173,7 +179,7 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> _Engine:
 async def test_only_the_faces_the_detector_found_are_sent_and_scored(engine: _Engine) -> None:
     service = SimpleNamespace(frame_engine=object())
     faces = [_face(5), _face(6, drawn=True), _face(7)]
-    got = await rx._read(service, _photos(1)[0], faces)  # type: ignore[arg-type]
+    got = await rx._read(fake_as(CurationIngestService, service), _photos(1)[0], faces)
     assert isinstance(got, rx.PhotoRead)
     [plan] = engine.plans
     assert plan.expressions is not None
@@ -184,7 +190,9 @@ async def test_only_the_faces_the_detector_found_are_sent_and_scored(engine: _En
 
 @pytest.mark.asyncio
 async def test_a_photo_with_no_machine_face_calls_no_engine(engine: _Engine) -> None:
-    got = await rx._read(SimpleNamespace(), _photos(1)[0], [_face(6, drawn=True)])  # type: ignore[arg-type]
+    got = await rx._read(
+        fake_as(CurationIngestService, SimpleNamespace()), _photos(1)[0], [_face(6, drawn=True)]
+    )
     assert isinstance(got, rx.PhotoRead)
     assert got.scores == {}
     assert engine.plans == []
@@ -198,7 +206,11 @@ async def test_a_failed_branch_is_the_reason_of_a_failed_row(
         return SimpleNamespace(branches={'expressions': ('error', 'model_error')}, outputs={})
 
     monkeypatch.setattr(rx, 'call_engine', failed)
-    got = await rx._read(SimpleNamespace(frame_engine=object()), _photos(1)[0], [_face(5)])  # type: ignore[arg-type]
+    got = await rx._read(
+        fake_as(CurationIngestService, SimpleNamespace(frame_engine=object())),
+        _photos(1)[0],
+        [_face(5)],
+    )
     assert got == 'model_error'
 
 
@@ -233,7 +245,7 @@ async def test_a_chunk_reads_only_the_photos_that_wait_and_writes_their_reads(
     monkeypatch.setattr(rx, '_read', fake_read)
     monkeypatch.setattr(rx, '_write', fake_write)
     res = ReprocessScopeResult(scope='expressions')
-    await rx.analyse_chunk(object(), _photos(1, 2, 3, 4), res)  # type: ignore[arg-type]
+    await rx.analyse_chunk(fake_as(CurationIngestService, object()), _photos(1, 2, 3, 4), res)
     assert read == [1, 3]
     assert written == [([1, 3], {})]
     assert res.detail['already_done'] == 2
@@ -251,7 +263,7 @@ async def test_a_chunk_judges_nothing_once_faces_are_switched_off(
     for name in ('waiting_among', 'stored_faces', '_read', '_write'):
         monkeypatch.setattr(rx, name, never)
     res = ReprocessScopeResult(scope='expressions')
-    await rx.analyse_chunk(object(), _photos(1, 2), res)  # type: ignore[arg-type]
+    await rx.analyse_chunk(fake_as(CurationIngestService, object()), _photos(1, 2), res)
     assert res.detail == {'faces_off': 2}
     assert res.queued == 0
 
@@ -278,7 +290,7 @@ async def test_an_engine_that_is_down_raises_and_writes_no_row(
     monkeypatch.setattr(rx, '_write', never)
     res = ReprocessScopeResult(scope='expressions')
     with pytest.raises(EngineUnavailableError):
-        await rx.analyse_chunk(object(), _photos(1), res)  # type: ignore[arg-type]
+        await rx.analyse_chunk(fake_as(CurationIngestService, object()), _photos(1), res)
     assert res.failed == 0
 
 
@@ -306,7 +318,7 @@ async def test_a_photo_the_engine_cannot_judge_is_written_failed_with_the_reason
     monkeypatch.setattr(rx, '_read', read)
     monkeypatch.setattr(rx, '_write', write)
     res = ReprocessScopeResult(scope='expressions')
-    await rx.analyse_chunk(object(), _photos(1), res)  # type: ignore[arg-type]
+    await rx.analyse_chunk(fake_as(CurationIngestService, object()), _photos(1), res)
     assert seen == {'reads': {}, 'unread': {1: 'model_error'}}
     assert res.failed == 1
 

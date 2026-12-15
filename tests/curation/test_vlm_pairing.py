@@ -14,7 +14,12 @@ import pytest
 
 from curation.conftest import ACTIVE, SCOPED, good_probe
 from src.config import DetectionProfile
-from src.services.config_store.vlm_pairing import _CALLS, context_breakdown, vlm_pairing_issues
+from src.services.config_store.vlm_pairing import (
+    _CALLS,
+    PairingMode,
+    context_breakdown,
+    vlm_pairing_issues,
+)
 from src.services.labeling.vlm_catalog import load_catalog
 from src.services.labeling.vlm_endpoint_body import VlmEndpointBody
 from src.services.labeling.vlm_endpoints import VlmEndpoint
@@ -67,7 +72,8 @@ def test_the_max_tokens_the_estimate_assumes_are_the_ones_the_labeler_sends() ->
                             and key.value == 'max_tokens'
                             and isinstance(value, ast.Constant)
                         ):
-                            sent[node.name] = int(value.value)  # type: ignore[arg-type]
+                            assert isinstance(value.value, int)
+                            sent[node.name] = value.value
     method_for_call = {
         'class_batch': '_label_chunk',
         'open_class_batch': '_label_chunk_open',
@@ -126,13 +132,13 @@ def test_open_calls_use_the_smaller_open_image_cap() -> None:
     ('mode', 'severity'), [('activate', 'error'), ('validate', 'warning'), ('run', 'warning')]
 )
 def test_a_context_that_is_too_small_is_an_error_only_when_activating(
-    mode: str, severity: str
+    mode: PairingMode, severity: str
 ) -> None:
     issues = vlm_pairing_issues(
         _endpoint(probe=TINY),
         GENERIC_ITEM_PACK,
         None,
-        mode=mode,  # type: ignore[arg-type]
+        mode=mode,
         class_names=['a', 'b'],
     )
     too_small = [i for i in issues if i.code == 'vlm_context_too_small']

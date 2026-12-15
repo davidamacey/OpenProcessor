@@ -22,6 +22,7 @@ from curation.dataset_import.op_export_fixtures import (
 )
 from src.config.region_state import RegionStatus
 from src.services.curation.dataset_import import op_export_stems
+from src.services.curation.dataset_import.context import ImportContext
 from src.services.curation.dataset_import.op_export import read_op_export
 from src.services.curation.dataset_import.op_export_stems import (
     StemResolution,
@@ -30,6 +31,7 @@ from src.services.curation.dataset_import.op_export_stems import (
 )
 from src.services.curation.dataset_import.paths import dataset_path_guard
 from src.services.curation.dataset_import.scan import detect_format
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -491,5 +493,5 @@ async def test_a_resolved_entry_is_loaded_by_its_stored_key(
         label_state='labeled',
         stored_key=KEPT,
     )
-    photo, name = await image_load.load_photo(SimpleNamespace(), entry)  # type: ignore[arg-type]
+    photo, name = await image_load.load_photo(fake_as(ImportContext, SimpleNamespace()), entry)
     assert (asked, photo.key, name) == ([KEPT], KEPT, KEPT)

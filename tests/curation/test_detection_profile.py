@@ -53,7 +53,7 @@ def test_text_pattern_is_a_plain_str_not_compiled() -> None:
 def test_is_frozen() -> None:
     profile = DetectionProfile(name='license_plate')
     with pytest.raises(dataclasses.FrozenInstanceError):
-        profile.name = 'mutated'  # type: ignore[misc]
+        profile.__setattr__('name', 'mutated')
 
 
 def test_ocr_rec_model_defaults_to_the_recogniser_the_engine_runs() -> None:

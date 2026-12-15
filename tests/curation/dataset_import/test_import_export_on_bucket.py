@@ -15,9 +15,11 @@ from src.clients.storage import scratch as scratch_module
 from src.clients.storage.scratch import ScratchSpaceError
 from src.schemas.curation.exports import ExportSourceRef
 from src.services.curation.dataset_import import paths, runner
-from src.services.curation.dataset_import.options import DatasetSource
+from src.services.curation.dataset_import.options import DatasetImportRequest, DatasetSource
+from src.services.curation.dataset_import.prepare import PreparedImport
 from src.services.curation.dataset_import.scan import detect_format, scan_dataset
 from src.services.curation.export_support import ExportNotFoundError
+from tests._fake_args import fake_as
 
 
 OWNER_KEY = 7
@@ -182,6 +184,11 @@ def test_the_import_records_the_store_key_of_a_bucket_export(
     )
     request = SimpleNamespace(source=_source('v1'), options=SimpleNamespace(name='n'))
 
-    document = runner.scan_document(prepared, request, [], freeze_test=False)  # type: ignore[arg-type]
+    document = runner.scan_document(
+        fake_as(PreparedImport, prepared),
+        fake_as(DatasetImportRequest, request),
+        [],
+        freeze_test=False,
+    )
 
     assert document['source_root'] == f'{STORE_KEY}/v1'

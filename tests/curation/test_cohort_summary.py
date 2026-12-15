@@ -193,6 +193,10 @@ async def test_the_reader_marks_a_cohort_unknown_when_its_grouped_count_ran_over
     assert found.groups == {}
 
 
+class _CallsClient(TestClient):
+    calls: list[tuple[list[CohortQuery], CohortQuery]]
+
+
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     from src.core.db_session import get_db
@@ -226,26 +230,26 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(cohorts, 'cohort_summary_counts', counts)
     monkeypatch.setattr(cohorts, 'current_project_id', lambda: uuid.UUID(int=77))
-    with TestClient(app) as c:
-        c.calls = calls  # type: ignore[attr-defined]
+    with _CallsClient(app) as c:
+        c.calls = calls
         yield c
 
 
-def test_the_route_asks_for_one_count_per_cohort_in_one_call(client: TestClient) -> None:
+def test_the_route_asks_for_one_count_per_cohort_in_one_call(client: _CallsClient) -> None:
     r = client.get('/curation/projects/default/training_cohorts/summary')
 
     assert r.status_code == 200, r.text
     assert set(r.json()) == {'cohorts', 'rows'}
-    (call,) = client.calls  # type: ignore[attr-defined]
+    (call,) = client.calls
     queries, _undecided = call
     # The catalog's cohorts, whatever the number of classes; the undecided one is its own query.
     assert len(queries) == len(cohort_catalog())
 
 
-def test_the_queries_are_the_cohorts_own_filters_over_every_class(client: TestClient) -> None:
+def test_the_queries_are_the_cohorts_own_filters_over_every_class(client: _CallsClient) -> None:
     client.get('/curation/projects/default/training_cohorts/summary')
 
-    (queries, undecided), *_ = client.calls  # type: ignore[attr-defined]
+    (queries, undecided), *_ = client.calls
     by_id = dict(zip((c['id'] for c in cohort_catalog()), queries, strict=True))
     assert by_id['validated'].item_filter.label_validated is True
     assert by_id['needs_labeling'].item_filter.label_validated is False
@@ -255,10 +259,10 @@ def test_the_queries_are_the_cohorts_own_filters_over_every_class(client: TestCl
     assert undecided.mode is None
 
 
-def test_a_region_cohort_is_asked_by_its_mode(client: TestClient) -> None:
+def test_a_region_cohort_is_asked_by_its_mode(client: _CallsClient) -> None:
     client.get('/curation/projects/default/training_cohorts/summary')
 
-    (queries, _), *_ = client.calls  # type: ignore[attr-defined]
+    (queries, _), *_ = client.calls
     modes = {q.mode for q in queries}
     # the catalog lists the region cohorts only with a region profile; whatever it lists is a mode
     assert modes - {None} == {c['id'] for c in cohort_catalog() if c['row_kind'] == 'region'}

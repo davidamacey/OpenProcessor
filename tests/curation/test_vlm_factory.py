@@ -23,7 +23,9 @@ from src.services.labeling.vlm_factory import (
     labeler_for,
     reset_labeler_cache,
 )
+from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, PromptPack
+from tests._fake_args import fake_as
 
 
 @pytest.fixture(autouse=True)
@@ -178,7 +180,7 @@ async def _drain() -> None:
 async def test_a_retired_labeler_stays_open_while_a_job_still_holds_it() -> None:
     closed: list[str] = []
     held = _Closable(closed)
-    vlm_factory._retire(held)  # type: ignore[arg-type]
+    vlm_factory._retire(fake_as(VlmLabeler, held))
     gc.collect()
     await asyncio.sleep(0)
     assert closed == []  # still referenced: a long job is using it
@@ -191,7 +193,7 @@ async def test_a_retired_labeler_stays_open_while_a_job_still_holds_it() -> None
 @pytest.mark.asyncio
 async def test_a_retired_labeler_nobody_holds_is_closed() -> None:
     closed: list[str] = []
-    vlm_factory._retire(_Closable(closed))  # type: ignore[arg-type]
+    vlm_factory._retire(fake_as(VlmLabeler, _Closable(closed)))
     gc.collect()
     await _drain()
     assert closed == ['closed']

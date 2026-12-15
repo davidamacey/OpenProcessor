@@ -18,8 +18,10 @@ import pytest
 
 from src.core.exceptions import EngineUnavailableError
 from src.db.repos import rerun_reads
+from src.domain.content_ref import PhotoFile
 from src.domain.staged_analysis import LEDGER_KIND, STAGE_OFF_REASON
 from src.services.curation import engine_detect, reprocess_pose, reprocess_targets
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_pose_items import PoseOrigin
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.reprocess_models import (
@@ -29,6 +31,7 @@ from src.services.curation.reprocess_models import (
     ReprocessTargets,
 )
 from src.services.curation.reprocess_targets import ReprocessTargetsError, validate_targets
+from tests._fake_args import fake_as
 
 
 PROJECT = uuid.uuid4()
@@ -83,7 +86,7 @@ def test_a_pose_request_is_accepted_and_its_filter_is_an_image_selector() -> Non
         scopes=['pose'],
     )
     assert request.scopes == ['pose']
-    assert reprocess_targets.has_image_selector(request.targets.filter)  # type: ignore[arg-type]
+    assert reprocess_targets.has_image_selector(fake_as(ReprocessFilter, request.targets.filter))
 
 
 @pytest.mark.asyncio
@@ -177,7 +180,7 @@ async def test_a_chunk_reads_only_the_photos_whose_row_still_waits(
     monkeypatch.setattr(reprocess_pose, 'waiting_photos', waiting)
     monkeypatch.setattr(reprocess_pose, 'pose_image', pose_image)
     res = ReprocessScopeResult(scope='pose')
-    await reprocess_pose.pose_chunk(object(), _photos(1, 2, 3), res)  # type: ignore[arg-type]
+    await reprocess_pose.pose_chunk(fake_as(CurationIngestService, object()), _photos(1, 2, 3), res)
     assert read == [1, 3]
     assert (res.queued, res.failed) == (2, 0)
     assert res.detail['already_done'] == 1
@@ -199,7 +202,7 @@ async def test_a_photo_the_engine_cannot_read_counts_failed_and_the_next_one_run
     monkeypatch.setattr(reprocess_pose, 'waiting_photos', waiting)
     monkeypatch.setattr(reprocess_pose, 'pose_image', pose_image)
     res = ReprocessScopeResult(scope='pose')
-    await reprocess_pose.pose_chunk(object(), _photos(1, 2), res)  # type: ignore[arg-type]
+    await reprocess_pose.pose_chunk(fake_as(CurationIngestService, object()), _photos(1, 2), res)
     assert (res.queued, res.failed) == (1, 1)
 
 
@@ -217,7 +220,7 @@ async def test_an_engine_that_is_down_stops_the_pass_and_counts_no_photo_failed(
     monkeypatch.setattr(reprocess_pose, 'pose_image', pose_image)
     res = ReprocessScopeResult(scope='pose')
     with pytest.raises(EngineUnavailableError):
-        await reprocess_pose.pose_chunk(object(), _photos(1), res)  # type: ignore[arg-type]
+        await reprocess_pose.pose_chunk(fake_as(CurationIngestService, object()), _photos(1), res)
     assert res.failed == 0
 
 
@@ -252,7 +255,7 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_p
     monkeypatch.setattr(reprocess_pose, 'pose_file', pose_file)
     monkeypatch.setattr(reprocess_pose, 'reprocess_context', context)
     monkeypatch.setattr(reprocess_pose, 'index_items', index)
-    made = await reprocess_pose.pose_image(object(), _photos(1)[0])  # type: ignore[arg-type]
+    made = await reprocess_pose.pose_image(fake_as(CurationIngestService, object()), _photos(1)[0])
     assert made == 2
     assert calls['replaces'] == Replaces(pose_model='pose_model')
     assert calls['pose'] is ORIGIN
@@ -314,7 +317,7 @@ async def test_the_pose_read_is_one_plan_with_the_crops_and_their_vectors(
     one_call: dict[str, Any],
 ) -> None:
     file = SimpleNamespace(key='k/1')
-    found = await engine_detect.pose_file(_service(embeds=True), file, 'a' * 32)  # type: ignore[arg-type]
+    found = await engine_detect.pose_file(_service(embeds=True), fake_as(PhotoFile, file), 'a' * 32)
     assert one_call['calls'] == 1
     plan = one_call['plan']
     assert plan.branches == ('pose', 'embed_crops')

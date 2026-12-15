@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.services.curation.bulk_ingest.folder_scan import scan_folder
+from src.services.curation.bulk_ingest.source_queue import SourceQueue
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -30,7 +32,7 @@ def test_dangling_symlinks_are_counted_with_relative_samples(tmp_path: Path) -> 
         (tmp_path / f'broken{i}.jpg').symlink_to(tmp_path / 'missing.jpg')
     queue = _Queue()
 
-    result = scan_folder(queue, tmp_path, extensions=['.jpg'], full=True)  # type: ignore[arg-type]
+    result = scan_folder(fake_as(SourceQueue, queue), tmp_path, extensions=['.jpg'], full=True)
 
     assert result.listed == 0
     assert result.unreadable == 3

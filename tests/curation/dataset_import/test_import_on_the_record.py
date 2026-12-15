@@ -20,8 +20,10 @@ from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.dataset_import.proposals import existing_items
 from src.services.curation.dataset_import.record_write import Freezing, ImageRecordWrite, _builder
 from src.services.curation.dataset_import.region_labels import region_write
-from src.services.curation.dataset_import.scan import LabelBox
+from src.services.curation.dataset_import.scan import LabelBox, ScanEntry
 from src.services.curation.item_doc import DetectedItem
+from src.services.record.human import Seen
+from tests._fake_args import fake_as
 from tests.domain import fold_support
 
 
@@ -187,8 +189,8 @@ async def test_the_near_duplicate_enqueue_is_one_call_per_chunk(
     )
     monkeypatch.setattr(chunk, '_import_one', one)
     monkeypatch.setattr(chunk, 'ImportReport', lambda: SimpleNamespace(add=lambda _r: None))
-    entries = [SimpleNamespace(rel_path=n) for n in ('img-b', 'img-a')]
-    await chunk.import_chunk(ctx, entries, {})  # type: ignore[arg-type]
+    entries: Any = [SimpleNamespace(rel_path=n) for n in ('img-b', 'img-a')]
+    await chunk.import_chunk(ctx, entries, {})
     assert calls == [['img-a', 'img-b']]
     await chunk.import_chunk(ctx, [], {})
     assert len(calls) == 1  # nothing added to an existing photo: nothing enqueued
@@ -216,7 +218,7 @@ def test_an_item_with_a_locked_class_or_a_locked_box_is_locked_for_the_merge(
         label_locked=label_locked,
         geometry_locked=geometry_locked,
     )
-    doc = plain(SimpleNamespace(state=state, view=SimpleNamespace(machine_bbox=BOX)))  # type: ignore[arg-type]
+    doc = plain(fake_as(Seen, SimpleNamespace(state=state, view=SimpleNamespace(machine_bbox=BOX))))
     assert doc['locked'] is locked
     assert doc['test_holdout'] is True
     assert doc['class_name'] == 'car'  # the name, never an index
@@ -241,7 +243,7 @@ def test_only_the_test_frames_of_a_frozen_split_are_held_out(
     plans.append(_plan('person', 'locked_conflict'))
     frozen = chunk._frozen_ids(
         _frozen_ctx(freeze_test),
-        SimpleNamespace(split=split),  # type: ignore[arg-type]
+        fake_as(ScanEntry, SimpleNamespace(split=split)),
         plans,
         ['region', 'parent', 'proposal'],
     )

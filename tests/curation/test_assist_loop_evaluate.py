@@ -16,7 +16,7 @@ from src.domain.loop_stats import homogeneity_lower_bound, required_sample
 from src.services.curation.assist.chunk import process_chunk
 from src.services.curation.assist.proposal import ClassAnswer
 from src.services.curation.assist.slot_write import RunMeta
-from src.services.curation.assist_loop.evaluate import GateParams, judge
+from src.services.curation.assist_loop.evaluate import GateParams, Verdict, judge
 from src.services.curation.vlm_class_batch import class_context
 
 
@@ -32,7 +32,7 @@ def _answers(**counts: int) -> list[ClassAnswer]:
     return out
 
 
-def _judge(answers: list[ClassAnswer], n: int = N, truth: tuple[str, ...] = ()) -> object:
+def _judge(answers: list[ClassAnswer], n: int = N, truth: tuple[str, ...] = ()) -> Verdict:
     return judge(answers, n_eligible=n, gate=GATE, registry=REGISTRY, truth=list(truth))
 
 
@@ -45,10 +45,10 @@ def test_enough_unanimous_answers_pass() -> None:
 
     verdict = _judge(_answers(car=need))
 
-    assert verdict.passed  # type: ignore[attr-defined]
-    assert verdict.class_name == 'car'  # type: ignore[attr-defined]
-    assert verdict.need == need  # type: ignore[attr-defined]
-    assert verdict.bound == homogeneity_lower_bound(need, need, N, 0.025)  # type: ignore[attr-defined]
+    assert verdict.passed
+    assert verdict.class_name == 'car'
+    assert verdict.need == need
+    assert verdict.bound == homogeneity_lower_bound(need, need, N, 0.025)
 
 
 def test_one_answer_short_does_not_pass_and_may_top_up() -> None:
@@ -56,8 +56,8 @@ def test_one_answer_short_does_not_pass_and_may_top_up() -> None:
 
     verdict = _judge(_answers(car=need - 1))
 
-    assert not verdict.passed  # type: ignore[attr-defined]
-    assert verdict.may_top_up  # type: ignore[attr-defined]
+    assert not verdict.passed
+    assert verdict.may_top_up
 
 
 def test_one_dissent_needs_the_larger_sample() -> None:
@@ -67,18 +67,18 @@ def test_one_dissent_needs_the_larger_sample() -> None:
     short = _judge(_answers(car=k0 - 1, truck=1))
     enough = _judge(_answers(car=k1 - 1, truck=1))
 
-    assert not short.passed  # type: ignore[attr-defined]
-    assert short.may_top_up  # type: ignore[attr-defined]
-    assert short.need == k1  # type: ignore[attr-defined]
-    assert enough.passed  # type: ignore[attr-defined]
-    assert enough.dissent == 1  # type: ignore[attr-defined]
+    assert not short.passed
+    assert short.may_top_up
+    assert short.need == k1
+    assert enough.passed
+    assert enough.dissent == 1
 
 
 def test_more_dissent_than_allowed_fails_without_a_top_up() -> None:
     verdict = _judge(_answers(car=80, truck=2))
 
-    assert not verdict.passed  # type: ignore[attr-defined]
-    assert not verdict.may_top_up  # type: ignore[attr-defined]
+    assert not verdict.passed
+    assert not verdict.may_top_up
 
 
 def test_without_allowed_dissent_there_is_no_second_stage() -> None:
@@ -95,8 +95,8 @@ def test_without_allowed_dissent_there_is_no_second_stage() -> None:
 def test_a_class_outside_the_registry_never_passes() -> None:
     verdict = _judge(_answers(scooter=60))
 
-    assert not verdict.passed  # type: ignore[attr-defined]
-    assert verdict.class_name == 'scooter'  # type: ignore[attr-defined]
+    assert not verdict.passed
+    assert verdict.class_name == 'scooter'
 
 
 def test_a_new_class_proposal_is_dissent_and_never_passes() -> None:
@@ -105,11 +105,11 @@ def test_a_new_class_proposal_is_dissent_and_never_passes() -> None:
     alone = _judge(proposals)
     mixed = _judge([*_answers(car=60), *proposals[:2]])
 
-    assert not alone.passed  # type: ignore[attr-defined]
-    assert alone.class_name is None  # type: ignore[attr-defined]
-    assert alone.new_class_proposals == [('tuk_tuk', 60)]  # type: ignore[attr-defined]
-    assert mixed.dissent == 2  # type: ignore[attr-defined]
-    assert not mixed.passed  # type: ignore[attr-defined]
+    assert not alone.passed
+    assert alone.class_name is None
+    assert alone.new_class_proposals == [('tuk_tuk', 60)]
+    assert mixed.dissent == 2
+    assert not mixed.passed
 
 
 def test_a_small_node_asked_whole_is_an_exact_answer() -> None:
@@ -118,28 +118,28 @@ def test_a_small_node_asked_whole_is_an_exact_answer() -> None:
 
     verdict = _judge(_answers(car=need), n=n)
 
-    assert verdict.passed  # type: ignore[attr-defined]
+    assert verdict.passed
 
 
 def test_three_validated_members_against_the_class_veto() -> None:
     verdict = _judge(_answers(car=60), truth=('truck', 'truck', 'car'))
 
-    assert verdict.vetoed  # type: ignore[attr-defined]
-    assert not verdict.passed  # type: ignore[attr-defined]
+    assert verdict.vetoed
+    assert not verdict.passed
 
 
 def test_validated_members_carrying_the_class_do_not_veto() -> None:
     verdict = _judge(_answers(car=60), truth=('car',) * 10)
 
-    assert not verdict.vetoed  # type: ignore[attr-defined]
-    assert verdict.passed  # type: ignore[attr-defined]
+    assert not verdict.vetoed
+    assert verdict.passed
 
 
 def test_two_validated_members_are_too_few_to_veto() -> None:
     verdict = _judge(_answers(car=60), truth=('truck', 'truck'))
 
-    assert not verdict.vetoed  # type: ignore[attr-defined]
-    assert verdict.passed  # type: ignore[attr-defined]
+    assert not verdict.vetoed
+    assert verdict.passed
 
 
 # ---------------------------------------------------------------- per-crop answers

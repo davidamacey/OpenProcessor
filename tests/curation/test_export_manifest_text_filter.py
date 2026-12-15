@@ -18,6 +18,7 @@ from _export_source_fake import FakeExportSource, manifest_row
 from src.config import CurationConfig
 from src.domain.item_filter import ItemFilter, manifest_form
 from src.services.curation.export import GenericYoloExportService
+from tests._fake_args import stub_attr
 
 
 pytestmark = pytest.mark.usefixtures('export_store')
@@ -37,7 +38,7 @@ async def _export(tmp_path: Path, item_filter: ItemFilter | None) -> dict[str, A
     service = GenericYoloExportService(
         source, config=CurationConfig(export_root=tmp_path / 'exports'), registry=registry
     )
-    service._prune_old_exports = _no_prune  # type: ignore[method-assign]
+    stub_attr(service, '_prune_old_exports', _no_prune)
     result = await service.export_dataset(
         copy_images=False, export_name='e', item_filter=item_filter
     )

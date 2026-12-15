@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -49,8 +49,9 @@ def test_writer_single_class_collapses_to_zero(tmp_path: Path) -> None:
     w = datasets.YoloWriter(tmp_path, ('thing',))
     assert not hasattr(w, 'target_class_id')
     assert (w.map_class_id(7), w.map_class_name('anything')) == (0, 0)
+    retired: dict[str, Any] = {'target_class_id': 0}
     with pytest.raises(TypeError):
-        datasets.YoloWriter(tmp_path, ('thing',), target_class_id=0)  # type: ignore[call-arg]
+        datasets.YoloWriter(tmp_path, ('thing',), **retired)
 
 
 def _voc(path: Path, objects: list[tuple[str, tuple[int, int, int, int]]]) -> None:

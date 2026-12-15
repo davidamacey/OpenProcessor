@@ -185,7 +185,8 @@ def test_text_confusables_valid() -> None:
     ],
 )
 def test_field_ranges_out_of_bounds(field: str, value: float) -> None:
-    body = _body(**{field: value})  # type: ignore[arg-type]
+    overrides: dict[str, Any] = {field: value}
+    body = _body(**overrides)
     report = _run(validate_profile(None, body))
     matches = [e for e in report.errors if e.code == 'profile_field_range' and e.field == field]
     assert matches, f'{field}={value} should be a profile_field_range error; got {report.errors}'

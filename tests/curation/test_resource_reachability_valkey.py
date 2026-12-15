@@ -17,8 +17,8 @@ from src.config import CurationConfig
 from src.services import resource_links as rl
 
 
-def _cfg(monkeypatch: pytest.MonkeyPatch, **kw: object) -> None:
-    cfg = CurationConfig(**kw)  # type: ignore[arg-type]
+def _cfg(monkeypatch: pytest.MonkeyPatch, **kw: Any) -> None:
+    cfg = CurationConfig(**kw)
     monkeypatch.setattr('src.config.get_curation_config', lambda: cfg)
 
 

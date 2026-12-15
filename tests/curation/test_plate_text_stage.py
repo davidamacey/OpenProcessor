@@ -9,8 +9,11 @@ import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from scripts.curation.worker.region_text_stage import apply_region_text, apply_text_hint_fallback
+from src.services.curation.item_cuts import ItemCuts
+from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 from src.services.detection.region_text import TEXT_BOX_ATTRS, OcrLine
 from src.services.detection.region_text_rules import region_text_rules
+from tests._fake_args import fake_as
 
 
 READING = 'QW3RT7YU1OP9'
@@ -40,8 +43,8 @@ async def _apply(char_min: float | None, cut: float) -> dict[str, Any]:
     doc: dict[str, Any] = {}
     await apply_region_text(
         doc,
-        ocr=_Ocr(char_min),  # type: ignore[arg-type]
-        cuts=_Cuts(),  # type: ignore[arg-type]
+        ocr=fake_as(PaddleOcrTextRecognizer, _Ocr(char_min)),
+        cuts=fake_as(ItemCuts, _Cuts()),
         region_in_crop=(0.0, 0.0, 1.0, 1.0),
         profile=profile,
         crop_id='c1',

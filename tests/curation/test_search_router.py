@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.db.repos.vector_search import Hit, Subject
+from tests._fake_args import fastapi_app, stub_attr
 from tests.curation import search_fakes
 
 
@@ -174,7 +175,7 @@ def test_search_similar_disabled_returns_400(monkeypatch: pytest.MonkeyPatch, ap
 
 
 def test_search_similar_needs_no_encoder(app_client: _Client):
-    app_client.app.state.pe_encoder = None  # type: ignore[attr-defined]
+    stub_attr(fastapi_app(app_client).state, 'pe_encoder', None)
     assert app_client.get(SIMILAR, params={'crop_id': CROP}).status_code == 200
 
 

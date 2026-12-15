@@ -77,7 +77,8 @@ async def test_promote_does_not_rmtree_before_copy(
     assert result.version == '2'
     assert (model_dir / '2' / 'model.safetensors').read_bytes() == WEIGHTS_BYTES
     # the engine was built from the trainer's own best.onnx, which stays where it was
-    assert result.onnx_path == str(Path(fake_status.checkpoint_path).with_suffix('.onnx'))  # type: ignore[arg-type]
+    assert fake_status.checkpoint_path is not None
+    assert result.onnx_path == str(Path(fake_status.checkpoint_path).with_suffix('.onnx'))
     assert 'TYPE_UINT8' in (model_dir / 'config.pbtxt').read_text()
 
 

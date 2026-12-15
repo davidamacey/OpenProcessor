@@ -30,8 +30,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.schemas.jobs import JobView
 from src.services.curation.selection.pool_fetch import PoolRead
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 class _Client(TestClient):
@@ -636,7 +637,7 @@ def test_select_status_serves_the_count_not_the_id_list() -> None:
         progress={'total': 9},
         result={'selection': {'crop_ids': ['a', 'b'], 'method': 'kcenter_greedy', 'n_pool': 9}},
     )
-    assert state_dict(view)['result'] == {  # type: ignore[arg-type]
+    assert state_dict(fake_as(JobView, view))['result'] == {
         'method': 'kcenter_greedy',
         'n_pool': 9,
         'n_selected': 2,

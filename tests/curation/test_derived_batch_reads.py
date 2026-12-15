@@ -10,6 +10,7 @@ import pytest
 from curation.derived_fakes import BOX, IMAGE_ID, put_derived
 from src.app.resources import AppResources, job_frame_engine_pool
 from src.clients import frame_engine
+from src.clients.model_pool import AsyncModelPool
 from src.domain.content_ref import ContentRef
 from src.services.curation import derived_files
 from src.services.curation.derived_files import (
@@ -19,6 +20,7 @@ from src.services.curation.derived_files import (
     missing_cuts,
     photos_with_content,
 )
+from tests._fake_args import fake_as
 
 
 OTHER_ID = 'cd' * 16
@@ -118,7 +120,7 @@ async def test_a_job_holds_one_engine_pool_for_every_render_where_a_reader_opens
 
     opened.clear()
     held = Pool()
-    with job_frame_engine_pool(held):  # type: ignore[arg-type]
+    with job_frame_engine_pool(fake_as(AsyncModelPool, held)):
         used: list[object] = []
         for _ in range(3):
             async with derived_files._engine_pool() as pool:

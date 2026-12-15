@@ -22,6 +22,7 @@ from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import AttributeValue, CombinedCrop, VlmCombinedReply
 from src.services.labeling.vlm_prompts import GENERIC_REGION_PACK
+from tests._fake_args import await_kwargs
 from tests.curation.test_vlm_combined import _make_jpeg
 
 
@@ -52,7 +53,7 @@ def _labeler(content: Any, pack: Any) -> VlmLabeler:
 
 
 def _sent_text(labeler: VlmLabeler) -> str:
-    content = labeler._client.post.await_args.kwargs['json']['messages'][1]['content']  # type: ignore[attr-defined]
+    content = await_kwargs(labeler._client.post)['json']['messages'][1]['content']
     return ' '.join(p['text'] for p in content if p['type'] == 'text')
 
 

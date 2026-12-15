@@ -96,7 +96,9 @@ def test_every_entry_has_a_name_a_person_can_read_and_no_two_share_one() -> None
     names = [e.display_name for e in load_catalog()]
     assert all(n and '_' not in n and n != n.lower() for n in names)
     assert len(set(names)) == len(names)
-    assert catalog_entry('qwen3-vl-8b-fp8').display_name == 'Qwen3-VL 8B (FP8)'  # type: ignore[union-attr]
+    entry = catalog_entry('qwen3-vl-8b-fp8')
+    assert entry is not None
+    assert entry.display_name == 'Qwen3-VL 8B (FP8)'
 
 
 def test_only_permissive_ungated_models_are_listed_and_tested_rows_are_measured() -> None:

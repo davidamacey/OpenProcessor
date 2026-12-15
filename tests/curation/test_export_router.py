@@ -25,6 +25,7 @@ from src.routers.curation.export import (
 )
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export_models import ExportPreview, ExportResult, SplitCounts
+from tests._fake_args import fastapi_app
 
 
 def _assert_names_only(body: Any, *forbidden: str) -> None:
@@ -230,7 +231,7 @@ def test_export_yolo_refuses_while_the_near_duplicate_groups_are_stale(
     async def stale() -> None:
         raise RequestRejectedError(409, {'code': 'near_dup_stale', 'levels': []})
 
-    app_client.app.dependency_overrides[require_near_dup_fresh] = stale  # type: ignore[attr-defined]
+    fastapi_app(app_client).dependency_overrides[require_near_dup_fresh] = stale
     response = app_client.post('/curation/projects/default/export/yolo', json={})
     assert response.status_code == 409, response.text
     assert response.json()['detail']['code'] == 'near_dup_stale'
@@ -259,7 +260,7 @@ def test_export_yolo_still_accepts_known_fields(app_client: TestClient) -> None:
 
 
 def test_export_registry_route_is_mounted(app_client: TestClient) -> None:
-    route_paths = {route.path for route in api_routes(app_client.app)}
+    route_paths = {route.path for route in api_routes(fastapi_app(app_client))}
     assert '/curation/projects/{project}/export/registry/{artifact}' in route_paths
 
     # Point resolution at a directory with nothing in it — the whitelist
@@ -415,7 +416,7 @@ def test_registry_artifact_names_the_current_export_of_a_bucket_to_the_front(
 
 
 def test_single_class_routes_are_mounted(app_client: TestClient) -> None:
-    route_paths = {route.path for route in api_routes(app_client.app)}
+    route_paths = {route.path for route in api_routes(fastapi_app(app_client))}
     assert '/curation/projects/{project}/export/single_class' in route_paths
     assert '/curation/projects/{project}/export/single_class/status' in route_paths
 
@@ -662,6 +663,7 @@ async def test_single_class_handler_passes_the_plate_text_option_and_maps_its_re
 
     assert captured['include_plate_text'] is True
     assert excinfo.value.status_code == 400
-    detail: dict[str, str] = excinfo.value.detail  # type: ignore[assignment]
+    detail = excinfo.value.detail
+    assert isinstance(detail, dict)
     assert detail['error'] == 'plate_text_off'
     assert 'exported' in detail['message']

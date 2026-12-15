@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from src.routers.curation import images_view as route
+from tests._fake_args import fastapi_app
 
 
 if TYPE_CHECKING:
@@ -52,9 +53,9 @@ def test_the_documented_detail_model_matches_what_is_served(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _client(monkeypatch)
-    ref = client.app.openapi()['paths']['/curation/projects/{project}/images/{image_id}']['get'][  # type: ignore[attr-defined]
-        'responses'
-    ]['200']['content']['application/json']['schema']
+    ref = fastapi_app(client).openapi()['paths']['/curation/projects/{project}/images/{image_id}'][
+        'get'
+    ]['responses']['200']['content']['application/json']['schema']
     assert ref['$ref'].endswith('/ImageDetail')
 
 

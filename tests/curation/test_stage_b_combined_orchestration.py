@@ -21,6 +21,7 @@ from scripts.curation.worker.pipeline import PipelineContext
 from scripts.curation.worker.state import RegionProfileNotConfiguredError, _ItemTask
 from src.config.region_state import RegionStatus
 from src.services.labeling.vlm_client import VlmIdentity
+from tests._fake_args import stub_attr
 
 
 def _candidate(detector: str = 'det') -> Any:
@@ -89,7 +90,7 @@ class Harness:
             combined_no_verdict=NoVerdictCounter(cap),
             crop_gate=MagicMock(),
         )
-        self.ctx.rt_for = self._rt_for  # type: ignore[assignment]
+        stub_attr(self.ctx, 'rt_for', self._rt_for)
         monkeypatch.setattr(stage_b, 'bind_task_project', lambda t: self.bound.append(t.crop_id))
         monkeypatch.setattr(stage_b, 'bound_class_catalog', self._class_catalog)
         monkeypatch.setattr(stage_b, 'resolve_combined_reply', self._resolve)
@@ -133,10 +134,12 @@ class Harness:
             await self.ctx.combined_q.put(t)
         await self.ctx.combined_q.put(None)
         await asyncio.wait_for(stage_b.stage_b_combined(self.ctx, 4), 5)
-        written = []
+        written: list[_ItemTask] = []
         while not self.ctx.out_q.empty():
-            written.append(self.ctx.out_q.get_nowait())
-        return written  # type: ignore[return-value]
+            task = self.ctx.out_q.get_nowait()
+            assert task is not None
+            written.append(task)
+        return written
 
 
 @pytest.fixture

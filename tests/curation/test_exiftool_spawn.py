@@ -42,9 +42,8 @@ class _Spawns:
 @pytest.fixture
 def spawns(monkeypatch: pytest.MonkeyPatch) -> _Spawns:
     seen = _Spawns()
-    real = subprocess.Popen
 
-    class Watching(real):  # type: ignore[valid-type, misc]
+    class Watching(subprocess.Popen):
         def __init__(self, args: Any, *a: Any, **kw: Any) -> None:
             seen.calls.append((list(args), dict(kw)))
             super().__init__(args, *a, **kw)

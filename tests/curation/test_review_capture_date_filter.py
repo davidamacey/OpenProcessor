@@ -13,9 +13,11 @@ from fastapi.testclient import TestClient
 
 from curation.review_rail_fakes import review_client, serve_review_queue
 from src.db.queries.item_filter.photos import _taken
+from src.db.queries.item_filter.scope import Binder
 from src.services.curation import review_tabs
 from src.services.curation.review_filter_specs import FILTER_SPECS
 from src.services.curation.review_listing import review_filter
+from tests._fake_args import fake_as
 
 
 BASE = '/curation/projects/default/review'
@@ -27,7 +29,7 @@ class _Binder:
 
 
 def _compile(tab: str, filters: Any) -> None:
-    _taken(review_filter(tab, filters)[0], _Binder(), 'c')  # type: ignore[arg-type]
+    _taken(review_filter(tab, filters)[0], fake_as(Binder, _Binder()), 'c')
 
 
 @pytest.fixture

@@ -24,6 +24,7 @@ from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import draw_region_overlay
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import CombinedCrop, RegionCrop, VlmCombinedReply
+from tests._fake_args import stub_attr
 
 
 if TYPE_CHECKING:
@@ -34,6 +35,12 @@ def _gray_jpeg(w: int = 200, h: int = 100) -> bytes:
     buf = io.BytesIO()
     Image.new('RGB', (w, h), (128, 128, 128)).save(buf, format='JPEG', quality=95)
     return buf.getvalue()
+
+
+def _rgb(im: Image.Image, xy: tuple[int, int]) -> tuple[int, int, int]:
+    px = im.getpixel(xy)
+    assert isinstance(px, tuple)
+    return (px[0], px[1], px[2])
 
 
 def _is_red(px: tuple[int, int, int]) -> bool:
@@ -48,11 +55,11 @@ class TestOverlay:
         assert out is not None
         im = Image.open(io.BytesIO(out)).convert('RGB')
         # Just outside the region's edges: the outline.
-        assert _is_red(im.getpixel((48, 50)))  # type: ignore[arg-type]
-        assert _is_red(im.getpixel((100, 38)))  # type: ignore[arg-type]
+        assert _is_red(_rgb(im, (48, 50)))
+        assert _is_red(_rgb(im, (100, 38)))
         # The region's own edge pixels stay as they were.
         for xy in ((51, 50), (100, 41), (149, 50), (100, 59)):
-            assert not _is_red(im.getpixel(xy)), xy  # type: ignore[arg-type]
+            assert not _is_red(_rgb(im, xy)), xy
 
 
 class TestDirective:
@@ -60,7 +67,7 @@ class TestDirective:
     async def test_batch_directive_names_the_red_rectangle(self) -> None:
         lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
         post = AsyncMock(return_value=_chat(json.dumps({'results': []})))
-        lab._post_chat = post  # type: ignore[method-assign]
+        stub_attr(lab, '_post_chat', post)
         crops = [
             CombinedCrop(
                 crop_id=f'c{i}', jpeg_bytes=_gray_jpeg(), region_bboxes_norm=[(0.2, 0.2, 0.6, 0.6)]
@@ -81,7 +88,7 @@ class TestDirective:
         lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
         reply = {'region_visible': True, 'region_boxes': [{'box': 1, 'region_bbox_correct': True}]}
         post = AsyncMock(return_value=_chat(json.dumps(reply)))
-        lab._post_chat = post  # type: ignore[method-assign]
+        stub_attr(lab, '_post_chat', post)
         await lab.label_combined('c1', _gray_jpeg(), region_bboxes_norm=[(0.2, 0.2, 0.6, 0.6)])
         assert post.await_args is not None
         user = post.await_args.args[0]['messages'][1]['content'][0]['text']

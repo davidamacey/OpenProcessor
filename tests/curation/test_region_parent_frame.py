@@ -16,8 +16,10 @@ import pytest
 
 from curation.seen_fakes import seen
 from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_payloads import BoxCreated
 from src.domain.region_boxes import RegionBoxWriteError
 from src.services.curation.region_box_edits import put_builder
+from tests._fake_args import payload_as
 
 
 if TYPE_CHECKING:
@@ -41,7 +43,7 @@ def _created_bbox(frame: str, box: tuple[float, ...], item: Seen) -> tuple[float
         op_id='o',
     )(item)
     (created,) = [c for c in act.claims if c.kind is ClaimKind.BOX_CREATED]
-    return tuple(created.payload.bbox)  # type: ignore[attr-defined]
+    return tuple(payload_as(BoxCreated, created.payload).bbox)
 
 
 def test_put_regions_parent_frame_without_a_usable_item_box_is_refused() -> None:

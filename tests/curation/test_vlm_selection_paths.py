@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -29,6 +29,10 @@ from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.config_store import documents
 from src.services.labeling.vlm_endpoint_body import VlmEndpointBody
+
+
+if TYPE_CHECKING:
+    from src.services.config_store.vlm_gate import GateMode
 
 
 REBOUND = 'rebound'
@@ -293,7 +297,7 @@ def test_a_draft_body_is_refused_and_can_never_be_activated(rebound) -> None:
 
 
 @pytest.mark.parametrize('mode', ['settings', 'clone', 'rollback', 'run', 'test'])
-def test_force_is_honoured_only_for_activation(rebound, mode: str) -> None:
+def test_force_is_honoured_only_for_activation(rebound, mode: GateMode) -> None:
     """The gate itself ignores ``force`` outside ``activate``: an unprobed
     endpoint stays refused however the caller asks."""
     from src.core.exceptions import RequestRejectedError
@@ -303,10 +307,10 @@ def test_force_is_honoured_only_for_activation(rebound, mode: str) -> None:
     rebound.dns['fresh.example.com'] = ['10.0.0.8']
     rebound.create('unprobed', base_url='http://fresh.example.com/v1')
 
-    async def attempt(force_mode: str) -> Any:
+    async def attempt(force_mode: GateMode) -> Any:
         endpoint = await resolve_vlm_source('unprobed')
         assert endpoint is not None
-        return await enforce_vlm_gate(endpoint, mode=force_mode, force=True)  # type: ignore[arg-type]
+        return await enforce_vlm_gate(endpoint, mode=force_mode, force=True)
 
     if mode in ('run', 'test'):
         # per-run modes do not require a probe at all

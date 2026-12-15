@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.db
 
 
 async def start(project, **kw):
-    args = {
+    args: dict[str, Any] = {
         'train_job_id': 'run-1',
         'model_path': Path('/x/best.onnx'),
         'gpu': None,
@@ -28,7 +29,7 @@ async def start(project, **kw):
         'resume': False,
     } | kw
     async with async_session_factory()() as session:
-        return await probe_job.start(session, project, **args)  # type: ignore[arg-type]
+        return await probe_job.start(session, project, **args)
 
 
 @pytest.mark.asyncio

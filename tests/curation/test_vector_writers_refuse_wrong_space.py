@@ -16,10 +16,14 @@ from _embedding_registry_fake import new_space
 
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
 from src.clients.photo_path_keys import file_key
+from src.domain.content_ref import PhotoFile
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.curation import ingest_index, item_embed_inline
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_finish import PhotoJob, finish_photos
+from src.services.curation.ingest_index import ImageContext
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -104,14 +108,19 @@ async def test_an_old_box_space_does_not_stop_the_item_vectors(
 async def test_ingest_refuses_before_the_engine_or_the_host_is_asked(old_item_space) -> None:
     service = SimpleNamespace()  # touched by nothing: the refusal comes first
     with pytest.raises(EmbeddingSpaceError):
-        await finish_photos(service, [PhotoJob(b'x', '/p/a.jpg')])  # type: ignore[arg-type]
+        await finish_photos(
+            fake_as(CurationIngestService, service),
+            [PhotoJob(fake_as(PhotoFile, b'x'), '/p/a.jpg')],
+        )
 
 
 @pytest.mark.asyncio
 async def test_the_single_image_index_path_refuses_before_it_embeds(old_item_space) -> None:
     service = SimpleNamespace()
     with pytest.raises(EmbeddingSpaceError):
-        await ingest_index.index_items(service, SimpleNamespace(), [])  # type: ignore[arg-type]
+        await ingest_index.index_items(
+            fake_as(CurationIngestService, service), fake_as(ImageContext, SimpleNamespace()), []
+        )
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,8 @@ from src.services.curation.assist import sample_eval
 from src.services.curation.assist.chunk import ChunkOutcome
 from src.services.curation.assist.sample_eval import ask_sample
 from src.services.curation.assist.slot_write import RunMeta
+from src.services.curation.vlm_class_batch import VlmContext
+from tests._fake_args import fake_as
 
 
 pytestmark = pytest.mark.asyncio
@@ -64,7 +66,7 @@ def _ask(ids: list[str], **kw: Any) -> Any:
         'meta': META,
         'semaphore': asyncio.Semaphore(4),
     }
-    return ask_sample(None, ids, **{**options, **kw})  # type: ignore[arg-type]
+    return ask_sample(fake_as(VlmContext, None), ids, **{**options, **kw})
 
 
 async def test_chunks_by_images_per_call_and_sums_the_outcomes(recorder: _Recorder) -> None:

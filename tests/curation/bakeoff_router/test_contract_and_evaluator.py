@@ -106,7 +106,7 @@ def test_bakeoff_router_docstring_section_exists() -> None:
 
 
 def test_api_job_spec_runs_in_the_evaluator_and_results_are_served(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Producer -> consumer: the API's job file runs through the real runner and harness,
     and the files it writes validate against the typed result routes."""
@@ -171,7 +171,7 @@ def test_api_job_spec_runs_in_the_evaluator_and_results_are_served(
         },
     )
     assert r.status_code == 200, r.text
-    spec = env['started']['e2e']  # type: ignore[index]
+    spec = env['started']['e2e']
     status = bakeoff_runner.run_job(spec)
     assert status['state'] == 'done', status
 

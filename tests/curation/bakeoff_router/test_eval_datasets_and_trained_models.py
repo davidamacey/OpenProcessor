@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import InMemoryRegistry
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 # =============================================================================
 
 
-def test_eval_datasets_lists_multiclass_export(env: dict[str, Path], client: TestClient) -> None:
+def test_eval_datasets_lists_multiclass_export(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env, background=('bg_0',))
     body = client.get(
         '/curation/projects/default/bakeoff/eval_datasets', params={'source': 'export'}
@@ -57,7 +57,7 @@ def test_eval_datasets_lists_multiclass_export(env: dict[str, Path], client: Tes
 
 
 def test_eval_datasets_registry_class_name_resolved_by_id_with_gaps(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``registry_class_name`` is looked up by ``registry_class_id`` -- never
     assumed equal to the eval dataset's own class name -- and stays null
@@ -106,7 +106,7 @@ def test_eval_datasets_registry_class_name_resolved_by_id_with_gaps(
     }
 
 
-def test_eval_datasets_sha_source_manifest(env: dict[str, Path], client: TestClient) -> None:
+def test_eval_datasets_sha_source_manifest(env: dict[str, Any], client: TestClient) -> None:
     make_export(
         env['exports'],
         'e1',
@@ -123,7 +123,7 @@ def test_eval_datasets_sha_source_manifest(env: dict[str, Path], client: TestCli
 
 
 def test_eval_datasets_lists_single_class_export_at_depth_two(
-    env: dict[str, Path], client: TestClient
+    env: dict[str, Any], client: TestClient
 ) -> None:
     profile_dir = env['exports'] / 'region_widget'
     make_export(
@@ -146,7 +146,7 @@ def test_eval_datasets_lists_single_class_export_at_depth_two(
     assert (row['nc'], row['n_objects'], row['classes'][0]['registry_class_id']) == (1, 3, None)
 
 
-def test_eval_datasets_external_kept_optional(env: dict[str, Path], client: TestClient) -> None:
+def test_eval_datasets_external_kept_optional(env: dict[str, Any], client: TestClient) -> None:
     from scripts.curation.bakeoff.freeze import freeze
 
     good = make_export(env['external'], 'curated/set_a', nc=1, test_labels={'a': [0]})
@@ -186,7 +186,7 @@ def test_eval_datasets_external_kept_optional(env: dict[str, Path], client: Test
 # =============================================================================
 
 
-def test_trained_models_for_dataset(env: dict[str, Path], client: TestClient) -> None:
+def test_trained_models_for_dataset(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env, train_labels={'img_37_0': [37], 'train_only': [38]})
     make_run(
         env,
@@ -231,7 +231,7 @@ def _bump(path: Path, seconds: int) -> None:
 
 
 def test_eval_datasets_listing_follows_registry_and_dataset_edits(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A registry rename, a new test image and an edited data.yaml all show on
     the next listing: the cache key covers every input, and registry names are
@@ -262,7 +262,7 @@ def test_eval_datasets_listing_follows_registry_and_dataset_edits(
     assert second['n_images'] == 2
 
 
-def test_eval_datasets_unchanged_inputs_return_the_same_record(env: dict[str, Path]) -> None:
+def test_eval_datasets_unchanged_inputs_return_the_same_record(env: dict[str, Any]) -> None:
     from src.services.curation import eval_datasets
 
     make_export(env['exports'], 'e1', nc=1, test_labels={'a': [0]})
@@ -273,7 +273,7 @@ def test_eval_datasets_unchanged_inputs_return_the_same_record(env: dict[str, Pa
 
 
 def test_eval_datasets_listing_is_503_when_the_registry_cannot_be_read(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A registry outage must not read as "no class names": the listing refuses."""
     from src.db.repos.classes import ClassRegistryError

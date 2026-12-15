@@ -115,8 +115,9 @@ def test_the_catalog_lists_it_with_its_own_role() -> None:
 
 
 def test_a_non_propagated_machine_kind_is_not_confused_with_it() -> None:
+    no_run: dict[str, Any] = {'class_id': 1, 'class_name': 'x', 'writer': 'w'}
     with pytest.raises(TypeError):
-        ItemLabel.propagated(class_id=1, class_name='x', writer='w')  # type: ignore[call-arg]
+        ItemLabel.propagated(**no_run)
 
 
 def test_a_propagated_write_is_an_opinion_row_tagged_with_its_operation() -> None:

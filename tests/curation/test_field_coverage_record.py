@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import inspect
 import uuid
+from collections.abc import Callable
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -97,5 +99,7 @@ async def test_the_vlm_state_is_refreshed_on_every_call(monkeypatch: pytest.Monk
         field_coverage.coverage_total,
     ],
 )
-def test_no_function_of_the_coverage_chain_takes_a_search_client(function: object) -> None:
-    assert 'opensearch' not in inspect.signature(function).parameters  # type: ignore[arg-type]
+def test_no_function_of_the_coverage_chain_takes_a_search_client(
+    function: Callable[..., Any],
+) -> None:
+    assert 'opensearch' not in inspect.signature(function).parameters

@@ -17,6 +17,7 @@ import pytest
 from curation.derived_fakes import IMAGE_ID
 from curation.picture_world import PictureWorld, picture_client
 from src.domain.region_boxes import RegionBox, boxes_write_fields
+from tests._fake_args import fastapi_app
 
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ def _get(client: TestClient, crop_id: str, **params: str) -> Any:
 
 
 def _docs_behind(client: TestClient, module: Any) -> dict[str, dict[str, Any]]:
-    return client.app.state.world.items  # type: ignore[attr-defined]
+    return fastapi_app(client).state.world.items
 
 
 def test_region_thumbnail_renders_a_rejected_box(app_client: TestClient) -> None:

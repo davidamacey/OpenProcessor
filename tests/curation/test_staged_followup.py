@@ -15,10 +15,13 @@ from typing import Any
 
 import pytest
 
+from src.config.projects import ProjectRecord
 from src.core.exceptions import RequestRejectedError
 from src.services.curation import staged_followup as sf
+from src.services.curation.ingest import CurationIngestService
 from src.services.periodic import staged_analysis as tick_mod
 from src.services.periodic.runner import TickProject
+from tests._fake_args import fake_as, stub_attr
 
 
 PROJECT = uuid.uuid4()
@@ -61,7 +64,7 @@ def record(monkeypatch: pytest.MonkeyPatch) -> _Record:
 
     async def pending_photos(scopes: Any, *, limit: int | None = None) -> list[Any]:
         assert limit == sf.BATCH_PHOTOS
-        rec.photos_scopes = tuple(scopes)  # type: ignore[attr-defined]
+        stub_attr(rec, 'photos_scopes', tuple(scopes))
         return rec.photos
 
     async def values(_project: Any) -> Any:
@@ -153,12 +156,12 @@ async def test_a_batch_that_stored_a_photo_on_a_staged_install_asks_for_the_foll
     )
     staged = SimpleNamespace(recipe=SimpleNamespace(staged=True))
     plain = SimpleNamespace(recipe=SimpleNamespace(staged=False))
-    stored = [SimpleNamespace(status='success'), SimpleNamespace(status='duplicate')]
-    nothing = [SimpleNamespace(status='duplicate'), SimpleNamespace(status='failed')]
-    await sf.after_batch(plain, stored)  # type: ignore[arg-type]
-    await sf.after_batch(staged, nothing)  # type: ignore[arg-type]
+    stored: Any = [SimpleNamespace(status='success'), SimpleNamespace(status='duplicate')]
+    nothing: Any = [SimpleNamespace(status='duplicate'), SimpleNamespace(status='failed')]
+    await sf.after_batch(fake_as(CurationIngestService, plain), stored)
+    await sf.after_batch(fake_as(CurationIngestService, staged), nothing)
     assert asked == []
-    await sf.after_batch(staged, stored)  # type: ignore[arg-type]
+    await sf.after_batch(fake_as(CurationIngestService, staged), stored)
     assert asked == ['lib']
 
 
@@ -175,12 +178,13 @@ async def test_a_follow_up_that_cannot_start_never_fails_the_batch(  # smoke: a 
         sf, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(slug='lib'))
     )
     staged = SimpleNamespace(recipe=SimpleNamespace(staged=True))
-    await sf.after_batch(staged, [SimpleNamespace(status='success')])  # type: ignore[arg-type, list-item]
+    one_success: Any = [SimpleNamespace(status='success')]
+    await sf.after_batch(fake_as(CurationIngestService, staged), one_success)
 
 
 def _projects(n: int, kind: str = 'library') -> list[TickProject]:
     return [
-        TickProject(uuid.uuid4(), f'p{i}', i, SimpleNamespace(kind=kind))  # type: ignore[arg-type]
+        TickProject(uuid.uuid4(), f'p{i}', i, fake_as(ProjectRecord, SimpleNamespace(kind=kind)))
         for i in range(n)
     ]
 

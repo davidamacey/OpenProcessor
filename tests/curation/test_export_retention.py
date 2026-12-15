@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fixtures.fake_bucket import FakeBucketClient, use_bucket_store
 
+from src.config.curation import CurationConfig
 from src.services.curation import export_retention
 from src.services.curation.export_current import flip_current
 from src.services.curation.export_retention import (
@@ -22,6 +23,7 @@ from src.services.curation.export_retention import (
     prune_exports_after_write,
 )
 from src.services.curation.export_support import export_path, export_store, exports_key
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -152,7 +154,7 @@ def test_five_exports_keep_two_and_the_pinned_one_on_either_store(
     class _Config:
         export_keep_last = 2
 
-    prune_exports_after_write(_Config())  # type: ignore[arg-type]
+    prune_exports_after_write(fake_as(CurationConfig, _Config()))
 
     assert export_store().list_folders(exports_key()) == [names[1], names[3], names[4]]
     if backend is not None:

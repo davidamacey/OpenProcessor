@@ -13,8 +13,10 @@ import pytest
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
 from src.clients.photo_path_keys import file_key
 from src.services.curation import reprocess_images
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
+from tests._fake_args import fake_as
 
 
 IDS = [f'img-{i}' for i in range(5)]
@@ -63,7 +65,7 @@ async def _run(**kw: Any) -> Any:
     # GPU decode off: every photo takes the CPU route, which these fakes stand in for.
     service = SimpleNamespace(pe_encoder=object())
     return await reprocess_images.process_images(
-        service,  # type: ignore[arg-type]
+        fake_as(CurationIngestService, service),
         scopes=['embed'],
         image_ids=IDS,
         embed=EmbedSpec(parts=['crop']),
@@ -119,7 +121,7 @@ async def test_a_chunk_embed_is_not_overlapped_when_another_scope_runs_first(
     p.release.set()
     service = SimpleNamespace(pe_encoder=object())
     await reprocess_images.process_images(
-        service,  # type: ignore[arg-type]
+        fake_as(CurationIngestService, service),
         scopes=['detect', 'embed'],
         image_ids=IDS,
         embed=EmbedSpec(parts=['crop']),

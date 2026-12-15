@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from src.routers.curation._ingest_bulk_models import BulkIngestProgress, BulkIngestRun
+from tests._fake_args import stub_attr
 
 
 RUN_ID = '0b1c2d3e-0000-4000-8000-000000000001'
@@ -85,7 +86,7 @@ def cli(api: Api, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'c3' * 32)
     client = httpx.Client(transport=httpx.MockTransport(api))
     made: list[dict[str, Any]] = []
-    bulk_ingest.made_clients = made  # type: ignore[attr-defined]
+    stub_attr(bulk_ingest, 'made_clients', made)
     monkeypatch.setattr(bulk_ingest, 'bind_script_project', lambda _slug: None)
     monkeypatch.setattr(
         bulk_ingest,

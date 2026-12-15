@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import contextlib
 import json
-from typing import Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 
 from curation.cross_project_leak._constants import CLASS_NAMES, PROPOSAL_ITEM, crop_wire_id
 from curation.cross_project_leak._env_types import _FAKE_VLM_HOST, LeakEnv
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+
+
+if TYPE_CHECKING:
+    from src.services.config_store.documents import ConfigKind
 
 
 def _prompt_pack_body() -> dict[str, Any]:
@@ -127,13 +132,15 @@ def _record_promotion(env: LeakEnv, slug: str, labels: list[str]) -> None:
     asyncio.run(run())
 
 
-def _reseed_config(env: Any, slug: str, kind: str, axis: str, body: dict[str, Any]) -> None:
+def _reseed_config(env: Any, slug: str, kind: ConfigKind, axis: str, body: dict[str, Any]) -> None:
     import asyncio
 
     asyncio.run(_reseed_config_async(env.records[slug], kind, axis, body))
 
 
-async def _reseed_config_async(record: Any, kind: str, axis: str, body: dict[str, Any]) -> None:
+async def _reseed_config_async(
+    record: Any, kind: ConfigKind, axis: str, body: dict[str, Any]
+) -> None:
     """``<slug>-model`` back to a single revision 1 and ``axis`` never activated (the sweep
     bodies send ``expected_active: null``). No service un-activates to "never", so the
     activation row and the document (its revisions cascade) are removed first."""
@@ -161,11 +168,11 @@ async def _reseed_config_async(record: Any, kind: str, axis: str, body: dict[str
                     ConfigDocument.name == name,
                 )
             )
-        await documents.save_config(kind=kind, name=name, body=body, expected_revision=None)  # type: ignore[arg-type]
+        await documents.save_config(kind=kind, name=name, body=body, expected_revision=None)
     reset_config_stores()
 
 
-def _read_config(kind: str, body: Any) -> Any:
+def _read_config(kind: ConfigKind, body: Any) -> Any:
     """Make sure ``<slug>-model`` exists as a ``kind`` document before a read of it, touching
     no activation (unlike the reseed a write route gets, which a read must not do to the
     reference profile the other routes depend on)."""
@@ -178,7 +185,7 @@ def _read_config(kind: str, body: Any) -> Any:
     return prepare
 
 
-async def _ensure_config_async(record: Any, kind: str, body: dict[str, Any]) -> None:
+async def _ensure_config_async(record: Any, kind: ConfigKind, body: dict[str, Any]) -> None:
     from src.config.project_context import bind_project
     from src.db.repos.config_base import RevisionConflictError
     from src.services.config_store import documents
@@ -186,7 +193,7 @@ async def _ensure_config_async(record: Any, kind: str, body: dict[str, Any]) -> 
 
     with bind_project(record), contextlib.suppress(RevisionConflictError):  # already stored
         await documents.save_config(
-            kind=kind,  # type: ignore[arg-type]
+            kind=kind,
             name=f'{record.slug}-model',
             body=body,
             expected_revision=None,
@@ -464,7 +471,7 @@ async def _region_claim_async(record: Any, crop_id: str) -> None:
     assert result.written == (crop_id,), result
 
 
-_READ_BODIES = {
+_READ_BODIES: dict[str, tuple[ConfigKind, Callable[[], dict[str, Any]]]] = {
     'prompt_packs': ('prompt_pack', _prompt_pack_body),
     'region_profiles': ('region_profile', _region_profile_body),
     'ingest_profiles': ('ingest_profile', _ingest_profile_body),

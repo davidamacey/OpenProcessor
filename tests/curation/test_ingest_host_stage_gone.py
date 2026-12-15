@@ -8,7 +8,7 @@ import asyncio
 import inspect
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from _content_fake import offline_files
@@ -65,7 +65,7 @@ def test_engine_unavailable_answers_503_with_retry_after_and_its_code() -> None:
 def test_the_bulk_preview_answers_without_gpu_decode_and_without_a_cpu_large_rate() -> None:
     assert 'gpu_decode' not in BulkPreview.model_fields
     assert 'gpu_decode' not in BulkPreviewConfig.model_fields
-    assert PreviewRateWire.model_fields['route'].annotation.__args__ == ('cpu_small', 'gpu_large')  # type: ignore[union-attr]
+    assert get_args(PreviewRateWire.model_fields['route'].annotation) == ('cpu_small', 'gpu_large')
     assert {r.route for r in preflight_rates.RATES} == {'cpu_small', 'gpu_large'}
     assert 'gpu_decode' not in inspect.signature(preflight_rates.estimate).parameters
     contract = (REPO_ROOT / 'contracts' / 'openapi' / 'curation.json').read_text()

@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 
 from src.clients.storage.roots import RootedStore
 from src.config import project_context
+from src.config.projects import ProjectRecord
 from src.db.repos import dataset_exports as repo
 from src.schemas.curation.exports import ExportRef
 from src.services.curation import export_retention as retention
@@ -24,7 +25,7 @@ from src.services.curation.export_support import export_path, export_store, expo
 from src.services.training import job_campaigns, jobs, lineage
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
 from src.services.training.jobs import ResolvedDataset
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 if TYPE_CHECKING:
@@ -217,7 +218,7 @@ def run_link(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Simple
     monkeypatch.setattr(jobs.job_service, 'start_job', start_job)
     monkeypatch.setattr(jobs.runs_repo, 'insert_run', lambda _s, **kw: state.inserted.append(kw))
     record = SimpleNamespace(id=PROJECT, slug='p', lock_key=11)
-    with project_context.bind_project(record):  # type: ignore[arg-type]
+    with project_context.bind_project(fake_as(ProjectRecord, record)):
         yield state
 
 

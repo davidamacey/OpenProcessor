@@ -28,7 +28,8 @@ from src.domain.claims import ClaimDraft, Subject
 from src.domain.fold_gallery_state import FaceRef
 from src.services.record import human
 from src.services.record.apply import GalleryOutcome, GalleryScope, gallery_scope
-from tests._fake_args import fake_session
+from src.tasks.runtime.context import JobContext
+from tests._fake_args import fake_as, fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -569,7 +570,7 @@ def test_an_undo_killed_after_a_page_resumes_with_only_what_is_left(
         async def progress(self, *_a: Any) -> None:
             self.pages += 1
 
-    first = run(human.undo_gallery_operation(PROJECT, OP, ctx=Ctx()))  # type: ignore[arg-type]
+    first = run(human.undo_gallery_operation(PROJECT, OP, ctx=fake_as(JobContext, Ctx())))
     assert (first.withdrawn, first.cancelled) == (1000, True)
     assert rec.saved[-1]['status'] == 'undoing'
     rest = run(human.undo_gallery_operation(PROJECT, OP))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from curation.bakeoff_router._helpers import _live_export, _post_run
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 # =============================================================================
 
 
-def test_profiles_lists_generic_only_by_default(env: dict[str, Path], client: TestClient) -> None:
+def test_profiles_lists_generic_only_by_default(env: dict[str, Any], client: TestClient) -> None:
     r = client.get('/curation/projects/default/bakeoff/profiles')
     assert r.status_code == 200
     body = r.json()
@@ -35,7 +35,7 @@ def test_profiles_lists_generic_only_by_default(env: dict[str, Path], client: Te
 
 
 def test_profiles_configured_json_default_row(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     f = tmp_path / 'widgets.json'
     f.write_text(json.dumps({'name': 'widgets', 'class_filter': ['widget']}))
@@ -56,7 +56,7 @@ def test_profiles_configured_json_default_row(
 
 
 def test_profiles_context_class_names_resolved_by_registry_id(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``context_class_names`` is paired with ``context_class_ids`` by id
     lookup against the live registry, same order/length."""
@@ -86,7 +86,7 @@ def test_profiles_context_class_names_resolved_by_registry_id(
 
 
 def test_profiles_bad_default_is_reported(
-    env: dict[str, Path], client: TestClient, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_BAKEOFF_PROFILE', 'no_such_profile')
     body = client.get('/curation/projects/default/bakeoff/profiles').json()
@@ -95,7 +95,7 @@ def test_profiles_bad_default_is_reported(
     assert not any(p['default'] for p in body['profiles'])
 
 
-def test_run_rejects_unknown_profile(env: dict[str, Path], client: TestClient) -> None:
+def test_run_rejects_unknown_profile(env: dict[str, Any], client: TestClient) -> None:
     _live_export(env)
     r = _post_run(
         client,
@@ -110,7 +110,7 @@ def test_run_rejects_unknown_profile(env: dict[str, Path], client: TestClient) -
 
 
 def test_run_profile_class_filter_narrows_scored_classes(
-    env: dict[str, Path], client: TestClient, tmp_path: Path
+    env: dict[str, Any], client: TestClient, tmp_path: Path
 ) -> None:
     _live_export(env)
     prof = tmp_path / 'two.json'
@@ -127,18 +127,18 @@ def test_run_profile_class_filter_narrows_scored_classes(
     assert r.status_code == 200, r.text
     assert r.json()['profile'] == 'two'
     assert r.json()['datasets'][0]['n_eval_classes'] == 2
-    spec = env['started']['jp']  # type: ignore[index]
+    spec = env['started']['jp']
     assert spec['profile'] == str(prof)
     assert spec['datasets'][0]['eval_class_ids'] == [37, 78]
 
 
-def test_default_baseline_registry_is_empty(env: dict[str, Path], client: TestClient) -> None:
+def test_default_baseline_registry_is_empty(env: dict[str, Any], client: TestClient) -> None:
     body = client.get('/curation/projects/default/bakeoff/baseline_models').json()
     assert body == {'baselines': [], 'count': 0}
 
 
 def test_baseline_models_per_profile_and_run_lookup(
-    env: dict[str, Path], client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.services.curation import bakeoff_resolve
 
@@ -196,7 +196,7 @@ def test_baseline_models_per_profile_and_run_lookup(
         },
     )
     assert r.status_code == 200, r.text
-    [m] = env['started']['jb']['models']  # type: ignore[index]
+    [m] = env['started']['jb']['models']
     assert (m['model'], m['weights'], m['training_data']) == (
         'baseline:coco-yolo11n',
         './weights/yolo11n.pt',

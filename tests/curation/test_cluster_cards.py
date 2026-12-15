@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import TypeAdapter
@@ -52,7 +52,7 @@ def _card(cid: int, **over: Any) -> ClusterCard:
         'flags': [],
     }
     base.update(over)
-    return base  # type: ignore[return-value]
+    return cast('ClusterCard', base)
 
 
 def _fixture() -> list[ClusterCard]:

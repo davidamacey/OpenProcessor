@@ -7,9 +7,11 @@ from typing import Any, cast
 
 import pytest
 
+from src.domain.content_ref import PhotoFile
 from src.services.curation import ingest
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
+from tests._fake_args import fake_as
 
 
 def _service(*, stage_on: bool = True) -> CurationIngestService:
@@ -54,7 +56,7 @@ async def test_ingest_one_schedules_a_stored_photo(
         return [IngestResult(status='success', image_id='a' * 32)]
 
     monkeypatch.setattr(CurationIngestService, 'ingest_photos', photos)
-    await _service().ingest_one(object(), 'x.jpg')  # type: ignore[arg-type]
+    await _service().ingest_one(fake_as(PhotoFile, object()), 'x.jpg')
     assert scheduled == [['a' * 32]]
 
 
@@ -74,8 +76,8 @@ async def test_the_tails_hand_the_stage_of_the_choice_to_the_pass(
 
     monkeypatch.setattr(ingest, 'schedule_open_vocab_after_ingest', schedule)
     monkeypatch.setattr(CurationIngestService, 'ingest_photos', photos)
-    await _service(stage_on=True).ingest_one(object(), 'x.jpg')  # type: ignore[arg-type]
-    await _service(stage_on=False).ingest_one(object(), 'x.jpg')  # type: ignore[arg-type]
+    await _service(stage_on=True).ingest_one(fake_as(PhotoFile, object()), 'x.jpg')
+    await _service(stage_on=False).ingest_one(fake_as(PhotoFile, object()), 'x.jpg')
     assert told == [True, False]
 
 
@@ -87,7 +89,7 @@ async def test_ingest_one_schedules_nothing_for_a_duplicate(
         return [IngestResult(status='duplicate', image_id='a' * 32)]
 
     monkeypatch.setattr(CurationIngestService, 'ingest_photos', photos)
-    await _service().ingest_one(object(), 'x.jpg')  # type: ignore[arg-type]
+    await _service().ingest_one(fake_as(PhotoFile, object()), 'x.jpg')
     assert scheduled == []
 
 

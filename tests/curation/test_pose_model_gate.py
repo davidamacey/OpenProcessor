@@ -14,10 +14,12 @@ from _switch_sets import faces_switch
 
 from curation.ingest_fakes import project_has_no_stored_choice
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.settings import SettingsRow
 from src.domain.processing_choice import resolve_choice
 from src.services.curation import ingest_library_settings, ingest_service_factory, pose_model
 from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.processing_store import StoredProcessing
+from tests._fake_args import fake_as
 
 
 def _pose_recipe() -> Any:
@@ -54,7 +56,9 @@ async def test_a_recipe_is_read_without_the_pose_model(
 
     async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
         choice = resolve_choice(kind, stages={'detect', 'pose'}, allowed=faces_switch(True))
-        return StoredProcessing(choice, 1, SimpleNamespace(library={}, processing=None))  # type: ignore[arg-type]
+        return StoredProcessing(
+            choice, 1, fake_as(SettingsRow, SimpleNamespace(library={}, processing=None))
+        )
 
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
     recipe = await ingest_library_settings.project_recipe(None)

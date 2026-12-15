@@ -76,17 +76,17 @@ def test_monotone_in_theta_dissent_and_alpha() -> None:
 
 
 def test_required_sample_rejects_bad_arguments() -> None:
-    kwargs: dict[str, Any]
-    for kwargs in (
+    cases: list[dict[str, Any]] = [
         {'n_members': 0, 'theta': 0.9, 'alpha': 0.05, 'dissent': 0},
         {'n_members': 10, 'theta': 1.0, 'alpha': 0.05, 'dissent': 0},
         {'n_members': 10, 'theta': 0.0, 'alpha': 0.05, 'dissent': 0},
         {'n_members': 10, 'theta': 0.9, 'alpha': 0.0, 'dissent': 0},
         {'n_members': 10, 'theta': 0.9, 'alpha': 1.0, 'dissent': 0},
         {'n_members': 10, 'theta': 0.9, 'alpha': 0.05, 'dissent': -1},
-    ):
+    ]
+    for kwargs in cases:
         with pytest.raises(ValueError, match='must'):
-            required_sample(**kwargs)  # type: ignore[arg-type]
+            required_sample(**kwargs)
 
 
 def test_lower_bound_agrees_with_the_gate() -> None:

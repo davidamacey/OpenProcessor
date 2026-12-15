@@ -13,8 +13,10 @@ import numpy as np
 import pytest
 
 from curation.assist_loop_fakes import FakeVlm, World, drive, make_world
+from src.domain.embedding_spaces import ResolvedSpace
 from src.services.curation.assist_loop import splitter
 from src.services.curation.assist_loop.splitter import SplitResult, fetch_embeddings, split_node
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -50,9 +52,9 @@ def _shuffled(vectors: dict[str, list[float]], seed: int) -> dict[str, list[floa
     return {k: vectors[k] for k in keys}
 
 
-async def _split(vectors: dict[str, list[float]], **kw: object) -> SplitResult:
-    options: dict[str, object] = {'branching': 4, 'seed': 7, 'path': 'r10001'}
-    return await split_node(list(vectors), vectors, **{**options, **kw})  # type: ignore[arg-type]
+async def _split(vectors: dict[str, list[float]], **kw: Any) -> SplitResult:
+    options: dict[str, Any] = {'branching': 4, 'seed': 7, 'path': 'r10001'}
+    return await split_node(list(vectors), vectors, **{**options, **kw})
 
 
 async def test_children_follow_the_structure_and_partition_the_members() -> None:
@@ -153,7 +155,7 @@ async def test_fetch_embeddings_reads_the_vectors_of_the_space_by_item_key(
     monkeypatch.setattr(splitter, 'read_vectors_by_keys', vectors)
     space = SimpleNamespace(vector_table='vec.v1_item_x', dim=2)
 
-    got = await fetch_embeddings(['a', 'b', 'c', 'missing'], space=space)  # type: ignore[arg-type]
+    got = await fetch_embeddings(['a', 'b', 'c', 'missing'], space=fake_as(ResolvedSpace, space))
 
     assert sorted(got) == ['a', 'b']
     assert got['a'].tolist() == [1.0, 0.0]

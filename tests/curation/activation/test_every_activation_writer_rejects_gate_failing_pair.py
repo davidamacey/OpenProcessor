@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from curation.activation.constants import PREFIX, RP, SETTINGS, pack_body, stripped_pack_body
+from tests._fake_args import stub_attr
 
 
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
@@ -226,7 +227,7 @@ def _assert_clone_rejects_gate_failing_pair() -> None:
             lifecycle_mod._resolve_existing = AsyncMock(return_value=source)
             lifecycle_mod._get_mutable_record = AsyncMock(return_value=target)
             store_mod.run_repo = AsyncMock(return_value=target)
-            records_mod.record_from_row = lambda row: row  # type: ignore[assignment,return-value]
+            stub_attr(records_mod, 'record_from_row', lambda row: row)
             reg = MagicMock()
             reg.ensure_fresh = AsyncMock(return_value=None)
             registry_mod.get_project_registry = lambda: reg

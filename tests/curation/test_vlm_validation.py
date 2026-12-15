@@ -3,7 +3,7 @@ clone, PUT, activate and per-run resolution."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -37,8 +37,8 @@ def _dns(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv('OP_VLM_EXTERNAL_POLICY', raising=False)
 
 
-def _body(**over: object) -> VlmEndpointBody:
-    fields: dict[str, object] = {'base_url': 'http://vlm:8000/v1', 'model': 'm'}
+def _body(**over: Any) -> VlmEndpointBody:
+    fields: dict[str, Any] = {'base_url': 'http://vlm:8000/v1', 'model': 'm'}
     fields.update(over)
     return VlmEndpointBody(**fields)
 
@@ -51,11 +51,11 @@ def _codes(report) -> set[str]:
     return {i.code for i in [*report.errors, *report.warnings]}
 
 
-async def _validate(body: VlmEndpointBody, **kw: object):
+async def _validate(body: VlmEndpointBody, **kw: Any):
     kw.setdefault('name', 'my-vlm')
     kw.setdefault('probe', None)
     kw.setdefault('for_activation', False)
-    return await validate_vlm_endpoint(body, **kw)  # type: ignore[arg-type]
+    return await validate_vlm_endpoint(body, **kw)
 
 
 @pytest.mark.asyncio

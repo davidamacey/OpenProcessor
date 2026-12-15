@@ -50,7 +50,7 @@ def test_bakeoff_eval_root_default_is_relative_not_a_private_path(
 def test_is_frozen() -> None:
     cfg = CurationConfig()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.api_tag = 'mutated'  # type: ignore[misc]
+        cfg.__setattr__('api_tag', 'mutated')
 
 
 def test_from_env_overrides_only_set_vars(monkeypatch: pytest.MonkeyPatch) -> None:

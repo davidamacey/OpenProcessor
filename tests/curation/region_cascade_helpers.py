@@ -20,6 +20,7 @@ from src.services.detection.profile_registry import get_active_region_profile, r
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import VlmCombinedReply
+from tests._fake_args import stub_attr
 
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ def _chat(content: str) -> dict[str, Any]:
 def _labeler(reply: dict[str, Any] | str) -> VlmLabeler:
     lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
     content = reply if isinstance(reply, str) else json.dumps(reply)
-    lab._post_chat = AsyncMock(return_value=_chat(content))  # type: ignore[method-assign]
+    stub_attr(lab, '_post_chat', AsyncMock(return_value=_chat(content)))
     return lab
 
 

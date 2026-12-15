@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from curation.engine_fakes import Engine, engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
@@ -27,7 +28,7 @@ from src.domain.photo_refresh import Geometry, PathIdentity, file_version, refre
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_group_rows import face_rule, replaced_photos
 from src.services.curation.ingest_index import _Group
-from src.services.curation.ingest_library import LibraryAnswer
+from src.services.curation.ingest_library import FaceStatus, LibraryAnswer
 from src.services.curation.ingest_models import (
     ERROR_KIND_CHANGED_MEANWHILE,
     ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
@@ -35,6 +36,7 @@ from src.services.curation.ingest_models import (
 )
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, forget_old_faces, plan_faces
 from src.services.curation.ingest_rerun import Replaces
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -311,8 +313,8 @@ OLD_GEOMETRY = Geometry(frame=1, width=400, height=300)
 FACE_BOX = (0.1, 0.1, 0.3, 0.4)
 
 
-def _old_face(key: int, kind: str, box: tuple[float, ...] = FACE_BOX) -> PhotoFace:
-    return PhotoFace(7, key, uuid.UUID(int=key), box, kind)  # type: ignore[arg-type]  # a four-box
+def _old_face(key: int, kind: str, box: tuple[float, float, float, float] = FACE_BOX) -> PhotoFace:
+    return PhotoFace(7, key, uuid.UUID(int=key), box, kind)
 
 
 def test_a_new_box_over_an_old_machine_face_keeps_its_id_and_the_rest_get_refresh_ids() -> None:
@@ -364,7 +366,9 @@ async def test_the_old_faces_go_with_their_vectors_and_a_persons_faces_keep_thei
     record_rows.faces = [_old_face(3, 'face_detector'), _old_face(5, 'face_drawn')]
     plan = FaceRefresh((), (3,), (5,), True, kept_keys=(4,))
 
-    await forget_old_faces(None, uuid.uuid4(), 1, {7: plan})  # type: ignore[arg-type]  # the fake takes no session
+    await forget_old_faces(
+        fake_as(AsyncSession, None), uuid.uuid4(), 1, {7: plan}
+    )  # the fake takes no session
 
     assert record_rows.vectors['face_space'] == {
         4: [1.0]
@@ -385,7 +389,9 @@ async def test_the_old_faces_go_with_their_vectors_and_a_persons_faces_keep_thei
 async def test_nothing_is_asked_when_the_rule_deletes_nothing(record_rows: Record) -> None:
     plans = {7: FaceRefresh((), (), (), geometry_changed=False)}
 
-    await forget_old_faces(None, uuid.uuid4(), 1, plans)  # type: ignore[arg-type]  # the fake takes no session
+    await forget_old_faces(
+        fake_as(AsyncSession, None), uuid.uuid4(), 1, plans
+    )  # the fake takes no session
 
     assert record_rows.calls == []
 
@@ -426,8 +432,10 @@ def _ctx(library: LibraryAnswer | None) -> Any:
 
 
 @pytest.mark.parametrize('status', ['failed', 'skipped'])
-def test_a_face_branch_that_failed_or_did_not_run_leaves_the_old_faces_alone(status: str) -> None:
-    answer = LibraryAnswer(None, None, status, 'engine said so')  # type: ignore[arg-type]  # a face status
+def test_a_face_branch_that_failed_or_did_not_run_leaves_the_old_faces_alone(
+    status: FaceStatus,
+) -> None:
+    answer = LibraryAnswer(None, None, status, 'engine said so')
 
     plan = face_rule(_ctx(answer), _refresh_of_stored(_stored()), [_old_face(3, 'face_detector')])
 

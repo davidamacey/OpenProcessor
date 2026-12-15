@@ -134,7 +134,7 @@ def _write_job_out(out: Path, job_id: str, *, status: dict[str, Any] | None = No
     return job
 
 
-def test_results_serves_v2_and_rejects_v1(env: dict[str, Path], client: TestClient) -> None:
+def test_results_serves_v2_and_rejects_v1(env: dict[str, Any], client: TestClient) -> None:
     job = _write_job_out(env['out'], 'j2')
     (job / 'export__e1').mkdir()
     (job / 'export__e1' / 'comparison.json').write_text(json.dumps(_v2_comparison('j2')))
@@ -176,13 +176,13 @@ def test_results_serves_v2_and_rejects_v1(env: dict[str, Path], client: TestClie
     )
 
 
-def test_results_404_when_missing(env: dict[str, Path], client: TestClient) -> None:
+def test_results_404_when_missing(env: dict[str, Any], client: TestClient) -> None:
     assert client.get('/curation/projects/default/bakeoff/results/no-such-job').status_code == 404
     assert client.get('/curation/projects/default/bakeoff/status/no-such-job').status_code == 404
     assert client.get('/curation/projects/default/bakeoff/matrix/no-such-job').status_code == 404
 
 
-def test_runs_skip_v1_and_sort_newest_first(env: dict[str, Path], client: TestClient) -> None:
+def test_runs_skip_v1_and_sort_newest_first(env: dict[str, Any], client: TestClient) -> None:
     assert client.get('/curation/projects/default/bakeoff/runs').json() == {'runs': []}
     _write_job_out(env['out'], 'older')
     newer = _write_job_out(env['out'], 'newer')
@@ -197,7 +197,7 @@ def test_runs_skip_v1_and_sort_newest_first(env: dict[str, Path], client: TestCl
     assert runs[0]['datasets'] == ['export:e1', 'external:curated/x']
 
 
-def test_matrix_serves_v2(env: dict[str, Path], client: TestClient) -> None:
+def test_matrix_serves_v2(env: dict[str, Any], client: TestClient) -> None:
     job = _write_job_out(env['out'], 'jm')
     cell = {
         'map_50': 0.5,

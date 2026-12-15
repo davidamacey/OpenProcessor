@@ -9,6 +9,7 @@ the drain and the ingest hook asked of the ledger. The statements are
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -17,11 +18,13 @@ import pytest
 from src.db.repos.rerun_reads import StoredPhoto
 from src.domain.open_vocab_status import GATE_REASON, ledger_state, ledger_states
 from src.services.curation import open_vocab_ingest as ingest, reprocess_open_vocab as svc
-from src.services.curation.open_vocab_run import OpenVocabImageResult
+from src.services.curation.ingest import CurationIngestService
+from src.services.curation.open_vocab_run import OpenVocabImageResult, SegmentImage
 from src.services.curation.reprocess_models import ReprocessScopeResult
 from src.services.curation.reprocess_targets import ReprocessTargetsError
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.detection.segmenter_http import SegmenterCallError
+from tests._fake_args import fake_as
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -113,10 +116,10 @@ def _pass() -> svc.OpenVocabPass:
 async def test_a_photo_that_ran_is_done_and_one_the_gate_skipped_is_skipped_with_its_reason(
     ledger: Ledger,
 ) -> None:
-    ledger.outcomes[2] = OpenVocabImageResult(calls=0, skipped={'tier1_parent': 1})  # type: ignore[arg-type]
+    ledger.outcomes[2] = OpenVocabImageResult(calls=0, skipped=Counter({'tier1_parent': 1}))
     run = _pass()
 
-    await run.run_images(object(), [_photo(1), _photo(2)])  # type: ignore[arg-type]
+    await run.run_images(fake_as(CurationIngestService, object()), [_photo(1), _photo(2)])
 
     assert ledger.entries == {1: ('done', None), 2: ('skipped', GATE_REASON)}
     assert run.result.queued == 2
@@ -129,7 +132,7 @@ async def test_a_photo_that_failed_is_failed_with_the_error_and_the_run_goes_on(
     ledger.outcomes[1] = ValueError('the stored image could not be read')
     run = _pass()
 
-    await run.run_images(object(), [_photo(1), _photo(2)])  # type: ignore[arg-type]
+    await run.run_images(fake_as(CurationIngestService, object()), [_photo(1), _photo(2)])
 
     assert ledger.entries == {
         1: ('failed', 'the stored image could not be read'),
@@ -146,7 +149,7 @@ async def test_a_segmenter_outage_writes_nothing_and_trips_after_three_photos(
         ledger.outcomes[n] = SegmenterCallError('segmenter down')
     run = _pass()
 
-    await run.run_images(object(), [_photo(n) for n in range(1, 6)])  # type: ignore[arg-type]
+    await run.run_images(fake_as(CurationIngestService, object()), [_photo(n) for n in range(1, 6)])
 
     assert ledger.entries == {}
     assert run.tripped
@@ -184,7 +187,7 @@ async def test_the_drain_takes_every_pending_photo_in_batches_and_stops_when_non
     async def done(tried: int) -> None:
         batches.append(tried)
 
-    out = await ingest.drain_pending(_SERVICE, object(), on_batch=done)  # type: ignore[arg-type]
+    out = await ingest.drain_pending(_SERVICE, cast('SegmentImage', object()), on_batch=done)
 
     assert out == {'drained': 5, 'segmenter_down': 0}
     assert batches == [2, 4, 5]
@@ -210,7 +213,7 @@ async def test_an_outage_leaves_the_photos_pending_and_ends_the_drain(
         ledger.outcomes[n] = SegmenterCallError('down')
     monkeypatch.setattr(ingest, 'current_active_set', _active)
 
-    out = await ingest.drain_pending(_SERVICE, object())  # type: ignore[arg-type]
+    out = await ingest.drain_pending(_SERVICE, cast('SegmentImage', object()))
 
     assert out['segmenter_down'] == 1
     assert ledger.entries == {}
@@ -223,7 +226,10 @@ async def test_a_project_whose_choice_has_the_stage_off_is_not_drained(
     ledger.pending = [_photo(1)]
     monkeypatch.setattr(ingest, 'current_active_set', _active)
 
-    assert await ingest.drain_pending(_STAGE_OFF, object()) == {'drained': 0, 'segmenter_down': 0}  # type: ignore[arg-type]
+    assert await ingest.drain_pending(_STAGE_OFF, cast('SegmentImage', object())) == {
+        'drained': 0,
+        'segmenter_down': 0,
+    }
     assert ledger.entries == {}
 
 

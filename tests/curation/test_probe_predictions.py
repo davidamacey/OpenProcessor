@@ -12,14 +12,19 @@ import io
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry, use_registry
 from PIL import Image
 
+from curation.derived_fakes import FakeDerivedEngine
 from curation.open_vocab_fixtures import install_cutting_engine
 from src.db.repos.score_reads import ProbeCandidate
+
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 
 PROJECT = uuid.UUID(int=3)
@@ -88,6 +93,25 @@ class _Canned:
     def __call__(self, crop: Image.Image) -> tuple[str | None, float, float, float]:
         self.crops.append(crop)
         return self.prediction
+
+
+class _Predict:
+    """A predictor that names the classes it was trained on (the run reads ``class_names`` off it)."""
+
+    def __init__(
+        self, answer: tuple[str, float, float, float], class_names: tuple[str, ...]
+    ) -> None:
+        self.answer = answer
+        self.class_names = class_names
+
+    def __call__(self, _crop: Any) -> tuple[str, float, float, float]:
+        return self.answer
+
+
+def _fake_engine(derived_files: ModuleType) -> FakeDerivedEngine:
+    engine = derived_files.call_engine
+    assert isinstance(engine, FakeDerivedEngine)
+    return engine
 
 
 def _items(
@@ -331,10 +355,7 @@ async def test_a_class_the_probe_cannot_predict_gets_no_probe_class(
     flood the disagreement queue: the row keeps the entropy and margin but names no class."""
     from src.services.curation import probe_predictions as pp
 
-    def predict(_crop: Any) -> tuple[str, float, float, float]:
-        return ('sedan', 0.8, 0.5, 0.6)
-
-    predict.class_names = ('sedan', 'suv')  # type: ignore[attr-defined]
+    predict = _Predict(('sedan', 0.8, 0.5, 0.6), ('sedan', 'suv'))
     monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (predict, 'v'))
     _photo_is(monkeypatch, tiny_image)
     record = _Record(
@@ -372,10 +393,7 @@ async def test_the_registry_id_is_the_registry_id_not_the_model_dense_id(
     )
     use_registry(registry)
 
-    def predict(_crop: Any) -> tuple[str, float, float, float]:
-        return ('truck', 0.9, 0.2, 0.7)
-
-    predict.class_names = ('sedan', 'suv', 'motorcycle', 'truck')  # type: ignore[attr-defined]
+    predict = _Predict(('truck', 0.9, 0.2, 0.7), ('sedan', 'suv', 'motorcycle', 'truck'))
     monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (predict, 'v'))
     _photo_is(monkeypatch, tiny_image)
     record = _Record(monkeypatch, _items(1, class_name='truck'))
@@ -399,7 +417,7 @@ async def test_the_crops_of_one_photo_are_one_engine_call_cut_at_the_probe_input
 
     assert await _run(record) == 3
 
-    [call] = derived_files.call_engine.calls  # type: ignore[attr-defined]
+    [call] = _fake_engine(derived_files).calls
     assert [c.max_side for c in call['derived'].cuts] == [32, 32, 32]
     assert [c.box[2] for c in call['derived'].cuts] == [0.5, 0.6, 0.7]
     assert call['photo'].key.startswith('source/')
@@ -419,7 +437,7 @@ async def test_two_photos_are_two_engine_calls(
 
     assert await _run(record) == 3
 
-    calls = derived_files.call_engine.calls  # type: ignore[attr-defined]
+    calls = _fake_engine(derived_files).calls
     assert sorted(len(c['derived'].cuts) for c in calls) == [1, 2]
 
 
@@ -454,7 +472,7 @@ async def test_a_busy_engine_stops_the_run_and_writes_nothing_for_that_page(
 
     _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
     _photo_is(monkeypatch, tiny_image)
-    derived_files.call_engine.failure = EngineFailure(CALL_FAILED, 'busy')  # type: ignore[attr-defined]
+    _fake_engine(derived_files).failure = EngineFailure(CALL_FAILED, 'busy')
     record = _Record(monkeypatch, _items(2))
 
     with pytest.raises(derived_files.DerivedBusyError):

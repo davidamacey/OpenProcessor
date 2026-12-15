@@ -14,6 +14,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests._fake_args import stub_attr
+
 
 class _FakeYolo:
     calls: list[dict[str, Any]] = []
@@ -34,7 +36,7 @@ class _FakeYolo:
 def fake_ultralytics(monkeypatch: pytest.MonkeyPatch) -> type[_FakeYolo]:
     _FakeYolo.calls = []
     module = ModuleType('ultralytics')
-    module.YOLO = _FakeYolo  # type: ignore[attr-defined]
+    stub_attr(module, 'YOLO', _FakeYolo)
     monkeypatch.setitem(sys.modules, 'ultralytics', module)
     return _FakeYolo
 

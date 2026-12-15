@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from src.services.curation import probe_models as pm
+from tests._fake_args import stub_attr
 
 
 class _FakeIO:
@@ -79,7 +80,7 @@ def _patch_session(monkeypatch: pytest.MonkeyPatch, session: _FakeSession) -> No
     import types
 
     fake_ort = types.ModuleType('onnxruntime')
-    fake_ort.InferenceSession = lambda *_a, **_k: session  # type: ignore[attr-defined]
+    stub_attr(fake_ort, 'InferenceSession', lambda *_a, **_k: session)
     monkeypatch.setitem(__import__('sys').modules, 'onnxruntime', fake_ort)
 
 

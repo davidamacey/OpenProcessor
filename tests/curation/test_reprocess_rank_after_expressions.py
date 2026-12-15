@@ -14,6 +14,8 @@ from jobs_fakes import FakeJobContext
 
 from src.core.exceptions import RequestRejectedError
 from src.services.curation import reprocess_job
+from src.services.curation.ingest import CurationIngestService
+from tests._fake_args import fake_as
 
 
 class _Started:
@@ -54,7 +56,7 @@ def _ctx(scopes: list[str]) -> FakeJobContext:
 
 
 async def _run(ctx: FakeJobContext) -> None:
-    await reprocess_job.run_reprocess(ctx, None)  # type: ignore[arg-type]
+    await reprocess_job.run_reprocess(ctx, fake_as(CurationIngestService, None))
 
 
 @pytest.mark.asyncio

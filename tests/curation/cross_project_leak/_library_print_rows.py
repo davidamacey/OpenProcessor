@@ -26,6 +26,7 @@ from src.domain.storage_keys import store_kind_key
 from src.schemas.curation.library_prints import ContactSheetOptions, PrintSource
 from src.services.library.prints import layout_job
 from src.services.projects.registry import get_project_registry
+from tests._fake_args import one_row
 
 
 PRINT_TITLE = 'Sweep print'
@@ -70,14 +71,14 @@ def seed_print_world(
     laid = asyncio.run(_laid(project, slug, image_ids))
     page = laid.layout['pages'][0]
     with psycopg.connect(conninfo, autocommit=True) as conn:
-        (project_key,) = conn.execute(
-            'SELECT lock_key FROM projects WHERE id = %s', (project,)
-        ).fetchone()  # type: ignore[misc]
+        (project_key,) = one_row(
+            conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,))
+        )
     store_key = store_kind_key(str(project_key), 'exports', 'prints', PRINT_FILE)
     build_rooted_store(storage_root_paths()).write_atomic(store_key, PRINT_BYTES)
     source = _source([image_ids[i] for i in (*ON_PAGE, SPARE)])
     with psycopg.connect(conninfo, autocommit=True) as conn:
-        key, print_id = conn.execute(
+        key, print_id = one_row(conn.execute(
             'INSERT INTO print_documents (project_id, kind, title, source_kind, source_body, profile_id, '
             'page_size_id, options, layout, revision, state, n_photos) VALUES (%s, %s, %s, %s, %s, %s, %s, '
             "%s, %s, 0, 'draft', %s) RETURNING print_key, print_id",
@@ -86,7 +87,7 @@ def seed_print_world(
                 PROFILE, PAGE_SIZE, ContactSheetOptions(kind='contact_sheet').model_dump_json(),
                 json.dumps(laid.layout), len(laid.photo_keys),
             ),
-        ).fetchone()  # type: ignore[misc]  # fmt: skip
+        ))  # fmt: skip
         conn.execute(
             'INSERT INTO print_members (print_key, photo_key, project_id) '
             'SELECT %s, k, %s FROM unnest(%s::bigint[]) AS k',

@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('readable_crops')]
 
 RUNS = '/assist/runs'
 CLUSTER = '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
-MAKE = {'key': 'make', 'description': 'car manufacturer', 'values': []}
+MAKE: dict[str, Any] = {'key': 'make', 'description': 'car manufacturer', 'values': []}
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +85,7 @@ def car_pack(stack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     pack = dataclasses.replace(
         GENERIC_ITEM_PACK,
         name='cars',
-        attributes=[AttributeSpec(**MAKE)],  # type: ignore[arg-type]
+        attributes=[AttributeSpec(**MAKE)],
     )
     monkeypatch.setattr('src.services.curation.assist.prepare.resolve_pack', lambda *_a, **_k: pack)
     monkeypatch.setattr('src.services.curation.assist.runner.get_vlm_labeler', _labeler_for(pack))

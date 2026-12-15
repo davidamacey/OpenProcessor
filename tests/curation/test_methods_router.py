@@ -17,6 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests._fake_args import fastapi_app
 from tests.curation.field_coverage_fakes import Probe, bind_app
 
 
@@ -147,7 +148,7 @@ def test_diverse_overlay_serves_the_real_k_limits(app_client: _Client) -> None:
         for s in app_client.get('/curation/projects/default/methods').json()['strategies']
         if s['id'] == 'diverse'
     )
-    schema = app_client.app.openapi()  # type: ignore[attr-defined]
+    schema = fastapi_app(app_client).openapi()
     crops = next(
         p for path, ops in schema['paths'].items() if path.endswith('/crops') for p in [ops['get']]
     )
@@ -528,4 +529,4 @@ def test_export_requests_collapse_near_duplicates_is_off_by_default_and_a_cut_is
     )
     assert ExportYoloRequest(collapse_near_duplicates=True).collapse_near_duplicates is True
     with pytest.raises(ValidationError):
-        ExportYoloRequest(dedup_threshold=0.98)  # type: ignore[call-arg]
+        ExportYoloRequest.model_validate({'dedup_threshold': 0.98})
