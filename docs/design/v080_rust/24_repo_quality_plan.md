@@ -10,8 +10,9 @@ verdict in Q11 and its lane Q11b, the breaking API changes in Q9), and by a seco
 `978724f467` (LD2's facts about `nvidia-modelopt`, the docs lanes' file lists, tiers named for each pending test).
 **State on 15 Dec 2026 (`int/v080` at `8ebd5cdbe5`, plan audit of plan 21 section 9):** the wave-0 cleanup lanes
 Q2d, Q3a to Q3d, Q4 and Q6 are merged (the "running now" in their headings below is the record of that day); a
-second cleanup round followed (lanes `v8-c2-config`, `v8-c2-frontend`, `v8-c2-tests-*` merged; `v8-c2-schema`,
-which drops the research schema nothing was built on as revision 0099, and `v8-c2-services` still open). The
+second cleanup round followed (lanes `v8-c2-config`, `v8-c2-frontend`, `v8-c2-tests-*` merged; `v8-c2-schema`
+(revision 0099: the research schema nothing was built on, the membership states and counts) and `v8-c2-services`
+merged at `24e2fca78e`, so the whole cleanup round is merged; what it missed is plan 26's). The
 audit applied the owner's decisions of 15 Dec to LD1 (the export worker on every footprint), put the docs lanes
 after the cards of plan 25 and the layout lane (plan 26) before wave 1.
 Feature lanes start on the cleaned tree; the ratchets
