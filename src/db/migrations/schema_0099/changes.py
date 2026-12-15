@@ -2,8 +2,8 @@
 
 Each table and column was named by no code outside the migrations, the models and the schema dump once the code
 paths that only served them were deleted in the same change (plan 24 card Q6, the coordinator's decision of the
-drop list). The definitions to restore are those of the schema dump at revision 0098
-(``engine/crates/op_db/schema/head.sql``), written out here, not read from the models, so the revision never
+drop list). The definitions to restore are those of the schema at revision 0098
+(``src/db/models/`` and the revisions up to ``0098``), written out here, not read from the models, so the revision never
 changes after release.
 """
 

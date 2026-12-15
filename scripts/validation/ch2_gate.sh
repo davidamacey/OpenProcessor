@@ -1,19 +1,18 @@
 #!/bin/bash
 # Chapter 2 gate: the rows no wave sweep ran (seed at scale, rebuild checks, two-process load, plan tests
-# at the chapter's size, schema dump). It takes no lock: the coordinator wraps the call in oplock.sh, and it
+# at the chapter's size). It takes no lock: the coordinator wraps the call in oplock.sh, and it
 # measures plans, correctness and counts, never time.
 #
-# Usage: scripts/validation/ch2_gate.sh --project SLUG [--rows N] [--compose-project NAME]
-#                                       [--only seed|rebuild|load|plans|schema] [--help]
+# Usage: scripts/validation/ch2_gate.sh --project SLUG [--rows N]
+#                                       [--only seed|rebuild|load|plans] [--help]
 #   --project           slug of the seeded project (the seed part creates it)
 #   --rows              photos for the seed part (1000000 or 10000000 are the gate sizes)
-#   --compose-project   compose project of the stack, for the schema part
-#   --only PART         run one part; without it all five run in the order above. A part that fails
+#   --only PART         run one part; without it all four run in the order above. A part that fails
 #                       stops the run (exit 1); a usage error exits 2.
 #   Every part has a time bound (timeout(1)); a part that exceeds it stops the run with exit 1.
 # Bounds in seconds, sized for 1,000,000 photos on a shared host (the rebuild part folds the project three
 # times); raise them for 10,000,000: CH2_TIMEOUT_SEED (default 7200), CH2_TIMEOUT_REBUILD (14400),
-# CH2_TIMEOUT_LOAD (3600), CH2_TIMEOUT_PLANS (7200), CH2_TIMEOUT_SCHEMA (300).
+# CH2_TIMEOUT_LOAD (3600), CH2_TIMEOUT_PLANS (7200).
 #   A rebuild part killed by its bound leaves the schema ch2_gate and half-built derived rows; the next
 #   rebuild part notices the schema, empties the derived rows and rebuilds them before it checks anything.
 # Environment: PYTHON (default .venv/bin/python of the checkout). The plans part needs
@@ -26,7 +25,6 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 PYTHON="${PYTHON:-$ROOT/.venv/bin/python}"
 PROJECT=""
 ROWS=""
-COMPOSE_PROJECT=""
 ONLY=""
 
 usage() { sed -n '2,/^set -e/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -42,9 +40,6 @@ while [[ $# -gt 0 ]]; do
         --rows)
             ROWS="${2:?--rows needs a number}"; shift 2
             ;;
-        --compose-project)
-            COMPOSE_PROJECT="${2:?--compose-project needs a name}"; shift 2
-            ;;
         --only)
             ONLY="${2:?--only needs a part}"; shift 2
             ;;
@@ -56,7 +51,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$PROJECT" ]] || die "--project is required"
-case "$ONLY" in "" | seed | rebuild | load | plans | schema) ;; *) die "--only: one of seed rebuild load plans schema" ;; esac
+case "$ONLY" in "" | seed | rebuild | load | plans) ;; *) die "--only: one of seed rebuild load plans" ;; esac
 
 wanted() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -74,7 +69,7 @@ run_part() {
     fi
     [[ "$status" -eq 0 ]] || exit "$status"
 }
-declare -A DEFAULT_TIMEOUT=([seed]=7200 [rebuild]=14400 [load]=3600 [plans]=7200 [schema]=300)
+declare -A DEFAULT_TIMEOUT=([seed]=7200 [rebuild]=14400 [load]=3600 [plans]=7200)
 
 if wanted seed; then
     [[ -n "$ROWS" ]] || die "the seed part needs --rows"
@@ -107,9 +102,4 @@ if wanted plans; then
         run_part plans "$PYTHON" -m pytest -q --no-cov -m 'db and not not_at_scale' "${FILES[@]}"
 fi
 
-if wanted schema; then
-    [[ -n "$COMPOSE_PROJECT" ]] || die "the schema part needs --compose-project"
-    echo "== schema dump check"
-    run_part schema "$PYTHON" "$ROOT/scripts/codegen/dump_schema.py" --compose-project "$COMPOSE_PROJECT" --check
-fi
 echo "ch2 gate: green"

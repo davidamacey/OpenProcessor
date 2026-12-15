@@ -253,7 +253,7 @@ def test_the_gate_script_needs_a_project_and_knows_its_parts() -> None:
     assert _gate().returncode == 2
     bad = _gate('--project', 'p', '--only', 'nothing')
     assert bad.returncode == 2
-    assert 'one of seed rebuild load plans schema' in bad.stderr
+    assert 'one of seed rebuild load plans' in bad.stderr
     assert _gate('--project', 'p', '--only', 'seed').returncode == 2  # no --rows
     assert _gate('--help').returncode == 0
 

@@ -32,7 +32,6 @@ DECLARATIONS = (
     'src/db/models/',
     'src/db/migrations/',
     'src/db/table_use.py',
-    'engine/crates/op_db/schema/head.sql',
     # delete-only registries: an erasure or a refresh removes rows here, which reads nothing
     'src/db/repos/erasure.py',
     'src/services/erasure/catalogue.py',

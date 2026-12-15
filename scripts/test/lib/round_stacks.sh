@@ -217,19 +217,19 @@ track_image() { tier_run py-image; }
 
 # -- db-scale ------------------------------------------------------------------------------------------------
 
-# The chapter 2 gate at one million photos (scripts/validation/ch2_gate.sh): seed, rebuild, load, plans, schema. It runs
+# The chapter 2 gate at one million photos (scripts/validation/ch2_gate.sh): seed, rebuild, load, plans. It runs
 # against a throwaway migrated database the round starts itself: the harness's verify-data-init, postgres and
 # db-migrate as compose project op-r3-scale (compose.scale-db.yml publishes postgres on loopback, SCALE_PG_PORT, picked
 # free by the preflight and kept in <out>/.bases). The seed, rebuild and load parts connect through DatabaseSettings
-# (OP_DB_* host, port and password files), the plans part reads OP_TEST_DATABASE_URL, the schema part execs into the
-# compose project; all three point at the harness's throwaway passwords, which are never printed.
-# The bound is the sum of the gate's own part bounds (7200 + 14400 + 3600 + 7200 + 300 s, ch2_gate.sh) and a margin.
+# (OP_DB_* host, port and password files), the plans part reads OP_TEST_DATABASE_URL;
+# all three point at the harness's throwaway passwords, which are never printed.
+# The bound is the sum of the gate's own part bounds (7200 + 14400 + 3600 + 7200 s, ch2_gate.sh) and a margin.
 # The gate takes no host lock (its header leaves that to the caller): a hold of this length is not allowed (no lock
 # over about 10 minutes), and it measures plans and counts, never time.
 SCALE_STACK=op-r3-scale
 SCALE_OVERLAY=compose.scale-db.yml
 SCALE_PG_PORT=${SCALE_PG_PORT:-14790}
-DB_SCALE_BOUND_S=33300
+DB_SCALE_BOUND_S=33000
 
 # The postgres of the stack is answered, and its migrations have run to the end, before the gate starts.
 _scale_up() {
@@ -251,7 +251,7 @@ _scale_gate_env() {
 }
 
 tier_db_scale() {
-    step_sh_pinned gate "$DB_SCALE_BOUND_S" "$(_scale_gate_env)exec scripts/validation/ch2_gate.sh --project r3-scale --rows 1000000 --compose-project $SCALE_STACK"
+    step_sh_pinned gate "$DB_SCALE_BOUND_S" "$(_scale_gate_env)exec scripts/validation/ch2_gate.sh --project r3-scale --rows 1000000"
     junit_steps
 }
 

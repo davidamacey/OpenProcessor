@@ -17,7 +17,7 @@ own package (``schema_0034/backup_policy.py``, ``schema_0019g/size_counters.py``
 ``tests/storage/test_released_revisions.py`` compares the list in ``RELEASED_FILE`` with the tree.
 
 ``RELEASES`` names each published release: its tag, the head revision its install records, and the SHA-256 of
-the schema dump it shipped (``engine/crates/op_db/schema/head.sql`` at the tag, kept byte for byte as
+the schema dump it shipped (the ``pg_dump`` of the tag's head, kept byte for byte as
 ``tests/db/released_schemas/<tag>.sql``). The released set in ``RELEASED_FILE`` is exactly the latest release's
 head and its ancestors, and ``tests/db/test_upgrade_from_release.py`` upgrades a database of that schema to the
 code's head. When a release ships, docs/releases/RELEASE_CHECKLIST.md (step 12) adds it to all three.
