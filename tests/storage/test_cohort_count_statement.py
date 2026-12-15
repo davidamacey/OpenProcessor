@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
 from src.db.repos.cohort_counts import grouped_statement
+
+
+if TYPE_CHECKING:
+    from src.db.repos.cohort_counts import CountGroup
 
 
 def test_the_count_groups_by_the_one_allowed_column_and_skips_items_without_it() -> None:
@@ -25,4 +31,4 @@ def test_the_detector_name_is_the_other_group_and_an_empty_filter_adds_no_conjun
 
 def test_a_column_outside_the_allow_list_is_refused() -> None:
     with pytest.raises(KeyError):
-        grouped_statement('', 'class_name; DROP TABLE item_state')  # type: ignore[arg-type]
+        grouped_statement('', cast('CountGroup', 'class_name; DROP TABLE item_state'))

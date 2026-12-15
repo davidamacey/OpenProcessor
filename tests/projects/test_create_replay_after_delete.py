@@ -11,12 +11,17 @@ from __future__ import annotations
 import asyncio
 import uuid
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import lifecycle
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.services.jobs.service import StartResult
 
 
 JOB_ID = uuid.UUID(int=7)
@@ -34,7 +39,7 @@ def _replay(monkeypatch: pytest.MonkeyPatch, stored: object | None) -> None:
     monkeypatch.setattr(lifecycle, 'find_row', find_row)
 
 
-def _create() -> tuple[object, object]:
+def _create() -> tuple[StartResult, object]:
     return asyncio.run(
         lifecycle.start_project_create(
             fake_session(),
@@ -61,4 +66,4 @@ def test_a_replay_of_a_project_that_still_exists_answers_its_stored_row(monkeypa
     _replay(monkeypatch, row)
     started, found = _create()
     assert found is row
-    assert started.created is False  # type: ignore[attr-defined]
+    assert started.created is False

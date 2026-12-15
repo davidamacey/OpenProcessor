@@ -13,7 +13,7 @@ import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -24,6 +24,10 @@ from src.domain.embedding_spaces import Status, Target
 from src.services.embedding_spaces import reindex, switch
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
+
+
+if TYPE_CHECKING:
+    from src.services.embedding_spaces.reindex import Encoder, ReindexIndex
 
 
 SLUG = 'photos'
@@ -119,8 +123,8 @@ async def _finish(*, switch_flag: bool, cursor: reindex.Cursor) -> None:
         _ctx(),
         params,
         space(Target.FRAME, KEY_CLIP, status=Status.BUILDING),
-        _Index(),  # type: ignore[arg-type]
-        object(),  # type: ignore[arg-type]
+        cast('ReindexIndex', _Index()),
+        cast('Encoder', object()),
         cursor,
     )
 

@@ -8,7 +8,7 @@ from typing import Any
 
 from src.domain.claim_builders import ItemView
 from src.domain.claim_kinds import ActorKind, ClaimKind
-from src.domain.claim_payloads import BoxCreated, ItemDrawn
+from src.domain.claim_payloads import Box4, BoxCreated, ItemDrawn
 from src.services.projects.combine.region_copy import (
     Parent,
     RegionContext,
@@ -24,8 +24,8 @@ CTX = RegionContext(job_id='job', source_slug='src', op_id='op-1', analyser_id=9
 WHEEL = (0.20, 0.20, 0.30, 0.30)
 
 
-def _parent(n: int, bbox: tuple[float, ...], *, held: Any = (), **extra: Any) -> Parent:
-    view = ItemView(crop(n), 5, 1, bbox)  # type: ignore[arg-type]
+def _parent(n: int, bbox: Box4, *, held: Any = (), **extra: Any) -> Parent:
+    view = ItemView(crop(n), 5, 1, bbox)
     return Parent(view, list(held), extra.pop('locked', False), extra.pop('region_seq', 0), **extra)
 
 

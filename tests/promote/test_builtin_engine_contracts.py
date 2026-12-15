@@ -167,7 +167,8 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
         if entry.status == 'retired':  # a retired version's contract is no longer served
             continue
         wanted = EncoderInputSpec.model_validate(entry.input_spec).image
-        engine = EngineInputContract.model_validate(ready[entry.triton_image_model])  # type: ignore[index]
+        assert entry.triton_image_model is not None
+        engine = EngineInputContract.model_validate(ready[entry.triton_image_model])
         state = availability(cast('Any', entry), ready)
         if entry.model_key in other_crop_rows:
             assert wanted != engine, (
@@ -176,7 +177,7 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
             )
             assert not state.available, entry.model_key
             assert state.reason == (
-                f'The installed engine for {model_display_name(cast("str", entry.triton_image_model))} was built '
+                f'The installed engine for {model_display_name(entry.triton_image_model)} was built '
                 'for a different image input than this model expects. Rebuild the engine to use it.'
             ), entry.model_key
         else:

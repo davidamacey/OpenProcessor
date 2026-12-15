@@ -4,6 +4,7 @@ and the LIMIT (compiled offline; the rows are checked in tests/db/repos/test_pro
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 import pytest
 from sqlalchemy.dialects import postgresql
@@ -11,15 +12,15 @@ from sqlalchemy.dialects import postgresql
 from src.db.repos.projects import list_page_stmt
 
 
-def _sql(**kw: object) -> str:
-    args: dict[str, object] = {
+def _sql(**kw: Any) -> str:
+    args: dict[str, Any] = {
         'statuses': ('active',),
         'q': None,
         'sort': 'name:asc',
         'after': None,
         'limit': 26,
     }
-    return str(list_page_stmt(**{**args, **kw}).compile(dialect=postgresql.dialect()))  # type: ignore[arg-type]
+    return str(list_page_stmt(**{**args, **kw}).compile(dialect=postgresql.dialect()))
 
 
 def test_name_page_orders_by_slug_and_limits() -> None:

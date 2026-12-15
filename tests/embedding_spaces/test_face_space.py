@@ -14,6 +14,7 @@ from src.db.vector_names import checked_table, lock_key_of
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
 from src.services.embedding_spaces import spaces
 from src.services.embedding_spaces.catalog import load_catalog
+from tests._fake_args import fake_session
 from tests.embedding_spaces.test_catalog import _version
 
 
@@ -48,7 +49,7 @@ def test_a_workspace_keeps_its_three_spaces() -> None:
 async def test_register_space_refuses_the_face_target_by_hand() -> None:
     with pytest.raises(EmbeddingSpaceError) as caught:
         await spaces.register_space(
-            None,  # type: ignore[arg-type]  # refused before any query
+            fake_session(),
             uuid.uuid4(),
             model_key='pe_core_l14_336',
             version=1,
@@ -64,7 +65,7 @@ async def test_register_space_refuses_the_face_target_by_hand() -> None:
 async def test_register_space_refuses_the_face_model_for_another_target(target: Target) -> None:
     with pytest.raises(EmbeddingSpaceError) as caught:
         await spaces.register_space(
-            None,  # type: ignore[arg-type]  # refused before any query
+            fake_session(),
             uuid.uuid4(),
             model_key=FACE_SPACE_ENCODER[0],
             version=FACE_SPACE_ENCODER[1],

@@ -74,11 +74,13 @@ async def _epoch(session: Any, project: uuid.UUID) -> int:
 
 
 async def _primaries(session: Any, project: uuid.UUID) -> dict[Target, str]:
+    keys: dict[Target, str] = {}
     async with project_tx(session, project):
-        return {
-            t: (await repo.get_primary_space(session, project, t)).space_key  # type: ignore[union-attr]
-            for t in TARGETS
-        }
+        for t in TARGETS:
+            primary = await repo.get_primary_space(session, project, t)
+            assert primary is not None
+            keys[t] = primary.space_key
+    return keys
 
 
 def _params(target: Target) -> dict[str, Any]:

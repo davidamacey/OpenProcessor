@@ -113,8 +113,10 @@ async def test_place_files_counts_each_kind(state: Path, monkeypatch: pytest.Mon
     ]
     plans = [target_key(k, source=source, target=target) for k in keys]
     # b.jpg is already in the target (a replayed page)
-    plans[3].dest.parent.mkdir(parents=True)  # type: ignore[union-attr]
-    plans[3].dest.write_bytes(b'b')  # type: ignore[union-attr]
+    dest = plans[3].dest
+    assert dest is not None
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b'b')
 
     placed, counts = await place_files(target, plans)
 
@@ -124,8 +126,11 @@ async def test_place_files_counts_each_kind(state: Path, monkeypatch: pytest.Mon
     assert placed[other] == 'k2'
     assert placed[keys[2]] == plans[2].target_key
     assert placed['source/archive/x.jpg'] == 'source/archive/x.jpg'
-    assert plans[2].dest.read_bytes() == b'a'  # type: ignore[union-attr]
-    assert plans[2].path.read_bytes() == b'a'  # type: ignore[union-attr]  # the source is untouched
+    dest, path = plans[2].dest, plans[2].path
+    assert dest is not None
+    assert path is not None
+    assert dest.read_bytes() == b'a'
+    assert path.read_bytes() == b'a'
 
 
 @pytest.mark.asyncio

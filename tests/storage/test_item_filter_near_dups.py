@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -20,6 +21,10 @@ from src.db.queries.item_filter.near_dups import (
 )
 from src.db.queries.item_filter.scope import Binder
 from src.domain.item_filter import ItemFilter
+
+
+if TYPE_CHECKING:
+    from src.domain.image_query import NearDupFilter
 
 
 PROJECT = uuid.UUID(int=42)
@@ -96,9 +101,9 @@ def test_hiding_keeps_the_representatives_and_every_ungrouped_item() -> None:
     ],
 )
 def test_each_view_of_the_photo_list_is_a_member_test_on_the_photo(
-    view: str, negated: bool, role: str | None
+    view: NearDupFilter, negated: bool, role: str | None
 ) -> None:
-    clause = view_clause(view, key='p.photo_key', project='p.project_id')  # type: ignore[arg-type]
+    clause = view_clause(view, key='p.photo_key', project='p.project_id')
     assert clause.startswith('NOT EXISTS (') is negated
     assert 'm.member_id = p.photo_key' in clause
     assert 'r.project_id = p.project_id' in clause
@@ -111,4 +116,4 @@ def test_each_view_of_the_photo_list_is_a_member_test_on_the_photo(
 
 def test_an_unknown_view_is_refused() -> None:
     with pytest.raises(ValueError, match='near_dup must be one of'):
-        view_clause('all', key='p.photo_key', project='p.project_id')  # type: ignore[arg-type]
+        view_clause(cast('NearDupFilter', 'all'), key='p.photo_key', project='p.project_id')

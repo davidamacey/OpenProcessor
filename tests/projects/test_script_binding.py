@@ -11,7 +11,7 @@ import pytest
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import ProjectNotBoundError, bind_process_project, current_project
-from src.config.projects import ProjectRecord, resources_for_new
+from src.config.projects import ProjectRecord, ProjectStatus, resources_for_new
 from src.services.projects import registry as registry_mod, script_binding
 
 
@@ -19,13 +19,13 @@ from src.services.projects import registry as registry_mod, script_binding
 pytestmark = pytest.mark.unbound
 
 
-def _record(slug: str, status: str = 'active') -> ProjectRecord:
+def _record(slug: str, status: ProjectStatus = 'active') -> ProjectRecord:
     now = datetime.now(UTC).isoformat()
     return ProjectRecord(
         slug=slug,
         display_name=slug,
         description='',
-        status=status,  # type: ignore[arg-type]
+        status=status,
         revision=1,
         created_at=now,
         updated_at=now,

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 import _phone_chain_floor_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from sqlalchemy.schema import DefaultClause
 
 from src.db.models.phone import PhoneSyncCheckpoint
 from src.db.repos import phone_sync
@@ -59,7 +60,8 @@ def test_the_model_carries_the_column_last_with_the_same_default() -> None:
     )
     column = table.columns['chain_floor']
     assert not column.nullable
-    assert str(column.server_default.arg) == "'0'::xid8"  # type: ignore[union-attr]
+    assert isinstance(column.server_default, DefaultClause)
+    assert str(column.server_default.arg) == "'0'::xid8"
 
 
 def test_the_ack_remembers_the_floor_it_read_and_moves_a_checkpoint_under_the_floor_only_for_a_chain_begun_at_it() -> (

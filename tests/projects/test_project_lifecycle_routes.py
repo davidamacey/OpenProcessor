@@ -18,6 +18,7 @@ from src.schemas.curation.projects import (
     CloneSettingsRequest,
     CreateProjectRequest,
     PatchProjectRequest,
+    ProjectLifecycleResponse,
 )
 from src.services.projects import lifecycle
 from src.services.projects.records import new_project_for, record_from_row
@@ -169,7 +170,9 @@ def test_clone_settings_route_serves_keymap_conflicts_structured(
     with bind_project(target_record):
         from src.routers.curation import get_class_registry
 
-        get_class_registry().seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')  # type: ignore[attr-defined]
+        asyncio.run(
+            get_class_registry().add_class('ice_cream_truck', group='vehicle', hotkey_letter='i')
+        )
 
     response = asyncio.run(
         _routed(projects_router.clone_settings_route)(
@@ -214,7 +217,9 @@ def test_create_project_surfaces_keymap_clone_conflicts_as_warnings(
     with bind_project(source_record):
         from src.routers.curation import get_class_registry
 
-        get_class_registry().seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')  # type: ignore[attr-defined]
+        asyncio.run(
+            get_class_registry().add_class('ice_cream_truck', group='vehicle', hotkey_letter='i')
+        )
 
     # Fakes the keymap store directly (as the sibling clone_settings test
     # above does) rather than round-tripping a real PUT /keymap, which
@@ -348,7 +353,8 @@ def test_delete_finish_publishes_project_deleted(events, producer, fake_photo_pa
             accepted = await projects_router.delete_project(
                 'cars', Response(), session, confirm='cars'
             )
-        assert accepted.job_id == producer.sent()[0]  # type: ignore[union-attr]
+        assert isinstance(accepted, ProjectLifecycleResponse)
+        assert accepted.job_id == producer.sent()[0]
         assert not [e for e in events if e['type'] == 'project.deleted']
         await jobs_c.project_delete(cast('Any', _StubContext('cars')))
 

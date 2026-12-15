@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -33,6 +33,7 @@ from tests.embedding_spaces._switch_world import (
 
 if TYPE_CHECKING:
     from src.db.repos import embedding_spaces as repo
+    from src.services.embedding_spaces.capacity import SpaceCapacity
 
 
 @pytest.fixture(autouse=True)
@@ -322,7 +323,7 @@ async def test_a_capacity_refusal_on_the_first_post_does_not_block_the_next(
         await start.register_and_build(
             fake_session(object()),
             PROJECT,
-            object(),  # type: ignore[arg-type]
+            cast('SpaceCapacity', object()),
             model_key='mobileclip2_s2',
             version=2,
             target=Target.FRAME,

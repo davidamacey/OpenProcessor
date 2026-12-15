@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 
+from src.config.projects import ProjectRecord
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle_checks
 from src.services.projects.lifecycle_checks import JobRef
+from tests._fake_args import fake_as
 
 
 def _ref(job_id: str = 'job-1', kind: str = 'autolabel') -> JobRef:
@@ -52,26 +54,26 @@ def slow_job(monkeypatch: pytest.MonkeyPatch) -> _Jobs:
 
 
 def test_forced_drain_outwaits_the_plain_window(slow_job: _Jobs) -> None:
-    record = SimpleNamespace(slug='alpha', id=1)
-    left = asyncio.run(delete_mod._wait_for_drain(record, timeout_s=5.0))  # type: ignore[arg-type]
+    record = fake_as(ProjectRecord, SimpleNamespace(slug='alpha', id=1))
+    left = asyncio.run(delete_mod._wait_for_drain(record, timeout_s=5.0))
     assert left == []
     assert slow_job.cancel_requests[0] == ['job-1']
 
 
 def test_drain_reports_what_is_left_when_the_window_ends(slow_job: _Jobs) -> None:
-    record = SimpleNamespace(slug='alpha', id=1)
-    left = asyncio.run(delete_mod._wait_for_drain(record, timeout_s=0.05))  # type: ignore[arg-type]
+    record = fake_as(ProjectRecord, SimpleNamespace(slug='alpha', id=1))
+    left = asyncio.run(delete_mod._wait_for_drain(record, timeout_s=0.05))
     assert [j.id for j in left] == ['job-1']
 
 
 def test_drain_tells_the_caller_what_it_waits_for(slow_job: _Jobs) -> None:
-    record = SimpleNamespace(slug='alpha', id=1)
+    record = fake_as(ProjectRecord, SimpleNamespace(slug='alpha', id=1))
     told: list[list[str]] = []
 
     async def on_waiting(refs: list[JobRef]) -> None:
         told.append([r.id for r in refs])
 
-    asyncio.run(delete_mod._wait_for_drain(record, timeout_s=5.0, on_waiting=on_waiting))  # type: ignore[arg-type]
+    asyncio.run(delete_mod._wait_for_drain(record, timeout_s=5.0, on_waiting=on_waiting))
     assert told
     assert told[0] == ['job-1']
 

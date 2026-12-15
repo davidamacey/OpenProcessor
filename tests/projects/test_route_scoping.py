@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _route_helpers import api_routes, router_routes
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 
@@ -246,7 +247,7 @@ def test_every_curation_route_is_scoped_or_global() -> None:
     from src.routers.curation.projects import global_router
     from src.routers.curation.sharing import account as sharing_account, link, recipient
 
-    global_endpoints = {r.endpoint for r in global_router.routes}  # type: ignore[attr-defined]
+    global_endpoints = {r.endpoint for r in global_router.routes if isinstance(r, APIRoute)}
     # chapter 15 INTERFACE: the sharing routers outside a project are mounted on the curation prefix
     # (``mount_sharing``), so their endpoints are global ones too
     for router in (
@@ -260,20 +261,19 @@ def test_every_curation_route_is_scoped_or_global() -> None:
     unexpected = []
     for route in _curation_routes():
         assert route.path is not None
+        assert route.methods is not None
         if route.path.startswith(f'{SCOPED}/'):
             continue
-        pairs = {(m, route.path) for m in route.methods}  # type: ignore[union-attr]
+        pairs = {(m, route.path) for m in route.methods}
         if route.endpoint in global_endpoints and pairs <= GLOBAL_ROUTES:
             continue
-        unexpected.append(f'{sorted(route.methods)} {route.path}')  # type: ignore[arg-type]
+        unexpected.append(f'{sorted(route.methods)} {route.path}')
     assert unexpected == []
 
 
 def test_no_route_is_hidden_from_openapi() -> None:
     hidden = [
-        f'{sorted(r.methods)} {r.path}'  # type: ignore[arg-type]
-        for r in _curation_routes()
-        if not r.include_in_schema
+        f'{sorted(r.methods or ())} {r.path}' for r in _curation_routes() if not r.include_in_schema
     ]
     assert hidden == []
 

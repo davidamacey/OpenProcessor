@@ -13,6 +13,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+def _max_batch(text: str) -> str:
+    found = re.search(r'^max_batch_size:\s*(\d+)$', text, re.MULTILINE)
+    assert found is not None
+    return found.group(1)
+
+
 def test_the_profile_pass_keeps_the_committed_max_batch_of_the_mobileclip_text_tower(
     tmp_path: Path, bash
 ) -> None:
@@ -28,9 +34,7 @@ def test_the_profile_pass_keeps_the_committed_max_batch_of_the_mobileclip_text_t
     )
 
     assert result.returncode == 0, result.stderr
-    assert re.search(r'^max_batch_size:\s*(\d+)$', cfg.read_text(), re.MULTILINE).group(1) == (  # type: ignore[union-attr]
-        re.search(r'^max_batch_size:\s*(\d+)$', committed, re.MULTILINE).group(1)  # type: ignore[union-attr]
-    )
+    assert _max_batch(cfg.read_text()) == _max_batch(committed)
 
 
 def test_a_fresh_fp32_arcface_config_takes_the_memory_sized_max_batch(tmp_path: Path, bash) -> None:
@@ -44,4 +48,4 @@ def test_a_fresh_fp32_arcface_config_takes_the_memory_sized_max_batch(tmp_path: 
 
     assert result.returncode == 0, result.stderr
     text = (tmp_path / 'arcface_w600k_r50' / 'config.pbtxt').read_text()
-    assert re.search(r'^max_batch_size:\s*(\d+)$', text, re.MULTILINE).group(1) == '32'  # type: ignore[union-attr]
+    assert _max_batch(text) == '32'

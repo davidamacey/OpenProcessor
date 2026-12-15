@@ -155,7 +155,7 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
         from src.routers.curation import get_class_registry
 
         reg = get_class_registry()
-        reg.seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')  # type: ignore[attr-defined]
+        asyncio.run(reg.add_class('ice_cream_truck', group='vehicle', hotkey_letter='i'))
 
     conflicts = asyncio.run(
         clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])

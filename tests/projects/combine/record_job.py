@@ -23,6 +23,8 @@ from .record_seed import region_profile
 
 
 if TYPE_CHECKING:
+    from src.services.projects.combine.models import HoldoutMode
+
     from .world import RecordWorld
 
 PARITY = (
@@ -59,7 +61,7 @@ class Job:
         region: tuple[str, ...] = (),
         vectors: bool = False,
         location_policy: str = 'store_coarse',
-        holdout: str = 'preserve_union',
+        holdout: HoldoutMode = 'preserve_union',
         profile: bool = False,
     ) -> None:
         self.world = world
@@ -122,7 +124,7 @@ class Job:
             location_policy=self.location_policy,
             proposed_analyser=analyser,
             dedup_iou=0.9,
-            holdout=self.holdout,  # type: ignore[arg-type]
+            holdout=self.holdout,
             texts_admitted=True,
         )
 

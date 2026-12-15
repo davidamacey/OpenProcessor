@@ -7,13 +7,13 @@ import asyncio
 import dataclasses
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
 
 from src.config.curation_accessors import base_curation_config
-from src.config.projects import ProjectRecord, resources_for_new
+from src.config.projects import ProjectRecord, ProjectStatus, resources_for_new
 from src.routers.curation import projects as projects_router
 from src.schemas.curation.config_common import ConfigErrorDetail
 from src.services.projects.registry import ProjectRegistry
@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 
 def _record(
     slug: str,
-    status: Literal['building', 'active', 'archived', 'deleting', 'deleted', 'failed'] = 'active',
+    status: ProjectStatus = 'active',
 ) -> ProjectRecord:
     now = datetime.now(UTC).isoformat()
     resources = (
@@ -290,9 +290,9 @@ def test_list_serves_retired_slugs(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_selectable_writable_per_status(
-    monkeypatch: pytest.MonkeyPatch, status: str, selectable: bool, writable: bool
+    monkeypatch: pytest.MonkeyPatch, status: ProjectStatus, selectable: bool, writable: bool
 ) -> None:
-    reg = _registry_with(_record('default'), _record('cars', status=status))  # type: ignore[arg-type]
+    reg = _registry_with(_record('default'), _record('cars', status=status))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
     result = _list(include_archived=True)

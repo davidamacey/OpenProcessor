@@ -33,7 +33,7 @@ def _env(tmp_path, monkeypatch):
     set_project_registry(None)
 
 
-def test_binds_read_only_when_last_refresh_failed() -> None:
+def test_binds_read_only_when_last_refresh_failed(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.routers.curation._project_deps import _resolve_and_bind
 
     async def _run() -> None:
@@ -49,7 +49,7 @@ def test_binds_read_only_when_last_refresh_failed() -> None:
         def _broken_read():
             raise ConnectionError('database unreachable')
 
-        registry._source.read_revision = _broken_read  # type: ignore[method-assign]
+        monkeypatch.setattr(registry._source, 'read_revision', _broken_read)
         await registry.ensure_fresh()
         assert registry.stale
 

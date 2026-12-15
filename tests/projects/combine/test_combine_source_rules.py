@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from src.config.projects import ProjectRecord
 from src.db.repos.combine_reads import SourceItemKeys
 from src.db.repos.photo_provenance import provenance_of_photos_statement
 from src.services.projects.combine import source
@@ -20,7 +21,7 @@ from src.services.projects.combine.source import (
     kept_items,
     split_and_negatives,
 )
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 def _item(n: int, *, validated: bool) -> SourceItem:
@@ -89,7 +90,9 @@ def test_no_provenance_means_no_split_and_not_negative() -> None:
 
 def test_a_bare_string_for_kinds_is_a_type_error_not_a_list_of_letters() -> None:
     with pytest.raises(TypeError):
-        provenance_of_photos_statement(None, [1], kinds='combine')  # type: ignore[arg-type]
+        provenance_of_photos_statement(
+            fake_as(uuid.UUID, None), [1], kinds=fake_as(tuple, 'combine')
+        )
 
 
 @pytest.mark.asyncio
@@ -111,5 +114,7 @@ async def test_a_photo_without_a_content_hash_refuses_the_page(
 async def test_a_record_without_a_database_identity_refuses() -> None:
     record = SimpleNamespace(id=None, slug='alpha')
     with pytest.raises(CombineSourceError) as caught:
-        await source.read_page(record, after=0, limit=10, include='all', with_vectors=False)  # type: ignore[arg-type]
+        await source.read_page(
+            fake_as(ProjectRecord, record), after=0, limit=10, include='all', with_vectors=False
+        )
     assert caught.value.code == 'combine_source_unbound'

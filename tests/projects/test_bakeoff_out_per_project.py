@@ -12,9 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.config.curation import CurationConfig
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import DEFAULT_SLUG, new_project_record
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -90,7 +92,7 @@ def test_export_prune_after_write_pins_the_projects_own_training_run(
     oldest = export_path(exports_key(names[0]))
     monkeypatch.setattr(export_retention, '_run_export_dirs', lambda: {str(oldest)})
     config = SimpleNamespace(export_keep_last=1)
-    prune_exports_after_write(config)  # type: ignore[arg-type]
+    prune_exports_after_write(fake_as(CurationConfig, config))
     assert oldest.is_dir(), 'pruned an export a training run still uses'
     assert not export_path(exports_key(names[1])).exists()
 

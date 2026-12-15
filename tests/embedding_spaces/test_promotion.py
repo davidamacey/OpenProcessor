@@ -15,11 +15,12 @@ from typing import Any
 import pytest
 
 from src.config.project_context import ProjectNotBoundError, bind_project
+from src.config.projects import ProjectRecord
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import flip, promotion
 from src.services.jobs.service import Outbox
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, TARGETS, pe_primaries, space
 
 
@@ -97,7 +98,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
 
 def _bound(project: uuid.UUID = PROJECT) -> Any:
-    return bind_project(SimpleNamespace(id=project, slug='lib'))  # type: ignore[arg-type]
+    return bind_project(fake_as(ProjectRecord, SimpleNamespace(id=project, slug='lib')))
 
 
 async def _promote(*, retire_previous: bool = True, keys: Any = KEYS) -> list[flip.FlipResult]:

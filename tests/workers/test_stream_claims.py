@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import NoReturn
 
 import pytest
 from fixtures.job_rows import make_project, sql
@@ -186,10 +187,10 @@ async def test_without_the_database_the_held_claims_last_until_the_fence_then_no
     worker = replica('w1', ttl_s=120, margin_s=30, pass_every_s=15, clock=lambda: clock['now'])
     assert len(await worker.refresh(offered)) == 2
 
-    def down() -> None:
+    def down() -> NoReturn:
         raise OperationalError('select 1', {}, OSError('database is down'))
 
-    worker.session_factory = down  # type: ignore[assignment]
+    worker.session_factory = down
     clock['now'] = 20.0
     assert len(await worker.refresh(offered)) == 2  # young enough: keep serving what is held
     clock['now'] = 95.0

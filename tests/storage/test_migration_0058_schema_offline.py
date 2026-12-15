@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from sqlalchemy.schema import DefaultClause
 
 from src.db.migrations.schema_0058 import changes
 from src.db.migrations.schema_0058.put_box_text_0057 import PUT_BOX_TEXT_0057
@@ -155,7 +156,8 @@ def test_the_share_switch_is_a_false_default_on_the_three_share_tables() -> None
     for model in (AlbumShare, ShareLink, PartnerShare):
         column = cast('Table', model.__table__).columns['include_plate_text']
         assert not column.nullable
-        assert str(column.server_default.arg) == 'false'  # type: ignore[union-attr]
+        assert isinstance(column.server_default, DefaultClause)
+        assert str(column.server_default.arg) == 'false'
 
 
 def test_the_downgrade_drops_what_the_upgrade_made_and_puts_the_first_writer_back() -> None:

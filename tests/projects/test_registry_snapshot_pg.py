@@ -76,7 +76,9 @@ async def test_a_transitional_status_is_confirmed_against_the_row(pg_registry: A
     await _create('building-now', status='building')
     registry = ProjectRegistry()
     await registry.ensure_fresh()
-    assert registry.get('building-now').status == 'building'  # type: ignore[union-attr]
+    building = registry.get('building-now')
+    assert building is not None
+    assert building.status == 'building'
     # the counter is not bumped by a raw status write, so only the confirm read can see it
     from sqlalchemy import update
 
@@ -86,7 +88,9 @@ async def test_a_transitional_status_is_confirmed_against_the_row(pg_registry: A
         await session.execute(
             update(Project).where(Project.slug == 'building-now').values(status='active')
         )
-    assert registry.get('building-now').status == 'building'  # type: ignore[union-attr]
+    stale = registry.get('building-now')
+    assert stale is not None
+    assert stale.status == 'building'
     confirmed = await registry.lookup('building-now')
     assert confirmed is not None
     assert confirmed.status == 'active'

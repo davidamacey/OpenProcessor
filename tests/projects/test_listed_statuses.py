@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.services.projects import listing
 
 
-def _listed(**kw: object) -> tuple[str, ...]:
-    args: dict[str, object] = {'include_archived': False, 'selectable': False, 'status': None}
-    return listing.listed_statuses(**{**args, **kw})  # type: ignore[arg-type]
+def _listed(**kw: Any) -> tuple[str, ...]:
+    args: dict[str, Any] = {'include_archived': False, 'selectable': False, 'status': None}
+    return listing.listed_statuses(**{**args, **kw})
 
 
 def test_an_unknown_status_is_refused_not_an_empty_list() -> None:
