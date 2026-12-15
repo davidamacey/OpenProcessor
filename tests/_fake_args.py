@@ -25,3 +25,8 @@ def fake_session(value: Any = None) -> AsyncSession:
 def fake_job_context(value: Any) -> JobContext:
     """``value``, a fake of the context a job function takes, as that context."""
     return cast('JobContext', value)
+
+
+def fake_as[T](kind: type[T], value: object) -> T:
+    """``value``, a stand-in object or ``None``, as the ``kind`` a function under test declares (``fake_as(Path, None)``)."""
+    return cast('T', value)

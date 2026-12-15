@@ -18,48 +18,48 @@ frontend/e2e/live/test_ui_label_train.py	1	ui label train: skips when: pytest.sk
 frontend/e2e/stubbed/library/test_video_on_map.py	1	video on map: skips when: MediaSource.isTypeSupported("video/mp4; codecs=avc1.640028") is false in this browser build (no H.264): run wi
 phone/ios/CropwrightUITests/HDR/HdrUITests.swift	1	HdrUITests: skip site of swift test
 phone/ios/CropwrightUITests/HDR/LiveTextUITests.swift	1	LiveTextUITests: skip site of swift test
-tests/bench/test_eval_api_exif.py	1	eval api exif: skips when: exiftool is not installed
-tests/bench/test_library_eval_video.py	2	library eval video: skips when: needs the ffmpeg CLI on the PATH; needs the ffprobe CLI on the PATH; webvtt
-tests/bench/test_library_eval_video_poster.py	4	library eval video poster: skips when: needs the ffmpeg CLI on the PATH; numpy; PIL.Image
-tests/bench/test_sqlaudit_load_plan.py	1	sqlaudit load plan: skips when: locust is a bench-only package (requirements-bench.txt)
-tests/codegen/test_cargo_affected.py	1	cargo affected: skips when: no cargo toolchain on this host
-tests/codegen/test_check_duplication.py	1	check duplication: skips when: frontend npm ci not run
-tests/codegen/test_check_frontend_complexity.py	1	check frontend complexity: skips when: frontend npm ci not run
-tests/compose/test_app_member_env.py	1	app member env: skips when: docker CLI not installed
-tests/compose/test_app_run_script_inputs.py	1	app run script inputs: skips when: docker CLI not installed
-tests/compose/test_db_secret_mounts.py	2	db secret mounts: skips when: docker CLI not installed
-tests/compose/test_harness_s3_overlay.py	1	harness s3 overlay: skips when: docker CLI not installed
-tests/compose/test_home_overlay.py	1	home overlay: skips when: docker CLI not installed
-tests/compose/test_images_build_and_overlays.py	3	images build and overlays: skips when: no docker CLI; no make; docker compose plugin unavailable
-tests/compose/test_init_process.py	1	init process: skips when: docker CLI not installed
-tests/compose/test_local_s3_profile.py	1	local s3 profile: skips when: docker CLI not installed
-tests/compose/test_overlay_render.py	2	overlay render: skips when: docker CLI not installed; docker compose plugin unavailable
-tests/compose/test_scale_render.py	1	scale render: skips when: docker CLI not installed
-tests/compose/test_vlm_service_command.py	2	vlm service command: skips when: no docker CLI; docker compose plugin unavailable
+tests/bench/test_eval_api_exif.py	1	eval api exif: needs the exiftool binary on the PATH; the round host has it, so tier py-offline (round cpu-a) runs it
+tests/bench/test_library_eval_video.py	2	needs the ffmpeg and ffprobe CLIs on the PATH; the round host has both, so tier py-offline (round cpu-a) runs it
+tests/bench/test_library_eval_video_poster.py	4	needs the ffmpeg CLI on the PATH, numpy and PIL; the round host and the test venv have them, so tier py-offline (round cpu-a) runs it
+tests/bench/test_sqlaudit_load_plan.py	1	needs locust, a bench-only package (requirements-bench.txt) the test venv lacks; NO tier installs it, so this test never runs in a round: reported to the coordinator
+tests/codegen/test_cargo_affected.py	1	needs the cargo toolchain on the PATH; the round host has it, so tier py-offline (round cpu-a) runs it
+tests/codegen/test_check_duplication.py	1	needs frontend/node_modules (jscpd, from npm ci in frontend/); the round host has it from the fe-unit install, so tier py-offline (round cpu-a) runs it
+tests/codegen/test_check_frontend_complexity.py	1	needs frontend/node_modules (from npm ci in frontend/); the round host has it from the fe-unit install, so tier py-offline (round cpu-a) runs it
+tests/compose/test_app_member_env.py	1	app member env: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_app_run_script_inputs.py	1	app run script inputs: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_db_secret_mounts.py	2	db secret mounts: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_harness_s3_overlay.py	1	harness s3 overlay: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_home_overlay.py	1	home overlay: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_images_build_and_overlays.py	3	needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips; also needs make
+tests/compose/test_init_process.py	1	init process: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_local_s3_profile.py	1	local s3 profile: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_overlay_render.py	2	overlay render: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_scale_render.py	1	scale render: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/compose/test_vlm_service_command.py	2	vlm service command: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
 tests/curation/test_export_dataset_golden.py	1	export dataset golden: skips when: golden regenerated
 tests/curation/test_region_eval_evaluate_golden.py	1	region eval evaluate golden: skips when: golden regenerated
 tests/db/test_field_presence_plans.py	1	field presence plans: skips when: the gate reads one project as it is
 tests/db/test_label_op_reads_plans.py	1	label op reads plans: skips when: the gate reads one project as it is
 tests/db/test_refresh_reads_plans.py	1	refresh reads plans: skips when: the gate reads one project as it is
-tests/deploy/test_helm_chart.py	1	helm chart: skips when: helm is not installed (the hook fails without it)
-tests/deploy/test_listings.py	1	listings: skips when: packer is not installed (the hook fails without it)
-tests/installer/test_compose_config_parse.py	2	compose config parse: skips when: docker CLI not installed; pytest.skip(f'docker compose config unavailable: {result.stderr[:200]}')
-tests/installer/test_data_dir.py	2	data dir: skips when: docker CLI not installed; docker compose plugin unavailable
-tests/installer/test_image_names.py	1	image names: skips when: needs the docker CLI
-tests/installer/test_model_cache_option.py	1	model cache option: skips when: root can write anywhere
+tests/deploy/test_helm_chart.py	1	needs the helm binary (the pre-commit hook fails without it); the round host has it, so tier py-offline (round cpu-a) runs it
+tests/deploy/test_listings.py	1	needs the packer binary (the pre-commit hook fails without it); the round host has it, so tier py-offline (round cpu-a) runs it
+tests/installer/test_compose_config_parse.py	2	needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips; the docker compose config call can also be unavailable
+tests/installer/test_data_dir.py	2	data dir: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/installer/test_image_names.py	1	image names: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/installer/test_model_cache_option.py	1	root can write anywhere, so a refused unwritable folder cannot be shown as uid 0; the round runs as a normal user, so tier py-offline (round cpu-a) runs it
 tests/library/test_render_clips.py	1	render clips: skips when: no ffmpeg on this host
 tests/library/test_render_graph_ffmpeg.py	1	render graph ffmpeg: skips when: no ffmpeg on this host
 tests/library/test_render_job.py	1	render job: skips when: no ffmpeg on this host
 tests/library/test_render_music.py	1	render music: skips when: needs ffmpeg and setpriv (the render image has both)
 tests/library/test_render_on_bucket.py	1	render on bucket: skips when: no ffmpeg on this host
 tests/library/test_storyboard_job.py	2	storyboard job: skips when: needs the ffmpeg CLI on the PATH
-tests/live/test_live_embedding_state.py	1	live embedding state: skips when: diverse ordering is not enabled on this harness
-tests/live/test_live_generic_detector.py	3	live generic detector: skips when: no region profile is active on this harness; no region rows seeded; pytest.skip(f'region edit refused on this harness: {r.status_code}')
-tests/live/test_live_served_facts.py	1	live served facts: skips when: projection disabled (OP_VIZ_PROJECTION_ENABLED unset)
-tests/research_scripts/test_bench3_overlay.py	2	bench3 overlay: skips when: pytest.mark.skipif(_tag_triton_command() is None, reason=f'tag {TAG} is not in t
-tests/research_scripts/test_scan_privlib_bursts.py	1	scan privlib bursts: skips when: exiftool is not installed
-tests/scripts/test_print_rules.py	2	print rules: skips when: no TrueType font on this host: pdfium cannot extract text without one
-tests/test_compose_gateway.py	1	compose gateway: skips when: docker CLI not installed
-tests/test_compose_ui_bind.py	1	compose ui bind: skips when: docker CLI not installed
-tests/test_job_kinds_contract.py	1	job kinds contract: skips when: an OP_JOB_* variable is set; the hook runs the generator with a clean env
-tests/test_monitoring_config.py	2	monitoring config: skips when: docker CLI not installed; docker compose plugin unavailable
+tests/live/test_live_embedding_state.py	1	guard for a harness without OP_SELECT_DIVERSE_ENABLED; docker/test/compose.yml sets it to 1, so tier py-live (round stack-live) runs the test
+tests/live/test_live_generic_detector.py	2	guards for a harness with no active region profile or no region rows; the live harness seeds both, so tier py-live (round stack-live) runs the tests
+tests/live/test_live_served_facts.py	1	guard for a harness without OP_VIZ_PROJECTION_ENABLED; docker/test/compose.yml sets it to 1, so tier py-live (round stack-live) runs the test
+tests/research_scripts/test_bench3_overlay.py	2	needs the local git tag baseline-python-before-rust (a shallow clone lacks it); the round runs in the full clone, so tier py-offline (round cpu-a) runs it
+tests/research_scripts/test_scan_privlib_bursts.py	1	scan privlib bursts: needs the exiftool binary on the PATH; the round host has it, so tier py-offline (round cpu-a) runs it
+tests/scripts/test_print_rules.py	2	needs a TrueType font file (DejaVu or Liberation) because pdfium cannot extract text without one; the round host has one, so tier py-offline (round cpu-a) runs it
+tests/test_compose_gateway.py	1	compose gateway: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/test_compose_ui_bind.py	1	compose ui bind: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/test_job_kinds_contract.py	1	skipped when an OP_JOB_* variable is set, since the contract is generated from a clean environment; the round sets none, so tier py-offline (round cpu-a) runs it
+tests/test_monitoring_config.py	2	monitoring config: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
