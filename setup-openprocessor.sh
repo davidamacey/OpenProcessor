@@ -4955,7 +4955,9 @@ EOF
         fi
 
         # --- .env: profiles, worker count, sources ----------------------------------------
-        local profiles=() t
+        # `export` runs model-export-worker on every install with the core tier and every footprint and layout, so a
+        # person can add their own detector on a library-only install too (owner decision, plan 22 PD-Q2 (b)).
+        local profiles=(export) t
         for t in $SELECTED_TIERS; do
             case "$t" in
                 curation | segmenter | vlm | cropwright | render) profiles+=("$t") ;;

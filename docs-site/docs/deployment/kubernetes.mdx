@@ -9,6 +9,8 @@ For a home or a single machine use the [installer](../getting-started/installer.
 
 :::note Status
 The chart is checked by rendering (`helm lint`, `helm template`, kubeconform) and by tests that compare it with the compose stack. It has not run on a cluster yet.
+
+Restarts of the frame engine are spaced by the kubelet's CrashLoopBackOff alone: the pod has no volume at `/tmp`, so the engine's own restart record starts empty after every restart ([back-off](../operations/frame-engine.mdx#restart-back-off)).
 :::
 
 ## What you need first

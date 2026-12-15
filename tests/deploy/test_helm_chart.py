@@ -231,6 +231,20 @@ def test_gpu_pods_request_the_device_plugin_resource() -> None:
     assert 'nvidia.com/gpu' not in cpu_only['resources']['limits']
 
 
+def test_the_frame_engine_keeps_no_volume_at_tmp() -> None:
+    """The engine's restart record is `/tmp/op-frame-engine-restart.json` (`restart.rs`, `RECORD_PATH`). Under
+    Kubernetes a restarted container gets a fresh writable layer, so the record is gone and the kubelet's
+    CrashLoopBackOff is the only back-off (decided 12 Dec 2026: no stacked back-off). A volume at `/tmp` would
+    keep the record across restarts and stack the engine's own delay on the kubelet's.
+
+    Docs: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#restart-policy ("Container restarts").
+    """
+    spec = pod_spec(named(render(), 'Deployment', f'{FULLNAME}-frame-engine'))
+    (engine,) = spec['containers']
+    mounts = [m['mountPath'] for m in engine.get('volumeMounts', [])]
+    assert not [m for m in mounts if m in ('/', '/tmp') or m.startswith('/tmp/')], mounts
+
+
 def test_gpu_resource_name_is_one_setting() -> None:
     docs = render('gpu.resource=amd.com/gpu')
     text = yaml.safe_dump(docs)

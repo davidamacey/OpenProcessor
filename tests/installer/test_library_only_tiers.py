@@ -53,7 +53,18 @@ def _profiles(shimmed: Shimmed) -> set[str]:
 def test_library_only_writes_no_project_profile(shimmed: Shimmed) -> None:
     done = configure(shimmed, tiers='core,cropwright,render')
     assert done.returncode == 0, done.stderr
-    assert _profiles(shimmed) == {'cropwright', 'render'}
+    assert _profiles(shimmed) == {'cropwright', 'render', 'export'}
+
+
+@pytest.mark.parametrize('footprint', ['tiny', 'small', 'standard'])
+def test_every_footprint_of_a_core_install_gets_the_export_worker(
+    shimmed: Shimmed, footprint: str
+) -> None:
+    """Owner decision 15 Dec 2026 (plan 22 PD-Q2 (b)): a library-only install on the smallest home footprint can
+    still add its own detector, so `model-export-worker` (compose profile `export`) runs on every footprint."""
+    done = configure(shimmed, '--footprint', footprint, tiers='core,cropwright,render')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'export' in _profiles(shimmed)
 
 
 def test_the_plan_names_what_a_library_only_install_leaves_off(shimmed: Shimmed) -> None:
@@ -95,14 +106,14 @@ def test_adding_the_project_tiers_later_keeps_the_data_and_removes_nothing(
 ) -> None:
     first = _install(shimmed, 'core,cropwright,render')
     assert first.returncode == 0, first.stderr[-1500:]
-    assert _profiles(shimmed) == {'cropwright', 'render'}
+    assert _profiles(shimmed) == {'cropwright', 'render', 'export'}
     keep = shimmed.root / 'inst' / 'data' / 'library-marker'
     keep.write_text('a photo that must survive\n')
     (shimmed.state / 'mutations.log').unlink(missing_ok=True)
 
     wider = _install(shimmed, WIDE)
     assert wider.returncode == 0, wider.stderr[-1500:]
-    assert _profiles(shimmed) == {'curation', 'vlm', 'training', 'cropwright', 'render'}
+    assert _profiles(shimmed) == {'curation', 'vlm', 'training', 'cropwright', 'render', 'export'}
     assert keep.read_text() == 'a photo that must survive\n'
     calls = shimmed.mutating_docker_calls()
     forbidden = (' down', ' rm ', 'volume rm', 'volume prune', ' system prune', ' stop')
@@ -113,7 +124,7 @@ def test_a_rerun_without_tiers_keeps_the_library_only_tiers(shimmed: Shimmed) ->
     assert _install(shimmed, 'core,cropwright,render').returncode == 0
     again = _install(shimmed, None)
     assert again.returncode == 0, again.stderr[-1500:]
-    assert _profiles(shimmed) == {'cropwright', 'render'}
+    assert _profiles(shimmed) == {'cropwright', 'render', 'export'}
 
 
 def _groups(bash, tiers: str, encoder: str = '') -> list[str]:
@@ -140,4 +151,4 @@ def test_mobileclip_is_installed_in_a_library_only_install(bash) -> None:
 def test_a_project_tier_still_brings_curation(shimmed: Shimmed) -> None:
     done = configure(shimmed, tiers='core,cropwright,vlm')
     assert done.returncode == 0, done.stderr
-    assert _profiles(shimmed) == {'curation', 'vlm', 'cropwright'}
+    assert _profiles(shimmed) == {'curation', 'vlm', 'cropwright', 'export'}

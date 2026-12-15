@@ -39,6 +39,7 @@ scripts/lib/segmenter_weights.sh
 scripts/lib/cropwright_access.sh
 scripts/lib/install_summary.sh
 scripts/lib/api_ready.sh
+scripts/lib/install_state.sh
 scripts/lib/setup_access.sh
 scripts/tls/make_self_signed.sh
 examples/vlm/catalog.tsv
