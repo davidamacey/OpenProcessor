@@ -1,11 +1,14 @@
 # Plan 15: plate reading as a task on photos and videos, the vehicles analyst view, "is a vehicle following me", and one privacy display setting for faces and plates
 
-**Scope change, 13 Dec 2026 (owner): vehicle following ("is a vehicle following me", PV6, its Following screen in PV9 and the
-`following_*` settings) is NOT part of 0.8.0.** It stays below as a local plan for a later release; every mention of
-following, `library_following`, `following_alerts` or PV6 in this file describes that later work, not this release. PV6
-does not run. The tables of 4.8 exist from PV0's migration but nothing writes them.
+**Scope of vehicle following ("is a vehicle following me": PV6, the Following screen of PV9, the following halves
+of PV7, the `following_*` settings): pending after 0.8.0.** Dropped from 0.8.0 on 13 Dec 2026, put back on 14 Dec, and
+held again the same day by the owner's answer to plan 21's question OQ11: following ships only together with the
+owner's staged follow drive (row W4), which comes after the release. It stays below as the plan of a later release;
+every mention of following, `library_following`, `following_alerts` or PV6 in this file describes that later work.
+The lane cards written for the 0.8.0 finish (F10 and F11 of plan 23) are kept whole in section 14, so nothing is lost.
+The tables of 4.8 exist from PV0's migration but nothing writes them; they stay (plan 24 card Q6 keeps them).
 
-Status: **open. Built: the plates and vehicles work, merged. Open: PV6 (vehicle following) and the following halves of PV7 and PV9, planned in plan 23 (F10 and F11).** Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
+Status: **plates and vehicles built and merged; vehicle following pending after 0.8.0** (PV6 and the following halves of PV7 and PV9; their lane cards are in section 14). Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
 `.claude/worktrees/int-v080`), from the owner's ask of 12 Dec; fix pass the same day after the independent review
 and the owner's answers (section 11), names re-checked at `5071fba776` (no `src/` change since `6bef0dc7a3`). Second
 amendment the same day from the owner's answers on shares and video (section 11, rows 9 and 10): everything that goes to
@@ -1650,3 +1653,91 @@ parameter page; Playwright browsers. Code re-read at `8584f17d16` for it: `src/s
 | O9 shares burned in (owner answer 9) | Everything a share sends is a burned copy: table `outbound_copies` keyed by item, privacy revision, styles and box revision; files under the `exports` kind; serving through `_pictures.send_picture`/`send_download` answers 409 `redaction_pending` (never the original, the `keep` download included); invalidation by key; sweep; erasure entry; share viewers draw nothing; PV8 moves to wave B2 and grows the picture half; PV7 keeps only the text gate and the in-app analyst | 0, 3, 4.2, 4.7, 4.9, 4.10, Q14 to Q17, PV0, PV7, PV8 |
 | O10 video burn-in and share video (owner answer 10) | Segment-only burn-in (split by the segment muxer at IDRs, dirty GOPs burned on NVDEC/NVENC with the source's parameters, concat demuxer over the job's own parts, `avc3` with in-band parameter sets), closed fallback list for full re-encode, per-frame boxes interpolated and padded in time, job `privacy_video_burn` on the `media_transcode` worker with idempotency and resume, keyed copy in the store, post-check before commit, verification and speed bar registered; share video routes and file rule; videos in share and library zips | 2, 3, 4.11, 4.12, Q18, Q19, PV11 to PV14, W8 to W11 |
 | O3 faces on/off (owner answer 3) | Accepted as written; no change | 4.2, 11 |
+
+---
+
+## 14. Pending after 0.8.0: the following lane cards (F10, F11)
+
+Written for the 0.8.0 finish in plan 23 on 14 Dec 2026 at `7df2d2306e` and moved here unchanged the same day when the
+owner held following (plan 21, OQ11). When following is picked up: re-check every name with `rg` (they were read at
+`7df2d2306e`), take the next free migration revision, rebase the files the cards own on the release that picks them up
+(F10 owned `scripts/codegen/export_api_contracts.py`, `src/routers/curation/__init__.py` and
+`src/services/library/settings.py`, which other lanes may have changed since), and run the owner's staged follow drive
+(W4) together with W1, W3 and W7 before the feature ships. The lane rules of plan 23 section 2 apply.
+
+### 14.1 F10 Vehicle following: the rule, the sweep, routes and settings [PV6 and PV7's following half, `vf-following`] (Sonnet, effort high; Opus review before merge: new job, privacy, rule)
+
+Design: [15_plates_vehicles_privacy_plan.md](15_plates_vehicles_privacy_plan.md)
+section 4.8 (tables, the rule, the camera's drives, look edges at scale, the sweep, the merge, routes) and card PV6;
+the redaction of alert covers and members from card PV7. The tables `following_alerts`, `following_alert_sightings`
+and `following_known` exist (migration `0082_privacy_and_video_reads`, models in `src/db/models/following.py`), with
+`ix_following_alerts_recent`, `ix_following_alerts_open`, `ix_following_alerts_text`, `ix_analysis_ledger_video_done`
+and `ix_video_object_tracks_seen` (`(project_id, start_utc, photo_key, track_no) WHERE start_utc IS NOT NULL`) [E,
+`engine/crates/op_db/schema/head.sql`]. Only `ix_video_still_boxes_parent`, which plan 15's Q6 also names, is not in
+`head.sql` [E]: the lane writes Q6, reads its plan, and adds that index in a migration (next free revision) only if the
+plan test needs it. It never re-adds an index that exists.
+
+- **Files it owns:** new `src/domain/following.py`, `src/domain/following_words.py`; `src/db/repos/following_alerts.py`
+  (Q6 to Q8, Q12, the merge, known; beside `delete_memberless_alerts`); `src/db/repos/video_track_vectors.py` (the
+  batch reader Q6v); new `src/services/library/following/{sweep,alerts,drives}.py`; new
+  `src/services/periodic/following_tick.py`; `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`,
+  `src/config/task_routes/periodic.py` (the tick, queue `periodic`); new `src/config/job_kinds/library_following.py`,
+  new `src/tasks/library_following.py`, new `src/config/task_routes/library_following.py` (the sweep task routed to
+  `TaskQueues.JOBS`, consumed by `jobs-worker` in every layout; the lane checks the queue lists of
+  `docker-compose.yml`, `docker-compose.home.yml` and `deploy/helm/openprocessor/templates/workers.yaml` and changes
+  none unless one lacks `jobs`), `src/tasks/app.py`, `src/config/job_kinds/__init__.py`,
+  `src/config/task_routes/__init__.py`; `scripts/codegen/export_api_contracts.py` (`LIBRARY_MODEL_MODULES` gains the
+  new schema module, so `contracts/ts/libraryWire.ts` carries the following types for F11); new `src/routers/curation/library_following.py`,
+  `src/routers/curation/__init__.py` (one import line); new `src/schemas/curation/library_following.py`;
+  `src/services/library/settings.py` (the `following_*` keys, bounds in `_checked`, the machine key
+  `following_swept_to`); `src/schemas/curation/library_create.py` (`LibrarySettings`, `LibrarySettingsPatch`);
+  `tests/curation/cross_project_leak/_route_bodies.py` (`alert_id`); the registries a new route and job touch
+  [U: `src/db/table_use.py` writer names, the endpoint catalogue, the access table in `src/routers/_access.py`];
+  the migration if Q6 needs one; `contracts/`; `docs-site/docs/guides/following.mdx` (new) and its entry in
+  `docs-site/sidebars.ts`.
+- **Names:** settings `following_enabled`, `following_min_minutes`, `following_min_km`, `following_min_episodes`,
+  `following_episode_gap_s`, `following_min_places`, `following_place_separation_m`, `following_min_turns`,
+  `following_look_similarity`, `following_text_max_edits`, `following_window_minutes`; job
+  `library_following_sweep`, exclusive group `library_following`; `VEHICLE_CLASSES` (`src/config/library_plates.py`);
+  `scipy.cluster.hierarchy.DisjointSet` (SciPy is pinned in `requirements.txt`); routes `GET {L}/following`,
+  `GET {L}/following/{alert_id}`, `PUT {L}/following/{alert_id}/review`, `GET {L}/following/known`,
+  `PUT {L}/following/known/{vehicle_id}`, `DELETE {L}/following/known/{vehicle_id}`; wire `FollowingAlert`;
+  `delete_memberless_alerts`, `VehicleSighting`.
+- **Read first and cite:** Celery beat docs (https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html); SciPy
+  `DisjointSet` (https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.DisjointSet.html); the
+  rapidfuzz `Levenshtein.distance` docs; NumPy `matmul` docs (the one 3,000 x 3,000 similarity product); PostgreSQL
+  docs on keyset paging (https://www.postgresql.org/docs/18/queries-limit.html).
+- **Red first:** plan 15 card PV6's `tests/domain/test_following.py` list (staged synthetic drive flagged; highway
+  neighbour without turns flagged only at `following_min_turns = 0`; two confident different plates never merge;
+  `ABD123` and `AB0123` both confident stay apart; a one-edit misread merges; a look-only group gets the look sentence;
+  a known plate never flags; front and rear clips form one drive and `path_m` counts each second once);
+  `tests/library/test_following_sweep.py` (late footage before the cursor is swept; plates read later re-sweep; a
+  dismissed alert stays dismissed when it grows; two sweeps give one alert; memberless alerts deleted; window split
+  above 20k tracks; look candidates capped at 3,000 and counted); redaction: an alert's cover and members follow the
+  in-app privacy action (no text while plates are hidden; `text` and `vehicle_id` null for a look alert);
+  `tests/db/test_following_plans.py` (Q6, Q6v, Q7, Q8, Q12) **pending wave run**. Synthetic data is right here: the rule
+  is geometry and counting; the quality claim is row W3.
+- **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, hooks on touched files.
+- **Standards:** the sweep is a Celery job on its routed queue (no `queue=` on the decorator), one transaction per
+  window, the cursor advanced after the write; settings bounded; a person's review state is never overwritten by the
+  sweep (lock rule); keyset lists; no per-track query (one statement per window, one matrix product).
+- **Done when:** tests green; the Opus review has no blocking finding.
+- **Pending wave run:** the DB plan tests; W1 (a GPS dashcam clip pair with plates on, owner's own clips, not
+  committed); W3 (look-similarity calibration on real vehicle tracks; the default `following_look_similarity` is set
+  from it); W7 timings. W4 (the owner's staged follow drive) comes first: following ships with it (plan 21, OQ11).
+
+### 14.2 F11 Vehicle following screen and settings section [PV9's following half, `vf-ui`] (Sonnet, effort medium; after F10 merges)
+
+- **Files it owns:** a Following screen in the library sidebar, a new route beside the vehicles analyst screen
+  `frontend/src/routes/p/[project]/library/vehicles/+page.svelte` [U: the lane finds the sidebar list from that
+  route's entry]: alert cards (cover, plate or "looks like", the
+  served `why` sentences, span, distance), the detail with the drive's path and sightings (reusing
+  `frontend/src/lib/components/library/vehicles/VehicleMap.svelte`), Dismiss and
+  "Known vehicle" actions; the settings section for the thresholds in library Settings [U: beside the other library
+  settings sections]; the client calls; vitest and stubbed e2e tests.
+- **Rules:** types from `contracts/ts/libraryWire.ts` (F10 adds them); served words and served bounds only; Lucide
+  icons, no emoji; `frontend/src/lib/components/privacy/RedactLayer.svelte` draws the served `redact` boxes on covers as on every other surface.
+- **Red first:** the list pages by the served cursor; Dismiss sends `expected` and shows the 409 sentence on a race;
+  a look alert shows no plate text; the settings form refuses out-of-bounds values with the server's words.
+- **Light checks:** `npm run check`, lint, vitest on touched files, the stubbed e2e files it adds.
+- **Pending wave run:** plan 15 row W6 (screens at desktop and 430 px, viewed) for Following.
