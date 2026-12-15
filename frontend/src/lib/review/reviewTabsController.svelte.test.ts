@@ -80,3 +80,28 @@ describe('Review opens the served default queue', () => {
     cleanup();
   });
 });
+
+describe('a Review link awaits its focused item', () => {
+  it('awaits and holds the item id when the URL focuses an item', () => {
+    const { ws } = fakeWs({
+      queue: 'check_machine',
+      focus: { kind: 'item', id: 'crop-7' },
+    });
+    const cleanup = $effect.root(() => {
+      const tabs = createReviewTabsController(ws);
+      expect(tabs.pendingCropId).toBe('crop-7');
+      expect(tabs.awaitingDeepLink).toBe(true);
+    });
+    cleanup();
+  });
+
+  it('does not await when the URL focuses nothing', () => {
+    const { ws } = fakeWs({ queue: 'check_machine', focus: null });
+    const cleanup = $effect.root(() => {
+      const tabs = createReviewTabsController(ws);
+      expect(tabs.pendingCropId).toBeNull();
+      expect(tabs.awaitingDeepLink).toBe(false);
+    });
+    cleanup();
+  });
+});

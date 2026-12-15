@@ -6,13 +6,13 @@
  * and an `awaitingDeepLink` state gates the keys and the rendered item until the target lands.
  *
  * Static source scan (no mount harness for a view this size): which pager call fires, and which
- * state gates the keybinding effect.
+ * state gates the keybinding effect. The seed of the gate is a behaviour test in
+ * reviewTabsController.svelte.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { reviewPageSource, reviewSource } from '$lib/testing/reviewPageSources';
 
 const loaderSrc = reviewSource('lib/review/reviewQueueLoader.svelte.ts');
-const tabsSrc = reviewSource('lib/review/reviewTabsController.svelte.ts');
 const keyboardSrc = reviewSource('lib/review/reviewKeyboard.svelte.ts');
 const viewSrc = reviewSource('lib/workspace/views/ReviewView.svelte');
 
@@ -40,12 +40,6 @@ describe('a Review link locates the focused item, not a paging scan', () => {
 });
 
 describe('awaitingDeepLink gates keybindings and rendering', () => {
-  it('seeds true only when the URL focuses an item', () => {
-    expect(tabsSrc).toMatch(
-      /let awaitingDeepLink = \$state<boolean>\(pendingCropId != null\);/,
-    );
-  });
-
   it('the queue-action keybinding $effect returns before registering anything while awaiting', () => {
     const idx = keyboardSrc.indexOf('$effect(() => {\n    // DQ-M7');
     expect(

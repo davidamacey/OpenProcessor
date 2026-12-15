@@ -24,14 +24,15 @@ export function createReviewTabsController(ws: WorkspaceController) {
   const activeTabEndpointId = $derived(queue ?? '');
 
   // The item a deep link asks for, read once at mount: Review rewrites `focus` as it advances.
-  let pendingCropId = $state<string | null>(
-    untrack(() => (ws.url.focus?.kind === 'item' ? ws.url.focus.id : null)),
+  const deepLinkCropId = untrack(() =>
+    ws.url.focus?.kind === 'item' ? ws.url.focus.id : null,
   );
+  let pendingCropId = $state<string | null>(deepLinkCropId);
   // True from mount until that item is located (or the attempt gives up). While true the keys
   // register nothing, so a keypress cannot act on whatever item #1 of the first page is.
-  let awaitingDeepLink = $state<boolean>(pendingCropId != null);
+  let awaitingDeepLink = $state<boolean>(deepLinkCropId != null);
 
-  const walksDetections = untrack(() => !queue && pendingCropId != null);
+  const walksDetections = untrack(() => !queue && deepLinkCropId != null);
   const defaultQueue = createReviewDefaultQueue(ws, () => queue, walksDetections);
 
   /** The queue-only filters this queue serves (region status, text, ...): every served spec the
