@@ -1,4 +1,4 @@
--- alembic revision: 0097_live_keys_active_jobs
+-- alembic revision: 0099_drop_unbuilt_research
 --
 -- PostgreSQL database dump
 --
@@ -192,25 +192,6 @@ CREATE FUNCTION public.claims_append_only() RETURNS trigger
           RETURN OLD;
         END IF;
         RAISE EXCEPTION 'claims_append_only: a claim is never changed or deleted (%)', TG_OP
-          USING ERRCODE = 'integrity_constraint_violation';
-      END $$;
-
-
---
--- Name: cluster_calibrations_immutable(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.cluster_calibrations_immutable() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-      BEGIN
-        IF TG_OP = 'DELETE' AND OLD.project_id IS NOT NULL AND (
-             NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = OLD.project_id)
-             OR op_project_delete_allows(OLD.project_id)) THEN
-          RETURN OLD;
-        END IF;
-        RAISE EXCEPTION 'cluster_calibration_immutable: a calibration is never changed or deleted'
           USING ERRCODE = 'integrity_constraint_violation';
       END $$;
 
@@ -2450,8 +2431,6 @@ CREATE TABLE public.assist_loop_runs (
     id uuid DEFAULT uuidv7() NOT NULL,
     project_id uuid NOT NULL,
     job_id uuid NOT NULL,
-    preset_config_id uuid,
-    preset_revision integer,
     request jsonb NOT NULL,
     strategy text NOT NULL,
     seed bigint NOT NULL,
@@ -2460,7 +2439,6 @@ CREATE TABLE public.assist_loop_runs (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by text NOT NULL,
     created_by_user_key bigint DEFAULT public.op_scope_user(),
-    CONSTRAINT ck_assist_loop_runs_preset_pair CHECK (((preset_config_id IS NULL) = (preset_revision IS NULL))),
     CONSTRAINT ck_assist_loop_runs_stop_reason CHECK ((stop_reason = ANY (ARRAY['done'::text, 'budget_crops'::text, 'budget_requests'::text, 'budget_tokens'::text, 'budget_time'::text, 'vlm_failed'::text]))),
     CONSTRAINT ck_assist_loop_runs_strategy CHECK ((strategy = 'cluster_sampled'::text))
 );
@@ -3033,7 +3011,6 @@ CREATE TABLE public.claims (
     subject_bbox real[],
     subject_machine_bbox real[],
     subject_frame smallint,
-    subject_key_hint bigint,
     withdraws_claim_id bigint,
     payload jsonb DEFAULT '{}'::jsonb NOT NULL,
     carried_actor_kind text,
@@ -3176,51 +3153,6 @@ ALTER TABLE ONLY public.cluster_activations FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: cluster_backend_validations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.cluster_backend_validations (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    method text NOT NULL,
-    backend_versions jsonb NOT NULL,
-    embedding_field text NOT NULL,
-    dataset_pin text NOT NULL,
-    ari_vs_cpu real NOT NULL,
-    purity_delta real NOT NULL,
-    graph_recall real,
-    passed boolean NOT NULL,
-    validated_at timestamp with time zone DEFAULT now() NOT NULL,
-    validated_by text NOT NULL
-);
-
-
---
--- Name: cluster_calibrations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.cluster_calibrations (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid NOT NULL,
-    target text NOT NULL,
-    level text NOT NULL,
-    embedding_field text NOT NULL,
-    embedding_model text NOT NULL,
-    preprocess_id text NOT NULL,
-    kind text NOT NULL,
-    fitted_on text NOT NULL,
-    body jsonb NOT NULL,
-    dev_metrics jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by text NOT NULL,
-    CONSTRAINT ck_cluster_calibrations_kind CHECK ((kind = 'assign_bands'::text)),
-    CONSTRAINT ck_cluster_calibrations_level CHECK ((level = ANY (ARRAY['class'::text, 'identity'::text, 'scene'::text]))),
-    CONSTRAINT ck_cluster_calibrations_target CHECK ((target = ANY (ARRAY['item'::text, 'region_box'::text, 'face'::text, 'image'::text])))
-);
-
-ALTER TABLE ONLY public.cluster_calibrations FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: cluster_identities; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3230,16 +3162,10 @@ CREATE TABLE public.cluster_identities (
     target text NOT NULL,
     level text NOT NULL,
     name text,
-    name_source text,
-    anchored_at timestamp with time zone,
-    anchored_by text,
-    promoted_class_id integer,
     first_partition_id uuid,
     last_partition_id uuid,
     revision bigint DEFAULT '1'::bigint NOT NULL,
-    CONSTRAINT ck_cluster_identities_anchored_pair CHECK (((anchored_at IS NULL) = (anchored_by IS NULL))),
     CONSTRAINT ck_cluster_identities_level CHECK ((level = ANY (ARRAY['class'::text, 'identity'::text]))),
-    CONSTRAINT ck_cluster_identities_name_source CHECK ((name_source = ANY (ARRAY['human'::text, 'import'::text, 'vlm'::text]))),
     CONSTRAINT ck_cluster_identities_target CHECK ((target = ANY (ARRAY['item'::text, 'region_box'::text, 'face'::text, 'image'::text])))
 );
 
@@ -3254,12 +3180,9 @@ CREATE TABLE public.cluster_memberships (
     partition_id uuid NOT NULL,
     project_id uuid NOT NULL,
     cluster_uid uuid,
-    state text NOT NULL,
     score real,
     margin real,
-    subject_key bigint NOT NULL,
-    CONSTRAINT ck_cluster_memberships_state CHECK ((state = ANY (ARRAY['assigned'::text, 'review'::text, 'unassigned'::text]))),
-    CONSTRAINT ck_cluster_memberships_unassigned_iff_no_cluster CHECK (((state = 'unassigned'::text) = (cluster_uid IS NULL)))
+    subject_key bigint NOT NULL
 );
 
 ALTER TABLE ONLY public.cluster_memberships FORCE ROW LEVEL SECURITY;
@@ -3282,7 +3205,6 @@ CREATE TABLE public.cluster_partitions (
     profile_config_id uuid,
     profile_revision integer,
     params jsonb NOT NULL,
-    calibration_id uuid,
     pool_filter jsonb NOT NULL,
     input_digest text NOT NULL,
     seed bigint NOT NULL,
@@ -3293,13 +3215,10 @@ CREATE TABLE public.cluster_partitions (
     status text NOT NULL,
     n_items integer,
     n_clusters integer,
-    n_review integer,
-    n_unassigned integer,
     metrics jsonb DEFAULT '{}'::jsonb NOT NULL,
     diff jsonb,
     stage_durations jsonb DEFAULT '{}'::jsonb NOT NULL,
     peak_rss_mb integer,
-    peak_vram_mb integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
     created_by text NOT NULL,
@@ -3360,7 +3279,6 @@ CREATE TABLE public.config_activation_events (
     reason text NOT NULL,
     at timestamp with time zone DEFAULT now() NOT NULL,
     by text NOT NULL,
-    by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_config_activation_events_reason CHECK ((reason = ANY (ARRAY['activate'::text, 'rollback'::text, 'clone'::text, 'upgrade'::text]))),
     CONSTRAINT ck_config_activation_events_to_pair CHECK (((to_config_id IS NULL) = (to_revision IS NULL)))
 );
@@ -3628,30 +3546,6 @@ ALTER TABLE public.detections ALTER COLUMN detection_key ADD GENERATED ALWAYS AS
     NO MAXVALUE
     CACHE 1
 );
-
-
---
--- Name: embedding_evaluation_runs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.embedding_evaluation_runs (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid NOT NULL,
-    job_id uuid,
-    baseline_space_id uuid NOT NULL,
-    candidate_space_id uuid NOT NULL,
-    protocol text NOT NULL,
-    sample_spec jsonb NOT NULL,
-    metrics jsonb NOT NULL,
-    verdict text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by text NOT NULL,
-    CONSTRAINT ck_embedding_evaluation_runs_distinct_spaces CHECK ((baseline_space_id <> candidate_space_id)),
-    CONSTRAINT ck_embedding_evaluation_runs_protocol CHECK ((protocol = ANY (ARRAY['label_consistency_v1'::text, 'query_set_v1'::text]))),
-    CONSTRAINT ck_embedding_evaluation_runs_verdict CHECK ((verdict = ANY (ARRAY['better'::text, 'tie'::text, 'worse'::text, 'inconclusive'::text])))
-);
-
-ALTER TABLE ONLY public.embedding_evaluation_runs FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -4303,7 +4197,6 @@ CREATE TABLE public.gpu_devices (
     gpu_uuid text NOT NULL,
     host text NOT NULL,
     nvml_index integer NOT NULL,
-    cuda_index integer,
     name text NOT NULL,
     compute_capability text NOT NULL,
     memory_total_mib integer NOT NULL,
@@ -5154,17 +5047,11 @@ CREATE TABLE public.model_engines (
     build_settings jsonb NOT NULL,
     build_stamp text NOT NULL,
     onnx_sha256 text,
-    engine_sha256 text,
     device_mib_measured integer,
     max_batch integer NOT NULL,
     opt_batch integer,
-    cuda_graphs boolean DEFAULT false NOT NULL,
-    parity_ref text,
-    parity_report_key text,
     trt_version text NOT NULL,
     gpu_arch text NOT NULL,
-    engine_storage_key text,
-    build_job_id uuid,
     status text NOT NULL,
     built_at timestamp with time zone,
     CONSTRAINT ck_model_engines_build_profile CHECK ((build_profile = ANY (ARRAY['default'::text, 'small'::text]))),
@@ -5453,7 +5340,6 @@ CREATE TABLE public.near_dup_runs (
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
     project_id uuid NOT NULL,
-    summaries_named_at timestamp with time zone,
     CONSTRAINT ck_near_dup_runs_building_unfinished CHECK (((status = 'building'::text) = (finished_at IS NULL))),
     CONSTRAINT ck_near_dup_runs_has_profile CHECK ((profile_config_id IS NOT NULL)),
     CONSTRAINT ck_near_dup_runs_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text]))),
@@ -7815,25 +7701,6 @@ ALTER TABLE ONLY public.training_runs FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: upgrade_runs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.upgrade_runs (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    from_version text NOT NULL,
-    to_version text NOT NULL,
-    step text NOT NULL,
-    status text NOT NULL,
-    source_fingerprint text NOT NULL,
-    report jsonb,
-    started_at timestamp with time zone DEFAULT now() NOT NULL,
-    finished_at timestamp with time zone,
-    CONSTRAINT ck_upgrade_runs_status CHECK ((status = ANY (ARRAY['running'::text, 'completed'::text, 'failed'::text]))),
-    CONSTRAINT ck_upgrade_runs_step CHECK ((step = ANY (ARRAY['export_bundle'::text, 'load'::text, 'verify'::text, 'delete_sources'::text])))
-);
-
-
---
 -- Name: user_group_members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8619,22 +8486,6 @@ ALTER TABLE ONLY public.cluster_activations
 
 
 --
--- Name: cluster_backend_validations pk_cluster_backend_validations; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.cluster_backend_validations
-    ADD CONSTRAINT pk_cluster_backend_validations PRIMARY KEY (id);
-
-
---
--- Name: cluster_calibrations pk_cluster_calibrations; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.cluster_calibrations
-    ADD CONSTRAINT pk_cluster_calibrations PRIMARY KEY (id);
-
-
---
 -- Name: cluster_identities pk_cluster_identities; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8776,14 +8627,6 @@ ALTER TABLE ONLY public.deployment_settings
 
 ALTER TABLE ONLY public.detections
     ADD CONSTRAINT pk_detections PRIMARY KEY (detection_key);
-
-
---
--- Name: embedding_evaluation_runs pk_embedding_evaluation_runs; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.embedding_evaluation_runs
-    ADD CONSTRAINT pk_embedding_evaluation_runs PRIMARY KEY (id);
 
 
 --
@@ -9995,14 +9838,6 @@ ALTER TABLE ONLY public.training_runs
 
 
 --
--- Name: upgrade_runs pk_upgrade_runs; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.upgrade_runs
-    ADD CONSTRAINT pk_upgrade_runs PRIMARY KEY (id);
-
-
---
 -- Name: user_group_members pk_user_group_members; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11048,13 +10883,6 @@ CREATE INDEX ix_assist_loop_reviews_label_op_id ON public.assist_loop_reviews US
 
 
 --
--- Name: ix_assist_loop_runs_preset_config_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_assist_loop_runs_preset_config_id ON public.assist_loop_runs USING btree (preset_config_id) WHERE (preset_config_id IS NOT NULL);
-
-
---
 -- Name: ix_assist_loop_runs_project; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11384,13 +11212,6 @@ CREATE INDEX ix_cluster_activations_serving_partition_id ON public.cluster_activ
 
 
 --
--- Name: ix_cluster_calibrations_project_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_cluster_calibrations_project_id ON public.cluster_calibrations USING btree (project_id);
-
-
---
 -- Name: ix_cluster_identities_first_partition_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11423,13 +11244,6 @@ CREATE INDEX ix_cluster_memberships_cluster ON public.cluster_memberships USING 
 --
 
 CREATE INDEX ix_cluster_memberships_score ON public.cluster_memberships USING btree (partition_id, score, subject_key);
-
-
---
--- Name: ix_cluster_partitions_calibration_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_cluster_partitions_calibration_id ON public.cluster_partitions USING btree (calibration_id) WHERE (calibration_id IS NOT NULL);
 
 
 --
@@ -11626,34 +11440,6 @@ CREATE INDEX ix_detections_project_id ON public.detections USING btree (project_
 --
 
 CREATE INDEX ix_detections_sharpness ON public.detections USING btree (project_id, analyser_id, blur_lap_var, item_key);
-
-
---
--- Name: ix_embedding_evaluation_runs_baseline_space_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_embedding_evaluation_runs_baseline_space_id ON public.embedding_evaluation_runs USING btree (baseline_space_id);
-
-
---
--- Name: ix_embedding_evaluation_runs_candidate_space_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_embedding_evaluation_runs_candidate_space_id ON public.embedding_evaluation_runs USING btree (candidate_space_id);
-
-
---
--- Name: ix_embedding_evaluation_runs_job_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_embedding_evaluation_runs_job_id ON public.embedding_evaluation_runs USING btree (job_id) WHERE (job_id IS NOT NULL);
-
-
---
--- Name: ix_embedding_evaluation_runs_project_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_embedding_evaluation_runs_project_id ON public.embedding_evaluation_runs USING btree (project_id);
 
 
 --
@@ -12613,13 +12399,6 @@ CREATE INDEX ix_memory_title_drafts_device_key ON public.memory_title_drafts USI
 --
 
 CREATE INDEX ix_memory_title_drafts_project_id ON public.memory_title_drafts USING btree (project_id);
-
-
---
--- Name: ix_model_engines_build_job_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_model_engines_build_job_id ON public.model_engines USING btree (build_job_id) WHERE (build_job_id IS NOT NULL);
 
 
 --
@@ -14198,13 +13977,6 @@ CREATE UNIQUE INDEX uq_smart_albums_calendar_event ON public.smart_albums USING 
 
 
 --
--- Name: uq_upgrade_step_done; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX uq_upgrade_step_done ON public.upgrade_runs USING btree (from_version, step) WHERE (status = 'completed'::text);
-
-
---
 -- Name: uq_user_groups_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14293,13 +14065,6 @@ CREATE TRIGGER audit_events_append_only BEFORE DELETE OR UPDATE ON public.audit_
 --
 
 CREATE TRIGGER claims_append_only BEFORE DELETE OR UPDATE ON public.claims FOR EACH ROW EXECUTE FUNCTION public.claims_append_only();
-
-
---
--- Name: cluster_calibrations cluster_calibrations_immutable; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER cluster_calibrations_immutable BEFORE DELETE OR UPDATE ON public.cluster_calibrations FOR EACH ROW EXECUTE FUNCTION public.cluster_calibrations_immutable();
 
 
 --
@@ -14985,14 +14750,6 @@ ALTER TABLE ONLY public.assist_loop_runs
 
 
 --
--- Name: assist_loop_runs fk_assist_loop_runs_preset; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.assist_loop_runs
-    ADD CONSTRAINT fk_assist_loop_runs_preset FOREIGN KEY (preset_config_id, preset_revision) REFERENCES public.config_revisions(config_id, revision);
-
-
---
 -- Name: assist_loop_runs fk_assist_loop_runs_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15361,14 +15118,6 @@ ALTER TABLE ONLY public.cluster_activations
 
 
 --
--- Name: cluster_calibrations fk_cluster_calibrations_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.cluster_calibrations
-    ADD CONSTRAINT fk_cluster_calibrations_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
 -- Name: cluster_identities fk_cluster_identities_first_partition; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15393,14 +15142,6 @@ ALTER TABLE ONLY public.cluster_identities
 
 
 --
--- Name: cluster_identities fk_cluster_identities_promoted_class; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.cluster_identities
-    ADD CONSTRAINT fk_cluster_identities_promoted_class FOREIGN KEY (project_id, promoted_class_id) REFERENCES public.project_classes(project_id, class_id);
-
-
---
 -- Name: cluster_memberships fk_cluster_memberships_partition_id_cluster_partitions; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15414,14 +15155,6 @@ ALTER TABLE ONLY public.cluster_memberships
 
 ALTER TABLE ONLY public.cluster_memberships
     ADD CONSTRAINT fk_cluster_memberships_partition_project FOREIGN KEY (partition_id, project_id) REFERENCES public.cluster_partitions(id, project_id) ON DELETE CASCADE;
-
-
---
--- Name: cluster_partitions fk_cluster_partitions_calibration_id_cluster_calibrations; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.cluster_partitions
-    ADD CONSTRAINT fk_cluster_partitions_calibration_id_cluster_calibrations FOREIGN KEY (calibration_id) REFERENCES public.cluster_calibrations(id);
 
 
 --
@@ -15486,14 +15219,6 @@ ALTER TABLE ONLY public.combine_sources
 
 ALTER TABLE ONLY public.combine_sources
     ADD CONSTRAINT fk_combine_sources_source_project_id_projects FOREIGN KEY (source_project_id) REFERENCES public.projects(id) ON DELETE SET NULL;
-
-
---
--- Name: config_activation_events fk_config_activation_events_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.config_activation_events
-    ADD CONSTRAINT fk_config_activation_events_by_user_key_users FOREIGN KEY (by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -15726,38 +15451,6 @@ ALTER TABLE ONLY public.detections
 
 ALTER TABLE ONLY public.detections
     ADD CONSTRAINT fk_detections_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: embedding_evaluation_runs fk_embedding_evaluation_runs_baseline_space; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.embedding_evaluation_runs
-    ADD CONSTRAINT fk_embedding_evaluation_runs_baseline_space FOREIGN KEY (baseline_space_id) REFERENCES public.embedding_spaces(id) ON DELETE CASCADE;
-
-
---
--- Name: embedding_evaluation_runs fk_embedding_evaluation_runs_candidate_space; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.embedding_evaluation_runs
-    ADD CONSTRAINT fk_embedding_evaluation_runs_candidate_space FOREIGN KEY (candidate_space_id) REFERENCES public.embedding_spaces(id) ON DELETE CASCADE;
-
-
---
--- Name: embedding_evaluation_runs fk_embedding_evaluation_runs_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.embedding_evaluation_runs
-    ADD CONSTRAINT fk_embedding_evaluation_runs_job_id_jobs FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
-
-
---
--- Name: embedding_evaluation_runs fk_embedding_evaluation_runs_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.embedding_evaluation_runs
-    ADD CONSTRAINT fk_embedding_evaluation_runs_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -16846,14 +16539,6 @@ ALTER TABLE ONLY public.memory_title_drafts
 
 ALTER TABLE ONLY public.memory_title_drafts
     ADD CONSTRAINT fk_memory_title_drafts_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: model_engines fk_model_engines_build_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.model_engines
-    ADD CONSTRAINT fk_model_engines_build_job_id_jobs FOREIGN KEY (build_job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
 
 
 --
@@ -18943,12 +18628,6 @@ ALTER TABLE public.cluster_activation_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cluster_activations ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: cluster_calibrations; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.cluster_calibrations ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: cluster_identities; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19043,12 +18722,6 @@ ALTER TABLE public.dataset_uploads ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.detections ENABLE ROW LEVEL SECURITY;
-
---
--- Name: embedding_evaluation_runs; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.embedding_evaluation_runs ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: embedding_reindex_runs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -19685,13 +19358,6 @@ CREATE POLICY p_cluster_activations_project ON public.cluster_activations USING 
 
 
 --
--- Name: cluster_calibrations p_cluster_calibrations_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_cluster_calibrations_project ON public.cluster_calibrations USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
 -- Name: cluster_identities p_cluster_identities_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -19813,13 +19479,6 @@ CREATE POLICY p_dataset_uploads_project ON public.dataset_uploads USING ((( SELE
 --
 
 CREATE POLICY p_detections_project ON public.detections USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
--- Name: embedding_evaluation_runs p_embedding_evaluation_runs_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_embedding_evaluation_runs_project ON public.embedding_evaluation_runs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
