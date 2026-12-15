@@ -73,6 +73,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_s3_combine | a | `ingest_project('s3cmbsrc')` plus its own combine target; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |
 | test_live_s3_library | a | `ingest_project('s3lib', kind='library')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |
 | test_live_s3_sources | a | `ingest_project('s3src')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`): marked `live_s3`, run by tier `py-live-s3` |
+| test_live_storage_move | a | a temporary folder moved into its own `storage-move-<id>/` key prefix of the harness bucket, removed at the end; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`): marked `live_s3`, run by tier `py-live-s3` |
 | test_live_search | a | module `ingest_project('search')` |
 | test_live_training_set_export | a | `ingest_project('tsexport')`; the export and its status are the project's own |
 | test_queue_delivery | a | own jobs and unique task ids; `compose logs` and `psql` are read-only (the filter is the id) |

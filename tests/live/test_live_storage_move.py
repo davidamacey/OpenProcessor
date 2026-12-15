@@ -1,0 +1,94 @@
+"""Live: ``scripts.storage.move`` copies a folder into the harness's S3 server and verifies it by content.
+
+The Python half of ``./openprocessor storage move`` (steps 2 to 4; the switch of an install is proven by the
+two-host run) over the throwaway MinIO of ``docker/test/compose.s3.yml``. The folder holds files of several
+sizes, one above boto3's multipart threshold (8 MiB), so a multipart object's metadata and bytes are read
+back from a real server. Everything lands under a key prefix of its own and is removed at the end. The module
+is marked ``live_s3`` (``_classes.NEEDS_S3_OVERLAY``) and run by tier ``py-live-s3``; tier ``py-live``
+deselects it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from scripts.storage.move import SHA256_METADATA, VerifyError, inventory, move_store
+from src.clients.storage.s3 import S3Store
+
+from ._s3_support import bucket_client
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+pytestmark = pytest.mark.live
+
+MULTIPART_THRESHOLD = 8 * 1024 * 1024
+SIZES = {
+    'projects/1/originals/ab/small': 1,
+    'projects/1/derived/crops/a.jpg': 100 * 1024,
+    'projects/1/originals/cd/large': MULTIPART_THRESHOLD + 1024 * 1024,
+}
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    root = tmp_path / 'store'
+    for key, size in SIZES.items():
+        path = root.joinpath(*key.split('/'))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(os.urandom(size))
+    return root
+
+
+@pytest.fixture
+def bucket_store(tmp_path: Path) -> Iterator[tuple[S3Store, Any, str, str]]:
+    client, bucket = bucket_client()
+    prefix = f'storage-move-{uuid.uuid4().hex[:8]}'
+    store = S3Store(client, bucket, tmp_path / 'scratch', prefix)
+    try:
+        yield store, client, bucket, prefix
+    finally:
+        store.delete_prefix('projects')
+
+
+def test_a_folder_of_several_sizes_moves_whole_and_a_rerun_copies_nothing(
+    folder: Path, bucket_store: tuple[S3Store, Any, str, str]
+) -> None:
+    store, client, bucket, prefix = bucket_store
+    switched: list[bool] = []
+
+    first = move_store(folder, store, dry_run=False, switch=lambda: switched.append(True))
+
+    assert (first.files, first.copied, first.verified, first.switched) == (3, 3, 3, True)
+    for item in inventory(folder).files:
+        head = client.head_object(Bucket=bucket, Key=f'{prefix}/{item.key}')
+        assert head['ContentLength'] == item.size
+        digest = hashlib.sha256(item.path.read_bytes()).hexdigest()
+        assert head['Metadata'][SHA256_METADATA] == digest
+
+    again = move_store(folder, store, dry_run=False, switch=lambda: switched.append(True))
+
+    assert (again.copied, again.already_there, again.verified) == (0, 3, 3)
+    assert switched == [True, True]
+
+
+def test_a_changed_object_in_the_bucket_fails_the_verify(
+    folder: Path, bucket_store: tuple[S3Store, Any, str, str]
+) -> None:
+    store, client, bucket, prefix = bucket_store
+    move_store(folder, store, dry_run=False, switch=lambda: None)
+    key = 'projects/1/derived/crops/a.jpg'
+    client.put_object(Bucket=bucket, Key=f'{prefix}/{key}', Body=os.urandom(SIZES[key]))
+
+    switched: list[bool] = []
+    with pytest.raises(VerifyError):
+        move_store(folder, store, dry_run=False, switch=lambda: switched.append(True))
+
+    assert switched == []
