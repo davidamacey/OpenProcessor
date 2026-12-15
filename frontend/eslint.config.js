@@ -23,8 +23,6 @@ export default ts.config(
       '.svelte-kit/',
       'node_modules/',
       'diagnostics/',
-      'static/',
-      'scripts/',
       // The stubbed e2e suite's own gitignored per-project venv
       // (scripts/run-e2e.mjs) — vendors Playwright's driver JS. Once it
       // exists on disk (after running `npm run test:e2e` once), `npm run

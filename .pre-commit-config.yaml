@@ -386,7 +386,7 @@ repos:
         name: frontend eslint (staged files)
         entry: bash -c 'cd frontend && h=$(sha256sum package-lock.json | cut -c1-16) && exec node_modules/.bin/eslint --no-warn-ignored --cache --cache-strategy content --cache-location ".cache/eslint/$h/" "${@#frontend/}"' --
         language: system
-        files: ^frontend/.*\.(js|ts|svelte)$
+        files: ^frontend/.*\.(js|mjs|ts|svelte)$
       # knip is whole-project (a file is unused only relative to every entry point), so
       # it takes no filenames and runs whenever frontend source, config or deps change.
       # `svelte-kit sync` first: it writes node_modules/$app/tsconfig.json, which
