@@ -164,7 +164,6 @@ _.assign.forget_prototypes  # src/services/clustering/assign.py; resets the prot
 _.engine.dispose_inherited_engines  # src/db/engine.py; src/tasks/runtime/gpu_app.py reads it off sys.modules['src.db.engine'] (no import, so a parent that never opened a database loads nothing)
 _.region_rejection.REJECTION_REASON_KINDS  # src/config/region_rejection.py; the closed list tests/curation/test_region_vocabulary.py compares with the vocabulary (contract table)
 _.access.SESSION_STATES  # src/domain/access.py; tests/domain/test_account_words.py checks that every state has a served word (contract table)
-_.assist_loop_metrics.loop_metrics  # src/domain/assist_loop_metrics.py; plan 23 wires it into the loop screen; tests/domain/test_assist_loop_events.py pins it
 _.memory_titles.VARIANTS  # src/domain/memory_titles.py; tests/domain/test_memory_titles.py checks the variant count of every title (contract table)
 _.phone_words.REFUSAL_CODES  # src/domain/phone_words.py; tests/schemas/test_phone_wire.py checks it against the wire refusals (contract table)
 _.processing_choice.PRESETS  # src/domain/processing_choice.py; tests/test_processing_choice.py walks every preset (contract table)

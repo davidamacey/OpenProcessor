@@ -31,8 +31,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'assist_loop_reviews': (
-        'none: the review queue of card F14 (issue #512) is not built yet (kept for it, Q6)',
-        'none: the review queue and metrics routes of card F14; the blind-audit CHECK is pinned by tests',
+        'the loop review route (POST .../review: a person verifies or blind-audits a machine label)',
+        'the loop review and metrics routes (the queues skip decided labels; the metrics sum the rows)',
         'W2.1',
     ),
     'assist_loop_runs': (

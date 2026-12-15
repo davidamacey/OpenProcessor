@@ -57,11 +57,9 @@ _WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 
 # Plan 24 card Q6, as the coordinator decided its drop list: what a planned 0.8.0 feature reads, kept for it.
 _FOLLOWING = 'vehicle following (plan 15 section 4.8, card F10, on hold): the sweep and the routes'
-_ASSIST_REVIEWS = 'assist-loop review queue and metrics (card F14, issue #512): the review routes write and read it'
 _PLATE_KEYS = 'look-alike plate search on video stills (plan 15 section 4.6, card PV5)'
 
 PENDING_FEATURE: dict[str, str] = {
-    'assist_loop_reviews': _ASSIST_REVIEWS,
     'following_alerts.alert_id': _FOLLOWING,
     'following_alerts.cover_still_box_key': _FOLLOWING,
     'following_alerts.first_utc': _FOLLOWING,

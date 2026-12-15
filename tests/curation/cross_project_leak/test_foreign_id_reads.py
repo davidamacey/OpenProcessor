@@ -38,6 +38,8 @@ def _routes(owner: str, ids: dict[str, str]) -> dict[str, dict[str, str]]:
         f'/crops/{crop_wire_id(owner, 1)}/preview': {},
         f'/assist/loops/{loop}': {},
         f'/assist/loops/{loop}/nodes': {},
+        f'/assist/loops/{loop}/review': {'queue': 'blind_audit'},
+        f'/assist/loops/{loop}/metrics': {},
         f'/assist/runs/{run}': {},
         f'/bakeoff/status/{bakeoff}': {},
         f'/bakeoff/matrix/{bakeoff}': {},

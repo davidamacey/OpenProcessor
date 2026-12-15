@@ -12,9 +12,12 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY, UUID as PG_UUID
 
 from src.db.repos.assist_loop import assert_fenced, seed_budgets
+from src.db.repos.selection_reads import CLASS_LOCKED
+from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
 
 
 if TYPE_CHECKING:
@@ -100,6 +103,40 @@ class SelectionRow:
     node_path: str | None
     iteration: int
     draw_rank: int
+
+
+@dataclass(frozen=True)
+class MachineLabel:
+    """One label the loop wrote or proposed, as the review queues read it."""
+
+    item_id: str
+    machine_class: str
+    source: str
+    """``propagated`` (a node's class written onto the item) or ``direct`` (the VLM's own answer
+    about a sampled item)."""
+    node_size: int
+    agreement: float
+    class_size: int = 0
+    """The largest propagated node of the label's class (classes are served biggest first)."""
+    sort_key: str = ''
+    """The seeded hash that orders the random share (verify) or the sample (blind audit)."""
+
+
+@dataclass(frozen=True)
+class PriorityAfter:
+    """The key of the last priority row served: the keyset the next page resumes after."""
+
+    class_size_neg: int
+    machine_class: str
+    node_size_neg: int
+    agreement: float
+    item_id: str
+
+
+@dataclass(frozen=True)
+class RandomAfter:
+    sort_key: str
+    item_id: str
 
 
 @dataclass(frozen=True)
@@ -439,6 +476,252 @@ def proposals(session: Session, run_id: uuid.UUID, *, role: str | None = None) -
         {'run': run_id, 'role': role},
     ).all()
     return [ProposalRow(*row) for row in rows]
+
+
+# ---------------------------------------------------------------- machine labels for review
+#
+# The labels a run wrote or proposed: the items carrying an ``assist_propagated`` opinion of one of
+# its nodes' operations (read through ``ix_class_opinions_op``), and the sampled items the VLM
+# answered with a class. The two sets are disjoint (a propagation skips every item the node has an
+# answer for). Item ids are the wire form (32 hex digits) so they compare with the review rows.
+
+_MACHINE = (
+    'machine AS ('
+    "SELECT replace(i.crop_id::text, '-', '') AS item_id, i.item_key, n.class_name AS machine_class, "
+    "'propagated' AS source, n.items_propagated AS node_size, "
+    'CASE WHEN n.answered > 0 THEN n.agree::float8 / n.answered ELSE 1.0::float8 END AS agreement '
+    'FROM assist_loop_nodes n '
+    "JOIN class_opinions o ON o.op_id = n.label_op_id AND o.source = 'assist_propagated' "
+    'JOIN items i ON i.item_key = o.item_key '
+    'WHERE n.run_id = :run AND n.label_op_id IS NOT NULL AND n.class_name IS NOT NULL{ids} '
+    'UNION ALL '
+    "SELECT p.item_id, i.item_key, p.class_name, 'direct', 0, 1.0::float8 "
+    'FROM assist_loop_proposals p '
+    'JOIN items i ON i.project_id = :project AND i.crop_id = CAST(p.item_id AS uuid) '
+    "WHERE p.run_id = :run AND p.role = 'primary' AND p.outcome = 'answered' "
+    'AND p.class_name IS NOT NULL{ids})'
+)
+_NOT_REVIEWED = (
+    'NOT EXISTS (SELECT 1 FROM assist_loop_reviews r WHERE r.run_id = :run AND r.queue = :{queue} '
+    'AND r.item_id = m.item_id)'
+)
+# Verify queue: the labels no person has decided there and that are still the machine's (not a
+# person's, a validated import's or the holdout's class, not excluded). ``bucket`` is the item's
+# seeded 16-bit hash: under the cut it is in the random share. ``class_size`` ranks the classes by
+# their largest propagated node, so groups of one class are served biggest first.
+_VERIFY_PENDING = (
+    'sized AS (SELECT machine_class, max(node_size) AS class_size FROM machine GROUP BY machine_class), '  # nosec B608 - fixed fragments
+    'pending AS ('
+    'SELECT m.item_id, m.machine_class, m.source, m.node_size, m.agreement, z.class_size, '
+    'get_byte(h.d, 0) * 256 + get_byte(h.d, 1) AS bucket '
+    'FROM machine m '
+    'JOIN sized z ON z.machine_class = m.machine_class '
+    'JOIN item_state s ON s.item_key = m.item_key AND s.project_id = :project '
+    "CROSS JOIN LATERAL (SELECT decode(substr(md5(:flag_salt || m.item_id), 1, 4), 'hex') AS d) h "
+    f'WHERE NOT s.excluded AND NOT {CLASS_LOCKED} AND '
+    + _NOT_REVIEWED.format(queue='verify_queue')
+    + ')'
+)
+# Blind audit: the first ``:sample`` labels by the seeded hash, whatever their state now (so the
+# sample does not move when a label is decided or locked), less the decided and the no-longer-machine.
+_BLIND_PENDING = (
+    'blind_pending AS ('  # nosec B608 - fixed fragments
+    'SELECT m.item_id, m.hk FROM ('
+    'SELECT item_id, item_key, md5(:blind_salt || item_id) AS hk FROM machine '
+    'ORDER BY hk, item_id LIMIT :sample) m '
+    'JOIN item_state s ON s.item_key = m.item_key AND s.project_id = :project '
+    f'WHERE NOT s.excluded AND NOT {CLASS_LOCKED} AND '
+    + _NOT_REVIEWED.format(queue='blind_queue')
+    + ')'
+)
+
+
+def _machine(*, only_ids: bool = False) -> str:
+    return _MACHINE.format(ids=' AND i.crop_id = ANY(:ids)' if only_ids else '')
+
+
+def _common(run_id: uuid.UUID, project_id: uuid.UUID) -> dict[str, Any]:
+    return {
+        'run': run_id,
+        'project': project_id,
+        'sel_import': LABEL_IMPORT_CLASS_SOURCE,
+        'verify_queue': 'verify',
+        'blind_queue': 'blind_audit',
+    }
+
+
+def machine_count(session: Session, run_id: uuid.UUID, project_id: uuid.UUID) -> int:
+    """Labels the run wrote or proposed (what the blind-audit sample is one percent of)."""
+    sql = f'WITH {_machine()} SELECT count(*) FROM machine'  # nosec B608 - fixed fragments
+    return int(session.execute(text(sql), {'run': run_id, 'project': project_id}).scalar_one())
+
+
+def machine_facts(
+    session: Session, run_id: uuid.UUID, project_id: uuid.UUID, crop_ids: Sequence[uuid.UUID]
+) -> dict[str, tuple[str, str]]:
+    """``{item id: (source, machine class)}`` of the ids that are labels of this run."""
+    sql = f'WITH {_machine(only_ids=True)} SELECT item_id, source, machine_class FROM machine'  # nosec B608
+    stmt = text(sql).bindparams(bindparam('ids', type_=ARRAY(PG_UUID(as_uuid=True))))
+    rows = session.execute(
+        stmt, {'run': run_id, 'project': project_id, 'ids': list(crop_ids)}
+    ).all()
+    return {r.item_id: (r.source, r.machine_class) for r in rows}
+
+
+def _after(columns: tuple[str, ...], bounds: tuple[str, ...]) -> str:
+    """The keyset condition "the row sorts after ``bounds``" over ascending ``columns``, written as nested
+    comparisons (``a > :a OR (a = :a AND b > :b)``) because a row comparison keeps the planner from an index
+    under row-level security (docs/performance/rls_and_query_plans.md)."""
+    column, bound = columns[0], bounds[0]
+    if len(columns) == 1:
+        return f'{column} > {bound}'
+    return f'({column} > {bound} OR ({column} = {bound} AND {_after(columns[1:], bounds[1:])}))'
+
+
+_VERIFY_PAGE = (
+    f'WITH {{machine}}, {_VERIFY_PENDING} '  # nosec B608 - fixed fragments
+    "(SELECT 'priority' AS stream, item_id, machine_class, source, node_size, agreement, "
+    "class_size, '' AS hk FROM pending WHERE bucket >= :cut AND (NOT CAST(:p_on AS boolean) OR "
+    + _after(
+        ('-class_size', 'machine_class', '-node_size', 'agreement', 'item_id'),
+        (
+            'CAST(:p_class_size AS integer)',
+            'CAST(:p_class AS text)',
+            'CAST(:p_size AS integer)',
+            'CAST(:p_agree AS float8)',
+            'CAST(:p_item AS text)',
+        ),
+    )
+    + ') '
+    'ORDER BY -class_size, machine_class, -node_size, agreement, item_id LIMIT :n) '
+    'UNION ALL '
+    "(SELECT 'random', item_id, machine_class, source, node_size, agreement, class_size, "
+    'md5(:order_salt || item_id) AS hk FROM pending WHERE bucket < :cut AND '
+    '(NOT CAST(:r_on AS boolean) OR '
+    + _after(
+        ('md5(:order_salt || item_id)', 'item_id'),
+        ('CAST(:r_hash AS text)', 'CAST(:r_item AS text)'),
+    )
+    + ') ORDER BY hk, item_id LIMIT :n_random)'
+)
+
+
+def verify_rows(
+    session: Session,
+    run_id: uuid.UUID,
+    project_id: uuid.UUID,
+    *,
+    flag_salt: str,
+    order_salt: str,
+    cut: int,
+    limit: int,
+    random_limit: int,
+    after_priority: PriorityAfter | None,
+    after_random: RandomAfter | None,
+) -> tuple[list[MachineLabel], list[MachineLabel]]:
+    """One page of the verify queue in one statement: up to ``limit`` priority rows (class groups,
+    largest node first, least agreeing first) and ``random_limit`` rows of the seeded random share,
+    each after its own keyset. Only labels still the machine's and undecided in this queue."""
+    stmt = text(_VERIFY_PAGE.format(machine=_machine()))
+    p, r = after_priority, after_random
+    rows = session.execute(
+        stmt,
+        {
+            **_common(run_id, project_id),
+            'flag_salt': flag_salt,
+            'order_salt': order_salt,
+            'cut': cut,
+            'n': limit,
+            'n_random': random_limit,
+            'p_on': p is not None,
+            'p_class_size': p.class_size_neg if p else 0,
+            'p_class': p.machine_class if p else '',
+            'p_size': p.node_size_neg if p else 0,
+            'p_agree': p.agreement if p else 0.0,
+            'p_item': p.item_id if p else '',
+            'r_on': r is not None,
+            'r_hash': r.sort_key if r else '',
+            'r_item': r.item_id if r else '',
+        },
+    ).all()
+    out: dict[str, list[MachineLabel]] = {'priority': [], 'random': []}
+    for row in rows:
+        out[row.stream].append(
+            MachineLabel(
+                row.item_id,
+                row.machine_class,
+                row.source,
+                row.node_size,
+                row.agreement,
+                row.class_size,
+                row.hk,
+            )
+        )
+    return out['priority'], out['random']
+
+
+_BLIND_PAGE = (
+    f'WITH {{machine}}, {_BLIND_PENDING} '  # nosec B608 - fixed fragments
+    'SELECT item_id, hk FROM blind_pending WHERE NOT CAST(:on AS boolean) OR '
+    + _after(('hk', 'item_id'), ('CAST(:after_hash AS text)', 'CAST(:after_item AS text)'))
+    + ' ORDER BY hk, item_id LIMIT :n'
+)
+
+
+def blind_rows(
+    session: Session,
+    run_id: uuid.UUID,
+    project_id: uuid.UUID,
+    *,
+    salt: str,
+    sample: int,
+    limit: int,
+    after: RandomAfter | None,
+) -> list[RandomAfter]:
+    """One page of the blind-audit sample: the undecided ids of the first ``sample`` labels by the
+    seeded hash, in hash order. No class is read: the queue never shows one."""
+    rows = session.execute(
+        text(_BLIND_PAGE.format(machine=_machine())),
+        {
+            **_common(run_id, project_id),
+            'blind_salt': salt,
+            'sample': sample,
+            'n': limit,
+            'on': after is not None,
+            'after_hash': after.sort_key if after else '',
+            'after_item': after.item_id if after else '',
+        },
+    ).all()
+    return [RandomAfter(r.hk, r.item_id) for r in rows]
+
+
+_SIZES = (
+    f'WITH {{machine}}, {_VERIFY_PENDING}, {_BLIND_PENDING} '  # nosec B608 - fixed fragments
+    'SELECT (SELECT count(*) FROM pending) AS verify, '
+    '(SELECT count(*) FROM blind_pending) AS blind_audit'
+)
+
+
+def pending_sizes(
+    session: Session,
+    run_id: uuid.UUID,
+    project_id: uuid.UUID,
+    *,
+    flag_salt: str,
+    blind_salt: str,
+    sample: int,
+) -> tuple[int, int]:
+    """``(verify, blind audit)`` labels still waiting for a decision."""
+    row = session.execute(
+        text(_SIZES.format(machine=_machine())),
+        {
+            **_common(run_id, project_id),
+            'flag_salt': flag_salt,
+            'blind_salt': blind_salt,
+            'sample': sample,
+        },
+    ).one()
+    return int(row.verify), int(row.blind_audit)
 
 
 def prompt_history(session: Session, run_id: uuid.UUID, *, calls: int) -> list[float]:

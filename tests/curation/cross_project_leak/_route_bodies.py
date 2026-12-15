@@ -274,6 +274,18 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/assist/loops/{loop_id}/cancel'): {'json': {}},
         ('POST', '/assist/loops/{loop_id}/resume'): {'json': {}},
         ('POST', '/assist/loops/{loop_id}/rollback'): {'json': {'dry_run': False}},
+        ('POST', '/assist/loops/{loop_id}/review'): {
+            'json': {
+                'decisions': [
+                    {
+                        'item_id': wire(1),
+                        'queue': 'verify',
+                        'decision': 'skip',
+                        'served_at': '2026-01-01T00:00:00+00:00',
+                    }
+                ]
+            }
+        },
         ('POST', '/assist/runs/{run_id}/cancel'): {'json': {}},
         ('POST', '/assist/runs/{run_id}/apply'): {'json': {'class_name': 'x', 'dry_run': False}},
         ('POST', '/test_holdout/freeze'): {'json': {'percent': 10}},

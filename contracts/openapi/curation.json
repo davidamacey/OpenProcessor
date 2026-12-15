@@ -3394,6 +3394,87 @@
         "title": "AssistLoopList",
         "type": "object"
       },
+      "AssistLoopMetrics": {
+        "properties": {
+          "audit_agreement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The audit VLM's agreement with the loop's labels (the loop's own audit).",
+            "title": "Audit Agreement"
+          },
+          "items_labeled": {
+            "title": "Items Labeled",
+            "type": "integer"
+          },
+          "labels_per_hour": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Machine labels per wall-clock hour of the loop; null before it has run.",
+            "title": "Labels Per Hour"
+          },
+          "precision_vs_human": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrecisionVsHuman"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The loop labels against a person in the blind audit; null until one answer took a position."
+          },
+          "review_minutes_per_100_labels": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minutes of people reviewing per 100 labels produced; null with no review.",
+            "title": "Review Minutes Per 100 Labels"
+          },
+          "reviewed_items": {
+            "title": "Reviewed Items",
+            "type": "integer"
+          },
+          "vlm_crops_per_labeled_item": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlm Crops Per Labeled Item"
+          }
+        },
+        "required": [
+          "items_labeled",
+          "labels_per_hour",
+          "vlm_crops_per_labeled_item",
+          "audit_agreement",
+          "precision_vs_human",
+          "review_minutes_per_100_labels",
+          "reviewed_items"
+        ],
+        "title": "AssistLoopMetrics",
+        "type": "object"
+      },
       "AssistLoopRequest": {
         "additionalProperties": false,
         "properties": {
@@ -57092,6 +57173,41 @@
         "title": "PolicyPreviewClass",
         "type": "object"
       },
+      "PrecisionVsHuman": {
+        "properties": {
+          "agreed": {
+            "description": "Of those, the ones where the person named the machine class.",
+            "title": "Agreed",
+            "type": "integer"
+          },
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "n": {
+            "description": "Blind-audit answers that took a position (a class, or none fits).",
+            "title": "N",
+            "type": "integer"
+          },
+          "wilson_high": {
+            "title": "Wilson High",
+            "type": "number"
+          },
+          "wilson_low": {
+            "title": "Wilson Low",
+            "type": "number"
+          }
+        },
+        "required": [
+          "n",
+          "agreed",
+          "estimate",
+          "wilson_low",
+          "wilson_high"
+        ],
+        "title": "PrecisionVsHuman",
+        "type": "object"
+      },
       "PreflightCheck": {
         "description": "Single row in the preflight report.",
         "properties": {
@@ -71586,6 +71702,50 @@
         "title": "RetryDeadResult",
         "type": "object"
       },
+      "ReviewAnswer": {
+        "properties": {
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one label operation that wrote the accepted and corrected items (`POST /label_ops/{op_id}/undo` takes it back); null when nothing was written.",
+            "title": "Op Id"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "integer"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "repeated": {
+            "title": "Repeated",
+            "type": "integer"
+          },
+          "results": {
+            "description": "One per decision, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results",
+          "recorded",
+          "repeated",
+          "refused"
+        ],
+        "title": "ReviewAnswer",
+        "type": "object"
+      },
       "ReviewCounts": {
         "additionalProperties": false,
         "description": "``GET {L}/people/review_counts``: what waits for the person; each count equals the list it\nopens, with the same cap.",
@@ -71674,6 +71834,174 @@
           "unassigned_faces_unknown"
         ],
         "title": "ReviewCounts",
+        "type": "object"
+      },
+      "ReviewDecisionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionIn"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Decisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions"
+        ],
+        "title": "ReviewDecisionBody",
+        "type": "object"
+      },
+      "ReviewDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "active_ms": {
+            "anyOf": [
+              {
+                "maximum": 600000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds the person spent on the item with the screen in front of them; null when the client did not measure it (the server then uses the time since `served_at`).",
+            "title": "Active Ms"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required with `correct`; optional with a verify `accept` (it names the machine class, or another class, which then counts as a correction); absent otherwise.",
+            "title": "Class Name"
+          },
+          "decision": {
+            "description": "`accept` (verify: the machine class is right), `correct` (a class named in `class_name`; the only way to name a class in the blind audit), `reject` (no class fits), `skip` (cannot tell).",
+            "enum": [
+              "accept",
+              "correct",
+              "reject",
+              "skip"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "item_id": {
+            "description": "The crop id of a label served by the review queue.",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "queue": {
+            "enum": [
+              "verify",
+              "blind_audit"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "served_at": {
+            "description": "The item's `served_at`, sent back unchanged.",
+            "format": "date-time",
+            "title": "Served At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "queue",
+          "decision",
+          "served_at"
+        ],
+        "title": "ReviewDecisionIn",
+        "type": "object"
+      },
+      "ReviewDecisionResult": {
+        "properties": {
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The class written, as spelled in the registry.",
+            "title": "Class Name"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accept",
+                  "correct",
+                  "reject",
+                  "skip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decision as stored: a class that is the machine class is `accept`, any other `correct`.",
+            "title": "Decision"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "queue": {
+            "enum": [
+              "verify",
+              "blind_audit"
+            ],
+            "title": "Queue",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "item_locked",
+                  "not_a_label_of_this_loop",
+                  "class_not_in_registry"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`item_locked`: a person, a validated import or the holdout owns the class; it was not overwritten. `not_a_label_of_this_loop`: the item is no machine label of this loop (any more). `class_not_in_registry`: the class is not one of the project.",
+            "title": "Reason"
+          },
+          "status": {
+            "description": "`recorded` now, `repeated` (the stored decision stands; nothing was written), or `refused` (see `reason`).",
+            "enum": [
+              "recorded",
+              "repeated",
+              "refused"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "queue",
+          "status"
+        ],
+        "title": "ReviewDecisionResult",
         "type": "object"
       },
       "ReviewEmptyState": {
@@ -71822,6 +72150,61 @@
           "allows_unset"
         ],
         "title": "ReviewFilterSpec",
+        "type": "object"
+      },
+      "ReviewItem": {
+        "properties": {
+          "crop_id": {
+            "title": "Crop Id",
+            "type": "string"
+          },
+          "proposed_class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The class the machine gave the item. Always null in the blind audit, which never shows it.",
+            "title": "Proposed Class Name"
+          },
+          "served_at": {
+            "description": "When the server served the item (ISO 8601, UTC); send it back with the decision so the review time can be measured.",
+            "title": "Served At",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the machine label came about: written onto the cluster (`propagated`) or the VLM's own answer about a sampled item (`direct`). Null in the blind audit.",
+            "title": "Source"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served thumbnail of the crop; null for an item that is gone.",
+            "title": "Thumbnail Url"
+          }
+        },
+        "required": [
+          "crop_id",
+          "served_at"
+        ],
+        "title": "ReviewItem",
         "type": "object"
       },
       "ReviewItemDoc": {
@@ -73199,6 +73582,54 @@
         "title": "ReviewLocateResponse",
         "type": "object"
       },
+      "ReviewPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page.",
+            "title": "Next Cursor"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewQueueSizes"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What waits in each queue; served with the first page only."
+          },
+          "queue": {
+            "enum": [
+              "verify",
+              "blind_audit"
+            ],
+            "title": "Queue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue",
+          "items"
+        ],
+        "title": "ReviewPage",
+        "type": "object"
+      },
       "ReviewQueuePage": {
         "description": "``GET /review/{tab}``.",
         "properties": {
@@ -73295,6 +73726,26 @@
           "hidden"
         ],
         "title": "ReviewQueuePage",
+        "type": "object"
+      },
+      "ReviewQueueSizes": {
+        "properties": {
+          "blind_audit": {
+            "description": "Labels of the blind-audit sample not yet decided.",
+            "title": "Blind Audit",
+            "type": "integer"
+          },
+          "verify": {
+            "description": "Labels waiting in the verify queue.",
+            "title": "Verify",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verify",
+          "blind_audit"
+        ],
+        "title": "ReviewQueueSizes",
         "type": "object"
       },
       "ReviewTab": {
@@ -102861,6 +103312,58 @@
         ]
       }
     },
+    "/curation/projects/{project}/assist/loops/{loop_id}/metrics": {
+      "get": {
+        "description": "What the loop achieved: labels per hour, VLM crops per label, its audit agreement and, from\npeople's answers, its precision against a person (blind audit only) and the review minutes per\n100 labels.",
+        "operationId": "get_assist_loop_metrics_curation_projects__project__assist_loops__loop_id__metrics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loop_id",
+            "required": true,
+            "schema": {
+              "title": "Loop Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistLoopMetrics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Assist Loop Metrics",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
     "/curation/projects/{project}/assist/loops/{loop_id}/nodes": {
       "get": {
         "description": "The nodes of the loop's tree by level then path, with each node's vote distribution\nand decision (`review_*`, `stale` and `unvisited` nodes are the ones left for review).",
@@ -103174,6 +103677,163 @@
           }
         },
         "summary": "Resume Assist Loop",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/assist/loops/{loop_id}/review": {
+      "get": {
+        "description": "A page of the labels the loop wrote, for a person to check. `verify` shows each label with\nits class, grouped by class (the class with the largest propagated node first), with a seeded\n5 % random share mixed in; `blind_audit` is a seeded sample of at least 30 labels (about 1 %)\nthat never shows the class. Each item carries the `served_at` to send back with its decision.\nA labelled item that a person has since decided, or whose class a person owns, is not served.",
+        "operationId": "get_assist_loop_review_curation_projects__project__assist_loops__loop_id__review_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loop_id",
+            "required": true,
+            "schema": {
+              "title": "Loop Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`verify` or `blind_audit`.",
+            "in": "query",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "description": "`verify` or `blind_audit`.",
+              "enum": [
+                "verify",
+                "blind_audit"
+              ],
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Assist Loop Review",
+        "tags": [
+          "Curation"
+        ]
+      },
+      "post": {
+        "description": "Record 1 to 200 review decisions. Accepted and corrected items are written as one label\noperation (undo it with `POST /label_ops/{op_id}/undo`); an item whose class a person, a\nvalidated import or the holdout owns is refused per item with `item_locked` and not touched.\nA decision repeated for the same item and queue answers the stored one (`repeated`).",
+        "operationId": "decide_assist_loop_review_curation_projects__project__assist_loops__loop_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loop_id",
+            "required": true,
+            "schema": {
+              "title": "Loop Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Assist Loop Review",
         "tags": [
           "Curation"
         ]
