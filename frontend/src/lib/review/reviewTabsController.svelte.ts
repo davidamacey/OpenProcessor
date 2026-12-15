@@ -1,10 +1,10 @@
-import { untrack } from 'svelte';
 /**
  * The Review view's queue state. The queue is `ws.url.queue` (a served queue id, or none to walk
  * the Workspace query on `/crops`) and the item to land on is `ws.url.focus`; this writes neither.
  * It maps the queue to a slot tab when a slot reads it (the region queue), and reads the served
  * per-queue vocabulary: label, honoured filters and the queue-only filter values the URL carries.
  */
+import { untrack } from 'svelte';
 import { ITEM_FILTER_PARAMS } from '$lib/itemFilter/itemFilterControls';
 import { createReviewDefaultQueue } from '$lib/review/reviewDefaultQueue.svelte';
 import { REVIEW_TABS, tabForQueue } from '$lib/reviewTabs';
@@ -29,7 +29,7 @@ export function createReviewTabsController(ws: WorkspaceController) {
   );
   // True from mount until that item is located (or the attempt gives up). While true the keys
   // register nothing, so a keypress cannot act on whatever item #1 of the first page is.
-  let awaitingDeepLink = $state<boolean>(untrack(() => pendingCropId != null));
+  let awaitingDeepLink = $state<boolean>(pendingCropId != null);
 
   const walksDetections = untrack(() => !queue && pendingCropId != null);
   const defaultQueue = createReviewDefaultQueue(ws, () => queue, walksDetections);
