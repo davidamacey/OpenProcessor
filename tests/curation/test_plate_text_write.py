@@ -14,6 +14,7 @@ import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from scripts.curation.worker import bulk_writer
+from src.config import RegionStatus
 from src.domain.region_boxes import RegionBox
 
 from .test_region_writer_record import _record, _task
@@ -34,7 +35,7 @@ def _read(**over: Any) -> RegionBox:
 
 
 async def _write(record: Any, box: RegionBox) -> list[dict[str, Any]]:
-    task = _task(pending_boxes=[box])
+    task = _task(pending_boxes=[box], pending_empty_status=RegionStatus.DETECTED)
     task.update_doc = {'region_status': 'detected'}
     assert await bulk_writer._bulk_update_one_project([task]) == (1, 0)
     (write,) = record.writes
