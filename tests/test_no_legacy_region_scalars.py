@@ -200,9 +200,10 @@ def _fold_binop(node: ast.BinOp) -> str | None:
         return None if right is None else left + right
     if isinstance(node.op, ast.Mod):
         operands = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
-        if all(isinstance(o, ast.Constant) for o in operands):
+        constants = [o for o in operands if isinstance(o, ast.Constant)]
+        if len(constants) == len(operands):
             try:
-                return left % tuple(o.value for o in operands)  # type: ignore[attr-defined]
+                return left % tuple(o.value for o in constants)
             except (TypeError, ValueError):
                 return None
     return None
@@ -218,10 +219,12 @@ def _fold_call(node: ast.Call) -> str | None:
         seq = node.args[0]
         if isinstance(seq, ast.List | ast.Tuple):
             items = [_folded_str(e) for e in seq.elts]
-            return None if None in items else receiver.join(items)  # type: ignore[arg-type]
-    if node.func.attr == 'format' and all(isinstance(a, ast.Constant) for a in node.args):
+            parts = [i for i in items if i is not None]
+            return None if len(parts) != len(items) else receiver.join(parts)
+    constants = [a for a in node.args if isinstance(a, ast.Constant)]
+    if node.func.attr == 'format' and len(constants) == len(node.args):
         try:
-            return receiver.format(*(a.value for a in node.args))  # type: ignore[attr-defined]
+            return receiver.format(*(a.value for a in constants))
         except (IndexError, KeyError, ValueError):
             return None
     return None

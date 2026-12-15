@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._fake_args import fake_as
 from tests.live import _classes as classes
 
 
@@ -110,7 +111,7 @@ def test_the_s3_modules_are_marked_for_their_tier_and_never_skip_for_a_missing_o
 
     names = [*sorted(classes.NEEDS_S3_OVERLAY | classes.NEEDS_DIRECT_UPLOAD), 'test_live_ingest']
     items = {name: Item(name) for name in names}
-    conftest.pytest_collection_modifyitems(list(items.values()))  # type: ignore[arg-type]
+    conftest.pytest_collection_modifyitems(fake_as(list, list(items.values())))
     for name, item in items.items():
         marks = {m.name for m in item.marks}
         assert ('live_s3' in marks) is (name in classes.NEEDS_S3_OVERLAY), name

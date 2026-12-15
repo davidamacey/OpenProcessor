@@ -79,13 +79,15 @@ def test_the_wrappers_own_writes_act_as_the_system_even_under_a_person(
     monkeypatch.setattr(scoped, 'sync_project_tx', opened)
     monkeypatch.setattr(scoped, 'sync_deployment_tx', opened)
 
+    session: Any = object()
+
     def body() -> None:
         with bind_user_actor(7):
-            with scoped.job_transaction(object(), uuid.uuid4()):  # type: ignore[arg-type]
+            with scoped.job_transaction(session, uuid.uuid4()):
                 pass
-            with scoped.job_transaction(object(), None):  # type: ignore[arg-type]
+            with scoped.job_transaction(session, None):
                 pass
-            with scoped.head_transaction(object()):  # type: ignore[arg-type]
+            with scoped.head_transaction(session):
                 pass
             assert current_actor() == Actor('user', 7)
 
@@ -134,15 +136,17 @@ def test_a_handler_refused_mid_run_fails_the_job_with_the_code(
     from src.tasks.runtime import job_task
 
     failed: list[str] = []
+    object_session: Any = object()
 
     def fail(_session: object, _job: object, got: str, _message: str, outcome: str) -> object:
         failed.append(f'{got}:{outcome}')
         return object()
 
     monkeypatch.setattr(job_task, '_fail', fail)
-    claim = SimpleNamespace(job=SimpleNamespace(fencing_token=1))
+    claim: Any = SimpleNamespace(job=SimpleNamespace(fencing_token=1))
+    unused: Any = None
     ran = job_task._Ran('error', error=_refusal(code))
-    _moved, dispatch = job_task._write_terminal(object(), None, claim, None, ran)  # type: ignore[arg-type]
+    _moved, dispatch = job_task._write_terminal(object_session, unused, claim, unused, ran)
     assert failed == [f'{code}:failed']
     assert dispatch is False
 

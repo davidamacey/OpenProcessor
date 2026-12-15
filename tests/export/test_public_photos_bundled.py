@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 
 EXPORT_DIR = Path(__file__).resolve().parents[2] / 'export'
@@ -12,6 +13,10 @@ if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
 from weights import public_images
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def test_both_photos_are_bundled_with_their_licence_notice() -> None:
@@ -27,13 +32,13 @@ def test_both_photos_are_bundled_with_their_licence_notice() -> None:
         assert row.rstrip('| ').rsplit('|', 1)[-1].strip(), f'{name}: no author column'
 
 
-def test_loading_them_makes_no_network_call(monkeypatch: object) -> None:
+def test_loading_them_makes_no_network_call(monkeypatch: pytest.MonkeyPatch) -> None:
     import socket
 
     def refuse(*_a: object, **_k: object) -> None:
         raise AssertionError('a photo load opened a socket')
 
-    monkeypatch.setattr(socket, 'socket', refuse)  # type: ignore[attr-defined]
+    monkeypatch.setattr(socket, 'socket', refuse)
     photos = public_images.load_bgr()
     assert set(photos) == {'street', 'faces'}
     assert all(p.ndim == 3 and p.shape[2] == 3 and p.dtype.name == 'uint8' for p in photos.values())

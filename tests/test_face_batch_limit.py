@@ -17,12 +17,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.clients import frame_engine
+from src.clients.model_pool import AsyncModelPool
 from src.config.faces import FRAME_ENGINE_FACE_RECOGNISER
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_faces, engine_inference
 from src.services.curation import ingest_gpu_decode
 from src.services.models import model_control
 from src.utils.upstream_errors import UpstreamError
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -137,7 +139,7 @@ async def test_the_inference_call_sends_the_engine_the_fitted_batch(
 ) -> None:
     sent = _sent_plans(monkeypatch)
 
-    await engine_inference.run(b'photo', _faces_plan(), pool=object())  # type: ignore[arg-type]
+    await engine_inference.run(b'photo', _faces_plan(), pool=fake_as(AsyncModelPool, object()))
 
     assert [_batch(p) for p in sent] == [16]
 
@@ -228,7 +230,7 @@ async def test_forty_boxes_on_a_profile_max_of_16_go_out_in_calls_of_at_most_16(
 ) -> None:
     sent = _sent_plans(monkeypatch)
 
-    await engine_inference.run(b'photo', _crops_plan(), pool=object())  # type: ignore[arg-type]
+    await engine_inference.run(b'photo', _crops_plan(), pool=fake_as(AsyncModelPool, object()))
 
     batch = _crop_batch(sent[0])
     calls = [min(batch, 40 - done) for done in range(0, 40, batch)]

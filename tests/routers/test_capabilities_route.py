@@ -62,7 +62,7 @@ def _export_app(monkeypatch: pytest.MonkeyPatch, footprint: str) -> TestClient:
     monkeypatch.setenv('OP_FOOTPRINT', footprint)
     monkeypatch.setattr(models_export, 'require_export_consumer', no_worker)
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     app.include_router(models_export.router, prefix='/models')
     return TestClient(app)
 

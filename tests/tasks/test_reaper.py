@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, cast
+
 import pytest
 from sqlalchemy.exc import OperationalError
 
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.services.jobs.reaper import Reaper, ReaperError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sqlalchemy.orm import Session
 
 
 @pytest.fixture
@@ -51,6 +59,6 @@ def test_with_the_database_down_the_tick_fails_and_every_rule_was_tried() -> Non
             return False
 
     with pytest.raises(ReaperError):
-        Reaper(session_factory=Down).tick()  # type: ignore[arg-type]
+        Reaper(session_factory=cast('Callable[[], Session]', Down)).tick()
     # rules a, b, c, d, h, g and f each try once
     assert len(attempts) == 7

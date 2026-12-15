@@ -4,6 +4,8 @@ no I/O."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from _switch_sets import ALL, NONE, faces_switch
 
@@ -26,7 +28,7 @@ from src.domain.processing_choice import (
 from src.domain.stage_choice import ChoiceError
 
 
-def _full_document() -> dict[str, object]:
+def _full_document() -> dict[str, Any]:
     return stored_form(resolve_choice('library', preset='full', allowed=ALL))
 
 
@@ -41,8 +43,8 @@ def test_expressions_is_a_library_stage_of_the_full_preset_and_not_of_the_photo_
 
 def test_it_is_a_stored_key_but_faces_is_not() -> None:
     document = _full_document()
-    assert document['stages']['expressions'] is True  # type: ignore[index]
-    assert 'faces' not in document['stages']  # type: ignore[operator]
+    assert document['stages']['expressions'] is True
+    assert 'faces' not in document['stages']
 
 
 def test_the_stage_is_the_expressions_engine_branch_beside_the_faces() -> None:
@@ -69,7 +71,7 @@ def test_faces_back_on_restores_the_stored_stage() -> None:
 
 def test_a_stored_false_stays_off_with_faces_on() -> None:
     document = _full_document()
-    document['stages']['expressions'] = False  # type: ignore[index]
+    document['stages']['expressions'] = False
     choice = stored_choice('library', document, allowed=ALL, on=faces_switch(True))
     assert 'faces' in choice.stages
     assert 'expressions' not in choice.stages
@@ -136,7 +138,7 @@ def test_a_run_may_drop_it_alone() -> None:
 
 def test_a_stored_document_without_the_key_is_not_readable() -> None:
     document = _full_document()
-    del document['stages']['expressions']  # type: ignore[attr-defined]
+    del document['stages']['expressions']
     with pytest.raises(ChoiceError) as err:
         stored_choice('library', document, allowed=ALL, on=faces_switch(True))
     assert err.value.reason == 'stored_malformed'

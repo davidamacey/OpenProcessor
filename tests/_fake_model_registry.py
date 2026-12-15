@@ -19,6 +19,8 @@ from src.services.training import model_registry
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
+    import pytest
+
 _NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
 
@@ -129,7 +131,7 @@ def current() -> FakeModelRegistry | None:
     return _INSTALLED.fake
 
 
-def install(monkeypatch: object) -> FakeModelRegistry:
+def install(monkeypatch: pytest.MonkeyPatch) -> FakeModelRegistry:
     """Replace the module's functions with the fake's; ``monkeypatch`` is pytest's fixture."""
     fake = _INSTALLED.fake = FakeModelRegistry()
     for name in (
@@ -143,5 +145,5 @@ def install(monkeypatch: object) -> FakeModelRegistry:
         'retire',
         'set_sharing',
     ):
-        monkeypatch.setattr(model_registry, name, getattr(fake, name))  # type: ignore[attr-defined]
+        monkeypatch.setattr(model_registry, name, getattr(fake, name))
     return fake

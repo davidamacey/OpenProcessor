@@ -115,7 +115,7 @@ def test_process_init_disposes_inherited_engines_when_the_module_was_loaded(
 ) -> None:
     calls: list[str] = []
     fake = types.ModuleType('src.db.engine')
-    fake.dispose_inherited_engines = lambda: calls.append('disposed')  # type: ignore[attr-defined]
+    vars(fake)['dispose_inherited_engines'] = lambda: calls.append('disposed')
     monkeypatch.setitem(sys.modules, 'src.db.engine', fake)
     gpu_app._on_worker_process_init()
     assert calls == ['disposed']

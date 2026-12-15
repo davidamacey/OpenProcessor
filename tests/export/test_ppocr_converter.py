@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import jsonschema_rs
@@ -246,10 +247,13 @@ def _edit_attr(model: onnx.ModelProto, op: str, **attrs: object) -> onnx.ModelPr
     ],
 )
 def test_forms_of_the_detector_the_engine_does_not_build_are_refused_by_name(
-    models: dict[str, onnx.ModelProto], tmp_path: Path, make: object, match: str
+    models: dict[str, onnx.ModelProto],
+    tmp_path: Path,
+    make: Callable[[onnx.ModelProto], onnx.ModelProto],
+    match: str,
 ) -> None:
     with pytest.raises(common.ConversionError, match=match):
-        _source('det', make(models['det']), tmp_path)  # type: ignore[operator]
+        _source('det', make(models['det']), tmp_path)
 
 
 def test_an_operator_nothing_accounts_for_is_refused(

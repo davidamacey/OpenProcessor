@@ -11,6 +11,7 @@ import ast
 import hashlib
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -145,10 +146,10 @@ class TestScrfdExporterDownload:
         monkeypatch.setattr(scrfd_onnx, 'PINNED', pinned)
         urls: list[str] = []
 
-        def stream(url: str, start: int) -> tuple[int, list[bytes]]:
+        def stream(url: str, start: int) -> tuple[int, Iterator[bytes]]:
             urls.append(url)
             body = b'other bytes' if url.startswith('https://a.') else self.PAYLOAD
-            return 200, iter([body])  # type: ignore[return-value]
+            return 200, iter([body])
 
         monkeypatch.setattr(source_fetch, '_stream', stream)
         return urls

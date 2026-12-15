@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -64,7 +65,7 @@ async def _forever() -> None:
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
+def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     w = World()
     # The pool sizes are this process's share of the totals; 32 workers gives the 4x64 asserted below.
     monkeypatch.setenv('WEB_CONCURRENCY', '32')

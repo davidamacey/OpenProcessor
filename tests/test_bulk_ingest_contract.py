@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import get_args
+from typing import TYPE_CHECKING, cast, get_args
 
 from src.routers.curation._ingest_bulk_models import (
     BulkIngestProgress,
@@ -22,6 +22,11 @@ from src.services.curation.bulk_ingest.source_runs import (
 )
 
 
+if TYPE_CHECKING:
+    from src.services.curation.bulk_ingest.runner import FileLedger, Reporter
+    from src.services.curation.bulk_ingest.sender import BatchSender
+
+
 CONTRACT = Path(__file__).resolve().parents[1] / 'contracts' / 'openapi' / 'curation.json'
 PREFIX = '/curation/projects/{project}/ingest/bulk'
 
@@ -35,9 +40,9 @@ def test_every_status_a_run_job_can_reach_is_on_the_wire() -> None:
 
 def test_the_runner_counters_fill_the_progress_model_exactly() -> None:
     run = Runner(
-        sender=None,  # type: ignore[arg-type]
-        ledger=None,  # type: ignore[arg-type]
-        reporter=None,  # type: ignore[arg-type]
+        sender=cast('BatchSender', None),
+        ledger=cast('FileLedger', None),
+        reporter=cast('Reporter', None),
         options=BulkOptions(),
         run_id='r',
     )

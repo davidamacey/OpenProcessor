@@ -35,7 +35,9 @@ def test_an_http_date_is_read_unless_the_caller_does_not_wait_for_one() -> None:
     date = 'Wed, 21 Oct 2026 07:28:00 GMT'
     assert parse_retry_after(date) == 0.0  # a date in the past: no wait, never negative
     assert parse_retry_after(date, http_date=False) is None
-    assert parse_retry_after('Wed, 21 Oct 2099 07:28:00 GMT') > 1e6  # type: ignore[operator]
+    far_future = parse_retry_after('Wed, 21 Oct 2099 07:28:00 GMT')
+    assert far_future is not None
+    assert far_future > 1e6
 
 
 def test_the_file_digests_match_hashlib(tmp_path: Path) -> None:

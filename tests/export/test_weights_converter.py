@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import jsonschema_rs
 import numpy as np
@@ -33,7 +34,7 @@ def _tensors() -> dict[str, np.ndarray]:
 
 
 def _spec(**changes: object) -> common.ModelSpec:
-    fields: dict[str, object] = {
+    fields: dict[str, Any] = {
         'name': 'tiny',
         'version': 1,
         'architecture': 'mlp',
@@ -44,7 +45,7 @@ def _spec(**changes: object) -> common.ModelSpec:
         'tensor_shapes': {n: tuple(a.shape) for n, a in _tensors().items()},
     }
     fields.update(changes)
-    return common.ModelSpec(**fields)  # type: ignore[arg-type]
+    return common.ModelSpec(**fields)
 
 
 def _forward(t: dict[str, np.ndarray], x: np.ndarray) -> dict[str, np.ndarray]:

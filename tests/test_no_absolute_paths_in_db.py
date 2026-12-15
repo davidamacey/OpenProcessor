@@ -103,13 +103,14 @@ def _builds_key(value: ast.expr | None) -> bool:
 
 
 def _is_key_column(name: str | None) -> bool:
-    return bool(name) and name not in NOT_STORAGE_KEYS and name.endswith(SUFFIXES)  # type: ignore[union-attr]
+    return name is not None and name not in NOT_STORAGE_KEYS and name.endswith(SUFFIXES)
 
 
 def find_violations(source: str, filename: str) -> list[str]:
     found: list[str] = []
     for node in ast.walk(ast.parse(source, filename=filename)):
         pairs: list[tuple[str | None, ast.expr | None]] = []
+        lineno = getattr(node, 'lineno', 0)
         if isinstance(node, ast.Assign):
             pairs = [(_target_name(t), node.value) for t in node.targets]
         elif isinstance(node, ast.AnnAssign):
@@ -118,7 +119,7 @@ def find_violations(source: str, filename: str) -> list[str]:
         elif isinstance(node, ast.Call):
             pairs = [(kw.arg, kw.value) for kw in node.keywords]
         found.extend(
-            f'{filename}:{node.lineno}: {name} is not built by make_key'  # type: ignore[attr-defined]
+            f'{filename}:{lineno}: {name} is not built by make_key'
             for name, value in pairs
             if _is_key_column(name) and not _builds_key(value)
         )

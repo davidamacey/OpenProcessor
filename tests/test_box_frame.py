@@ -27,8 +27,7 @@ def test_a_normalized_frame_is_refused_not_guessed() -> None:
     with pytest.raises(ValueError, match='box frame'):
         inverse_letterbox_coords(
             np.array([[0.1, 0.2, 0.3, 0.4]]),
-            frame='normalized',  # type: ignore[arg-type]
-            **_ARGS,
+            **{**_ARGS, 'frame': 'normalized'},
         )
 
 
@@ -36,6 +35,5 @@ def test_unknown_frame_fails_closed() -> None:
     with pytest.raises(ValueError, match='box frame'):
         inverse_letterbox_coords(
             np.zeros((1, 4)),
-            frame='letterbox',  # type: ignore[arg-type]
-            **_ARGS,
+            **{**_ARGS, 'frame': 'letterbox'},
         )
