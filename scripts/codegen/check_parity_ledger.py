@@ -24,8 +24,12 @@ A replacement that names a test must name one that RUNS (plan 20, G11): a ``rust
 ``scripts/test/tiers.toml`` switches on, and a ``python:`` target whose markers put it in no tier, are
 refused: a row that points at a test nothing runs is a proof that never executes.
 
-Which tests were deleted comes from git: the staged change by default, or two commits
-(``--between A B``, for a sweep over a merged range). A test counts as deleted when its
+The scope is ``tests/`` and the Playwright suite under ``frontend/e2e/``.
+
+Which tests were deleted comes from git: the staged change by default, two commits
+(``--between A B``, for a sweep over a merged range), or every non-merge commit since the ledger began
+(``--whole-repo [--since REV]``: the whole-repo equivalent of the staged-diff hook; a test removed in one
+commit and back in the tree today needs no row). A test counts as deleted when its
 ``(class, function)`` is gone from its file; moving a file with the names unchanged is not a deletion.
 Rows are also checked on their own: well-formed, resolvable, unique, and never for a test that still
 exists (``--ledger-only`` checks nothing else). A failure prints the rows still to fill in.
@@ -35,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import configparser
 import fnmatch
 import functools
 import re
@@ -48,7 +53,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEDGER_DIR = 'tests/parity/ledger'
-TEST_FILE = re.compile(r'^tests/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py$')
+SCOPE = ('tests/', 'frontend/e2e/')
+TEST_FILE = re.compile(r'^(?:tests|frontend/e2e)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py$')
 FORMS = ('rust:', 'diff:', 'contract:', 'gone:', 'python:', 'hook:')
 HOOK_STAGES = ('pre-commit', 'pre-push')
 HOOK_ID = re.compile(r'^\s*-\s+id:\s*(\S+)', re.MULTILINE)
@@ -100,7 +106,7 @@ def node_id(path: str, owner: str, function: str) -> str:
 
 
 def changes(root: Path, between: tuple[str, str] | None) -> list[tuple[str, str, str]]:
-    """``(status, old path, new path)`` of every removed, modified or renamed file under tests/."""
+    """``(status, old path, new path)`` of every removed, modified or renamed file in the scope."""
     if between is None:
         try:
             git(root, 'rev-parse', '--verify', '-q', 'HEAD')
@@ -114,10 +120,10 @@ def changes(root: Path, between: tuple[str, str] | None) -> list[tuple[str, str,
             '--diff-filter=DMR',
             'HEAD',
             '--',
-            'tests/',
+            *SCOPE,
         ]
     else:
-        args = ['diff', '--name-status', '-M', '--diff-filter=DMR', *between, '--', 'tests/']
+        args = ['diff', '--name-status', '-M', '--diff-filter=DMR', *between, '--', *SCOPE]
     rows = []
     for line in git(root, *args).splitlines():
         status, *paths = line.split('\t')
@@ -141,6 +147,86 @@ def deleted_ids(root: Path, between: tuple[str, str] | None) -> list[str]:
             new = test_ids_in(read_at(root, new_rev, new_path), new_path)
         deleted += [node_id(old_path, owner, name) for owner, name in sorted(old - new)]
     return deleted
+
+
+def history_start(root: Path, since: str | None) -> str | None:
+    """The revision before the first ledger commit (or ``since``): the history is read after it."""
+    if since:
+        return since
+    first = git(root, 'log', '--reverse', '--format=%H', '--', LEDGER_DIR).split()
+    if not first:
+        return None
+    parents = git(root, 'rev-list', '--parents', '-n', '1', first[0]).split()[1:]
+    return parents[0] if parents else None
+
+
+def history_changes(root: Path, since: str | None) -> list[tuple[str, str, str, str, str]]:
+    """``(old blob, new blob, status, old path, new path)`` of each in-scope change of each non-merge commit."""
+    start = history_start(root, since)
+    args = [
+        'log',
+        '--no-merges',
+        '--raw',
+        '--no-abbrev',
+        '-M',
+        '--diff-filter=DMR',
+        '--format=',
+        *([f'{start}..HEAD'] if start else ['HEAD']),
+        '--',
+        *SCOPE,
+    ]
+    rows = []
+    for line in git(root, *args).splitlines():
+        meta, _, paths = line.partition('\t')
+        _, _, old_blob, new_blob, status = meta.split()
+        names = paths.split('\t')
+        rows.append((old_blob, new_blob, status[0], names[0], names[-1]))
+    return rows
+
+
+def history_deleted_ids(root: Path, since: str | None) -> list[str]:
+    """Every test a non-merge commit removed that the tree does not hold today, oldest first."""
+    ids_of: dict[str, set[tuple[str, str]]] = {}
+    # One `git cat-file --batch` process reads every blob: a history holds thousands of them.
+    reader = subprocess.Popen(  # nosec B603 B607  fixed argv, git from PATH
+        ['git', 'cat-file', '--batch'],
+        cwd=root,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    to_git, from_git = reader.stdin, reader.stdout
+    if to_git is None or from_git is None:
+        raise RuntimeError('git cat-file --batch has no pipes')
+
+    def blob_text(blob: str) -> str:
+        to_git.write(f'{blob}\n'.encode())
+        to_git.flush()
+        _, kind, size = from_git.readline().split()
+        if kind != b'blob':
+            raise RuntimeError(f'git cat-file: {blob} is not a blob')
+        data = from_git.read(int(size))
+        from_git.read(1)  # the newline that ends each object
+        return data.decode('utf-8', errors='replace')
+
+    def ids(blob: str, path: str) -> set[tuple[str, str]]:
+        if blob not in ids_of:
+            ids_of[blob] = test_ids_in(blob_text(blob), path)
+        return ids_of[blob]
+
+    removed: dict[str, None] = {}
+    try:
+        for old_blob, new_blob, status, old_path, new_path in reversed(
+            history_changes(root, since)
+        ):
+            if not TEST_FILE.match(old_path):
+                continue
+            kept = ids(new_blob, new_path) if status != 'D' and TEST_FILE.match(new_path) else set()
+            for owner, name in sorted(ids(old_blob, old_path) - kept):
+                removed[node_id(old_path, owner, name)] = None
+    finally:
+        to_git.close()
+        reader.wait()
+    return [test_id for test_id in removed if not defined(root, test_id)]
 
 
 def read_rows(root: Path) -> tuple[list[Row], list[str]]:
@@ -287,17 +373,41 @@ class TierView:
         data = tomllib.loads(self.text('scripts/test/tiers.toml'))
         return {tier['name']: list(tier.get('covers_hooks', [])) for tier in data.get('tier', [])}
 
+    def e2e_selection(self) -> Any:
+        """The compiled ``-m`` expression of ``frontend/e2e/pytest.ini`` (its ``addopts``), or None when it names none."""
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import check_tier_matrix
+
+        ini = self.root / 'frontend' / 'e2e' / 'pytest.ini'
+        parser = configparser.ConfigParser()
+        parser.read(ini, encoding='utf-8')
+        addopts = parser.get('pytest', 'addopts', fallback='')
+        found = re.search(r'-m\s+"([^"]+)"', addopts)
+        return check_tier_matrix.expression_class().compile(found.group(1)) if found else None
+
     def unselected_python(self) -> list[str]:
-        """Problems for the ``python:`` targets whose markers no tier selects (one pass over all of them)."""
+        """Problems for the ``python:`` targets that no tier runs (one pass over all of them).
+
+        A pytest tier takes a test by its paths and ``-m`` expression; a Playwright tier runs the Python
+        tests of its paths under the options of ``frontend/e2e/pytest.ini``, so the test is run unless those
+        options deselect one of its markers."""
         if not self.python_marks:
             return []
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check_tier_matrix
 
         tiers = check_tier_matrix.tier_list.load(self.tiers_path)
-        orphans, _ = check_tier_matrix.assign_ids(
-            self.root, tiers, {test_id: marks for test_id, (_, marks) in self.python_marks.items()}
-        )
+        playwright = [p for t in tiers if t.kind == 'playwright' for p in t.paths]
+        e2e = self.e2e_selection()
+        by_pytest: dict[str, list[str]] = {}
+        orphans: list[str] = []
+        for test_id, (_, marks) in self.python_marks.items():
+            if any(test_id.startswith(p) for p in playwright):
+                if e2e is not None and not e2e.evaluate(check_tier_matrix._Marks(set(marks))):
+                    orphans.append(test_id)
+            else:
+                by_pytest[test_id] = marks
+        orphans += check_tier_matrix.assign_ids(self.root, tiers, by_pytest)[0]
         return [
             f'{self.python_marks[test_id][0]}: {test_id} carries the markers '
             f'{self.python_marks[test_id][1] or "none"}, which no tier of scripts/test/tiers.toml '
@@ -423,6 +533,14 @@ def main(argv: list[str] | None = None) -> int:
         '--between', nargs=2, metavar=('OLD', 'NEW'), help='two commits instead of the index'
     )
     parser.add_argument(
+        '--whole-repo',
+        action='store_true',
+        help='every non-merge commit since the ledger began, not only the index',
+    )
+    parser.add_argument(
+        '--since', metavar='REV', help='with --whole-repo: read the commits after REV instead'
+    )
+    parser.add_argument(
         '--ledger-only', action='store_true', help='check the ledger files, not git'
     )
     args = parser.parse_args(argv)
@@ -433,11 +551,12 @@ def main(argv: list[str] | None = None) -> int:
     if not args.ledger_only:
         try:
             have = {row.test_id for row in rows}
-            missing = [
-                t
-                for t in deleted_ids(root, tuple(args.between) if args.between else None)
-                if t not in have
-            ]
+            found = (
+                history_deleted_ids(root, args.since)
+                if args.whole_repo
+                else deleted_ids(root, tuple(args.between) if args.between else None)
+            )
+            missing = [t for t in found if t not in have]
         except (RuntimeError, SyntaxError) as error:
             print(f'check_parity_ledger: cannot read the change: {error}', file=sys.stderr)
             return 2
