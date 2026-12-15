@@ -26,6 +26,7 @@ from src.domain.edited_copies import EditedCopyCutMissingError
 from src.services.library import edited_copies, raw_pairs as service, stack_chain, stack_pass
 from src.services.near_duplicates.runs import Env
 from src.services.near_duplicates.vectors import MemberDoc
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -47,7 +48,9 @@ async def _scope() -> AsyncIterator[Any]:
 
 def _env(space_key: str = 'pe_core_l14_336_v1') -> Env:
     plan: Any = SimpleNamespace(space_key=space_key)
-    return Env(scope=_scope, project_id=uuid.uuid4(), profile=None, plan=plan, job_id=None)  # type: ignore[arg-type]
+    return Env(
+        scope=_scope, project_id=uuid.uuid4(), profile=fake_arg(None), plan=plan, job_id=None
+    )
 
 
 class _Stubs:
@@ -197,7 +200,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
 async def test_a_run_stacks_the_edited_copies_then_the_raw_pairs(
     bound_library: Any, calls: list[tuple[str, Any]]
 ) -> None:
-    await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), {3, 4})  # type: ignore[arg-type]
+    await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), {3, 4})
     assert calls == [('edited', {3, 4}), ('raw', {3, 4})]
 
 
@@ -209,7 +212,7 @@ async def test_a_refused_edited_pass_leaves_the_raw_pass_unrun(
         raise EditedCopyCutMissingError('no cut')
 
     monkeypatch.setattr(edited_copies, 'stack_edited_copies', refuse)
-    await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+    await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
     assert calls == []
 
 
@@ -222,7 +225,7 @@ async def test_a_failure_of_the_raw_pass_ends_the_job(
 
     monkeypatch.setattr(service, 'stack_raw_pairs', fail)
     with pytest.raises(RuntimeError):
-        await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+        await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
 
 
 @pytest.mark.asyncio
@@ -295,7 +298,7 @@ async def test_a_curation_project_has_no_raw_pairs_to_complete(
     from src.config.project_context import bind_project
 
     with bind_project(workspace_record):
-        await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+        await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
         assert not await stack_chain.after_time_change(uuid.uuid4(), {1})
     assert calls == []
 
@@ -310,7 +313,9 @@ def _db_env(world: dict[str, Any]) -> Env:
             yield session
 
     plan: Any = SimpleNamespace(space_key='pe_core_l14_336_v1')
-    return Env(scope=scope, project_id=world['project'], profile=None, plan=plan, job_id=None)  # type: ignore[arg-type]
+    return Env(
+        scope=scope, project_id=world['project'], profile=fake_arg(None), plan=plan, job_id=None
+    )
 
 
 def _shot(

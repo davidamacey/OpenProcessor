@@ -25,6 +25,7 @@ from src.db.repos import video_transcripts as repo
 from src.domain.job_failure import JobFailedError
 from src.domain.webvtt import Cue
 from src.services.library.video import captions, ffmpeg, transcript_job as job
+from tests._fake_args import present
 
 
 if TYPE_CHECKING:
@@ -285,7 +286,7 @@ async def test_the_sound_is_prepared_then_the_speech_row_is_written_then_it_is_u
     assert prepare['file_hash'] == job.file_hash_of(PROJECT, IMAGE)
     assert w.db.ledger_writes == [('pending', 'uploading'), ('pending', 'submitted')]
     upload = w.fake.calls('POST', '/api/files')[0]
-    assert upload.headers['x-file-id'] == w.db.speech.external_ref  # type: ignore[union-attr]
+    assert upload.headers['x-file-id'] == present(w.db.speech).external_ref
     assert b'm4a-bytes' in upload.body
 
 
@@ -298,7 +299,7 @@ async def test_a_crash_after_the_row_resumes_with_the_same_file_id_and_prepares_
     assert 'unreachable' in answer
     assert w.db.ledger is not None
     assert (w.db.ledger.state, w.db.ledger.reason) == ('pending', 'uploading')
-    first_id = w.db.speech.external_ref  # type: ignore[union-attr]
+    first_id = present(w.db.speech).external_ref
     w.fake.answer.clear()
     assert 'sent' in await run(w)
     assert len(w.fake.calls('POST', '/prepare')) == 1
@@ -317,7 +318,7 @@ async def test_a_file_already_in_opentranscribe_is_reused_and_nothing_is_uploade
     existing = w.fake.add_file('queued', file_hash=job.file_hash_of(PROJECT, IMAGE))
     await run(w)
     assert w.db.speech is not None
-    assert w.db.speech.external_ref == existing.uuid
+    assert present(w.db.speech).external_ref == existing.uuid
     assert w.fake.calls('POST', '/api/files') == []
     assert w.db.ledger_writes == [('pending', 'submitted')]
 

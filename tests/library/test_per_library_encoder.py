@@ -15,7 +15,6 @@ from typing import Any, cast
 
 import pytest
 from _switch_sets import faces_switch
-from fastapi import Response
 from fastapi.routing import APIRoute
 
 from src.config.project_context import bind_project
@@ -37,7 +36,7 @@ from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.library import encoder, encoder_choice
 from src.services.library.settings import LibraryValues
 from src.utils.upstream_errors import UpstreamError
-from tests._fake_args import fake_session
+from tests._fake_args import blank_response, fake_arg, fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, TARGETS, pe_primaries, snapshot, space
 
 
@@ -75,7 +74,7 @@ def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
         return StoredProcessing(
             stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces)),
             1,
-            row,  # type: ignore[arg-type]
+            fake_arg(row),
         )
 
     monkeypatch.setattr(encoder_choice, 'library_values', library_values)
@@ -302,7 +301,9 @@ async def test_an_encoder_this_install_has_not_built_is_refused_and_nothing_is_s
     assert (err.value.code, err.value.status) == ('encoder_not_built', 409)
     assert TritonModelConfig.CLIP_TEXT_MODEL in err.value.detail
     assert './openprocessor models install --only mobileclip' in err.value.detail
-    assert calls.loaded == calls.saved == calls.switched == []  # type: ignore[comparison-overlap]
+    assert calls.loaded == []
+    assert calls.saved == []
+    assert calls.switched == []
 
 
 @pytest.mark.asyncio
@@ -350,8 +351,7 @@ async def test_the_put_is_the_owner_only_and_answers_202_then_200(
     monkeypatch.setattr(routes, 'current_project_id', lambda: TRIPS)
     monkeypatch.setattr(routes.encoder, 'choose', choose)
     body = LibraryEncoderChoice(encoder='mobileclip', expected_revision=1)
-    first, second = Response(), Response()
-    first.status_code = second.status_code = None  # type: ignore[assignment]  # FastAPI's sub-response
+    first, second = blank_response(), blank_response()
     await routes.choose_library_encoder(fake_session(object()), body, first, None)
     await routes.choose_library_encoder(fake_session(object()), body, second, None)
     assert first.status_code is None  # the route's own 202

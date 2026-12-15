@@ -16,7 +16,7 @@ from src.domain.automations import WINDOW_KEYS
 from src.routers.curation import router as curation_router
 from src.schemas.curation.library_tidy import Automation
 from src.services.library import automation_run
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -88,7 +88,7 @@ class _Library:
 
 def _walk(trigger: str, after: int = 0) -> Callable[[], Any]:
     async def step() -> automation_run.Window:
-        return await automation_run.window_of(None, PROJECT, trigger, after)  # type: ignore[arg-type]
+        return await automation_run.window_of(fake_arg(None), PROJECT, trigger, fake_arg(after))
 
     return step
 

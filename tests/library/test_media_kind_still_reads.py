@@ -28,7 +28,7 @@ from src.db.repos import (
     vector_stream,
 )
 from src.services.near_duplicates import vectors
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 STILLS = "media_kind = 'photo'"
@@ -119,5 +119,5 @@ async def test_the_near_duplicate_run_walks_the_frame_space_of_stills_only(
             vector_table=vector_ddl.qualified(12, 'frame', 'x_y_z'), dim=4, space_key='x_y_z'
         ),
     )
-    assert await vectors.all_frames(env) == {}  # type: ignore[arg-type]
+    assert await vectors.all_frames(fake_arg(env)) == {}
     assert asked == [{'stills_only': True}]

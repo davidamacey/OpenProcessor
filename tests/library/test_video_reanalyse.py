@@ -26,7 +26,7 @@ from src.schemas.curation.library_video import (
 )
 from src.services.library.video import reanalyse
 from src.services.library.video.analyse_choice import ChoiceInputs
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -80,7 +80,7 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
             fake_session(_Session(log, [11, 12], [91])),
             7,
             [5, 5, 6],
-            video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
+            video_frames.WindowSpaces(fake_arg(SPACE_FRAME), fake_arg(SPACE_FACE)),
         )
     )
     assert (dropped.frames, dropped.still_keys) == (2, ['stills/11.jpg', 'stills/12.jpg'])
@@ -120,7 +120,7 @@ def test_a_reset_deletes_the_still_boxes_of_every_video_including_those_of_a_kep
             fake_session(_Recording([], [], [])),
             7,
             [6, 5, 5],
-            video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
+            video_frames.WindowSpaces(fake_arg(SPACE_FRAME), fake_arg(SPACE_FACE)),
         )
     )
     (boxes,) = [p for sql, p in statements if sql.startswith('DELETE FROM video_still_boxes')]
@@ -144,7 +144,7 @@ def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
             fake_session(_Session(log, [11], [91])),
             7,
             [5],
-            video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
+            video_frames.WindowSpaces(fake_arg(SPACE_FRAME), fake_arg(SPACE_FACE)),
         )
     )
     assert not [entry for entry in log if 'video_face_tracks' in entry]
@@ -155,7 +155,7 @@ def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
 def test_a_reset_of_nothing_writes_nothing() -> None:
     log: list[str] = []
     reset = asyncio.run(
-        video_frames.reset_for_analysis(_Session(log, [], []), 7, [], None)  # type: ignore[arg-type]
+        video_frames.reset_for_analysis(fake_arg(_Session(log, [], [])), 7, [], fake_arg(None))
     )
     assert (reset.frames, reset.still_keys) == (0, [])
     assert log == []

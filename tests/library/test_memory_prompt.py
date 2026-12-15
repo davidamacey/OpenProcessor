@@ -27,7 +27,7 @@ from src.services.library.memories import from_prompt as fp
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
 from src.services.library.query import BuiltList
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 if TYPE_CHECKING:
@@ -112,8 +112,8 @@ class World:
         def build(_scope: Any, spec: Any, **_k: Any) -> Any:
             self.built_with.append(spec.rule)
             if spec.rule is None:
-                return BuiltList(('VIEW_TEST',), {}, None, ())  # type: ignore[arg-type]
-            return BuiltList(('VIEW_TEST', 'RULE_TEST'), {'prm_1': 'x'}, None, ())  # type: ignore[arg-type]
+                return BuiltList(('VIEW_TEST',), {}, fake_arg(None), ())
+            return BuiltList(('VIEW_TEST', 'RULE_TEST'), {'prm_1': 'x'}, fake_arg(None), ())
 
         async def write(
             _project: Any, plan: Any, existing: Any, analyser_id: int, version: str
@@ -155,22 +155,27 @@ def _make(
             subject='prompt:job-1',
             prompt=prompt,
             length=length,
-            tower=TOWER,  # type: ignore[arg-type]
+            tower=fake_arg(TOWER),
             ask=ask or no_rule,
             today=DAY,
         )
     )
 
 
-def _asking(rule: dict[str, Any] | None) -> Any:
-    seen: list[str] = []
+class _Asker:
+    """The model's answer ``rule`` to every prompt, remembering the prompts it was asked."""
 
-    async def ask(prompt: str, _day: dt.date) -> dict[str, Any] | None:
-        seen.append(prompt)
-        return rule
+    def __init__(self, rule: dict[str, Any] | None) -> None:
+        self.rule = rule
+        self.seen: list[str] = []
 
-    ask.seen = seen  # type: ignore[attr-defined]
-    return ask
+    async def __call__(self, prompt: str, _day: dt.date) -> dict[str, Any] | None:
+        self.seen.append(prompt)
+        return self.rule
+
+
+def _asking(rule: dict[str, Any] | None) -> _Asker:
+    return _Asker(rule)
 
 
 # --- the meaning of the words alone ----------------------------------------------------------

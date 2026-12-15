@@ -32,7 +32,7 @@ from src.services.library.video import analyse_job, analyse_ports
 from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, plan_for
 from src.services.library.video.analyse_stills import StillAnalysis, StillBox, StillFailure
 from src.services.library.video.analyse_window import Carry, EngineStill, Pick, assemble_window
-from tests._fake_args import fake_job_context, fake_session
+from tests._fake_args import fake_arg, fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -274,7 +274,7 @@ async def test_each_source_a_run_writes_gets_its_own_analyser(
 ) -> None:
     db, made = _db(monkeypatch)
     pose = SimpleNamespace(model='pose_model', to_json=lambda: {'model': 'pose_model'})
-    await db.open_boxes(_plan(_keeping(pose=True)), pose)  # type: ignore[arg-type]
+    await db.open_boxes(_plan(_keeping(pose=True)), fake_arg(pose))
     assert db.box_analysers is not None
     assert db.box_analysers.by_source == {'object': 11, 'pose': 12}
     assert made == [('video_objects', FACTS.default_detector), ('detector', 'pose_model')]
@@ -302,7 +302,7 @@ async def test_a_detect_off_run_has_no_object_analyser(monkeypatch: pytest.Monke
     held = FakeDb()
     held.inputs = inputs
     pose = SimpleNamespace(model='pose_model', to_json=dict)
-    await db.open_boxes(_plan(held), pose)  # type: ignore[arg-type]
+    await db.open_boxes(_plan(held), fake_arg(pose))
     assert db.box_analysers is not None
     assert set(db.box_analysers.by_source) == {'pose'}
 

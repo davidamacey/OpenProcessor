@@ -25,7 +25,7 @@ from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.library_tidy import ZipExportRequest
 from src.services.library import zip_export, zip_job, zip_tags
 from src.services.library.zip_writer import UniqueNames, ZipWriter, entry_name
-from tests._fake_args import fake_job_context, fake_session
+from tests._fake_args import fake_arg, fake_job_context, fake_session
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -401,7 +401,7 @@ def test_the_expiry_removes_only_what_is_older_than_72_hours(tmp_path: Path) -> 
     now = NOW.timestamp()
     for path, hours in ((old, 73), (new, 71), (left, 100), (other, 100)):
         os.utime(path, (now - hours * 3600, now - hours * 3600))
-    assert zip_export.expire_files(PROJECT_KEY, now, store=store) == 2  # type: ignore[arg-type]
+    assert zip_export.expire_files(PROJECT_KEY, now, store=fake_arg(store)) == 2
     assert not old.exists()
     assert not left.exists()
     assert new.exists()

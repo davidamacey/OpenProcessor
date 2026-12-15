@@ -21,7 +21,7 @@ from src.services.library.memories.builder import KindResult
 from src.services.library.memories.cleanup import Cleaned
 from src.services.periodic import library_memories as tick_module
 from src.services.periodic.runner import TickProject, TickReport
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 if TYPE_CHECKING:
@@ -278,7 +278,7 @@ def _tick(
     now = dt.datetime(2026, 11, 24, 3, 0, tzinfo=dt.UTC)
 
     def project(slug: str, kind: str) -> TickProject:
-        return TickProject(uuid.uuid5(PROJECT, slug), slug, 1, SimpleNamespace(kind=kind))  # type: ignore[arg-type]
+        return TickProject(uuid.uuid5(PROJECT, slug), slug, 1, fake_arg(SimpleNamespace(kind=kind)))
 
     async def for_each(lock: int, body: Any, *, task: str) -> TickReport:
         assert (lock, task) == (LIBRARY_MEMORIES_NIGHTLY, 'op.periodic.library_memories')

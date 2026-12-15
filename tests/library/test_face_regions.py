@@ -17,7 +17,7 @@ from src.db.repos.face_regions import FaceRow, PhotoRow
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.face_regions import REFUSED_SIZE_WORDS
 from src.services.library.metadata import face_regions
-from tests._fake_args import fake_job_context, fake_session
+from tests._fake_args import fake_arg, fake_job_context, fake_session
 
 
 PROJECT = uuid.UUID('6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11')
@@ -50,7 +50,7 @@ def capture(*regions: dict[str, Any]) -> CaptureMetadata:
 
 
 def face(photo_key: int, key: int, bbox: tuple[float, ...], state: str | None = None) -> FaceRow:
-    return FaceRow(photo_key, key, uuid.uuid5(PROJECT, f'face{key}'), bbox, state, None)  # type: ignore[arg-type]
+    return FaceRow(photo_key, key, uuid.uuid5(PROJECT, f'face{key}'), fake_arg(bbox), state, None)
 
 
 # the box of region('Alice', 0.25): centre (0.25, 0.3), 0.1 x 0.2

@@ -22,7 +22,7 @@ from src.services.library.memories import builder, detail, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
 from src.services.library.memories.store import MemoryPlan
 from src.services.library.settings import LibraryValues
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ def _plan(kind: str, ended: dt.date) -> MemoryPlan:
         subtitle=None,
         mood='warm',
         score=0.5,
-        selection=None,  # type: ignore[arg-type]
+        selection=fake_arg(None),
         chapter_titles=(),
         reasons=(),
     )

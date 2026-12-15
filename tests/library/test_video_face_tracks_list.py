@@ -25,7 +25,7 @@ from src.routers.curation import library_video_analysis as routes
 from src.schemas.curation.library_video_analysis import MAX_FACE_TRACKS_PER_PAGE
 from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library.video import face_track_list as service
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 if TYPE_CHECKING:
@@ -208,7 +208,7 @@ def client(world: World, monkeypatch: pytest.MonkeyPatch, library_record: Any) -
     monkeypatch.setattr(routes, 'project_tx', tx)
     monkeypatch.setattr(routes, 'current_project_id', lambda: PROJECT)
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.add_exception_handler(RequestRejectedError, fake_arg(request_rejected_response))
     app.dependency_overrides[get_db] = lambda: None
     app.add_api_route(
         '/videos/{image_id}/face_tracks',

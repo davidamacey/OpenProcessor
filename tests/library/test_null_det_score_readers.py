@@ -29,7 +29,7 @@ from src.domain.exclusion_thresholds import Thresholds
 from src.services import core_face_search, core_people, core_search
 from src.services.face_identity.grouping import Decisions, World, plan_people
 from src.services.library import exclusion_sweep as sweep
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 DIM = 8
@@ -172,7 +172,7 @@ def _core_face(det: float | None) -> reads.FaceRow:
 
 def test_a_face_search_result_serves_a_face_with_no_score_as_null() -> None:
     hit = SimpleNamespace(score=0.8)
-    assert core_search._face_result(hit, _core_face(None), _photo()).confidence is None  # type: ignore[arg-type]
+    assert core_search._face_result(fake_arg(hit), _core_face(None), _photo()).confidence is None
 
 
 def test_a_face_match_serves_a_face_with_no_score_as_null() -> None:

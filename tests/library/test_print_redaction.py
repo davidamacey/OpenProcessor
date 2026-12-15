@@ -23,6 +23,7 @@ from src.domain.redaction import Covered, Styles, in_crop
 from src.services.library.prints import export_job
 from src.services.privacy.redact_boxes import PhotoRedaction
 from src.services.privacy.redaction_render import FrameUnreadableError, burn_crop
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 
 
 def _box(x1: float, y1: float, x2: float, y2: float, style: str = 'cover') -> Covered:
-    return Covered('face', style, (x1, y1, x2, y2))  # type: ignore[arg-type]
+    return Covered('face', fake_arg(style), (x1, y1, x2, y2))
 
 
 def test_a_box_inside_the_crop_is_written_in_the_crops_own_share_of_it() -> None:

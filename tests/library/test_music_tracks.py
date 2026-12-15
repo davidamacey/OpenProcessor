@@ -30,7 +30,7 @@ from src.schemas.curation.library_create import (
 from src.services.library import music_tracks as service
 from src.services.library.render import music
 from src.services.library.scope import require_library
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 if TYPE_CHECKING:
@@ -347,7 +347,7 @@ def _audio_client(world: World, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr(library_create, 'current_project_id', lambda: PROJECT)
     probe = FastAPI()
-    probe.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    probe.add_exception_handler(RequestRejectedError, fake_arg(request_rejected_response))
 
     @probe.get('/audio/{track_id}')
     async def audio(track_id: str) -> Any:

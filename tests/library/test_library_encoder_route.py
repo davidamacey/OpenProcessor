@@ -10,7 +10,6 @@ import uuid
 from typing import Any
 
 import pytest
-from fastapi import Response
 from fastapi.routing import APIRoute
 
 from src.config.settings import TritonModelConfig
@@ -19,7 +18,7 @@ from src.routers.curation import library_encoder as routes
 from src.routers.curation._common import router
 from src.services.library import encoder
 from src.services.library.scope import require_library
-from tests._fake_args import fake_session
+from tests._fake_args import blank_response, fake_session
 from tests.embedding_spaces._switch_world import (
     KEY_CLIP,
     TARGETS,
@@ -167,8 +166,7 @@ async def test_the_post_answers_202_when_builds_were_queued_and_200_when_there_i
         return answered, queued.pop(0)
 
     monkeypatch.setattr(routes.encoder, 're_embed', re_embed)
-    first, second = Response(), Response()
-    first.status_code = second.status_code = None  # type: ignore[assignment]  # FastAPI's sub-response
+    first, second = blank_response(), blank_response()
     await routes.re_embed_library(fake_session(object()), first, 'a-key-of-8')
     await routes.re_embed_library(fake_session(object()), second, 'a-key-of-8')
     assert first.status_code is None  # the route's own 202

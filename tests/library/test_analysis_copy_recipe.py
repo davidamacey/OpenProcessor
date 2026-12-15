@@ -12,7 +12,7 @@ import pytest
 
 from src.domain import video_keys
 from src.services.library.video import analyse_ports, lifecycle
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 if TYPE_CHECKING:
@@ -49,7 +49,7 @@ class World:
         self.store = store
         self.removed_rows: list[int] = []
         self.prepared = 0
-        view = lifecycle.PlayableView(state, PLAYABLE_KEY)  # type: ignore[arg-type]
+        view = lifecycle.PlayableView(fake_arg(state), PLAYABLE_KEY)
 
         @asynccontextmanager
         async def session() -> AsyncIterator[object]:
@@ -60,7 +60,7 @@ class World:
 
         async def prepare(*_a: Any, **_k: Any) -> lifecycle.PlayableView:
             self.prepared += 1
-            return lifecycle.PlayableView(prepared_as, PLAYABLE_KEY + 1)  # type: ignore[arg-type]
+            return lifecycle.PlayableView(fake_arg(prepared_as), PLAYABLE_KEY + 1)
 
         async def delete(_session: object, key: int) -> bool:
             self.removed_rows.append(key)
@@ -74,14 +74,18 @@ class World:
             fake_job_context(SimpleNamespace(session=session)),
             PROJECT, IMAGE, 1, PROJECT_KEY, store,
         )  # fmt: skip
-        self.db._facts = SimpleNamespace(  # type: ignore[assignment]
-            photo_key=9,
-            width=640,
-            height=360,
-            rotation_deg=0,
-            frame_rate=30.0,
-            size_bytes=1,
-            duration_s=2.0,
+        monkeypatch.setattr(
+            self.db,
+            '_facts',
+            SimpleNamespace(
+                photo_key=9,
+                width=640,
+                height=360,
+                rotation_deg=0,
+                frame_rate=30.0,
+                size_bytes=1,
+                duration_s=2.0,
+            ),
         )
 
 

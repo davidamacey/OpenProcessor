@@ -7,6 +7,7 @@ from typing import Any
 
 from src.services.library.metadata import edits
 from src.services.record import human
+from tests._fake_args import fake_arg
 
 
 def test_a_builder_is_made_once_per_chunk_in_ascending_key_order() -> None:
@@ -20,7 +21,7 @@ def test_a_builder_is_made_once_per_chunk_in_ascending_key_order() -> None:
 
     async def run() -> None:
         for _ in range(4):
-            await make(None, 'op')  # type: ignore[arg-type]
+            await make(fake_arg(None), 'op')
 
     asyncio.run(run())
     assert [(p[0], p[-1], len(p)) for p in loaded[:3]] == [

@@ -21,6 +21,7 @@ from src.domain.library_filter import UNDATED, UNDATED_BUCKET
 from src.services.events import sse
 from src.services.library import changes
 from src.services.library.timeline import buckets_revision
+from tests._fake_args import fake_arg
 
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
@@ -50,7 +51,7 @@ async def test_the_revision_is_the_timelines_hash_of_the_default_month_list(
         [(dt.date(2026, 11, 1), 3), (UNDATED_BUCKET, 2), (dt.date(2026, 12, 1), 12)],
     )
     session = object()
-    revision = await changes.default_revision(session, PROJECT)  # type: ignore[arg-type]
+    revision = await changes.default_revision(fake_arg(session), fake_arg(PROJECT))
     served = [('2026-12', 12), ('2026-11', 3), (UNDATED, 2)]
     assert revision == buckets_revision(served)
     assert asked == [(session, PROJECT)]
@@ -59,9 +60,9 @@ async def test_the_revision_is_the_timelines_hash_of_the_default_month_list(
 @pytest.mark.asyncio
 async def test_the_revision_follows_a_count(monkeypatch: pytest.MonkeyPatch) -> None:
     _months(monkeypatch, [(dt.date(2026, 12, 1), 12)])
-    before = await changes.default_revision(object(), PROJECT)  # type: ignore[arg-type]
+    before = await changes.default_revision(fake_arg(object()), fake_arg(PROJECT))
     _months(monkeypatch, [(dt.date(2026, 12, 1), 13)])
-    after = await changes.default_revision(object(), PROJECT)  # type: ignore[arg-type]
+    after = await changes.default_revision(fake_arg(object()), fake_arg(PROJECT))
     assert before != after
     assert 0 <= before < 2**53, 'it fits a JavaScript number'
 
@@ -99,7 +100,7 @@ async def test_a_library_announces_one_frame_with_the_contract_payload(
 ) -> None:
     _bound(monkeypatch, 'library')
     session = object()
-    await changes.announce_library_changed(session, PROJECT, added=3)  # type: ignore[arg-type]
+    await changes.announce_library_changed(fake_arg(session), fake_arg(PROJECT), added=3)
     assert published == [
         (
             'library.changed',
@@ -115,7 +116,7 @@ async def test_a_workspace_has_no_timeline_and_announces_nothing(
     monkeypatch: pytest.MonkeyPatch, published: list[Any]
 ) -> None:
     _bound(monkeypatch, 'workspace')
-    await changes.announce_library_changed(object(), PROJECT, added=3)  # type: ignore[arg-type]
+    await changes.announce_library_changed(fake_arg(object()), fake_arg(PROJECT), added=3)
     assert published == []
 
 
@@ -127,7 +128,7 @@ def test_the_frame_is_named_library_changed_and_follows_the_library_topic() -> N
         payload={'topic': 'library', 'revision': 7, 'added': 1, 'kind': 'photos', 'ts': 1.0},
     )
     sub = SimpleNamespace(slug='holiday')
-    frame = sse._frame(sub, row, 'library', None)  # type: ignore[arg-type]
+    frame = sse._frame(fake_arg(sub), fake_arg(row), 'library', None)
     assert frame is not None
     assert frame.event == 'library.changed'
     assert frame.data == {
@@ -139,7 +140,9 @@ def test_the_frame_is_named_library_changed_and_follows_the_library_topic() -> N
         'type': 'library.changed',
         'project': 'holiday',
     }
-    assert sse._frame(sub, row, 'crop', None) is None, 'a crop-topic client does not get it'  # type: ignore[arg-type]
+    assert sse._frame(fake_arg(sub), fake_arg(row), 'crop', None) is None, (
+        'a crop-topic client does not get it'
+    )
 
 
 def _calls_of(path: str, name: str) -> list[ast.Call]:

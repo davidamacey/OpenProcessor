@@ -23,7 +23,7 @@ OLD, NEW = 'overture-2026-11-18.0', 'overture-2026-12-16.0'
 
 class _Calls:
     def __init__(self) -> None:
-        self.versions = [NEW]
+        self.versions: list[str | None] = [NEW]
         self.written: list[Any] = []
         self.ledger: list[Any] = []
         self.pending: list[list[int]] = []
@@ -102,7 +102,7 @@ def test_a_batch_on_the_current_set_writes_and_closes_its_ledger_rows(calls: _Ca
 
 
 def test_no_set_loaded_and_none_expected_is_the_current_state(calls: _Calls) -> None:
-    calls.versions = [None]  # type: ignore[list-item]
+    calls.versions = [None]
     _batch(points_version=None)
     assert len(calls.ledger) == 1
 

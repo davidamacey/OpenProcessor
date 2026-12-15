@@ -24,7 +24,7 @@ from src.domain.video_codec import VideoFacts
 from src.schemas.curation.library_video_analysis import VideoClipRequest
 from src.services.library.video import clip_job, ffmpeg
 from src.services.library.video.gpu_media import render_args
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 if TYPE_CHECKING:
@@ -48,7 +48,7 @@ def facts(**overrides: Any) -> VideoFacts:
 
 
 def argv_of(f: VideoFacts, *, encoder: str = 'hardware', nvdec: bool = True) -> list[str]:
-    return clip_job.clip_argv(f, SRC, DST, 12.5, 20.0, encoder=encoder, nvdec=nvdec)  # type: ignore[arg-type]
+    return clip_job.clip_argv(f, SRC, DST, 12.5, 20.0, encoder=fake_arg(encoder), nvdec=nvdec)
 
 
 def value(argv: list[str], flag: str) -> str:
@@ -239,7 +239,7 @@ def _execute(w: World, params: dict[str, Any] | None = None) -> Any:
         fake_job_context(Ctx(params or _params())),
         project=PROJECT,
         project_key=PROJECT_KEY,
-        store=w.store,  # type: ignore[arg-type]
+        store=fake_arg(w.store),
         run_ffmpeg=run_ffmpeg,
     )
 

@@ -24,7 +24,7 @@ from src.db.repos import (
 from src.db.session import async_session_factory, project_tx
 from src.services.erasure import kept
 from src.services.library import media_trash, operations, trash
-from tests._fake_args import fake_session
+from tests._fake_args import error_code, fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -101,7 +101,7 @@ async def test_the_route_answers_422_embedded_track(monkeypatch: pytest.MonkeyPa
     with pytest.raises(HTTPException) as caught:
         await routes.trash_tracks_route(fake_session(), routes.MediaTrashRequest(ids=['x']))
     assert caught.value.status_code == 422
-    assert caught.value.detail['error'] == 'embedded_track'  # type: ignore[index]
+    assert error_code(caught.value) == 'embedded_track'
 
 
 def test_a_trashed_track_is_absent_from_list_detail_covering_and_geotag_span(

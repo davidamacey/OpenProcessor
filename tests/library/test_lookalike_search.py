@@ -17,7 +17,7 @@ from src.db.queries.library_filter import plate_text
 from src.domain.region_text import BoxTextQuery, box_text_query, kept_folds, lookalike_key
 from src.services.curation import region_text_search as search
 from src.services.library import plate_text_filter as served
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 PROJECT = uuid.UUID(int=9)
@@ -130,7 +130,7 @@ def test_the_filter_holds_a_photo_and_a_video_by_the_stored_key() -> None:
         box_text_video_keys=(KEY,),
     )
     b = Binder(prefix='t')
-    sql = plate_text.holding(scope.box_text, None, PROJECT, b, scope.box_text_video_keys)  # type: ignore[arg-type]
+    sql = plate_text.holding(fake_arg(scope.box_text), None, PROJECT, b, scope.box_text_video_keys)
     assert 'bx.text_key = ANY(' in sql, (
         'a stored column: an index condition under row-level security'
     )

@@ -24,7 +24,7 @@ from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts, probe_specs
 from src.services.library.video import ffmpeg, gpu_media, job_common, transcode
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 def facts(**overrides: Any) -> VideoFacts:
@@ -315,7 +315,7 @@ def test_progress_writes_are_throttled_to_one_per_five_seconds(
             written.append((ready_s, size_bytes))
             return True
 
-        progress.write = fake  # type: ignore[method-assign]
+        monkeypatch.setattr(progress, 'write', fake)
 
         def calls() -> None:
             for second in range(1, 13):
@@ -552,7 +552,7 @@ def test_a_timeout_is_stored_as_timeout_and_a_cancel_ends_the_job_quietly(world,
         return ffmpeg.RunResult(-15, '', True, False)
 
     with pytest.raises(JobFailedError) as failed:
-        execute(world, store, timed_out)  # type: ignore[arg-type]
+        execute(world, store, fake_arg(timed_out))
     assert failed.value.code == 'timeout'
 
 
@@ -564,7 +564,7 @@ def test_a_cancelled_run_removes_the_folder(world, store) -> None:
         (Path(argv[-1]).parent / 'seg_00000.m4s').write_bytes(b'x')
         return ffmpeg.RunResult(-15, '', False, True)
 
-    assert execute(world, store, cancelled) == {'cancelled': True}  # type: ignore[arg-type]
+    assert execute(world, store, fake_arg(cancelled)) == {'cancelled': True}
     assert not folder_path(store, image_id, playable).exists()
     assert playable_row(pg, playable)['failure'] == 'cancelled'
 
@@ -634,7 +634,7 @@ def test_a_real_child_writing_hls_piece_by_piece_is_read_while_it_runs(
         kwargs['on_progress'] = spy
         return ffmpeg.run(['--fake-hls', '3', '--fake-hls-gap', '0.3', *argv], **kwargs)
 
-    outcome = execute(world, store, run)  # type: ignore[arg-type]
+    outcome = execute(world, store, fake_arg(run))
     assert outcome['ready_s'] == pytest.approx(18.0)
     assert seen == [6.0, 12.0, 18.0]
     assert playable_row(pg, playable)['state'] == 'ready'

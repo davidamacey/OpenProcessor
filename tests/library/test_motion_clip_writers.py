@@ -30,7 +30,7 @@ from src.domain.gps_track import (
 from src.services.library.metadata import scan
 from src.services.library.metadata.bundles import Linked, MemberFile
 from src.services.library.metadata.scan import MediaEntry, ScanCounts, VideoRead
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -141,7 +141,7 @@ async def test_the_scan_hands_a_found_clip_to_the_member_writer_with_its_facts(
     ctx = SimpleNamespace(session=session)
     await scan._scan_videos(
         fake_job_context(ctx),
-        object(),  # type: ignore[arg-type]
+        fake_arg(object()),
         uuid.uuid4(),
         1,
         'store',

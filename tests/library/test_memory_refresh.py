@@ -26,7 +26,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.library.memories import builder, detail, edits, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
-from tests._fake_args import fake_job_context, fake_session
+from tests._fake_args import fake_arg, fake_job_context, fake_session
 
 
 DAY = dt.date(2026, 11, 27)
@@ -105,9 +105,7 @@ def _targets(today: dt.date = DAY) -> Any:
 
 def _count(existing: writes.StoredMemory, c: Candidate, today: dt.date = DAY) -> None:
 
-    asyncio.run(
-        builder._count_new(None, _targets(today), c, existing, now=NOW_UTC)  # type: ignore[arg-type]
-    )
+    asyncio.run(builder._count_new(fake_arg(None), _targets(today), c, existing, now=NOW_UTC))
 
 
 def test_the_count_is_the_pool_photos_that_are_not_members_not_removed_and_arrived_later(

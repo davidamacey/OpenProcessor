@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -216,8 +217,12 @@ def test_a_caldav_connection_of_another_library_is_neither_replaced_nor_reached(
     for dry_run in (True, False):
         _refused(
             b,
-            lambda s, d=dry_run: accounts.disconnect(  # type: ignore[misc]
-                s, b.project, in_a.account_id, purge=True, dry_run=d
+            partial(
+                accounts.disconnect,
+                project=b.project,
+                account_id=in_a.account_id,
+                purge=True,
+                dry_run=dry_run,
             ),
             404,
         )

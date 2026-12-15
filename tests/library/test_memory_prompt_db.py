@@ -19,6 +19,7 @@ from test_memory_eligibility_db import _a_receipt, _meanings_have_seen_every_pho
 
 from src.db.repos.vector_search import Hit
 from src.services.library.memories import from_prompt as fp
+from tests._fake_args import fake_arg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -64,7 +65,7 @@ async def _make(world: dict[str, Any], subject: str = 'prompt:one') -> dict[str,
             subject=subject,
             prompt='the beach in summer',
             length='standard',
-            tower=TOWER,  # type: ignore[arg-type]
+            tower=fake_arg(TOWER),
             ask=no_rule,
             today=DAY,
         )

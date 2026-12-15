@@ -15,6 +15,7 @@ from src.schemas.curation.library_running import VideoBacklog
 from src.schemas.curation.library_video_analysis import VideoAnalysisState
 from src.services.library.tiles import _analysis_words
 from src.services.library.video.detail import build_analysis
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ def row(**kw: object) -> AnalysisRow:
         'analysed_at': None, 'analysed_to_s': None, 'duration_s': 600.0, 'state': 'pending', 'reason': None,
         'poster_t_s': None,
     }  # fmt: skip
-    return AnalysisRow(**{**base, **kw})  # type: ignore[arg-type]
+    return AnalysisRow(**fake_arg({**base, **kw}))
 
 
 @pytest.mark.parametrize(
@@ -60,7 +61,7 @@ def test_the_backlog_line_is_the_one_the_wire_example_shows() -> None:
     ],
 )
 def test_the_state_of_an_analysis(kw: dict[str, object], state: str) -> None:
-    assert analysis_state(**kw) == state  # type: ignore[arg-type]
+    assert analysis_state(**fake_arg(kw)) == state
 
 
 def test_a_video_is_covered_by_whole_windows_of_a_minute() -> None:

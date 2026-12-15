@@ -30,6 +30,7 @@ from src.schemas.curation.library_video import PlaybackPlan
 from src.services.jobs import service as job_service
 from src.services.library.scope import require_library
 from src.services.library.video import playback, prepared_files
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -110,7 +111,7 @@ def build(
             yield
 
     app: FastAPI = sign_in(FastAPI())
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.add_exception_handler(RequestRejectedError, fake_arg(request_rejected_response))
     deps = [Depends(bind), Depends(require_library)]
     app.add_api_route(
         '/videos/{image_id}/playback',

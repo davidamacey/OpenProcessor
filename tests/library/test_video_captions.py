@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 from _playables import FakeJobContext, seed_video
+from fastapi.routing import APIRoute
 
 from src.clients.storage.roots import RootedStore
 from src.config.job_kinds import KINDS
@@ -38,6 +39,7 @@ from src.services.library.metadata.bundles import (
 )
 from src.services.library.video import captions, captions_job, ffmpeg
 from src.services.library.video.captions_job import Candidate, Gathered
+from tests._fake_args import fake_arg
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -543,7 +545,7 @@ def test_a_track_with_no_cue_is_never_offered_to_the_player_or_the_track_list(
 
 def test_a_track_with_no_cue_has_no_file_route_either(served: list[int]) -> None:
     empty_id = captions.caption_wire_id(IMAGE, 'speech', 'en')
-    got = asyncio.run(captions.caption_file(_Session(), uuid.uuid4(), IMAGE, empty_id))  # type: ignore[arg-type]
+    got = asyncio.run(captions.caption_file(fake_arg(_Session()), uuid.uuid4(), IMAGE, empty_id))
     assert got is None
     assert served == [1]
 
@@ -566,10 +568,12 @@ def test_a_served_track_carries_its_id_its_words_and_the_route_of_its_file(
 
 def test_the_file_of_a_track_is_named_to_the_front_as_text_vtt(served: list[int]) -> None:
     caption_id = captions.caption_wire_id(IMAGE, 'sidecar', None)
-    got = asyncio.run(captions.caption_file(_Session(), uuid.uuid4(), IMAGE, caption_id))  # type: ignore[arg-type]
+    got = asyncio.run(captions.caption_file(fake_arg(_Session()), uuid.uuid4(), IMAGE, caption_id))
     assert got is not None
     assert (got.key, got.media_type) == ('store/x/a.vtt', 'text/vtt')
-    other = asyncio.run(captions.caption_file(_Session(), uuid.uuid4(), IMAGE, uuid.uuid4()))  # type: ignore[arg-type]
+    other = asyncio.run(
+        captions.caption_file(fake_arg(_Session()), uuid.uuid4(), IMAGE, uuid.uuid4())
+    )
     assert other is None
 
 
@@ -598,10 +602,12 @@ def test_the_route_is_one_get_that_answers_text_vtt() -> None:
     from src.routers.curation.library_video_analysis import router
 
     [route] = [
-        r for r in router.routes if getattr(r, 'path', '').endswith('/captions/{caption_id}.vtt')
+        r
+        for r in router.routes
+        if isinstance(r, APIRoute) and r.path.endswith('/captions/{caption_id}.vtt')
     ]
-    assert route.methods == {'GET'}  # type: ignore[attr-defined]
-    assert route.path == '/library/videos/{image_id}/captions/{caption_id}.vtt'  # type: ignore[attr-defined]
+    assert route.methods == {'GET'}
+    assert route.path == '/library/videos/{image_id}/captions/{caption_id}.vtt'
 
 
 def test_a_finished_analysis_queues_the_captions_of_the_video() -> None:

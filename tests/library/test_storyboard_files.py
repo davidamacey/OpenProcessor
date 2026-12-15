@@ -17,6 +17,7 @@ from src.domain.video_analysis import STORYBOARD_MAX_TILES
 from src.domain.video_codec import VideoFacts
 from src.services.library.video import storyboard_files as sb
 from src.services.library.video.prepared_files import PreparedFile
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -140,7 +141,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 async def _read() -> sb.Storyboard | None:
-    return await sb.read(_Factory(), uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
+    return await sb.read(fake_arg(_Factory()), uuid.uuid4(), uuid.uuid4())
 
 
 @pytest.mark.asyncio

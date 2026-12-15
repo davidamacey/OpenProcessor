@@ -28,7 +28,7 @@ from src.schemas.curation.library_organise import PageQuery
 from src.services.curation.list_cursor import CursorError
 from src.services.library.metadata import tracks as service
 from src.services.library.scope import require_library
-from tests._fake_args import fake_session
+from tests._fake_args import fake_session, present
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -275,7 +275,9 @@ async def test_a_track_serves_its_line_a_page_of_points_and_the_photos_along_it(
             return await service.track_detail(session, project, uuid.UUID(track_id), query)
 
     page = await detail(card.track_id, TrackQuery(limit=3))
-    rest = await detail(card.track_id, TrackQuery(limit=3, points_cursor=page.next_points_cursor))  # type: ignore[union-attr]
+    rest = await detail(
+        card.track_id, TrackQuery(limit=3, points_cursor=present(page).next_points_cursor)
+    )
 
     assert page is not None
     assert rest is not None

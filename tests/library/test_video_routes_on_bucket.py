@@ -26,6 +26,7 @@ from src.domain import video_keys
 from src.domain.wire_ids import to_wire
 from src.routers.curation import library_video_playback as playback_routes, library_videos
 from src.services.library.video import files, prepared_files
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -111,7 +112,7 @@ def client(world: Any, library_record: ProjectRecord) -> TestClient:
             yield
 
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.add_exception_handler(RequestRejectedError, fake_arg(request_rejected_response))
     deps = [Depends(bind)]
     app.add_api_route(
         '/videos/{image_id}/file', library_videos.get_video_file_route, dependencies=deps

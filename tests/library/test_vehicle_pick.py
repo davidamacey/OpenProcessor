@@ -20,6 +20,7 @@ from src.services.library.video.analyse_window import (
     TrackBox,
     assemble_window,
 )
+from tests._fake_args import fake_arg
 
 
 SMALL = (0.1, 0.2, 0.2, 0.4)  # 0.2 of the still's height
@@ -282,7 +283,15 @@ async def test_the_window_end_asks_for_picks_only_while_the_choice_runs_plates(
     monkeypatch.setattr(analyse_job, 'assemble_window', fake_assemble)
     monkeypatch.setattr(analyse_job, '_ended', no_names)
     with pytest.raises(_StopError):
-        await analyse_job._window_end(ports, facts, state, window, end, 0, first=False)  # type: ignore[arg-type]
+        await analyse_job._window_end(
+            fake_arg(ports),
+            fake_arg(facts),
+            fake_arg(state),
+            fake_arg(window),
+            fake_arg(end),
+            0,
+            first=False,
+        )
     assert seen['pick_vehicles'] is plates
 
 

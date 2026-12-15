@@ -24,6 +24,7 @@ from src.services.curation.region_text_reread import Read
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.library.plate_pass import WHOLE_PHOTO
 from src.services.library.video import video_plates as plates
+from tests._fake_args import fake_arg
 
 
 PROJECT = uuid.uuid4()
@@ -175,7 +176,7 @@ def _counts() -> dict[str, int]:
 def _plan() -> plates.ReadPlan:
     from src.config.library_plates import LIBRARY_PLATE_PROFILE
 
-    return plates.ReadPlan(LIBRARY_PLATE_PROFILE, object(), ANALYSER)  # type: ignore[arg-type]
+    return plates.ReadPlan(LIBRARY_PLATE_PROFILE, fake_arg(object()), ANALYSER)
 
 
 async def _run(
@@ -193,8 +194,8 @@ async def _run(
         VIDEO,
         _plan(),
         read_still,
-        _Detector(w),  # type: ignore[arg-type]
-        object(),  # type: ignore[arg-type]
+        fake_arg(_Detector(w)),
+        fake_arg(object()),
         counts if counts is not None else _counts(),
     )
 

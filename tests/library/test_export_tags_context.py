@@ -11,7 +11,7 @@ import pytest
 from src.db.repos.privacy_policies import PolicyRow
 from src.domain.privacy_display import PrivacyValues
 from src.services.library import export_tags
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 PROJECT = uuid.UUID(int=3)
@@ -23,7 +23,7 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     def plant(action: str) -> None:
         async def policy(*_a: Any) -> PolicyRow:
-            return PolicyRow('raw', None, 1, PrivacyValues(face_exports=action))  # type: ignore[arg-type]
+            return PolicyRow('raw', None, 1, PrivacyValues(face_exports=fake_arg(action)))
 
         async def values(*_a: Any) -> Any:
             return type('V', (), {'face_regions_export': False})()

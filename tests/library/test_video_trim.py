@@ -24,7 +24,7 @@ from src.schemas.curation.library_video_analysis import VideoTrimEdit
 from src.services.library.video import trims
 from src.services.library.video.detail import read_video_detail
 from src.services.record.human import RevisionConflictError
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -218,9 +218,9 @@ async def test_an_edit_against_an_older_revision_is_a_409_that_names_the_current
 @pytest.mark.asyncio
 async def test_the_builder_raises_the_conflict_the_act_maps(writes: Writes) -> None:
     writes.claims = []
-    build = await trims._set_builder(501, _edit(expected=3))(None, OP)  # type: ignore[arg-type]
+    build = await trims._set_builder(501, _edit(expected=3))(fake_arg(None), OP)
     with pytest.raises(RevisionConflictError) as conflict:
-        build(None)  # type: ignore[arg-type]
+        build(fake_arg(None))
     assert (conflict.value.expected, conflict.value.actual) == (3, 0)
 
 

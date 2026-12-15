@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 
 import src.services.labeling.vlm_url_policy as policy
 from src.core.exceptions import RequestRejectedError
@@ -24,7 +25,7 @@ from src.domain import job_states
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_labeler_lookup import LOOKUP_QUESTION, LOOKUP_SYSTEM
 from src.services.library import lookup, settings
-from tests._fake_args import fake_job_context, fake_session
+from tests._fake_args import fake_job_context, fake_session, present
 
 
 JPEG = b'\xff\xd8\xff\xe0 the preview \xff\xd9'
@@ -540,16 +541,17 @@ def test_the_two_routes_are_registered_beside_the_photo_routes() -> None:
     from src.schemas.curation.library_understand import LookUpAnswer
 
     found = {
-        (method, getattr(route, 'path', '')): route
+        (method, route.path): route
         for route in library_understand.router.routes
-        for method in getattr(route, 'methods', ())
+        if isinstance(route, APIRoute)
+        for method in present(route.methods)
     }
     start = found[('POST', '/library/photos/{image_id}/lookup')]
     read = found[('GET', '/library/photos/{image_id}/lookup/{job_id}')]
-    assert start.response_model is JobRefWire  # type: ignore[attr-defined]
-    assert read.response_model is LookUpAnswer  # type: ignore[attr-defined]
-    assert start.endpoint.__name__ == 'start_photo_lookup'  # type: ignore[attr-defined]
-    assert read.endpoint.__name__ == 'get_photo_lookup'  # type: ignore[attr-defined]
+    assert start.response_model is JobRefWire
+    assert read.response_model is LookUpAnswer
+    assert start.endpoint.__name__ == 'start_photo_lookup'
+    assert read.endpoint.__name__ == 'get_photo_lookup'
 
 
 # --- the result is kept an hour at most ------------------------------------------------------------------

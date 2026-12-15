@@ -30,6 +30,7 @@ from src.schemas.curation.library_people import (
 )
 from src.services.classes import registry as class_registry
 from src.services.library import send_to_project as send
+from tests._fake_args import fake_arg
 from tests.projects.combine.world import FakeCombineContext, RecordWorld
 
 
@@ -264,7 +265,9 @@ async def _run_part(
     counts = await send.count_send(library, _id(world, target), resolved.keys, include_items=True)
     plan = await send.plan_send(library, request, resolved, counts)
     if then_status is not None:  # the target changed between the request and the job
-        world.records[target] = dataclasses.replace(world.records[target], status=then_status)  # type: ignore[arg-type]
+        world.records[target] = dataclasses.replace(
+            world.records[target], status=fake_arg(then_status)
+        )
     job_id = insert_row(world.pg, library, 'running', kind='library_send')
     sql(
         world.pg,

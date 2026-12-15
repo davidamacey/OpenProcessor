@@ -19,7 +19,7 @@ import pytest
 from src.domain import video_keys
 from src.domain.video_codec import PREVIEW_LONG_SIDE_PX, PREVIEW_SECONDS, VideoFacts, preview_size
 from src.services.library.video import ffmpeg, preview_copy, transcode
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 def facts(**overrides: Any) -> VideoFacts:
@@ -190,7 +190,9 @@ async def test_the_job_writes_the_preview_file_from_the_highlight_and_reports_it
     monkeypatch.setattr(preview_copy.mp4_copy, 'write_mp4', write_mp4)
     folder = video_keys.playable_folder(7, uuid.UUID(int=1), 'preview', 4)
 
-    got = await preview_copy._convert(ctx, playable, folder, object(), ffmpeg.run)  # type: ignore[arg-type]
+    got = await preview_copy._convert(
+        fake_arg(ctx), fake_arg(playable), folder, fake_arg(object()), ffmpeg.run
+    )
 
     assert got == {
         'bytes': 123_456,

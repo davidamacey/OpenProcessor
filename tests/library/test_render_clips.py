@@ -16,6 +16,7 @@ import pytest
 
 from src.services.library.render import ffmpeg_graph as g
 from src.services.library.render.stale import is_stale
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -31,7 +32,7 @@ def _still(image: str, start_s: float, duration_s: float, transition: str = 'cut
         image=image,
         start_s=start_s,
         duration_s=duration_s,
-        transition=transition,  # type: ignore[arg-type]
+        transition=fake_arg(transition),
         transition_s=0.5 if transition == 'dissolve' else 0.0,
         from_=FULL,
         to=FULL,

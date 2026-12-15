@@ -16,7 +16,7 @@ import pytest
 from src.domain.query_language import Detected
 from src.services.library import search_language as sl
 from src.services.library.settings import LibraryValues
-from tests._fake_args import fake_session
+from tests._fake_args import fake_session, present
 
 
 PROJECT = uuid.uuid4()
@@ -87,6 +87,10 @@ class World:
         self.understood: list[str] = []
         self.clock = 0.0
 
+    @property
+    def model(self) -> FakeLabeler:
+        return present(self.labeler)
+
     async def run(self, words: str, language: str | None = None) -> sl.SearchText:
         return await sl.search_text(fake_session(self.session), PROJECT, words, language)
 
@@ -94,7 +98,7 @@ class World:
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> World:
     w = World()
-    w.labeler.session = w.session  # type: ignore[union-attr]
+    w.model.session = w.session
 
     @asynccontextmanager
     async def tx(session: FakeSession, _project: uuid.UUID) -> Any:
@@ -135,7 +139,7 @@ async def test_english_words_are_encoded_as_typed_and_nothing_else_runs(world: W
     out = await world.run('beach')
     assert out == sl.SearchText('beach', 'beach', 'en', None)
     assert world.understood == []
-    assert world.labeler.sent == []  # type: ignore[union-attr]
+    assert world.model.sent == []
 
 
 @pytest.mark.asyncio
@@ -143,7 +147,7 @@ async def test_a_spanish_search_sends_the_sentence_without_what_the_parser_resol
     world: World,
 ) -> None:
     out = await world.run('Ana en la playa')
-    assert world.labeler.sent == [('en la playa', 'Spanish')]  # type: ignore[union-attr]
+    assert world.model.sent == [('en la playa', 'Spanish')]
     assert (out.words, out.meaning_text, out.language) == ('Ana en la playa', 'beach', 'es')
     assert out.note is not None
     assert 'beach' in out.note
@@ -156,12 +160,12 @@ async def test_the_language_the_sentence_was_read_in_is_used_in_place_of_detecti
 ) -> None:
     # "beach" alone reads as English; the sentence it was left over from was Spanish
     out = await world.run('beach', 'es')
-    assert world.labeler.sent == [('beach', 'Spanish')]  # type: ignore[union-attr]
+    assert world.model.sent == [('beach', 'Spanish')]
     assert (out.words, out.language) == ('beach', 'es')
     # an English sentence stays English whatever its leftover looks like
     plain = await world.run('playa', 'en')
     assert plain == sl.SearchText('playa', 'playa', 'en', None)
-    assert world.labeler.sent == [('beach', 'Spanish')]  # type: ignore[union-attr]
+    assert world.model.sent == [('beach', 'Spanish')]
 
 
 @pytest.mark.asyncio
@@ -169,7 +173,7 @@ async def test_a_carried_language_that_is_not_chosen_is_searched_as_typed_with_i
     world: World,
 ) -> None:
     out = await world.run('beach', 'de')
-    assert world.labeler.sent == []  # type: ignore[union-attr]
+    assert world.model.sent == []
     assert (out.meaning_text, out.language) == ('beach', 'en')
     assert out.note is not None
 
@@ -183,7 +187,7 @@ async def test_a_carried_language_that_is_no_words_file_is_refused(world: World)
 @pytest.mark.asyncio
 async def test_nothing_left_after_the_chips_sends_nothing(world: World) -> None:
     out = await world.run('Ana')
-    assert world.labeler.sent == []  # type: ignore[union-attr]
+    assert world.model.sent == []
     assert out == sl.SearchText('Ana', 'Ana', 'es', None)
 
 
@@ -193,13 +197,13 @@ async def test_local_sends_nothing_to_a_model_elsewhere_and_hosted_text_only_sen
 ) -> None:
     world.on_host = False
     refused = await world.run('Ana en la playa')
-    assert world.labeler.sent == []  # type: ignore[union-attr]
+    assert world.model.sent == []
     assert refused.meaning_text == 'Ana en la playa'
     assert refused.note is not None
     assert 'not on this computer' in refused.note
     world.values = replace(world.values, search_translation='hosted_text_only')
     sent = await world.run('Ana en la playa')
-    assert world.labeler.sent == [('en la playa', 'Spanish')]  # type: ignore[union-attr]
+    assert world.model.sent == [('en la playa', 'Spanish')]
     assert sent.meaning_text == 'beach'
 
 
@@ -212,7 +216,7 @@ async def test_no_model_json_mode_off_and_off_each_send_nothing_and_say_why(worl
     world.labeler = FakeLabeler()
     world.values = replace(world.values, search_translation='off')
     off = await world.run('Ana en la playa')
-    assert world.labeler.sent == []
+    assert world.model.sent == []
     notes = {no_model.note, not_json.note, off.note}
     assert len(notes) == 3
     assert None not in notes
@@ -226,7 +230,7 @@ async def test_a_language_that_is_not_chosen_is_searched_as_typed_with_its_note(
     world: World,
 ) -> None:
     out = await world.run('am Strand')
-    assert world.labeler.sent == []  # type: ignore[union-attr]
+    assert world.model.sent == []
     assert (out.meaning_text, out.language) == ('am Strand', 'en')
     assert out.note is not None
     assert 'German' in out.note
@@ -243,7 +247,7 @@ async def test_the_gate_runs_before_the_cache_on_every_search(world: World) -> N
     world.on_host = False
     away = await world.run('Ana en la playa')
     assert away.meaning_text == 'Ana en la playa'
-    assert len(world.labeler.sent) == 1  # type: ignore[union-attr]
+    assert len(world.model.sent) == 1
 
 
 @pytest.mark.asyncio
@@ -251,7 +255,7 @@ async def test_the_same_search_twice_asks_the_model_once(world: World) -> None:
     await world.run('Ana en la playa')
     again = await world.run('Ana en la playa')
     assert again.meaning_text == 'beach'
-    assert len(world.labeler.sent) == 1  # type: ignore[union-attr]
+    assert len(world.model.sent) == 1
 
 
 @pytest.mark.asyncio
@@ -270,27 +274,27 @@ async def test_a_gate_that_hangs_ends_within_the_deadline_with_the_failed_note(
 async def test_a_call_that_times_out_answers_untranslated_and_the_endpoint_is_left_alone_30_s(
     world: World,
 ) -> None:
-    world.labeler.delay = 5.0  # type: ignore[union-attr]
+    world.model.delay = 5.0
     started = time.monotonic()
     out = await world.run('Ana en la playa')
     assert time.monotonic() - started < sl.TRANSLATE_TIMEOUT_S + 0.5
     assert out.meaning_text == 'Ana en la playa'
     assert out.note is not None
-    assert len(world.labeler.sent) == 1  # type: ignore[union-attr]
+    assert len(world.model.sent) == 1
     world.clock = 29.0
     other = await world.run('Ana en la nieve')
     assert other.meaning_text == 'Ana en la nieve'
-    assert len(world.labeler.sent) == 1  # type: ignore[union-attr]
+    assert len(world.model.sent) == 1
     world.clock = 31.0
-    world.labeler.delay = 0.0  # type: ignore[union-attr]
+    world.model.delay = 0.0
     again = await world.run('Ana en la nieve')
-    assert len(world.labeler.sent) == 2  # type: ignore[union-attr]
+    assert len(world.model.sent) == 2
     assert again.meaning_text == 'beach'
 
 
 @pytest.mark.asyncio
 async def test_a_reply_that_is_no_translation_is_a_failure_too(world: World) -> None:
-    world.labeler.reply = None  # type: ignore[union-attr]
+    world.model.reply = None
     out = await world.run('Ana en la playa')
     assert out.meaning_text == 'Ana en la playa'
     assert out.note is not None
@@ -315,7 +319,7 @@ async def test_long_words_are_cut_at_a_word_boundary_to_200_characters(world: Wo
     long = ' '.join(['palabra'] * 80)
     MODEL_WORDS['long'] = long
     out = await world.run('long')
-    sent = world.labeler.sent[0][0]  # type: ignore[union-attr]
+    sent = world.model.sent[0][0]
     assert out.meaning_text == 'beach'
     assert len(sent) <= sl.SENT_MAX_CHARS
     assert len(sent) > sl.SENT_MAX_CHARS - len('palabra') - 1
@@ -325,7 +329,7 @@ async def test_long_words_are_cut_at_a_word_boundary_to_200_characters(world: Wo
 @pytest.mark.asyncio
 async def test_the_translator_is_called_with_no_open_transaction(world: World) -> None:
     await world.run('Ana en la playa')
-    assert world.labeler.open_when_called == [False]  # type: ignore[union-attr]
+    assert world.model.open_when_called == [False]
 
 
 @pytest.mark.asyncio
@@ -333,9 +337,9 @@ async def test_no_log_line_holds_the_words_the_leftover_or_the_english(
     world: World, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
     caplog.set_level('DEBUG')
-    world.labeler.reply = None  # type: ignore[union-attr]
+    world.model.reply = None
     await world.run('Ana en la playa')
-    world.labeler.reply = 'secret english'  # type: ignore[union-attr]
+    world.model.reply = 'secret english'
     world.clock = 100.0
     await world.run('Ana en la nieve')
     shown = capsys.readouterr()
@@ -365,4 +369,4 @@ async def test_short_queries_reach_the_translator_by_the_real_detector(
     monkeypatch.setattr(sl, 'query_language', ql.query_language)
     world.values = replace(world.values, search_languages=('es', 'fr', 'de', 'pt', 'zh'))
     await world.run(words)
-    assert bool(world.labeler.sent) is sent  # type: ignore[union-attr]
+    assert bool(world.model.sent) is sent

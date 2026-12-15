@@ -24,6 +24,7 @@ from tenacity import wait_none
 
 from src.services.library.calendar import google_sync, secrets as calendar_secrets, sync_common
 from src.tasks.runtime.context import JobResult
+from tests._fake_args import present
 
 
 if TYPE_CHECKING:
@@ -553,7 +554,7 @@ def test_a_missing_key_file_is_the_same(tmp_path: Path, setup: Setup) -> None:
     (tmp_path / 'token_key').unlink()
     done = setup.run()
     assert isinstance(done, JobResult)
-    assert done.result['reason'] == 'secret_unreadable'  # type: ignore[index]
+    assert present(done.result)['reason'] == 'secret_unreadable'
     assert setup.repo.rows[setup.account.account_key].status == 'needs_reauth'
 
 

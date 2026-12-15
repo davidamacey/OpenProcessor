@@ -16,7 +16,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import calendar_matches as repo
 from src.domain import calendar_matching as cm
 from src.services.library.calendar import matching
-from tests._fake_args import fake_session
+from tests._fake_args import fake_session, present
 
 
 D = dt.date
@@ -85,9 +85,9 @@ def test_the_score_follows_the_share_and_a_place_raises_it() -> None:
     assert plain is not None
     assert placed is not None
     assert placed.score > plain.score
-    assert cm.score_of(10, 10, 'Sintra').score == 1.0  # type: ignore[union-attr]
-    assert cm.score_of(10, 10, None).score < 1.0  # type: ignore[union-attr]
-    assert cm.score_of(6, 10, None).score < plain.score  # type: ignore[union-attr]
+    assert present(cm.score_of(10, 10, 'Sintra')).score == 1.0
+    assert present(cm.score_of(10, 10, None)).score < 1.0
+    assert present(cm.score_of(6, 10, None)).score < plain.score
 
 
 def test_the_reasons_are_served_words_with_their_values() -> None:
@@ -97,7 +97,7 @@ def test_the_reasons_are_served_words_with_their_values() -> None:
         {'label': 'Photos inside the entry', 'value': '90%'},
         {'label': 'Place agrees', 'value': 'Sintra'},
     ]
-    assert cm.score_of(9, 10, None).reasons == [  # type: ignore[union-attr]
+    assert present(cm.score_of(9, 10, None)).reasons == [
         {'label': 'Photos inside the entry', 'value': '90%'}
     ]
 

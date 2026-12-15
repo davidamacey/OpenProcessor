@@ -43,7 +43,7 @@ from src.services.library import (
     stack_ranking,
 )
 from src.services.library.stack_ranking import rank_stacks
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 if TYPE_CHECKING:
@@ -64,10 +64,10 @@ PUT = CullingProfilePut(
 
 def test_a_full_page_of_rejects_is_counted_as_at_least_that_many_when_more_follow() -> None:
     page = [SimpleNamespace(suggest='reject') for _ in range(100)]
-    counts = culling.page_counts(page, more=True)  # type: ignore[arg-type]
+    counts = culling.page_counts(fake_arg(page), more=True)
     assert (counts.pick, counts.reject) == (0, 100)
     assert (counts.pick_capped, counts.reject_capped) == (False, True)
-    done = culling.page_counts(page[:3], more=False)  # type: ignore[arg-type]
+    done = culling.page_counts(fake_arg(page[:3]), more=False)
     assert (done.pick_capped, done.reject_capped) == (False, False)
 
 

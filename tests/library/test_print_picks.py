@@ -34,7 +34,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
 from src.services.library.prints import captions, picks
-from tests._fake_args import fake_session
+from tests._fake_args import fake_arg, fake_session
 
 
 PROJECT = uuid.UUID(int=12)
@@ -193,9 +193,7 @@ def world(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wo
 
 
 def _picks(source: PrintSource, kind: str = 'book', capacity: int = 100) -> list[picks.PrintPick]:
-    return asyncio.run(
-        picks.picks_for(None, PROJECT, source, kind, capacity)  # type: ignore[arg-type]
-    )
+    return asyncio.run(picks.picks_for(fake_arg(None), PROJECT, source, fake_arg(kind), capacity))
 
 
 def _album(w: World, n: int, *, spread: dt.timedelta = dt.timedelta(minutes=10)) -> PrintSource:

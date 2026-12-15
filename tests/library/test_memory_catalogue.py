@@ -34,6 +34,7 @@ from src.services.library.memories import builder, cleanup, detail, edits, job, 
 from src.services.library.memories.candidate_types import span_facts
 from src.services.library.memories.candidates import PRODUCERS, BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -145,7 +146,9 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(builder, '_targets', fake_targets)
     monkeypatch.setattr(builder, '_write_one', write)
     result = asyncio.run(
-        builder.build_kind(PROJECT, 'trip', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'trip', fake_arg(None), loaded=None, now=NOW, cancelled=lambda: False
+        )
     )
     assert result.created == len(written) == builder.MAX_NEW_PER_BUILD
     assert result.bounded is True
@@ -159,7 +162,9 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
     )
     monkeypatch.setattr(builder, '_targets', lambda *_a, **_k: asyncio.sleep(0, small))
     again = asyncio.run(
-        builder.build_kind(PROJECT, 'trip', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'trip', fake_arg(None), loaded=None, now=NOW, cancelled=lambda: False
+        )
     )
     assert (again.created, again.bounded) == (5, False)
 
@@ -229,7 +234,9 @@ def test_a_twin_is_neither_written_nor_counted(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(builder, 'write_memory', no_write)
     monkeypatch.setattr(builder, '_targets', fake_targets)
     result = asyncio.run(
-        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'event', fake_arg(None), loaded=None, now=NOW, cancelled=lambda: False
+        )
     )
     assert (result.created, result.rebuilt, result.twins) == (0, 0, 1)
 
@@ -669,12 +676,16 @@ def test_a_slice_hands_the_clean_up_its_subjects_without_the_twins(
     monkeypatch.setattr(builder, '_targets', fake_targets)
     monkeypatch.setattr(builder, '_write_one', write)
     result = asyncio.run(
-        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'event', fake_arg(None), loaded=None, now=NOW, cancelled=lambda: False
+        )
     )
     assert result.present == {'event:10', 'event:11'}
     assert result.finished is True
     stopped = asyncio.run(
-        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: True)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'event', fake_arg(None), loaded=None, now=NOW, cancelled=lambda: True
+        )
     )
     assert stopped.finished is False
 
@@ -722,7 +733,9 @@ def test_a_memory_the_new_rules_do_not_make_is_retired_with_its_reason(
     monkeypatch.setattr(builder, '_targets', fake_targets)
     monkeypatch.setattr(builder, '_write_one', write)
     result = asyncio.run(
-        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'event', fake_arg(None), loaded=None, now=NOW, cancelled=lambda: False
+        )
     )
     assert dict(result.retired) == {
         10: catalogue.TOO_FEW_MOMENTS,
@@ -768,7 +781,7 @@ def test_a_theme_slice_whose_meanings_cannot_be_read_is_not_finished(
             builder.build_kind(
                 PROJECT,
                 'theme',
-                None,  # type: ignore[arg-type]
+                fake_arg(None),
                 loaded=None,
                 now=NOW,
                 cancelled=lambda: False,

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_places as repo
 from src.domain.place_rows import AliasRow, GeoRow, ShapeRow
 from src.services.library import places_load
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -84,7 +85,7 @@ def test_the_alias_rows_the_loader_reads_are_the_four_fields_the_repository_bind
         AliasRow('PT', '09', 'Distrito de Faro', 'geonames'),
     ]
     session = RecordingSession()
-    asyncio.run(repo.replace_aliases(session, aliases))  # type: ignore[arg-type]  # the session is a recorder
+    asyncio.run(repo.replace_aliases(fake_arg(session), aliases))  # the session is a recorder
     assert session.bound == [
         {
             'countries': ['PT', 'PT'],
@@ -102,8 +103,8 @@ def test_the_town_and_shape_rows_the_loader_reads_are_the_columns_the_repository
     assert [type(t) for t in towns] == [GeoRow]
     assert [type(s) for s in shapes] == [ShapeRow]
     session = RecordingSession()
-    asyncio.run(repo.upsert_geo_places(session, towns))  # type: ignore[arg-type]  # the session is a recorder
-    asyncio.run(repo.replace_country_shapes(session, shapes))  # type: ignore[arg-type]  # as above
+    asyncio.run(repo.upsert_geo_places(fake_arg(session), towns))  # the session is a recorder
+    asyncio.run(repo.replace_country_shapes(fake_arg(session), shapes))  # as above
     towns_bound, shapes_bound = session.bound
     assert towns_bound['names'] == ['Faro']
     assert towns_bound['admin1_names'] == ['Faro']

@@ -27,7 +27,7 @@ from src.schemas.curation.library_video import PlaybackQuery, PlaybackRequest
 from src.services.library.metadata import motion_photos
 from src.services.library.video import lifecycle, motion_play, playback
 from src.services.library.video.files import media_type_of
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
@@ -210,7 +210,7 @@ def _tracks(fourcc: str, codec_string: str, container: str = 'mov') -> FileTrack
             height=1080,
             frame_rate=30.0,
             rotation_deg=0,
-            container=container,  # type: ignore[arg-type]
+            container=fake_arg(container),
             start_offset_s=None,
             video=VideoStreamFacts(fourcc, codec_string, 8, 'sdr'),
             audio=AudioStreamFacts('mp4a', 'mp4a.40.2'),
@@ -250,34 +250,38 @@ def _world(
     )
 
 
-@pytest.fixture
-def clip(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """``clip(world)`` installs the world the playback module reads and returns what ``plan`` answers."""
-    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
-    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: _NoFront())
-    monkeypatch.setattr(playback, 'project_api_base', lambda: '/curation/projects/demo')
+class _Clip:
+    """``clip(world, supported)`` installs the world the playback module reads and returns what ``plan`` answers."""
 
-    def install(world: playback._World | None) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._monkeypatch = monkeypatch
+
+    def install(self, world: playback._World | None) -> None:
         async def read(*_a: Any, **_k: Any) -> playback._World | None:
             return world
 
-        monkeypatch.setattr(playback, '_read', read)
+        self._monkeypatch.setattr(playback, '_read', read)
 
-    async def plan(world: playback._World | None, supported: list[str]) -> Any:
-        install(world)
+    async def __call__(self, world: playback._World | None, supported: list[str]) -> Any:
+        self.install(world)
         return await motion_play.plan(
-            None,  # type: ignore[arg-type]
+            fake_arg(None),
             uuid.uuid4(),
             IMAGE_ID,
             PlaybackQuery(supported=supported),
         )
 
-    plan.install = install  # type: ignore[attr-defined]
-    return plan
+
+@pytest.fixture
+def clip(monkeypatch: pytest.MonkeyPatch) -> _Clip:
+    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: _NoFront())
+    monkeypatch.setattr(playback, 'project_api_base', lambda: '/curation/projects/demo')
+    return _Clip(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_an_h264_clip_a_browser_opens_plays_from_the_member_file_route(clip: Any) -> None:
+async def test_an_h264_clip_a_browser_opens_plays_from_the_member_file_route(clip: _Clip) -> None:
     got = await clip(_world(_tracks('avc1', 'avc1.640028', 'mp4')), ['original'])
 
     assert (got.mode, got.state, got.media, got.image_id) == ('direct', 'ready', 'video', IMAGE_ID)
@@ -287,7 +291,7 @@ async def test_an_h264_clip_a_browser_opens_plays_from_the_member_file_route(cli
 
 @pytest.mark.asyncio
 async def test_an_hevc_live_clip_is_a_remux_for_a_browser_that_plays_hevc_in_mp4(
-    clip: Any,
+    clip: _Clip,
 ) -> None:
     got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')), ['remux'])
 
@@ -296,7 +300,7 @@ async def test_an_hevc_live_clip_is_a_remux_for_a_browser_that_plays_hevc_in_mp4
 
 @pytest.mark.asyncio
 async def test_an_hevc_live_clip_is_a_transcode_for_a_browser_without_hevc(
-    clip: Any,
+    clip: _Clip,
 ) -> None:
     got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')), ['transcode'])
 
@@ -305,7 +309,7 @@ async def test_an_hevc_live_clip_is_a_transcode_for_a_browser_without_hevc(
 
 @pytest.mark.asyncio
 async def test_a_ready_copy_of_a_clip_is_the_url_of_the_video_route_of_the_still(
-    clip: Any,
+    clip: _Clip,
 ) -> None:
     ready = lifecycle.PlayableView('ready', playable_key=9, bytes=500)
     got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90'), views={'remux': ready}), ['remux'])
@@ -318,7 +322,7 @@ async def test_a_ready_copy_of_a_clip_is_the_url_of_the_video_route_of_the_still
 
 @pytest.mark.asyncio
 async def test_a_clip_that_needs_a_transcode_with_no_encoder_is_unavailable_with_the_reason(
-    clip: Any,
+    clip: _Clip,
 ) -> None:
     got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90'), nvenc=False), ['transcode'])
 
@@ -327,7 +331,9 @@ async def test_a_clip_that_needs_a_transcode_with_no_encoder_is_unavailable_with
 
 
 @pytest.mark.asyncio
-async def test_a_clip_the_front_cannot_read_is_unavailable_with_its_own_sentence(clip: Any) -> None:
+async def test_a_clip_the_front_cannot_read_is_unavailable_with_its_own_sentence(
+    clip: _Clip,
+) -> None:
     got = await clip(_world(None), ['original', 'transcode'])
 
     assert (got.mode, got.state, got.note) == ('none', 'unavailable', MOTION_WORDS['unreadable'])
@@ -335,7 +341,7 @@ async def test_a_clip_the_front_cannot_read_is_unavailable_with_its_own_sentence
 
 
 @pytest.mark.asyncio
-async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(clip: Any) -> None:
+async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(clip: _Clip) -> None:
     got = await clip(_world(_tracks('avc1', 'avc1.640028'), source_state='missing'), ['original'])
 
     assert (got.mode, got.state) == ('none', 'unavailable')
@@ -343,7 +349,7 @@ async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(clip: Any)
 
 
 @pytest.mark.asyncio
-async def test_the_plan_serves_the_probes_the_browser_tests_for_this_clip(clip: Any) -> None:
+async def test_the_plan_serves_the_probes_the_browser_tests_for_this_clip(clip: _Clip) -> None:
     got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')), [])
 
     assert [p.key for p in got.probe_types] == ['original', 'remux', 'transcode']
@@ -352,26 +358,30 @@ async def test_the_plan_serves_the_probes_the_browser_tests_for_this_clip(clip: 
 
 
 @pytest.mark.asyncio
-async def test_a_clip_that_cannot_be_read_serves_no_probes(clip: Any) -> None:
+async def test_a_clip_that_cannot_be_read_serves_no_probes(clip: _Clip) -> None:
     got = await clip(_world(None), [])
 
     assert got.probe_types == []
 
 
 @pytest.mark.asyncio
-async def test_a_photo_with_no_clip_is_a_404_on_get_and_post(clip: Any) -> None:
+async def test_a_photo_with_no_clip_is_a_404_on_get_and_post(clip: _Clip) -> None:
     clip.install(None)
     with pytest.raises(RequestRejectedError) as gone:
-        await motion_play.plan(None, uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original']))  # type: ignore[arg-type]
+        await motion_play.plan(
+            fake_arg(None), uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original'])
+        )
     assert gone.value.status_code == 404
     with pytest.raises(RequestRejectedError) as posted:
-        await motion_play.prepare(None, uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux'))  # type: ignore[arg-type]
+        await motion_play.prepare(
+            fake_arg(None), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+        )
     assert posted.value.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_a_post_starts_the_copy_of_the_stills_clip_under_the_stills_ids(
-    clip: Any, monkeypatch: pytest.MonkeyPatch
+    clip: _Clip, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clip.install(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')))
     prepared: list[Any] = []

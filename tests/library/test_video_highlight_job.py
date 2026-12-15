@@ -21,6 +21,7 @@ from src.db.repos.video_object_reads import ObjectTrack
 from src.db.repos.video_signal_reads import FaceStats, FrameRow
 from src.domain.job_failure import JobFailedError
 from src.services.library.video import ffmpeg, highlights
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -181,7 +182,9 @@ def _run(w: Wired) -> Any:
             Path(written.group(1)).write_text(w.loudness)
         return w.result
 
-    return highlights.execute(Ctx(), project=PROJECT, store=object(), run_ffmpeg=run_ffmpeg)  # type: ignore[arg-type]
+    return highlights.execute(
+        fake_arg(Ctx()), project=PROJECT, store=fake_arg(object()), run_ffmpeg=run_ffmpeg
+    )
 
 
 @pytest.mark.asyncio

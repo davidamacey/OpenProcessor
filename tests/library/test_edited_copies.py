@@ -32,6 +32,7 @@ from src.services.library import (
 )
 from src.services.near_duplicates.runs import Env
 from src.services.near_duplicates.vectors import MemberDoc
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -240,7 +241,9 @@ def _env(world: dict[str, Any]) -> Env:
             yield session
 
     plan: Any = SimpleNamespace(space_key='pe_core_l14_336_v1')
-    return Env(scope=scope, project_id=world['project'], profile=None, plan=plan, job_id=None)  # type: ignore[arg-type]
+    return Env(
+        scope=scope, project_id=world['project'], profile=fake_arg(None), plan=plan, job_id=None
+    )
 
 
 def _groups(world: dict[str, Any]) -> dict[tuple[int, ...], str]:
@@ -409,7 +412,7 @@ async def test_a_library_run_stacks_the_edited_copies_of_the_photos_it_touched(
     bound_library: Any, pass_calls: list[Any]
 ) -> None:
     run = uuid.uuid4()
-    await stack_chain.after_image_run(SimpleNamespace(), run, {3, 4})  # type: ignore[arg-type]
+    await stack_chain.after_image_run(fake_arg(SimpleNamespace()), run, {3, 4})
     assert pass_calls == [(run, {3, 4})]
 
 
@@ -421,7 +424,7 @@ async def test_a_refused_pass_leaves_the_run_standing(
         raise EditedCopyCutMissingError('no cut')
 
     monkeypatch.setattr(service, 'stack_edited_copies', refuse)
-    done = await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+    done = await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
     assert done is not None
     assert done.refused == 'no cut'
 
@@ -435,7 +438,7 @@ async def test_any_other_failure_of_the_pass_ends_the_job(
 
     monkeypatch.setattr(service, 'stack_edited_copies', fail)
     with pytest.raises(RuntimeError):
-        await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+        await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
 
 
 @pytest.mark.asyncio
@@ -445,7 +448,7 @@ async def test_a_curation_project_has_no_stacks_to_complete(
     from src.config.project_context import bind_project
 
     with bind_project(workspace_record):
-        await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+        await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
     assert pass_calls == []
 
 

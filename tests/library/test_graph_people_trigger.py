@@ -20,7 +20,7 @@ from src.services.library.graph import stages, start as graph_start
 from src.services.library.graph.job import JOB_KIND
 from src.services.library.people import edits
 from src.services.record import human
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_arg, fake_job_context
 
 
 PROJECT = uuid.UUID(int=11)
@@ -103,7 +103,7 @@ def _one(kind: str) -> Any:
             kind=kind,
             params={},
             subjects=edits._people_subjects([1]),
-            build_for=build_for,  # type: ignore[arg-type]
+            build_for=fake_arg(build_for),
         )
     )
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -14,6 +14,7 @@ from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts
 from src.services.library.video import analysis_copy, ffmpeg
+from tests._fake_args import fake_arg
 
 
 def facts(**kw: object) -> VideoFacts:
@@ -22,7 +23,7 @@ def facts(**kw: object) -> VideoFacts:
         'bit_depth': 10, 'transfer': None, 'width': 3840, 'height': 2160, 'rotation_deg': 0,
         'frame_rate': 30.0, 'size_bytes': 10**9, 'duration_s': 60.0,
     }  # fmt: skip
-    return VideoFacts(**{**base, **kw})  # type: ignore[arg-type]
+    return VideoFacts(**fake_arg({**base, **kw}))
 
 
 def argv(f: VideoFacts, *, nvdec: bool = True) -> list[str]:
@@ -73,7 +74,7 @@ def _run_with(monkeypatch: pytest.MonkeyPatch, outcome: object) -> list[dict[str
     async def run_bound(_ctx: object, **_kw: object) -> dict[str, Any]:
         if isinstance(outcome, BaseException):
             raise outcome
-        return outcome  # type: ignore[return-value]
+        return cast('dict[str, Any]', outcome)
 
     async def start(
         project: object, kind: str, key: str, *, params: dict[str, str], **kw: Any
@@ -152,7 +153,9 @@ async def test_the_result_records_the_software_decode_and_why(
     monkeypatch.setattr(analysis_copy.mp4_copy, 'write_mp4', write_mp4)
     playable = SimpleNamespace(facts=facts(codec=codec[0], codec_string=codec[1], bit_depth=8))
     folder = video_keys.playable_folder(7, uuid.UUID(int=1), 'analysis', 4)
-    got = await analysis_copy._convert(object(), playable, folder, object(), ffmpeg.run)  # type: ignore[arg-type]
+    got = await analysis_copy._convert(
+        fake_arg(object()), fake_arg(playable), folder, fake_arg(object()), ffmpeg.run
+    )
     assert got == {
         'bytes': 77,
         'ready_s': 60.0,

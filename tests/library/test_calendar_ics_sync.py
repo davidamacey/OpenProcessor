@@ -20,6 +20,7 @@ from src.services.library.calendar import (
     secrets as calendar_secrets,
     sync_common,
 )
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -159,7 +160,10 @@ def test_the_description_is_stored_only_when_the_setting_says_so(world: World) -
 def test_a_refused_or_unreachable_link_is_a_word_on_the_account_and_keeps_the_entries(
     world: World, code: str
 ) -> None:
-    world.answers = [ics_fetch.Fetched(_ics('a'), 'etag:"1"'), ics_fetch.FetchError(code, 'x')]  # type: ignore[arg-type]
+    world.answers = [
+        ics_fetch.Fetched(_ics('a'), 'etag:"1"'),
+        ics_fetch.FetchError(fake_arg(code), 'x'),
+    ]
     world.run()
     result = world.run()
     assert result.result == {'status': 'failed', 'reason': code}

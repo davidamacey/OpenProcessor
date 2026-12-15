@@ -14,6 +14,7 @@ from src.config.advisory_locks import LIBRARY_GRAPH_NIGHTLY, LIBRARY_STATISTICS_
 from src.services.library import settings
 from src.services.periodic import library_graph, library_statistics, nightly
 from src.services.periodic.runner import TickProject, TickReport
+from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ def _tick(
     started: list[tuple[str, str]] = []
 
     def project(slug: str, kind: str) -> TickProject:
-        return TickProject(uuid.uuid5(PROJECT, slug), slug, 1, SimpleNamespace(kind=kind))  # type: ignore[arg-type]
+        return TickProject(uuid.uuid5(PROJECT, slug), slug, 1, fake_arg(SimpleNamespace(kind=kind)))
 
     async def for_each(lock: int, body: Any, *, task: str) -> TickReport:
         assert (lock, task) == asked

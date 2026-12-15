@@ -21,7 +21,7 @@ from src.routers.curation import library_photos
 from src.schemas.curation.library_organise import PhotoTextLines
 from src.services.library import photo_text
 from src.services.library.photo_text import text_line_wire
-from tests._fake_args import fake_session
+from tests._fake_args import fake_session, present
 
 
 IMAGE_ID = uuid.UUID(int=7).hex
@@ -216,20 +216,26 @@ def _db_world(pg_env: Any) -> tuple[uuid.UUID, int]:
             "VALUES ('text_reader', 'frame_engine_photo_text', '1', %s) ON CONFLICT DO NOTHING",
             ('d' * 64,),
         )
-        reader = conn.execute(
-            "SELECT analyser_id FROM analysers WHERE kind = 'text_reader' AND config_sha256 = %s",
-            ('d' * 64,),
-        ).fetchone()[0]  # type: ignore[index]
-        photo = conn.execute(
-            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
-            "frame, decode_route, source) VALUES (%s, %s, %s, 'source/a.jpg', 10, 640, 480, 6, 'gpu', 'test') "
-            'RETURNING photo_key',
-            (project, uuid.uuid5(project, 'a'), b'\x01' * 16),
-        ).fetchone()[0]  # type: ignore[index]
-        item = conn.execute(
-            'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, %s) RETURNING item_key',
-            (project, photo, uuid.uuid5(project, 'i')),
-        ).fetchone()[0]  # type: ignore[index]
+        reader = present(
+            conn.execute(
+                "SELECT analyser_id FROM analysers WHERE kind = 'text_reader' AND config_sha256 = %s",
+                ('d' * 64,),
+            ).fetchone()
+        )[0]
+        photo = present(
+            conn.execute(
+                'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+                "frame, decode_route, source) VALUES (%s, %s, %s, 'source/a.jpg', 10, 640, 480, 6, 'gpu', 'test') "
+                'RETURNING photo_key',
+                (project, uuid.uuid5(project, 'a'), b'\x01' * 16),
+            ).fetchone()
+        )[0]
+        item = present(
+            conn.execute(
+                'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, %s) RETURNING item_key',
+                (project, photo, uuid.uuid5(project, 'i')),
+            ).fetchone()
+        )[0]
         conn.execute(
             'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
             "VALUES (%s, %s, 'b0', %s, 'accepted', 0)",
