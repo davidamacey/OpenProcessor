@@ -13,6 +13,7 @@ own per-project liveness file and still counts, so a delete waits for the last b
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -27,6 +28,8 @@ from src.domain import job_states
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from src.config.projects import ProjectRecord
 
 
@@ -61,6 +64,13 @@ def _active_job_rows(record: ProjectRecord) -> list[JobRef]:
         ]
 
 
+def _unreadable_is_stale(path: Path, max_age_s: float) -> bool:
+    try:
+        return time.time() - path.stat().st_mtime > max_age_s
+    except OSError:
+        return False
+
+
 def _detection_worker_inflight(record: ProjectRecord) -> list[JobRef]:
     """The detection worker's per-project ``inflight`` count.
 
@@ -75,10 +85,10 @@ def _detection_worker_inflight(record: ProjectRecord) -> list[JobRef]:
     (``worker_liveness.DEFAULT_MAX_AGE_S``, the same max age the worker
     healthchecks use) belongs to a worker that died mid-batch: it is not
     busy, or the project could never be deleted. A file with no numeric
-    ``updated_at`` (``write_liveness`` always stamps one) counts as stale.
+    ``updated_at`` (``write_liveness`` always stamps one) counts as stale. A file that cannot be
+    read or parsed counts as busy: the check refuses rather than reads the project as idle.
     """
     import json
-    import time
 
     from src.services.curation.worker_liveness import DEFAULT_MAX_AGE_S
 
@@ -89,9 +99,14 @@ def _detection_worker_inflight(record: ProjectRecord) -> list[JobRef]:
     for liveness_file in sorted(state_dir.glob('runtime_detection_worker_*.json')):
         try:
             payload = json.loads(liveness_file.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
+            inflight = int(payload.get('inflight') or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            # A heartbeat that cannot be read may be a worker mid-batch: busy, never idle, unless
+            # the file itself has not been written for longer than a heartbeat window.
+            if _unreadable_is_stale(liveness_file, DEFAULT_MAX_AGE_S):
+                continue
+            out.append(JobRef(kind='detection_worker', job_id=liveness_file.stem))
             continue
-        inflight = int(payload.get('inflight') or 0)
         if inflight <= 0:
             continue
         updated_at = payload.get('updated_at')
