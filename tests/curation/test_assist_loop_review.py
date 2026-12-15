@@ -230,7 +230,7 @@ async def test_reject_and_skip_are_recorded_without_a_label(world) -> None:
 
     answer = await _decide(_body(_decision(1, 'reject'), _decision(2, 'skip')))
 
-    assert world.label_calls == []
+    assert all(act.empty for act in world.acts.values()), 'only the lock state is read'
     assert answer.op_id is None
     assert [(r.decision, r.class_name) for r in answer.results] == [
         ('reject', None),
@@ -238,6 +238,25 @@ async def test_reject_and_skip_are_recorded_without_a_label(world) -> None:
     ]
     assert {r.human_class_name for r in world.inserted} == {None}
     assert {r.label_op_id for r in world.inserted} == {None}
+
+
+@pytest.mark.asyncio
+async def test_reject_and_skip_on_a_locked_item_are_refused_and_record_nothing(world) -> None:
+    world.label(1, class_source='human_batch')
+    world.label(2, holdout=True)
+    world.label(3)
+
+    answer = await _decide(
+        _body(_decision(1, 'reject'), _decision(2, 'skip'), _decision(3, 'skip'))
+    )
+
+    assert [(r.status, r.reason) for r in answer.results] == [
+        ('refused', 'item_locked'),
+        ('refused', 'item_locked'),
+        ('recorded', None),
+    ]
+    assert [r.item_id for r in world.inserted] == [_id(3)]
+    assert all(act.empty for act in world.acts.values()), 'nothing is written for them'
 
 
 @pytest.mark.asyncio

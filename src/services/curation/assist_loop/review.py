@@ -256,16 +256,16 @@ async def blind_page(
 # ---------------------------------------------------------------------------- the decisions
 
 
-def _review_builder(targets: Mapping[str, tuple[int, str]], locked: set[str]) -> BuilderFor:
-    """The act of each decided item, built under its item lock: the person's class, unless the class
-    is a person's, a validated import's or the holdout's (the lock rule on the folded item), or the
-    item is excluded; those are counted in ``locked`` and left alone."""
+def _review_builder(targets: Mapping[str, tuple[int, str] | None], locked: set[str]) -> BuilderFor:
+    """The act of each decided item, built under its item lock: the person's class (none for a reject
+    or a skip), unless the class is a person's, a validated import's or the holdout's (the lock rule
+    on the folded item), or the item is excluded; those are counted in ``locked`` and left alone."""
 
     async def make(_session: AsyncSession, op_id: str) -> Builder:
         def build(seen: Seen) -> Act:
-            target = targets.get(seen.view.crop_id)
-            if target is None:
+            if seen.view.crop_id not in targets:
                 return Act()
+            target = targets[seen.view.crop_id]
             state = seen.state
             if state.excluded or is_locked_class(
                 class_source=state.class_source,
@@ -273,6 +273,8 @@ def _review_builder(targets: Mapping[str, tuple[int, str]], locked: set[str]) ->
                 holdout=state.holdout,
             ):
                 locked.add(seen.view.crop_id)
+                return Act()
+            if target is None:
                 return Act()
             class_id, class_name = target
             return Act(
@@ -409,11 +411,12 @@ def _stored_decision(d: ReviewDecisionIn, human: str | None, machine: str) -> st
 async def _write_labels(
     todo: Sequence[tuple[ReviewDecisionIn, tuple[str, str], tuple[int, str] | None]],
 ) -> tuple[str | None, set[str], set[str]]:
-    """One label operation for every item with a class: ``(op id, ids written, ids refused as
-    locked)``."""
-    targets = {d.item_id: target for d, _, target in todo if target is not None}
+    """One label operation for every item with a class; a reject or a skip reads the same locked
+    state under its item lock: ``(op id, ids written, ids refused as locked)``."""
+    targets = {d.item_id: target for d, _, target in todo}
     if not targets:
         return None, set(), set()
+    with_class = sum(t is not None for t in targets.values())
     locked: set[str] = set()
     out = await write_recorded(
         sorted(targets),
@@ -424,7 +427,7 @@ async def _write_labels(
             class_id=None,
             label_source='human',
             target='crop_ids',
-            selected=len(targets),
+            selected=with_class,
         ),
         build_for=_review_builder(targets, locked),
         job_id=None,
